@@ -1,3 +1,4 @@
+import CryptoKit
 import ImageIO
 import MarinerKit
 import SwiftUI
@@ -9,78 +10,92 @@ enum RemoteImagePlaceholder {
     case initials(String)
 }
 
-private struct DecodedArtwork: @unchecked Sendable {
+private struct DecodedArtwork: Sendable {
     let image: UIImage
     let cost: Int
 }
 
-private final class ArtworkCacheEntry: @unchecked Sendable {
-    let image: UIImage
-    init(image: UIImage) { self.image = image }
+struct ArtworkKey: Hashable, Sendable {
+    let namespace: UUID
+    let isSprite: Bool
+    private let digest: String
+
+    init(namespace: UUID, path: String, isSprite: Bool = false) {
+        self.namespace = namespace
+        self.isSprite = isSprite
+        digest = Data(SHA256.hash(data: Data(path.utf8))).base64EncodedString()
+    }
+
+    fileprivate var storageKey: NSString {
+        "\(namespace)|\(isSprite)|\(digest)" as NSString
+    }
 }
 
-/// Off-main-actor artwork loader with downsampling, cost-bounded memory cache
-/// and in-flight request deduplication. Keys include the server base URL so
-/// switching servers never reuses another server's artwork.
-actor ArtworkImageLoader {
-    static let shared = ArtworkImageLoader()
-    private let cache = NSCache<NSString, ArtworkCacheEntry>()
-    private var inFlight: [String: Task<DecodedArtwork?, Never>] = [:]
+struct LoadedArtwork {
+    let key: ArtworkKey
+    let image: UIImage
+}
 
-    init() {
+/// Main-actor bookkeeping makes session invalidation synchronous. Network
+/// requests overlap; only the decoder serializes the memory-intensive work.
+@MainActor
+final class ArtworkImageLoader {
+    static let shared = ArtworkImageLoader()
+    private let cache = NSCache<NSString, UIImage>()
+    private var inFlight: [ArtworkKey: Task<DecodedArtwork?, Never>] = [:]
+    private let decoder = ArtworkDecoder()
+    private var activeNamespace: UUID?
+
+    init(namespace: UUID? = nil) {
+        activeNamespace = namespace
         cache.countLimit = 300
         cache.totalCostLimit = 64 * 1024 * 1024
     }
 
+    func setSession(_ namespace: UUID?) {
+        guard activeNamespace != namespace else { return }
+        activeNamespace = namespace
+        for task in inFlight.values { task.cancel() }
+        inFlight.removeAll()
+        cache.removeAllObjects()
+    }
+
     func image(
-        cacheKey: String,
+        for key: ArtworkKey,
         loader: @escaping @Sendable () async throws -> Data
     ) async -> UIImage? {
-        await load(cacheKey: cacheKey, maxPixel: 800, loader: loader)
-    }
-
-    func fullResolutionImage(
-        cacheKey: String,
-        loader: @escaping @Sendable () async throws -> Data
-    ) async -> UIImage? {
-        await load(cacheKey: cacheKey, maxPixel: nil, loader: loader)
-    }
-
-    private func load(
-        cacheKey: String,
-        maxPixel: Int?,
-        loader: @escaping @Sendable () async throws -> Data
-    ) async -> UIImage? {
-        if let cached = cache.object(forKey: cacheKey as NSString) {
-            return cached.image
+        guard activeNamespace == key.namespace, !Task.isCancelled else { return nil }
+        if let cached = cache.object(forKey: key.storageKey) { return cached }
+        let task: Task<DecodedArtwork?, Never>
+        if let existing = inFlight[key] {
+            task = existing
+        } else {
+            task = Task(priority: .utility) { [decoder] in
+                do {
+                    try Task.checkCancellation()
+                    let data = try await loader()
+                    return await decoder.decode(data, maxPixel: key.isSprite ? nil : 800)
+                } catch {
+                    return nil
+                }
+            }
+            inFlight[key] = task
         }
-        if let existing = inFlight[cacheKey] {
-            return await existing.value?.image
-        }
-        let task = Task.detached(priority: .utility) { () -> DecodedArtwork? in
-            do {
-                let data = try await loader()
-                guard !Task.isCancelled else { return nil }
-                return Self.decode(data, maxPixel: maxPixel)
-            } catch {
-                MarinerLog.ui.debug("Artwork request failed")
-                return nil
+        let result = await task.value
+        guard activeNamespace == key.namespace, !task.isCancelled else { return nil }
+        if inFlight[key] == task {
+            inFlight[key] = nil
+            if let result {
+                cache.setObject(result.image, forKey: key.storageKey, cost: result.cost)
             }
         }
-        inFlight[cacheKey] = task
-        let result = await task.value
-        inFlight[cacheKey] = nil
-        if let result {
-            cache.setObject(
-                ArtworkCacheEntry(image: result.image),
-                forKey: cacheKey as NSString,
-                cost: result.cost
-            )
-        }
-        return result?.image
+        return Task.isCancelled ? nil : result?.image
     }
+}
 
-    private nonisolated static func decode(_ data: Data, maxPixel: Int?) -> DecodedArtwork? {
+private actor ArtworkDecoder {
+    func decode(_ data: Data, maxPixel: Int?) -> DecodedArtwork? {
+        guard !Task.isCancelled else { return nil }
         let sourceOptions = [kCGImageSourceShouldCache: false] as CFDictionary
         guard let source = CGImageSourceCreateWithData(data as CFData, sourceOptions) else {
             return nil
@@ -100,12 +115,13 @@ actor ArtworkImageLoader {
             ) else { return nil }
             cgImage = thumbnail
         } else {
-            guard let full = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return nil }
+            let options = [kCGImageSourceShouldCacheImmediately: true] as CFDictionary
+            guard let full = CGImageSourceCreateImageAtIndex(source, 0, options) else { return nil }
             cgImage = full
         }
         return DecodedArtwork(
             image: UIImage(cgImage: cgImage),
-            cost: cgImage.width * cgImage.height * 4
+            cost: cgImage.bytesPerRow * cgImage.height
         )
     }
 }
@@ -119,13 +135,13 @@ struct RemoteImage: View {
     var contentMode: ContentMode = .fill
     var placeholder: RemoteImagePlaceholder = .artwork
 
-    @State private var image: UIImage?
+    @State private var artwork: LoadedArtwork?
 
     var body: some View {
         GeometryReader { proxy in
             ZStack {
-                if let image {
-                    Image(uiImage: image)
+                if let artwork, artwork.key == cacheTaskKey {
+                    Image(uiImage: artwork.image)
                         .resizable()
                         .aspectRatio(contentMode: contentMode)
                         .frame(width: proxy.size.width, height: proxy.size.height)
@@ -141,8 +157,8 @@ struct RemoteImage: View {
         }
     }
 
-    private var cacheTaskKey: String {
-        "\(client.baseURL.absoluteString)|\(path ?? "")"
+    private var cacheTaskKey: ArtworkKey {
+        ArtworkKey(namespace: client.cacheNamespace, path: path?.trimmedNonEmpty ?? "")
     }
 
     @ViewBuilder
@@ -156,17 +172,13 @@ struct RemoteImage: View {
     }
 
     private func load(path rawPath: String?) async {
-        guard let path = rawPath?.trimmedNonEmpty else {
-            image = nil
-            return
-        }
-        let key = "\(client.baseURL.absoluteString)|\(path)"
-        let loaded = await ArtworkImageLoader.shared.image(cacheKey: key) {
+        artwork = nil
+        guard let path = rawPath?.trimmedNonEmpty else { return }
+        let key = cacheTaskKey
+        let loaded = await ArtworkImageLoader.shared.image(for: key) {
             try await client.fetchImageData(path: path)
         }
         guard !Task.isCancelled else { return }
-        if let loaded {
-            image = loaded
-        }
+        artwork = loaded.map { LoadedArtwork(key: key, image: $0) }
     }
 }

@@ -86,10 +86,11 @@ struct AccountView: View {
                     languageCard
 
                     AccountDevicesCard(client: session.client) {
-                        store.handleUnauthorized()
+                        store.handleUnauthorized(for: session.client)
                     }
 
                     Button(role: .destructive) {
+                        guard store.isCurrent(session.client) else { return }
                         downloads.clearLocalCopies()
                         theme.reset()
                         language.resetToDevice()
@@ -148,7 +149,7 @@ struct AccountView: View {
                 await account.loadStats(client: session.client)
             }
             .onChange(of: account.authExpired) { _, expired in
-                if expired { store.handleUnauthorized() }
+                if expired { store.handleUnauthorized(for: session.client) }
             }
         }
     }
@@ -393,7 +394,7 @@ struct AccountView: View {
                 avatarKey: user.profile.avatarKey,
                 client: session.client
             ) {
-                store.updateProfile(updated)
+                store.updateProfile(updated, for: session.client)
             }
         }
     }
@@ -420,9 +421,9 @@ struct AccountView: View {
         Task {
             do {
                 let profile = try await theme.selectTheme(id: id, client: session.client)
-                store.updateProfile(profile)
+                store.updateProfile(profile, for: session.client)
             } catch MarinerError.unauthorized {
-                store.handleUnauthorized()
+                store.handleUnauthorized(for: session.client)
             } catch {
                 themeError = error.localizedDescription
             }
@@ -438,7 +439,7 @@ struct AccountView: View {
             do {
                 try await language.setLanguage(locale, client: session.client)
             } catch MarinerError.unauthorized {
-                store.handleUnauthorized()
+                store.handleUnauthorized(for: session.client)
             } catch {
                 languageError = error.localizedDescription
             }

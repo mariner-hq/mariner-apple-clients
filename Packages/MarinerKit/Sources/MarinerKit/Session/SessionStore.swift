@@ -8,7 +8,9 @@ import Observation
 @MainActor
 @Observable
 public final class SessionStore {
-    public struct Session: Sendable {
+    public struct Session: Sendable, Identifiable {
+        /// A new identity for every login or restore, stable through profile edits.
+        public var id: UUID { client.cacheNamespace }
         public let serverURL: URL
         public let token: String
         public let deviceToken: String?
@@ -48,7 +50,12 @@ public final class SessionStore {
     private let persistence: any SessionPersistence
     private let urlSession: URLSession
     private let userAgent: String
-    private var didValidateRestoredSession = false
+    @ObservationIgnored private var pendingValidation: UUID?
+    @ObservationIgnored private var loginAttempt: UUID?
+
+    /// Synchronous teardown hook. Profile refreshes keep the same session and
+    /// do not trigger account-scoped cleanup.
+    @ObservationIgnored public var onSessionChange: (@MainActor (Session?, Session?) -> Void)?
 
     public init(
         persistence: any SessionPersistence = KeychainSessionPersistence(),
@@ -76,6 +83,7 @@ public final class SessionStore {
                     client: client
                 )
             )
+            pendingValidation = client.cacheNamespace
         } else {
             self.state = .signedOut
         }
@@ -84,6 +92,10 @@ public final class SessionStore {
     public var currentSession: Session? {
         if case let .signedIn(session) = state { return session }
         return nil
+    }
+
+    public func isCurrent(_ client: MarinerClient) -> Bool {
+        currentSession?.id == client.cacheNamespace
     }
 
     /// Signs in against `serverAddress`. The token and device token are stored
@@ -102,12 +114,17 @@ public final class SessionStore {
             )
         }
 
+        let attempt = UUID()
+        loginAttempt = attempt
+        defer { if loginAttempt == attempt { loginAttempt = nil } }
         let anonymous = MarinerClient(
             baseURL: serverURL,
             session: urlSession,
             userAgent: userAgent
         )
         let result = try await anonymous.login(username: trimmedUsername, password: password)
+        try Task.checkCancellation()
+        guard loginAttempt == attempt else { throw CancellationError() }
         let client = anonymous.authenticated(
             token: result.auth.token,
             deviceToken: result.deviceToken
@@ -131,23 +148,30 @@ public final class SessionStore {
                 )
             )
         } catch {
+            // A failed replacement must not leave the previous account
+            // available for optimistic restore.
+            persistence.clear()
             notice = AppLanguage.strings.errors.sessionNotSaved
             MarinerLog.session.error("Saving the signed-in session failed")
         }
-        state = .signedIn(active)
+        replaceSession(with: active)
         return result.auth.user
     }
 
     /// Validates a restored session once per launch. A 401 signs the user out;
     /// network failures keep the cached session usable offline.
     public func validateRestoredSession() async {
-        guard !didValidateRestoredSession else { return }
-        didValidateRestoredSession = true
-        guard case let .signedIn(active) = state else { return }
+        guard let active = currentSession, pendingValidation == active.id else { return }
+        pendingValidation = nil
 
         do {
             let user = try await active.client.me()
-            guard case let .signedIn(current) = state, current.token == active.token else { return }
+            guard let current = currentSession, current.id == active.id,
+                  current.user == active.user else { return }
+            guard user.id == active.user.id else {
+                expireSession()
+                return
+            }
             let refreshed = Session(
                 serverURL: current.serverURL,
                 token: current.token,
@@ -169,8 +193,7 @@ public final class SessionStore {
                 MarinerLog.session.error("Saving the validated session failed")
             }
         } catch MarinerError.unauthorized {
-            guard case let .signedIn(current) = state, current.token == active.token else { return }
-            expireSession()
+            handleUnauthorized(for: active.client)
         } catch {
             MarinerLog.session.info("Session validation deferred: server unreachable or offline")
         }
@@ -179,25 +202,39 @@ public final class SessionStore {
     /// Signs out and clears persisted credentials. The server logout call is
     /// best-effort so sign-out works offline and never blocks the UI.
     public func signOut() {
+        loginAttempt = nil
         if case let .signedIn(active) = state {
             let client = active.client
             Task { try? await client.logout() }
         }
         persistence.clear()
         notice = nil
-        state = .signedOut
+        replaceSession(with: nil)
     }
 
-    /// Called when any API request returns 401.
+    /// Compatibility for synchronous callers acting on the current session.
     public func handleUnauthorized() {
         guard case .signedIn = state else { return }
+        expireSession()
+    }
+
+    /// Asynchronous callers must supply the client that made the request.
+    public func handleUnauthorized(for client: MarinerClient) {
+        guard isCurrent(client) else { return }
         expireSession()
     }
 
     /// Replaces the cached viewer profile after a profile/theme/preference
     /// mutation returns a fresh `ProfileResponse`.
     public func updateProfile(_ profile: UserProfile) {
-        guard case let .signedIn(active) = state else { return }
+        guard let client = currentSession?.client else { return }
+        updateProfile(profile, for: client)
+    }
+
+    @discardableResult
+    public func updateProfile(_ profile: UserProfile, for client: MarinerClient) -> Bool {
+        guard let active = currentSession, isCurrent(client),
+              profile.id == active.user.profile.id else { return false }
         let user = User(
             id: active.user.id,
             username: active.user.username,
@@ -226,6 +263,7 @@ public final class SessionStore {
             notice = AppLanguage.strings.errors.sessionNotSaved
             MarinerLog.session.error("Updating the persisted profile failed")
         }
+        return true
     }
 
     public func clearNotice() {
@@ -234,7 +272,15 @@ public final class SessionStore {
 
     private func expireSession() {
         persistence.clear()
-        state = .signedOut
         notice = AppLanguage.strings.errors.unauthorized
+        replaceSession(with: nil)
+    }
+
+    private func replaceSession(with next: Session?) {
+        let previous = currentSession
+        pendingValidation = nil
+        state = next.map(State.signedIn) ?? .signedOut
+        guard previous?.id != next?.id else { return }
+        onSessionChange?(previous, next)
     }
 }

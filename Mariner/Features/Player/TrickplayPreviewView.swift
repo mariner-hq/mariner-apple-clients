@@ -9,13 +9,17 @@ struct TrickplayPreviewView: View {
     let client: MarinerClient
     let seconds: Double
 
-    @State private var sprite: UIImage?
+    @State private var sprite: LoadedArtwork?
+
+    private var key: ArtworkKey {
+        ArtworkKey(namespace: client.cacheNamespace, path: manifest.spriteUrl, isSprite: true)
+    }
 
     var body: some View {
         ZStack {
             MarinerPalette.surfaceContainerHigh
-            if let sprite,
-               let source = sprite.cgImage,
+            if let sprite, sprite.key == key,
+               let source = sprite.image.cgImage,
                let frame = manifest.frame(at: seconds),
                let cropped = source.cropping(to: CGRect(
                    x: frame.x,
@@ -28,18 +32,18 @@ struct TrickplayPreviewView: View {
                     .aspectRatio(contentMode: .fill)
             }
         }
-        .task(id: manifest.spriteUrl) {
+        .task(id: key) {
             await loadSprite()
         }
         .accessibilityHidden(true)
     }
 
     private func loadSprite() async {
-        let key = "sprite|\(client.baseURL.absoluteString)|\(manifest.spriteUrl)"
-        let loaded = await ArtworkImageLoader.shared.fullResolutionImage(cacheKey: key) {
+        sprite = nil
+        let loaded = await ArtworkImageLoader.shared.image(for: key) {
             try await client.trickplaySpriteData(path: manifest.spriteUrl)
         }
         guard !Task.isCancelled else { return }
-        if let loaded { sprite = loaded }
+        sprite = loaded.map { LoadedArtwork(key: key, image: $0) }
     }
 }

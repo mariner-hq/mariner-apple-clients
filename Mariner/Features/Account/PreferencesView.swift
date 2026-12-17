@@ -22,7 +22,7 @@ struct PreferencesView: View {
         .marinerDetailChrome(title: strings.preferences.title)
         .task { await store.load(client: client) }
         .onChange(of: store.authExpired) { _, expired in
-            if expired { session.handleUnauthorized() }
+            if expired { session.handleUnauthorized(for: client) }
         }
     }
 

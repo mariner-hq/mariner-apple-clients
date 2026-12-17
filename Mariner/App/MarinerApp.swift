@@ -3,10 +3,20 @@ import SwiftUI
 
 @main
 struct MarinerApp: App {
-    @State private var session = SessionStore()
+    @State private var session: SessionStore
     @State private var theme = ThemeStore()
     @State private var language = LanguageStore()
     @AppStorage("mariner.easyReading") private var easyReading = false
+
+    init() {
+        _ = ServerAddress.restoreLastAddress()
+        let session = SessionStore()
+        ArtworkImageLoader.shared.setSession(session.currentSession?.id)
+        session.onSessionChange = { _, next in
+            ArtworkImageLoader.shared.setSession(next?.id)
+        }
+        _session = State(initialValue: session)
+    }
 
     var body: some Scene {
         WindowGroup {

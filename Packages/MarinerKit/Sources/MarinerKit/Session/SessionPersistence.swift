@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Security
 
@@ -37,36 +38,81 @@ public struct KeychainError: Error, LocalizedError, Sendable {
 public struct KeychainSessionPersistence: SessionPersistence {
     public let service: String
     public let account: String
+    private let record: any SessionRecord
+    private let removalKey: String
 
     public init(
         service: String = "com.marinerhq.mariner",
         account: String = "session"
     ) {
+        self.init(service: service, account: account, record: KeychainRecord(service: service, account: account))
+    }
+
+    init(service: String, account: String, record: any SessionRecord) {
         self.service = service
         self.account = account
+        self.record = record
+        let identifier = Data("\(service.utf8.count):\(service)\(account)".utf8)
+        removalKey = "mariner.pendingRemoval." + Data(SHA256.hash(data: identifier)).base64EncodedString()
     }
 
     public func load() -> PersistedSession? {
+        // Never consult a record whose removal failed, even before first
+        // unlock. Retry deletion on each launch until Keychain is available.
+        if UserDefaults.standard.bool(forKey: removalKey) {
+            clear()
+            return nil
+        }
+        guard let data = record.read() else { return nil }
+        do {
+            return try JSONDecoder().decode(PersistedSession.self, from: data)
+        } catch {
+            clear()
+            MarinerLog.session.error("Unreadable keychain session record")
+            return nil
+        }
+    }
+
+    public func save(_ session: PersistedSession) throws {
+        try record.write(JSONEncoder().encode(session))
+        UserDefaults.standard.removeObject(forKey: removalKey)
+    }
+
+    public func clear() {
+        // The only value outside Keychain is a non-secret deletion intent.
+        // Mark before deleting so interruption or a locked item fails closed.
+        UserDefaults.standard.set(true, forKey: removalKey)
+        let status = record.delete()
+        guard status == errSecSuccess || status == errSecItemNotFound else {
+            MarinerLog.session.error("Keychain session clear failed with status \(status, privacy: .public)")
+            return
+        }
+        UserDefaults.standard.removeObject(forKey: removalKey)
+    }
+}
+
+protocol SessionRecord: Sendable {
+    func read() -> Data?
+    func write(_ data: Data) throws
+    func delete() -> OSStatus
+}
+
+private struct KeychainRecord: SessionRecord {
+    let service: String
+    let account: String
+
+    func read() -> Data? {
         var query = baseQuery
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
 
         var item: CFTypeRef?
         let status = SecItemCopyMatching(query as CFDictionary, &item)
-        guard status == errSecSuccess, let data = item as? Data else { return nil }
-        do {
-            return try JSONDecoder().decode(PersistedSession.self, from: data)
-        } catch {
-            // A corrupt historical record must not loop forever; drop it so
-            // the next sign-in can store a clean session.
-            SecItemDelete(baseQuery as CFDictionary)
-            MarinerLog.session.error("Dropped unreadable keychain session record")
-            return nil
-        }
+        guard status == errSecSuccess else { return nil }
+        return item as? Data
     }
 
-    public func save(_ session: PersistedSession) throws {
-        let data = try JSONEncoder().encode(session)
+    func write(_ data: Data) throws {
         let attributes: [String: Any] = [
             kSecValueData as String: data,
             kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
@@ -86,11 +132,8 @@ public struct KeychainSessionPersistence: SessionPersistence {
         }
     }
 
-    public func clear() {
-        let status = SecItemDelete(baseQuery as CFDictionary)
-        if status != errSecSuccess && status != errSecItemNotFound {
-            MarinerLog.session.error("Keychain session clear failed with status \(status, privacy: .public)")
-        }
+    func delete() -> OSStatus {
+        SecItemDelete(baseQuery as CFDictionary)
     }
 
     private var baseQuery: [String: Any] {

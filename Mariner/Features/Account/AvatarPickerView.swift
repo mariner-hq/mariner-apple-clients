@@ -92,7 +92,7 @@ struct AvatarPickerView: View {
             }
         }
         .onChange(of: account.authExpired) { _, expired in
-            if expired { session.handleUnauthorized() }
+            if expired { session.handleUnauthorized(for: client) }
         }
     }
 
@@ -109,7 +109,7 @@ struct AvatarPickerView: View {
                 avatarKey: key,
                 client: client
             ) {
-                session.updateProfile(updated)
+                guard session.updateProfile(updated, for: client) else { return }
                 onSelect(key)
                 dismiss()
             }
