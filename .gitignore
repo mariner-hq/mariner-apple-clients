@@ -38,3 +38,6 @@ fastlane/test_output
 .env.local
 *.mobileprovision
 *.p12
+
+# Agent-local working state
+.agents/context.md

@@ -1,0 +1,54 @@
+---
+id: 002
+title: "Networking boundary and API contract"
+status: accepted
+area: shared
+date: 2026-12-17
+enforced_by:
+  - scripts/adr/guards/adr-002.sh
+  - Packages/MarinerKit/Tests/MarinerKitTests/NetworkTests.swift
+---
+
+# ADR-002: Networking boundary and API contract
+
+## Rule
+
+1. **One networking boundary.** `Packages/MarinerKit/Sources/MarinerKit/API/MarinerClient.swift`
+   is the only code that builds `URLRequest`s, attaches auth headers or calls
+   `URLSession`. Views, stores and image wrappers call typed client methods;
+   they never construct API URLs or raw `fetch`/`URLSession` calls.
+2. **Typed endpoints and mirrored DTOs.** Each endpoint is an async method
+   returning a `Decodable`, `Sendable` model that mirrors the server's
+   generated `openapi/spec.json` shape (snake_case decoded with
+   `convertFromSnakeCase`). Omit unread fields deliberately; unknown fields
+   stay additive. The server contract is owned by the server repo -- never
+   invent a field or behavior; verify against the spec/source or ask.
+3. **Credentials are bearer-only and host-scoped.** Native requests send
+   `Authorization: Bearer <token>`; the server-issued device token rides in
+   `X-Mariner-Device`. Neither header is attached to absolute URLs on any
+   host other than the configured server.
+4. **Errors are typed and honest.** Transport, decoding and HTTP failures map
+   to `MarinerError`; message text is plain language. A 401 on login surfaces
+   the server's invalid-credentials message (`MarinerError.server`), while a
+   401 on an authenticated request is `.unauthorized` (session expiry). No raw
+   status codes or debug strings reach the UI.
+5. **Server addresses are validated.** User input flows through
+   `ServerAddress.normalize` (missing scheme defaults to `http://`, trailing
+   slashes and query/fragment trimmed, reverse-proxy path prefix preserved).
+6. **Self-hosted HTTP is supported.** ATS allows arbitrary loads because LAN
+   servers commonly run plain HTTP; the local network usage string explains
+   why. If the server answers without TLS, the error message suggests `http://`.
+
+## Enforcement
+
+- `scripts/adr/guards/adr-002.sh` -- forbids networking primitives outside
+  `MarinerKit/API` and checks the header/credential-scope invariants.
+- `Packages/MarinerKit/Tests/MarinerKitTests/NetworkTests.swift` -- request
+  shape, headers, credential isolation, status mapping and login 401 behavior.
+
+## Consequences
+
+- Server API changes are adapted in one package and covered by tests; app
+  screens stay free of transport concerns.
+- Third-party artwork (for example external headshots) still renders, without
+  ever receiving the session token.

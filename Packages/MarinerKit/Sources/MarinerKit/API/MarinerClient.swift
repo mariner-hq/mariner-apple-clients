@@ -61,7 +61,7 @@ public struct MarinerClient: Sendable {
 
     // MARK: - Endpoints
 
-    /// `POST /api/v1/auth/login` — returns the session token, user, and the
+    /// `POST /api/v1/auth/login` -- returns the session token, user, and the
     /// server-issued device token when the response set one.
     public func login(username: String, password: String) async throws -> LoginResult {
         struct Body: Encodable {
@@ -78,20 +78,20 @@ public struct MarinerClient: Sendable {
         return LoginResult(auth: auth, deviceToken: Self.deviceToken(from: response))
     }
 
-    /// `GET /api/v1/auth/me` — the signed-in account and its profile.
+    /// `GET /api/v1/auth/me` -- the signed-in account and its profile.
     public func me() async throws -> User {
         let request = try makeRequest(path: "api/v1/auth/me")
         return try await send(request, as: User.self).value
     }
 
-    /// `GET /api/v1/home` — the complete home feed in one request. Ordering is
+    /// `GET /api/v1/home` -- the complete home feed in one request. Ordering is
     /// server-owned (ADR-082); the client preserves it.
     public func home() async throws -> HomeResponse {
         let request = try makeRequest(path: "api/v1/home")
         return try await send(request, as: HomeResponse.self).value
     }
 
-    /// `POST /api/v1/auth/logout` — destroys the current session.
+    /// `POST /api/v1/auth/logout` -- destroys the current session.
     public func logout() async throws {
         let request = try makeRequest(path: "api/v1/auth/logout", method: "POST")
         _ = try await perform(request)

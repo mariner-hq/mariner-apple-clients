@@ -12,7 +12,7 @@ public struct APIErrorBody: Decodable, Sendable, Equatable {
 }
 
 /// Errors surfaced by `MarinerClient`. Each case carries a message that is safe
-/// to show to a person — no raw status codes or decoding internals.
+/// to show to a person -- no raw status codes or decoding internals.
 public enum MarinerError: Error, Sendable, Equatable, LocalizedError {
     case invalidServerAddress
     case invalidResponse

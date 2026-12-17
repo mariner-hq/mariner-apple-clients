@@ -1,0 +1,3 @@
+# Production Swift files intentionally over the ~800-line budget (ADR-006).
+# One repo-relative path per line; add a reason in the review PR.
+# Empty today: split a file before adding it here.

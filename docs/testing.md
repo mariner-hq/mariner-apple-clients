@@ -1,0 +1,114 @@
+# Testing and verification harness
+
+`mariner-ios` mirrors the server repo's engineering harness: ADRs in
+`.agents/decisions/` with real executable guards, and a scoped verification
+orchestrator in `scripts/verify.sh` with standalone gates in `scripts/verify/`.
+
+## Run verification
+
+```sh
+bash scripts/verify.sh          # scoped to changed paths vs HEAD
+bash scripts/verify.sh --all    # everything (release gate)
+bash scripts/verify.sh --list --scope=app
+bash scripts/verify.sh --only=kit-test
+bash scripts/verify.sh --skip=ios-build
+bash scripts/verify.sh --base=origin/main
+```
+
+Scopes are detected from changed paths (staged + unstaged + untracked):
+
+| Changed path | Gates |
+|---|---|
+| `.agents/**`, `docs/**`, `AGENTS.md`, `README.md`, `scripts/**` | `guards` (always) |
+| `Packages/MarinerKit/**` | `guards`, `kit-test` |
+| `Mariner/**` | `guards`, `ios-build` |
+| `project.yml`, `Mariner.xcodeproj/**` | `guards`, `ios-build`, `project-drift` |
+
+`--scope=kit|app|docs|all` forces a scope. `--only=` / `--skip=` override
+selection by gate name. Logs land in `.build/verify-logs/` (gitignored).
+
+## Gates
+
+| Gate | Script | What it proves |
+|---|---|---|
+| `guards` | `scripts/verify/guards.sh` | ADR front-matter/index/enforcement clean (`adr.py check`) + every declared guard passes (`scripts/adr/run-guards.sh`) |
+| `kit-test` | `scripts/verify/kit-test.sh` | Swift Testing suite in `Packages/MarinerKit/Tests` passes with Xcode's Swift toolchain |
+| `ios-build` | `scripts/verify/ios-build.sh` | `xcodebuild` builds the `Mariner` scheme for `generic/platform=iOS Simulator` with `CODE_SIGNING_ALLOWED=NO`; compiler warnings fail the gate |
+| `project-drift` | `scripts/verify/project-drift.sh` | `xcodegen generate` from `project.yml` reproduces the committed `Mariner.xcodeproj` byte-for-byte |
+
+The verify scripts auto-select `/Applications/Xcode.app/Contents/Developer`
+when `xcode-select` still points at CommandLineTools; use
+`sudo xcode-select -s /Applications/Xcode.app/Contents/Developer` permanently.
+
+## ADR guards
+
+`scripts/adr/adr.py check` validates every ADR's front-matter, H1, required
+Rule/Enforcement sections, 90-line budget, generated index and that every
+`enforced_by` path exists (scripts executable; test-backed files contain
+`@Test`/test markers). `scripts/adr/run-guards.sh` executes every guard script
+declared in the index.
+
+Guards in this repo:
+
+| ADR | Guard | Enforces |
+|---|---|---|
+| premise | `premise.sh` | pre-1.0 + no-breaking-changes posture |
+| 000 | `adr-000.sh` | Swift 6 / strict concurrency settings, platform floors, no committed user state |
+| 001 | `adr-001.sh` | local MarinerKit package for iOS/macOS/tvOS, app depends on it, kit stays free of UIKit/AppKit |
+| 002 | `adr-002.sh` | URLSession/URLRequest/auth headers only in `MarinerKit/API`; credential host scoping; contextual 401 mapping; TLS hint |
+| 003 | `adr-003.sh` | Keychain device-only persistence, no secrets in UserDefaults/@AppStorage, no persisted password, single SessionStore authority |
+| 004 | `adr-004.sh` | test target exists, Swift Testing only, no skipped/focused tests, key symbols exercised |
+| 005 | `adr-005.sh` | no raw colour literals outside `MarinerPalette`; palette parity test; Port Light mark; required tokens |
+| 006 | `adr-006.sh` | PascalCase source names, no Utils/Helpers/Common, no `try!`/`as!`/`fatalError`/`print`, 800-line budget |
+| 007 | `adr-007.sh` | no remote Swift packages or suppressed warnings |
+| 008 | `adr-008.sh` | verify.sh + all gates exist, executable and wired with required flags |
+| 009 | `adr-009.sh` | ADR index current, required docs present, README/AGENTS link the decision record, no em dash character (U+2014) or entity forms anywhere |
+
+ADR-010 (accessibility and platform idioms) is `status: policy`:
+reviewed, not machine-enforced.
+
+## Unit tests (`MarinerKit`)
+
+- Framework: **Swift Testing** (`import Testing`, `@Suite`, `@Test`,
+  `#expect`, `#require`). No XCTest unless an ADR allows it.
+- Run: `swift test --package-path Packages/MarinerKit` (or
+  `bash scripts/verify/kit-test.sh`).
+- Network stubbing: `MockURLProtocol` + `makeStubURLSession()` +
+  `RequestBox`. The stub handler is process-global, so **all** network/session
+  tests live inside one `@Suite("Network", .serialized)` container; reset the
+  handler with `defer { MockURLProtocol.setHandler(nil) }`.
+- Suites today:
+  - `ServerAddressTests` -- scheme defaulting, path prefix, query/fragment trimming, rejection.
+  - `ModelDecodingTests` -- real-shaped auth + home fixtures, `LibraryEntry` discrimination, progress invariants.
+  - `NetworkTests/ClientTests` -- login request/body/device-cookie extraction, bearer + device headers, base-path resolution, 401 (session vs login credentials), 429 Retry-After, 422 server message, TLS mismatch hint, external image credential isolation.
+  - `NetworkTests/SessionStoreTests` -- sign-in/persist/sign-out, invalid address rejection, restore, validation refresh, expiry clearing, offline retention.
+  - `MarinerPaletteTests` -- hex parity of every baseline token with `themes/mariner-dark.json`.
+
+When adding a client method: add a fixture decode test + a request/response
+test in the `Network` suite. When adding a pure view-model rule: put it in
+`MarinerKit` or a testable app `lib` file and test it without SwiftUI.
+
+## App / simulator checks
+
+`ios-build` proves compilation only. Before declaring a UI feature done, smoke
+test it:
+
+```sh
+# open the project (choose an iPhone simulator and Run)
+open Mariner.xcodeproj
+
+# or from the CLI with a booted simulator:
+xcodebuild -project Mariner.xcodeproj -scheme Mariner \
+  -destination 'platform=iOS Simulator,name=iPhone 18 Pro' \
+  -derivedDataPath /tmp/mariner-ios-derived CODE_SIGNING_ALLOWED=NO build
+xcrun simctl boot 'iPhone 18 Pro'
+xcrun simctl install booted /tmp/mariner-ios-derived/Build/Products/Debug-iphonesimulator/Mariner.app
+xcrun simctl launch booted com.marinerhq.mariner
+xcrun simctl io booted screenshot /tmp/mariner.png
+```
+
+Local server: run the [Mariner server](https://github.com/mariner-hq/mariner)
+from its repository, using its Docker container (`mariner` on `:7797`, plain
+HTTP) or `cargo run`. The login screen default server is
+`http://localhost:7797`; the simulator shares the Mac's `localhost`. Physical
+devices need the Mac's LAN IP and a signing team in Xcode.

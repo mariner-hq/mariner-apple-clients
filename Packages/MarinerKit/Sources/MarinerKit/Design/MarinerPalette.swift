@@ -3,7 +3,7 @@ import SwiftUI
 /// Design tokens mirrored from `themes/mariner-dark.json` in the server repo
 /// (`designs/design-system.md`). Dark is the default Mariner package; sea-glass
 /// is the single accent. Palette packages are resolved server-side per profile
-/// in a later milestone — components consume these semantic names so a dynamic
+/// in a later milestone -- components consume these semantic names so a dynamic
 /// theme can replace them without touching feature code.
 public enum MarinerPalette {
     public static let background = Color(hex: 0x131314)

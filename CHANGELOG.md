@@ -1,0 +1,36 @@
+# Changelog
+
+All notable changes to Mariner for Apple platforms are documented here. The
+format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the
+project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Added
+
+- Sign-in against a Mariner server with bearer-session and device-token
+  handling; Keychain session restore validated once via `/api/v1/auth/me`;
+  sign-out and expiry handling.
+- Home feed with Hearth-style spotlight (Continue Watching, then Featured),
+  Continue Watching and Up Next rails with progress, Featured, My Favorites,
+  and per-library Recently Added rails, preserving server order.
+- Authenticated artwork loading with in-memory caching and the Port Light
+  fallback mark.
+- Libraries list and Account tab (profile, server, role, sign-out).
+- Mariner dark palette tokens and Port Light app mark/icons.
+- Shared `MarinerKit` package supporting iOS 18, macOS 15 and tvOS 18.
+- Harness: ADRs in `.agents/decisions/` with executable guards, scoped
+  `scripts/verify.sh` with `guards`, `kit-test`, `ios-build` and
+  `project-drift`, `AGENTS.md`, `CONTRIBUTING.md`, `SECURITY.md`,
+  `CODE_OF_CONDUCT.md`, `NOTICE`, dual licenses and GitHub templates.
+
+### Fixed
+
+- Rejected login now surfaces the server's invalid-credentials message instead
+  of the session-expiry notice.
+- TLS handshake failure against a plain-HTTP server explains the `http://`
+  hint.
+
+## [0.1.0]: 2026-12-17
+
+Initial scaffold of the native Apple client for Mariner.
