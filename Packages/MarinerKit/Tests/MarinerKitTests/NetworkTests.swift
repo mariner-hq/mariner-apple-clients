@@ -664,6 +664,216 @@ struct NetworkTests {
             #expect((favBody["scope"] as? [String: Any])?["kind"] as? String == "favorites")
         }
 
+        @Test("viewer management endpoints update profile, password and PIN")
+        func viewerManagementEndpoints() async throws {
+            let log = RequestLog()
+            let userJSON = #"{"id":"p1","display_name":"Nour Updated","kind":"standard","max_content_rating":"PG-13"}"#
+            MockURLProtocol.setHandler { request in
+                log.append(request)
+                let path = request.url?.path ?? ""
+                if path == "/api/v1/me/profile" { return .init(json: userJSON) }
+                if path == "/api/v1/me/password" { return .init(json: #"{"status":"password_changed"}"#) }
+                if path == "/api/v1/me/stats" {
+                    return .init(json: #"{"total_watched_seconds":5400,"total_completed_items":3,"total_plays":4,"monthly":[{"month":"2026-11","watched_seconds":3600}]}"#)
+                }
+                if path == "/api/v1/me/devices" {
+                    return .init(json: #"[{"id":"d1","kind":"web","name":"Living room TV","platform":"iOS","active_session_count":1,"session_count":2,"last_seen_at":1700000000,"user_id":"u1"}]"#)
+                }
+                if path == "/api/v1/me/devices/d1/revoke" { return .init(status: 204, headers: [:], body: Data()) }
+                if path == "/api/v1/auth/pin-override" {
+                    return .init(status: 401, json: #"{"code":"unauthorized","message":"incorrect PIN"}"#)
+                }
+                return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+            }
+            defer { MockURLProtocol.setHandler(nil) }
+
+            let client = MarinerClient(baseURL: baseURL, token: "t", session: makeStubURLSession())
+            let profile = try await client.updateProfile(displayName: "Nour Updated", avatarKey: "38")
+            #expect(profile.displayName == "Nour Updated")
+            let profileRequest = try #require(log.requests.first(where: { $0.url?.path == "/api/v1/me/profile" }))
+            let profileBody = try #require(JSONSerialization.jsonObject(with: requestBodyData(profileRequest)) as? [String: Any])
+            #expect(profileBody["display_name"] as? String == "Nour Updated")
+            #expect(profileBody["avatar_key"] as? String == "38")
+
+            try await client.changePassword(currentPassword: "old", newPassword: "new-password")
+            let passwordRequest = try #require(log.requests.first(where: { $0.url?.path == "/api/v1/me/password" }))
+            let passwordBody = try #require(JSONSerialization.jsonObject(with: requestBodyData(passwordRequest)) as? [String: Any])
+            #expect(passwordBody["current_password"] as? String == "old")
+            #expect(passwordBody["new_password"] as? String == "new-password")
+
+            let stats = try await client.userStats()
+            #expect(stats.totalCompletedItems == 3)
+            #expect(stats.monthly.first?.month == "2026-11")
+
+            let devices = try await client.devices()
+            #expect(devices.first?.displayName == "Living room TV")
+            #expect(devices.first?.activeSessionCount == 1)
+            try await client.revokeDevice(id: "d1")
+            let revoke = try #require(log.requests.first(where: { $0.url?.path == "/api/v1/me/devices/d1/revoke" }))
+            #expect(revoke.httpMethod == "POST")
+
+            do {
+                try await client.overridePin("9999")
+                Issue.record("expected wrong PIN to throw")
+            } catch let error as MarinerError {
+                if case let .server(status, _, _) = error {
+                    #expect(status == 401)
+                } else {
+                    Issue.record("expected credential-style server error, got \(error)")
+                }
+            }
+        }
+
+        @Test("collections, activity and smart playlist endpoints use expected routes")
+        func collectionsActivityPlaylistsEndpoints() async throws {
+            let log = RequestLog()
+            MockURLProtocol.setHandler { request in
+                log.append(request)
+                let path = request.url?.path ?? ""
+                if path == "/api/v1/collections" {
+                    if request.httpMethod == "POST" {
+                        return .init(json: #"{"id":"c2","name":"New","item_count":0,"created_at":1,"updated_at":2}"#)
+                    }
+                    return .init(json: #"[{"id":"c1","name":"Comfort","item_count":2,"contains_target":true,"created_at":1,"updated_at":2}]"#)
+                }
+                if path == "/api/v1/collections/c1" || path == "/api/v1/collections/c2" {
+                    if request.httpMethod == "DELETE" { return .init(status: 204, headers: [:], body: Data()) }
+                    return .init(json: #"{"id":"c1","name":"Renamed","item_count":2,"created_at":1,"updated_at":2}"#)
+                }
+                if path == "/api/v1/collections/c1/items" || path.hasPrefix("/api/v1/collections/c1/items/") {
+                    return .init(status: 204, headers: [:], body: Data())
+                }
+                if path == "/api/v1/activity-feed" {
+                    return .init(json: #"{"items":[{"id":"a1","event_name":"library.scan_completed","event_data":{},"created_at":1700000000}],"total":1}"#)
+                }
+                if path == "/api/v1/smart-playlists" {
+                    if request.httpMethod == "POST" {
+                        return .init(json: #"{"id":"sp1","name":"Recent","rules":{"kind":"clause","field":"kind","operator":"eq","value":{"type":"text","value":"movie"}},"sorts":["added_desc"],"created_at":1,"updated_at":2}"#)
+                    }
+                    return .init(json: #"[{"id":"sp1","name":"Recent","rules":null,"sorts":null,"created_at":1,"updated_at":2}]"#)
+                }
+                if path == "/api/v1/smart-playlists/sp1" {
+                    if request.httpMethod == "DELETE" { return .init(status: 204, headers: [:], body: Data()) }
+                    return .init(json: #"{"id":"sp1","name":"Renamed","rules":null,"sorts":null,"created_at":1,"updated_at":2}"#)
+                }
+                if path == "/api/v1/smart-playlists/sp1/items" {
+                    return .init(json: #"{"items":[{"kind":"movie","item":{"id":"m1","library_id":"lib","title":"One","favorited":false}}],"total":1,"offset":0,"limit":40,"next_cursor":null}"#)
+                }
+                return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+            }
+            defer { MockURLProtocol.setHandler(nil) }
+
+            let client = MarinerClient(baseURL: baseURL, token: "t", session: makeStubURLSession())
+            let collections = try await client.collections(containsItemId: "m1")
+            #expect(collections.first?.containsTarget == true)
+            let collectionsRequest = try #require(log.requests.first(where: { $0.url?.path == "/api/v1/collections" }))
+            let collectionsURL = try #require(collectionsRequest.url)
+            let components = try #require(URLComponents(url: collectionsURL, resolvingAgainstBaseURL: false))
+            #expect(components.queryItems?.contains(URLQueryItem(name: "contains_item_id", value: "m1")) == true)
+            let created = try await client.createCollection(name: "New")
+            #expect(created.name == "New")
+            _ = try await client.renameCollection(id: "c1", name: "Renamed")
+            try await client.addCollectionItem(collectionId: "c1", itemId: "m1")
+            try await client.addCollectionShow(collectionId: "c1", showId: "s1")
+            let showAdd = try #require(log.requests.last(where: { $0.url?.path == "/api/v1/collections/c1/items" }))
+            let showBody = try #require(JSONSerialization.jsonObject(with: requestBodyData(showAdd)) as? [String: Any])
+            #expect(showBody["show_id"] as? String == "s1")
+            try await client.removeCollectionItem(collectionId: "c1", itemId: "m1")
+            try await client.deleteCollection(id: "c2")
+
+            let feed = try await client.activityFeed(page: 0, perPage: 50)
+            #expect(feed.items.first?.eventName == "library.scan_completed")
+
+            let playlists = try await client.smartPlaylists()
+            #expect(playlists.first?.rules == .null)
+            let newPlaylist = try await client.createSmartPlaylist(
+                name: "Recent",
+                rules: BrowseFilter(kind: "movie").node?.jsonValue,
+                sorts: ["added_desc"]
+            )
+            #expect(newPlaylist.id == "sp1")
+            let createRequest = try #require(log.requests.first(where: { $0.url?.path == "/api/v1/smart-playlists" && $0.httpMethod == "POST" }))
+            let createBody = try #require(JSONSerialization.jsonObject(with: requestBodyData(createRequest)) as? [String: Any])
+            #expect(createBody["sorts"] as? [String] == ["added_desc"])
+            _ = try await client.updateSmartPlaylist(id: "sp1", name: "Renamed", rules: nil, sorts: [])
+            let items = try await client.smartPlaylistItems(id: "sp1")
+            #expect(items.items.count == 1)
+            try await client.deleteSmartPlaylist(id: "sp1")
+        }
+
+        @Test("party endpoints and room SSE events decode")
+        func partyEndpointsAndStream() async throws {
+            let detailJSON = #"{"id":"p1","item_id":"m1","item_title":"Arrival","poster_url":"/art.jpg","state":"lobby","created_by":{"user_id":"u1","display_name":"Nour","avatar_key":null},"seats":[{"user_id":"u1","display_name":"Nour","ready":false,"connected":true,"avatar_key":null}],"duration_seconds":6960,"recent_chat":[],"transport":null}"#
+            let liveJSON = #"{"id":"p1","item_id":"m1","item_title":"Arrival","poster_url":"/art.jpg","state":"live","created_by":{"user_id":"u1","display_name":"Nour","avatar_key":null},"seats":[{"user_id":"u1","display_name":"Nour","ready":true,"connected":true,"avatar_key":null}],"duration_seconds":6960,"recent_chat":[],"transport":{"playing":true,"position_seconds":12,"session":{"session_id":"hs1","session_start_seconds":0,"tier_names":["1080p"],"subtitle_track_id":null}}}"#
+            let sse = "event: party.chat\ndata: {\"event\":\"party.chat\",\"message\":{\"id\":1,\"kind\":\"text\",\"user_id\":\"u1\",\"display_name\":\"Nour\",\"body\":\"Hi\"}}\n\nevent: party.ended\ndata: {\"event\":\"party.ended\",\"reason\":\"stream_failed\"}\n\n"
+            let log = RequestLog()
+            MockURLProtocol.setHandler { request in
+                log.append(request)
+                let path = request.url?.path ?? ""
+                if path == "/api/v1/parties" {
+                    if request.httpMethod == "POST" { return .init(json: detailJSON) }
+                    return .init(json: #"[{"id":"p1","item_id":"m1","item_title":"Arrival","poster_url":"/art.jpg","state":"lobby","seat_count":1,"created_by_name":"Nour"}]"#)
+                }
+                if path == "/api/v1/parties/p1" { return .init(json: detailJSON) }
+                if path == "/api/v1/parties/p1/join" || path == "/api/v1/parties/p1/ready" { return .init(json: detailJSON) }
+                if path == "/api/v1/parties/p1/start" { return .init(json: liveJSON) }
+                if path == "/api/v1/parties/p1/leave" || path == "/api/v1/parties/p1/chat" || path == "/api/v1/parties/p1/control" {
+                    return .init(status: 204, headers: [:], body: Data())
+                }
+                if path == "/api/v1/parties/p1/events" {
+                    return .init(status: 200, headers: ["Content-Type": "text/event-stream"], body: Data(sse.utf8))
+                }
+                return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+            }
+            defer { MockURLProtocol.setHandler(nil) }
+
+            let client = MarinerClient(baseURL: baseURL, token: "t", session: makeStubURLSession())
+            let parties = try await client.parties()
+            #expect(parties.first?.isLive == false)
+            let created = try await client.createParty(itemId: "m1")
+            #expect(created.id == "p1")
+            let joined = try await client.joinParty(id: "p1")
+            #expect(joined.seats.first?.ready == false)
+            _ = try await client.setPartyReady(id: "p1", ready: true)
+            let readyRequest = try #require(log.requests.first(where: { $0.url?.path == "/api/v1/parties/p1/ready" }))
+            let readyBody = try #require(JSONSerialization.jsonObject(with: requestBodyData(readyRequest)) as? [String: Any])
+            #expect(readyBody["ready"] as? Bool == true)
+            let started = try await client.startParty(id: "p1")
+            #expect(started.isLive)
+            #expect(started.transport?.session?.sessionId == "hs1")
+            try await client.sendPartyChat(id: "p1", kind: .text, body: "Hi")
+            let chatRequest = try #require(log.requests.first(where: { $0.url?.path == "/api/v1/parties/p1/chat" }))
+            let chatBody = try #require(JSONSerialization.jsonObject(with: requestBodyData(chatRequest)) as? [String: Any])
+            #expect(chatBody["kind"] as? String == "text")
+            #expect(chatBody["body"] as? String == "Hi")
+            try await client.controlParty(id: "p1", action: .seek(position: 42.5))
+            let controlRequest = try #require(log.requests.first(where: { $0.url?.path == "/api/v1/parties/p1/control" }))
+            let controlBody = try #require(JSONSerialization.jsonObject(with: requestBodyData(controlRequest)) as? [String: Any])
+            #expect(controlBody["action"] as? String == "seek")
+            #expect(controlBody["position"] as? Double == 42.5)
+            try await client.controlParty(id: "p1", action: .setSubtitle(trackId: "t1"))
+            let subtitleRequest = try #require(log.requests.last(where: { $0.url?.path == "/api/v1/parties/p1/control" }))
+            let subtitleBody = try #require(JSONSerialization.jsonObject(with: requestBodyData(subtitleRequest)) as? [String: Any])
+            #expect(subtitleBody["track_id"] as? String == "t1")
+            try await client.leaveParty(id: "p1")
+
+            var events: [PartyRoomEvent] = []
+            for try await event in client.partyEventStream(id: "p1") {
+                events.append(event)
+            }
+            #expect(events.count == 2)
+            if case let .chat(message) = events.first {
+                #expect(message.body == "Hi")
+            } else {
+                Issue.record("expected chat event first")
+            }
+            if case let .ended(reason) = events.last {
+                #expect(reason == "stream_failed")
+            } else {
+                Issue.record("expected ended event last")
+            }
+        }
+
         @Test("does not leak credentials to an absolute third-party image URL")
         func externalImageOmitsAuth() async throws {
             let box = RequestBox()
@@ -994,6 +1204,31 @@ struct NetworkTests {
             #expect(store.localURL(for: "m1") == nil)
             let delete = try #require(log.requests.first(where: { $0.httpMethod == "DELETE" }))
             #expect(delete.url?.path == "/api/v1/downloads/d1")
+        }
+
+        @Test("PartiesStore creates, joins, starts and leaves a lobby")
+        func partiesStore() async throws {
+            let lobby = #"{"id":"p1","item_id":"m1","item_title":"Arrival","poster_url":"/art.jpg","state":"lobby","created_by":{"user_id":"u1","display_name":"Nour","avatar_key":null},"seats":[{"user_id":"u1","display_name":"Nour","ready":true,"connected":true,"avatar_key":null}],"duration_seconds":6960,"recent_chat":[],"transport":null}"#
+            let live = #"{"id":"p1","item_id":"m1","item_title":"Arrival","poster_url":"/art.jpg","state":"live","created_by":{"user_id":"u1","display_name":"Nour","avatar_key":null},"seats":[{"user_id":"u1","display_name":"Nour","ready":true,"connected":true,"avatar_key":null}],"duration_seconds":6960,"recent_chat":[],"transport":{"playing":true,"position_seconds":0,"session":{"session_id":"hs1","session_start_seconds":0,"tier_names":["1080p"],"subtitle_track_id":null}}}"#
+            MockURLProtocol.setHandler { request in
+                let path = request.url?.path ?? ""
+                if path.hasSuffix("/start") { return .init(json: live) }
+                if path == "/api/v1/parties/p1/leave" { return .init(status: 204, headers: [:], body: Data()) }
+                return .init(json: lobby)
+            }
+            defer { MockURLProtocol.setHandler(nil) }
+
+            let store = PartiesStore()
+            let created = await store.create(itemId: "m1", client: client())
+            #expect(created?.id == "p1")
+            #expect(store.summaries.first?.id == "p1")
+            await store.setReady(id: "p1", ready: true, client: client())
+            #expect(store.detail?.seats.first?.ready == true)
+            await store.start(id: "p1", client: client())
+            #expect(store.detail?.isLive == true)
+            #expect(store.detail?.transport?.session?.sessionId == "hs1")
+            await store.leave(id: "p1", client: client())
+            #expect(store.detail == nil)
         }
 
     }

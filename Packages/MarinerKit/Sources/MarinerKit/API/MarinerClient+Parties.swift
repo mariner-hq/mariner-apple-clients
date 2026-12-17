@@ -110,22 +110,35 @@ extension MarinerClient {
                         throw MarinerError.server(status: http.statusCode, code: nil, message: AppLanguage.strings.requestFailed(status: http.statusCode))
                     }
                     var dataLines: [String] = []
+
+                    func flush() {
+                        guard !dataLines.isEmpty else { return }
+                        let payload = dataLines.joined(separator: "\n")
+                        if let event = PartyRoomEvent.parse(Data(payload.utf8)) {
+                            continuation.yield(event)
+                            dataLines = []
+                        }
+                    }
+
                     for try await line in bytes.lines {
                         if line.isEmpty {
-                            if !dataLines.isEmpty {
-                                let payload = dataLines.joined(separator: "\n")
-                                dataLines = []
-                                if let event = PartyRoomEvent.parse(Data(payload.utf8)) {
-                                    continuation.yield(event)
-                                }
-                            }
+                            flush()
+                            dataLines = []
+                            continue
+                        }
+                        if line.hasPrefix("event:") {
+                            flush()
                             continue
                         }
                         if line.hasPrefix("data:") {
                             let value = line.dropFirst(5)
                             dataLines.append(value.hasPrefix(" ") ? String(value.dropFirst()) : String(value))
+                            // A complete JSON payload can be yielded immediately:
+                            // some line decoders skip the blank separator line.
+                            flush()
                         }
                     }
+                    flush()
                     continuation.finish()
                 } catch is CancellationError {
                     continuation.finish()
