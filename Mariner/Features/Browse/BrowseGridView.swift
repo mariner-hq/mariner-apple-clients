@@ -9,6 +9,7 @@ struct BrowseGridView: View {
     let client: MarinerClient
     @Environment(SessionStore.self) private var session
     @State private var store: BrowseStore
+    @State private var isListView = false
 
     init(scope: BrowseScope, title: String, initialSort: BrowseSort, client: MarinerClient) {
         self.scope = scope
@@ -32,7 +33,14 @@ struct BrowseGridView: View {
         .marinerScreenBackground()
         .marinerDetailChrome(title: title)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                Button {
+                    isListView.toggle()
+                } label: {
+                    Image(systemName: isListView ? "square.grid.2x2" : "list.bullet")
+                        .frame(minWidth: 44, minHeight: 44)
+                }
+                .accessibilityLabel(isListView ? strings.browse.gridView : strings.browse.listView)
                 sortMenu
             }
         }
@@ -106,12 +114,23 @@ struct BrowseGridView: View {
                     }
                 }
 
-                LazyVGrid(columns: columns, alignment: .leading, spacing: 18) {
-                    ForEach(store.items) { entry in
-                        NavigationLink(value: AppRoute(entry: entry)) {
-                            PosterCardView(data: entry.posterCardData, client: client)
+                if isListView {
+                    LazyVStack(spacing: 8) {
+                        ForEach(store.items) { entry in
+                            NavigationLink(value: AppRoute(entry: entry)) {
+                                BrowseListRow(data: entry.posterCardData, client: client)
+                            }
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
+                    }
+                } else {
+                    LazyVGrid(columns: columns, alignment: .leading, spacing: 18) {
+                        ForEach(store.items) { entry in
+                            NavigationLink(value: AppRoute(entry: entry)) {
+                                PosterCardView(data: entry.posterCardData, client: client)
+                            }
+                            .buttonStyle(.plain)
+                        }
                     }
                 }
 
@@ -147,5 +166,50 @@ struct BrowseGridView: View {
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .fill(MarinerPalette.error.opacity(0.1))
         )
+    }
+}
+
+private struct BrowseListRow: View {
+    let data: PosterCardData
+    let client: MarinerClient
+
+    var body: some View {
+        HStack(spacing: 12) {
+            RemoteImage(path: data.artPath, client: client)
+                .frame(width: 56, height: 84)
+                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .stroke(MarinerPalette.outlineVariant.opacity(0.35), lineWidth: 1)
+                )
+            VStack(alignment: .leading, spacing: 3) {
+                Text(data.title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(MarinerPalette.textFoam)
+                    .lineLimit(2)
+                if let subtitle = data.subtitle {
+                    Text(subtitle)
+                        .font(.caption)
+                        .foregroundStyle(MarinerPalette.textMuted)
+                        .lineLimit(1)
+                }
+            }
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(MarinerPalette.textMuted)
+                .accessibilityHidden(true)
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(MarinerPalette.surfaceContainer)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .stroke(MarinerPalette.outlineVariant.opacity(0.35), lineWidth: 1)
+        )
+        .accessibilityElement(children: .combine)
     }
 }

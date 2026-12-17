@@ -167,6 +167,8 @@ public struct AppStrings: Sendable {
         public let newestYear: String
         public let marinerScore: String
         public let newestRelease: String
+        public let gridView: String
+        public let listView: String
     }
 
     public struct Detail: Sendable {
@@ -441,7 +443,9 @@ public struct AppStrings: Sendable {
             highestRated: "Highest rated",
             newestYear: "Newest year",
             marinerScore: "Mariner score",
-            newestRelease: "Newest release"
+            newestRelease: "Newest release",
+            gridView: "Grid",
+            listView: "List"
         ),
         detail: Detail(
             loadingDetails: "Loading details...",

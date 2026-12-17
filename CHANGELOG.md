@@ -47,6 +47,7 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Activity feed page with paginated library, playback and account events.
 - Account editing: display-name update, self-service password change, a
   watch-stats summary card and a device list with revoke.
+- Browse grid/list view toggle with localized labels.
 - Account tab (profile, server, role, sign-out).
 - Mariner dark palette tokens and Port Light app mark/icons.
 - Shared `MarinerKit` package supporting iOS 18, macOS 15 and tvOS 18.

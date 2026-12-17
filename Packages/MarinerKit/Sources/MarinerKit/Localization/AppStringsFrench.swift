@@ -76,7 +76,9 @@ extension AppStrings {
             highestRated: "Mieux notés",
             newestYear: "Année la plus récente",
             marinerScore: "Score Mariner",
-            newestRelease: "Sortie la plus récente"
+            newestRelease: "Sortie la plus récente",
+            gridView: "Grille",
+            listView: "Liste"
         ),
         detail: Detail(
             loadingDetails: "Chargement des détails...",
