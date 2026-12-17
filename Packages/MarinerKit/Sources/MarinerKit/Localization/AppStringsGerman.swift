@@ -348,7 +348,10 @@ extension AppStrings {
             pinLabel: "Eltern-PIN",
             unlock: "Entsperren",
             pinError: "Diese PIN stimmt nicht. Versuche es erneut.",
-            pinUnlocked: "Eingeschränkte Inhalte für diese Sitzung entsperrt."
+            pinUnlocked: "Eingeschränkte Inhalte für diese Sitzung entsperrt.",
+            avatarTitle: "Avatar",
+            avatarHint: "Wähle ein Porträt für dein Profil.",
+            avatarInitials: "Initialen"
         ),
         player: Player(
             preparing: "Wiedergabe wird vorbereitet...",

@@ -394,6 +394,9 @@ public struct AppStrings: Sendable {
         public let unlock: String
         public let pinError: String
         public let pinUnlocked: String
+        public let avatarTitle: String
+        public let avatarHint: String
+        public let avatarInitials: String
     }
 
     public struct Player: Sendable {

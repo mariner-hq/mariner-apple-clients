@@ -348,7 +348,10 @@ extension AppStrings {
             pinLabel: "PIN parental",
             unlock: "Desbloquear",
             pinError: "Esse PIN não confere. Tente novamente.",
-            pinUnlocked: "Conteúdo restrito desbloqueado para esta sessão."
+            pinUnlocked: "Conteúdo restrito desbloqueado para esta sessão.",
+            avatarTitle: "Avatar",
+            avatarHint: "Escolha um retrato para o seu perfil.",
+            avatarInitials: "Iniciais"
         ),
         player: Player(
             preparing: "Preparando a reprodução...",

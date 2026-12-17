@@ -348,7 +348,10 @@ extension AppStrings {
             pinLabel: "Parental PIN",
             unlock: "Unlock",
             pinError: "That PIN didn't match. Try again.",
-            pinUnlocked: "Restricted content unlocked for this session."
+            pinUnlocked: "Restricted content unlocked for this session.",
+            avatarTitle: "Avatar",
+            avatarHint: "Choose a portrait for your profile.",
+            avatarInitials: "Initials"
         ),
         player: Player(
             preparing: "Preparing playback...",

@@ -348,7 +348,10 @@ extension AppStrings {
             pinLabel: "Code PIN parental",
             unlock: "Déverrouiller",
             pinError: "Ce code PIN ne correspond pas. Réessayez.",
-            pinUnlocked: "Contenu restreint déverrouillé pour cette session."
+            pinUnlocked: "Contenu restreint déverrouillé pour cette session.",
+            avatarTitle: "Avatar",
+            avatarHint: "Choisissez un portrait pour votre profil.",
+            avatarInitials: "Initiales"
         ),
         player: Player(
             preparing: "Préparation de la lecture...",

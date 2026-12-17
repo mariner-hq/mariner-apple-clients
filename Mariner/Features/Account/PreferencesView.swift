@@ -44,6 +44,7 @@ struct PreferencesView: View {
                         .font(.footnote)
                         .foregroundStyle(MarinerPalette.error)
                 }
+                let autoplayOff = store.preferences.first(where: { $0.key == "playback.autoplay_next" })?.boolValue == false
                 ForEach(sections, id: \.self) { section in
                     let items = store.preferences(in: section)
                     if !items.isEmpty {
@@ -59,6 +60,7 @@ struct PreferencesView: View {
                                     PreferenceRow(
                                         pref: pref,
                                         isSaving: store.savingKeys.contains(pref.key),
+                                        isDisabled: autoplayOff && pref.key == "playback.next_up_wait",
                                         onChange: { value in
                                             Task { await store.set(pref, value: value, client: client) }
                                         },
@@ -89,6 +91,7 @@ struct PreferencesView: View {
 private struct PreferenceRow: View {
     let pref: PreferenceValue
     let isSaving: Bool
+    let isDisabled: Bool
     let onChange: (JSONValue) -> Void
     let onReset: () -> Void
 
@@ -110,8 +113,8 @@ private struct PreferenceRow: View {
                 }
             }
             control
-                .disabled(isSaving)
-                .opacity(isSaving ? 0.6 : 1)
+                .disabled(isSaving || isDisabled)
+                .opacity(isSaving || isDisabled ? 0.6 : 1)
         }
         .padding(.vertical, 2)
     }

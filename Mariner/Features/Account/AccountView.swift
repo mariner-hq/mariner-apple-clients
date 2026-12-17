@@ -27,6 +27,7 @@ struct AccountView: View {
     @State private var pinError: String?
     @State private var pinNotice: String?
     @State private var isUnlockingPin = false
+    @State private var showAvatarPicker = false
 
     private var user: User { session.user }
 
@@ -146,6 +147,13 @@ struct AccountView: View {
             .scrollIndicators(.hidden)
             .marinerScreenBackground()
                 .toolbar(.hidden, for: .navigationBar)
+            .sheet(isPresented: $showAvatarPicker) {
+                AvatarPickerView(
+                    client: session.client,
+                    currentKey: user.profile.avatarKey,
+                    displayName: user.profile.displayName
+                ) { _ in }
+            }
             .alert(strings.account.unlockPin, isPresented: $showPinPrompt) {
                 TextField(strings.account.pinLabel, text: $pin)
                     .keyboardType(.numberPad)
@@ -654,11 +662,28 @@ struct AccountView: View {
 
     private var profileCard: some View {
         HStack(spacing: 16) {
-            Text(initials)
-                .font(.system(size: 22, weight: .bold))
-                .foregroundStyle(MarinerPalette.onPrimary)
-                .frame(width: 64, height: 64)
-                .background(Circle().fill(MarinerPalette.accent))
+            Button {
+                showAvatarPicker = true
+            } label: {
+                Group {
+                    if let key = user.profile.avatarKey?.trimmedNonEmpty {
+                        RemoteImage(path: "/avatars/\(key).webp", client: session.client)
+                            .frame(width: 64, height: 64)
+                            .clipShape(Circle())
+                    } else {
+                        Text(initials)
+                            .font(.system(size: 22, weight: .bold))
+                            .foregroundStyle(MarinerPalette.onPrimary)
+                            .frame(width: 64, height: 64)
+                            .background(Circle().fill(MarinerPalette.accent))
+                    }
+                }
+                .overlay(
+                    Circle().stroke(MarinerPalette.outlineVariant.opacity(0.5), lineWidth: 1)
+                )
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(strings.account.avatarTitle)
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(user.effectiveDisplayName)

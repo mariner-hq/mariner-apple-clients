@@ -348,7 +348,10 @@ extension AppStrings {
             pinLabel: "رمز PIN الأبوي",
             unlock: "فتح",
             pinError: "رمز PIN غير صحيح. حاول مرة أخرى.",
-            pinUnlocked: "تم فتح المحتوى المقيّد لهذه الجلسة."
+            pinUnlocked: "تم فتح المحتوى المقيّد لهذه الجلسة.",
+            avatarTitle: "الصورة الرمزية",
+            avatarHint: "اختر صورة لملفك الشخصي.",
+            avatarInitials: "الأحرف الأولى"
         ),
         player: Player(
             preparing: "جارٍ تجهيز التشغيل...",
