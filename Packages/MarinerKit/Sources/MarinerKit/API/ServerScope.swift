@@ -21,17 +21,29 @@ struct ServerScope: Sendable {
         return segments.starts(with: mount) { $0.utf8.elementsEqual($1.utf8) }
     }
 
+    private static func effectivePort(of url: URL) -> Int? {
+        if let port = url.port { return port }
+        // Foundation also reports nil for an explicit port that overflows Int.
+        guard let components = URLComponents(url: url, resolvingAgainstBaseURL: true),
+              components.rangeOfPort == nil else { return nil }
+        switch url.scheme?.lowercased() {
+        case "https": return 443
+        case "http": return 80
+        default: return nil
+        }
+    }
+
     static func sameOrigin(_ lhs: URL, _ rhs: URL) -> Bool {
         lhs.scheme?.lowercased() == rhs.scheme?.lowercased()
             && lhs.host()?.lowercased() == rhs.host()?.lowercased()
-            && MarinerClient.effectivePort(of: lhs) == MarinerClient.effectivePort(of: rhs)
+            && effectivePort(of: lhs) == effectivePort(of: rhs)
     }
 
     static func isWebURL(_ url: URL) -> Bool {
         guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https",
               let host = url.host(), !host.isEmpty, !host.contains("%"),
               url.user == nil, url.password == nil,
-              let port = MarinerClient.effectivePort(of: url), (1...65535).contains(port)
+              let port = effectivePort(of: url), (1...65535).contains(port)
         else { return false }
         return true
     }

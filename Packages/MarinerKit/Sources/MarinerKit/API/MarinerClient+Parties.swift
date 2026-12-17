@@ -87,6 +87,7 @@ extension MarinerClient {
         AsyncThrowingStream { continuation in
             let task = Task {
                 do {
+                    try Task.checkCancellation()
                     let request = try partyEventsRequest(id: id)
                     let stream = longLivedSession()
                     defer { stream.invalidateAndCancel() }
@@ -94,11 +95,8 @@ extension MarinerClient {
                     guard let http = response as? HTTPURLResponse else {
                         throw MarinerError.invalidResponse
                     }
-                    if http.statusCode == 401 {
-                        throw MarinerError.unauthorized
-                    }
                     guard (200..<300).contains(http.statusCode) else {
-                        throw MarinerError.server(status: http.statusCode, code: nil, message: AppLanguage.strings.requestFailed(status: http.statusCode))
+                        throw Self.mapError(data: Data(), response: http, unauthorizedContext: .session)
                     }
                     var dataLines: [String] = []
 
@@ -112,6 +110,7 @@ extension MarinerClient {
                     }
 
                     for try await line in bytes.lines {
+                        try Task.checkCancellation()
                         if line.isEmpty {
                             flush()
                             dataLines = []
@@ -131,10 +130,8 @@ extension MarinerClient {
                     }
                     flush()
                     continuation.finish()
-                } catch is CancellationError {
-                    continuation.finish()
                 } catch {
-                    continuation.finish(throwing: error)
+                    continuation.finish(throwing: Self.transportError(error))
                 }
             }
             continuation.onTermination = { _ in task.cancel() }

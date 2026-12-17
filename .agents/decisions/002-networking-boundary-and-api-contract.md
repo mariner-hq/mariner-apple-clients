@@ -13,9 +13,9 @@ enforced_by:
 
 ## Rule
 
-1. **One networking boundary.** `Packages/MarinerKit/Sources/MarinerKit/API/MarinerClient.swift`
-   is the only code that builds `URLRequest`s, attaches auth headers or calls
-   `URLSession`. Views, stores and image wrappers call typed client methods;
+1. **One networking boundary.** `MarinerClient` and its extensions in
+   `MarinerKit/API` own request construction, credentials, response mapping,
+   execution and session configuration. Views, stores and image wrappers call typed client methods;
    they never construct API URLs or raw `fetch`/`URLSession` calls.
 2. **Typed endpoints and mirrored DTOs.** Each endpoint is an async method
    returning a `Decodable`, `Sendable` model that mirrors the server's
@@ -58,3 +58,6 @@ enforced_by:
 - 2026-12-17 -- credential scoping includes scheme, effective port and base
   path; cross-origin redirects strip credentials; GET-only retry policy;
   transport helpers stay confined to `MarinerKit/API` (guard enforced).
+- 2026-12-17 -- requests, responses, execution, downloads and sessions are
+  separate client extensions. Retry only bodyless GETs, at most eight attempts
+  with a 30-second backoff ceiling. Propagate cancellation as `CancellationError`.
