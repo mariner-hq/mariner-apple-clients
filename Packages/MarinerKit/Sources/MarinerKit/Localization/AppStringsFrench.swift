@@ -193,7 +193,11 @@ extension AppStrings {
             statsTitle: "Statistiques de visionnage",
             statsCompleted: "Titres terminés",
             statsPlays: "Lectures totales",
-            statsWatchTime: "Temps de visionnage"
+            statsWatchTime: "Temps de visionnage",
+            devicesTitle: "Appareils",
+            devicesCouldNotLoad: "Impossible de charger les appareils",
+            revokeDevice: "Révoquer",
+            sessionCountFormat: "%d actives"
         ),
         player: Player(
             preparing: "Préparation de la lecture...",

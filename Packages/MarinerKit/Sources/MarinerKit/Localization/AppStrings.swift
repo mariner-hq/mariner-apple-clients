@@ -227,6 +227,10 @@ public struct AppStrings: Sendable {
         public let statsCompleted: String
         public let statsPlays: String
         public let statsWatchTime: String
+        public let devicesTitle: String
+        public let devicesCouldNotLoad: String
+        public let revokeDevice: String
+        public let sessionCountFormat: String
     }
 
     public struct Player: Sendable {
@@ -554,7 +558,11 @@ public struct AppStrings: Sendable {
             statsTitle: "Watch stats",
             statsCompleted: "Completed titles",
             statsPlays: "Total plays",
-            statsWatchTime: "Watch time"
+            statsWatchTime: "Watch time",
+            devicesTitle: "Devices",
+            devicesCouldNotLoad: "Could not load devices",
+            revokeDevice: "Revoke",
+            sessionCountFormat: "%d active"
         ),
         player: Player(
             preparing: "Preparing playback...",

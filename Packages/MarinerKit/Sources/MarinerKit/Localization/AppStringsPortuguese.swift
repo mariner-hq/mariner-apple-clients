@@ -193,7 +193,11 @@ extension AppStrings {
             statsTitle: "Estatísticas de exibição",
             statsCompleted: "Títulos concluídos",
             statsPlays: "Total de reproduções",
-            statsWatchTime: "Tempo assistido"
+            statsWatchTime: "Tempo assistido",
+            devicesTitle: "Dispositivos",
+            devicesCouldNotLoad: "Não foi possível carregar os dispositivos",
+            revokeDevice: "Revogar",
+            sessionCountFormat: "%d ativas"
         ),
         player: Player(
             preparing: "Preparando a reprodução...",

@@ -193,7 +193,11 @@ extension AppStrings {
             statsTitle: "إحصائيات المشاهدة",
             statsCompleted: "العناوين المكتملة",
             statsPlays: "إجمالي مرات التشغيل",
-            statsWatchTime: "وقت المشاهدة"
+            statsWatchTime: "وقت المشاهدة",
+            devicesTitle: "الأجهزة",
+            devicesCouldNotLoad: "تعذّر تحميل الأجهزة",
+            revokeDevice: "إلغاء الوصول",
+            sessionCountFormat: "%d نشطة"
         ),
         player: Player(
             preparing: "جارٍ تجهيز التشغيل...",

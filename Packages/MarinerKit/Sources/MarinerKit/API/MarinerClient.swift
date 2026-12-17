@@ -301,6 +301,21 @@ public struct MarinerClient: Sendable {
         _ = try await send(request, as: ChangePasswordResponse.self).value
     }
 
+    /// `GET /api/v1/me/devices` -- the viewer's grouped client installations.
+    public func devices() async throws -> [UserDevice] {
+        let request = try makeRequest(path: "api/v1/me/devices")
+        return try await send(request, as: [UserDevice].self).value
+    }
+
+    /// `POST /api/v1/me/devices/{id}/revoke` -- revokes the device sessions.
+    public func revokeDevice(id: String) async throws {
+        let request = try makeRequest(
+            path: "api/v1/me/devices/\(pathComponent(id))/revoke",
+            method: "POST"
+        )
+        _ = try await perform(request)
+    }
+
     /// `GET /api/v1/me/stats` -- viewer watch statistics summary.
     public func userStats() async throws -> UserStats {
         let request = try makeRequest(path: "api/v1/me/stats")

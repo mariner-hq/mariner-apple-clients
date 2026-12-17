@@ -193,7 +193,11 @@ extension AppStrings {
             statsTitle: "Sehstatistik",
             statsCompleted: "Abgeschlossene Titel",
             statsPlays: "Wiedergaben gesamt",
-            statsWatchTime: "Sehzeit"
+            statsWatchTime: "Sehzeit",
+            devicesTitle: "Geräte",
+            devicesCouldNotLoad: "Geräte konnten nicht geladen werden",
+            revokeDevice: "Widerrufen",
+            sessionCountFormat: "%d aktiv"
         ),
         player: Player(
             preparing: "Wiedergabe wird vorbereitet...",
