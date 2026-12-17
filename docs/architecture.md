@@ -91,7 +91,7 @@ Decisions behind this layout are recorded in `.agents/decisions/` (read the
 | `GET/PUT/DELETE /api/v1/me/preferences` | registry-driven preferences screen; `PlaybackPreferences` feeds player defaults |
 | `/api/v1/items/{id}/download` + `/downloads` + `/{id}/cancel|retry|file` | download options, preparation polling, local offline copies and offline playback |
 | `/api/v1/parties` + `/{id}` + `join|leave|ready|start|control|chat|events` | watch-party list/lobby, SSE room events, synced live party playback and room chat |
-| `GET /api/v1/smart-playlists` + `/{id}/items` | smart playlist list and paginated results (creation/editing still web-managed) |
+| `/api/v1/smart-playlists` + `/{id}` + `/{id}/items` | smart playlist CRUD with shared filter chips/sort and paginated results |
 | `onboarding.tour_completed` preference | account-scoped first-run welcome tour state |
 | `GET /api/v1/me/devices` + `POST /api/v1/me/devices/{id}/revoke` | device list and per-device session revocation |
 | `GET /api/v1/.../images/{kind}` | authenticated artwork bytes; relative paths resolved against the server base URL |

@@ -195,7 +195,16 @@ extension AppStrings {
             title: "القوائم الذكية",
             emptyTitle: "لا توجد قوائم ذكية بعد",
             emptyMessage: "أنشئ قائمة ذكية في تطبيق مارينر على الويب وستظهر هنا.",
-            couldNotLoad: "تعذّر تحميل القوائم الذكية"
+            couldNotLoad: "تعذّر تحميل القوائم الذكية",
+            new: "قائمة ذكية جديدة",
+            edit: "تعديل القائمة الذكية",
+            namePlaceholder: "اسم القائمة",
+            save: "حفظ",
+            cancel: "إلغاء",
+            delete: "حذف",
+            deleteConfirm: "حذف هذه القائمة الذكية؟",
+            defaultSort: "الترتيب الافتراضي",
+            couldNotSave: "تعذّر حفظ القائمة الذكية"
         ),
         party: Party(
             title: "جلسات المشاهدة",

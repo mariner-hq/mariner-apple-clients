@@ -195,7 +195,16 @@ extension AppStrings {
             title: "Listes intelligentes",
             emptyTitle: "Aucune liste intelligente",
             emptyMessage: "Créez une liste intelligente dans l'application web Mariner et elle apparaîtra ici.",
-            couldNotLoad: "Impossible de charger les listes intelligentes"
+            couldNotLoad: "Impossible de charger les listes intelligentes",
+            new: "Nouvelle liste intelligente",
+            edit: "Modifier la liste intelligente",
+            namePlaceholder: "Nom de la liste",
+            save: "Enregistrer",
+            cancel: "Annuler",
+            delete: "Supprimer",
+            deleteConfirm: "Supprimer cette liste intelligente ?",
+            defaultSort: "Ordre par défaut",
+            couldNotSave: "Impossible d’enregistrer la liste intelligente"
         ),
         party: Party(
             title: "Soirées cinéma",

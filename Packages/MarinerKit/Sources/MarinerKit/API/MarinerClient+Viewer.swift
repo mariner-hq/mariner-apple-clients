@@ -60,10 +60,52 @@ extension MarinerClient {
         _ = try await perform(request)
     }
 
+    private struct SmartPlaylistBody: Encodable {
+        let name: String
+        let rules: JSONValue?
+        let sorts: [String]?
+    }
+
     /// `GET /api/v1/smart-playlists` -- viewer's saved smart playlists.
     public func smartPlaylists() async throws -> [SmartPlaylist] {
         let request = try makeRequest(path: "api/v1/smart-playlists")
         return try await send(request, as: [SmartPlaylist].self).value
+    }
+
+    /// `POST /api/v1/smart-playlists` -- create a saved smart playlist.
+    public func createSmartPlaylist(
+        name: String,
+        rules: JSONValue?,
+        sorts: [String]?
+    ) async throws -> SmartPlaylist {
+        let body = try encodeBody(SmartPlaylistBody(name: name, rules: rules, sorts: sorts))
+        let request = try makeRequest(path: "api/v1/smart-playlists", method: "POST", body: body)
+        return try await send(request, as: SmartPlaylist.self).value
+    }
+
+    /// `PUT /api/v1/smart-playlists/{id}` -- replace a smart playlist.
+    public func updateSmartPlaylist(
+        id: String,
+        name: String,
+        rules: JSONValue?,
+        sorts: [String]?
+    ) async throws -> SmartPlaylist {
+        let body = try encodeBody(SmartPlaylistBody(name: name, rules: rules, sorts: sorts))
+        let request = try makeRequest(
+            path: "api/v1/smart-playlists/\(pathComponent(id))",
+            method: "PUT",
+            body: body
+        )
+        return try await send(request, as: SmartPlaylist.self).value
+    }
+
+    /// `DELETE /api/v1/smart-playlists/{id}` -- delete a smart playlist.
+    public func deleteSmartPlaylist(id: String) async throws {
+        let request = try makeRequest(
+            path: "api/v1/smart-playlists/\(pathComponent(id))",
+            method: "DELETE"
+        )
+        _ = try await perform(request)
     }
 
     /// `GET /api/v1/smart-playlists/{id}/items` -- paginated playlist results.

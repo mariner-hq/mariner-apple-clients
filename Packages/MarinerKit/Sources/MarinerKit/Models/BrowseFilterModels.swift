@@ -83,6 +83,47 @@ public struct BrowseFilter: Sendable, Hashable {
         kind == nil && watched == nil && addedWithinDays == nil && minimumRating == nil && minimumYear == nil
     }
 
+    /// Decodes the known chip-controllable clauses from a saved filter tree.
+    /// Unsupported clauses are ignored here; the editor preserves the original
+    /// tree when the filter controls are left untouched.
+    public init(json: JSONValue?) {
+        self.init()
+        guard let node = json else { return }
+        var clauses: [JSONValue] = []
+        if case let .object(object) = node {
+            if object["kind"]?.stringValue == "clause" {
+                clauses = [node]
+            } else if object["kind"]?.stringValue == "group",
+                      let children = object["children"]?.arrayValue {
+                clauses = children
+            }
+        }
+        for clause in clauses {
+            guard case let .object(object) = clause,
+                  object["kind"]?.stringValue == "clause",
+                  let field = object["field"]?.stringValue,
+                  object["operator"]?.stringValue == "eq" || object["operator"]?.stringValue == "gte",
+                  case let .object(valueObject)? = object["value"]
+            else { continue }
+            let type = valueObject["type"]?.stringValue
+            let value = valueObject["value"]
+            switch field {
+            case "kind":
+                if type == "text" { self.kind = value?.stringValue }
+            case "watched":
+                if type == "bool" { self.watched = value?.boolValue }
+            case "added_within_days":
+                if type == "number" { self.addedWithinDays = value?.intValue }
+            case "rating":
+                if type == "number" { self.minimumRating = value?.intValue }
+            case "year":
+                if type == "number" { self.minimumYear = value?.intValue }
+            default:
+                break
+            }
+        }
+    }
+
     public var node: BrowseFilterNode? {
         var clauses: [BrowseFilterNode] = []
         if let kind, !kind.isEmpty {
@@ -105,5 +146,14 @@ public struct BrowseFilter: Sendable, Hashable {
         case 1: return clauses[0]
         default: return .group(conjunction: "and", children: clauses)
         }
+    }
+}
+
+public extension BrowseFilterNode {
+    /// Converts the encodable tree into a `JSONValue` for saved playlists.
+    var jsonValue: JSONValue? {
+        let encoder = JSONEncoder()
+        guard let data = try? encoder.encode(self) else { return nil }
+        return try? JSONDecoder().decode(JSONValue.self, from: data)
     }
 }

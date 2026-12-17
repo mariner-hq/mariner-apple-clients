@@ -7,6 +7,14 @@ struct SmartPlaylistsView: View {
     @State private var playlists: [SmartPlaylist] = []
     @State private var isLoading = true
     @State private var errorMessage: String?
+    @State private var editorTarget: EditorTarget?
+    @State private var deleteTarget: SmartPlaylist?
+    @State private var isDeleting = false
+
+    private struct EditorTarget: Identifiable {
+        let id: String
+        let playlist: SmartPlaylist?
+    }
 
     var body: some View {
         ScrollView {
@@ -18,7 +26,39 @@ struct SmartPlaylistsView: View {
         .scrollIndicators(.hidden)
         .marinerScreenBackground()
         .marinerDetailChrome(title: strings.smartPlaylists.title)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    editorTarget = EditorTarget(id: "new", playlist: nil)
+                } label: {
+                    Image(systemName: "plus")
+                        .frame(minWidth: 44, minHeight: 44)
+                }
+                .accessibilityLabel(strings.smartPlaylists.new)
+            }
+        }
         .task { await load() }
+        .sheet(item: $editorTarget) { target in
+            SmartPlaylistEditorView(playlist: target.playlist, client: client) {
+                Task { await load() }
+            }
+        }
+        .confirmationDialog(
+            strings.smartPlaylists.deleteConfirm,
+            isPresented: Binding(
+                get: { deleteTarget != nil },
+                set: { if !$0 { deleteTarget = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            if let target = deleteTarget {
+                Button(strings.smartPlaylists.delete, role: .destructive) {
+                    deleteTarget = nil
+                    Task { await delete(target) }
+                }
+            }
+            Button(strings.smartPlaylists.cancel, role: .cancel) { deleteTarget = nil }
+        }
     }
 
     @ViewBuilder
@@ -40,39 +80,71 @@ struct SmartPlaylistsView: View {
         } else {
             VStack(spacing: 10) {
                 ForEach(playlists) { playlist in
-                    NavigationLink(value: AppRoute.smartPlaylist(id: playlist.id, name: playlist.name)) {
-                        HStack(spacing: 12) {
-                            Image(systemName: "wand.and.stars")
-                                .foregroundStyle(MarinerPalette.accent)
-                                .frame(width: 42, height: 42)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                        .fill(MarinerPalette.accent.opacity(0.12))
-                                )
-                                .accessibilityHidden(true)
-                            Text(playlist.name)
-                                .font(.system(size: 16, weight: .semibold))
-                                .foregroundStyle(MarinerPalette.textFoam)
-                            Spacer(minLength: 0)
-                            Image(systemName: "chevron.right")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(MarinerPalette.textMuted)
-                                .accessibilityHidden(true)
+                    HStack(spacing: 8) {
+                        NavigationLink(value: AppRoute.smartPlaylist(id: playlist.id, name: playlist.name)) {
+                            HStack(spacing: 12) {
+                                Image(systemName: "wand.and.stars")
+                                    .foregroundStyle(MarinerPalette.accent)
+                                    .frame(width: 42, height: 42)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                            .fill(MarinerPalette.accent.opacity(0.12))
+                                    )
+                                    .accessibilityHidden(true)
+                                Text(playlist.name)
+                                    .font(.system(size: 16, weight: .semibold))
+                                    .foregroundStyle(MarinerPalette.textFoam)
+                                    .lineLimit(2)
+                                Spacer(minLength: 0)
+                            }
+                            .padding(14)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .fill(MarinerPalette.surfaceContainer)
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .stroke(MarinerPalette.outlineVariant.opacity(0.35), lineWidth: 1)
+                            )
+                            .accessibilityElement(children: .combine)
                         }
-                        .padding(14)
-                        .background(
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .fill(MarinerPalette.surfaceContainer)
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .stroke(MarinerPalette.outlineVariant.opacity(0.35), lineWidth: 1)
-                        )
-                        .accessibilityElement(children: .combine)
+                        .buttonStyle(.plain)
+
+                        Menu {
+                            Button {
+                                editorTarget = EditorTarget(id: playlist.id, playlist: playlist)
+                            } label: {
+                                Label(strings.smartPlaylists.edit, systemImage: "pencil")
+                            }
+                            Button(role: .destructive) {
+                                deleteTarget = playlist
+                            } label: {
+                                Label(strings.smartPlaylists.delete, systemImage: "trash")
+                            }
+                        } label: {
+                            Image(systemName: "ellipsis")
+                                .frame(width: 36, height: 44)
+                                .foregroundStyle(MarinerPalette.textMuted)
+                        }
+                        .accessibilityLabel(playlist.name)
                     }
-                    .buttonStyle(.plain)
                 }
             }
+        }
+    }
+
+    private func delete(_ playlist: SmartPlaylist) async {
+        guard !isDeleting else { return }
+        isDeleting = true
+        defer { isDeleting = false }
+        do {
+            try await client.deleteSmartPlaylist(id: playlist.id)
+            playlists.removeAll { $0.id == playlist.id }
+        } catch MarinerError.unauthorized {
+            session.handleUnauthorized()
+        } catch {
+            errorMessage = error.localizedDescription
         }
     }
 

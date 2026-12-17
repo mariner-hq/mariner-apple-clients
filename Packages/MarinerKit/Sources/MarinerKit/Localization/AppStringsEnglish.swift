@@ -195,7 +195,16 @@ extension AppStrings {
             title: "Smart playlists",
             emptyTitle: "No smart playlists yet",
             emptyMessage: "Create a smart playlist in the Mariner web app and it will appear here.",
-            couldNotLoad: "Could not load smart playlists"
+            couldNotLoad: "Could not load smart playlists",
+            new: "New smart playlist",
+            edit: "Edit smart playlist",
+            namePlaceholder: "Playlist name",
+            save: "Save",
+            cancel: "Cancel",
+            delete: "Delete",
+            deleteConfirm: "Delete this smart playlist?",
+            defaultSort: "Default order",
+            couldNotSave: "Could not save smart playlist"
         ),
         party: Party(
             title: "Watch parties",

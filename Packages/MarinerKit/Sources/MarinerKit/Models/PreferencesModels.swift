@@ -45,6 +45,31 @@ public enum JSONValue: Codable, Sendable, Hashable {
         if case let .string(value) = self { return value }
         return nil
     }
+
+    public var boolValue: Bool? {
+        if case let .bool(value) = self { return value }
+        return nil
+    }
+
+    public var intValue: Int? {
+        if case let .number(value) = self { return Int(value) }
+        return nil
+    }
+
+    public var doubleValue: Double? {
+        if case let .number(value) = self { return value }
+        return nil
+    }
+
+    public var arrayValue: [JSONValue]? {
+        if case let .array(value) = self { return value }
+        return nil
+    }
+
+    public var objectValue: [String: JSONValue]? {
+        if case let .object(value) = self { return value }
+        return nil
+    }
 }
 
 public struct PreferenceValue: Decodable, Sendable, Hashable, Identifiable {

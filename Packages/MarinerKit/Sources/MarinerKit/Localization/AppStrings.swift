@@ -124,6 +124,15 @@ public struct AppStrings: Sendable {
         public let emptyTitle: String
         public let emptyMessage: String
         public let couldNotLoad: String
+        public let new: String
+        public let edit: String
+        public let namePlaceholder: String
+        public let save: String
+        public let cancel: String
+        public let delete: String
+        public let deleteConfirm: String
+        public let defaultSort: String
+        public let couldNotSave: String
     }
 
     public struct Preferences: Sendable {
