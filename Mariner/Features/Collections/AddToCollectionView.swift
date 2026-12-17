@@ -3,7 +3,7 @@ import SwiftUI
 
 /// Sheet for adding or removing one media item from the viewer's collections.
 struct AddToCollectionView: View {
-    let itemId: String
+    let target: CollectionTarget
     let client: MarinerClient
     @Environment(\.dismiss) private var dismiss
     @Environment(SessionStore.self) private var session
@@ -99,7 +99,11 @@ struct AddToCollectionView: View {
     }
 
     private func reload() async {
-        await store.load(client: client, containsItemId: itemId)
+        await store.load(
+            client: client,
+            containsItemId: target.containsItemId,
+            containsShowId: target.containsShowId
+        )
     }
 
     private func toggle(_ collection: CollectionSummary) {
@@ -108,9 +112,14 @@ struct AddToCollectionView: View {
         Task {
             do {
                 if collection.containsTarget == true {
-                    try await client.removeCollectionItem(collectionId: collection.id, itemId: itemId)
+                    try await client.removeCollectionItem(collectionId: collection.id, itemId: target.id)
                 } else {
-                    try await client.addCollectionItem(collectionId: collection.id, itemId: itemId)
+                    switch target {
+                    case let .item(id):
+                        try await client.addCollectionItem(collectionId: collection.id, itemId: id)
+                    case let .show(id):
+                        try await client.addCollectionShow(collectionId: collection.id, showId: id)
+                    }
                 }
             } catch MarinerError.unauthorized {
                 session.handleUnauthorized()
@@ -129,7 +138,12 @@ struct AddToCollectionView: View {
         Task {
             if let created = await store.create(name: name, client: client) {
                 do {
-                    try await client.addCollectionItem(collectionId: created.id, itemId: itemId)
+                    switch target {
+                    case let .item(id):
+                        try await client.addCollectionItem(collectionId: created.id, itemId: id)
+                    case let .show(id):
+                        try await client.addCollectionShow(collectionId: created.id, showId: id)
+                    }
                     newName = ""
                 } catch MarinerError.unauthorized {
                     session.handleUnauthorized()

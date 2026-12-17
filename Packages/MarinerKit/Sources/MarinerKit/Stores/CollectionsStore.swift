@@ -11,13 +11,20 @@ public final class CollectionsStore {
 
     public init() {}
 
-    public func load(client: MarinerClient, containsItemId: String? = nil) async {
+    public func load(
+        client: MarinerClient,
+        containsItemId: String? = nil,
+        containsShowId: String? = nil
+    ) async {
         guard !isLoading else { return }
         isLoading = true
         errorMessage = nil
         defer { isLoading = false }
         do {
-            collections = try await client.collections(containsItemId: containsItemId)
+            collections = try await client.collections(
+                containsItemId: containsItemId,
+                containsShowId: containsShowId
+            )
             authExpired = false
         } catch MarinerError.unauthorized {
             authExpired = true

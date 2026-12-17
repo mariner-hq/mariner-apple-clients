@@ -31,7 +31,7 @@ struct ItemDetailView: View {
             }
         }
         .sheet(isPresented: $showCollectionsSheet) {
-            AddToCollectionView(itemId: itemId, client: client)
+            AddToCollectionView(target: .item(itemId), client: client)
         }
         .sheet(isPresented: $showDownloadSheet) {
             DownloadOptionsView(itemId: itemId, title: downloadTitle, client: client)

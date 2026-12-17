@@ -7,6 +7,7 @@ struct ShowDetailView: View {
     let client: MarinerClient
     @Environment(SessionStore.self) private var session
     @State private var store = ShowDetailStore()
+    @State private var showCollectionsSheet = false
 
     var body: some View {
         ScrollView {
@@ -23,6 +24,9 @@ struct ShowDetailView: View {
             if expired {
                 session.handleUnauthorized()
             }
+        }
+        .sheet(isPresented: $showCollectionsSheet) {
+            AddToCollectionView(target: .show(showId), client: client)
         }
     }
 
@@ -42,7 +46,11 @@ struct ShowDetailView: View {
             )
             .padding(.top, 32)
         case let .loaded(detail):
-            ShowDetailContent(detail: detail, client: client)
+            ShowDetailContent(
+                detail: detail,
+                client: client,
+                onAddToCollection: { showCollectionsSheet = true }
+            )
         }
     }
 }
@@ -50,6 +58,7 @@ struct ShowDetailView: View {
 private struct ShowDetailContent: View {
     let detail: ShowDetail
     let client: MarinerClient
+    let onAddToCollection: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {
@@ -61,7 +70,24 @@ private struct ShowDetailContent: View {
                 backdropPath: detail.show.backdropUrl,
                 posterPath: detail.show.posterUrl,
                 client: client
-            )
+            ) {
+                Button(action: onAddToCollection) {
+                    Image(systemName: "rectangle.stack.badge.plus")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(MarinerPalette.textFoam)
+                        .frame(width: 44, height: 44)
+                        .background(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .fill(MarinerPalette.surfaceContainer)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .stroke(MarinerPalette.outlineVariant.opacity(0.8), lineWidth: 1)
+                        )
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(strings.collections.addToCollection)
+            }
 
             GenreChipRow(genres: detail.genres)
 

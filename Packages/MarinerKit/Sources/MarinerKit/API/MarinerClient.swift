@@ -362,6 +362,17 @@ public struct MarinerClient: Sendable {
         _ = try await perform(request)
     }
 
+    /// `POST /api/v1/collections/{id}/items` with a TV show target.
+    public func addCollectionShow(collectionId: String, showId: String) async throws {
+        let body = try encodeBody(CollectionItemRequest(showId: showId))
+        let request = try makeRequest(
+            path: "api/v1/collections/\(pathComponent(collectionId))/items",
+            method: "POST",
+            body: body
+        )
+        _ = try await perform(request)
+    }
+
     public func removeCollectionItem(collectionId: String, itemId: String) async throws {
         let request = try makeRequest(
             path: "api/v1/collections/\(pathComponent(collectionId))/items/\(pathComponent(itemId))",

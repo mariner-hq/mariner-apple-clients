@@ -19,11 +19,33 @@ public struct CollectionNameRequest: Encodable, Sendable {
 }
 
 public struct CollectionItemRequest: Encodable, Sendable {
-    public let mediaItemId: String
+    public let mediaItemId: String?
     public let showId: String?
 
-    public init(mediaItemId: String, showId: String? = nil) {
+    public init(mediaItemId: String? = nil, showId: String? = nil) {
         self.mediaItemId = mediaItemId
         self.showId = showId
+    }
+}
+
+/// A collection member target: a media item or a TV show.
+public enum CollectionTarget: Sendable, Hashable {
+    case item(String)
+    case show(String)
+
+    public var id: String {
+        switch self {
+        case let .item(id), let .show(id): id
+        }
+    }
+
+    public var containsItemId: String? {
+        if case let .item(id) = self { return id }
+        return nil
+    }
+
+    public var containsShowId: String? {
+        if case let .show(id) = self { return id }
+        return nil
     }
 }

@@ -65,6 +65,7 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   sync, room chat and reactions.
 - Smart playlist create/edit/delete with shared filter chips, sort picker and
   preservation of untouched saved rule trees.
+- Add-to-collection on show detail with show-target membership probes.
 - Smart playlists read-only listing and paginated results view.
 - First-run welcome tour persisted per account via `onboarding.tour_completed`.
 - Browse grid/list view toggle with localized labels.
