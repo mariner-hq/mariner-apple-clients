@@ -42,6 +42,19 @@ public struct AppStrings: Sendable {
         public let donate: String
     }
 
+    public struct Tour: Sendable {
+        public let title: String
+        public let step1Title: String
+        public let step1Body: String
+        public let step2Title: String
+        public let step2Body: String
+        public let step3Title: String
+        public let step3Body: String
+        public let next: String
+        public let skip: String
+        public let done: String
+    }
+
     public struct Meta: Sendable {
         public let aboutTitle: String
         public let roadmapTitle: String
@@ -306,6 +319,7 @@ public struct AppStrings: Sendable {
     public let favorites: Favorites
     public let collections: Collections
     public let activity: Activity
+    public let tour: Tour
     public let meta: Meta
     public let account: Account
     public let player: Player
@@ -547,6 +561,18 @@ public struct AppStrings: Sendable {
             couldNotLoad: "Could not load activity",
             emptyTitle: "No activity yet",
             emptyMessage: "Library, playback and account events will appear here."
+        ),
+        tour: Tour(
+            title: "Welcome to Mariner",
+            step1Title: "Your server, your library",
+            step1Body: "Mariner reads the folders on your own hardware and keeps your movies, shows and music in one place.",
+            step2Title: "Pick up where you left off",
+            step2Body: "Home remembers what you were watching and suggests what comes next.",
+            step3Title: "Make it yours",
+            step3Body: "Choose a server palette theme and interface language in Account whenever you like.",
+            next: "Next",
+            skip: "Skip",
+            done: "Done"
         ),
         meta: Meta(
             aboutTitle: "About & Credits",

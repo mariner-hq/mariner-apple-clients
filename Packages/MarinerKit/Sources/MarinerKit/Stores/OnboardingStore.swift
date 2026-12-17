@@ -1,0 +1,49 @@
+import Foundation
+import Observation
+
+/// Tracks the account-scoped welcome-tour preference.
+@MainActor
+@Observable
+public final class OnboardingStore {
+    public private(set) var isLoaded = false
+    public private(set) var tourCompleted = false
+    public private(set) var authExpired = false
+
+    public init() {}
+
+    public var shouldShowTour: Bool {
+        isLoaded && !tourCompleted
+    }
+
+    public func load(client: MarinerClient) async {
+        do {
+            let snapshot = try await client.preferences()
+            if let pref = snapshot.preferences.first(where: { $0.key == "onboarding.tour_completed" }) {
+                if case let .bool(value) = pref.value {
+                    tourCompleted = value
+                }
+            }
+            isLoaded = true
+            authExpired = false
+        } catch MarinerError.unauthorized {
+            authExpired = true
+        } catch {
+            // A missing preferences read must not block Home.
+            isLoaded = true
+        }
+    }
+
+    public func complete(client: MarinerClient) async {
+        tourCompleted = true
+        do {
+            _ = try await client.setPreference(
+                key: "onboarding.tour_completed",
+                value: .bool(true)
+            )
+        } catch MarinerError.unauthorized {
+            authExpired = true
+        } catch {
+            // Local completion still hides the tour for this session.
+        }
+    }
+}

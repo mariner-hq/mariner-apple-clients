@@ -85,6 +85,7 @@ Decisions behind this layout are recorded in `.agents/decisions/` (read the
 | `GET /api/v1/activity-feed` | paginated viewer activity entries |
 | `PUT /api/v1/me/profile` + `PUT /api/v1/me/password` | display-name update preserving avatar, and self-service password change |
 | `GET /api/v1/me/stats` | viewer watch stats summary (completed titles, plays, watch time) |
+| `onboarding.tour_completed` preference | account-scoped first-run welcome tour state |
 | `GET /api/v1/me/devices` + `POST /api/v1/me/devices/{id}/revoke` | device list and per-device session revocation |
 | `GET /api/v1/.../images/{kind}` | authenticated artwork bytes; relative paths resolved against the server base URL |
 | `GET /api/v1/theme/boot.js` | resolved server theme package for the viewer (parsed from the boot script into `ResolvedTheme`) |

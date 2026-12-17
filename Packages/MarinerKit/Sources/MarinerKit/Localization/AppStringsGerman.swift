@@ -166,6 +166,18 @@ extension AppStrings {
             emptyTitle: "Noch keine Aktivität",
             emptyMessage: "Bibliotheks-, Wiedergabe- und Kontoereignisse erscheinen hier."
         ),
+        tour: Tour(
+            title: "Willkommen bei Mariner",
+            step1Title: "Dein Server, deine Mediathek",
+            step1Body: "Mariner liest die Ordner auf deiner eigenen Hardware und bündelt deine Filme, Serien und Musik an einem Ort.",
+            step2Title: "Weiterschauen, wo du aufgehört hast",
+            step2Body: "Die Startseite erinnert sich an deine letzte Wiedergabe und schlägt vor, was als Nächstes kommt.",
+            step3Title: "Mach es zu deinem",
+            step3Body: "Wähle in Konto jederzeit ein Palettenthema und eine Sprache.",
+            next: "Weiter",
+            skip: "Überspringen",
+            done: "Fertig"
+        ),
         meta: Meta(
             aboutTitle: "Über & Credits",
             roadmapTitle: "Roadmap",

@@ -30,6 +30,7 @@ struct MainTabView: View {
     @Environment(ThemeStore.self) private var theme
     @Environment(LanguageStore.self) private var language
     @State private var home = HomeStore()
+    @State private var onboarding = OnboardingStore()
 
     var body: some View {
         TabView {
@@ -58,6 +59,19 @@ struct MainTabView: View {
         }
         .task {
             await language.load(client: session.client)
+        }
+        .task {
+            await onboarding.load(client: session.client)
+        }
+        .sheet(
+            isPresented: Binding(
+                get: { onboarding.shouldShowTour },
+                set: { if !$0 { /* completion is driven by the tour buttons */ } }
+            )
+        ) {
+            WelcomeTourView {
+                Task { await onboarding.complete(client: session.client) }
+            }
         }
         .onChange(of: home.authExpired) { _, expired in
             if expired {
