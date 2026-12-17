@@ -88,6 +88,7 @@ Decisions behind this layout are recorded in `.agents/decisions/` (read the
 | `GET /api/v1/me/stats` | viewer watch stats summary (completed titles, plays, watch time, monthly bars) |
 | `GET/PUT/DELETE /api/v1/me/preferences` | registry-driven preferences screen; `PlaybackPreferences` feeds player defaults |
 | `/api/v1/items/{id}/download` + `/downloads` + `/{id}/cancel|retry|file` | download options, preparation polling, local offline copies and offline playback |
+| `/api/v1/parties` + `/{id}` + `join|leave|ready|start` | watch-party list, lobby seats, ready gate and start; live transport/chat endpoints modeled for the party player |
 | `GET /api/v1/smart-playlists` + `/{id}/items` | smart playlist list and paginated results (creation/editing still web-managed) |
 | `onboarding.tour_completed` preference | account-scoped first-run welcome tour state |
 | `GET /api/v1/me/devices` + `POST /api/v1/me/devices/{id}/revoke` | device list and per-device session revocation |

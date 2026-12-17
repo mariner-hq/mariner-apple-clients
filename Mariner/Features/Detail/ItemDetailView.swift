@@ -10,6 +10,9 @@ struct ItemDetailView: View {
     @State private var showCollectionsSheet = false
     @State private var showDownloadSheet = false
     @State private var downloadTitle = ""
+    @State private var partyStore = PartiesStore()
+    @State private var createdParty: PartyDetail?
+    @State private var partyError: String?
 
     var body: some View {
         ScrollView {
@@ -33,16 +36,29 @@ struct ItemDetailView: View {
         .sheet(isPresented: $showDownloadSheet) {
             DownloadOptionsView(itemId: itemId, title: downloadTitle, client: client)
         }
+        .sheet(item: $createdParty) { party in
+            NavigationStack {
+                PartyLobbyView(partyId: party.id, client: client)
+            }
+        }
         .alert(
             strings.detail.couldNotLoadTitle,
             isPresented: Binding(
-                get: { store.favoriteError != nil },
-                set: { if !$0 { store.clearFavoriteError() } }
+                get: { store.favoriteError != nil || partyError != nil },
+                set: {
+                    if !$0 {
+                        store.clearFavoriteError()
+                        partyError = nil
+                    }
+                }
             )
         ) {
-            Button(strings.common.ok, role: .cancel) { store.clearFavoriteError() }
+            Button(strings.common.ok, role: .cancel) {
+                store.clearFavoriteError()
+                partyError = nil
+            }
         } message: {
-            Text(store.favoriteError ?? "")
+            Text(store.favoriteError ?? partyError ?? "")
         }
     }
 
@@ -73,6 +89,15 @@ struct ItemDetailView: View {
                     downloadTitle = title
                     showDownloadSheet = true
                 },
+                onWatchTogether: {
+                    Task {
+                        if let party = await partyStore.create(itemId: itemId, client: client) {
+                            createdParty = party
+                        } else {
+                            partyError = partyStore.actionError ?? strings.party.actionFailed
+                        }
+                    }
+                },
                 onToggleFavorite: {
                     Task { await store.toggleFavorite(client: client) }
                 }
@@ -89,6 +114,7 @@ private struct ItemDetailContent: View {
     let client: MarinerClient
     let onAddToCollection: () -> Void
     let onDownload: (String) -> Void
+    let onWatchTogether: () -> Void
     let onToggleFavorite: () -> Void
 
     var body: some View {

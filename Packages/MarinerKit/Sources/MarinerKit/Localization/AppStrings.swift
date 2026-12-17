@@ -42,6 +42,7 @@ public struct AppStrings: Sendable {
         public let donate: String
         public let smartPlaylists: String
         public let downloads: String
+        public let parties: String
     }
 
     public struct Tour: Sendable {
@@ -80,6 +81,39 @@ public struct AppStrings: Sendable {
         public let statusFailed: String
         public let statusCancelled: String
         public let noOptions: String
+    }
+
+    public struct Party: Sendable {
+        public let title: String
+        public let start: String
+        public let join: String
+        public let leave: String
+        public let lobby: String
+        public let live: String
+        public let online: String
+        public let away: String
+        public let ready: String
+        public let waiting: String
+        public let markReady: String
+        public let startWatching: String
+        public let everyoneReady: String
+        public let waitingForOthers: String
+        public let waitingForReady: String
+        public let seatsReadyFormat: String
+        public let watchingFormat: String
+        public let you: String
+        public let joinLiveTitle: String
+        public let joinLiveBody: String
+        public let joinLive: String
+        public let partyEnded: String
+        public let endedNote: String
+        public let backToTitle: String
+        public let backToWatching: String
+        public let couldNotLoad: String
+        public let emptyTitle: String
+        public let emptyMessage: String
+        public let actionFailed: String
+        public let startedByFormat: String
     }
 
     public struct SmartPlaylists: Sendable {
@@ -403,6 +437,7 @@ public struct AppStrings: Sendable {
     public let activity: Activity
     public let tour: Tour
     public let smartPlaylists: SmartPlaylists
+    public let party: Party
     public let downloads: Downloads
     public let preferences: Preferences
     public let meta: Meta
@@ -460,6 +495,18 @@ public struct AppStrings: Sendable {
 
     public func suggestion(_ text: String) -> String {
         String(format: search.suggestionFormat, text)
+    }
+
+    public func partySeatsReady(_ ready: Int, _ present: Int) -> String {
+        String(format: party.seatsReadyFormat, ready, present)
+    }
+
+    public func partyWatching(_ count: Int) -> String {
+        String(format: party.watchingFormat, count)
+    }
+
+    public func partyStartedBy(_ name: String) -> String {
+        String(format: party.startedByFormat, name)
     }
 
     public func downloadStatus(_ status: String) -> String {
