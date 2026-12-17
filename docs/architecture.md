@@ -85,6 +85,7 @@ Decisions behind this layout are recorded in `.agents/decisions/` (read the
 | `GET /api/v1/activity-feed` | paginated viewer activity entries |
 | `PUT /api/v1/me/profile` + `PUT /api/v1/me/password` | display-name update preserving avatar, and self-service password change |
 | `GET /api/v1/me/stats` | viewer watch stats summary (completed titles, plays, watch time, monthly bars) |
+| `GET/PUT/DELETE /api/v1/me/preferences` | registry-driven preferences screen; `PlaybackPreferences` feeds player defaults |
 | `GET /api/v1/smart-playlists` + `/{id}/items` | smart playlist list and paginated results (creation/editing still web-managed) |
 | `onboarding.tour_completed` preference | account-scoped first-run welcome tour state |
 | `GET /api/v1/me/devices` + `POST /api/v1/me/devices/{id}/revoke` | device list and per-device session revocation |

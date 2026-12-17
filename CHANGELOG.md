@@ -49,6 +49,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   watch-stats summary card, Easy Reading toggle and a device list with revoke.
 - Meta pages: About & Credits, Roadmap and Donate.
 - Monthly watch-time bar chart in the Account stats card.
+- Registry-driven Preferences screen (interface, playback, subtitles,
+  accessibility, discovery) with reset-to-default and typed controls.
+- Player now honours default volume, preferred/disabled subtitles, restart
+  resume behaviour, next-up delay and autoplay next.
 - Smart playlists read-only listing and paginated results view.
 - First-run welcome tour persisted per account via `onboarding.tour_completed`.
 - Browse grid/list view toggle with localized labels.

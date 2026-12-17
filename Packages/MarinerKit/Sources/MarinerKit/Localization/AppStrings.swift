@@ -63,6 +63,41 @@ public struct AppStrings: Sendable {
         public let couldNotLoad: String
     }
 
+    public struct Preferences: Sendable {
+        public let title: String
+        public let couldNotLoad: String
+        public let reset: String
+        public let sectionInterface: String
+        public let sectionPlayback: String
+        public let sectionSubtitles: String
+        public let sectionAccessibility: String
+        public let sectionDiscovery: String
+        public let language: String
+        public let autoplayNext: String
+        public let nextUpWait: String
+        public let onFinish: String
+        public let resumeBehaviour: String
+        public let defaultVolume: String
+        public let subtitleDefaultMode: String
+        public let preferredSubtitleLanguage: String
+        public let preferForced: String
+        public let homeOrdering: String
+        public let onFinishStay: String
+        public let onFinishHome: String
+        public let onFinishDetails: String
+        public let resumeAsk: String
+        public let resumeResume: String
+        public let resumeRestart: String
+        public let subtitleOff: String
+        public let subtitleAlways: String
+        public let subtitleForeignAudio: String
+        public let orderingSmart: String
+        public let orderingRecent: String
+        public let matchDevice: String
+        public let secondsFormat: String
+        public let percentFormat: String
+    }
+
     public struct Meta: Sendable {
         public let aboutTitle: String
         public let roadmapTitle: String
@@ -329,6 +364,7 @@ public struct AppStrings: Sendable {
     public let activity: Activity
     public let tour: Tour
     public let smartPlaylists: SmartPlaylists
+    public let preferences: Preferences
     public let meta: Meta
     public let account: Account
     public let player: Player
@@ -588,6 +624,40 @@ public struct AppStrings: Sendable {
             emptyTitle: "No smart playlists yet",
             emptyMessage: "Create a smart playlist in the Mariner web app and it will appear here.",
             couldNotLoad: "Could not load smart playlists"
+        ),
+        preferences: Preferences(
+            title: "Preferences",
+            couldNotLoad: "Could not load preferences",
+            reset: "Reset",
+            sectionInterface: "Interface",
+            sectionPlayback: "Playback",
+            sectionSubtitles: "Subtitles",
+            sectionAccessibility: "Accessibility",
+            sectionDiscovery: "Discovery",
+            language: "Interface language",
+            autoplayNext: "Autoplay next episode",
+            nextUpWait: "Next-up prompt delay",
+            onFinish: "When a title finishes",
+            resumeBehaviour: "Resume behaviour",
+            defaultVolume: "Default volume",
+            subtitleDefaultMode: "Default subtitles",
+            preferredSubtitleLanguage: "Preferred subtitle language",
+            preferForced: "Prefer forced subtitles",
+            homeOrdering: "Home ordering",
+            onFinishStay: "Stay on player",
+            onFinishHome: "Go home",
+            onFinishDetails: "Open details",
+            resumeAsk: "Ask",
+            resumeResume: "Resume",
+            resumeRestart: "Start over",
+            subtitleOff: "Off",
+            subtitleAlways: "Always",
+            subtitleForeignAudio: "Foreign audio only",
+            orderingSmart: "Smart",
+            orderingRecent: "Recently added",
+            matchDevice: "Match my device",
+            secondsFormat: "%d sec",
+            percentFormat: "%d%%"
         ),
         meta: Meta(
             aboutTitle: "About & Credits",

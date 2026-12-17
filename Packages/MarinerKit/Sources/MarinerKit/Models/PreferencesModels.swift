@@ -55,8 +55,24 @@ public struct PreferenceValue: Decodable, Sendable, Hashable, Identifiable {
     public let section: String
     public let options: [String]
     public let hidden: Bool
+    public let min: Int?
+    public let max: Int?
 
     public var id: String { key }
+
+    public var boolValue: Bool? {
+        if case let .bool(value) = value { return value }
+        return nil
+    }
+
+    public var intValue: Int? {
+        if case let .number(value) = value { return Int(value) }
+        return nil
+    }
+
+    public var stringValue: String? {
+        value.stringValue
+    }
 }
 
 public struct PreferencesResponse: Decodable, Sendable, Hashable {

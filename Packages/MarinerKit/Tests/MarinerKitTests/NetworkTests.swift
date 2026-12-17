@@ -877,6 +877,43 @@ struct NetworkTests {
             #expect(!favorites.hasMore)
         }
 
+        @Test("PreferencesStore loads, updates and resets profile preferences")
+        func preferencesStore() async throws {
+            let log = RequestLog()
+            MockURLProtocol.setHandler { request in
+                log.append(request)
+                let path = request.url?.path ?? ""
+                if path == "/api/v1/me/preferences" {
+                    return .init(json: #"{"preferences":[{"key":"playback.next_up_wait","value":10,"source":"default","kind":"int","section":"playback","options":[],"hidden":false,"min":0,"max":30},{"key":"onboarding.tour_completed","value":false,"source":"default","kind":"bool","section":"onboarding","options":[],"hidden":true}]}"#)
+                }
+                if path == "/api/v1/me/preferences/playback.next_up_wait" {
+                    if request.httpMethod == "PUT" {
+                        return .init(json: #"{"key":"playback.next_up_wait","value":20,"source":"profile","applied":true}"#)
+                    }
+                    return .init(status: 204, headers: [:], body: Data())
+                }
+                return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+            }
+            defer { MockURLProtocol.setHandler(nil) }
+
+            let store = PreferencesStore()
+            await store.load(client: client())
+            #expect(store.visiblePreferences.map(\.key) == ["playback.next_up_wait"])
+            let pref = try #require(store.visiblePreferences.first)
+            #expect(pref.min == 0)
+            #expect(pref.max == 30)
+            #expect(pref.intValue == 10)
+
+            await store.set(pref, value: .number(20), client: client())
+            #expect(store.visiblePreferences.first?.intValue == 20)
+            #expect(store.visiblePreferences.first?.source == "profile")
+
+            await store.reset(pref, client: client())
+            let delete = try #require(log.requests.first(where: { $0.httpMethod == "DELETE" }))
+            #expect(delete.url?.path == "/api/v1/me/preferences/playback.next_up_wait")
+            #expect(store.visiblePreferences.first?.intValue == 10)
+        }
+
     }
 
     @Suite("SessionStore")

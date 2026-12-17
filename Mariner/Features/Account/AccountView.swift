@@ -44,6 +44,34 @@ struct AccountView: View {
 
                     changePasswordCard
 
+                    NavigationLink {
+                        PreferencesView(client: session.client)
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "slider.horizontal.3")
+                                .foregroundStyle(MarinerPalette.accent)
+                            Text(strings.preferences.title)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(MarinerPalette.textFoam)
+                            Spacer(minLength: 8)
+                            Image(systemName: "chevron.right")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(MarinerPalette.textMuted)
+                        }
+                        .padding(14)
+                        .frame(minHeight: 52)
+                        .background(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .fill(MarinerPalette.surfaceContainer)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .stroke(MarinerPalette.outlineVariant.opacity(0.35), lineWidth: 1)
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityElement(children: .combine)
+
                     easyReadingCard
 
                     appearanceCard

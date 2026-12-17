@@ -53,6 +53,7 @@ final class PlayerModel {
     @ObservationIgnored private var markerPollTask: Task<Void, Never>?
     @ObservationIgnored private var trickplayPollTask: Task<Void, Never>?
     @ObservationIgnored private let systemIntegration = PlayerSystemIntegration()
+    @ObservationIgnored private var settings = PlaybackPreferences()
 
     /// AVFoundation's documented-in-practice options key for adding headers to
     /// media requests (HLS playlists/segments and direct streams).
@@ -74,7 +75,8 @@ final class PlayerModel {
 
     var showsNextUp: Bool {
         guard nextUp != nil, !nextUpDismissed, case .ready = phase, duration > 0 else { return false }
-        return position >= max(duration - 20, 0)
+        let wait = Double(max(settings.nextUpWait, 0))
+        return position >= max(duration - wait, 0)
     }
 
     // MARK: - Lifecycle
@@ -111,9 +113,14 @@ final class PlayerModel {
             async let itemTask = client.item(id: itemId)
             async let techTask = client.technicalInfo(itemId: itemId)
             async let stateTask = client.playbackState(itemId: itemId)
+            async let preferencesTask: PreferencesResponse? = try? await client.preferences()
             let loadedItem = try await itemTask
             let technical = try await techTask
             let savedState = try await stateTask
+            let preferencesResponse = await preferencesTask
+            settings = PlaybackPreferences(
+                response: preferencesResponse ?? PreferencesResponse(preferences: [])
+            )
             guard !Task.isCancelled, !tornDown else { return }
 
             self.item = loadedItem
@@ -121,7 +128,8 @@ final class PlayerModel {
             let plan = PlaybackPlanner.plan(for: technical)
             self.plan = plan
             let knownDuration = technical.summary?.durationSeconds ?? loadedItem.durationSeconds ?? 0
-            let resume = PlaybackPlanner.resumePosition(from: savedState, knownDuration: knownDuration)
+            let savedResume = PlaybackPlanner.resumePosition(from: savedState, knownDuration: knownDuration)
+            let resume = settings.resumeBehaviour == "restart" ? 0 : savedResume
             duration = max(knownDuration, 0)
             position = resume
             try await startPlayback(
@@ -325,6 +333,7 @@ final class PlayerModel {
         observeNotifications(for: playerItem)
         isBuffering = true
         phase = .loading
+        player.volume = Float(settings.defaultVolume) / 100
     }
 
     private func restartHls(at contentPosition: Double, client: MarinerClient) async {
@@ -553,6 +562,11 @@ final class PlayerModel {
                 }
             }
         }
+        if settings.autoplayNext, let next = nextUp, let activeClient = client {
+            Task { [weak self] in
+                await self?.load(itemId: next.id, client: activeClient)
+            }
+        }
     }
 
     private func maybeSaveProgress() {
@@ -627,7 +641,7 @@ final class PlayerModel {
             let tracks = try await client.subtitles(itemId: itemId)
             guard !tornDown, !Task.isCancelled else { return }
             subtitleTracks = tracks
-            if let defaultTrack = tracks.first(where: { $0.servable && ($0.isDefault || $0.forced) }) {
+            if settings.subtitleDefaultMode != "off", let defaultTrack = defaultSubtitleTrack(in: tracks) {
                 await selectSubtitle(defaultTrack.id, client: client)
             }
         } catch MarinerError.unauthorized {
@@ -668,6 +682,20 @@ final class PlayerModel {
         } catch {
             // Next-up is optional.
         }
+    }
+
+    private func defaultSubtitleTrack(in tracks: [SubtitleTrack]) -> SubtitleTrack? {
+        let servable = tracks.filter(\.servable)
+        if !settings.preferredSubtitleLanguage.isEmpty,
+           let preferred = servable.first(where: {
+               ($0.language ?? "").lowercased().hasPrefix(settings.preferredSubtitleLanguage.lowercased())
+           }) {
+            return preferred
+        }
+        if settings.preferForced, let forced = servable.first(where: { $0.forced }) {
+            return forced
+        }
+        return servable.first(where: { $0.isDefault || $0.forced })
     }
 
     private func startMarkerPolling(itemId: String, client: MarinerClient) {
