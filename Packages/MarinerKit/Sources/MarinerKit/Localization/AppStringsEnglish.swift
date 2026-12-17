@@ -78,7 +78,20 @@ extension AppStrings {
             marinerScore: "Mariner score",
             newestRelease: "Newest release",
             gridView: "Grid",
-            listView: "List"
+            listView: "List",
+            filters: "Filters",
+            kind: "Type",
+            all: "All",
+            watched: "Watched",
+            unwatched: "Unwatched",
+            addedWithin: "Added within",
+            daysFormat: "%d days",
+            minRating: "Minimum rating",
+            ratingFormat: "%d+",
+            decade: "Decade",
+            decadeFormat: "%ds",
+            clearAll: "Clear all",
+            apply: "Apply"
         ),
         detail: Detail(
             loadingDetails: "Loading details...",

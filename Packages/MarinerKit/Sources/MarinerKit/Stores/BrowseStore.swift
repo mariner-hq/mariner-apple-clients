@@ -9,6 +9,7 @@ import Observation
 public final class BrowseStore {
     public let scope: BrowseScope
     public private(set) var sort: BrowseSort
+    public private(set) var filter: BrowseFilter
     public private(set) var items: [LibraryEntry] = []
     public private(set) var total = 0
     public private(set) var nextCursor: String?
@@ -20,9 +21,15 @@ public final class BrowseStore {
 
     private let pageSize: Int
 
-    public init(scope: BrowseScope, sort: BrowseSort = .titleAsc, pageSize: Int = 40) {
+    public init(
+        scope: BrowseScope,
+        sort: BrowseSort = .titleAsc,
+        filter: BrowseFilter = BrowseFilter(),
+        pageSize: Int = 40
+    ) {
         self.scope = scope
         self.sort = sort
+        self.filter = filter
         self.pageSize = pageSize
     }
 
@@ -49,7 +56,7 @@ public final class BrowseStore {
         defer { isLoading = false }
         do {
             let page = try await client.browse(
-                BrowseRequest(scope: scope, sorts: [sort], limit: pageSize)
+                BrowseRequest(scope: scope, sorts: [sort], limit: pageSize, filter: filter.node)
             )
             items = page.items
             total = page.total
@@ -69,6 +76,12 @@ public final class BrowseStore {
         await load(client: client)
     }
 
+    public func setFilter(_ newFilter: BrowseFilter, client: MarinerClient) async {
+        guard newFilter != filter, !isLoading else { return }
+        filter = newFilter
+        await load(client: client)
+    }
+
     public func loadMore(client: MarinerClient) async {
         guard hasMore, !isLoading, !isLoadingMore else { return }
         isLoadingMore = true
@@ -80,7 +93,8 @@ public final class BrowseStore {
             sorts: [sort],
             cursor: nextCursor?.trimmedNonEmpty,
             offset: nextCursor?.trimmedNonEmpty == nil ? items.count : nil,
-            limit: pageSize
+            limit: pageSize,
+            filter: filter.node
         )
         do {
             let page = try await client.browse(request)

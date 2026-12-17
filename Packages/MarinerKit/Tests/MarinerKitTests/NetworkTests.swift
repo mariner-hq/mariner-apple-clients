@@ -691,6 +691,35 @@ struct NetworkTests {
             MarinerClient(baseURL: baseURL, token: "token", session: makeStubURLSession())
         }
 
+        @Test("BrowseStore applies filters and encodes the filter tree")
+        func browseStoreFilter() async throws {
+            let log = RequestLog()
+            MockURLProtocol.setHandler { request in
+                log.append(request)
+                return .init(json: #"{"items":[{"kind":"movie","item":{"id":"m1","library_id":"lib","title":"One","favorited":false}}],"total":1,"offset":0,"limit":40,"next_cursor":null}"#)
+            }
+            defer { MockURLProtocol.setHandler(nil) }
+
+            let store = BrowseStore(scope: .library(id: "lib"))
+            await store.load(client: client())
+            #expect(store.filter.isEmpty)
+            await store.setFilter(BrowseFilter(kind: "movie", watched: true), client: client())
+            #expect(store.filter.kind == "movie")
+            #expect(store.items.map(\.id) == ["m1"])
+
+            let last = try #require(log.requests.last)
+            let body = try #require(JSONSerialization.jsonObject(with: requestBodyData(last)) as? [String: Any])
+            let filter = try #require(body["filter"] as? [String: Any])
+            #expect(filter["kind"] as? String == "group")
+            let children = try #require(filter["children"] as? [[String: Any]])
+            #expect(children.count == 2)
+
+            await store.setFilter(BrowseFilter(), client: client())
+            let cleared = try #require(log.requests.last)
+            let clearedBody = try #require(JSONSerialization.jsonObject(with: requestBodyData(cleared)) as? [String: Any])
+            #expect(clearedBody["filter"] == nil)
+        }
+
         @Test("BrowseStore paginates, dedupes and resets on sort change")
         func browseStorePagination() async throws {
             let log = RequestLog()

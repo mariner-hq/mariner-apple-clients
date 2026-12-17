@@ -94,19 +94,22 @@ public struct BrowseRequest: Encodable, Sendable, Hashable {
     public let cursor: String?
     public let offset: Int?
     public let limit: Int?
+    public let filter: BrowseFilterNode?
 
     public init(
         scope: BrowseScope,
         sorts: [BrowseSort] = [],
         cursor: String? = nil,
         offset: Int? = nil,
-        limit: Int? = nil
+        limit: Int? = nil,
+        filter: BrowseFilterNode? = nil
     ) {
         self.scope = scope
         self.sorts = sorts
         self.cursor = cursor
         self.offset = offset
         self.limit = limit
+        self.filter = filter
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -115,6 +118,7 @@ public struct BrowseRequest: Encodable, Sendable, Hashable {
         case cursor
         case offset
         case limit
+        case filter
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -126,5 +130,6 @@ public struct BrowseRequest: Encodable, Sendable, Hashable {
         try container.encodeIfPresent(cursor, forKey: .cursor)
         try container.encodeIfPresent(offset, forKey: .offset)
         try container.encodeIfPresent(limit, forKey: .limit)
+        try container.encodeIfPresent(filter, forKey: .filter)
     }
 }

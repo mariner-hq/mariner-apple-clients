@@ -265,6 +265,19 @@ public struct AppStrings: Sendable {
         public let newestRelease: String
         public let gridView: String
         public let listView: String
+        public let filters: String
+        public let kind: String
+        public let all: String
+        public let watched: String
+        public let unwatched: String
+        public let addedWithin: String
+        public let daysFormat: String
+        public let minRating: String
+        public let ratingFormat: String
+        public let decade: String
+        public let decadeFormat: String
+        public let clearAll: String
+        public let apply: String
     }
 
     public struct Detail: Sendable {

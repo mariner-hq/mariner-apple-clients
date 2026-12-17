@@ -10,6 +10,7 @@ struct BrowseGridView: View {
     @Environment(SessionStore.self) private var session
     @State private var store: BrowseStore
     @State private var isListView = false
+    @State private var showFilters = false
 
     init(scope: BrowseScope, title: String, initialSort: BrowseSort, client: MarinerClient) {
         self.scope = scope
@@ -35,6 +36,13 @@ struct BrowseGridView: View {
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 Button {
+                    showFilters = true
+                } label: {
+                    Image(systemName: store.filter.isEmpty ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
+                        .frame(minWidth: 44, minHeight: 44)
+                }
+                .accessibilityLabel(strings.browse.filters)
+                Button {
                     isListView.toggle()
                 } label: {
                     Image(systemName: isListView ? "square.grid.2x2" : "list.bullet")
@@ -46,6 +54,11 @@ struct BrowseGridView: View {
         }
         .task {
             await store.load(client: client)
+        }
+        .sheet(isPresented: $showFilters) {
+            BrowseFilterSheet(filter: store.filter) { newFilter in
+                Task { await store.setFilter(newFilter, client: client) }
+            }
         }
         .onChange(of: store.authExpired) { _, expired in
             if expired {
@@ -108,6 +121,37 @@ struct BrowseGridView: View {
                     }
                 }
 
+                if !store.filter.isEmpty {
+                    ScrollView(.horizontal) {
+                        HStack(spacing: 8) {
+                            ForEach(activeFilterChips, id: \.id) { chip in
+                                Button {
+                                    Task { await removeFilter(chip.kind) }
+                                } label: {
+                                    HStack(spacing: 5) {
+                                        Text(chip.label)
+                                        Image(systemName: "xmark")
+                                            .font(.caption2.weight(.bold))
+                                    }
+                                    .font(.footnote.weight(.semibold))
+                                    .foregroundStyle(MarinerPalette.textFoam)
+                                    .padding(.horizontal, 12)
+                                    .frame(minHeight: 34)
+                                    .background(
+                                        Capsule().fill(MarinerPalette.accent.opacity(0.18))
+                                    )
+                                    .overlay(
+                                        Capsule().stroke(MarinerPalette.accent.opacity(0.5), lineWidth: 1)
+                                    )
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel(chip.label)
+                            }
+                        }
+                    }
+                    .scrollIndicators(.hidden)
+                }
+
                 if let errorMessage = store.errorMessage {
                     inlineError(errorMessage) {
                         Task { await store.load(client: client) }
@@ -149,6 +193,49 @@ struct BrowseGridView: View {
                 }
             }
         }
+    }
+
+    private enum FilterChipKind {
+        case kind, watched, added, rating, year
+    }
+
+    private var activeFilterChips: [(id: String, kind: FilterChipKind, label: String)] {
+        var chips: [(id: String, kind: FilterChipKind, label: String)] = []
+        if let kind = store.filter.kind {
+            let label: String
+            switch kind {
+            case "movie": label = strings.libraryTypes.movie
+            case "tv": label = strings.libraryTypes.tv
+            case "music": label = strings.libraryTypes.music
+            default: label = kind.capitalized
+            }
+            chips.append(("kind", .kind, label))
+        }
+        if let watched = store.filter.watched {
+            chips.append(("watched", .watched, watched ? strings.browse.watched : strings.browse.unwatched))
+        }
+        if let days = store.filter.addedWithinDays {
+            chips.append(("added", .added, String(format: strings.browse.daysFormat, days)))
+        }
+        if let rating = store.filter.minimumRating {
+            chips.append(("rating", .rating, String(format: strings.browse.ratingFormat, rating)))
+        }
+        if let year = store.filter.minimumYear {
+            chips.append(("year", .year, String(format: strings.browse.decadeFormat, year)))
+        }
+        return chips
+    }
+
+    private func removeFilter(_ kind: FilterChipKind) async {
+        var updated = store.filter
+        switch kind {
+        case .kind: updated.kind = nil
+        case .watched: updated.watched = nil
+        case .added: updated.addedWithinDays = nil
+        case .rating: updated.minimumRating = nil
+        case .year: updated.minimumYear = nil
+        }
+        await store.setFilter(updated, client: client)
     }
 
     private func inlineError(_ message: String, retry: @escaping () -> Void) -> some View {

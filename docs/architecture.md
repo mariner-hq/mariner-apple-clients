@@ -81,6 +81,7 @@ Decisions behind this layout are recorded in `.agents/decisions/` (read the
 | `GET /api/v1/people` + `/people/{id}` | paginated people directory, sort/role filters and person detail (credits reuse browse scope) |
 | `GET /api/v1/items/{id}/technical-info` | also powers the item detail playback mode/technical summary |
 | `POST /api/v1/browse/favorites` | flat paginated favorites listing with sorts |
+| `POST /api/v1/browse` `filter` | recursive clause/group filter tree built from browse filter chips |
 | `/api/v1/collections` + `/{id}` + `/{id}/items` | viewer collections CRUD and membership; collection items reuse browse scope |
 | `GET /api/v1/activity-feed` | paginated viewer activity entries |
 | `PUT /api/v1/me/profile` + `PUT /api/v1/me/password` | display-name update preserving avatar, and self-service password change |
