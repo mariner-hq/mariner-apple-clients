@@ -4,6 +4,7 @@ import SwiftUI
 /// Chip-based filter editor for browse scopes. Produces a `BrowseFilter` that
 /// `BrowseStore` encodes into the server's recursive filter tree.
 struct BrowseFilterSheet: View {
+    @MarinerStrings private var strings
     let onApply: (BrowseFilter) -> Void
     @Environment(\.dismiss) private var dismiss
     @Environment(\.marinerLayout) private var layout

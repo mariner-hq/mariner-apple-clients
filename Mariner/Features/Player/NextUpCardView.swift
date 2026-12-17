@@ -3,6 +3,7 @@ import SwiftUI
 
 /// End-of-episode card offering the next episode without forcing playback.
 struct NextUpCardView: View {
+    @MarinerStrings private var strings
     let item: MediaItem
     let client: MarinerClient
     let onPlay: () -> Void

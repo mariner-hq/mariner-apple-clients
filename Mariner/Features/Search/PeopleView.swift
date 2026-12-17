@@ -2,6 +2,7 @@ import MarinerKit
 import SwiftUI
 
 struct PeopleView: View {
+    @MarinerStrings private var strings
     let client: MarinerClient
     @Environment(SessionStore.self) private var session
     @State private var store = PeopleStore()

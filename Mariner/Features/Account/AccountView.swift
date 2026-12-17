@@ -2,6 +2,7 @@ import MarinerKit
 import SwiftUI
 
 struct AccountView: View {
+    @MarinerStrings private var strings
     let session: SessionStore.Session
     @Environment(SessionStore.self) private var store
     @Environment(ThemeStore.self) private var theme
@@ -422,6 +423,8 @@ struct AccountView: View {
             do {
                 let profile = try await theme.selectTheme(id: id, client: session.client)
                 store.updateProfile(profile, for: session.client)
+            } catch is CancellationError {
+                // Superseded by another selection or a session change.
             } catch MarinerError.unauthorized {
                 store.handleUnauthorized(for: session.client)
             } catch {
@@ -439,6 +442,8 @@ struct AccountView: View {
             guard store.isCurrent(session.client) else { return }
             do {
                 try await language.setLanguage(locale, client: session.client)
+            } catch is CancellationError {
+                // Superseded by another selection or a session change.
             } catch MarinerError.unauthorized {
                 store.handleUnauthorized(for: session.client)
             } catch {

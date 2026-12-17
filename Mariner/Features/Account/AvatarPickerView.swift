@@ -3,6 +3,7 @@ import SwiftUI
 
 /// Built-in avatar grid mirroring the web manifest plus an initials choice.
 struct AvatarPickerView: View {
+    @MarinerStrings private var strings
     let client: MarinerClient
     let currentKey: String?
     let displayName: String

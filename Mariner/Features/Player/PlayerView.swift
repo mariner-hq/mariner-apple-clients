@@ -4,6 +4,7 @@ import SwiftUI
 /// Full-bleed player pushed outside the tab chrome. Playback starts
 /// automatically from the saved resume position when one exists.
 struct PlayerView: View {
+    @MarinerStrings private var strings
     let itemId: String
     let client: MarinerClient
     var downloadID: String?

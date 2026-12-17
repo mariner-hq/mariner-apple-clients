@@ -3,6 +3,7 @@ import SwiftUI
 
 /// Profile header with avatar, identity and account connection summary.
 struct AccountProfileCard: View {
+    @MarinerStrings private var strings
     let user: User
     let serverURL: URL
     let client: MarinerClient

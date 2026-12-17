@@ -582,36 +582,18 @@ public struct AppStrings: Sendable {
 
 }
 
-/// Process-wide active language snapshot; the root view refreshes its tree
-/// when the resolved locale changes.
+/// Compatibility language for non-view callers, including API errors.
 public enum AppLanguage {
-    private final class Storage: @unchecked Sendable {
-        private let lock = NSLock()
-        private var locale: AppLocale = .en
-        private var catalog: AppStrings = .english
+    private static let storage = RuntimeSnapshot(AppLocale.en)
 
-        func read() -> (AppLocale, AppStrings) {
-            lock.withLock { (locale, catalog) }
-        }
-
-        func write(_ locale: AppLocale) {
-            lock.withLock {
-                self.locale = locale
-                self.catalog = AppStrings.forLocale(locale)
-            }
-        }
-    }
-
-    private static let storage = Storage()
-
-    public static var locale: AppLocale { storage.read().0 }
-    public static var strings: AppStrings { storage.read().1 }
+    public static var locale: AppLocale { storage.value }
+    public static var strings: AppStrings { .forLocale(locale) }
     public static var direction: LocaleDirection { locale.direction }
 
     public static func apply(_ locale: AppLocale) {
-        storage.write(locale)
+        storage.value = locale
     }
 }
 
-/// Shorthand used by app views; always reads the active locale at render time.
+/// Compatibility shorthand for code outside a view hierarchy.
 public var strings: AppStrings { AppLanguage.strings }

@@ -3,6 +3,7 @@ import SwiftUI
 
 /// Sheet for adding or removing one media item from the viewer's collections.
 struct AddToCollectionView: View {
+    @MarinerStrings private var strings
     let target: CollectionTarget
     let client: MarinerClient
     @Environment(\.dismiss) private var dismiss

@@ -3,6 +3,7 @@ import SwiftUI
 
 /// Watch statistics summary with a six-month bar chart.
 struct AccountStatsCard: View {
+    @MarinerStrings private var strings
     let stats: UserStats
 
     var body: some View {

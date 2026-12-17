@@ -4,6 +4,7 @@ import SwiftUI
 /// Discovery hub appended to the tab bar. New viewer destinations live here
 /// until the shell grows a richer overflow menu.
 struct MoreView: View {
+    @MarinerStrings private var strings
     let client: MarinerClient
 
     private struct Destination: Identifiable {

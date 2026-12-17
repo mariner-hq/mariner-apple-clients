@@ -2,6 +2,7 @@ import MarinerKit
 import SwiftUI
 
 struct RoadmapView: View {
+    @MarinerStrings private var strings
     private static let roadmapURL = URL(string: "https://github.com/mariner-hq/mariner-docs/blob/main/docs/roadmap.md")
 
     var body: some View {

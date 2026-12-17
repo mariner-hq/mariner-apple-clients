@@ -4,6 +4,7 @@ import SwiftUI
 /// Live watch-party player. The server owns the timeline: controls post to
 /// the party control endpoint and SSE transport events steer AVPlayer.
 struct PartyLivePlayerView: View {
+    @MarinerStrings private var strings
     let partyId: String
     let client: MarinerClient
     @Environment(\.dismiss) private var dismiss
@@ -294,6 +295,7 @@ struct PartyLivePlayerView: View {
 
 /// Room chat sheet: message ring, text composer and the server's reaction strip.
 private struct PartyChatView: View {
+    @MarinerStrings private var strings
     let model: PartyLivePlayerModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.marinerLayout) private var layout

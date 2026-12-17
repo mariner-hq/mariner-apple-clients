@@ -2,6 +2,7 @@ import MarinerKit
 import SwiftUI
 
 struct SmartPlaylistsView: View {
+    @MarinerStrings private var strings
     let client: MarinerClient
     @Environment(SessionStore.self) private var session
     @State private var store = SmartPlaylistsStore()
@@ -157,6 +158,7 @@ struct SmartPlaylistsView: View {
 }
 
 struct SmartPlaylistDetailView: View {
+    @MarinerStrings private var strings
     let playlistId: String
     let name: String
     let client: MarinerClient
@@ -250,7 +252,7 @@ struct SmartPlaylistDetailView: View {
             ) {
                 ForEach(store.items) { entry in
                     NavigationLink(value: AppRoute(entry: entry)) {
-                        PosterCardView(data: entry.posterCardData, client: client)
+                        PosterCardView(data: entry.posterCardData(in: strings), client: client)
                     }
                     .buttonStyle(.plain)
                 }

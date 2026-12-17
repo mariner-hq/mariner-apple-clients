@@ -6,8 +6,21 @@ import SwiftUI
 /// colours so server palette themes repaint the whole UI without per-view
 /// branches.
 public enum MarinerPalette {
+    /// Delay resolution until SwiftUI has the consuming view's environment.
+    /// Even a cached gradient can be used in two differently themed scenes.
+    private struct Token: ShapeStyle, Hashable {
+        let name: String
+
+        func resolve(in environment: EnvironmentValues) -> Color.Resolved {
+            let color = environment.marinerTheme.color(named: name)
+                ?? ThemeSnapshot.marinerDark.color(named: name)
+                ?? Color(hex: 0x000000)
+            return color.resolve(in: environment)
+        }
+    }
+
     private static func token(_ name: String) -> Color {
-        ThemeRuntime.current.color(named: name) ?? Color(hex: 0x000000)
+        Color(Token(name: name))
     }
 
     public static var background: Color { token("background") }

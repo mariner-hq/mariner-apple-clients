@@ -3,6 +3,7 @@ import SwiftUI
 
 /// Season detail: header, genres, paginated episodes and aggregated credits.
 struct SeasonDetailView: View {
+    @MarinerStrings private var strings
     let seasonId: String
     let client: MarinerClient
     @Environment(SessionStore.self) private var session
@@ -59,6 +60,7 @@ struct SeasonDetailView: View {
 }
 
 private struct SeasonDetailContent: View {
+    @MarinerStrings private var strings
     let detail: SeasonDetail
     let episodes: [MediaItem]
     let hasMore: Bool

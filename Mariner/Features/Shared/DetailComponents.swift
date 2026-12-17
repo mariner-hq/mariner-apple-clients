@@ -229,6 +229,7 @@ struct DetailInfoRow: View {
 
 /// Trailer links with a safe external URL check; empty sections are hidden.
 struct TrailersSectionView: View {
+    @MarinerStrings private var strings
     let trailers: [TrailerSummary]
 
     private var playable: [(url: URL, title: String)] {
@@ -280,6 +281,7 @@ struct TrailersSectionView: View {
 }
 
 struct GenreChipRow: View {
+    @MarinerStrings private var strings
     let genres: [GenreSummary]
 
     var body: some View {
@@ -297,6 +299,7 @@ struct GenreChipRow: View {
 
 /// Aggregated cast and crew sections, reusable across item, show and season detail.
 struct CastCrewSectionView: View {
+    @MarinerStrings private var strings
     let cast: [CastSummary]
     let crew: [CrewSummary]
     let client: MarinerClient
@@ -396,6 +399,7 @@ private struct CastCardView: View {
 
 /// One episode row for season pages. Playback controls arrive with the player.
 struct EpisodeRowView: View {
+    @MarinerStrings private var strings
     let item: MediaItem
     let client: MarinerClient
     var showsRating: Bool?
@@ -549,6 +553,7 @@ struct AccentActionLabel: View {
 
 /// Watchlist toggle with pending and error-safe behavior owned by the caller.
 struct FavoriteButton: View {
+    @MarinerStrings private var strings
     let isFavorite: Bool
     let isUpdating: Bool
     let action: () -> Void

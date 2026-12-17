@@ -166,33 +166,19 @@ public struct ThemeSnapshot: Sendable, Equatable {
     }
 }
 
-/// Process-wide current palette snapshot. Theme changes are applied by the
-/// app's root `ThemeStore` and the view tree is refreshed by its theme id.
+/// Legacy fallback for callers outside a theme context.
 public enum ThemeRuntime {
-    private final class Storage: @unchecked Sendable {
-        private let lock = NSLock()
-        private var snapshot: ThemeSnapshot = .marinerDark
-
-        func read() -> ThemeSnapshot {
-            lock.withLock { snapshot }
-        }
-
-        func write(_ snapshot: ThemeSnapshot) {
-            lock.withLock { self.snapshot = snapshot }
-        }
-    }
-
-    private static let storage = Storage()
+    private static let storage = RuntimeSnapshot(ThemeSnapshot.marinerDark)
 
     public static var current: ThemeSnapshot {
-        storage.read()
+        storage.value
     }
 
     public static func apply(_ snapshot: ThemeSnapshot) {
-        storage.write(snapshot)
+        storage.value = snapshot
     }
 
     public static func reset() {
-        storage.write(.marinerDark)
+        storage.value = .marinerDark
     }
 }

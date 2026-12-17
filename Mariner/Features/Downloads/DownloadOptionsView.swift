@@ -4,6 +4,7 @@ import SwiftUI
 /// Download sheet shown from item detail: quality tier and codec come from the
 /// server's options endpoint; defaults mirror the server (`720p` / H.264).
 struct DownloadOptionsView: View {
+    @MarinerStrings private var strings
     let itemId: String
     let title: String
     let client: MarinerClient

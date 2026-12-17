@@ -5,6 +5,7 @@ import SwiftUI
 /// play/pause. All actions go through `PlayerModel`; the view holds only the
 /// short-lived drag value.
 struct PlayerControlsView: View {
+    @MarinerStrings private var strings
     let model: PlayerModel
     let client: MarinerClient
     let onClose: () -> Void

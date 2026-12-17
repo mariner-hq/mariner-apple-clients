@@ -26,7 +26,7 @@ extension MediaItem {
 }
 
 extension LibraryEntry {
-    var posterCardData: PosterCardData {
+    func posterCardData(in strings: AppStrings) -> PosterCardData {
         switch self {
         case let .movie(item):
             PosterCardData(

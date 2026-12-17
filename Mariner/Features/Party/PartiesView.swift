@@ -4,6 +4,7 @@ import SwiftUI
 /// Lists watch parties the viewer can join. Rooms are created from a title's
 /// detail page or joined here.
 struct PartiesView: View {
+    @MarinerStrings private var strings
     let client: MarinerClient
     @Environment(SessionStore.self) private var session
     @State private var store = PartiesStore()

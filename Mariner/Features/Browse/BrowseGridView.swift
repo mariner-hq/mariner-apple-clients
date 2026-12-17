@@ -4,6 +4,7 @@ import SwiftUI
 /// Reusable entry grid backed by `POST /api/v1/browse`, with sort control and
 /// cursor/offset pagination. Shared by libraries, genres and future scopes.
 struct BrowseGridView: View {
+    @MarinerStrings private var strings
     let scope: BrowseScope
     let title: String
     let client: MarinerClient
@@ -94,9 +95,9 @@ struct BrowseGridView: View {
                     Task { await store.setSort(option, client: client) }
                 } label: {
                     if option == store.sort {
-                        Label(option.displayLabel, systemImage: "checkmark")
+                        Label(option.displayLabel(in: strings), systemImage: "checkmark")
                     } else {
-                        Text(option.displayLabel)
+                        Text(option.displayLabel(in: strings))
                     }
                 }
             }
@@ -186,7 +187,7 @@ struct BrowseGridView: View {
                         ForEach(store.items) { entry in
                             ZStack(alignment: .topTrailing) {
                                 NavigationLink(value: AppRoute(entry: entry)) {
-                                    BrowseListRow(data: entry.posterCardData, client: client)
+                                    BrowseListRow(data: entry.posterCardData(in: strings), client: client)
                                 }
                                 .buttonStyle(.plain)
                                 if onRemoveEntry != nil {
@@ -200,7 +201,7 @@ struct BrowseGridView: View {
                         ForEach(store.items) { entry in
                             ZStack(alignment: .topTrailing) {
                                 NavigationLink(value: AppRoute(entry: entry)) {
-                                    PosterCardView(data: entry.posterCardData, client: client)
+                                    PosterCardView(data: entry.posterCardData(in: strings), client: client)
                                 }
                                 .buttonStyle(.plain)
                                 if onRemoveEntry != nil {

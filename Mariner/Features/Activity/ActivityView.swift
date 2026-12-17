@@ -2,6 +2,7 @@ import MarinerKit
 import SwiftUI
 
 struct ActivityView: View {
+    @MarinerStrings private var strings
     let client: MarinerClient
     @Environment(SessionStore.self) private var session
     @State private var store = ActivityStore()

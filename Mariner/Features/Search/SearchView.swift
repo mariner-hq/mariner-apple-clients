@@ -2,6 +2,7 @@ import MarinerKit
 import SwiftUI
 
 struct SearchView: View {
+    @MarinerStrings private var strings
     let client: MarinerClient
     @Environment(SessionStore.self) private var session
     @Environment(\.marinerLayout) private var layout
@@ -121,7 +122,7 @@ struct SearchView: View {
                     ) {
                         ForEach(results.items) { entry in
                             NavigationLink(value: AppRoute(entry: entry)) {
-                                PosterCardView(data: entry.posterCardData, client: client)
+                                PosterCardView(data: entry.posterCardData(in: strings), client: client)
                             }
                             .buttonStyle(.plain)
                         }
@@ -152,6 +153,7 @@ struct SearchView: View {
 
 /// Reusable person row used by the people directory and search people hits.
 struct PersonRowView: View {
+    @MarinerStrings private var strings
     let person: Person
     let client: MarinerClient
 

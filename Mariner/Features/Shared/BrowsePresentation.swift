@@ -1,7 +1,7 @@
 import MarinerKit
 
 extension BrowseSort {
-    var displayLabel: String {
+    func displayLabel(in strings: AppStrings) -> String {
         switch self {
         case .titleAsc: strings.browse.titleAsc
         case .titleDesc: strings.browse.titleDesc

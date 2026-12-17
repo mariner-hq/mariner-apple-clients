@@ -8,6 +8,7 @@ extension Notification.Name {
 
 /// Collection detail: browse grid with per-entry remove and collection delete.
 struct CollectionDetailView: View {
+    @MarinerStrings private var strings
     let collectionId: String
     let name: String
     let client: MarinerClient

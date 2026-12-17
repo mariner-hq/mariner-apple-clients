@@ -2,6 +2,7 @@ import MarinerKit
 import SwiftUI
 
 struct FavoritesView: View {
+    @MarinerStrings private var strings
     let client: MarinerClient
     @Environment(SessionStore.self) private var session
     @Environment(\.marinerLayout) private var layout
@@ -36,9 +37,9 @@ struct FavoritesView: View {
                     Task { await store.setSort(option, client: client) }
                 } label: {
                     if option == store.sort {
-                        Label(option.displayLabel, systemImage: "checkmark")
+                        Label(option.displayLabel(in: strings), systemImage: "checkmark")
                     } else {
-                        Text(option.displayLabel)
+                        Text(option.displayLabel(in: strings))
                     }
                 }
             }

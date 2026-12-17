@@ -4,6 +4,7 @@ import SwiftUI
 /// Watch-party lobby: seat stack, ready gate, start/join/leave actions and a
 /// light poll so seat presence and the live transition stay fresh.
 struct PartyLobbyView: View {
+    @MarinerStrings private var strings
     let partyId: String
     let client: MarinerClient
     @Environment(SessionStore.self) private var session

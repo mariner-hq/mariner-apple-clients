@@ -4,6 +4,7 @@ import SwiftUI
 /// Profile preferences rendered from the server registry: section, label,
 /// control kind and bounds all come from `/api/v1/me/preferences`.
 struct PreferencesView: View {
+    @MarinerStrings private var strings
     let client: MarinerClient
     @Environment(SessionStore.self) private var session
     @State private var store = PreferencesStore()
@@ -89,6 +90,7 @@ struct PreferencesView: View {
 }
 
 private struct PreferenceRow: View {
+    @MarinerStrings private var strings
     let pref: PreferenceValue
     let isSaving: Bool
     let isDisabled: Bool

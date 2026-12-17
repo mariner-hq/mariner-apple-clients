@@ -4,6 +4,7 @@ import SwiftUI
 /// Create or edit a smart playlist: name, primary sort and the shared browse
 /// filter chips. The draft carries forward additional server rules.
 struct SmartPlaylistEditorView: View {
+    @MarinerStrings private var strings
     let playlist: SmartPlaylist?
     let client: MarinerClient
     let onSaved: () -> Void
@@ -38,7 +39,7 @@ struct SmartPlaylistEditorView: View {
                         Menu {
                             Button(strings.smartPlaylists.defaultSort) { draft.primarySort = nil }
                             ForEach(BrowseSort.allCases) { option in
-                                Button(option.displayLabel) { draft.primarySort = option.rawValue }
+                                Button(option.displayLabel(in: strings)) { draft.primarySort = option.rawValue }
                             }
                         } label: {
                             HStack {
@@ -121,7 +122,7 @@ struct SmartPlaylistEditorView: View {
     }
 
     private var sortSummary: String {
-        let labels = draft.sorts.map { BrowseSort(rawValue: $0)?.displayLabel ?? $0 }
+        let labels = draft.sorts.map { BrowseSort(rawValue: $0)?.displayLabel(in: strings) ?? $0 }
         return labels.isEmpty ? strings.smartPlaylists.defaultSort : labels.joined(separator: " · ")
     }
 

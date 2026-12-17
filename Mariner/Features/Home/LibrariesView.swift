@@ -4,6 +4,7 @@ import SwiftUI
 /// Lists the libraries the signed-in viewer can access. Each row pushes the
 /// shared browse grid scoped to that library.
 struct LibrariesView: View {
+    @MarinerStrings private var strings
     let store: HomeStore
     let client: MarinerClient
     @Environment(\.marinerLayout) private var layout
@@ -70,6 +71,7 @@ struct LibrariesView: View {
 }
 
 private struct LibraryRow: View {
+    @MarinerStrings private var strings
     let library: MediaLibrary
     @Environment(\.marinerLayout) private var layout
 

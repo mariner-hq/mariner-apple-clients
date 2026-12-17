@@ -151,6 +151,7 @@ struct MarinerMessageView: View {
 
 /// Selectable settings row shared by theme and language pickers.
 struct SettingsChoiceRow: View {
+    @MarinerStrings private var strings
     let title: String
     let description: String?
     let isSelected: Bool
@@ -317,6 +318,7 @@ struct FlowLayout: Layout {
 
 /// Load-more affordance shared by paginated browse and season lists.
 struct LoadMoreButton: View {
+    @MarinerStrings private var strings
     let isLoading: Bool
     let action: () -> Void
 

@@ -6,6 +6,36 @@ import Testing
 @Suite("Theme layout rendering smoke")
 @MainActor
 struct ThemeLayoutRenderingTests {
+    private struct AppearanceProbe: View {
+        @MarinerStrings private var strings
+
+        var body: some View {
+            Text(strings.tabs.home)
+                .foregroundStyle(MarinerPalette.textFoam)
+                .frame(width: 180, height: 60)
+                .background(MarinerPalette.background)
+        }
+    }
+
+    @Test("The same view renders the palette and language supplied by its environment")
+    func scopedAppearance() throws {
+        let view = AppearanceProbe()
+        let baseline = ThemeSnapshot.marinerDark
+        let variant = ThemeSnapshot(
+            id: baseline.id, name: baseline.name, colorScheme: baseline.colorScheme,
+            layout: baseline.layout, capabilities: baseline.capabilities, tokens: ["background": "#123456"]
+        )
+        func render(_ theme: ThemeSnapshot, _ locale: AppLocale) throws -> Data {
+            let content = view.marinerThemeContext(theme)
+                .environment(\.locale, Locale(identifier: locale.rawValue))
+            return try #require(ImageRenderer(content: content).uiImage?.pngData())
+        }
+        let initial = try render(baseline, .en)
+        #expect(try render(variant, .en) != initial)
+        #expect(try render(baseline, .fr) != initial)
+        #expect(try render(baseline, .en) == initial)
+    }
+
     private func snapshot(
         layout: ThemeLayout,
         showRatingText: Bool = true

@@ -2,6 +2,7 @@ import MarinerKit
 import SwiftUI
 
 struct LoginView: View {
+    @MarinerStrings private var strings
     private enum Field: Hashable {
         case server, username, password
     }

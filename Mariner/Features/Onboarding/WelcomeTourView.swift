@@ -4,6 +4,7 @@ import SwiftUI
 /// Three-step first-run tour; completion is account-scoped through the
 /// `onboarding.tour_completed` preference.
 struct WelcomeTourView: View {
+    @MarinerStrings private var strings
     let onFinish: () -> Void
     @State private var step = 0
 

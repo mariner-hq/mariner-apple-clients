@@ -2,6 +2,7 @@ import MarinerKit
 import SwiftUI
 
 struct AboutView: View {
+    @MarinerStrings private var strings
     private static let repositoryURL = URL(string: "https://github.com/mariner-hq/mariner")
 
     var body: some View {

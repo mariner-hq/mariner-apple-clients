@@ -4,6 +4,7 @@ import SwiftUI
 /// Lists prepared copies, polls active preparations and offers offline playback
 /// once the file has been saved locally.
 struct DownloadsView: View {
+    @MarinerStrings private var strings
     let client: MarinerClient
     @Environment(SessionStore.self) private var session
     @Environment(DownloadsStore.self) private var store

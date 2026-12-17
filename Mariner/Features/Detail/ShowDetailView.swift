@@ -3,6 +3,7 @@ import SwiftUI
 
 /// Show detail: header, genres, seasons list and aggregated credits.
 struct ShowDetailView: View {
+    @MarinerStrings private var strings
     let showId: String
     let client: MarinerClient
     @Environment(SessionStore.self) private var session
@@ -59,6 +60,7 @@ struct ShowDetailView: View {
 }
 
 private struct ShowDetailContent: View {
+    @MarinerStrings private var strings
     let detail: ShowDetail
     let client: MarinerClient
     let showsRating: Bool

@@ -2,6 +2,7 @@ import MarinerKit
 import SwiftUI
 
 struct HomeView: View {
+    @MarinerStrings private var strings
     let store: HomeStore
     let client: MarinerClient
     let displayName: String
@@ -52,6 +53,7 @@ struct HomeView: View {
 }
 
 private struct HomeLoadingView: View {
+    @MarinerStrings private var strings
     let displayName: String
     @Environment(\.marinerLayout) private var layout
 
@@ -93,6 +95,7 @@ private struct HomeLoadingView: View {
 }
 
 private struct HomeFeedView: View {
+    @MarinerStrings private var strings
     let feed: HomeResponse
     let client: MarinerClient
     let displayName: String
@@ -219,7 +222,7 @@ private struct HomeFeedView: View {
         if !featured.isEmpty {
             MediaRowView(title: strings.home.featured, items: featured) { entry in
                 NavigationLink(value: AppRoute(entry: entry)) {
-                    PosterCardView(data: entry.posterCardData, client: client)
+                    PosterCardView(data: entry.posterCardData(in: strings), client: client)
                         .frame(width: layout.cards.railCardWidth, alignment: .leading)
                 }
                 .buttonStyle(.plain)
@@ -240,7 +243,7 @@ private struct HomeFeedView: View {
             if !row.recentlyAdded.isEmpty {
                 MediaRowView(title: row.library.name, items: row.recentlyAdded) { entry in
                     NavigationLink(value: AppRoute(entry: entry)) {
-                        PosterCardView(data: entry.posterCardData, client: client)
+                        PosterCardView(data: entry.posterCardData(in: strings), client: client)
                             .frame(width: layout.cards.railCardWidth, alignment: .leading)
                     }
                     .buttonStyle(.plain)

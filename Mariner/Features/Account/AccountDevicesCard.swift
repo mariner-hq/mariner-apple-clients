@@ -4,6 +4,7 @@ import SwiftUI
 /// Device list with rename, merge and revoke actions. Lives in its own view so
 /// the Account screen stays within the module size budget.
 struct AccountDevicesCard: View {
+    @MarinerStrings private var strings
     let client: MarinerClient
     let onUnauthorized: () -> Void
     @State private var store = DevicesStore()

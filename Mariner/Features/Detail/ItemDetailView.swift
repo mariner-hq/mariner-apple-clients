@@ -3,6 +3,7 @@ import SwiftUI
 
 /// Movie, episode or music-track detail screen.
 struct ItemDetailView: View {
+    @MarinerStrings private var strings
     let itemId: String
     let client: MarinerClient
     @Environment(SessionStore.self) private var session
@@ -116,6 +117,7 @@ struct ItemDetailView: View {
 }
 
 private struct ItemDetailContent: View {
+    @MarinerStrings private var strings
     let item: MediaItem
     let technicalInfo: TechnicalInfo?
     let showsRating: Bool
@@ -221,6 +223,7 @@ private struct ItemDetailContent: View {
 }
 
 private struct PlaybackInfoSectionView: View {
+    @MarinerStrings private var strings
     let technicalInfo: TechnicalInfo
 
     var body: some View {

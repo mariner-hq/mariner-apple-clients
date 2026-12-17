@@ -2,6 +2,7 @@ import MarinerKit
 import SwiftUI
 
 struct DonateView: View {
+    @MarinerStrings private var strings
     private static let sponsorsURL = URL(string: "https://github.com/sponsors/mariner-hq")
 
     var body: some View {

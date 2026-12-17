@@ -2,6 +2,7 @@ import MarinerKit
 import SwiftUI
 
 struct PersonDetailView: View {
+    @MarinerStrings private var strings
     let personId: String
     let name: String
     let client: MarinerClient
@@ -97,7 +98,7 @@ struct PersonDetailView: View {
             ) {
                 ForEach(credits.items) { entry in
                     NavigationLink(value: AppRoute(entry: entry)) {
-                        PosterCardView(data: entry.posterCardData, client: client)
+                        PosterCardView(data: entry.posterCardData(in: strings), client: client)
                     }
                     .buttonStyle(.plain)
                 }
