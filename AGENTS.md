@@ -46,7 +46,7 @@ Packages/MarinerKit/        Shared Swift package for iOS / macOS / tvOS
   Tests/MarinerKitTests/    Swift Testing suite (MockURLProtocol, model/session/palette tests)
 scripts/
   verify.sh                 Scoped verification orchestrator (ADR-008)
-  verify/*.sh               Standalone gates: guards, kit-test, ios-build, project-drift
+  verify/*.sh               Standalone gates: guards, kit-test, ios-build, release-build, project-drift
   adr/adr.py                ADR format/index/enforcement checker
   adr/guards/*.sh           Executable guards declared in ADR front-matter
   adr/run-guards.sh         Runs all declared guards
@@ -70,9 +70,10 @@ docs/
 Commands:
 
 - Verify (auto-scoped): `bash scripts/verify.sh`
-- Full gate: `bash scripts/verify.sh --all` (guards + kit-test + ios-build + project-drift)
+- Full gate: `bash scripts/verify.sh --all` (guards + kit-test + ios-build + release-build + project-drift)
 - Kit tests: `swift test --package-path Packages/MarinerKit`
 - Build iOS simulator: `xcodebuild -project Mariner.xcodeproj -scheme Mariner -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build`
+- Build release device target: `bash scripts/verify/release-build.sh`
 - Regenerate project: `xcodegen generate` (after changing `project.yml`)
 - ADR check: `python3 scripts/adr/adr.py check`
 - ADR index: `python3 scripts/adr/adr.py index --write`

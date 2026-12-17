@@ -32,6 +32,7 @@ struct MainTabView: View {
     @State private var home = HomeStore()
     @State private var onboarding = OnboardingStore()
     @State private var downloads: DownloadsStore
+    @AppStorage("mariner.selectedTab") private var selectedTab = 0
 
     init(session: SessionStore.Session) {
         self.session = session
@@ -48,30 +49,35 @@ struct MainTabView: View {
     }
 
     var body: some View {
-        TabView {
+        TabView(selection: $selectedTab) {
             HomeView(
                 store: home,
                 client: session.client,
                 displayName: session.user.effectiveDisplayName
             )
             .tabItem { Label(strings.tabs.home, systemImage: "house.fill") }
+            .tag(0)
 
             LibrariesView(store: home, client: session.client)
                 .tabItem { Label(strings.tabs.libraries, systemImage: "rectangle.stack.fill") }
+                .tag(1)
 
             if navSet == "full" {
                 MoreView(client: session.client)
                     .tabItem { Label(strings.tabs.more, systemImage: "square.grid.2x2.fill") }
+                    .tag(2)
             } else {
                 NavigationStack {
                     FavoritesView(client: session.client)
                         .marinerDestinations(client: session.client)
                 }
                 .tabItem { Label(strings.more.favorites, systemImage: "heart.fill") }
+                .tag(2)
             }
 
             AccountView(session: session)
                 .tabItem { Label(strings.tabs.account, systemImage: "person.crop.circle.fill") }
+                .tag(3)
         }
         .tint(MarinerPalette.accent)
         .environment(downloads)

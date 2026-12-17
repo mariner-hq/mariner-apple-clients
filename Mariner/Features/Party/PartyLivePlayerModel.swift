@@ -29,9 +29,7 @@ final class PartyLivePlayerModel {
     private(set) var actionError: String?
 
     @ObservationIgnored private let player = AVPlayer()
-    @ObservationIgnored private var statusObservation: NSKeyValueObservation?
-    @ObservationIgnored private var timeControlObservation: NSKeyValueObservation?
-    @ObservationIgnored private var timeObserver: Any?
+    @ObservationIgnored private let observerBridge = PlayerObservationBridge()
     @ObservationIgnored private var streamTask: Task<Void, Never>?
     @ObservationIgnored private var currentSessionId: String?
     @ObservationIgnored private var windowStart: Double = 0
@@ -145,12 +143,7 @@ final class PartyLivePlayerModel {
     }
 
     private func install(url: URL) {
-        statusObservation?.invalidate()
-        timeControlObservation?.invalidate()
-        if let timeObserver {
-            player.removeTimeObserver(timeObserver)
-            self.timeObserver = nil
-        }
+        observerBridge.invalidate()
         let asset = PlaybackAssetFactory.makeAsset(
             url: url,
             headers: client.mediaRequestHeaders()
@@ -158,31 +151,32 @@ final class PartyLivePlayerModel {
         let playerItem = AVPlayerItem(asset: asset)
         isBuffering = true
         phase = .loading
-        statusObservation = playerItem.observe(\.status, options: [.new]) { [weak self] item, _ in
-            let status = item.status
-            let message = item.error?.localizedDescription
-            Task { @MainActor [weak self] in
-                self?.itemStatusChanged(status, message: message)
-            }
-        }
         player.replaceCurrentItem(with: playerItem)
-        timeControlObservation = player.observe(\.timeControlStatus, options: [.new]) { [weak self] player, _ in
-            let status = player.timeControlStatus
-            Task { @MainActor [weak self] in
-                self?.timeControlChanged(status)
+        observerBridge.observeItem(
+            playerItem,
+            onStatus: { [weak self] status, message in
+                self?.itemStatusChanged(status, message: message)
+            },
+            onEnd: {},
+            onFailure: { [weak self] message in
+                guard let self, !self.tornDown else { return }
+                self.phase = .failed(message ?? strings.player.playbackFailed)
+                self.isBuffering = false
             }
-        }
-        let interval = CMTime(seconds: 0.25, preferredTimescale: 600)
-        timeObserver = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] time in
-            let seconds = time.seconds
-            Task { @MainActor [weak self] in
+        )
+        observerBridge.observePlayer(
+            player,
+            onTimeControl: { [weak self] status in
+                self?.timeControlChanged(status)
+            },
+            onTime: { [weak self] seconds in
                 guard let self, !self.tornDown, seconds.isFinite else { return }
                 let timebase = PlaybackTimebase(windowStart: self.windowStart, contentDuration: self.duration)
                 self.position = timebase.contentTime(fromPlayerSeconds: seconds)
                 if self.isBuffering { self.isBuffering = false }
                 self.updateNowPlaying()
             }
-        }
+        )
     }
 
     private func itemStatusChanged(_ status: AVPlayerItem.Status, message: String?) {
@@ -391,14 +385,7 @@ final class PartyLivePlayerModel {
 
     private func cleanup() {
         systemIntegration.stop()
-        statusObservation?.invalidate()
-        statusObservation = nil
-        timeControlObservation?.invalidate()
-        timeControlObservation = nil
-        if let timeObserver {
-            player.removeTimeObserver(timeObserver)
-            self.timeObserver = nil
-        }
+        observerBridge.invalidate()
         player.pause()
         player.replaceCurrentItem(with: nil)
     }

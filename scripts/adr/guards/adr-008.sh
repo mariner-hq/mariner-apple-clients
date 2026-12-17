@@ -6,7 +6,7 @@ require_file scripts/verify.sh
 require_file scripts/verify/lib.sh
 [ -x scripts/verify.sh ] || fail "scripts/verify.sh must be executable"
 
-for gate in guards kit-test ios-build project-drift; do
+for gate in guards kit-test ios-build release-build project-drift; do
   file="scripts/verify/${gate}.sh"
   require_file "$file"
   [ -x "$file" ] || fail "$file must be executable"

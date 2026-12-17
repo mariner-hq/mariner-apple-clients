@@ -284,9 +284,13 @@ public struct MediaItem: Decodable, Sendable, Hashable, Identifiable {
 
     /// Human-facing metadata chips for the detail hero (year, rating, runtime).
     public var detailMetadata: [String] {
+        detailMetadata(showingRating: true)
+    }
+
+    public func detailMetadata(showingRating: Bool) -> [String] {
         MediaFormatting.metadata(
             year: year,
-            contentRating: contentRating,
+            contentRating: showingRating ? contentRating : nil,
             runtimeMinutes: runtime
         )
     }
@@ -359,9 +363,13 @@ public struct Show: Decodable, Sendable, Hashable, Identifiable {
 
     /// Human-facing metadata chips for the detail hero.
     public var detailMetadata: [String] {
+        detailMetadata(showingRating: true)
+    }
+
+    public func detailMetadata(showingRating: Bool) -> [String] {
         var parts: [String] = []
         if let year { parts.append(String(year)) }
-        if let contentRating = contentRating?.trimmedNonEmpty { parts.append(contentRating) }
+        if showingRating, let contentRating = contentRating?.trimmedNonEmpty { parts.append(contentRating) }
         if let status = status?.trimmedNonEmpty { parts.append(status) }
         if let runtime = MediaFormatting.runtimeText(minutes: averageRuntime) {
             parts.append(runtime)

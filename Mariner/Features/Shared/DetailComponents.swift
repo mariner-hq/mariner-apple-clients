@@ -354,6 +354,7 @@ private struct CastCardView: View {
 struct EpisodeRowView: View {
     let item: MediaItem
     let client: MarinerClient
+    var showsRating: Bool = true
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -413,7 +414,7 @@ struct EpisodeRowView: View {
     private var metadataLine: String? {
         var parts: [String] = []
         if let runtime = MediaFormatting.runtimeText(minutes: item.runtime) { parts.append(runtime) }
-        if let rating = item.contentRating?.trimmedNonEmpty { parts.append(rating) }
+        if showsRating, let rating = item.contentRating?.trimmedNonEmpty { parts.append(rating) }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 

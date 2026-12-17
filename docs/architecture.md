@@ -42,6 +42,8 @@ Decisions behind this layout are recorded in `.agents/decisions/` (read the
   handling.
 - **ADR-012** -- offline copies are account-scoped, path-safe, protected and
   purged on sign-out.
+- **ADR-014** -- privacy manifest, six localized InfoPlist strings and a
+  Release device build gate wired into verification and CI.
 
 - **Pages/views coordinate.** `HomeView`, `LibrariesView`, the detail pages
   and `AccountView` render from shared stores; cards (`PosterCardView`,
@@ -114,7 +116,10 @@ Decisions behind this layout are recorded in `.agents/decisions/` (read the
 
 `MarinerTypography`, `MarinerSpacing` and `MarinerRadius` are the semantic
 typography, spacing and corner design tokens used by shared components and
-screens
+screens. `ThemeStore.shouldShowRatingText(profileKind:)` hides rating text for
+kid profiles and for themes whose `showRatingText` capability is false. The
+signed-in shell persists the selected tab so theme and language changes do not
+reset the viewer to Home
 (ADR-011). `EasyReadingModifier` may raise the Dynamic Type floor but never
 clamps a larger system size. `ArtworkImageLoader` decodes artwork off the main
 actor with downsampling, cost-bounded caching and in-flight deduplication.
@@ -222,6 +227,15 @@ fetch never breaks the UI. Account shows an Appearance picker backed by
 `GET /api/v1/themes`; `PUT /api/v1/me/theme` saves the profile override (or
 null for the server default), updates the cached session profile through
 `SessionStore.updateProfile`, and reloads the boot payload.
+
+## Privacy, localization and release
+
+`Mariner/Resources/PrivacyInfo.xcprivacy` declares no tracking, no collected
+data and the UserDefaults required-reason API. Every shipped locale has an
+`InfoPlist.strings` localizing `NSLocalNetworkUsageDescription`. CI runs
+`bash scripts/verify.sh --all`, including the Release generic iOS device build
+with warnings treated as failures. The README and ADR index stay in sync with
+the shipped surface.
 
 ## Testing and harness
 

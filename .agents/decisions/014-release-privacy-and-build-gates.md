@@ -1,0 +1,44 @@
+---
+id: 014
+title: "Release privacy manifest, localized system strings and release build gate"
+status: accepted
+area: release
+date: 2026-12-17
+enforced_by:
+  - scripts/adr/guards/adr-014.sh
+  - scripts/verify/release-build.sh
+---
+
+# ADR-014: Release privacy manifest, localized system strings and release build gate
+
+## Rule
+
+1. **Privacy manifest.** The app ships `PrivacyInfo.xcprivacy` declaring no
+   tracking, no collected data, and the UserDefaults required-reason API
+   (`CA92.1`) used by `@AppStorage`.
+2. **Localized system strings.** Every supported locale (`en`, `fr`, `de`,
+   `ar`, `es`, `pt`) carries an `InfoPlist.strings` with localized
+   `NSLocalNetworkUsageDescription`; system permission prompts must not be
+   English-only.
+3. **Release build gate.** `scripts/verify/release-build.sh` compiles the
+   Release configuration for a generic iOS device with warnings treated as
+   failures. It is wired into `verify.sh` as the `release-build` gate and runs
+   whenever app or project files change and under `--all`.
+4. **CI.** `.github/workflows/verify.yml` runs `bash scripts/verify.sh --all`
+   for every push to `main` and every pull request.
+5. **ATS exception is documented, not accidental.** `NSAllowsArbitraryLoads`
+   remains allowed for self-hosted HTTP servers (ADR-002 rule 6) and the login
+   screen warns for non-local cleartext HTTP addresses.
+
+## Enforcement
+
+- `scripts/adr/guards/adr-014.sh` -- checks the privacy manifest, all six
+  localized InfoPlist strings, release gate wiring and CI workflow.
+- `scripts/verify/release-build.sh` -- proves the Release device build compiles
+  without warnings.
+
+## Consequences
+
+- App Store privacy and localization requirements are satisfied at build time.
+- Release/device configuration failures are caught locally and in CI rather
+  than only at archive time.

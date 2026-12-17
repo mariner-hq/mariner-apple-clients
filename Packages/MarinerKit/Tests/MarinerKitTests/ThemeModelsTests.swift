@@ -59,4 +59,21 @@ struct ThemeModelsTests {
 
         #expect(ThemeColor.parse("not-a-colour", tokens: snapshot.tokens) == nil)
     }
+
+    @Test("theme rating visibility respects kid profiles and theme capability")
+    @MainActor
+    func ratingVisibility() {
+        let store = ThemeStore()
+        #expect(store.shouldShowRatingText(profileKind: "standard"))
+        #expect(!store.shouldShowRatingText(profileKind: "kid"))
+        let hidden = ThemeSnapshot(
+            id: "quiet",
+            name: "Quiet",
+            colorScheme: "dark",
+            layout: ThemeLayout(),
+            capabilities: ThemeCapabilities(showRatingText: false),
+            tokens: [:]
+        )
+        #expect(!store.shouldShowRatingText(profileKind: "standard", snapshot: hidden))
+    }
 }

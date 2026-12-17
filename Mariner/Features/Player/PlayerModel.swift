@@ -36,11 +36,6 @@ final class PlayerModel {
 
     @ObservationIgnored let player = AVPlayer()
     @ObservationIgnored private let clientSessionId = UUID().uuidString
-    @ObservationIgnored private var statusObservation: NSKeyValueObservation?
-    @ObservationIgnored private var timeControlObservation: NSKeyValueObservation?
-    @ObservationIgnored private var timeObserver: Any?
-    @ObservationIgnored private var endObserver: NSObjectProtocol?
-    @ObservationIgnored private var failObserver: NSObjectProtocol?
     @ObservationIgnored var client: MarinerClient?
     @ObservationIgnored private var itemId = ""
     @ObservationIgnored private var hlsSession: HlsSession?
@@ -52,6 +47,7 @@ final class PlayerModel {
     @ObservationIgnored private var extrasTask: Task<Void, Never>?
     @ObservationIgnored let systemIntegration = PlayerSystemIntegration()
     @ObservationIgnored private let extrasPoller = PlayerExtrasPoller()
+    @ObservationIgnored private let observerBridge = PlayerObservationBridge()
     @ObservationIgnored private let progressRecorder = PlaybackProgressRecorder()
     @ObservationIgnored private(set) var settings = PlaybackPreferences()
     @ObservationIgnored private var offlineItem: MediaItem?
@@ -225,11 +221,8 @@ final class PlayerModel {
         configureSystemIntegration()
         let asset = AVURLAsset(url: localURL)
         let playerItem = AVPlayerItem(asset: asset)
-        observeItem(playerItem)
         player.replaceCurrentItem(with: playerItem)
-        observeTimeControl()
-        addTimeObserver()
-        observeNotifications(for: playerItem)
+        observe(playerItem: playerItem)
         player.volume = Float(settings.defaultVolume) / 100
 
         if let seconds = try? await asset.load(.duration).seconds,
@@ -407,11 +400,8 @@ final class PlayerModel {
             headers: client.mediaRequestHeaders()
         )
         let playerItem = AVPlayerItem(asset: asset)
-        observeItem(playerItem)
         player.replaceCurrentItem(with: playerItem)
-        observeTimeControl()
-        addTimeObserver()
-        observeNotifications(for: playerItem)
+        observe(playerItem: playerItem)
         isBuffering = true
         phase = .loading
         player.volume = Float(settings.defaultVolume) / 100
@@ -462,15 +452,31 @@ final class PlayerModel {
 
     // MARK: - Observations
 
-    private func observeItem(_ item: AVPlayerItem) {
-        statusObservation?.invalidate()
-        statusObservation = item.observe(\.status, options: [.new]) { [weak self] playerItem, _ in
-            let status = playerItem.status
-            let message = playerItem.error?.localizedDescription
-            Task { @MainActor [weak self] in
+    private func observe(playerItem: AVPlayerItem) {
+        observerBridge.observeItem(
+            playerItem,
+            onStatus: { [weak self] status, message in
                 self?.itemStatusChanged(status, message: message)
+            },
+            onEnd: { [weak self] in
+                self?.playbackEnded()
+            },
+            onFailure: { [weak self] message in
+                guard let self, !self.tornDown else { return }
+                self.isPlaying = false
+                self.isBuffering = false
+                self.phase = .failed(message ?? strings.player.playbackFailed)
             }
-        }
+        )
+        observerBridge.observePlayer(
+            player,
+            onTimeControl: { [weak self] status in
+                self?.timeControlChanged(status)
+            },
+            onTime: { [weak self] seconds in
+                self?.timeDidMove(to: seconds)
+            }
+        )
     }
 
     private func itemStatusChanged(_ status: AVPlayerItem.Status, message: String?) {
@@ -515,16 +521,6 @@ final class PlayerModel {
         phase = .ready
     }
 
-    private func observeTimeControl() {
-        timeControlObservation?.invalidate()
-        timeControlObservation = player.observe(\.timeControlStatus, options: [.new]) { [weak self] player, _ in
-            let status = player.timeControlStatus
-            Task { @MainActor [weak self] in
-                self?.timeControlChanged(status)
-            }
-        }
-    }
-
     private func timeControlChanged(_ status: AVPlayer.TimeControlStatus) {
         guard !tornDown else { return }
         switch status {
@@ -544,19 +540,6 @@ final class PlayerModel {
         updateSystemNowPlaying()
     }
 
-    private func addTimeObserver() {
-        if let token = timeObserver {
-            player.removeTimeObserver(token)
-        }
-        let interval = CMTime(seconds: 0.25, preferredTimescale: 600)
-        timeObserver = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] time in
-            let seconds = time.seconds
-            Task { @MainActor [weak self] in
-                self?.timeDidMove(to: seconds)
-            }
-        }
-    }
-
     private func timeDidMove(to playerSeconds: Double) {
         guard !tornDown, playerSeconds.isFinite else { return }
         let timebase = PlaybackTimebase(windowStart: windowStart, contentDuration: contentDuration)
@@ -566,37 +549,6 @@ final class PlayerModel {
         if isBuffering { isBuffering = false }
         if case .ready = phase {} else { phase = .ready }
         maybeSaveProgress()
-    }
-
-    private func observeNotifications(for item: AVPlayerItem) {
-        if let endObserver {
-            NotificationCenter.default.removeObserver(endObserver)
-        }
-        if let failObserver {
-            NotificationCenter.default.removeObserver(failObserver)
-        }
-        endObserver = NotificationCenter.default.addObserver(
-            forName: .AVPlayerItemDidPlayToEndTime,
-            object: item,
-            queue: .main
-        ) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                self?.playbackEnded()
-            }
-        }
-        failObserver = NotificationCenter.default.addObserver(
-            forName: .AVPlayerItemFailedToPlayToEndTime,
-            object: item,
-            queue: .main
-        ) { [weak self] notification in
-            let message = (notification.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error)?.localizedDescription
-            Task { @MainActor [weak self] in
-                guard let self, !self.tornDown else { return }
-                self.isPlaying = false
-                self.isBuffering = false
-                self.phase = .failed(message ?? strings.player.playbackFailed)
-            }
-        }
     }
 
     private func playbackEnded() {
@@ -714,23 +666,7 @@ final class PlayerModel {
     }
 
     private func cleanup(endSession: Bool) {
-        statusObservation?.invalidate()
-        statusObservation = nil
-        timeControlObservation?.invalidate()
-        timeControlObservation = nil
-        if let token = timeObserver {
-            player.removeTimeObserver(token)
-            timeObserver = nil
-        }
-        let center = NotificationCenter.default
-        if let endObserver {
-            center.removeObserver(endObserver)
-            self.endObserver = nil
-        }
-        if let failObserver {
-            center.removeObserver(failObserver)
-            self.failObserver = nil
-        }
+        observerBridge.invalidate()
         player.pause()
         player.replaceCurrentItem(with: nil)
 

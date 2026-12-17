@@ -6,6 +6,7 @@ struct ShowDetailView: View {
     let showId: String
     let client: MarinerClient
     @Environment(SessionStore.self) private var session
+    @Environment(ThemeStore.self) private var theme
     @State private var store = ShowDetailStore()
     @State private var showCollectionsSheet = false
 
@@ -30,6 +31,12 @@ struct ShowDetailView: View {
         }
     }
 
+    private var showsRating: Bool {
+        theme.shouldShowRatingText(
+            profileKind: session.currentSession?.user.profile.kind ?? "standard"
+        )
+    }
+
     @ViewBuilder
     private var content: some View {
         switch store.state {
@@ -49,6 +56,7 @@ struct ShowDetailView: View {
             ShowDetailContent(
                 detail: detail,
                 client: client,
+                showsRating: showsRating,
                 onAddToCollection: { showCollectionsSheet = true }
             )
         }
@@ -58,6 +66,7 @@ struct ShowDetailView: View {
 private struct ShowDetailContent: View {
     let detail: ShowDetail
     let client: MarinerClient
+    let showsRating: Bool
     let onAddToCollection: () -> Void
 
     var body: some View {
@@ -65,7 +74,7 @@ private struct ShowDetailContent: View {
             DetailHeroView(
                 title: detail.show.displayTitle,
                 eyebrow: strings.detail.tvShow,
-                metadata: detail.show.detailMetadata,
+                metadata: detail.show.detailMetadata(showingRating: showsRating),
                 overview: detail.show.overview,
                 backdropPath: detail.show.backdropUrl,
                 posterPath: detail.show.posterUrl,

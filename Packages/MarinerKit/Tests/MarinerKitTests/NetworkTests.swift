@@ -1547,6 +1547,52 @@ struct NetworkTests {
             #expect(person.person?.name == "Ada")
         }
 
+        @Test("Activity, onboarding and show detail stores handle their contracts")
+        func remainingStores() async throws {
+            let showJSON = """
+            {"show":{"id":"s1","library_id":"lib","title":"Harbor Lights","year":2023,"content_rating":"TV-14","status":"Returning Series","original_network":"Mariner TV","average_runtime":45},
+             "seasons":[],"cast":[],"crew":[],"trailers":[],"companies":[],"genres":[]}
+            """
+            MockURLProtocol.setHandler { request in
+                let path = request.url?.path ?? ""
+                if path == "/api/v1/shows/s1" { return .init(json: showJSON) }
+                if path == "/api/v1/activity-feed" {
+                    let query = URLComponents(url: try #require(request.url), resolvingAgainstBaseURL: false)?.queryItems ?? []
+                    let page = query.first(where: { $0.name == "page" })?.value ?? "0"
+                    if page == "1" {
+                        return .init(json: #"{"items":[{"id":"a2","event_name":"playback.finished","event_data":{},"created_at":1700000100}],"total":2}"#)
+                    }
+                    return .init(json: #"{"items":[{"id":"a1","event_name":"library.scanned","event_data":{},"created_at":1700000000}],"total":2}"#)
+                }
+                if path == "/api/v1/me/preferences" {
+                    return .init(json: #"{"preferences":[{"key":"onboarding.tour_completed","value":false,"source":"default","kind":"bool","section":"onboarding","options":[],"hidden":true}]}"#)
+                }
+                if path == "/api/v1/me/preferences/onboarding.tour_completed" {
+                    return .init(json: #"{"key":"onboarding.tour_completed","value":true,"source":"profile","applied":true}"#)
+                }
+                return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+            }
+            defer { MockURLProtocol.setHandler(nil) }
+
+            let activity = ActivityStore(perPage: 1)
+            await activity.load(client: client())
+            #expect(activity.entries.map(\.id) == ["a1"])
+            #expect(activity.hasMore)
+            await activity.loadMore(client: client())
+            #expect(activity.entries.map(\.id) == ["a1", "a2"])
+            #expect(!activity.hasMore)
+
+            let onboarding = OnboardingStore()
+            await onboarding.load(client: client())
+            #expect(onboarding.shouldShowTour)
+            await onboarding.complete(client: client())
+            #expect(!onboarding.shouldShowTour)
+
+            let show = ShowDetailStore()
+            await show.load(showId: "s1", client: client())
+            #expect(show.state.value?.show.displayTitle == "Harbor Lights")
+        }
+
     }
 
     @Suite("SessionStore")

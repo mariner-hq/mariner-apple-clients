@@ -6,6 +6,7 @@ struct ItemDetailView: View {
     let itemId: String
     let client: MarinerClient
     @Environment(SessionStore.self) private var session
+    @Environment(ThemeStore.self) private var theme
     @State private var store = ItemDetailStore()
     @State private var showCollectionsSheet = false
     @State private var showDownloadSheet = false
@@ -63,6 +64,12 @@ struct ItemDetailView: View {
         }
     }
 
+    private var showsRating: Bool {
+        theme.shouldShowRatingText(
+            profileKind: session.currentSession?.user.profile.kind ?? "standard"
+        )
+    }
+
     @ViewBuilder
     private var content: some View {
         switch store.state {
@@ -82,6 +89,7 @@ struct ItemDetailView: View {
             ItemDetailContent(
                 item: item,
                 technicalInfo: store.technicalInfo,
+                showsRating: showsRating,
                 isFavorite: store.isFavorite,
                 isUpdatingFavorite: store.isUpdatingFavorite,
                 client: client,
@@ -115,6 +123,7 @@ struct ItemDetailView: View {
 private struct ItemDetailContent: View {
     let item: MediaItem
     let technicalInfo: TechnicalInfo?
+    let showsRating: Bool
     let isFavorite: Bool
     let isUpdatingFavorite: Bool
     let client: MarinerClient
@@ -128,7 +137,7 @@ private struct ItemDetailContent: View {
             DetailHeroView(
                 title: item.displayTitle,
                 eyebrow: item.showTitle,
-                metadata: item.detailMetadata,
+                metadata: item.detailMetadata(showingRating: showsRating),
                 overview: item.overview,
                 backdropPath: item.backdropUrl,
                 posterPath: item.posterUrl,

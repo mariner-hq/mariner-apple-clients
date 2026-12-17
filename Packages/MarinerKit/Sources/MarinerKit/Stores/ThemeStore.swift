@@ -16,6 +16,16 @@ public final class ThemeStore {
 
     public init() {}
 
+    /// Web parity: kid profiles never show rating text; otherwise the active
+    /// theme capability decides.
+    public func shouldShowRatingText(
+        profileKind: String,
+        snapshot: ThemeSnapshot? = nil
+    ) -> Bool {
+        guard profileKind != "kid" else { return false }
+        return (snapshot ?? current).capabilities.showRatingText
+    }
+
     public func load(client: MarinerClient) async {
         isLoading = true
         errorMessage = nil

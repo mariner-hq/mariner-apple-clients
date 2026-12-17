@@ -6,6 +6,7 @@ struct SeasonDetailView: View {
     let seasonId: String
     let client: MarinerClient
     @Environment(SessionStore.self) private var session
+    @Environment(ThemeStore.self) private var theme
     @State private var store = SeasonDetailStore()
 
     var body: some View {
@@ -26,6 +27,12 @@ struct SeasonDetailView: View {
         }
     }
 
+    private var showsRating: Bool {
+        theme.shouldShowRatingText(
+            profileKind: session.currentSession?.user.profile.kind ?? "standard"
+        )
+    }
+
     @ViewBuilder
     private var content: some View {
         switch store.state {
@@ -44,6 +51,7 @@ struct SeasonDetailView: View {
         case let .loaded(detail):
             SeasonDetailContent(
                 detail: detail,
+                showsRating: showsRating,
                 episodes: store.episodes,
                 hasMore: store.hasMore,
                 isLoadingMore: store.isLoadingMore,
@@ -59,6 +67,7 @@ struct SeasonDetailView: View {
 
 private struct SeasonDetailContent: View {
     let detail: SeasonDetail
+    let showsRating: Bool
     let episodes: [MediaItem]
     let hasMore: Bool
     let isLoadingMore: Bool
@@ -92,7 +101,11 @@ private struct SeasonDetailContent: View {
                         ForEach(episodes) { episode in
                             NavigationLink(value: AppRoute.player(episode.id)) {
                                 DetailCardView {
-                                    EpisodeRowView(item: episode, client: client)
+                                    EpisodeRowView(
+                                        item: episode,
+                                        client: client,
+                                        showsRating: showsRating
+                                    )
                                 }
                             }
                             .buttonStyle(.plain)
