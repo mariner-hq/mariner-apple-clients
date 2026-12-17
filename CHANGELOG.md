@@ -61,6 +61,8 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   state, join/leave, ready toggle and start gating with live-state polling.
 - Persona/theme navigation sets (kid/simple) and session-scoped parental PIN
   unlock for restricted profiles.
+- Live watch-party playback over the shared HLS session with SSE transport
+  sync, room chat and reactions.
 - Smart playlists read-only listing and paginated results view.
 - First-run welcome tour persisted per account via `onboarding.tour_completed`.
 - Browse grid/list view toggle with localized labels.

@@ -227,7 +227,10 @@ extension AppStrings {
             emptyTitle: "Ainda sem sessões",
             emptyMessage: "Inicie uma sessão na página de detalhes de um título.",
             actionFailed: "Algo deu errado. Tente novamente.",
-            startedByFormat: "Iniciada por %@"
+            startedByFormat: "Iniciada por %@",
+            chatTitle: "Chat",
+            chatPlaceholder: "Mensagem para a sala",
+            send: "Enviar"
         ),
         downloads: Downloads(
             title: "Downloads",

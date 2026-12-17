@@ -57,6 +57,8 @@ struct AppRouteView: View {
             PartiesView(client: client)
         case let .party(id):
             PartyLobbyView(partyId: id, client: client)
+        case let .partyPlayer(id):
+            PartyLivePlayerView(partyId: id, client: client)
         case .about:
             AboutView()
         case .roadmap:

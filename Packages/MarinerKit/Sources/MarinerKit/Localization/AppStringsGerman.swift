@@ -227,7 +227,10 @@ extension AppStrings {
             emptyTitle: "Noch keine Partys",
             emptyMessage: "Starte eine Watch-Party auf der Detailseite eines Titels.",
             actionFailed: "Etwas ist schiefgelaufen. Versuche es erneut.",
-            startedByFormat: "Gestartet von %@"
+            startedByFormat: "Gestartet von %@",
+            chatTitle: "Chat",
+            chatPlaceholder: "Nachricht an den Raum",
+            send: "Senden"
         ),
         downloads: Downloads(
             title: "Downloads",

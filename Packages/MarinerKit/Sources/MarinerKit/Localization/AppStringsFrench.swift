@@ -227,7 +227,10 @@ extension AppStrings {
             emptyTitle: "Aucune soirée",
             emptyMessage: "Lancez une soirée depuis la page d’un titre.",
             actionFailed: "Une erreur est survenue. Réessayez.",
-            startedByFormat: "Lancée par %@"
+            startedByFormat: "Lancée par %@",
+            chatTitle: "Discussion",
+            chatPlaceholder: "Écrire dans la salle",
+            send: "Envoyer"
         ),
         downloads: Downloads(
             title: "Téléchargements",

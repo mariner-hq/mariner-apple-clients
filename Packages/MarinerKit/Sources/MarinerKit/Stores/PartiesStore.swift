@@ -13,8 +13,71 @@ public final class PartiesStore {
     public private(set) var actionError: String?
     public private(set) var authExpired = false
     public private(set) var isActing = false
+    public private(set) var isStreaming = false
+    public private(set) var endedReason: String?
+
+    @ObservationIgnored private var streamTask: Task<Void, Never>?
 
     public init() {}
+
+    public func startStream(id: String, client: MarinerClient) {
+        guard !isStreaming else { return }
+        isStreaming = true
+        endedReason = nil
+        streamTask?.cancel()
+        streamTask = Task { [weak self] in
+            do {
+                for try await event in client.partyEventStream(id: id) {
+                    guard !Task.isCancelled else { return }
+                    self?.apply(event)
+                }
+            } catch MarinerError.unauthorized {
+                self?.markStreamError(auth: true)
+            } catch {
+                self?.markStreamError(auth: false)
+            }
+            self?.streamDidFinish()
+        }
+    }
+
+    public func stopStream() {
+        streamTask?.cancel()
+        streamTask = nil
+        isStreaming = false
+    }
+
+    private func apply(_ event: PartyRoomEvent) {
+        switch event {
+        case let .updated(state, seats, transport):
+            if let detail {
+                self.detail = detail.merging(state: state, seats: seats, transport: transport, keepTransport: transport != nil)
+            }
+        case let .transport(transport):
+            if let detail {
+                self.detail = detail.merging(transport: transport)
+            }
+        case let .live(transport):
+            if let detail {
+                self.detail = detail.merging(state: "live", transport: transport)
+            }
+        case let .chat(message):
+            if let detail {
+                self.detail = detail.appendingChat(message)
+            }
+        case let .ended(reason):
+            endedReason = reason
+            stopStream()
+        }
+    }
+
+    private func markStreamError(auth: Bool) {
+        if auth { authExpired = true }
+    }
+
+    private func streamDidFinish() {
+        isStreaming = false
+        streamTask = nil
+    }
 
     public func load(client: MarinerClient) async {
         guard !isLoading else { return }

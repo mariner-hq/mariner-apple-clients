@@ -12,7 +12,7 @@ public struct MarinerClient: Sendable {
     public let token: String?
     public let deviceToken: String?
     public let userAgent: String
-    private let session: URLSession
+    let session: URLSession
 
     /// A 401 means different things depending on the endpoint: rejected
     /// credentials on login, an expired/invalid session everywhere else.

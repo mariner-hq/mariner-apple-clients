@@ -66,8 +66,119 @@ public struct PartyDetail: Decodable, Sendable, Hashable, Identifiable {
 
     public var isLive: Bool { state == "live" }
 
+    public init(
+        id: String,
+        itemId: String,
+        itemTitle: String,
+        posterUrl: String,
+        state: String,
+        createdBy: PartyMember,
+        seats: [PartySeat],
+        durationSeconds: Double,
+        recentChat: [PartyChatMessage],
+        transport: PartyTransport?
+    ) {
+        self.id = id
+        self.itemId = itemId
+        self.itemTitle = itemTitle
+        self.posterUrl = posterUrl
+        self.state = state
+        self.createdBy = createdBy
+        self.seats = seats
+        self.durationSeconds = durationSeconds
+        self.recentChat = recentChat
+        self.transport = transport
+    }
+
     public func seat(for userId: String) -> PartySeat? {
         seats.first { $0.userId == userId }
+    }
+
+    public func merging(
+        state: String? = nil,
+        seats: [PartySeat]? = nil,
+        transport: PartyTransport? = nil,
+        keepTransport: Bool = true
+    ) -> PartyDetail {
+        PartyDetail(
+            id: id,
+            itemId: itemId,
+            itemTitle: itemTitle,
+            posterUrl: posterUrl,
+            state: state ?? self.state,
+            createdBy: createdBy,
+            seats: seats ?? self.seats,
+            durationSeconds: durationSeconds,
+            recentChat: recentChat,
+            transport: transport ?? (keepTransport ? self.transport : nil)
+        )
+    }
+
+    public func appendingChat(_ message: PartyChatMessage) -> PartyDetail {
+        guard !recentChat.contains(where: { $0.id == message.id }) else { return self }
+        var next = recentChat
+        next.append(message)
+        if next.count > 100 { next.removeFirst(next.count - 100) }
+        return PartyDetail(
+            id: id,
+            itemId: itemId,
+            itemTitle: itemTitle,
+            posterUrl: posterUrl,
+            state: state,
+            createdBy: createdBy,
+            seats: seats,
+            durationSeconds: durationSeconds,
+            recentChat: next,
+            transport: transport
+        )
+    }
+}
+
+/// One parsed room-channel SSE event.
+public enum PartyRoomEvent: Sendable, Equatable {
+    case updated(state: String, seats: [PartySeat], transport: PartyTransport?)
+    case transport(PartyTransport)
+    case live(PartyTransport)
+    case chat(PartyChatMessage)
+    case ended(reason: String)
+
+    public static func parse(_ data: Data) -> PartyRoomEvent? {
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        struct Envelope: Decodable {
+            let event: String
+        }
+        guard let envelope = try? decoder.decode(Envelope.self, from: data) else { return nil }
+        switch envelope.event {
+        case "party.updated":
+            struct Payload: Decodable {
+                let state: String
+                let seats: [PartySeat]
+                let transport: PartyTransport?
+            }
+            guard let payload = try? decoder.decode(Payload.self, from: data) else { return nil }
+            return .updated(state: payload.state, seats: payload.seats, transport: payload.transport)
+        case "party.transport", "party.live":
+            struct Payload: Decodable {
+                let transport: PartyTransport
+            }
+            guard let payload = try? decoder.decode(Payload.self, from: data) else { return nil }
+            return envelope.event == "party.live" ? .live(payload.transport) : .transport(payload.transport)
+        case "party.chat":
+            struct Payload: Decodable {
+                let message: PartyChatMessage
+            }
+            guard let payload = try? decoder.decode(Payload.self, from: data) else { return nil }
+            return .chat(payload.message)
+        case "party.ended":
+            struct Payload: Decodable {
+                let reason: String
+            }
+            guard let payload = try? decoder.decode(Payload.self, from: data) else { return nil }
+            return .ended(reason: payload.reason)
+        default:
+            return nil
+        }
     }
 }
 
@@ -85,7 +196,7 @@ public enum PartyControlAction: Encodable, Sendable, Hashable {
     private enum CodingKeys: String, CodingKey {
         case action
         case position
-        case trackId
+        case trackId = "track_id"
     }
 
     public func encode(to encoder: Encoder) throws {

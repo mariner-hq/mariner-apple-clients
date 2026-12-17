@@ -114,6 +114,9 @@ public struct AppStrings: Sendable {
         public let emptyMessage: String
         public let actionFailed: String
         public let startedByFormat: String
+        public let chatTitle: String
+        public let chatPlaceholder: String
+        public let send: String
     }
 
     public struct SmartPlaylists: Sendable {

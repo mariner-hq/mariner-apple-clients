@@ -23,6 +23,7 @@ enum AppRoute: Hashable, Sendable {
     case downloads
     case parties
     case party(id: String)
+    case partyPlayer(id: String)
     case about
     case roadmap
     case donate

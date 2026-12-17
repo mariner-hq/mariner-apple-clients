@@ -90,4 +90,50 @@ extension MarinerClient {
         request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
         return request
     }
+
+    /// `GET /api/v1/parties/{id}/events` -- long-lived room event stream. The
+    /// connection doubles as the seat's liveness signal, so the caller must be
+    /// a member and should cancel the consuming task when leaving.
+    public func partyEventStream(id: String) -> AsyncThrowingStream<PartyRoomEvent, Error> {
+        AsyncThrowingStream { continuation in
+            let task = Task {
+                do {
+                    let request = try partyEventsRequest(id: id)
+                    let (bytes, response) = try await session.bytes(for: request)
+                    guard let http = response as? HTTPURLResponse else {
+                        throw MarinerError.invalidResponse
+                    }
+                    if http.statusCode == 401 {
+                        throw MarinerError.unauthorized
+                    }
+                    guard (200..<300).contains(http.statusCode) else {
+                        throw MarinerError.server(status: http.statusCode, code: nil, message: AppLanguage.strings.requestFailed(status: http.statusCode))
+                    }
+                    var dataLines: [String] = []
+                    for try await line in bytes.lines {
+                        if line.isEmpty {
+                            if !dataLines.isEmpty {
+                                let payload = dataLines.joined(separator: "\n")
+                                dataLines = []
+                                if let event = PartyRoomEvent.parse(Data(payload.utf8)) {
+                                    continuation.yield(event)
+                                }
+                            }
+                            continue
+                        }
+                        if line.hasPrefix("data:") {
+                            let value = line.dropFirst(5)
+                            dataLines.append(value.hasPrefix(" ") ? String(value.dropFirst()) : String(value))
+                        }
+                    }
+                    continuation.finish()
+                } catch is CancellationError {
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
 }

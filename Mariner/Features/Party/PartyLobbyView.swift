@@ -14,6 +14,10 @@ struct PartyLobbyView: View {
         session.currentSession?.user.id ?? ""
     }
 
+    private var isMember: Bool {
+        store.detail?.seat(for: myUserId) != nil
+    }
+
     var body: some View {
         ScrollView {
             content
@@ -26,6 +30,9 @@ struct PartyLobbyView: View {
         .marinerDetailChrome(title: strings.party.title)
         .task(id: partyId) {
             await store.loadDetail(id: partyId, client: client)
+            if store.detail?.seat(for: myUserId) != nil {
+                store.startStream(id: partyId, client: client)
+            }
             while !Task.isCancelled {
                 do {
                     try await Task.sleep(for: .seconds(2))
@@ -34,6 +41,16 @@ struct PartyLobbyView: View {
                 }
                 await store.refreshDetail(id: partyId, client: client)
             }
+        }
+        .onChange(of: isMember) { _, member in
+            if member {
+                store.startStream(id: partyId, client: client)
+            } else {
+                store.stopStream()
+            }
+        }
+        .onDisappear {
+            store.stopStream()
         }
         .onChange(of: store.authExpired) { _, expired in
             if expired { session.handleUnauthorized() }
@@ -54,7 +71,12 @@ struct PartyLobbyView: View {
 
     @ViewBuilder
     private var content: some View {
-        if let detail = store.detail {
+        if store.endedReason != nil {
+            MarinerMessageView(
+                title: strings.party.partyEnded,
+                message: strings.party.endedNote
+            )
+        } else if let detail = store.detail {
             lobby(detail)
         } else if store.isLoading {
             LoadingStateView(label: strings.common.loading)
@@ -174,6 +196,7 @@ struct PartyLobbyView: View {
                     }
 
                     Button(strings.party.leave) {
+                        store.stopStream()
                         Task { await store.leave(id: partyId, client: client) }
                     }
                     .buttonStyle(SecondaryButtonStyle())
@@ -182,11 +205,28 @@ struct PartyLobbyView: View {
             }
 
             if isMember && detail.isLive {
-                Button(strings.party.leave) {
-                    Task { await store.leave(id: partyId, client: client) }
+                VStack(spacing: 10) {
+                    NavigationLink(value: AppRoute.partyPlayer(id: partyId)) {
+                        HStack(spacing: 8) {
+                            Image(systemName: "play.fill")
+                            Text(strings.party.backToWatching)
+                        }
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(MarinerPalette.onPrimary)
+                        .frame(maxWidth: .infinity, minHeight: 50)
+                        .background(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .fill(MarinerPalette.accent)
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    Button(strings.party.leave) {
+                        store.stopStream()
+                        Task { await store.leave(id: partyId, client: client) }
+                    }
+                    .buttonStyle(SecondaryButtonStyle())
+                    .disabled(store.isActing)
                 }
-                .buttonStyle(SecondaryButtonStyle())
-                .disabled(store.isActing)
             }
 
             if !isMember {

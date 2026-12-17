@@ -227,7 +227,10 @@ extension AppStrings {
             emptyTitle: "Aún no hay fiestas",
             emptyMessage: "Inicia una fiesta desde la página de detalles de un título.",
             actionFailed: "Algo salió mal. Inténtalo de nuevo.",
-            startedByFormat: "Iniciada por %@"
+            startedByFormat: "Iniciada por %@",
+            chatTitle: "Chat",
+            chatPlaceholder: "Escribe en la sala",
+            send: "Enviar"
         ),
         downloads: Downloads(
             title: "Descargas",

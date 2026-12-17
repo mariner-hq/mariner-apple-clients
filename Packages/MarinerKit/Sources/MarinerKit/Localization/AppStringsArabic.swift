@@ -227,7 +227,10 @@ extension AppStrings {
             emptyTitle: "لا توجد جلسات بعد",
             emptyMessage: "ابدأ جلسة مشاهدة من صفحة تفاصيل عنوان.",
             actionFailed: "حدث خطأ ما. حاول مرة أخرى.",
-            startedByFormat: "بدأها %@"
+            startedByFormat: "بدأها %@",
+            chatTitle: "الدردشة",
+            chatPlaceholder: "راسل الغرفة",
+            send: "إرسال"
         ),
         downloads: Downloads(
             title: "التنزيلات",
