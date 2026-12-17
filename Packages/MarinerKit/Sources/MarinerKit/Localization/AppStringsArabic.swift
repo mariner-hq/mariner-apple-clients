@@ -144,7 +144,9 @@ extension AppStrings {
             skipCredits: "تخطي الشارة",
             nextUp: "التالي",
             playNext: "تشغيل التالي",
-            stay: "البقاء"
+            stay: "البقاء",
+            airPlay: "AirPlay",
+            pictureInPicture: "صورة داخل صورة"
         ),
         errors: Errors(
             invalidServerAddress: "أدخل عنوان خادم صالحاً، مثل http://localhost:7797.",

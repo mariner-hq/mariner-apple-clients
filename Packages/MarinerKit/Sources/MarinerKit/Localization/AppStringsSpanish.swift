@@ -144,7 +144,9 @@ extension AppStrings {
             skipCredits: "Saltar créditos",
             nextUp: "A continuación",
             playNext: "Reproducir siguiente",
-            stay: "Quedarse"
+            stay: "Quedarse",
+            airPlay: "AirPlay",
+            pictureInPicture: "Imagen en imagen"
         ),
         errors: Errors(
             invalidServerAddress: "Introduce una dirección de servidor válida, por ejemplo http://localhost:7797.",

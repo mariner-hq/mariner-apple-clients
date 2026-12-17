@@ -528,14 +528,7 @@ public struct MarinerClient: Sendable {
         }
         let body = try? JSONDecoder().decode(APIErrorBody.self, from: data)
         let message = body?.message.trimmedNonEmpty
-            ?? AppLanguage.strings.errors.invalidCredentialsFallback
-        if body == nil {
-            return .server(
-                status: status,
-                code: nil,
-                message: AppLanguage.strings.requestFailed(status: status)
-            )
-        }
+            ?? AppLanguage.strings.requestFailed(status: status)
         return .server(status: status, code: body?.code, message: message)
     }
 

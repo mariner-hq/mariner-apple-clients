@@ -8,6 +8,8 @@ struct PlayerControlsView: View {
     let model: PlayerModel
     let client: MarinerClient
     let onClose: () -> Void
+    var onTogglePiP: (() -> Void)?
+    var isPiPActive = false
 
     @State private var scrubValue: Double?
 
@@ -130,7 +132,7 @@ struct PlayerControlsView: View {
             }
             .foregroundStyle(MarinerPalette.onMedia.opacity(0.85))
 
-            HStack(spacing: 36) {
+            HStack(spacing: 12) {
                 transportButton(
                     systemName: "gobackward.10",
                     label: strings.player.goBack10
@@ -155,6 +157,18 @@ struct PlayerControlsView: View {
                 if model.subtitleTracks.contains(where: \.servable) {
                     subtitleMenu
                 }
+                if let onTogglePiP {
+                    Button(action: onTogglePiP) {
+                        Image(systemName: isPiPActive ? "pip.exit" : "pip.enter")
+                            .font(.system(size: 20, weight: .medium))
+                            .foregroundStyle(MarinerPalette.onMedia)
+                            .frame(width: 44, height: 44)
+                    }
+                    .accessibilityLabel(strings.player.pictureInPicture)
+                }
+                AirPlayRouteButton()
+                    .frame(width: 44, height: 44)
+                    .accessibilityLabel(strings.player.airPlay)
             }
             .padding(.bottom, 12)
         }
@@ -186,9 +200,9 @@ struct PlayerControlsView: View {
             }
         } label: {
             Image(systemName: "captions.bubble")
-                .font(.system(size: 22, weight: .medium))
+                .font(.system(size: 20, weight: .medium))
                 .foregroundStyle(MarinerPalette.onMedia)
-                .frame(width: 48, height: 48)
+                .frame(width: 44, height: 44)
         }
         .accessibilityLabel(strings.player.subtitles)
     }
@@ -200,8 +214,8 @@ struct PlayerControlsView: View {
     ) -> some View {
         Button(action: action) {
             Image(systemName: systemName)
-                .font(.system(size: 22, weight: .medium))
-                .frame(width: 48, height: 48)
+                .font(.system(size: 20, weight: .medium))
+                .frame(width: 44, height: 44)
         }
         .accessibilityLabel(label)
     }

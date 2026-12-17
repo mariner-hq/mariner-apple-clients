@@ -103,9 +103,10 @@ test in the `Network` suite. When adding a pure view-model rule: put it in
 ## App / simulator checks
 
 `ios-build` proves compilation only. Before declaring a UI feature done, smoke
-test it. AVPlayer direct/HLS playback and header propagation need a real
-Mariner server with playable media, so they remain manual release checks until
-a test fixture server is available:
+test it. AVPlayer direct/HLS playback, header propagation, background audio,
+AirPlay, Picture in Picture and lock-screen commands need a physical device,
+a real Mariner server with playable media and (for AirPlay) a receiver, so
+they remain manual release checks until a test fixture is available:
 
 ```sh
 # open the project (choose an iPhone simulator and Run)

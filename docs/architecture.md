@@ -120,6 +120,16 @@ the trickplay manifest drives a cropped sprite preview above the scrubber
 (polling when generation is still pending), and next-up shows an optional
 end-of-episode card with Play next/Stay without forcing playback.
 
+System integration: `PlayerModel` activates an `AVAudioSession` playback
+category with AirPlay/Bluetooth output, handles interruptions, publishes Now
+Playing metadata and elapsed/rate to `MPNowPlayingInfoCenter`, and wires
+lock-screen/remote play, pause, toggle and seek commands. The player surface
+reports its `AVPlayerLayer` to `PictureInPictureController` for PiP start/stop,
+and the controls host `AVRoutePickerView` for AirPlay routing. Background audio
+is enabled by `UIBackgroundModes = audio` in `Info.plist`; PiP/AirPlay/remote
+behavior is verified on physical devices and the simulator build only proves
+compilation.
+
 
 ## Localization
 

@@ -164,6 +164,8 @@ public struct AppStrings: Sendable {
         public let nextUp: String
         public let playNext: String
         public let stay: String
+        public let airPlay: String
+        public let pictureInPicture: String
     }
 
     public struct Errors: Sendable {
@@ -401,7 +403,9 @@ public struct AppStrings: Sendable {
             skipCredits: "Skip credits",
             nextUp: "Next up",
             playNext: "Play next",
-            stay: "Stay"
+            stay: "Stay",
+            airPlay: "AirPlay",
+            pictureInPicture: "Picture in Picture"
         ),
         errors: Errors(
             invalidServerAddress: "Enter a valid server address, for example http://localhost:7797.",

@@ -34,6 +34,9 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Player extras: WebVTT subtitle overlay with a servable-track picker,
   skip intro/credits pill from markers, trickplay scrub thumbnails, and a
   next-up end-of-episode card.
+- System playback integration: background audio session, lock-screen Now
+  Playing metadata and remote play/pause/seek commands, AirPlay route picker
+  and Picture in Picture.
 - Account tab (profile, server, role, sign-out).
 - Mariner dark palette tokens and Port Light app mark/icons.
 - Shared `MarinerKit` package supporting iOS 18, macOS 15 and tvOS 18.

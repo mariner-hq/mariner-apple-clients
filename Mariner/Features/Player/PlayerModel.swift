@@ -52,6 +52,7 @@ final class PlayerModel {
     @ObservationIgnored private var extrasTask: Task<Void, Never>?
     @ObservationIgnored private var markerPollTask: Task<Void, Never>?
     @ObservationIgnored private var trickplayPollTask: Task<Void, Never>?
+    @ObservationIgnored private let systemIntegration = PlayerSystemIntegration()
 
     /// AVFoundation's documented-in-practice options key for adding headers to
     /// media requests (HLS playlists/segments and direct streams).
@@ -116,6 +117,7 @@ final class PlayerModel {
             guard !Task.isCancelled, !tornDown else { return }
 
             self.item = loadedItem
+            configureSystemIntegration()
             let plan = PlaybackPlanner.plan(for: technical)
             self.plan = plan
             let knownDuration = technical.summary?.durationSeconds ?? loadedItem.durationSeconds ?? 0
@@ -164,6 +166,7 @@ final class PlayerModel {
         let sessionId = hlsSession?.sessionId
         let sessionClientId = clientSessionId
         cleanup(endSession: false)
+        systemIntegration.stop()
 
         guard let activeClient else { return }
         Task {
@@ -463,6 +466,7 @@ final class PlayerModel {
         @unknown default:
             break
         }
+        updateSystemNowPlaying()
     }
 
     private func addTimeObserver() {
@@ -483,6 +487,7 @@ final class PlayerModel {
         let content = windowStart + playerSeconds
         position = max(0, contentDuration > 0 ? min(content, contentDuration) : content)
         updateActiveSubtitle()
+        updateSystemNowPlaying()
         if isBuffering { isBuffering = false }
         if case .ready = phase {} else { phase = .ready }
         maybeSaveProgress()
@@ -575,7 +580,38 @@ final class PlayerModel {
         }
     }
 
-    // MARK: - Extras
+    // MARK: - System integration
+
+    private func configureSystemIntegration() {
+        systemIntegration.start(
+            player: player,
+            onPlay: { [weak self] in
+                self?.togglePlayback()
+            },
+            onPause: { [weak self] in
+                self?.player.pause()
+            },
+            onSeek: { [weak self] target in
+                guard let self, let client = self.client else { return }
+                Task { @MainActor [weak self] in
+                    await self?.seek(to: target, client: client)
+                }
+            }
+        )
+        updateSystemNowPlaying()
+    }
+
+    private func updateSystemNowPlaying() {
+        systemIntegration.updateNowPlaying(
+            title: item?.displayTitle,
+            subtitle: item?.contextLabel,
+            position: position,
+            duration: duration,
+            isPlaying: isPlaying
+        )
+    }
+
+    // MARK: - Extras    // MARK: - Extras
 
     private func cancelExtras() {
         extrasTask?.cancel()

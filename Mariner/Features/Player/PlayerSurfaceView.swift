@@ -2,13 +2,18 @@ import AVFoundation
 import SwiftUI
 
 /// AVPlayerLayer host for SwiftUI. The view's backing layer is an
-/// AVPlayerLayer so video resizes with the view without layout updates.
+/// AVPlayerLayer so video resizes with the view without layout updates, and
+/// Picture in Picture can attach to the layer directly.
 struct PlayerSurfaceView: UIViewRepresentable {
     let player: AVPlayer
+    var onLayerReady: ((AVPlayerLayer) -> Void)?
 
     func makeUIView(context: Context) -> SurfaceView {
         let view = SurfaceView()
         view.playerLayer?.player = player
+        if let layer = view.playerLayer {
+            onLayerReady?(layer)
+        }
         return view
     }
 

@@ -9,26 +9,41 @@ struct PlayerView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(SessionStore.self) private var session
     @State private var model = PlayerModel()
+    @State private var pip = PictureInPictureController()
 
     var body: some View {
         ZStack {
             MarinerPalette.surfaceContainerLowest
                 .ignoresSafeArea()
-            PlayerSurfaceView(player: model.avPlayer)
-                .ignoresSafeArea()
+            PlayerSurfaceView(player: model.avPlayer) { layer in
+                pip.attach(layer: layer)
+            }
+            .ignoresSafeArea()
 
             switch model.phase {
             case .idle, .loading:
                 loadingOverlay
             case let .failed(message):
                 errorOverlay(message: message)
-                PlayerControlsView(model: model, client: client, onClose: close)
+                PlayerControlsView(
+                    model: model,
+                    client: client,
+                    onClose: close,
+                    onTogglePiP: pip.isSupported ? { pip.toggle() } : nil,
+                    isPiPActive: pip.isActive
+                )
             case .ready:
                 subtitleOverlay
                 if model.isBuffering {
                     bufferingOverlay
                 }
-                PlayerControlsView(model: model, client: client, onClose: close)
+                PlayerControlsView(
+                    model: model,
+                    client: client,
+                    onClose: close,
+                    onTogglePiP: pip.isSupported ? { pip.toggle() } : nil,
+                    isPiPActive: pip.isActive
+                )
                 skipMarkerOverlay
                 nextUpOverlay
             }
@@ -40,6 +55,7 @@ struct PlayerView: View {
             await model.load(itemId: itemId, client: client)
         }
         .onDisappear {
+            pip.stop()
             model.tearDown()
         }
         .onChange(of: model.authExpired) { _, expired in
@@ -183,6 +199,7 @@ struct PlayerView: View {
     }
 
     private func close() {
+        pip.stop()
         model.tearDown()
         dismiss()
     }
