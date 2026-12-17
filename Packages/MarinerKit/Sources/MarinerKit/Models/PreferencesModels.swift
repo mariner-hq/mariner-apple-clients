@@ -14,6 +14,8 @@ public enum JSONValue: Codable, Sendable, Hashable {
         let container = try decoder.singleValueContainer()
         if container.decodeNil() {
             self = .null
+        // Type probing is intentional control flow: each decode failure tries
+        // the next JSON kind before rejecting the payload.
         } else if let value = try? container.decode(Bool.self) {
             self = .bool(value)
         } else if let value = try? container.decode(Double.self) {

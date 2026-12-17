@@ -13,11 +13,13 @@ public final class BrowseStore {
     public private(set) var items: [LibraryEntry] = []
     public private(set) var total = 0
     public private(set) var nextCursor: String?
-    public private(set) var isLoading = false
-    public private(set) var isLoadingMore = false
-    public private(set) var errorMessage: String?
-    public private(set) var loadMoreError: String?
-    public private(set) var authExpired = false
+
+    private var loadState = StoreLoadState()
+    public var isLoading: Bool { loadState.isLoading }
+    public var isLoadingMore: Bool { loadState.isLoadingMore }
+    public var errorMessage: String? { loadState.errorMessage }
+    public var loadMoreError: String? { loadState.loadMoreError }
+    public var authExpired: Bool { loadState.authExpired }
 
     private let pageSize: Int
     @ObservationIgnored private var loadGeneration = 0
@@ -46,30 +48,22 @@ public final class BrowseStore {
     public func load(client: MarinerClient) async {
         loadGeneration += 1
         let generation = loadGeneration
-        isLoading = true
-        errorMessage = nil
-        loadMoreError = nil
+        loadState.beginLoad()
         defer {
             if loadGeneration == generation {
-                isLoading = false
+                loadState.finishLoad()
             }
         }
-        do {
-            let page = try await client.browse(
+        let outcome = await StoreOperation.run {
+            try await client.browse(
                 BrowseRequest(scope: scope, sorts: [sort], limit: pageSize, filter: filter.node)
             )
-            guard loadGeneration == generation else { return }
+        }
+        guard loadGeneration == generation else { return }
+        if let page = outcome.applyPrimary(to: &loadState) {
             items = page.items
             total = page.total
             nextCursor = page.nextCursor
-            authExpired = false
-        } catch MarinerError.unauthorized {
-            guard loadGeneration == generation else { return }
-            authExpired = true
-            errorMessage = (MarinerError.unauthorized as Error).localizedDescription
-        } catch {
-            guard loadGeneration == generation else { return }
-            errorMessage = error.localizedDescription
         }
     }
 
@@ -87,10 +81,9 @@ public final class BrowseStore {
 
     public func loadMore(client: MarinerClient) async {
         let generation = loadGeneration
-        guard hasMore, !isLoading, !isLoadingMore else { return }
-        isLoadingMore = true
-        loadMoreError = nil
-        defer { isLoadingMore = false }
+        guard hasMore, !loadState.isLoading, !loadState.isLoadingMore else { return }
+        loadState.beginLoadMore()
+        defer { loadState.finishLoadMore() }
 
         let request = BrowseRequest(
             scope: scope,
@@ -100,10 +93,10 @@ public final class BrowseStore {
             limit: pageSize,
             filter: filter.node
         )
-        do {
-            let page = try await client.browse(request)
-            guard generation == loadGeneration else { return }
-            append(page.items)
+        let outcome = await StoreOperation.run { try await client.browse(request) }
+        guard generation == loadGeneration else { return }
+        if let page = outcome.applyLoadMore(to: &loadState) {
+            StorePagination.appendUnique(page.items, to: &items) { $0.id }
             total = page.total
             if page.items.isEmpty {
                 nextCursor = nil
@@ -111,21 +104,6 @@ public final class BrowseStore {
             } else {
                 nextCursor = page.nextCursor
             }
-            authExpired = false
-        } catch MarinerError.unauthorized {
-            guard generation == loadGeneration else { return }
-            authExpired = true
-        } catch {
-            guard generation == loadGeneration else { return }
-            loadMoreError = error.localizedDescription
-        }
-    }
-
-    private func append(_ incoming: [LibraryEntry]) {
-        var seen = Set(items.map(\.id))
-        for entry in incoming where !seen.contains(entry.id) {
-            items.append(entry)
-            seen.insert(entry.id)
         }
     }
 }

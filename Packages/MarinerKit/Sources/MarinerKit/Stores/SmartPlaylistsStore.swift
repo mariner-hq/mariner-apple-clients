@@ -6,27 +6,22 @@ import Observation
 @Observable
 public final class SmartPlaylistsStore {
     public private(set) var playlists: [SmartPlaylist] = []
-    public private(set) var isLoading = false
-    public private(set) var errorMessage: String?
+    private var loadState = StoreLoadState()
+    public var isLoading: Bool { loadState.isLoading }
+    public var errorMessage: String? { loadState.errorMessage }
     public private(set) var mutationError: String?
-    public private(set) var isMutating = false
-    public private(set) var authExpired = false
+    public var isMutating: Bool { loadState.isMutating }
+    public var authExpired: Bool { loadState.authExpired }
 
     public init() {}
 
     public func load(client: MarinerClient) async {
-        guard !isLoading else { return }
-        isLoading = true
-        errorMessage = nil
-        defer { isLoading = false }
-        do {
-            playlists = try await client.smartPlaylists()
-            authExpired = false
-        } catch MarinerError.unauthorized {
-            authExpired = true
-            errorMessage = (MarinerError.unauthorized as Error).localizedDescription
-        } catch {
-            errorMessage = error.localizedDescription
+        guard !loadState.isLoading else { return }
+        loadState.beginLoad()
+        defer { loadState.finishLoad() }
+        let outcome = await StoreOperation.run { try await client.smartPlaylists() }
+        if let value = outcome.applyPrimary(to: &loadState) {
+            playlists = value
         }
     }
 
@@ -38,56 +33,60 @@ public final class SmartPlaylistsStore {
         client: MarinerClient
     ) async -> SmartPlaylist? {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, !isMutating else { return nil }
-        isMutating = true
+        guard !trimmed.isEmpty, !loadState.isMutating else { return nil }
+        loadState.isMutating = true
         mutationError = nil
-        defer { isMutating = false }
-        do {
-            let saved: SmartPlaylist
+        defer { loadState.isMutating = false }
+        let outcome = await StoreOperation.run {
             if let editing {
-                saved = try await client.updateSmartPlaylist(
+                return try await client.updateSmartPlaylist(
                     id: editing.id,
                     name: trimmed,
                     rules: rules,
                     sorts: sorts
                 )
-            } else {
-                saved = try await client.createSmartPlaylist(
-                    name: trimmed,
-                    rules: rules,
-                    sorts: sorts
-                )
             }
+            return try await client.createSmartPlaylist(
+                name: trimmed,
+                rules: rules,
+                sorts: sorts
+            )
+        }
+        switch outcome {
+        case let .success(saved):
             if let index = playlists.firstIndex(where: { $0.id == saved.id }) {
                 playlists[index] = saved
             } else {
                 playlists.append(saved)
             }
-            authExpired = false
+            loadState.authExpired = false
             return saved
-        } catch MarinerError.unauthorized {
-            authExpired = true
-        } catch {
-            mutationError = error.localizedDescription
+        case .unauthorized:
+            loadState.authExpired = true
+        case let .failure(message):
+            mutationError = message
         }
         return nil
     }
 
     @discardableResult
     public func delete(id: String, client: MarinerClient) async -> Bool {
-        guard !isMutating else { return false }
-        isMutating = true
+        guard !loadState.isMutating else { return false }
+        loadState.isMutating = true
         mutationError = nil
-        defer { isMutating = false }
-        do {
+        defer { loadState.isMutating = false }
+        let outcome = await StoreOperation.run {
             try await client.deleteSmartPlaylist(id: id)
+        }
+        switch outcome {
+        case .success:
             playlists.removeAll { $0.id == id }
-            authExpired = false
+            loadState.authExpired = false
             return true
-        } catch MarinerError.unauthorized {
-            authExpired = true
-        } catch {
-            mutationError = error.localizedDescription
+        case .unauthorized:
+            loadState.authExpired = true
+        case let .failure(message):
+            mutationError = message
         }
         return false
     }

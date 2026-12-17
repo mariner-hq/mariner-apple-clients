@@ -8,9 +8,10 @@ import Observation
 @Observable
 public final class PreferencesStore {
     public private(set) var preferences: [PreferenceValue] = []
-    public private(set) var isLoading = false
-    public private(set) var errorMessage: String?
-    public private(set) var authExpired = false
+    private var loadState = StoreLoadState()
+    public var isLoading: Bool { loadState.isLoading }
+    public var errorMessage: String? { loadState.errorMessage }
+    public var authExpired: Bool { loadState.authExpired }
     public private(set) var savingKeys: Set<String> = []
 
     public init() {}
@@ -24,52 +25,45 @@ public final class PreferencesStore {
     }
 
     public func load(client: MarinerClient) async {
-        guard !isLoading else { return }
-        isLoading = true
-        errorMessage = nil
-        defer { isLoading = false }
-        do {
-            preferences = try await client.preferences().preferences
-            authExpired = false
-        } catch MarinerError.unauthorized {
-            authExpired = true
-            errorMessage = (MarinerError.unauthorized as Error).localizedDescription
-        } catch {
-            errorMessage = error.localizedDescription
+        guard !loadState.isLoading else { return }
+        loadState.beginLoad()
+        defer { loadState.finishLoad() }
+        let outcome = await StoreOperation.run { try await client.preferences() }
+        if let response = outcome.applyPrimary(to: &loadState) {
+            preferences = response.preferences
         }
     }
 
     public func set(_ pref: PreferenceValue, value: JSONValue, client: MarinerClient) async {
         guard !savingKeys.contains(pref.key) else { return }
         savingKeys.insert(pref.key)
-        errorMessage = nil
+        loadState.errorMessage = nil
         defer { savingKeys.remove(pref.key) }
-        do {
-            let applied = try await client.setPreference(key: pref.key, value: value)
+        let outcome = await StoreOperation.run {
+            try await client.setPreference(key: pref.key, value: value)
+        }
+        if let applied = outcome.applyMutation(to: &loadState) {
             update(key: pref.key, value: applied.value, source: applied.source)
-            authExpired = false
-        } catch MarinerError.unauthorized {
-            authExpired = true
-        } catch {
-            errorMessage = error.localizedDescription
         }
     }
 
     public func reset(_ pref: PreferenceValue, client: MarinerClient) async {
         guard !savingKeys.contains(pref.key) else { return }
         savingKeys.insert(pref.key)
-        errorMessage = nil
+        loadState.errorMessage = nil
         defer { savingKeys.remove(pref.key) }
-        do {
+        let outcome = await StoreOperation.run {
             try await client.deletePreference(key: pref.key)
-            authExpired = false
-            if let refreshed = try? await client.preferences() {
-                preferences = refreshed.preferences
-            }
-        } catch MarinerError.unauthorized {
-            authExpired = true
-        } catch {
-            errorMessage = error.localizedDescription
+        }
+        guard outcome.applyMutation(to: &loadState) != nil else { return }
+        let refresh = await StoreOperation.run { try await client.preferences() }
+        switch refresh {
+        case let .success(response):
+            preferences = response.preferences
+        case .unauthorized:
+            MarinerLog.store.info("Preferences refresh after reset saw an expired session")
+        case .failure:
+            MarinerLog.store.info("Preferences refresh after reset failed")
         }
     }
 

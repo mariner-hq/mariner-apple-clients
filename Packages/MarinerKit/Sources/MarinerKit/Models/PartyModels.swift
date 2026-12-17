@@ -145,10 +145,18 @@ public enum PartyRoomEvent: Sendable, Equatable {
     public static func parse(_ data: Data) -> PartyRoomEvent? {
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
+        func decode<T: Decodable>(_ type: T.Type) -> T? {
+            do {
+                return try decoder.decode(type, from: data)
+            } catch {
+                MarinerLog.party.error("Party room event payload could not be decoded")
+                return nil
+            }
+        }
         struct Envelope: Decodable {
             let event: String
         }
-        guard let envelope = try? decoder.decode(Envelope.self, from: data) else { return nil }
+        guard let envelope = decode(Envelope.self) else { return nil }
         switch envelope.event {
         case "party.updated":
             struct Payload: Decodable {
@@ -156,25 +164,25 @@ public enum PartyRoomEvent: Sendable, Equatable {
                 let seats: [PartySeat]
                 let transport: PartyTransport?
             }
-            guard let payload = try? decoder.decode(Payload.self, from: data) else { return nil }
+            guard let payload = decode(Payload.self) else { return nil }
             return .updated(state: payload.state, seats: payload.seats, transport: payload.transport)
         case "party.transport", "party.live":
             struct Payload: Decodable {
                 let transport: PartyTransport
             }
-            guard let payload = try? decoder.decode(Payload.self, from: data) else { return nil }
+            guard let payload = decode(Payload.self) else { return nil }
             return envelope.event == "party.live" ? .live(payload.transport) : .transport(payload.transport)
         case "party.chat":
             struct Payload: Decodable {
                 let message: PartyChatMessage
             }
-            guard let payload = try? decoder.decode(Payload.self, from: data) else { return nil }
+            guard let payload = decode(Payload.self) else { return nil }
             return .chat(payload.message)
         case "party.ended":
             struct Payload: Decodable {
                 let reason: String
             }
-            guard let payload = try? decoder.decode(Payload.self, from: data) else { return nil }
+            guard let payload = decode(Payload.self) else { return nil }
             return .ended(reason: payload.reason)
         default:
             return nil

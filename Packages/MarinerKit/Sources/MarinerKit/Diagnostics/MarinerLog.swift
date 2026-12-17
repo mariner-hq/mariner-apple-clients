@@ -9,4 +9,5 @@ public enum MarinerLog {
     public static let party = Logger(subsystem: "com.marinerhq.mariner", category: "party")
     public static let playback = Logger(subsystem: "com.marinerhq.mariner", category: "playback")
     public static let ui = Logger(subsystem: "com.marinerhq.mariner", category: "ui")
+    public static let store = Logger(subsystem: "com.marinerhq.mariner", category: "store")
 }

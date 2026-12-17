@@ -153,7 +153,18 @@ public extension BrowseFilterNode {
     /// Converts the encodable tree into a `JSONValue` for saved playlists.
     var jsonValue: JSONValue? {
         let encoder = JSONEncoder()
-        guard let data = try? encoder.encode(self) else { return nil }
-        return try? JSONDecoder().decode(JSONValue.self, from: data)
+        let data: Data
+        do {
+            data = try encoder.encode(self)
+        } catch {
+            MarinerLog.store.error("Browse filter tree could not be encoded as JSON")
+            return nil
+        }
+        do {
+            return try JSONDecoder().decode(JSONValue.self, from: data)
+        } catch {
+            MarinerLog.store.error("Browse filter tree could not be decoded into a JSON value")
+            return nil
+        }
     }
 }

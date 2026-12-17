@@ -1,0 +1,711 @@
+{
+  "APIErrorBody": {
+    "code": "sample",
+    "message": "sample"
+  },
+  "ActivityEntry": {
+    "created_at": 1,
+    "event_data": null,
+    "event_name": "sample",
+    "id": "sample"
+  },
+  "ActivityFeedResponse": {
+    "items": [],
+    "total": 1
+  },
+  "AuthResponse": {
+    "token": "sample",
+    "user": {
+      "created_at": 1,
+      "display_name": "sample",
+      "id": "sample",
+      "is_admin": true,
+      "profile": {
+        "avatar_key": "sample",
+        "created_at": 1,
+        "display_name": "sample",
+        "id": "sample",
+        "kind": "sample",
+        "max_content_rating": "sample",
+        "theme_id": "sample",
+        "updated_at": 1
+      },
+      "updated_at": 1,
+      "username": "sample"
+    }
+  },
+  "CastSummary": {
+    "billing_order": 1,
+    "character_name": "sample",
+    "headshot_url": "sample",
+    "id": "sample",
+    "name": "sample",
+    "person_id": "sample"
+  },
+  "CollectionSummary": {
+    "contains_target": true,
+    "id": "sample",
+    "item_count": 1,
+    "name": "sample"
+  },
+  "CompanySummary": {
+    "id": "sample",
+    "name": "sample",
+    "slug": "sample"
+  },
+  "CrewSummary": {
+    "headshot_url": "sample",
+    "id": "sample",
+    "job": "sample",
+    "name": "sample",
+    "person_id": "sample"
+  },
+  "DownloadCodec": {
+    "container": "sample",
+    "hardware": true,
+    "label": "sample",
+    "video_codec": "sample"
+  },
+  "DownloadItem": {
+    "audio_codec": "sample",
+    "container": "sample",
+    "created_at": 1,
+    "device_label": "sample",
+    "error": "sample",
+    "estimated_bytes": 1,
+    "expires_at": 1,
+    "file_size": 1,
+    "id": "sample",
+    "job_id": "sample",
+    "media_item_id": "sample",
+    "progress": {
+      "done": 1,
+      "percent": 1.0,
+      "rate": 1.0,
+      "total": 1,
+      "unit": "sample"
+    },
+    "ready_at": 1,
+    "status": "sample",
+    "subtitle_track_id": "sample",
+    "tier_name": "sample",
+    "title": "sample",
+    "user_id": "sample",
+    "video_codec": "sample",
+    "waiting_reason": "sample"
+  },
+  "DownloadOptions": {
+    "codecs": [],
+    "original": {
+      "audio_codec": "sample",
+      "container": "sample",
+      "content_type": "sample",
+      "duration_seconds": 1.0,
+      "filename": "sample",
+      "size_bytes": 1,
+      "video_codec": "sample"
+    },
+    "tiers": []
+  },
+  "DownloadOriginal": {
+    "audio_codec": "sample",
+    "container": "sample",
+    "content_type": "sample",
+    "duration_seconds": 1.0,
+    "filename": "sample",
+    "size_bytes": 1,
+    "video_codec": "sample"
+  },
+  "DownloadProgress": {
+    "done": 1,
+    "percent": 1.0,
+    "rate": 1.0,
+    "total": 1,
+    "unit": "sample"
+  },
+  "DownloadTier": {
+    "height": 1,
+    "name": "sample",
+    "video_bitrate_kbps": 1,
+    "width": 1
+  },
+  "Genre": {
+    "id": "sample",
+    "image_url": "sample",
+    "item_count": 1,
+    "name": "sample"
+  },
+  "GenreSummary": {
+    "id": "sample",
+    "name": "sample"
+  },
+  "HlsSession": {
+    "active_tiers": [],
+    "duration_seconds": 1.0,
+    "master_playlist_url": "sample",
+    "session_id": "sample",
+    "start_seconds": 1.0
+  },
+  "HomeLibraryRow": {
+    "library": {
+      "created_at": 1,
+      "enrichment_done": 1,
+      "enrichment_episodes_written": 1,
+      "enrichment_failed": 1,
+      "enrichment_status": "sample",
+      "enrichment_total": 1,
+      "id": "sample",
+      "item_count": 1,
+      "last_scan_at": 1,
+      "name": "sample",
+      "path": "sample",
+      "probe_done": 1,
+      "probe_failed": 1,
+      "probe_status": "sample",
+      "probe_total": 1,
+      "scan_status": "sample",
+      "trickplay_enabled": true,
+      "type": "sample",
+      "updated_at": 1
+    },
+    "recently_added": []
+  },
+  "HomeResponse": {
+    "continue_watching": [],
+    "favorites": [],
+    "featured": [],
+    "libraries": [],
+    "recently_added": [],
+    "up_next": []
+  },
+  "LibraryEntry": {
+    "item": {
+      "album_id": "sample",
+      "backdrop_url": "sample",
+      "budget": 1,
+      "cast": [],
+      "companies": [],
+      "content_rating": "sample",
+      "crew": [],
+      "duration_seconds": 1.0,
+      "episode_number": 1,
+      "favorited": true,
+      "genres": [],
+      "id": "sample",
+      "library_id": "sample",
+      "mariner_popularity": 1.0,
+      "mariner_score": 1.0,
+      "missing_since": 1,
+      "original_country": "sample",
+      "original_language": "sample",
+      "overview": "sample",
+      "position_seconds": 1.0,
+      "poster_url": "sample",
+      "release_date": "sample",
+      "revenue": 1,
+      "runtime": 1,
+      "season_id": "sample",
+      "season_number": 1,
+      "show_title": "sample",
+      "status": "sample",
+      "tagline": "sample",
+      "title": "sample",
+      "trailers": [],
+      "vote_average": 1.0,
+      "vote_count": 1,
+      "year": 1
+    },
+    "kind": "movie",
+    "seasons": [],
+    "show": null
+  },
+  "LocaleBootPayload": {
+    "acceptLanguage": "en-US,en;q=0.9",
+    "profileLanguage": "fr",
+    "serverDefault": "en"
+  },
+  "MarkersResponse": {
+    "analysis_status": "sample",
+    "markers": []
+  },
+  "MediaItem": {
+    "album_id": "sample",
+    "backdrop_url": "sample",
+    "budget": 1,
+    "cast": [],
+    "companies": [],
+    "content_rating": "sample",
+    "crew": [],
+    "duration_seconds": 1.0,
+    "episode_number": 1,
+    "favorited": true,
+    "genres": [],
+    "id": "sample",
+    "library_id": "sample",
+    "mariner_popularity": 1.0,
+    "mariner_score": 1.0,
+    "missing_since": 1,
+    "original_country": "sample",
+    "original_language": "sample",
+    "overview": "sample",
+    "position_seconds": 1.0,
+    "poster_url": "sample",
+    "release_date": "sample",
+    "revenue": 1,
+    "runtime": 1,
+    "season_id": "sample",
+    "season_number": 1,
+    "show_title": "sample",
+    "status": "sample",
+    "tagline": "sample",
+    "title": "sample",
+    "trailers": [],
+    "vote_average": 1.0,
+    "vote_count": 1,
+    "year": 1
+  },
+  "MediaLibrary": {
+    "id": "sample",
+    "item_count": 1,
+    "last_scan_at": 1,
+    "name": "sample",
+    "path": "sample",
+    "scan_status": "sample",
+    "type": "sample"
+  },
+  "MediaMarker": {
+    "confidence": 1.0,
+    "end_seconds": 1.0,
+    "id": "sample",
+    "kind": "sample",
+    "source": "sample",
+    "start_seconds": 1.0,
+    "title": "sample"
+  },
+  "MonthlyStat": {
+    "month": "sample",
+    "watched_seconds": 1
+  },
+  "PaginatedLibraryEntries": {
+    "items": [],
+    "limit": 1,
+    "next_cursor": "sample",
+    "offset": 1,
+    "total": 1
+  },
+  "PaginatedMediaItems": {
+    "items": [],
+    "limit": 1,
+    "next_cursor": "sample",
+    "offset": 1,
+    "total": 1
+  },
+  "PaginatedPeopleResponse": {
+    "limit": 1,
+    "offset": 1,
+    "people": [],
+    "total": 1
+  },
+  "PartyChatMessage": {
+    "avatar_key": "sample",
+    "body": "sample",
+    "display_name": "sample",
+    "id": 1,
+    "kind": "sample",
+    "user_id": "sample"
+  },
+  "PartyDetail": {
+    "created_by": {
+      "avatar_key": "sample",
+      "display_name": "sample",
+      "user_id": "sample"
+    },
+    "duration_seconds": 1.0,
+    "id": "sample",
+    "item_id": "sample",
+    "item_title": "sample",
+    "poster_url": "sample",
+    "recent_chat": [],
+    "seats": [],
+    "state": "sample",
+    "transport": {
+      "paused_by": {
+        "avatar_key": "sample",
+        "display_name": "sample",
+        "user_id": "sample"
+      },
+      "playing": true,
+      "position_seconds": 1.0,
+      "session": {
+        "session_id": "sample",
+        "session_start_seconds": 1.0,
+        "subtitle_track_id": "sample",
+        "tier_names": []
+      }
+    }
+  },
+  "PartyMember": {
+    "avatar_key": "sample",
+    "display_name": "sample",
+    "user_id": "sample"
+  },
+  "PartySeat": {
+    "avatar_key": "sample",
+    "connected": true,
+    "display_name": "sample",
+    "ready": true,
+    "user_id": "sample"
+  },
+  "PartySessionInfo": {
+    "session_id": "sample",
+    "session_start_seconds": 1.0,
+    "subtitle_track_id": "sample",
+    "tier_names": []
+  },
+  "PartySummary": {
+    "created_by_avatar_key": "sample",
+    "created_by_name": "sample",
+    "id": "sample",
+    "item_id": "sample",
+    "item_title": "sample",
+    "poster_url": "sample",
+    "seat_count": 1,
+    "state": "sample"
+  },
+  "PartyTransport": {
+    "paused_by": {
+      "avatar_key": "sample",
+      "display_name": "sample",
+      "user_id": "sample"
+    },
+    "playing": true,
+    "position_seconds": 1.0,
+    "session": {
+      "session_id": "sample",
+      "session_start_seconds": 1.0,
+      "subtitle_track_id": "sample",
+      "tier_names": []
+    }
+  },
+  "Person": {
+    "credit_count": 1,
+    "headshot_url": "sample",
+    "id": "sample",
+    "name": "sample"
+  },
+  "PlaybackState": {
+    "completed": true,
+    "duration_seconds": 1.0,
+    "media_item_id": "sample",
+    "position_seconds": 1.0,
+    "updated_at": 1
+  },
+  "PreferenceAppliedResponse": {
+    "applied": true,
+    "key": "sample",
+    "source": "sample",
+    "value": null
+  },
+  "PreferenceValue": {
+    "hidden": true,
+    "key": "sample",
+    "kind": "sample",
+    "max": 1,
+    "min": 1,
+    "options": [],
+    "section": "sample",
+    "source": "sample",
+    "value": null
+  },
+  "PreferencesResponse": {
+    "preferences": []
+  },
+  "ResolvedTheme": {
+    "capabilities": {
+      "showRatingText": true
+    },
+    "description": "Default dark theme",
+    "id": "mariner-dark",
+    "layout": {
+      "cards": "poster",
+      "chrome": "glass",
+      "content": "wide",
+      "density": "comfortable",
+      "focus": "subtle",
+      "hero": "cinema",
+      "motion": "full",
+      "nav": "top",
+      "navSet": "full",
+      "targets": "standard",
+      "typeScale": "standard"
+    },
+    "name": "Mariner Dark",
+    "schema": 1,
+    "tokens": {
+      "background": "#131314",
+      "color-scheme": "dark"
+    }
+  },
+  "SearchResponse": {
+    "items": [],
+    "limit": 1,
+    "offset": 1,
+    "people": [],
+    "suggestion": "sample",
+    "total": 1
+  },
+  "Season": {
+    "air_date": 1,
+    "backdrop_url": "sample",
+    "id": "sample",
+    "name": "sample",
+    "overview": "sample",
+    "poster_url": "sample",
+    "season_number": 1,
+    "show_id": "sample",
+    "year": 1
+  },
+  "SeasonDetail": {
+    "cast": [],
+    "crew": [],
+    "genres": [],
+    "season": {
+      "air_date": 1,
+      "backdrop_url": "sample",
+      "created_at": 1,
+      "id": "sample",
+      "name": "sample",
+      "needs_review": true,
+      "overview": "sample",
+      "poster_url": "sample",
+      "provider_id": "sample",
+      "season_number": 1,
+      "show_id": "sample",
+      "updated_at": 1,
+      "year": 1
+    },
+    "show": {
+      "id": "sample",
+      "title": "sample"
+    },
+    "trailers": []
+  },
+  "SeasonEntry": {
+    "episodes": [],
+    "season": {
+      "air_date": 1,
+      "backdrop_url": "sample",
+      "created_at": 1,
+      "id": "sample",
+      "name": "sample",
+      "needs_review": true,
+      "overview": "sample",
+      "poster_url": "sample",
+      "provider_id": "sample",
+      "season_number": 1,
+      "show_id": "sample",
+      "updated_at": 1,
+      "year": 1
+    }
+  },
+  "Show": {
+    "average_runtime": 1,
+    "backdrop_url": "sample",
+    "content_rating": "sample",
+    "first_aired": 1,
+    "id": "sample",
+    "last_aired": 1,
+    "library_id": "sample",
+    "mariner_popularity": 1.0,
+    "mariner_score": 1.0,
+    "next_aired": 1,
+    "original_country": "sample",
+    "original_language": "sample",
+    "original_network": "sample",
+    "overview": "sample",
+    "poster_url": "sample",
+    "status": "sample",
+    "title": "sample",
+    "year": 1
+  },
+  "ShowDetail": {
+    "cast": [],
+    "companies": [],
+    "crew": [],
+    "genres": [],
+    "seasons": [],
+    "show": {
+      "average_runtime": 1,
+      "backdrop_url": "sample",
+      "content_rating": "sample",
+      "created_at": 1,
+      "first_aired": 1,
+      "id": "sample",
+      "last_aired": 1,
+      "library_id": "sample",
+      "mariner_popularity": 1.0,
+      "mariner_score": 1.0,
+      "needs_review": true,
+      "next_aired": 1,
+      "original_country": "sample",
+      "original_language": "sample",
+      "original_network": "sample",
+      "overview": "sample",
+      "poster_url": "sample",
+      "provider": "sample",
+      "provider_id": "sample",
+      "score": 1.0,
+      "status": "sample",
+      "title": "sample",
+      "updated_at": 1,
+      "year": 1
+    },
+    "trailers": []
+  },
+  "ShowSummary": {
+    "id": "sample",
+    "title": "sample"
+  },
+  "SmartPlaylist": {
+    "id": "sample",
+    "name": "sample",
+    "rules": null,
+    "sorts": null
+  },
+  "SubtitleTrack": {
+    "burnable": true,
+    "forced": true,
+    "format": "sample",
+    "hearing_impaired": true,
+    "id": "sample",
+    "is_default": true,
+    "language": "sample",
+    "media_item_id": "sample",
+    "servable": true,
+    "source": "sample",
+    "title": "sample",
+    "track_index": 1
+  },
+  "TechnicalInfo": {
+    "probe_state": "pending",
+    "summary": {
+      "audio_channels": 1,
+      "audio_codec": "sample",
+      "audio_sample_rate": 1,
+      "color_primaries": "sample",
+      "color_transfer": "sample",
+      "container": "sample",
+      "created_at": 1,
+      "duration_seconds": 1.0,
+      "resolution_height": 1,
+      "resolution_width": 1,
+      "updated_at": 1,
+      "video_codec": "sample",
+      "video_frame_rate": 1.0,
+      "video_pix_fmt": "sample",
+      "video_profile": "sample"
+    }
+  },
+  "TechnicalSummary": {
+    "audio_codec": "sample",
+    "container": "sample",
+    "duration_seconds": 1.0,
+    "resolution_height": 1,
+    "resolution_width": 1,
+    "video_codec": "sample",
+    "video_pix_fmt": "sample",
+    "video_profile": "sample"
+  },
+  "ThemeCapabilities": {
+    "showRatingText": true
+  },
+  "ThemeLayout": {
+    "cards": "poster",
+    "chrome": "glass",
+    "content": "standard",
+    "density": "standard",
+    "focus": "subtle",
+    "hero": "standard",
+    "motion": "full",
+    "nav": "top",
+    "navSet": "full",
+    "targets": "standard",
+    "typeScale": "standard"
+  },
+  "ThemeSummary": {
+    "active": true,
+    "description": "sample",
+    "id": "sample",
+    "name": "sample",
+    "source": "builtin"
+  },
+  "TrailerSummary": {
+    "is_official": true,
+    "kind": "sample",
+    "name": "sample",
+    "site": "sample",
+    "url": "sample"
+  },
+  "TrickplayFrame": {
+    "t": 12.5,
+    "x": 160,
+    "y": 90
+  },
+  "TrickplayManifest": {
+    "frame_count": 1,
+    "frames": [
+      {
+        "t": 0.0,
+        "x": 0,
+        "y": 0
+      }
+    ],
+    "interval_seconds": 1,
+    "sprite_url": "sample",
+    "thumb_height": 1,
+    "thumb_width": 1,
+    "tile_columns": 1,
+    "tile_rows": 1
+  },
+  "User": {
+    "display_name": "sample",
+    "id": "sample",
+    "is_admin": true,
+    "profile": {
+      "avatar_key": "sample",
+      "created_at": 1,
+      "display_name": "sample",
+      "id": "sample",
+      "kind": "sample",
+      "max_content_rating": "sample",
+      "theme_id": "sample",
+      "updated_at": 1
+    },
+    "username": "sample"
+  },
+  "UserDevice": {
+    "active_session_count": 1,
+    "browser": "sample",
+    "id": "sample",
+    "kind": "sample",
+    "label": "sample",
+    "last_seen_at": 1,
+    "name": "sample",
+    "platform": "sample",
+    "session_count": 1
+  },
+  "UserProfile": {
+    "avatar_key": "sample",
+    "display_name": "sample",
+    "id": "sample",
+    "kind": "sample",
+    "max_content_rating": "sample",
+    "theme_id": "sample"
+  },
+  "UserStats": {
+    "monthly": [],
+    "total_completed_items": 1,
+    "total_plays": 1,
+    "total_watched_seconds": 1
+  }
+}

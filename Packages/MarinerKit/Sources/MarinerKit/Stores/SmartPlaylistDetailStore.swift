@@ -10,10 +10,12 @@ public final class SmartPlaylistDetailStore {
     public private(set) var playlist: SmartPlaylist?
     public private(set) var items: [LibraryEntry] = []
     public private(set) var total = 0
-    public private(set) var isLoading = false
-    public private(set) var isLoadingMore = false
-    public private(set) var errorMessage: String?
-    public private(set) var authExpired = false
+
+    private var loadState = StoreLoadState()
+    public var isLoading: Bool { loadState.isLoading }
+    public var isLoadingMore: Bool { loadState.isLoadingMore }
+    public var errorMessage: String? { loadState.errorMessage }
+    public var authExpired: Bool { loadState.authExpired }
 
     public init(playlistId: String) {
         self.playlistId = playlistId
@@ -22,62 +24,52 @@ public final class SmartPlaylistDetailStore {
     public var hasMore: Bool { items.count < total }
 
     public func load(client: MarinerClient) async {
-        guard !isLoading else { return }
-        isLoading = true
-        errorMessage = nil
-        defer { isLoading = false }
-        do {
-            async let pageTask = client.smartPlaylistItems(id: playlistId, offset: 0, limit: 40)
-            async let playlistsTask = client.smartPlaylists()
-            let page = try await pageTask
-            items = page.items
-            total = page.total
-            let allPlaylists = try await playlistsTask
-            playlist = allPlaylists.first { $0.id == playlistId }
-            authExpired = false
-        } catch MarinerError.unauthorized {
-            authExpired = true
-            errorMessage = (MarinerError.unauthorized as Error).localizedDescription
-        } catch {
-            errorMessage = error.localizedDescription
+        guard !loadState.isLoading else { return }
+        loadState.beginLoad()
+        defer { loadState.finishLoad() }
+        async let pageOutcome = StoreOperation.run {
+            try await client.smartPlaylistItems(id: playlistId, offset: 0, limit: 40)
         }
+        async let playlistsOutcome = StoreOperation.run {
+            try await client.smartPlaylists()
+        }
+        let pageResult = await pageOutcome
+        let playlistsResult = await playlistsOutcome
+        guard let page = pageResult.value else {
+            _ = pageResult.applyPrimary(to: &loadState)
+            return
+        }
+        guard let allPlaylists = playlistsResult.applyPrimary(to: &loadState) else {
+            return
+        }
+        items = page.items
+        total = page.total
+        playlist = allPlaylists.first { $0.id == playlistId }
     }
 
     public func loadMore(client: MarinerClient) async {
-        guard hasMore, !isLoading, !isLoadingMore else { return }
-        isLoadingMore = true
-        defer { isLoadingMore = false }
-        do {
-            let page = try await client.smartPlaylistItems(
+        guard hasMore, !loadState.isLoading, !loadState.isLoadingMore else { return }
+        loadState.beginLoadMore()
+        defer { loadState.finishLoadMore() }
+        let outcome = await StoreOperation.run {
+            try await client.smartPlaylistItems(
                 id: playlistId,
                 offset: items.count,
                 limit: 40
             )
-            var seen = Set(items.map(\.id))
-            for entry in page.items where !seen.contains(entry.id) {
-                items.append(entry)
-                seen.insert(entry.id)
-            }
+        }
+        if let page = outcome.applyLoadMore(to: &loadState) {
+            StorePagination.appendUnique(page.items, to: &items) { $0.id }
             total = page.total
-            authExpired = false
-        } catch MarinerError.unauthorized {
-            authExpired = true
-        } catch {
-            errorMessage = error.localizedDescription
         }
     }
 
     @discardableResult
     public func delete(client: MarinerClient) async -> Bool {
-        do {
+        let outcome = await StoreOperation.run {
             try await client.deleteSmartPlaylist(id: playlistId)
-            authExpired = false
-            return true
-        } catch MarinerError.unauthorized {
-            authExpired = true
-        } catch {
-            errorMessage = error.localizedDescription
         }
+        if let _ = outcome.applyMutation(to: &loadState) { return true }
         return false
     }
 }

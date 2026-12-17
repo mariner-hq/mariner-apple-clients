@@ -10,13 +10,16 @@ public final class PersonDetailStore {
     public init() {}
 
     public func load(personId: String, client: MarinerClient) async {
-        do {
-            person = try await client.person(id: personId)
+        let outcome = await StoreOperation.run { try await client.person(id: personId) }
+        switch outcome {
+        case let .success(value):
+            person = value
             authExpired = false
-        } catch MarinerError.unauthorized {
+        case .unauthorized:
             authExpired = true
-        } catch {
+        case .failure:
             person = nil
+            MarinerLog.store.info("Person detail could not be loaded")
         }
     }
 }

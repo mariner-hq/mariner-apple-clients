@@ -6,10 +6,12 @@ import Observation
 public final class ActivityStore {
     public private(set) var entries: [ActivityEntry] = []
     public private(set) var total = 0
-    public private(set) var isLoading = false
-    public private(set) var isLoadingMore = false
-    public private(set) var errorMessage: String?
-    public private(set) var authExpired = false
+
+    private var loadState = StoreLoadState()
+    public var isLoading: Bool { loadState.isLoading }
+    public var isLoadingMore: Bool { loadState.isLoadingMore }
+    public var errorMessage: String? { loadState.errorMessage }
+    public var authExpired: Bool { loadState.authExpired }
 
     private let perPage: Int
     private var page = 0
@@ -23,43 +25,31 @@ public final class ActivityStore {
     }
 
     public func load(client: MarinerClient) async {
-        guard !isLoading else { return }
-        isLoading = true
-        errorMessage = nil
+        guard !loadState.isLoading else { return }
+        loadState.beginLoad()
+        defer { loadState.finishLoad() }
         page = 0
-        defer { isLoading = false }
-        do {
-            let response = try await client.activityFeed(page: 0, perPage: perPage)
+        let outcome = await StoreOperation.run {
+            try await client.activityFeed(page: 0, perPage: perPage)
+        }
+        if let response = outcome.applyPrimary(to: &loadState) {
             entries = response.items
             total = response.total
-            authExpired = false
-        } catch MarinerError.unauthorized {
-            authExpired = true
-            errorMessage = (MarinerError.unauthorized as Error).localizedDescription
-        } catch {
-            errorMessage = error.localizedDescription
         }
     }
 
     public func loadMore(client: MarinerClient) async {
-        guard hasMore, !isLoading, !isLoadingMore else { return }
-        isLoadingMore = true
-        defer { isLoadingMore = false }
-        do {
-            let nextPage = page + 1
-            let response = try await client.activityFeed(page: nextPage, perPage: perPage)
+        guard hasMore, !loadState.isLoading, !loadState.isLoadingMore else { return }
+        loadState.beginLoadMore()
+        defer { loadState.finishLoadMore() }
+        let nextPage = page + 1
+        let outcome = await StoreOperation.run {
+            try await client.activityFeed(page: nextPage, perPage: perPage)
+        }
+        if let response = outcome.applyMutation(to: &loadState) {
             page = nextPage
-            var seen = Set(entries.map(\.id))
-            for entry in response.items where !seen.contains(entry.id) {
-                entries.append(entry)
-                seen.insert(entry.id)
-            }
+            StorePagination.appendUnique(response.items, to: &entries) { $0.id }
             total = response.items.isEmpty ? entries.count : response.total
-            authExpired = false
-        } catch MarinerError.unauthorized {
-            authExpired = true
-        } catch {
-            errorMessage = error.localizedDescription
         }
     }
 }

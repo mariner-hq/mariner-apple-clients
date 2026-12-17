@@ -20,11 +20,13 @@ public final class AccountStore {
     public init() {}
 
     public func loadStats(client: MarinerClient) async {
-        do {
-            stats = try await client.userStats()
-        } catch MarinerError.unauthorized {
+        let outcome = await StoreOperation.run { try await client.userStats() }
+        switch outcome {
+        case let .success(value):
+            stats = value
+        case .unauthorized:
             authExpired = true
-        } catch {
+        case .failure:
             MarinerLog.network.info("Watch stats could not be loaded")
         }
     }
@@ -41,17 +43,17 @@ public final class AccountStore {
         isSavingProfile = true
         profileError = nil
         defer { isSavingProfile = false }
-        do {
-            let updated = try await client.updateProfile(
-                displayName: trimmed,
-                avatarKey: avatarKey
-            )
+        let outcome = await StoreOperation.run {
+            try await client.updateProfile(displayName: trimmed, avatarKey: avatarKey)
+        }
+        switch outcome {
+        case let .success(updated):
             authExpired = false
             return updated
-        } catch MarinerError.unauthorized {
+        case .unauthorized:
             authExpired = true
-        } catch {
-            profileError = error.localizedDescription
+        case let .failure(message):
+            profileError = message
         }
         return nil
     }
@@ -66,18 +68,21 @@ public final class AccountStore {
         passwordError = nil
         passwordNotice = nil
         defer { isChangingPassword = false }
-        do {
+        let outcome = await StoreOperation.run {
             try await client.changePassword(
                 currentPassword: currentPassword,
                 newPassword: newPassword
             )
+        }
+        switch outcome {
+        case .success:
             passwordNotice = AppLanguage.strings.account.passwordChanged
             authExpired = false
             return true
-        } catch MarinerError.unauthorized {
+        case .unauthorized:
             authExpired = true
-        } catch {
-            passwordError = error.localizedDescription
+        case let .failure(message):
+            passwordError = message
         }
         return false
     }

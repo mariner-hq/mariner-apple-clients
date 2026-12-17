@@ -24,7 +24,7 @@ extension MarinerClient {
     /// treated as session expiry, so it is mapped as a credentials error.
     public func overridePin(_ pin: String) async throws {
         let body = try encodeBody(PinOverrideBody(pin: pin))
-        let request = try makeRequest(path: "api/v1/auth/pin-override", method: "POST", body: body)
+        let request = try makeRequest(endpoint: .pinOverride, body: body)
         _ = try await perform(request, unauthorizedContext: .credentials)
     }
 
@@ -32,7 +32,7 @@ extension MarinerClient {
     /// preserving the current avatar key.
     public func updateProfile(displayName: String, avatarKey: String?) async throws -> UserProfile {
         let body = try encodeBody(UpdateProfileBody(displayName: displayName, avatarKey: avatarKey))
-        let request = try makeRequest(path: "api/v1/me/profile", method: "PUT", body: body)
+        let request = try makeRequest(endpoint: .updateProfile, body: body)
         return try await send(request, as: UserProfile.self).value
     }
 
@@ -41,13 +41,13 @@ extension MarinerClient {
         let body = try encodeBody(
             ChangePasswordBody(currentPassword: currentPassword, newPassword: newPassword)
         )
-        let request = try makeRequest(path: "api/v1/me/password", method: "PUT", body: body)
+        let request = try makeRequest(endpoint: .changePassword, body: body)
         _ = try await send(request, as: ChangePasswordResponse.self).value
     }
 
     /// `GET /api/v1/me/devices` -- the viewer's grouped client installations.
     public func devices() async throws -> [UserDevice] {
-        let request = try makeRequest(path: "api/v1/me/devices")
+        let request = try makeRequest(endpoint: .devices)
         return try await send(request, as: [UserDevice].self).value
     }
 
@@ -62,31 +62,20 @@ extension MarinerClient {
     /// `PATCH /api/v1/me/devices/{id}` -- rename (or clear the name of) a device.
     public func renameDevice(id: String, name: String?) async throws {
         let body = try encodeBody(RenameDeviceBody(name: name))
-        let request = try makeRequest(
-            path: "api/v1/me/devices/\(pathComponent(id))",
-            method: "PATCH",
-            body: body
-        )
+        let request = try makeRequest(endpoint: .renameDevice(id: id), body: body)
         _ = try await perform(request)
     }
 
     /// `POST /api/v1/me/devices/{id}/merge` -- merge this device into another.
     public func mergeDevice(id: String, targetId: String) async throws {
         let body = try encodeBody(MergeDeviceBody(targetId: targetId))
-        let request = try makeRequest(
-            path: "api/v1/me/devices/\(pathComponent(id))/merge",
-            method: "POST",
-            body: body
-        )
+        let request = try makeRequest(endpoint: .mergeDevice(id: id), body: body)
         _ = try await perform(request)
     }
 
     /// `POST /api/v1/me/devices/{id}/revoke` -- revokes the device sessions.
     public func revokeDevice(id: String) async throws {
-        let request = try makeRequest(
-            path: "api/v1/me/devices/\(pathComponent(id))/revoke",
-            method: "POST"
-        )
+        let request = try makeRequest(endpoint: .revokeDevice(id: id))
         _ = try await perform(request)
     }
 
@@ -98,7 +87,7 @@ extension MarinerClient {
 
     /// `GET /api/v1/smart-playlists` -- viewer's saved smart playlists.
     public func smartPlaylists() async throws -> [SmartPlaylist] {
-        let request = try makeRequest(path: "api/v1/smart-playlists")
+        let request = try makeRequest(endpoint: .smartPlaylists)
         return try await send(request, as: [SmartPlaylist].self).value
     }
 
@@ -109,7 +98,7 @@ extension MarinerClient {
         sorts: [String]?
     ) async throws -> SmartPlaylist {
         let body = try encodeBody(SmartPlaylistBody(name: name, rules: rules, sorts: sorts))
-        let request = try makeRequest(path: "api/v1/smart-playlists", method: "POST", body: body)
+        let request = try makeRequest(endpoint: .createSmartPlaylist, body: body)
         return try await send(request, as: SmartPlaylist.self).value
     }
 
@@ -122,8 +111,7 @@ extension MarinerClient {
     ) async throws -> SmartPlaylist {
         let body = try encodeBody(SmartPlaylistBody(name: name, rules: rules, sorts: sorts))
         let request = try makeRequest(
-            path: "api/v1/smart-playlists/\(pathComponent(id))",
-            method: "PUT",
+            endpoint: .updateSmartPlaylist(id: id),
             body: body
         )
         return try await send(request, as: SmartPlaylist.self).value
@@ -131,10 +119,7 @@ extension MarinerClient {
 
     /// `DELETE /api/v1/smart-playlists/{id}` -- delete a smart playlist.
     public func deleteSmartPlaylist(id: String) async throws {
-        let request = try makeRequest(
-            path: "api/v1/smart-playlists/\(pathComponent(id))",
-            method: "DELETE"
-        )
+        let request = try makeRequest(endpoint: .deleteSmartPlaylist(id: id))
         _ = try await perform(request)
     }
 
@@ -145,7 +130,7 @@ extension MarinerClient {
         limit: Int = 40
     ) async throws -> PaginatedLibraryEntries {
         let request = try makeRequest(
-            path: "api/v1/smart-playlists/\(pathComponent(id))/items",
+            endpoint: .smartPlaylistItems(id: id),
             queryItems: [
                 URLQueryItem(name: "offset", value: String(offset)),
                 URLQueryItem(name: "limit", value: String(limit)),
@@ -156,13 +141,13 @@ extension MarinerClient {
 
     /// `GET /api/v1/downloads` -- the viewer's prepared copies, newest first.
     public func downloads() async throws -> [DownloadItem] {
-        let request = try makeRequest(path: "api/v1/downloads")
+        let request = try makeRequest(endpoint: .downloads)
         return try await send(request, as: [DownloadItem].self).value
     }
 
     /// `GET /api/v1/items/{id}/download/options` -- tiers, codecs and original.
     public func downloadOptions(itemId: String) async throws -> DownloadOptions {
-        let request = try makeRequest(path: "api/v1/items/\(pathComponent(itemId))/download/options")
+        let request = try makeRequest(endpoint: .downloadOptions(itemId: itemId))
         return try await send(request, as: DownloadOptions.self).value
     }
 
@@ -183,8 +168,7 @@ extension MarinerClient {
             RequestDownloadBody(tier: tier, videoCodec: videoCodec, subtitleTrackId: subtitleTrackId)
         )
         let request = try makeRequest(
-            path: "api/v1/items/\(pathComponent(itemId))/download",
-            method: "POST",
+            endpoint: .requestDownload(itemId: itemId),
             body: body
         )
         return try await send(request, as: DownloadItem.self).value
@@ -192,28 +176,19 @@ extension MarinerClient {
 
     /// `POST /api/v1/downloads/{id}/cancel` -- cancel an active preparation.
     public func cancelDownload(id: String) async throws -> DownloadItem {
-        let request = try makeRequest(
-            path: "api/v1/downloads/\(pathComponent(id))/cancel",
-            method: "POST"
-        )
+        let request = try makeRequest(endpoint: .cancelDownload(id: id))
         return try await send(request, as: DownloadItem.self).value
     }
 
     /// `POST /api/v1/downloads/{id}/retry` -- retry a failed preparation.
     public func retryDownload(id: String) async throws -> DownloadItem {
-        let request = try makeRequest(
-            path: "api/v1/downloads/\(pathComponent(id))/retry",
-            method: "POST"
-        )
+        let request = try makeRequest(endpoint: .retryDownload(id: id))
         return try await send(request, as: DownloadItem.self).value
     }
 
     /// `DELETE /api/v1/downloads/{id}` -- remove the record and artifact.
     public func deleteDownload(id: String) async throws {
-        let request = try makeRequest(
-            path: "api/v1/downloads/\(pathComponent(id))",
-            method: "DELETE"
-        )
+        let request = try makeRequest(endpoint: .deleteDownload(id: id))
         _ = try await perform(request)
     }
 }

@@ -18,15 +18,16 @@ public final class ShowDetailStore {
 
         loadedId = showId
         state = .loading
-        do {
-            let detail = try await client.show(id: showId)
+        let outcome = await StoreOperation.run { try await client.show(id: showId) }
+        switch outcome {
+        case let .success(detail):
             state = .loaded(detail)
             authExpired = false
-        } catch MarinerError.unauthorized {
+        case .unauthorized:
             authExpired = true
-            state = .failed((MarinerError.unauthorized as Error).localizedDescription)
-        } catch {
-            state = .failed(error.localizedDescription)
+            state = .failed(StoreOutcome<ShowDetail>.unauthorizedMessage)
+        case let .failure(message):
+            state = .failed(message)
         }
     }
 }

@@ -5,10 +5,12 @@ import Observation
 @Observable
 public final class CollectionsStore {
     public private(set) var collections: [CollectionSummary] = []
-    public private(set) var isLoading = false
-    public private(set) var errorMessage: String?
-    public private(set) var authExpired = false
-    public private(set) var isMutating = false
+
+    private var loadState = StoreLoadState()
+    public var isLoading: Bool { loadState.isLoading }
+    public var errorMessage: String? { loadState.errorMessage }
+    public var authExpired: Bool { loadState.authExpired }
+    public var isMutating: Bool { loadState.isMutating }
 
     public init() {}
 
@@ -17,21 +19,17 @@ public final class CollectionsStore {
         containsItemId: String? = nil,
         containsShowId: String? = nil
     ) async {
-        guard !isLoading else { return }
-        isLoading = true
-        errorMessage = nil
-        defer { isLoading = false }
-        do {
-            collections = try await client.collections(
+        guard !loadState.isLoading else { return }
+        loadState.beginLoad()
+        defer { loadState.finishLoad() }
+        let outcome = await StoreOperation.run {
+            try await client.collections(
                 containsItemId: containsItemId,
                 containsShowId: containsShowId
             )
-            authExpired = false
-        } catch MarinerError.unauthorized {
-            authExpired = true
-            errorMessage = (MarinerError.unauthorized as Error).localizedDescription
-        } catch {
-            errorMessage = error.localizedDescription
+        }
+        if let value = outcome.applyPrimary(to: &loadState) {
+            collections = value
         }
     }
 
@@ -39,30 +37,23 @@ public final class CollectionsStore {
     public func create(name: String, client: MarinerClient) async -> CollectionSummary? {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
-        do {
-            let created = try await client.createCollection(name: trimmed)
-            collections.append(created)
-            return created
-        } catch MarinerError.unauthorized {
-            authExpired = true
-        } catch {
-            errorMessage = error.localizedDescription
+        let outcome = await StoreOperation.run {
+            try await client.createCollection(name: trimmed)
         }
-        return nil
+        guard let created = outcome.applyMutation(to: &loadState) else { return nil }
+        collections.append(created)
+        return created
     }
 
     public func rename(_ collection: CollectionSummary, name: String, client: MarinerClient) async {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        do {
-            let updated = try await client.renameCollection(id: collection.id, name: trimmed)
-            if let index = collections.firstIndex(where: { $0.id == updated.id }) {
-                collections[index] = updated
-            }
-        } catch MarinerError.unauthorized {
-            authExpired = true
-        } catch {
-            errorMessage = error.localizedDescription
+        let outcome = await StoreOperation.run {
+            try await client.renameCollection(id: collection.id, name: trimmed)
+        }
+        guard let updated = outcome.applyMutation(to: &loadState) else { return }
+        if let index = collections.firstIndex(where: { $0.id == updated.id }) {
+            collections[index] = updated
         }
     }
 
@@ -72,18 +63,13 @@ public final class CollectionsStore {
 
     @discardableResult
     public func delete(id: String, client: MarinerClient) async -> Bool {
-        errorMessage = nil
-        do {
+        loadState.errorMessage = nil
+        let outcome = await StoreOperation.run {
             try await client.deleteCollection(id: id)
-            collections.removeAll { $0.id == id }
-            authExpired = false
-            return true
-        } catch MarinerError.unauthorized {
-            authExpired = true
-        } catch {
-            errorMessage = error.localizedDescription
         }
-        return false
+        guard outcome.applyMutation(to: &loadState) != nil else { return false }
+        collections.removeAll { $0.id == id }
+        return true
     }
 
     /// Adds or removes a media item or show from a collection.
@@ -93,11 +79,10 @@ public final class CollectionsStore {
         collection: CollectionSummary,
         client: MarinerClient
     ) async -> Bool {
-        guard !isMutating else { return false }
-        isMutating = true
-        errorMessage = nil
-        defer { isMutating = false }
-        do {
+        guard !loadState.isMutating else { return false }
+        loadState.beginMutation()
+        defer { loadState.finishMutation() }
+        let outcome = await StoreOperation.run {
             if collection.containsTarget == true {
                 try await client.removeCollectionItem(collectionId: collection.id, itemId: target.id)
             } else {
@@ -108,14 +93,8 @@ public final class CollectionsStore {
                     try await client.addCollectionShow(collectionId: collection.id, showId: id)
                 }
             }
-            authExpired = false
-            return true
-        } catch MarinerError.unauthorized {
-            authExpired = true
-        } catch {
-            errorMessage = error.localizedDescription
         }
-        return false
+        return outcome.applyMutation(to: &loadState) != nil
     }
 
     /// Creates a collection and adds the target to it in one flow.
@@ -125,26 +104,20 @@ public final class CollectionsStore {
         target: CollectionTarget,
         client: MarinerClient
     ) async -> CollectionSummary? {
-        guard !isMutating else { return nil }
-        isMutating = true
-        errorMessage = nil
-        defer { isMutating = false }
+        guard !loadState.isMutating else { return nil }
+        loadState.beginMutation()
+        defer { loadState.finishMutation() }
         guard let created = await create(name: name, client: client) else { return nil }
-        do {
+        let outcome = await StoreOperation.run {
             switch target {
             case let .item(id):
                 try await client.addCollectionItem(collectionId: created.id, itemId: id)
             case let .show(id):
                 try await client.addCollectionShow(collectionId: created.id, showId: id)
             }
-            authExpired = false
-            return created
-        } catch MarinerError.unauthorized {
-            authExpired = true
-        } catch {
-            errorMessage = error.localizedDescription
         }
-        return nil
+        guard outcome.applyMutation(to: &loadState) != nil else { return nil }
+        return created
     }
 
     @discardableResult
@@ -153,19 +126,12 @@ public final class CollectionsStore {
         itemId: String,
         client: MarinerClient
     ) async -> Bool {
-        guard !isMutating else { return false }
-        isMutating = true
-        errorMessage = nil
-        defer { isMutating = false }
-        do {
+        guard !loadState.isMutating else { return false }
+        loadState.beginMutation()
+        defer { loadState.finishMutation() }
+        let outcome = await StoreOperation.run {
             try await client.removeCollectionItem(collectionId: collectionId, itemId: itemId)
-            authExpired = false
-            return true
-        } catch MarinerError.unauthorized {
-            authExpired = true
-        } catch {
-            errorMessage = error.localizedDescription
         }
-        return false
+        return outcome.applyMutation(to: &loadState) != nil
     }
 }

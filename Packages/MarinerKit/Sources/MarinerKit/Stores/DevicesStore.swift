@@ -5,24 +5,20 @@ import Observation
 @Observable
 public final class DevicesStore {
     public private(set) var devices: [UserDevice] = []
-    public private(set) var isLoading = false
-    public private(set) var errorMessage: String?
-    public private(set) var authExpired = false
+    private var loadState = StoreLoadState()
+    public var isLoading: Bool { loadState.isLoading }
+    public var errorMessage: String? { loadState.errorMessage }
+    public var authExpired: Bool { loadState.authExpired }
 
     public init() {}
 
     public func load(client: MarinerClient) async {
-        guard !isLoading else { return }
-        isLoading = true
-        errorMessage = nil
-        defer { isLoading = false }
-        do {
-            devices = try await client.devices()
-            authExpired = false
-        } catch MarinerError.unauthorized {
-            authExpired = true
-        } catch {
-            errorMessage = error.localizedDescription
+        guard !loadState.isLoading else { return }
+        loadState.beginLoad()
+        defer { loadState.finishLoad() }
+        let outcome = await StoreOperation.run { try await client.devices() }
+        if let value = outcome.applyPrimary(to: &loadState) {
+            devices = value
         }
     }
 
@@ -45,16 +41,10 @@ public final class DevicesStore {
         client: MarinerClient,
         action: () async throws -> Void
     ) async -> Bool {
-        errorMessage = nil
-        do {
-            try await action()
-            await load(client: client)
-            return errorMessage == nil
-        } catch MarinerError.unauthorized {
-            authExpired = true
-        } catch {
-            errorMessage = error.localizedDescription
-        }
-        return false
+        loadState.errorMessage = nil
+        let outcome = await StoreOperation.run { try await action() }
+        guard outcome.applyMutation(to: &loadState) != nil else { return false }
+        await load(client: client)
+        return loadState.errorMessage == nil
     }
 }

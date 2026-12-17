@@ -23,22 +23,22 @@ public final class ItemDetailStore {
         loadedId = itemId
         state = .loading
         technicalInfo = nil
-        do {
-            async let itemTask = client.item(id: itemId)
-            async let technicalTask = Self.loadTechnicalInfo(itemId: itemId, client: client)
-            let item = try await itemTask
+        async let itemOutcome = StoreOperation.run { try await client.item(id: itemId) }
+        let technical = await Self.loadTechnicalInfo(itemId: itemId, client: client)
+        let outcome = await itemOutcome
+        switch outcome {
+        case let .success(item):
             state = .loaded(item)
             isFavorite = item.favorited
             favoriteError = nil
             authExpired = false
-            let technical = await technicalTask
             technicalInfo = technical.info
             if technical.unauthorized { authExpired = true }
-        } catch MarinerError.unauthorized {
+        case .unauthorized:
             authExpired = true
-            state = .failed((MarinerError.unauthorized as Error).localizedDescription)
-        } catch {
-            state = .failed(error.localizedDescription)
+            state = .failed(StoreOutcome<MediaItem>.unauthorizedMessage)
+        case let .failure(message):
+            state = .failed(message)
         }
     }
 
@@ -50,14 +50,18 @@ public final class ItemDetailStore {
         favoriteError = nil
         isFavorite = target
 
-        do {
+        let outcome = await StoreOperation.run {
             try await client.setFavorite(itemId: itemId, isFavorite: target)
-        } catch MarinerError.unauthorized {
+        }
+        switch outcome {
+        case .success:
+            break
+        case .unauthorized:
             isFavorite = previous
             authExpired = true
-        } catch {
+        case let .failure(message):
             isFavorite = previous
-            favoriteError = error.localizedDescription
+            favoriteError = message
         }
         isUpdatingFavorite = false
     }
@@ -70,11 +74,14 @@ public final class ItemDetailStore {
         itemId: String,
         client: MarinerClient
     ) async -> (info: TechnicalInfo?, unauthorized: Bool) {
-        do {
-            return (try await client.technicalInfo(itemId: itemId), false)
-        } catch MarinerError.unauthorized {
+        let outcome = await StoreOperation.run { try await client.technicalInfo(itemId: itemId) }
+        switch outcome {
+        case let .success(info):
+            return (info, false)
+        case .unauthorized:
             return (nil, true)
-        } catch {
+        case .failure:
+            MarinerLog.store.info("Technical info unavailable for item detail")
             return (nil, false)
         }
     }

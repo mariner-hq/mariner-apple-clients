@@ -16,77 +16,65 @@ extension MarinerClient {
 
     /// `GET /api/v1/parties` -- watch parties the caller can join.
     public func parties() async throws -> [PartySummary] {
-        let request = try makeRequest(path: "api/v1/parties")
+        let request = try makeRequest(endpoint: .parties)
         return try await send(request, as: [PartySummary].self).value
     }
 
     /// `GET /api/v1/parties/{id}` -- lobby state, seats and live transport.
     public func party(id: String) async throws -> PartyDetail {
-        let request = try makeRequest(path: "api/v1/parties/\(pathComponent(id))")
+        let request = try makeRequest(endpoint: .party(id: id))
         return try await send(request, as: PartyDetail.self).value
     }
 
     /// `POST /api/v1/parties` -- starts a lobby for an item.
     public func createParty(itemId: String) async throws -> PartyDetail {
         let body = try encodeBody(CreatePartyBody(itemId: itemId))
-        let request = try makeRequest(path: "api/v1/parties", method: "POST", body: body)
+        let request = try makeRequest(endpoint: .createParty, body: body)
         return try await send(request, as: PartyDetail.self).value
     }
 
     /// `POST /api/v1/parties/{id}/join`
     public func joinParty(id: String) async throws -> PartyDetail {
-        let request = try makeRequest(path: "api/v1/parties/\(pathComponent(id))/join", method: "POST")
+        let request = try makeRequest(endpoint: .joinParty(id: id))
         return try await send(request, as: PartyDetail.self).value
     }
 
     /// `POST /api/v1/parties/{id}/leave`
     public func leaveParty(id: String) async throws {
-        let request = try makeRequest(path: "api/v1/parties/\(pathComponent(id))/leave", method: "POST")
+        let request = try makeRequest(endpoint: .leaveParty(id: id))
         _ = try await perform(request)
     }
 
     /// `POST /api/v1/parties/{id}/ready`
     public func setPartyReady(id: String, ready: Bool) async throws -> PartyDetail {
         let body = try encodeBody(PartyReadyBody(ready: ready))
-        let request = try makeRequest(
-            path: "api/v1/parties/\(pathComponent(id))/ready",
-            method: "POST",
-            body: body
-        )
+        let request = try makeRequest(endpoint: .setPartyReady(id: id), body: body)
         return try await send(request, as: PartyDetail.self).value
     }
 
     /// `POST /api/v1/parties/{id}/start`
     public func startParty(id: String) async throws -> PartyDetail {
-        let request = try makeRequest(path: "api/v1/parties/\(pathComponent(id))/start", method: "POST")
+        let request = try makeRequest(endpoint: .startParty(id: id))
         return try await send(request, as: PartyDetail.self).value
     }
 
     /// `POST /api/v1/parties/{id}/chat` -- text message or reaction.
     public func sendPartyChat(id: String, kind: PartyChatKind, body: String) async throws {
         let payload = try encodeBody(PartyChatBody(kind: kind.rawValue, body: body))
-        let request = try makeRequest(
-            path: "api/v1/parties/\(pathComponent(id))/chat",
-            method: "POST",
-            body: payload
-        )
+        let request = try makeRequest(endpoint: .sendPartyChat(id: id), body: payload)
         _ = try await perform(request)
     }
 
     /// `POST /api/v1/parties/{id}/control` -- transport control (last writer wins).
     public func controlParty(id: String, action: PartyControlAction) async throws {
         let payload = try encodeBody(action)
-        let request = try makeRequest(
-            path: "api/v1/parties/\(pathComponent(id))/control",
-            method: "POST",
-            body: payload
-        )
+        let request = try makeRequest(endpoint: .controlParty(id: id), body: payload)
         _ = try await perform(request)
     }
 
     /// `GET /api/v1/parties/{id}/events` -- request for the room SSE stream.
     public func partyEventsRequest(id: String) throws -> URLRequest {
-        var request = try makeRequest(path: "api/v1/parties/\(pathComponent(id))/events")
+        var request = try makeRequest(endpoint: .partyEvents(id: id))
         request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
         return request
     }

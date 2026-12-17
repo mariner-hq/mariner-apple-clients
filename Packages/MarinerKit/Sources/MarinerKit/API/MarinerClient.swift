@@ -73,7 +73,7 @@ public struct MarinerClient: Sendable {
             let password: String
         }
         let body = try encodeBody(Body(username: username, password: password))
-        let request = try makeRequest(path: "api/v1/auth/login", method: "POST", body: body)
+        let request = try makeRequest(endpoint: .login, body: body)
         let (auth, response) = try await send(
             request,
             as: AuthResponse.self,
@@ -84,20 +84,20 @@ public struct MarinerClient: Sendable {
 
     /// `GET /api/v1/auth/me` -- the signed-in account and its profile.
     public func me() async throws -> User {
-        let request = try makeRequest(path: "api/v1/auth/me")
+        let request = try makeRequest(endpoint: .me)
         return try await send(request, as: User.self).value
     }
 
     /// `GET /api/v1/home` -- the complete home feed in one request. Ordering is
     /// server-owned (ADR-082); the client preserves it.
     public func home() async throws -> HomeResponse {
-        let request = try makeRequest(path: "api/v1/home")
+        let request = try makeRequest(endpoint: .home)
         return try await send(request, as: HomeResponse.self).value
     }
 
     /// `POST /api/v1/auth/logout` -- destroys the current session.
     public func logout() async throws {
-        let request = try makeRequest(path: "api/v1/auth/logout", method: "POST")
+        let request = try makeRequest(endpoint: .logout)
         _ = try await perform(request)
     }
 
@@ -105,25 +105,25 @@ public struct MarinerClient: Sendable {
     /// compound query. Server ordering and viewer gating are preserved.
     public func browse(_ query: BrowseRequest) async throws -> PaginatedLibraryEntries {
         let body = try encodeBody(query)
-        let request = try makeRequest(path: "api/v1/browse", method: "POST", body: body)
+        let request = try makeRequest(endpoint: .browse, body: body)
         return try await send(request, as: PaginatedLibraryEntries.self).value
     }
 
     /// `GET /api/v1/items/{id}` -- an item with its effective metadata.
     public func item(id: String) async throws -> MediaItem {
-        let request = try makeRequest(path: "api/v1/items/\(pathComponent(id))")
+        let request = try makeRequest(endpoint: .item(id: id))
         return try await send(request, as: MediaItem.self).value
     }
 
     /// `GET /api/v1/shows/{id}` -- a show with seasons and aggregated credits.
     public func show(id: String) async throws -> ShowDetail {
-        let request = try makeRequest(path: "api/v1/shows/\(pathComponent(id))")
+        let request = try makeRequest(endpoint: .show(id: id))
         return try await send(request, as: ShowDetail.self).value
     }
 
     /// `GET /api/v1/seasons/{id}` -- a season with its parent show and credits.
     public func season(id: String) async throws -> SeasonDetail {
-        let request = try makeRequest(path: "api/v1/seasons/\(pathComponent(id))")
+        let request = try makeRequest(endpoint: .season(id: id))
         return try await send(request, as: SeasonDetail.self).value
     }
 
@@ -139,7 +139,7 @@ public struct MarinerClient: Sendable {
             URLQueryItem(name: "limit", value: String(limit)),
         ]
         let request = try makeRequest(
-            path: "api/v1/seasons/\(pathComponent(id))/items",
+            endpoint: .seasonItems(id: id),
             queryItems: queryItems
         )
         return try await send(request, as: PaginatedMediaItems.self).value
@@ -148,21 +148,20 @@ public struct MarinerClient: Sendable {
     /// `PUT`/`DELETE /api/v1/favorites/{itemId}` -- idempotent watchlist toggle.
     public func setFavorite(itemId: String, isFavorite: Bool) async throws {
         let request = try makeRequest(
-            path: "api/v1/favorites/\(pathComponent(itemId))",
-            method: isFavorite ? "PUT" : "DELETE"
+            endpoint: .setFavorite(itemId: itemId, isFavorite: isFavorite)
         )
         _ = try await perform(request)
     }
 
     /// `GET /api/v1/items/{id}/technical-info` -- probe verdict and summary.
     public func technicalInfo(itemId: String) async throws -> TechnicalInfo {
-        let request = try makeRequest(path: "api/v1/items/\(pathComponent(itemId))/technical-info")
+        let request = try makeRequest(endpoint: .technicalInfo(itemId: itemId))
         return try await send(request, as: TechnicalInfo.self).value
     }
 
     /// `GET /api/v1/items/{id}/playback-state` -- nil when no resume row exists.
     public func playbackState(itemId: String) async throws -> PlaybackState? {
-        let request = try makeRequest(path: "api/v1/items/\(pathComponent(itemId))/playback-state")
+        let request = try makeRequest(endpoint: .playbackState(itemId: itemId))
         do {
             return try await send(request, as: PlaybackState.self).value
         } catch let error as MarinerError {
@@ -184,8 +183,7 @@ public struct MarinerClient: Sendable {
             PlaybackUpdateRequest(positionSeconds: positionSeconds, durationSeconds: durationSeconds)
         )
         let request = try makeRequest(
-            path: "api/v1/items/\(pathComponent(itemId))/playback-state",
-            method: "PUT",
+            endpoint: .updatePlaybackState(itemId: itemId),
             body: body
         )
         let (data, _) = try await perform(request)
@@ -209,7 +207,7 @@ public struct MarinerClient: Sendable {
             URLQueryItem(name: "client_session_id", value: clientSessionId),
         ]
         let request = try makeRequest(
-            path: "api/v1/items/\(pathComponent(itemId))/hls",
+            endpoint: .startHlsSession(itemId: itemId),
             queryItems: query
         )
         return try await send(request, as: HlsSession.self).value
@@ -218,8 +216,7 @@ public struct MarinerClient: Sendable {
     /// `DELETE /api/v1/hls/{session_id}` -- releases the transcode slot.
     public func endHlsSession(sessionId: String, clientSessionId: String) async throws {
         let request = try makeRequest(
-            path: "api/v1/hls/\(pathComponent(sessionId))",
-            method: "DELETE",
+            endpoint: .endHlsSession(sessionId: sessionId),
             queryItems: [URLQueryItem(name: "client_session_id", value: clientSessionId)]
         )
         _ = try await perform(request)
@@ -228,7 +225,7 @@ public struct MarinerClient: Sendable {
     /// The direct-play stream URL for an item. Media players add the bearer
     /// header from `mediaRequestHeaders()` themselves.
     public func streamURL(itemId: String) -> URL? {
-        resolvedURL(path: "api/v1/items/\(pathComponent(itemId))/stream")
+        resolvedURL(path: MarinerEndpoint.stream(itemId: itemId).path)
     }
 
     /// Resolves a server-relative API path (HLS playlists, artwork) to an
@@ -254,7 +251,7 @@ public struct MarinerClient: Sendable {
     /// `GET /api/v1/theme/boot.js` -- server-resolved theme package for the
     /// current viewer, parsed from the render-blocking boot script.
     public func themeBoot() async throws -> ResolvedTheme {
-        let data = try await fetchData(path: "api/v1/theme/boot.js")
+        let data = try await fetchData(path: MarinerEndpoint.themeBoot.path)
         guard let script = String(data: data, encoding: .utf8) else {
             throw MarinerError.decoding("theme boot script encoding")
         }
@@ -263,20 +260,20 @@ public struct MarinerClient: Sendable {
 
     /// `GET /api/v1/themes` -- the authenticated theme catalog.
     public func themes() async throws -> [ThemeSummary] {
-        let request = try makeRequest(path: "api/v1/themes")
+        let request = try makeRequest(endpoint: .themes)
         return try await send(request, as: [ThemeSummary].self).value
     }
 
     /// `PUT /api/v1/me/theme` -- saves or clears the profile theme override.
     public func setTheme(themeId: String?) async throws -> UserProfile {
         let body = try encodeBody(UpdateThemeRequest(themeId: themeId))
-        let request = try makeRequest(path: "api/v1/me/theme", method: "PUT", body: body)
+        let request = try makeRequest(endpoint: .setTheme, body: body)
         return try await send(request, as: UserProfile.self).value
     }
 
     /// `GET /api/v1/downloads/{id}/file` -- stream a ready copy to disk.
     public func downloadFile(downloadId: String, to destination: URL) async throws {
-        let request = try makeRequest(path: "api/v1/downloads/\(pathComponent(downloadId))/file")
+        let request = try makeRequest(endpoint: .downloadFile(downloadId: downloadId))
         let tempURL: URL
         let response: URLResponse
         do {
@@ -287,13 +284,18 @@ public struct MarinerClient: Sendable {
             throw MarinerError.transport(error.localizedDescription)
         }
         guard let http = response as? HTTPURLResponse else {
-            try? FileManager.default.removeItem(at: tempURL)
+            Self.removeTemporaryDownloadFile(at: tempURL)
             throw MarinerError.invalidResponse
         }
         guard (200..<300).contains(http.statusCode) else {
-            let data = (try? Data(contentsOf: tempURL)) ?? Data()
-            try? FileManager.default.removeItem(at: tempURL)
-            throw Self.mapError(data: data, response: http, unauthorizedContext: .session)
+            var errorBody = Data()
+            do {
+                errorBody = try Data(contentsOf: tempURL)
+            } catch {
+                MarinerLog.network.info("Download error response body could not be read")
+            }
+            Self.removeTemporaryDownloadFile(at: tempURL)
+            throw Self.mapError(data: errorBody, response: http, unauthorizedContext: .session)
         }
         do {
             let manager = FileManager.default
@@ -301,16 +303,31 @@ public struct MarinerClient: Sendable {
                 at: destination.deletingLastPathComponent(),
                 withIntermediateDirectories: true
             )
-            try? manager.removeItem(at: destination)
+            if manager.fileExists(atPath: destination.path) {
+                do {
+                    try manager.removeItem(at: destination)
+                } catch {
+                    MarinerLog.network.info("Existing download destination could not be replaced")
+                }
+            }
             try manager.moveItem(at: tempURL, to: destination)
         } catch {
             throw MarinerError.transport(error.localizedDescription)
         }
     }
 
+    private static func removeTemporaryDownloadFile(at url: URL) {
+        guard FileManager.default.fileExists(atPath: url.path) else { return }
+        do {
+            try FileManager.default.removeItem(at: url)
+        } catch {
+            MarinerLog.network.error("Temporary download file cleanup failed")
+        }
+    }
+
     /// `GET /api/v1/items/{id}/subtitles` -- discoverable subtitle tracks.
     public func subtitles(itemId: String) async throws -> [SubtitleTrack] {
-        let request = try makeRequest(path: "api/v1/items/\(pathComponent(itemId))/subtitles")
+        let request = try makeRequest(endpoint: .subtitles(itemId: itemId))
         return try await send(request, as: [SubtitleTrack].self).value
     }
 
@@ -318,7 +335,7 @@ public struct MarinerClient: Sendable {
     /// servable text subtitle track.
     public func subtitleVTT(itemId: String, trackId: String) async throws -> String {
         let data = try await fetchData(
-            path: "api/v1/items/\(pathComponent(itemId))/subtitles/\(pathComponent(trackId))"
+            path: MarinerEndpoint.subtitle(itemId: itemId, trackId: trackId).path
         )
         guard let text = String(data: data, encoding: .utf8) else {
             throw MarinerError.decoding("subtitle vtt encoding")
@@ -328,14 +345,14 @@ public struct MarinerClient: Sendable {
 
     /// `GET /api/v1/items/{id}/markers` -- chapters, intro and credits markers.
     public func markers(itemId: String) async throws -> MarkersResponse {
-        let request = try makeRequest(path: "api/v1/items/\(pathComponent(itemId))/markers")
+        let request = try makeRequest(endpoint: .markers(itemId: itemId))
         return try await send(request, as: MarkersResponse.self).value
     }
 
     /// `GET /api/v1/items/{id}/trickplay` -- nil when not generated (404) or
     /// when trickplay is not configured (503).
     public func trickplayManifest(itemId: String) async throws -> TrickplayManifest? {
-        let request = try makeRequest(path: "api/v1/items/\(pathComponent(itemId))/trickplay")
+        let request = try makeRequest(endpoint: .trickplayManifest(itemId: itemId))
         do {
             return try await send(request, as: TrickplayManifest.self).value
         } catch let error as MarinerError {
@@ -349,7 +366,7 @@ public struct MarinerClient: Sendable {
     /// `GET /api/v1/items/{id}/next-up` -- nil when there is no next episode
     /// (204) or the item is not an episode.
     public func nextUp(itemId: String) async throws -> MediaItem? {
-        let request = try makeRequest(path: "api/v1/items/\(pathComponent(itemId))/next-up")
+        let request = try makeRequest(endpoint: .nextUp(itemId: itemId))
         let (data, _) = try await perform(request)
         guard !data.isEmpty else { return nil }
         return try Self.decode(MediaItem.self, from: data)
@@ -364,7 +381,7 @@ public struct MarinerClient: Sendable {
     /// `GET /api/v1/locale/boot.js` -- server default, device
     /// `Accept-Language`, and profile language override for locale resolution.
     public func localeBoot() async throws -> LocaleBootPayload {
-        let data = try await fetchData(path: "api/v1/locale/boot.js")
+        let data = try await fetchData(path: MarinerEndpoint.localeBoot.path)
         guard let script = String(data: data, encoding: .utf8) else {
             throw MarinerError.decoding("locale boot script encoding")
         }
@@ -373,7 +390,7 @@ public struct MarinerClient: Sendable {
 
     /// `GET /api/v1/me/preferences` -- every registered profile preference.
     public func preferences() async throws -> PreferencesResponse {
-        let request = try makeRequest(path: "api/v1/me/preferences")
+        let request = try makeRequest(endpoint: .preferences)
         return try await send(request, as: PreferencesResponse.self).value
     }
 
@@ -381,8 +398,7 @@ public struct MarinerClient: Sendable {
     public func setPreference(key: String, value: JSONValue) async throws -> PreferenceAppliedResponse {
         let body = try encodeBody(UpdatePreferenceRequest(value: value))
         let request = try makeRequest(
-            path: "api/v1/me/preferences/\(pathComponent(key))",
-            method: "PUT",
+            endpoint: .setPreference(key: key),
             body: body
         )
         return try await send(request, as: PreferenceAppliedResponse.self).value
@@ -390,10 +406,7 @@ public struct MarinerClient: Sendable {
 
     /// `DELETE /api/v1/me/preferences/{key}` -- resets to the default value.
     public func deletePreference(key: String) async throws {
-        let request = try makeRequest(
-            path: "api/v1/me/preferences/\(pathComponent(key))",
-            method: "DELETE"
-        )
+        let request = try makeRequest(endpoint: .deletePreference(key: key))
         _ = try await perform(request)
     }
 
@@ -419,9 +432,20 @@ public struct MarinerClient: Sendable {
 
     /// Percent-encodes one path segment without letting a slash alter the path.
     func pathComponent(_ value: String) -> String {
-        var allowed = CharacterSet.urlPathAllowed
-        allowed.remove(charactersIn: "/")
-        return value.addingPercentEncoding(withAllowedCharacters: allowed) ?? value
+        MarinerEndpoint.component(value)
+    }
+
+    func makeRequest(
+        endpoint: MarinerEndpoint,
+        queryItems: [URLQueryItem] = [],
+        body: Data? = nil
+    ) throws -> URLRequest {
+        try makeRequest(
+            path: endpoint.path,
+            method: endpoint.method,
+            queryItems: queryItems,
+            body: body
+        )
     }
 
     func makeRequest(
@@ -607,6 +631,7 @@ public struct MarinerClient: Sendable {
             case .session:
                 return .unauthorized
             case .credentials:
+                // Best-effort error body decode; non-JSON bodies use the fallback text.
                 let body = try? JSONDecoder().decode(APIErrorBody.self, from: data)
                 return .server(
                     status: status,
@@ -620,6 +645,7 @@ public struct MarinerClient: Sendable {
             let retryAfter = response.value(forHTTPHeaderField: "Retry-After").flatMap(Int.init)
             return .rateLimited(retryAfterSeconds: retryAfter)
         }
+        // Best-effort error body decode; non-JSON bodies use the status fallback.
         let body = try? JSONDecoder().decode(APIErrorBody.self, from: data)
         let message = body?.message.trimmedNonEmpty
             ?? AppLanguage.strings.requestFailed(status: status)

@@ -24,8 +24,9 @@ public final class LanguageStore {
     }
 
     public func load(client: MarinerClient) async {
-        do {
-            let payload = try await client.localeBoot()
+        let outcome = await StoreOperation.run { try await client.localeBoot() }
+        switch outcome {
+        case let .success(payload):
             serverDefault = payload.serverDefault
             acceptLanguage = payload.acceptLanguage
             profileLanguage = payload.profileLanguage
@@ -36,8 +37,9 @@ public final class LanguageStore {
                     serverDefault: payload.serverDefault
                 )
             )
-        } catch {
+        case .unauthorized, .failure:
             // Keep the device locale when the boot script is unreachable.
+            MarinerLog.store.info("Locale boot payload unavailable; keeping device locale")
         }
     }
 

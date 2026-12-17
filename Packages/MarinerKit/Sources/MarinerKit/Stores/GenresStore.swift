@@ -5,24 +5,20 @@ import Observation
 @Observable
 public final class GenresStore {
     public private(set) var genres: [Genre] = []
-    public private(set) var isLoading = false
-    public private(set) var errorMessage: String?
-    public private(set) var authExpired = false
+    private var loadState = StoreLoadState()
+    public var isLoading: Bool { loadState.isLoading }
+    public var errorMessage: String? { loadState.errorMessage }
+    public var authExpired: Bool { loadState.authExpired }
 
     public init() {}
 
     public func load(client: MarinerClient) async {
-        guard !isLoading else { return }
-        isLoading = true
-        errorMessage = nil
-        defer { isLoading = false }
-        do {
-            genres = try await client.genres()
-            authExpired = false
-        } catch MarinerError.unauthorized {
-            authExpired = true
-        } catch {
-            errorMessage = error.localizedDescription
+        guard !loadState.isLoading else { return }
+        loadState.beginLoad()
+        defer { loadState.finishLoad() }
+        let outcome = await StoreOperation.run { try await client.genres() }
+        if let value = outcome.applyPrimary(to: &loadState) {
+            genres = value
         }
     }
 }

@@ -16,8 +16,9 @@ public final class OnboardingStore {
     }
 
     public func load(client: MarinerClient) async {
-        do {
-            let snapshot = try await client.preferences()
+        let outcome = await StoreOperation.run { try await client.preferences() }
+        switch outcome {
+        case let .success(snapshot):
             if let pref = snapshot.preferences.first(where: { $0.key == "onboarding.tour_completed" }) {
                 if case let .bool(value) = pref.value {
                     tourCompleted = value
@@ -25,25 +26,31 @@ public final class OnboardingStore {
             }
             isLoaded = true
             authExpired = false
-        } catch MarinerError.unauthorized {
+        case .unauthorized:
             authExpired = true
-        } catch {
+        case .failure:
             // A missing preferences read must not block Home.
+            MarinerLog.store.info("Onboarding preferences unavailable; keeping local state")
             isLoaded = true
         }
     }
 
     public func complete(client: MarinerClient) async {
         tourCompleted = true
-        do {
-            _ = try await client.setPreference(
+        let outcome = await StoreOperation.run {
+            try await client.setPreference(
                 key: "onboarding.tour_completed",
                 value: .bool(true)
             )
-        } catch MarinerError.unauthorized {
+        }
+        switch outcome {
+        case .success:
+            break
+        case .unauthorized:
             authExpired = true
-        } catch {
+        case .failure:
             // Local completion still hides the tour for this session.
+            MarinerLog.store.info("Onboarding completion preference could not be saved")
         }
     }
 }

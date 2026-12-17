@@ -16,13 +16,13 @@ extension MarinerClient {
         if let type = type?.trimmedNonEmpty {
             items.append(URLQueryItem(name: "type", value: type))
         }
-        let request = try makeRequest(path: "api/v1/search", queryItems: items)
+        let request = try makeRequest(endpoint: .search, queryItems: items)
         return try await send(request, as: SearchResponse.self).value
     }
 
     /// `GET /api/v1/genres` -- visible genres with tagged item counts.
     public func genres() async throws -> [Genre] {
-        let request = try makeRequest(path: "api/v1/genres")
+        let request = try makeRequest(endpoint: .genres)
         return try await send(request, as: [Genre].self).value
     }
 
@@ -41,20 +41,20 @@ extension MarinerClient {
         if let roleValue = role.serverValue {
             items.append(URLQueryItem(name: "role", value: roleValue))
         }
-        let request = try makeRequest(path: "api/v1/people", queryItems: items)
+        let request = try makeRequest(endpoint: .people, queryItems: items)
         return try await send(request, as: PaginatedPeopleResponse.self).value
     }
 
     /// `GET /api/v1/people/{id}` -- one person with visible credit count.
     public func person(id: String) async throws -> Person {
-        let request = try makeRequest(path: "api/v1/people/\(pathComponent(id))")
+        let request = try makeRequest(endpoint: .person(id: id))
         return try await send(request, as: Person.self).value
     }
 
     /// `POST /api/v1/browse/favorites` -- flat favorite items for a query.
     public func browseFavorites(_ query: BrowseRequest) async throws -> PaginatedMediaItems {
         let body = try encodeBody(query)
-        let request = try makeRequest(path: "api/v1/browse/favorites", method: "POST", body: body)
+        let request = try makeRequest(endpoint: .browseFavorites, body: body)
         return try await send(request, as: PaginatedMediaItems.self).value
     }
 }

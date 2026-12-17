@@ -3,14 +3,14 @@ import Foundation
 extension MarinerClient {
     /// `GET /api/v1/me/stats` -- viewer watch statistics summary.
     public func userStats() async throws -> UserStats {
-        let request = try makeRequest(path: "api/v1/me/stats")
+        let request = try makeRequest(endpoint: .userStats)
         return try await send(request, as: UserStats.self).value
     }
 
     /// `GET /api/v1/activity-feed` -- paginated viewer activity entries.
     public func activityFeed(page: Int = 0, perPage: Int = 50) async throws -> ActivityFeedResponse {
         let request = try makeRequest(
-            path: "api/v1/activity-feed",
+            endpoint: .activityFeed,
             queryItems: [
                 URLQueryItem(name: "page", value: String(page)),
                 URLQueryItem(name: "per_page", value: String(perPage)),
@@ -28,32 +28,31 @@ extension MarinerClient {
         if let containsShowId = containsShowId?.trimmedNonEmpty {
             query.append(URLQueryItem(name: "contains_show_id", value: containsShowId))
         }
-        let request = try makeRequest(path: "api/v1/collections", queryItems: query)
+        let request = try makeRequest(endpoint: .collections, queryItems: query)
         return try await send(request, as: [CollectionSummary].self).value
     }
 
     public func createCollection(name: String) async throws -> CollectionSummary {
         let body = try encodeBody(CollectionNameRequest(name: name))
-        let request = try makeRequest(path: "api/v1/collections", method: "POST", body: body)
+        let request = try makeRequest(endpoint: .createCollection, body: body)
         return try await send(request, as: CollectionSummary.self).value
     }
 
     public func renameCollection(id: String, name: String) async throws -> CollectionSummary {
         let body = try encodeBody(CollectionNameRequest(name: name))
-        let request = try makeRequest(path: "api/v1/collections/\(pathComponent(id))", method: "PUT", body: body)
+        let request = try makeRequest(endpoint: .renameCollection(id: id), body: body)
         return try await send(request, as: CollectionSummary.self).value
     }
 
     public func deleteCollection(id: String) async throws {
-        let request = try makeRequest(path: "api/v1/collections/\(pathComponent(id))", method: "DELETE")
+        let request = try makeRequest(endpoint: .deleteCollection(id: id))
         _ = try await perform(request)
     }
 
     public func addCollectionItem(collectionId: String, itemId: String) async throws {
         let body = try encodeBody(CollectionItemRequest(mediaItemId: itemId))
         let request = try makeRequest(
-            path: "api/v1/collections/\(pathComponent(collectionId))/items",
-            method: "POST",
+            endpoint: .addCollectionItem(collectionId: collectionId),
             body: body
         )
         _ = try await perform(request)
@@ -63,8 +62,7 @@ extension MarinerClient {
     public func addCollectionShow(collectionId: String, showId: String) async throws {
         let body = try encodeBody(CollectionItemRequest(showId: showId))
         let request = try makeRequest(
-            path: "api/v1/collections/\(pathComponent(collectionId))/items",
-            method: "POST",
+            endpoint: .addCollectionItem(collectionId: collectionId),
             body: body
         )
         _ = try await perform(request)
@@ -72,8 +70,7 @@ extension MarinerClient {
 
     public func removeCollectionItem(collectionId: String, itemId: String) async throws {
         let request = try makeRequest(
-            path: "api/v1/collections/\(pathComponent(collectionId))/items/\(pathComponent(itemId))",
-            method: "DELETE"
+            endpoint: .removeCollectionItem(collectionId: collectionId, itemId: itemId)
         )
         _ = try await perform(request)
     }

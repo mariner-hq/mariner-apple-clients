@@ -5,24 +5,20 @@ import Observation
 @Observable
 public final class DownloadOptionsStore {
     public private(set) var options: DownloadOptions?
-    public private(set) var isLoading = false
-    public private(set) var errorMessage: String?
-    public private(set) var authExpired = false
+    private var loadState = StoreLoadState()
+    public var isLoading: Bool { loadState.isLoading }
+    public var errorMessage: String? { loadState.errorMessage }
+    public var authExpired: Bool { loadState.authExpired }
 
     public init() {}
 
     public func load(itemId: String, client: MarinerClient) async {
-        guard !isLoading else { return }
-        isLoading = true
-        errorMessage = nil
-        defer { isLoading = false }
-        do {
-            options = try await client.downloadOptions(itemId: itemId)
-            authExpired = false
-        } catch MarinerError.unauthorized {
-            authExpired = true
-        } catch {
-            errorMessage = error.localizedDescription
+        guard !loadState.isLoading else { return }
+        loadState.beginLoad()
+        defer { loadState.finishLoad() }
+        let outcome = await StoreOperation.run { try await client.downloadOptions(itemId: itemId) }
+        if let value = outcome.applyPrimary(to: &loadState) {
+            options = value
         }
     }
 }

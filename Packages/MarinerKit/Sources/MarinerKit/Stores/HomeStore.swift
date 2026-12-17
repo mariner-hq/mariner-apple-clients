@@ -36,20 +36,21 @@ public final class HomeStore {
             state = .loading
         }
 
-        do {
-            let feed = try await client.home()
+        let outcome = await StoreOperation.run { try await client.home() }
+        switch outcome {
+        case let .success(feed):
             authExpired = false
             state = .loaded(feed)
-        } catch MarinerError.unauthorized {
+        case .unauthorized:
             authExpired = true
             if previous == nil {
-                state = .failed(MarinerError.unauthorized.localizedDescription)
+                state = .failed(StoreOutcome<HomeResponse>.unauthorizedMessage)
             }
-        } catch {
+        case let .failure(message):
             if let previous {
                 state = .loaded(previous)
             } else {
-                state = .failed(error.localizedDescription)
+                state = .failed(message)
             }
         }
     }

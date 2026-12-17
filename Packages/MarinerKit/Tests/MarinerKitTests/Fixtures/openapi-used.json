@@ -1,0 +1,2043 @@
+{
+  "manifest_version": 1,
+  "openapi": "3.1.0",
+  "spec_version": "0.3.0",
+  "source": "mariner/openapi/spec.json",
+  "endpoints": [
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "operation_id": "login",
+      "used_by": [
+        "login"
+      ],
+      "request_schema": "LoginRequest",
+      "response_schema": "AuthResponse",
+      "success_statuses": [
+        "200"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/auth/me",
+      "operation_id": "me",
+      "used_by": [
+        "me"
+      ],
+      "request_schema": null,
+      "response_schema": "UserResponse",
+      "success_statuses": [
+        "200"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/home",
+      "operation_id": "get_home",
+      "used_by": [
+        "home"
+      ],
+      "request_schema": null,
+      "response_schema": "HomeResponse",
+      "success_statuses": [
+        "200"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/logout",
+      "operation_id": "logout",
+      "used_by": [
+        "logout"
+      ],
+      "request_schema": null,
+      "response_schema": null,
+      "success_statuses": [
+        "200"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/browse",
+      "operation_id": "browse_entries",
+      "used_by": [
+        "browse"
+      ],
+      "request_schema": "BrowseRequest",
+      "response_schema": "PaginatedLibraryItemsResponse",
+      "success_statuses": [
+        "200"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/items/{id}",
+      "operation_id": "get_item",
+      "used_by": [
+        "item"
+      ],
+      "request_schema": null,
+      "response_schema": "ItemResponse",
+      "success_statuses": [
+        "200"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/shows/{id}",
+      "operation_id": "get_show",
+      "used_by": [
+        "show"
+      ],
+      "request_schema": null,
+      "response_schema": "ShowDetailResponse",
+      "success_statuses": [
+        "200"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/seasons/{id}",
+      "operation_id": "get_season",
+      "used_by": [
+        "season"
+      ],
+      "request_schema": null,
+      "response_schema": "SeasonDetailResponse",
+      "success_statuses": [
+        "200"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/seasons/{id}/items",
+      "operation_id": "get_season_items",
+      "used_by": [
+        "seasonItems"
+      ],
+      "request_schema": null,
+      "response_schema": "PaginatedItemsResponse",
+      "success_statuses": [
+        "200"
+      ]
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/favorites/{itemId}",
+      "operation_id": "add_favorite",
+      "used_by": [
+        "setFavorite"
+      ],
+      "request_schema": null,
+      "response_schema": null,
+      "success_statuses": [
+        "204"
+      ]
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/favorites/{itemId}",
+      "operation_id": "remove_favorite",
+      "used_by": [
+        "setFavorite"
+      ],
+      "request_schema": null,
+      "response_schema": null,
+      "success_statuses": [
+        "204"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/items/{id}/technical-info",
+      "operation_id": "get_technical_info",
+      "used_by": [
+        "technicalInfo"
+      ],
+      "request_schema": null,
+      "response_schema": "TechnicalInfoResponse",
+      "success_statuses": [
+        "200"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/items/{id}/playback-state",
+      "operation_id": "get_playback_state",
+      "used_by": [
+        "playbackState"
+      ],
+      "request_schema": null,
+      "response_schema": "PlaybackStateResponse",
+      "success_statuses": [
+        "200"
+      ]
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/items/{id}/playback-state",
+      "operation_id": "update_playback_state",
+      "used_by": [
+        "updatePlaybackState"
+      ],
+      "request_schema": "PlaybackUpdateRequest",
+      "response_schema": "PlaybackStateResponse",
+      "success_statuses": [
+        "200",
+        "204"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/items/{id}/hls",
+      "operation_id": "start_hls_session",
+      "used_by": [
+        "startHlsSession"
+      ],
+      "request_schema": null,
+      "response_schema": "HlsSessionResponse",
+      "success_statuses": [
+        "200"
+      ]
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/hls/{session_id}",
+      "operation_id": "end_hls_session",
+      "used_by": [
+        "endHlsSession"
+      ],
+      "request_schema": null,
+      "response_schema": null,
+      "success_statuses": [
+        "204"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/items/{id}/stream",
+      "operation_id": "stream_item",
+      "used_by": [
+        "streamURL"
+      ],
+      "request_schema": null,
+      "response_schema": null,
+      "success_statuses": [
+        "200",
+        "206"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/theme/boot.js",
+      "operation_id": "theme_boot_script",
+      "used_by": [
+        "themeBoot"
+      ],
+      "request_schema": null,
+      "response_schema": null,
+      "success_statuses": [
+        "200"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/themes",
+      "operation_id": "list_themes",
+      "used_by": [
+        "themes"
+      ],
+      "request_schema": null,
+      "response_schema": null,
+      "success_statuses": [
+        "200"
+      ]
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/me/theme",
+      "operation_id": "set_theme",
+      "used_by": [
+        "setTheme"
+      ],
+      "request_schema": "UpdateThemeRequest",
+      "response_schema": "ProfileResponse",
+      "success_statuses": [
+        "200"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/downloads/{id}/file",
+      "operation_id": "serve_download",
+      "used_by": [
+        "downloadFile"
+      ],
+      "request_schema": null,
+      "response_schema": null,
+      "success_statuses": [
+        "200"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/items/{id}/subtitles",
+      "operation_id": "list_subtitles",
+      "used_by": [
+        "subtitles"
+      ],
+      "request_schema": null,
+      "response_schema": null,
+      "success_statuses": [
+        "200"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/items/{id}/subtitles/{track_id}",
+      "operation_id": "serve_subtitle",
+      "used_by": [
+        "subtitleVTT"
+      ],
+      "request_schema": null,
+      "response_schema": null,
+      "success_statuses": [
+        "200"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/items/{item_id}/markers",
+      "operation_id": "get_markers",
+      "used_by": [
+        "markers"
+      ],
+      "request_schema": null,
+      "response_schema": "MarkersResponse",
+      "success_statuses": [
+        "200"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/items/{item_id}/trickplay",
+      "operation_id": "get_trickplay_manifest",
+      "used_by": [
+        "trickplayManifest"
+      ],
+      "request_schema": null,
+      "response_schema": "TrickplayManifestResponse",
+      "success_statuses": [
+        "200"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/items/{item_id}/trickplay/sprite.jpg",
+      "operation_id": "get_trickplay_sprite",
+      "used_by": [
+        "trickplaySpriteData"
+      ],
+      "request_schema": null,
+      "response_schema": null,
+      "success_statuses": [
+        "200"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/items/{id}/next-up",
+      "operation_id": "get_next_up",
+      "used_by": [
+        "nextUp"
+      ],
+      "request_schema": null,
+      "response_schema": "ItemResponse",
+      "success_statuses": [
+        "200",
+        "204"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/locale/boot.js",
+      "operation_id": "locale_boot_script",
+      "used_by": [
+        "localeBoot"
+      ],
+      "request_schema": null,
+      "response_schema": null,
+      "success_statuses": [
+        "200"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/me/preferences",
+      "operation_id": "get_preferences",
+      "used_by": [
+        "preferences"
+      ],
+      "request_schema": null,
+      "response_schema": "PreferencesResponse",
+      "success_statuses": [
+        "200"
+      ]
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/me/preferences/{key}",
+      "operation_id": "set_preference",
+      "used_by": [
+        "setPreference"
+      ],
+      "request_schema": "UpdatePreferenceRequest",
+      "response_schema": "PreferenceAppliedResponse",
+      "success_statuses": [
+        "200"
+      ]
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/me/preferences/{key}",
+      "operation_id": "reset_preference",
+      "used_by": [
+        "deletePreference"
+      ],
+      "request_schema": null,
+      "response_schema": "PreferenceAppliedResponse",
+      "success_statuses": [
+        "200"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/search",
+      "operation_id": "global_search",
+      "used_by": [
+        "search"
+      ],
+      "request_schema": null,
+      "response_schema": "SearchResponse",
+      "success_statuses": [
+        "200"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/genres",
+      "operation_id": "list_genres",
+      "used_by": [
+        "genres"
+      ],
+      "request_schema": null,
+      "response_schema": null,
+      "success_statuses": [
+        "200"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/people",
+      "operation_id": "list_people",
+      "used_by": [
+        "people"
+      ],
+      "request_schema": null,
+      "response_schema": "PaginatedPeopleResponse",
+      "success_statuses": [
+        "200"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/people/{id}",
+      "operation_id": "get_person",
+      "used_by": [
+        "person"
+      ],
+      "request_schema": null,
+      "response_schema": "PersonResponse",
+      "success_statuses": [
+        "200"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/browse/favorites",
+      "operation_id": "browse_favorites",
+      "used_by": [
+        "browseFavorites"
+      ],
+      "request_schema": "BrowseRequest",
+      "response_schema": "PaginatedItemsResponse",
+      "success_statuses": [
+        "200"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/me/stats",
+      "operation_id": "get_stats",
+      "used_by": [
+        "userStats"
+      ],
+      "request_schema": null,
+      "response_schema": "UserStatsResponse",
+      "success_statuses": [
+        "200"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/activity-feed",
+      "operation_id": "list_activity",
+      "used_by": [
+        "activityFeed"
+      ],
+      "request_schema": null,
+      "response_schema": "ActivityFeedResponse",
+      "success_statuses": [
+        "200"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/collections",
+      "operation_id": "list_collections",
+      "used_by": [
+        "collections"
+      ],
+      "request_schema": null,
+      "response_schema": null,
+      "success_statuses": [
+        "200"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/collections",
+      "operation_id": "create_collection",
+      "used_by": [
+        "createCollection"
+      ],
+      "request_schema": "CollectionRequest",
+      "response_schema": "CollectionResponse",
+      "success_statuses": [
+        "201"
+      ]
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/collections/{id}",
+      "operation_id": "update_collection",
+      "used_by": [
+        "renameCollection"
+      ],
+      "request_schema": "CollectionRequest",
+      "response_schema": "CollectionResponse",
+      "success_statuses": [
+        "200"
+      ]
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/collections/{id}",
+      "operation_id": "delete_collection",
+      "used_by": [
+        "deleteCollection"
+      ],
+      "request_schema": null,
+      "response_schema": null,
+      "success_statuses": [
+        "204"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/collections/{id}/items",
+      "operation_id": "add_collection_item",
+      "used_by": [
+        "addCollectionItem",
+        "addCollectionShow"
+      ],
+      "request_schema": "AddCollectionItemRequest",
+      "response_schema": null,
+      "success_statuses": [
+        "204"
+      ]
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/collections/{id}/items/{itemId}",
+      "operation_id": "remove_collection_item",
+      "used_by": [
+        "removeCollectionItem"
+      ],
+      "request_schema": null,
+      "response_schema": null,
+      "success_statuses": [
+        "204"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/pin-override",
+      "operation_id": "pin_override",
+      "used_by": [
+        "overridePin"
+      ],
+      "request_schema": "PinOverrideRequest",
+      "response_schema": null,
+      "success_statuses": [
+        "200"
+      ]
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/me/profile",
+      "operation_id": "update_profile",
+      "used_by": [
+        "updateProfile"
+      ],
+      "request_schema": "UpdateProfileRequest",
+      "response_schema": "ProfileResponse",
+      "success_statuses": [
+        "200"
+      ]
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/me/password",
+      "operation_id": "change_password",
+      "used_by": [
+        "changePassword"
+      ],
+      "request_schema": "ChangePasswordRequest",
+      "response_schema": "ChangePasswordResponse",
+      "success_statuses": [
+        "200"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/me/devices",
+      "operation_id": "list_own_devices",
+      "used_by": [
+        "devices"
+      ],
+      "request_schema": null,
+      "response_schema": null,
+      "success_statuses": [
+        "200"
+      ]
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v1/me/devices/{id}",
+      "operation_id": "rename_own_device",
+      "used_by": [
+        "renameDevice"
+      ],
+      "request_schema": "RenameDeviceRequest",
+      "response_schema": null,
+      "success_statuses": [
+        "204"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/me/devices/{id}/merge",
+      "operation_id": "merge_own_device",
+      "used_by": [
+        "mergeDevice"
+      ],
+      "request_schema": "MergeDeviceRequest",
+      "response_schema": null,
+      "success_statuses": [
+        "204"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/me/devices/{id}/revoke",
+      "operation_id": "revoke_own_device",
+      "used_by": [
+        "revokeDevice"
+      ],
+      "request_schema": null,
+      "response_schema": null,
+      "success_statuses": [
+        "204"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/smart-playlists",
+      "operation_id": "list_playlists",
+      "used_by": [
+        "smartPlaylists"
+      ],
+      "request_schema": null,
+      "response_schema": null,
+      "success_statuses": [
+        "200"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/smart-playlists",
+      "operation_id": "create_playlist",
+      "used_by": [
+        "createSmartPlaylist"
+      ],
+      "request_schema": "SmartPlaylistRequest",
+      "response_schema": "SmartPlaylistResponse",
+      "success_statuses": [
+        "201"
+      ]
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/smart-playlists/{id}",
+      "operation_id": "update_playlist",
+      "used_by": [
+        "updateSmartPlaylist"
+      ],
+      "request_schema": "SmartPlaylistRequest",
+      "response_schema": "SmartPlaylistResponse",
+      "success_statuses": [
+        "200"
+      ]
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/smart-playlists/{id}",
+      "operation_id": "delete_playlist",
+      "used_by": [
+        "deleteSmartPlaylist"
+      ],
+      "request_schema": null,
+      "response_schema": null,
+      "success_statuses": [
+        "204"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/smart-playlists/{id}/items",
+      "operation_id": "get_playlist_items",
+      "used_by": [
+        "smartPlaylistItems"
+      ],
+      "request_schema": null,
+      "response_schema": "PaginatedLibraryItemsResponse",
+      "success_statuses": [
+        "200"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/downloads",
+      "operation_id": "list_downloads",
+      "used_by": [
+        "downloads"
+      ],
+      "request_schema": null,
+      "response_schema": null,
+      "success_statuses": [
+        "200"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/items/{id}/download/options",
+      "operation_id": "download_options",
+      "used_by": [
+        "downloadOptions"
+      ],
+      "request_schema": null,
+      "response_schema": "DownloadOptionsResponse",
+      "success_statuses": [
+        "200"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/items/{id}/download",
+      "operation_id": "request_download",
+      "used_by": [
+        "requestDownload"
+      ],
+      "request_schema": "DownloadRequest",
+      "response_schema": "DownloadResponse",
+      "success_statuses": [
+        "202"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/downloads/{id}/cancel",
+      "operation_id": "cancel_download",
+      "used_by": [
+        "cancelDownload"
+      ],
+      "request_schema": null,
+      "response_schema": "DownloadResponse",
+      "success_statuses": [
+        "200"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/downloads/{id}/retry",
+      "operation_id": "retry_download",
+      "used_by": [
+        "retryDownload"
+      ],
+      "request_schema": null,
+      "response_schema": "DownloadResponse",
+      "success_statuses": [
+        "200"
+      ]
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/downloads/{id}",
+      "operation_id": "delete_download",
+      "used_by": [
+        "deleteDownload"
+      ],
+      "request_schema": null,
+      "response_schema": null,
+      "success_statuses": [
+        "204"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/parties",
+      "operation_id": "list_parties",
+      "used_by": [
+        "parties"
+      ],
+      "request_schema": null,
+      "response_schema": null,
+      "success_statuses": [
+        "200"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/parties",
+      "operation_id": "create_party",
+      "used_by": [
+        "createParty"
+      ],
+      "request_schema": "CreatePartyRequest",
+      "response_schema": "PartyDetailResponse",
+      "success_statuses": [
+        "200"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/parties/{id}",
+      "operation_id": "get_party",
+      "used_by": [
+        "party"
+      ],
+      "request_schema": null,
+      "response_schema": "PartyDetailResponse",
+      "success_statuses": [
+        "200"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/parties/{id}/join",
+      "operation_id": "join_party",
+      "used_by": [
+        "joinParty"
+      ],
+      "request_schema": null,
+      "response_schema": "PartyDetailResponse",
+      "success_statuses": [
+        "200"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/parties/{id}/leave",
+      "operation_id": "leave_party",
+      "used_by": [
+        "leaveParty"
+      ],
+      "request_schema": null,
+      "response_schema": null,
+      "success_statuses": [
+        "204"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/parties/{id}/ready",
+      "operation_id": "set_ready",
+      "used_by": [
+        "setPartyReady"
+      ],
+      "request_schema": "ReadyRequest",
+      "response_schema": "PartyDetailResponse",
+      "success_statuses": [
+        "200"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/parties/{id}/start",
+      "operation_id": "start_party",
+      "used_by": [
+        "startParty"
+      ],
+      "request_schema": null,
+      "response_schema": "PartyDetailResponse",
+      "success_statuses": [
+        "200"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/parties/{id}/chat",
+      "operation_id": "chat_party",
+      "used_by": [
+        "sendPartyChat"
+      ],
+      "request_schema": "ChatRequest",
+      "response_schema": null,
+      "success_statuses": [
+        "204"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/parties/{id}/control",
+      "operation_id": "control_party",
+      "used_by": [
+        "controlParty"
+      ],
+      "request_schema": "ControlAction",
+      "response_schema": null,
+      "success_statuses": [
+        "204"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/parties/{id}/events",
+      "operation_id": "party_events",
+      "used_by": [
+        "partyEvents"
+      ],
+      "request_schema": null,
+      "response_schema": null,
+      "success_statuses": [
+        "200"
+      ]
+    }
+  ],
+  "dtos": {
+    "APIErrorBody": {
+      "schema": "ErrorBody",
+      "encoding": "snake_case",
+      "fields": [
+        "code",
+        "message"
+      ],
+      "server_required": [
+        "code",
+        "message"
+      ]
+    },
+    "ActivityEntry": {
+      "schema": "ActivityFeedEntryDto",
+      "encoding": "snake_case",
+      "fields": [
+        "created_at",
+        "event_data",
+        "event_name",
+        "id"
+      ],
+      "server_required": [
+        "created_at",
+        "event_data",
+        "event_name",
+        "id"
+      ]
+    },
+    "ActivityFeedResponse": {
+      "schema": "ActivityFeedResponse",
+      "encoding": "snake_case",
+      "fields": [
+        "items",
+        "total"
+      ],
+      "server_required": [
+        "items",
+        "total"
+      ]
+    },
+    "AuthResponse": {
+      "schema": "AuthResponse",
+      "encoding": "snake_case",
+      "fields": [
+        "token",
+        "user"
+      ],
+      "server_required": [
+        "token",
+        "user"
+      ]
+    },
+    "CastSummary": {
+      "schema": "CastSummary",
+      "encoding": "snake_case",
+      "fields": [
+        "billing_order",
+        "character_name",
+        "headshot_url",
+        "id",
+        "name",
+        "person_id"
+      ],
+      "server_required": [
+        "id",
+        "name",
+        "person_id"
+      ]
+    },
+    "CollectionSummary": {
+      "schema": "CollectionResponse",
+      "encoding": "snake_case",
+      "fields": [
+        "contains_target",
+        "id",
+        "item_count",
+        "name"
+      ],
+      "server_required": [
+        "id",
+        "item_count",
+        "name"
+      ]
+    },
+    "CompanySummary": {
+      "schema": "CompanySummary",
+      "encoding": "snake_case",
+      "fields": [
+        "id",
+        "name",
+        "slug"
+      ],
+      "server_required": [
+        "id",
+        "name"
+      ]
+    },
+    "CrewSummary": {
+      "schema": "CrewSummary",
+      "encoding": "snake_case",
+      "fields": [
+        "headshot_url",
+        "id",
+        "job",
+        "name",
+        "person_id"
+      ],
+      "server_required": [
+        "id",
+        "job",
+        "name",
+        "person_id"
+      ]
+    },
+    "DownloadCodec": {
+      "schema": "DownloadCodecResponse",
+      "encoding": "snake_case",
+      "fields": [
+        "container",
+        "hardware",
+        "label",
+        "video_codec"
+      ],
+      "server_required": [
+        "container",
+        "hardware",
+        "label",
+        "video_codec"
+      ]
+    },
+    "DownloadItem": {
+      "schema": "DownloadResponse",
+      "encoding": "snake_case",
+      "fields": [
+        "audio_codec",
+        "container",
+        "created_at",
+        "device_label",
+        "error",
+        "estimated_bytes",
+        "expires_at",
+        "file_size",
+        "id",
+        "job_id",
+        "media_item_id",
+        "progress",
+        "ready_at",
+        "status",
+        "subtitle_track_id",
+        "tier_name",
+        "title",
+        "user_id",
+        "video_codec",
+        "waiting_reason"
+      ],
+      "server_required": [
+        "audio_codec",
+        "container",
+        "created_at",
+        "estimated_bytes",
+        "id",
+        "media_item_id",
+        "status",
+        "tier_name",
+        "title",
+        "user_id",
+        "video_codec"
+      ]
+    },
+    "DownloadOptions": {
+      "schema": "DownloadOptionsResponse",
+      "encoding": "snake_case",
+      "fields": [
+        "codecs",
+        "original",
+        "tiers"
+      ],
+      "server_required": [
+        "codecs",
+        "tiers"
+      ]
+    },
+    "DownloadOriginal": {
+      "schema": "DownloadOriginalResponse",
+      "encoding": "snake_case",
+      "fields": [
+        "audio_codec",
+        "container",
+        "content_type",
+        "duration_seconds",
+        "filename",
+        "size_bytes",
+        "video_codec"
+      ],
+      "server_required": [
+        "content_type",
+        "filename",
+        "size_bytes"
+      ]
+    },
+    "DownloadProgress": {
+      "schema": "DownloadProgressResponse",
+      "encoding": "snake_case",
+      "fields": [
+        "done",
+        "percent",
+        "rate",
+        "total",
+        "unit"
+      ],
+      "server_required": [
+        "done",
+        "unit"
+      ]
+    },
+    "DownloadTier": {
+      "schema": "DownloadTierResponse",
+      "encoding": "snake_case",
+      "fields": [
+        "height",
+        "name",
+        "video_bitrate_kbps",
+        "width"
+      ],
+      "server_required": [
+        "height",
+        "name",
+        "video_bitrate_kbps",
+        "width"
+      ]
+    },
+    "Genre": {
+      "schema": "GenreResponse",
+      "encoding": "snake_case",
+      "fields": [
+        "id",
+        "image_url",
+        "item_count",
+        "name"
+      ],
+      "server_required": [
+        "id",
+        "item_count",
+        "name"
+      ]
+    },
+    "GenreSummary": {
+      "schema": "GenreSummary",
+      "encoding": "snake_case",
+      "fields": [
+        "id",
+        "name"
+      ],
+      "server_required": [
+        "id",
+        "name"
+      ]
+    },
+    "HlsSession": {
+      "schema": "HlsSessionResponse",
+      "encoding": "snake_case",
+      "fields": [
+        "active_tiers",
+        "duration_seconds",
+        "master_playlist_url",
+        "session_id",
+        "start_seconds"
+      ],
+      "server_required": [
+        "active_tiers",
+        "duration_seconds",
+        "master_playlist_url",
+        "session_id",
+        "start_seconds"
+      ]
+    },
+    "HomeLibraryRow": {
+      "schema": "HomeLibraryRowResponse",
+      "encoding": "snake_case",
+      "fields": [
+        "library",
+        "recently_added"
+      ],
+      "server_required": [
+        "library",
+        "recently_added"
+      ]
+    },
+    "HomeResponse": {
+      "schema": "HomeResponse",
+      "encoding": "snake_case",
+      "fields": [
+        "continue_watching",
+        "favorites",
+        "featured",
+        "libraries",
+        "recently_added",
+        "up_next"
+      ],
+      "server_required": [
+        "continue_watching",
+        "favorites",
+        "featured",
+        "libraries",
+        "recently_added",
+        "up_next"
+      ]
+    },
+    "LibraryEntry": {
+      "schema": "LibraryItemResponse",
+      "encoding": "snake_case",
+      "fields": [
+        "item",
+        "kind",
+        "seasons",
+        "show"
+      ],
+      "server_required": [
+        "kind"
+      ]
+    },
+    "LocaleBootPayload": {
+      "schema": null,
+      "source": "locale_boot_script",
+      "encoding": "camelCase",
+      "fields": [
+        "acceptLanguage",
+        "profileLanguage",
+        "serverDefault"
+      ],
+      "server_required": []
+    },
+    "MarkersResponse": {
+      "schema": "MarkersResponse",
+      "encoding": "snake_case",
+      "fields": [
+        "analysis_status",
+        "markers"
+      ],
+      "server_required": [
+        "analysis_status",
+        "markers"
+      ]
+    },
+    "MediaItem": {
+      "schema": "ItemResponse",
+      "encoding": "snake_case",
+      "fields": [
+        "album_id",
+        "backdrop_url",
+        "budget",
+        "cast",
+        "companies",
+        "content_rating",
+        "crew",
+        "duration_seconds",
+        "episode_number",
+        "favorited",
+        "genres",
+        "id",
+        "library_id",
+        "mariner_popularity",
+        "mariner_score",
+        "missing_since",
+        "original_country",
+        "original_language",
+        "overview",
+        "position_seconds",
+        "poster_url",
+        "release_date",
+        "revenue",
+        "runtime",
+        "season_id",
+        "season_number",
+        "show_title",
+        "status",
+        "tagline",
+        "title",
+        "trailers",
+        "vote_average",
+        "vote_count",
+        "year"
+      ],
+      "server_required": [
+        "cast",
+        "companies",
+        "crew",
+        "favorited",
+        "genres",
+        "id",
+        "library_id",
+        "title",
+        "trailers"
+      ]
+    },
+    "MediaLibrary": {
+      "schema": "LibraryResponse",
+      "encoding": "snake_case",
+      "fields": [
+        "id",
+        "item_count",
+        "last_scan_at",
+        "name",
+        "path",
+        "scan_status",
+        "type"
+      ],
+      "server_required": [
+        "id",
+        "item_count",
+        "name",
+        "path",
+        "scan_status",
+        "type"
+      ]
+    },
+    "MediaMarker": {
+      "schema": "MarkerDto",
+      "encoding": "snake_case",
+      "fields": [
+        "confidence",
+        "end_seconds",
+        "id",
+        "kind",
+        "source",
+        "start_seconds",
+        "title"
+      ],
+      "server_required": [
+        "id",
+        "kind",
+        "source",
+        "start_seconds"
+      ]
+    },
+    "MonthlyStat": {
+      "schema": "MonthlyStatResponse",
+      "encoding": "snake_case",
+      "fields": [
+        "month",
+        "watched_seconds"
+      ],
+      "server_required": [
+        "month",
+        "watched_seconds"
+      ]
+    },
+    "PaginatedLibraryEntries": {
+      "schema": "PaginatedLibraryItemsResponse",
+      "encoding": "snake_case",
+      "fields": [
+        "items",
+        "limit",
+        "next_cursor",
+        "offset",
+        "total"
+      ],
+      "server_required": [
+        "items",
+        "limit",
+        "offset",
+        "total"
+      ]
+    },
+    "PaginatedMediaItems": {
+      "schema": "PaginatedItemsResponse",
+      "encoding": "snake_case",
+      "fields": [
+        "items",
+        "limit",
+        "next_cursor",
+        "offset",
+        "total"
+      ],
+      "server_required": [
+        "items",
+        "limit",
+        "offset",
+        "total"
+      ]
+    },
+    "PaginatedPeopleResponse": {
+      "schema": "PaginatedPeopleResponse",
+      "encoding": "snake_case",
+      "fields": [
+        "limit",
+        "offset",
+        "people",
+        "total"
+      ],
+      "server_required": [
+        "limit",
+        "offset",
+        "people",
+        "total"
+      ]
+    },
+    "PartyChatMessage": {
+      "schema": "PartyChatMessageDto",
+      "encoding": "snake_case",
+      "fields": [
+        "avatar_key",
+        "body",
+        "display_name",
+        "id",
+        "kind",
+        "user_id"
+      ],
+      "server_required": [
+        "body",
+        "display_name",
+        "id",
+        "kind",
+        "user_id"
+      ]
+    },
+    "PartyDetail": {
+      "schema": "PartyDetailResponse",
+      "encoding": "snake_case",
+      "fields": [
+        "created_by",
+        "duration_seconds",
+        "id",
+        "item_id",
+        "item_title",
+        "poster_url",
+        "recent_chat",
+        "seats",
+        "state",
+        "transport"
+      ],
+      "server_required": [
+        "created_by",
+        "duration_seconds",
+        "id",
+        "item_id",
+        "item_title",
+        "poster_url",
+        "recent_chat",
+        "seats",
+        "state"
+      ]
+    },
+    "PartyMember": {
+      "schema": "PartyMemberDto",
+      "encoding": "snake_case",
+      "fields": [
+        "avatar_key",
+        "display_name",
+        "user_id"
+      ],
+      "server_required": [
+        "display_name",
+        "user_id"
+      ]
+    },
+    "PartySeat": {
+      "schema": "PartySeatDto",
+      "encoding": "snake_case",
+      "fields": [
+        "avatar_key",
+        "connected",
+        "display_name",
+        "ready",
+        "user_id"
+      ],
+      "server_required": [
+        "connected",
+        "display_name",
+        "ready",
+        "user_id"
+      ]
+    },
+    "PartySessionInfo": {
+      "schema": "PartySessionDto",
+      "encoding": "snake_case",
+      "fields": [
+        "session_id",
+        "session_start_seconds",
+        "subtitle_track_id",
+        "tier_names"
+      ],
+      "server_required": [
+        "session_id",
+        "session_start_seconds",
+        "tier_names"
+      ]
+    },
+    "PartySummary": {
+      "schema": "PartySummaryResponse",
+      "encoding": "snake_case",
+      "fields": [
+        "created_by_avatar_key",
+        "created_by_name",
+        "id",
+        "item_id",
+        "item_title",
+        "poster_url",
+        "seat_count",
+        "state"
+      ],
+      "server_required": [
+        "created_by_name",
+        "id",
+        "item_id",
+        "item_title",
+        "poster_url",
+        "seat_count",
+        "state"
+      ]
+    },
+    "PartyTransport": {
+      "schema": "PartyTransportDto",
+      "encoding": "snake_case",
+      "fields": [
+        "paused_by",
+        "playing",
+        "position_seconds",
+        "session"
+      ],
+      "server_required": [
+        "playing",
+        "position_seconds"
+      ]
+    },
+    "Person": {
+      "schema": "PersonResponse",
+      "encoding": "snake_case",
+      "fields": [
+        "credit_count",
+        "headshot_url",
+        "id",
+        "name"
+      ],
+      "server_required": [
+        "credit_count",
+        "id",
+        "name"
+      ]
+    },
+    "PlaybackState": {
+      "schema": "PlaybackStateResponse",
+      "encoding": "snake_case",
+      "fields": [
+        "completed",
+        "duration_seconds",
+        "media_item_id",
+        "position_seconds",
+        "updated_at"
+      ],
+      "server_required": [
+        "completed",
+        "duration_seconds",
+        "media_item_id",
+        "position_seconds",
+        "updated_at"
+      ]
+    },
+    "PreferenceAppliedResponse": {
+      "schema": "PreferenceAppliedResponse",
+      "encoding": "snake_case",
+      "fields": [
+        "applied",
+        "key",
+        "source",
+        "value"
+      ],
+      "server_required": [
+        "applied",
+        "key",
+        "source",
+        "value"
+      ]
+    },
+    "PreferenceValue": {
+      "schema": "PreferenceValueResponse",
+      "encoding": "snake_case",
+      "fields": [
+        "hidden",
+        "key",
+        "kind",
+        "max",
+        "min",
+        "options",
+        "section",
+        "source",
+        "value"
+      ],
+      "server_required": [
+        "hidden",
+        "key",
+        "kind",
+        "options",
+        "section",
+        "source",
+        "value"
+      ]
+    },
+    "PreferencesResponse": {
+      "schema": "PreferencesResponse",
+      "encoding": "snake_case",
+      "fields": [
+        "preferences"
+      ],
+      "server_required": [
+        "preferences"
+      ]
+    },
+    "ResolvedTheme": {
+      "schema": null,
+      "source": "theme_boot_script",
+      "encoding": "camelCase",
+      "fields": [
+        "capabilities",
+        "description",
+        "id",
+        "layout",
+        "name",
+        "schema",
+        "tokens"
+      ],
+      "server_required": []
+    },
+    "SearchResponse": {
+      "schema": "SearchResponse",
+      "encoding": "snake_case",
+      "fields": [
+        "items",
+        "limit",
+        "offset",
+        "people",
+        "suggestion",
+        "total"
+      ],
+      "server_required": [
+        "items",
+        "limit",
+        "offset",
+        "people",
+        "total"
+      ]
+    },
+    "Season": {
+      "schema": "SeasonResponse",
+      "encoding": "snake_case",
+      "fields": [
+        "air_date",
+        "backdrop_url",
+        "id",
+        "name",
+        "overview",
+        "poster_url",
+        "season_number",
+        "show_id",
+        "year"
+      ],
+      "server_required": [
+        "id",
+        "season_number",
+        "show_id"
+      ]
+    },
+    "SeasonDetail": {
+      "schema": "SeasonDetailResponse",
+      "encoding": "snake_case",
+      "fields": [
+        "cast",
+        "crew",
+        "genres",
+        "season",
+        "show",
+        "trailers"
+      ],
+      "server_required": [
+        "cast",
+        "crew",
+        "genres",
+        "season",
+        "show",
+        "trailers"
+      ]
+    },
+    "SeasonEntry": {
+      "schema": "TvSeasonEntryResponse",
+      "encoding": "snake_case",
+      "fields": [
+        "episodes",
+        "season"
+      ],
+      "server_required": [
+        "episodes",
+        "season"
+      ]
+    },
+    "Show": {
+      "schema": "ShowResponse",
+      "encoding": "snake_case",
+      "fields": [
+        "average_runtime",
+        "backdrop_url",
+        "content_rating",
+        "first_aired",
+        "id",
+        "last_aired",
+        "library_id",
+        "mariner_popularity",
+        "mariner_score",
+        "next_aired",
+        "original_country",
+        "original_language",
+        "original_network",
+        "overview",
+        "poster_url",
+        "status",
+        "title",
+        "year"
+      ],
+      "server_required": [
+        "id",
+        "library_id",
+        "title"
+      ]
+    },
+    "ShowDetail": {
+      "schema": "ShowDetailResponse",
+      "encoding": "snake_case",
+      "fields": [
+        "cast",
+        "companies",
+        "crew",
+        "genres",
+        "seasons",
+        "show",
+        "trailers"
+      ],
+      "server_required": [
+        "cast",
+        "companies",
+        "crew",
+        "genres",
+        "seasons",
+        "show",
+        "trailers"
+      ]
+    },
+    "ShowSummary": {
+      "schema": "ShowSummary",
+      "encoding": "snake_case",
+      "fields": [
+        "id",
+        "title"
+      ],
+      "server_required": [
+        "id",
+        "title"
+      ]
+    },
+    "SmartPlaylist": {
+      "schema": "SmartPlaylistResponse",
+      "encoding": "snake_case",
+      "fields": [
+        "id",
+        "name",
+        "rules",
+        "sorts"
+      ],
+      "server_required": [
+        "id",
+        "name",
+        "rules"
+      ]
+    },
+    "SubtitleTrack": {
+      "schema": "SubtitleResponse",
+      "encoding": "snake_case",
+      "fields": [
+        "burnable",
+        "forced",
+        "format",
+        "hearing_impaired",
+        "id",
+        "is_default",
+        "language",
+        "media_item_id",
+        "servable",
+        "source",
+        "title",
+        "track_index"
+      ],
+      "server_required": [
+        "burnable",
+        "forced",
+        "format",
+        "hearing_impaired",
+        "id",
+        "is_default",
+        "media_item_id",
+        "servable",
+        "source"
+      ]
+    },
+    "TechnicalInfo": {
+      "schema": "TechnicalInfoResponse",
+      "encoding": "snake_case",
+      "fields": [
+        "probe_state",
+        "summary"
+      ],
+      "server_required": [
+        "probe_state"
+      ]
+    },
+    "TechnicalSummary": {
+      "schema": "TechnicalSummaryResponse",
+      "encoding": "snake_case",
+      "fields": [
+        "audio_codec",
+        "container",
+        "duration_seconds",
+        "resolution_height",
+        "resolution_width",
+        "video_codec",
+        "video_pix_fmt",
+        "video_profile"
+      ],
+      "server_required": []
+    },
+    "ThemeCapabilities": {
+      "schema": null,
+      "source": "theme_boot_script",
+      "encoding": "camelCase",
+      "fields": [
+        "showRatingText"
+      ],
+      "server_required": []
+    },
+    "ThemeLayout": {
+      "schema": null,
+      "source": "theme_boot_script",
+      "encoding": "camelCase",
+      "fields": [
+        "cards",
+        "chrome",
+        "content",
+        "density",
+        "focus",
+        "hero",
+        "motion",
+        "nav",
+        "navSet",
+        "targets",
+        "typeScale"
+      ],
+      "server_required": []
+    },
+    "ThemeSummary": {
+      "schema": "ThemeSummaryResponse",
+      "encoding": "snake_case",
+      "fields": [
+        "active",
+        "description",
+        "id",
+        "name",
+        "source"
+      ],
+      "server_required": [
+        "active",
+        "id",
+        "name",
+        "source"
+      ]
+    },
+    "TrailerSummary": {
+      "schema": "TrailerSummary",
+      "encoding": "snake_case",
+      "fields": [
+        "is_official",
+        "kind",
+        "name",
+        "site",
+        "url"
+      ],
+      "server_required": [
+        "is_official"
+      ]
+    },
+    "TrickplayFrame": {
+      "schema": null,
+      "source": "trickplay_manifest_frames",
+      "encoding": "snake_case",
+      "fields": [
+        "t",
+        "x",
+        "y"
+      ],
+      "server_required": []
+    },
+    "TrickplayManifest": {
+      "schema": "TrickplayManifestResponse",
+      "encoding": "snake_case",
+      "fields": [
+        "frame_count",
+        "frames",
+        "interval_seconds",
+        "sprite_url",
+        "thumb_height",
+        "thumb_width",
+        "tile_columns",
+        "tile_rows"
+      ],
+      "server_required": [
+        "frame_count",
+        "frames",
+        "interval_seconds",
+        "sprite_url",
+        "thumb_height",
+        "thumb_width",
+        "tile_columns",
+        "tile_rows"
+      ]
+    },
+    "User": {
+      "schema": "UserResponse",
+      "encoding": "snake_case",
+      "fields": [
+        "display_name",
+        "id",
+        "is_admin",
+        "profile",
+        "username"
+      ],
+      "server_required": [
+        "id",
+        "is_admin",
+        "profile",
+        "username"
+      ]
+    },
+    "UserDevice": {
+      "schema": "DeviceResponse",
+      "encoding": "snake_case",
+      "fields": [
+        "active_session_count",
+        "browser",
+        "id",
+        "kind",
+        "label",
+        "last_seen_at",
+        "name",
+        "platform",
+        "session_count"
+      ],
+      "server_required": [
+        "active_session_count",
+        "id",
+        "kind",
+        "last_seen_at",
+        "session_count"
+      ]
+    },
+    "UserProfile": {
+      "schema": "ProfileResponse",
+      "encoding": "snake_case",
+      "fields": [
+        "avatar_key",
+        "display_name",
+        "id",
+        "kind",
+        "max_content_rating",
+        "theme_id"
+      ],
+      "server_required": [
+        "display_name",
+        "id",
+        "kind"
+      ]
+    },
+    "UserStats": {
+      "schema": "UserStatsResponse",
+      "encoding": "snake_case",
+      "fields": [
+        "monthly",
+        "total_completed_items",
+        "total_plays",
+        "total_watched_seconds"
+      ],
+      "server_required": [
+        "monthly",
+        "total_completed_items",
+        "total_plays",
+        "total_watched_seconds"
+      ]
+    }
+  }
+}

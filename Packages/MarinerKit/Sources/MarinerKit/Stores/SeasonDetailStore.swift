@@ -8,9 +8,10 @@ public final class SeasonDetailStore {
     public private(set) var state: LoadState<SeasonDetail> = .idle
     public private(set) var episodes: [MediaItem] = []
     public private(set) var total = 0
-    public private(set) var isLoadingMore = false
-    public private(set) var loadMoreError: String?
-    public private(set) var authExpired = false
+    private var loadState = StoreLoadState()
+    public var isLoadingMore: Bool { loadState.isLoadingMore }
+    public var loadMoreError: String? { loadState.loadMoreError }
+    public var authExpired: Bool { loadState.authExpired }
 
     private let pageSize: Int
     private var loadedId: String?
@@ -29,45 +30,49 @@ public final class SeasonDetailStore {
 
         loadedId = seasonId
         state = .loading
-        loadMoreError = nil
-        do {
-            let detail = try await client.season(id: seasonId)
-            let page = try await client.seasonItems(id: seasonId, offset: 0, limit: pageSize)
-            episodes = page.items
-            total = page.total
-            state = .loaded(detail)
-            authExpired = false
-        } catch MarinerError.unauthorized {
-            authExpired = true
-            state = .failed((MarinerError.unauthorized as Error).localizedDescription)
-        } catch {
-            state = .failed(error.localizedDescription)
+        loadState.loadMoreError = nil
+        let detailOutcome = await StoreOperation.run { try await client.season(id: seasonId) }
+        guard let detail = detailOutcome.value else {
+            applyLoadFailure(detailOutcome)
+            return
         }
+        let pageOutcome = await StoreOperation.run {
+            try await client.seasonItems(id: seasonId, offset: 0, limit: pageSize)
+        }
+        guard let page = pageOutcome.value else {
+            applyLoadFailure(pageOutcome)
+            return
+        }
+        episodes = page.items
+        total = page.total
+        state = .loaded(detail)
+        loadState.authExpired = false
     }
 
     public func loadMore(client: MarinerClient) async {
-        guard hasMore, !isLoadingMore, let seasonId = loadedId else { return }
-        isLoadingMore = true
-        loadMoreError = nil
-        defer { isLoadingMore = false }
+        guard hasMore, !loadState.isLoadingMore, let seasonId = loadedId else { return }
+        loadState.beginLoadMore()
+        defer { loadState.finishLoadMore() }
 
-        do {
-            let page = try await client.seasonItems(
+        let outcome = await StoreOperation.run {
+            try await client.seasonItems(
                 id: seasonId,
                 offset: episodes.count,
                 limit: pageSize
             )
-            var seen = Set(episodes.map(\.id))
-            for episode in page.items where !seen.contains(episode.id) {
-                episodes.append(episode)
-                seen.insert(episode.id)
-            }
+        }
+        if let page = outcome.applyLoadMore(to: &loadState) {
+            StorePagination.appendUnique(page.items, to: &episodes) { $0.id }
             total = page.items.isEmpty ? episodes.count : page.total
-            authExpired = false
-        } catch MarinerError.unauthorized {
-            authExpired = true
-        } catch {
-            loadMoreError = error.localizedDescription
+        }
+    }
+
+    private func applyLoadFailure<Value>(_ outcome: StoreOutcome<Value>) {
+        if outcome.isUnauthorized {
+            loadState.authExpired = true
+            state = .failed(StoreOutcome<Value>.unauthorizedMessage)
+        } else if case let .failure(message) = outcome {
+            state = .failed(message)
         }
     }
 }
