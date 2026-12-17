@@ -48,6 +48,7 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Account editing: display-name update, self-service password change, a
   watch-stats summary card, Easy Reading toggle and a device list with revoke.
 - Meta pages: About & Credits, Roadmap and Donate.
+- Monthly watch-time bar chart in the Account stats card.
 - First-run welcome tour persisted per account via `onboarding.tour_completed`.
 - Browse grid/list view toggle with localized labels.
 - Account tab (profile, server, role, sign-out).
