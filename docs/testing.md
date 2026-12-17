@@ -91,6 +91,8 @@ reviewed, not machine-enforced.
   - Theme network tests -- boot payload fetch, catalog listing, profile theme set/clear (including null `theme_id`) and `SessionStore.updateProfile` cache refresh.
   - `LocaleTests` -- regional tag matching, weighted Accept-Language parsing, profile/device/server/fallback precedence, locale boot script parsing.
   - Locale network test -- `GET /api/v1/locale/boot.js` fetch and parse.
+  - AppStrings completeness test -- every field of all six locale catalogues is non-empty and interpolation methods produce output.
+  - Preferences network test -- list, set and delete `interface.language` through `/api/v1/me/preferences`.
 
 When adding a client method: add a fixture decode test + a request/response
 test in the `Network` suite. When adding a pure view-model rule: put it in

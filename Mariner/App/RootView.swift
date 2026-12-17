@@ -28,6 +28,7 @@ struct MainTabView: View {
     let session: SessionStore.Session
     @Environment(SessionStore.self) private var store
     @Environment(ThemeStore.self) private var theme
+    @Environment(LanguageStore.self) private var language
     @State private var home = HomeStore()
 
     var body: some View {
@@ -37,13 +38,13 @@ struct MainTabView: View {
                 client: session.client,
                 displayName: session.user.effectiveDisplayName
             )
-            .tabItem { Label("Home", systemImage: "house.fill") }
+            .tabItem { Label(strings.tabs.home, systemImage: "house.fill") }
 
             LibrariesView(store: home, client: session.client)
-                .tabItem { Label("Libraries", systemImage: "rectangle.stack.fill") }
+                .tabItem { Label(strings.tabs.libraries, systemImage: "rectangle.stack.fill") }
 
             AccountView(session: session)
-                .tabItem { Label("Account", systemImage: "person.crop.circle.fill") }
+                .tabItem { Label(strings.tabs.account, systemImage: "person.crop.circle.fill") }
         }
         .tint(MarinerPalette.accent)
         .task {
@@ -51,6 +52,9 @@ struct MainTabView: View {
         }
         .task {
             await theme.load(client: session.client)
+        }
+        .task {
+            await language.load(client: session.client)
         }
         .onChange(of: home.authExpired) { _, expired in
             if expired {

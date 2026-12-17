@@ -50,8 +50,8 @@ final class PlayerModel {
 
     var modeLabel: String? {
         switch plan?.mode {
-        case .direct: "Direct play"
-        case .hls: "Adaptive stream"
+        case .direct: strings.player.directPlay
+        case .hls: strings.player.adaptiveStream
         case nil: nil
         }
     }
@@ -315,7 +315,7 @@ final class PlayerModel {
         throw MarinerError.server(
             status: 408,
             code: "timeout",
-            message: "The server took too long to start the stream."
+            message: strings.player.streamTimeout
         )
     }
 
@@ -342,7 +342,7 @@ final class PlayerModel {
         case .failed:
             isBuffering = false
             isPlaying = false
-            phase = .failed(message ?? "Playback failed.")
+            phase = .failed(message ?? strings.player.playbackFailed)
         case .unknown:
             break
         @unknown default:
@@ -443,7 +443,7 @@ final class PlayerModel {
                 guard let self, !self.tornDown else { return }
                 self.isPlaying = false
                 self.isBuffering = false
-                self.phase = .failed(message ?? "Playback failed.")
+                self.phase = .failed(message ?? strings.player.playbackFailed)
             }
         }
     }

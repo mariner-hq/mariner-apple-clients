@@ -28,7 +28,7 @@ struct LibrariesView: View {
     @ViewBuilder
     private var content: some View {
         VStack(alignment: .leading, spacing: 20) {
-            Text("Libraries")
+            Text(strings.libraries.title)
                 .font(.system(size: 28, weight: .bold))
                 .foregroundStyle(MarinerPalette.textFoam)
                 .padding(.top, 4)
@@ -41,16 +41,16 @@ struct LibrariesView: View {
                     .padding(.top, 48)
             case let .failed(message):
                 MarinerMessageView(
-                    title: "Could not load libraries",
+                    title: strings.libraries.couldNotLoad,
                     message: message,
-                    actionTitle: "Try again",
+                    actionTitle: strings.common.tryAgain,
                     action: { Task { await store.refresh(client: client) } }
                 )
             case let .loaded(feed):
                 if feed.libraries.isEmpty {
                     MarinerMessageView(
-                        title: "No libraries yet",
-                        message: "Add a library in the Mariner web app to get started."
+                        title: strings.libraries.noLibrariesTitle,
+                        message: strings.libraries.noLibrariesMessage
                     )
                 } else {
                     LazyVStack(spacing: 10) {
@@ -119,7 +119,6 @@ private struct LibraryRow: View {
     }
 
     private var subtitle: String {
-        let items = library.itemCount == 1 ? "1 item" : "\(library.itemCount) items"
-        return "\(library.kindLabel) · \(items)"
+        "\(library.kindLabel) · \(strings.itemCount(library.itemCount))"
     }
 }

@@ -51,7 +51,7 @@ struct PlayerView: View {
             ProgressView()
                 .tint(MarinerPalette.accent)
                 .controlSize(.large)
-            Text(model.plan == nil ? "Preparing playback..." : "Starting stream...")
+            Text(model.plan == nil ? strings.player.preparing : strings.player.starting)
                 .font(.subheadline)
                 .foregroundStyle(MarinerPalette.textMuted)
         }
@@ -61,7 +61,7 @@ struct PlayerView: View {
                 .fill(MarinerPalette.overlayScrim)
         )
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Preparing playback")
+        .accessibilityLabel(strings.player.preparingAccessibility)
     }
 
     private var bufferingOverlay: some View {
@@ -70,7 +70,7 @@ struct PlayerView: View {
             .controlSize(.large)
             .padding(18)
             .background(Circle().fill(MarinerPalette.overlayScrim))
-            .accessibilityLabel("Buffering")
+            .accessibilityLabel(strings.player.bufferingAccessibility)
     }
 
     private func errorOverlay(message: String) -> some View {
@@ -78,7 +78,7 @@ struct PlayerView: View {
             Image(systemName: "exclamationmark.triangle.fill")
                 .font(.system(size: 28))
                 .foregroundStyle(MarinerPalette.warning)
-            Text("Could not play this title")
+            Text(strings.player.couldNotPlay)
                 .font(.headline)
                 .foregroundStyle(MarinerPalette.textFoam)
             Text(message)
@@ -87,11 +87,11 @@ struct PlayerView: View {
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 12) {
-                Button("Try again") {
+                Button(strings.common.tryAgain) {
                     Task { await model.retry(client: client) }
                 }
                 .buttonStyle(SecondaryButtonStyle())
-                Button("Close", action: close)
+                Button(strings.common.close, action: close)
                     .buttonStyle(SecondaryButtonStyle())
             }
         }

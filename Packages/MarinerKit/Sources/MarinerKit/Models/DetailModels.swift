@@ -69,7 +69,7 @@ public struct ShowSummary: Decodable, Sendable, Hashable, Identifiable {
     }
 
     public var displayTitle: String {
-        title.trimmedNonEmpty ?? "Untitled"
+        title.trimmedNonEmpty ?? AppLanguage.strings.common.untitled
     }
 }
 
@@ -149,7 +149,7 @@ public enum MediaFormatting {
     /// Season name when the provider supplied one, else "Season N".
     public static func seasonTitle(seasonNumber: Int, name: String?) -> String {
         if let name = name?.trimmedNonEmpty { return name }
-        return "Season \(seasonNumber)"
+        return AppLanguage.strings.seasonNumber(seasonNumber)
     }
 
     /// Ordered metadata chips for a detail hero, omitting unknown values.

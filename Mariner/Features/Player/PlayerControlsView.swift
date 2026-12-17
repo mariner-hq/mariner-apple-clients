@@ -37,7 +37,7 @@ struct PlayerControlsView: View {
                             .frame(width: 76, height: 76)
                             .background(Circle().fill(MarinerPalette.overlayScrim))
                     }
-                    .accessibilityLabel("Play")
+                    .accessibilityLabel(strings.common.play)
                 }
                 Spacer(minLength: 0)
                 bottomBar
@@ -61,7 +61,7 @@ struct PlayerControlsView: View {
                     .frame(width: 44, height: 44)
                     .background(Circle().fill(MarinerPalette.overlayScrim.opacity(0.7)))
             }
-            .accessibilityLabel("Close player")
+            .accessibilityLabel(strings.player.closePlayer)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(model.item?.displayTitle ?? "")
@@ -81,7 +81,7 @@ struct PlayerControlsView: View {
                     .padding(.horizontal, 8)
                     .padding(.vertical, 4)
                     .background(Capsule().fill(MarinerPalette.overlayScrim.opacity(0.7)))
-                    .accessibilityLabel("Playback mode: \(modeLabel)")
+                    .accessibilityLabel(strings.playbackMode(modeLabel))
             }
         }
         .padding(.horizontal, 16)
@@ -109,7 +109,7 @@ struct PlayerControlsView: View {
             )
             .tint(MarinerPalette.accent)
             .disabled(model.duration <= 0)
-            .accessibilityLabel("Seek")
+            .accessibilityLabel(strings.player.seek)
 
             HStack {
                 Text(MediaFormatting.clockText(seconds: displayedSeconds))
@@ -123,7 +123,7 @@ struct PlayerControlsView: View {
             HStack(spacing: 36) {
                 transportButton(
                     systemName: "gobackward.10",
-                    label: "Go back 10 seconds"
+                    label: strings.player.goBack10
                 ) {
                     Task { await model.skip(by: -10, client: client) }
                 }
@@ -135,10 +135,10 @@ struct PlayerControlsView: View {
                         .frame(width: 56, height: 56)
                         .background(Circle().fill(MarinerPalette.overlayScrim.opacity(0.8)))
                 }
-                .accessibilityLabel(model.isPlaying ? "Pause" : "Play")
+                .accessibilityLabel(model.isPlaying ? strings.common.pause : strings.common.play)
                 transportButton(
                     systemName: "goforward.10",
-                    label: "Go forward 10 seconds"
+                    label: strings.player.goForward10
                 ) {
                     Task { await model.skip(by: 10, client: client) }
                 }

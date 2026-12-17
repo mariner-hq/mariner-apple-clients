@@ -55,7 +55,7 @@ struct LoginView: View {
             Text("Mariner")
                 .font(.system(size: 38, weight: .bold))
                 .foregroundStyle(MarinerPalette.textFoam)
-            Text("Your media. Your server. Your rules.")
+            Text(strings.login.tagline)
                 .font(.subheadline)
                 .foregroundStyle(MarinerPalette.textMuted)
                 .multilineTextAlignment(.center)
@@ -83,7 +83,7 @@ struct LoginView: View {
                 .transition(.opacity)
             }
 
-            MarinerField(label: "Server") {
+            MarinerField(label: strings.login.server) {
                 TextField("http://localhost:7797", text: $serverAddress)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
@@ -95,8 +95,8 @@ struct LoginView: View {
                     .onChange(of: serverAddress) { _, _ in errorMessage = nil }
             }
 
-            MarinerField(label: "Username") {
-                TextField("Your username", text: $username)
+            MarinerField(label: strings.login.username) {
+                TextField(strings.login.usernamePlaceholder, text: $username)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .textContentType(.username)
@@ -106,8 +106,8 @@ struct LoginView: View {
                     .onChange(of: username) { _, _ in errorMessage = nil }
             }
 
-            MarinerField(label: "Password") {
-                SecureField("Your password", text: $password)
+            MarinerField(label: strings.login.password) {
+                SecureField(strings.login.passwordPlaceholder, text: $password)
                     .textContentType(.password)
                     .submitLabel(.go)
                     .focused($focusedField, equals: .password)
@@ -122,15 +122,15 @@ struct LoginView: View {
                             .tint(MarinerPalette.onPrimary)
                             .controlSize(.small)
                     }
-                    Text(isSubmitting ? "Connecting…" : "Connect")
+                    Text(isSubmitting ? strings.login.connecting : strings.login.connect)
                 }
             }
             .buttonStyle(PrimaryButtonStyle())
             .disabled(!canSubmit)
             .padding(.top, 4)
-            .accessibilityHint("Signs in to your Mariner server")
+            .accessibilityHint(strings.login.signInHint)
 
-            Text("Mariner is self-hosted. Sign in with the account on your server; your password never leaves this device except to authenticate.")
+            Text(strings.login.selfHostedNote)
                 .font(.caption)
                 .foregroundStyle(MarinerPalette.textMuted)
                 .fixedSize(horizontal: false, vertical: true)

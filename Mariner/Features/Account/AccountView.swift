@@ -5,8 +5,11 @@ struct AccountView: View {
     let session: SessionStore.Session
     @Environment(SessionStore.self) private var store
     @Environment(ThemeStore.self) private var theme
+    @Environment(LanguageStore.self) private var language
     @State private var themeError: String?
     @State private var isSelectingTheme = false
+    @State private var languageError: String?
+    @State private var isSelectingLanguage = false
 
     private var user: User { session.user }
 
@@ -14,7 +17,7 @@ struct AccountView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
-                    Text("Account")
+                    Text(strings.account.title)
                         .font(.system(size: 28, weight: .bold))
                         .foregroundStyle(MarinerPalette.textFoam)
                         .padding(.top, 4)
@@ -23,12 +26,20 @@ struct AccountView: View {
 
                     appearanceCard
 
+                    languageCard
+
                     VStack(spacing: 0) {
-                        infoRow(label: "Server", value: session.serverURL.absoluteString)
+                        infoRow(label: strings.account.server, value: session.serverURL.absoluteString)
                         Divider().overlay(MarinerPalette.outlineVariant.opacity(0.4))
-                        infoRow(label: "Profile", value: user.profile.kind.capitalized)
+                        infoRow(
+                            label: strings.account.profile,
+                            value: strings.profileKind(user.profile.kind)
+                        )
                         Divider().overlay(MarinerPalette.outlineVariant.opacity(0.4))
-                        infoRow(label: "Role", value: user.isAdmin ? "Administrator" : "Viewer")
+                        infoRow(
+                            label: strings.account.role,
+                            value: user.isAdmin ? strings.account.administrator : strings.account.viewer
+                        )
                     }
                     .background(
                         RoundedRectangle(cornerRadius: 12, style: .continuous)
@@ -41,11 +52,12 @@ struct AccountView: View {
 
                     Button(role: .destructive) {
                         theme.reset()
+                        language.resetToDevice()
                         store.signOut()
                     } label: {
                         HStack(spacing: 8) {
                             Image(systemName: "rectangle.portrait.and.arrow.right")
-                            Text("Sign out")
+                            Text(strings.account.signOut)
                         }
                         .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(MarinerPalette.error)
@@ -61,7 +73,7 @@ struct AccountView: View {
                     }
                     .buttonStyle(.plain)
 
-                    Text("Mariner for iOS 0.1.0 (scaffold)")
+                    Text(strings.version(appVersion))
                         .font(.caption)
                         .foregroundStyle(MarinerPalette.textMuted)
                         .frame(maxWidth: .infinity, alignment: .center)
@@ -79,9 +91,13 @@ struct AccountView: View {
         }
     }
 
+    private var appVersion: String {
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.1.0"
+    }
+
     private var appearanceCard: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Appearance")
+            Text(strings.account.appearance)
                 .font(.system(size: 20, weight: .semibold))
                 .foregroundStyle(MarinerPalette.textFoam)
 
@@ -91,30 +107,26 @@ struct AccountView: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 20)
             } else if let catalogError = theme.catalogError {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(catalogError)
-                        .font(.footnote)
-                        .foregroundStyle(MarinerPalette.error)
-                    Button("Try again") {
-                        Task { await theme.loadCatalog(client: session.client) }
-                    }
-                    .buttonStyle(SecondaryButtonStyle())
+                errorBlock(catalogError) {
+                    Task { await theme.loadCatalog(client: session.client) }
                 }
             } else {
                 VStack(spacing: 0) {
-                    themeRow(
-                        id: nil,
-                        name: "Server default",
-                        description: "Follow your profile persona and the server default.",
-                        selected: session.user.profile.themeId == nil
+                    SettingsChoiceRow(
+                        title: strings.account.serverDefaultTheme,
+                        description: strings.account.serverDefaultThemeDescription,
+                        isSelected: session.user.profile.themeId == nil,
+                        isBusy: isSelectingTheme,
+                        action: { selectTheme(nil) }
                     )
                     ForEach(theme.catalog) { summary in
                         Divider().overlay(MarinerPalette.outlineVariant.opacity(0.35))
-                        themeRow(
-                            id: summary.id,
-                            name: summary.name,
+                        SettingsChoiceRow(
+                            title: summary.name,
                             description: summary.description,
-                            selected: theme.current.id == summary.id
+                            isSelected: theme.current.id == summary.id,
+                            isBusy: isSelectingTheme,
+                            action: { selectTheme(summary.id) }
                         )
                     }
                 }
@@ -136,45 +148,56 @@ struct AccountView: View {
         }
     }
 
-    private func themeRow(
-        id: String?,
-        name: String,
-        description: String?,
-        selected: Bool
-    ) -> some View {
-        Button {
-            selectTheme(id)
-        } label: {
-            HStack(alignment: .top, spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(name)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(MarinerPalette.textFoam)
-                    if let description = description?.trimmedNonEmpty {
-                        Text(description)
-                            .font(.caption)
-                            .foregroundStyle(MarinerPalette.textMuted)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                Spacer(minLength: 8)
-                if selected {
-                    Image(systemName: "checkmark.circle.fill")
-                        .foregroundStyle(MarinerPalette.accent)
-                } else if isSelectingTheme {
-                    ProgressView()
-                        .controlSize(.small)
-                        .tint(MarinerPalette.accent)
+    private var languageCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(strings.account.language)
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundStyle(MarinerPalette.textFoam)
+
+            VStack(spacing: 0) {
+                SettingsChoiceRow(
+                    title: strings.account.matchDevice,
+                    description: strings.account.matchDeviceDescription,
+                    isSelected: language.profileLanguage.isEmpty,
+                    isBusy: isSelectingLanguage,
+                    action: { selectLanguage(nil) }
+                )
+                ForEach(AppLocale.allCases, id: \.rawValue) { locale in
+                    Divider().overlay(MarinerPalette.outlineVariant.opacity(0.35))
+                    SettingsChoiceRow(
+                        title: locale.nativeName,
+                        description: nil,
+                        isSelected: language.profileLanguage == locale.rawValue,
+                        isBusy: isSelectingLanguage,
+                        action: { selectLanguage(locale) }
+                    )
                 }
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
-            .frame(minHeight: 44, alignment: .leading)
-            .contentShape(Rectangle())
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(MarinerPalette.surfaceContainer)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .stroke(MarinerPalette.outlineVariant.opacity(0.35), lineWidth: 1)
+            )
+
+            if let languageError {
+                Text(languageError)
+                    .font(.footnote)
+                    .foregroundStyle(MarinerPalette.error)
+            }
         }
-        .buttonStyle(.plain)
-        .disabled(isSelectingTheme)
-        .accessibilityLabel(selected ? "\(name), selected" : name)
+    }
+
+    private func errorBlock(_ message: String, retry: @escaping () -> Void) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(message)
+                .font(.footnote)
+                .foregroundStyle(MarinerPalette.error)
+            Button(strings.common.tryAgain, action: retry)
+                .buttonStyle(SecondaryButtonStyle())
+        }
     }
 
     private func selectTheme(_ id: String?) {
@@ -191,6 +214,22 @@ struct AccountView: View {
                 themeError = error.localizedDescription
             }
             isSelectingTheme = false
+        }
+    }
+
+    private func selectLanguage(_ locale: AppLocale?) {
+        guard !isSelectingLanguage else { return }
+        isSelectingLanguage = true
+        languageError = nil
+        Task {
+            do {
+                try await language.setLanguage(locale, client: session.client)
+            } catch MarinerError.unauthorized {
+                store.handleUnauthorized()
+            } catch {
+                languageError = error.localizedDescription
+            }
+            isSelectingLanguage = false
         }
     }
 
@@ -212,7 +251,7 @@ struct AccountView: View {
                     .foregroundStyle(MarinerPalette.textMuted)
                     .lineLimit(1)
                 if user.isAdmin {
-                    Text("ADMIN")
+                    Text(strings.account.adminBadge)
                         .font(.caption2.weight(.semibold))
                         .tracking(0.8)
                         .foregroundStyle(MarinerPalette.accent)
@@ -254,9 +293,6 @@ struct AccountView: View {
     }
 
     private var initials: String {
-        let words = user.effectiveDisplayName.split(whereSeparator: \.isWhitespace)
-        let letters = words.prefix(2).compactMap { $0.first.map(String.init) }
-        let result = letters.joined().uppercased()
-        return result.isEmpty ? "?" : result
+        MediaFormatting.initials(for: user.effectiveDisplayName)
     }
 }

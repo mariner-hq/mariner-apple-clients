@@ -1,0 +1,442 @@
+import Foundation
+
+/// Complete interface string catalogue. Every shipped locale is typed by this
+/// shape so a missing string fails to compile instead of falling back silently.
+public struct AppStrings: Sendable {
+    public struct Common: Sendable {
+        public let untitled: String
+        public let seasonNumberFormat: String
+        public let tv: String
+        public let music: String
+        public let loading: String
+        public let loadMore: String
+        public let loadingMore: String
+        public let tryAgain: String
+        public let ok: String
+        public let close: String
+        public let play: String
+        public let pause: String
+        public let favorite: String
+        public let favorited: String
+        public let addFavorite: String
+        public let removeFavorite: String
+        public let selectedFormat: String
+    }
+
+    public struct Tabs: Sendable {
+        public let home: String
+        public let libraries: String
+        public let account: String
+    }
+
+    public struct LibraryTypes: Sendable {
+        public let movie: String
+        public let tv: String
+        public let music: String
+        public let other: String
+    }
+
+    public struct Login: Sendable {
+        public let tagline: String
+        public let server: String
+        public let username: String
+        public let usernamePlaceholder: String
+        public let password: String
+        public let passwordPlaceholder: String
+        public let connect: String
+        public let connecting: String
+        public let selfHostedNote: String
+        public let signInHint: String
+        public let enterCredentials: String
+    }
+
+    public struct Home: Sendable {
+        public let welcomeBackFormat: String
+        public let couldNotLoad: String
+        public let noLibrariesTitle: String
+        public let noLibrariesMessage: String
+        public let gettingReadyTitle: String
+        public let gettingReadyMessage: String
+        public let nothingTitle: String
+        public let nothingMessage: String
+        public let continueWatching: String
+        public let featured: String
+        public let upNext: String
+        public let myFavorites: String
+        public let loadingAccessibility: String
+        public let spotlight: String
+    }
+
+    public struct Libraries: Sendable {
+        public let title: String
+        public let couldNotLoad: String
+        public let noLibrariesTitle: String
+        public let noLibrariesMessage: String
+        public let itemCountOne: String
+        public let itemCountMany: String
+    }
+
+    public struct Browse: Sendable {
+        public let sort: String
+        public let sortTitles: String
+        public let loadingFormat: String
+        public let couldNotLoad: String
+        public let nothingTitle: String
+        public let nothingMessage: String
+        public let itemCountOne: String
+        public let itemCountMany: String
+        public let titleAsc: String
+        public let titleDesc: String
+        public let recentlyAdded: String
+        public let oldestAdded: String
+        public let highestRated: String
+        public let newestYear: String
+        public let marinerScore: String
+        public let newestRelease: String
+    }
+
+    public struct Detail: Sendable {
+        public let loadingDetails: String
+        public let couldNotLoadTitle: String
+        public let playNamedFormat: String
+        public let details: String
+        public let tagline: String
+        public let released: String
+        public let status: String
+        public let episode: String
+        public let studio: String
+        public let loadingShow: String
+        public let couldNotLoadShow: String
+        public let tvShow: String
+        public let seasons: String
+        public let noSeasons: String
+        public let production: String
+        public let loadingSeason: String
+        public let couldNotLoadSeason: String
+        public let episodes: String
+        public let noEpisodes: String
+        public let genres: String
+        public let cast: String
+        public let crew: String
+        public let episodeNumberFormat: String
+    }
+
+    public struct Account: Sendable {
+        public let title: String
+        public let server: String
+        public let profile: String
+        public let role: String
+        public let administrator: String
+        public let viewer: String
+        public let signOut: String
+        public let versionFormat: String
+        public let appearance: String
+        public let serverDefaultTheme: String
+        public let serverDefaultThemeDescription: String
+        public let language: String
+        public let matchDevice: String
+        public let matchDeviceDescription: String
+        public let kindStandard: String
+        public let kindKid: String
+        public let kindGrandparent: String
+        public let adminBadge: String
+    }
+
+    public struct Player: Sendable {
+        public let preparing: String
+        public let starting: String
+        public let preparingAccessibility: String
+        public let bufferingAccessibility: String
+        public let couldNotPlay: String
+        public let directPlay: String
+        public let adaptiveStream: String
+        public let playbackModeFormat: String
+        public let seek: String
+        public let closePlayer: String
+        public let goBack10: String
+        public let goForward10: String
+        public let playbackFailed: String
+        public let streamTimeout: String
+    }
+
+    public struct Errors: Sendable {
+        public let invalidServerAddress: String
+        public let invalidResponse: String
+        public let unauthorized: String
+        public let rateLimited: String
+        public let invalidCredentialsFallback: String
+        public let encoding: String
+        public let decoding: String
+        public let transportOffline: String
+        public let transportTimeout: String
+        public let transportConnect: String
+        public let tlsHint: String
+        public let cancelled: String
+        public let requestFailedFormat: String
+    }
+
+    public let common: Common
+    public let tabs: Tabs
+    public let libraryTypes: LibraryTypes
+    public let login: Login
+    public let home: Home
+    public let libraries: Libraries
+    public let browse: Browse
+    public let detail: Detail
+    public let account: Account
+    public let player: Player
+    public let errors: Errors
+
+    public func welcome(_ name: String) -> String {
+        String(format: home.welcomeBackFormat, name)
+    }
+
+    public func seasonNumber(_ number: Int) -> String {
+        String(format: common.seasonNumberFormat, number)
+    }
+
+    public func itemCount(_ count: Int) -> String {
+        String(format: count == 1 ? libraries.itemCountOne : libraries.itemCountMany, count)
+    }
+
+    public func titlesCount(_ count: Int) -> String {
+        String(format: count == 1 ? browse.itemCountOne : browse.itemCountMany, count)
+    }
+
+    public func loadingLibrary(_ name: String) -> String {
+        String(format: browse.loadingFormat, name)
+    }
+
+    public func playNamed(_ title: String) -> String {
+        String(format: detail.playNamedFormat, title)
+    }
+
+    public func episodeNumber(_ number: Int) -> String {
+        String(format: detail.episodeNumberFormat, number)
+    }
+
+    public func playbackMode(_ label: String) -> String {
+        String(format: player.playbackModeFormat, label)
+    }
+
+    public func selected(_ name: String) -> String {
+        String(format: common.selectedFormat, name)
+    }
+
+    public func requestFailed(status: Int) -> String {
+        String(format: errors.requestFailedFormat, status)
+    }
+
+    public func version(_ version: String) -> String {
+        String(format: account.versionFormat, version)
+    }
+
+    public func profileKind(_ rawKind: String) -> String {
+        switch rawKind {
+        case "standard": account.kindStandard
+        case "kid": account.kindKid
+        case "grandparent": account.kindGrandparent
+        default: rawKind.capitalized
+        }
+    }
+
+    public static func forLocale(_ locale: AppLocale) -> AppStrings {
+        switch locale {
+        case .en: .english
+        case .fr: .french
+        case .de: .german
+        case .ar: .arabic
+        case .es: .spanish
+        case .pt: .portuguese
+        }
+    }
+
+    public static let english = AppStrings(
+        common: Common(
+            untitled: "Untitled",
+            seasonNumberFormat: "Season %d",
+            tv: "TV",
+            music: "Music",
+            loading: "Loading...",
+            loadMore: "Load more",
+            loadingMore: "Loading more",
+            tryAgain: "Try again",
+            ok: "OK",
+            close: "Close",
+            play: "Play",
+            pause: "Pause",
+            favorite: "Favorite",
+            favorited: "Favorited",
+            addFavorite: "Add to favorites",
+            removeFavorite: "Remove from favorites",
+            selectedFormat: "%@, selected"
+        ),
+        tabs: Tabs(home: "Home", libraries: "Libraries", account: "Account"),
+        libraryTypes: LibraryTypes(movie: "Movies", tv: "TV", music: "Music", other: "Other"),
+        login: Login(
+            tagline: "Your media. Your server. Your rules.",
+            server: "Server",
+            username: "Username",
+            usernamePlaceholder: "Your username",
+            password: "Password",
+            passwordPlaceholder: "Your password",
+            connect: "Connect",
+            connecting: "Connecting...",
+            selfHostedNote: "Mariner is self-hosted. Sign in with the account on your server; your password never leaves this device except to authenticate.",
+            signInHint: "Signs in to your Mariner server",
+            enterCredentials: "Enter your username and password."
+        ),
+        home: Home(
+            welcomeBackFormat: "Welcome back, %@",
+            couldNotLoad: "Could not load your home",
+            noLibrariesTitle: "No libraries yet",
+            noLibrariesMessage: "Add a library in the Mariner web app. Your movies, shows and music will appear here.",
+            gettingReadyTitle: "Your library is getting ready",
+            gettingReadyMessage: "Mariner has libraries but nothing to show yet. Once a scan finds media, it will appear here.",
+            nothingTitle: "Nothing to watch yet",
+            nothingMessage: "Files exist in your libraries, but none are ready to present yet.",
+            continueWatching: "Continue watching",
+            featured: "Featured",
+            upNext: "Up next",
+            myFavorites: "My favorites",
+            loadingAccessibility: "Loading your home",
+            spotlight: "Home spotlight"
+        ),
+        libraries: Libraries(
+            title: "Libraries",
+            couldNotLoad: "Could not load libraries",
+            noLibrariesTitle: "No libraries yet",
+            noLibrariesMessage: "Add a library in the Mariner web app to get started.",
+            itemCountOne: "1 item",
+            itemCountMany: "%d items"
+        ),
+        browse: Browse(
+            sort: "Sort",
+            sortTitles: "Sort titles",
+            loadingFormat: "Loading %@...",
+            couldNotLoad: "Could not load this library",
+            nothingTitle: "Nothing here yet",
+            nothingMessage: "This library has no titles to show.",
+            itemCountOne: "1 title",
+            itemCountMany: "%d titles",
+            titleAsc: "Title A-Z",
+            titleDesc: "Title Z-A",
+            recentlyAdded: "Recently added",
+            oldestAdded: "Oldest added",
+            highestRated: "Highest rated",
+            newestYear: "Newest year",
+            marinerScore: "Mariner score",
+            newestRelease: "Newest release"
+        ),
+        detail: Detail(
+            loadingDetails: "Loading details...",
+            couldNotLoadTitle: "Could not load this title",
+            playNamedFormat: "Play %@",
+            details: "Details",
+            tagline: "Tagline",
+            released: "Released",
+            status: "Status",
+            episode: "Episode",
+            studio: "Studio",
+            loadingShow: "Loading show...",
+            couldNotLoadShow: "Could not load this show",
+            tvShow: "TV Show",
+            seasons: "Seasons",
+            noSeasons: "No seasons are available for this show yet.",
+            production: "Production",
+            loadingSeason: "Loading season...",
+            couldNotLoadSeason: "Could not load this season",
+            episodes: "Episodes",
+            noEpisodes: "No episodes are available for this season yet.",
+            genres: "Genres",
+            cast: "Cast",
+            crew: "Crew",
+            episodeNumberFormat: "E%d"
+        ),
+        account: Account(
+            title: "Account",
+            server: "Server",
+            profile: "Profile",
+            role: "Role",
+            administrator: "Administrator",
+            viewer: "Viewer",
+            signOut: "Sign out",
+            versionFormat: "Mariner for iOS %@",
+            appearance: "Appearance",
+            serverDefaultTheme: "Server default",
+            serverDefaultThemeDescription: "Follow your profile persona and the server default.",
+            language: "Language",
+            matchDevice: "Match my device",
+            matchDeviceDescription: "Follow your device language and the server default.",
+            kindStandard: "Standard",
+            kindKid: "Kid",
+            kindGrandparent: "Grandparent",
+            adminBadge: "ADMIN"
+        ),
+        player: Player(
+            preparing: "Preparing playback...",
+            starting: "Starting stream...",
+            preparingAccessibility: "Preparing playback",
+            bufferingAccessibility: "Buffering",
+            couldNotPlay: "Could not play this title",
+            directPlay: "Direct play",
+            adaptiveStream: "Adaptive stream",
+            playbackModeFormat: "Playback mode: %@",
+            seek: "Seek",
+            closePlayer: "Close player",
+            goBack10: "Go back 10 seconds",
+            goForward10: "Go forward 10 seconds",
+            playbackFailed: "Playback failed.",
+            streamTimeout: "The server took too long to start the stream."
+        ),
+        errors: Errors(
+            invalidServerAddress: "Enter a valid server address, for example http://localhost:7797.",
+            invalidResponse: "The server returned an unexpected response.",
+            unauthorized: "Your session is no longer valid. Sign in again.",
+            rateLimited: "Too many attempts. Wait a moment and try again.",
+            invalidCredentialsFallback: "Invalid username or password.",
+            encoding: "Could not prepare the request.",
+            decoding: "The server returned data this version of Mariner does not understand.",
+            transportOffline: "Could not reach the server. Check your connection and try again.",
+            transportTimeout: "The server took too long to respond.",
+            transportConnect: "Could not connect to the server. Check the address and that Mariner is running.",
+            tlsHint: "The server answered without TLS. If it runs on local HTTP, use http:// instead of https://.",
+            cancelled: "The request was cancelled.",
+            requestFailedFormat: "Request failed with status %d."
+        )
+    )
+}
+
+/// Process-wide active language snapshot; the root view refreshes its tree
+/// when the resolved locale changes.
+public enum AppLanguage {
+    private final class Storage: @unchecked Sendable {
+        private let lock = NSLock()
+        private var locale: AppLocale = .en
+        private var catalog: AppStrings = .english
+
+        func read() -> (AppLocale, AppStrings) {
+            lock.withLock { (locale, catalog) }
+        }
+
+        func write(_ locale: AppLocale) {
+            lock.withLock {
+                self.locale = locale
+                self.catalog = AppStrings.forLocale(locale)
+            }
+        }
+    }
+
+    private static let storage = Storage()
+
+    public static var locale: AppLocale { storage.read().0 }
+    public static var strings: AppStrings { storage.read().1 }
+    public static var direction: LocaleDirection { locale.direction }
+
+    public static func apply(_ locale: AppLocale) {
+        storage.write(locale)
+    }
+}
+
+/// Shorthand used by app views; always reads the active locale at render time.
+public var strings: AppStrings { AppLanguage.strings }

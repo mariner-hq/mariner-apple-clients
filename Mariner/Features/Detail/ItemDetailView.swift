@@ -25,13 +25,13 @@ struct ItemDetailView: View {
             }
         }
         .alert(
-            "Could not update favorites",
+            strings.detail.couldNotLoadTitle,
             isPresented: Binding(
                 get: { store.favoriteError != nil },
                 set: { if !$0 { store.clearFavoriteError() } }
             )
         ) {
-            Button("OK", role: .cancel) { store.clearFavoriteError() }
+            Button(strings.common.ok, role: .cancel) { store.clearFavoriteError() }
         } message: {
             Text(store.favoriteError ?? "")
         }
@@ -41,12 +41,12 @@ struct ItemDetailView: View {
     private var content: some View {
         switch store.state {
         case .idle, .loading:
-            LoadingStateView(label: "Loading details...")
+            LoadingStateView(label: strings.detail.loadingDetails)
         case let .failed(message):
             MarinerMessageView(
-                title: "Could not load this title",
+                title: strings.detail.couldNotLoadTitle,
                 message: message,
-                actionTitle: "Try again",
+                actionTitle: strings.common.tryAgain,
                 action: {
                     Task { await store.load(itemId: itemId, client: client, force: true) }
                 }
@@ -86,10 +86,10 @@ private struct ItemDetailContent: View {
             ) {
                 HStack(spacing: 10) {
                     NavigationLink(value: AppRoute.player(item.id)) {
-                        AccentActionLabel(title: "Play", systemImage: "play.fill")
+                        AccentActionLabel(title: strings.common.play, systemImage: "play.fill")
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("Play \(item.displayTitle)")
+                    .accessibilityLabel(strings.playNamed(item.displayTitle))
                     FavoriteButton(
                         isFavorite: isFavorite,
                         isUpdating: isUpdatingFavorite,
@@ -101,7 +101,7 @@ private struct ItemDetailContent: View {
             GenreChipRow(genres: item.genres ?? [])
 
             if !detailRows.isEmpty {
-                DetailSectionView(title: "Details") {
+                DetailSectionView(title: strings.detail.details) {
                     DetailCardView {
                         VStack(alignment: .leading, spacing: 10) {
                             ForEach(Array(detailRows.enumerated()), id: \.offset) { index, row in
@@ -122,22 +122,22 @@ private struct ItemDetailContent: View {
     private var detailRows: [(label: String, value: String)] {
         var rows: [(String, String)] = []
         if let tagline = item.tagline?.trimmedNonEmpty {
-            rows.append(("Tagline", tagline))
+            rows.append((strings.detail.tagline, tagline))
         }
         if let releaseDate = item.releaseDate?.trimmedNonEmpty {
-            rows.append(("Released", releaseDate))
+            rows.append((strings.detail.released, releaseDate))
         }
         if let status = item.status?.trimmedNonEmpty {
-            rows.append(("Status", status))
+            rows.append((strings.detail.status, status))
         }
         if let code = MediaFormatting.episodeCode(
             season: item.seasonNumber,
             episode: item.episodeNumber
         ) {
-            rows.append(("Episode", code))
+            rows.append((strings.detail.episode, code))
         }
         if let companies = item.companies?.map(\.name), !companies.isEmpty {
-            rows.append(("Studio", companies.joined(separator: ", ")))
+            rows.append((strings.detail.studio, companies.joined(separator: ", ")))
         }
         return rows
     }

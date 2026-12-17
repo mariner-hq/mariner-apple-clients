@@ -24,23 +24,24 @@ public enum MarinerError: Error, Sendable, Equatable, LocalizedError {
     case decoding(String)
 
     public var errorDescription: String? {
+        let errors = AppLanguage.strings.errors
         switch self {
         case .invalidServerAddress:
-            "Enter a valid server address, for example http://localhost:7797."
+            return errors.invalidServerAddress
         case .invalidResponse:
-            "The server returned an unexpected response."
+            return errors.invalidResponse
         case .unauthorized:
-            "Your session is no longer valid. Sign in again."
+            return errors.unauthorized
         case .rateLimited:
-            "Too many attempts. Wait a moment and try again."
+            return errors.rateLimited
         case let .server(_, _, message):
-            message
+            return message
         case let .transport(message):
-            message
+            return message
         case .encoding:
-            "Could not prepare the request."
+            return errors.encoding
         case .decoding:
-            "The server returned data this version of Mariner does not understand."
+            return errors.decoding
         }
     }
 

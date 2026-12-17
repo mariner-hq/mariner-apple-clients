@@ -75,30 +75,30 @@ struct LibraryBrowseView: View {
                 }
             }
         } label: {
-            Label("Sort", systemImage: "arrow.up.arrow.down")
+            Label(strings.browse.sort, systemImage: "arrow.up.arrow.down")
                 .labelStyle(.iconOnly)
                 .frame(minWidth: 44, minHeight: 44)
         }
-        .accessibilityLabel("Sort titles")
+        .accessibilityLabel(strings.browse.sortTitles)
         .disabled(store.isLoading)
     }
 
     @ViewBuilder
     private var content: some View {
         if store.isLoading && store.items.isEmpty {
-            LoadingStateView(label: "Loading \(name)...")
+            LoadingStateView(label: strings.loadingLibrary(name))
         } else if let errorMessage = store.errorMessage, store.items.isEmpty {
             MarinerMessageView(
-                title: "Could not load this library",
+                title: strings.browse.couldNotLoad,
                 message: errorMessage,
-                actionTitle: "Try again",
+                actionTitle: strings.common.tryAgain,
                 action: { Task { await store.load(client: client) } }
             )
             .padding(.top, 32)
         } else if store.items.isEmpty {
             MarinerMessageView(
-                title: "Nothing here yet",
-                message: "This library has no titles to show."
+                title: strings.browse.nothingTitle,
+                message: strings.browse.nothingMessage
             )
             .padding(.top, 32)
         } else {
@@ -153,7 +153,7 @@ struct LibraryBrowseView: View {
                 .font(.footnote)
                 .foregroundStyle(MarinerPalette.error)
                 .fixedSize(horizontal: false, vertical: true)
-            Button("Try again", action: retry)
+            Button(strings.common.tryAgain, action: retry)
                 .buttonStyle(SecondaryButtonStyle())
         }
         .padding(12)

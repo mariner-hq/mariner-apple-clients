@@ -76,6 +76,7 @@ Decisions behind this layout are recorded in `.agents/decisions/` (read the
 | `GET /api/v1/theme/boot.js` | resolved server theme package for the viewer (parsed from the boot script into `ResolvedTheme`) |
 | `GET /api/v1/themes` + `PUT /api/v1/me/theme` | authenticated theme catalog and profile theme override |
 | `GET /api/v1/locale/boot.js` | server default, device `Accept-Language`, profile language override for locale resolution |
+| `GET /api/v1/me/preferences` + `PUT`/`DELETE /api/v1/me/preferences/{key}` | profile preferences (interface language read/write/reset) |
 
 `MediaItem` exposes `progressFraction` / `remainingSeconds` only for finite,
 positive durations (invalid positions never render a misleading resume bar).
@@ -113,9 +114,17 @@ threshold). Player state is owned by `PlayerModel`; `PlayerControlsView` and
 
 `LocaleModels` mirrors the server's locale boot payload and resolution rules:
 profile override, then weighted device `Accept-Language`, then server default,
-then English (`en`, `fr`, `de`, `ar` RTL, `es`, `pt`). The pure resolver and
-boot-script parser are tested; the app-level localized string catalogue and
-RTL layout wiring are the next localization step.
+then English (`en`, `fr`, `de`, `ar` RTL, `es`, `pt`). `AppStrings` is the
+compile-checked catalogue shape with complete catalogues for all six locales;
+`AppLanguage` is the active snapshot read by every screen through the
+`strings` accessor. `LanguageStore` starts from the device locale, refreshes
+from `/api/v1/locale/boot.js` after sign-in, and Account's Language picker
+writes or clears `interface.language` via the preferences endpoints. Changing
+the effective locale updates the root view tree with the locale's layout
+direction and SwiftUI locale environment, so leading/trailing layouts and
+Arabic RTL mirror without per-view branches. All app strings, accessibility
+labels, `MarinerError` descriptions and date/runtime helpers resolve through
+the catalogue.
 
 ## Artwork
 

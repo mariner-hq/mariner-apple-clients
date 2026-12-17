@@ -189,7 +189,7 @@ struct GenreChipRow: View {
 
     var body: some View {
         if !genres.isEmpty {
-            DetailSectionView(title: "Genres") {
+            DetailSectionView(title: strings.detail.genres) {
                 FlowLayout(spacing: 8) {
                     ForEach(genres) { genre in
                         TagChipView(text: genre.name)
@@ -213,7 +213,7 @@ struct CastCrewSectionView: View {
             VStack(alignment: .leading, spacing: 22) {
                 if !cast.isEmpty {
                     VStack(alignment: .leading, spacing: 12) {
-                        Text("Cast")
+                        Text(strings.detail.cast)
                             .font(.system(size: 20, weight: .semibold))
                             .foregroundStyle(MarinerPalette.textFoam)
                             .padding(.horizontal, 20)
@@ -229,7 +229,7 @@ struct CastCrewSectionView: View {
                 }
 
                 if !crew.isEmpty {
-                    DetailSectionView(title: "Crew") {
+                    DetailSectionView(title: strings.detail.crew) {
                         DetailCardView {
                             VStack(alignment: .leading, spacing: 10) {
                                 ForEach(Array(crew.prefix(8).enumerated()), id: \.element.id) { index, member in
@@ -325,7 +325,7 @@ struct EpisodeRowView: View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     if let episode = item.episodeNumber {
-                        Text("E\(episode)")
+                        Text(strings.episodeNumber(episode))
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(MarinerPalette.accent)
                     }
@@ -459,7 +459,7 @@ struct FavoriteButton: View {
                     Image(systemName: isFavorite ? "heart.fill" : "heart")
                         .font(.system(size: 14, weight: .semibold))
                 }
-                Text(isFavorite ? "Favorited" : "Favorite")
+                Text(isFavorite ? strings.common.favorited : strings.common.favorite)
                     .font(.system(size: 15, weight: .semibold))
             }
             .foregroundStyle(isFavorite ? MarinerPalette.onPrimary : MarinerPalette.textFoam)
@@ -479,6 +479,6 @@ struct FavoriteButton: View {
         }
         .buttonStyle(.plain)
         .disabled(isUpdating)
-        .accessibilityLabel(isFavorite ? "Remove from favorites" : "Add to favorites")
+        .accessibilityLabel(isFavorite ? strings.common.removeFavorite : strings.common.addFavorite)
     }
 }

@@ -41,7 +41,7 @@ extension LibraryEntry {
             PosterCardData(
                 id: item.id,
                 title: item.displayTitle,
-                subtitle: item.year.map(String.init) ?? "Music",
+                subtitle: item.year.map(String.init) ?? strings.common.music,
                 artPath: item.posterUrl,
                 aspect: 1,
                 progress: nil
@@ -50,7 +50,7 @@ extension LibraryEntry {
             PosterCardData(
                 id: show.id,
                 title: show.displayTitle,
-                subtitle: ["TV", show.year.map(String.init)].compactMap { $0 }.joined(separator: " · "),
+                subtitle: [strings.common.tv, show.year.map(String.init)].compactMap { $0 }.joined(separator: " · "),
                 artPath: show.posterUrl,
                 aspect: 2.0 / 3.0,
                 progress: nil

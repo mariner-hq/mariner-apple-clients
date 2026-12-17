@@ -280,6 +280,32 @@ public struct MarinerClient: Sendable {
         return try LocaleBootPayload.parseBootScript(script)
     }
 
+    /// `GET /api/v1/me/preferences` -- every registered profile preference.
+    public func preferences() async throws -> PreferencesResponse {
+        let request = try makeRequest(path: "api/v1/me/preferences")
+        return try await send(request, as: PreferencesResponse.self).value
+    }
+
+    /// `PUT /api/v1/me/preferences/{key}` -- validates and stores a preference.
+    public func setPreference(key: String, value: JSONValue) async throws -> PreferenceAppliedResponse {
+        let body = try encodeBody(UpdatePreferenceRequest(value: value))
+        let request = try makeRequest(
+            path: "api/v1/me/preferences/\(pathComponent(key))",
+            method: "PUT",
+            body: body
+        )
+        return try await send(request, as: PreferenceAppliedResponse.self).value
+    }
+
+    /// `DELETE /api/v1/me/preferences/{key}` -- resets to the default value.
+    public func deletePreference(key: String) async throws {
+        let request = try makeRequest(
+            path: "api/v1/me/preferences/\(pathComponent(key))",
+            method: "DELETE"
+        )
+        _ = try await perform(request)
+    }
+
     /// Fetches an authenticated artwork or image byte payload. Relative paths
     /// (the DTOs rewrite artwork URLs to local `/api/v1/...` routes) resolve
     /// against the server base URL. Absolute URLs on another host are fetched
@@ -438,7 +464,8 @@ public struct MarinerClient: Sendable {
                 return .server(
                     status: status,
                     code: body?.code,
-                    message: body?.message.trimmedNonEmpty ?? "Invalid username or password."
+                    message: body?.message.trimmedNonEmpty
+                        ?? AppLanguage.strings.errors.invalidCredentialsFallback
                 )
             }
         }
@@ -447,24 +474,33 @@ public struct MarinerClient: Sendable {
             return .rateLimited(retryAfterSeconds: retryAfter)
         }
         let body = try? JSONDecoder().decode(APIErrorBody.self, from: data)
-        let message = body?.message.trimmedNonEmpty ?? "Request failed with status \(status)."
+        let message = body?.message.trimmedNonEmpty
+            ?? AppLanguage.strings.errors.invalidCredentialsFallback
+        if body == nil {
+            return .server(
+                status: status,
+                code: nil,
+                message: AppLanguage.strings.requestFailed(status: status)
+            )
+        }
         return .server(status: status, code: body?.code, message: message)
     }
 
     private static func message(for error: URLError) -> String {
+        let errors = AppLanguage.strings.errors
         switch error.code {
         case .notConnectedToInternet, .networkConnectionLost:
-            "Could not reach the server. Check your connection and try again."
+            return errors.transportOffline
         case .timedOut:
-            "The server took too long to respond."
+            return errors.transportTimeout
         case .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed:
-            "Could not connect to the server. Check the address and that Mariner is running."
+            return errors.transportConnect
         case .secureConnectionFailed:
-            "The server answered without TLS. If it runs on local HTTP, use http:// instead of https://."
+            return errors.tlsHint
         case .cancelled:
-            "The request was cancelled."
+            return errors.cancelled
         default:
-            error.localizedDescription
+            return error.localizedDescription
         }
     }
 

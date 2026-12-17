@@ -30,12 +30,12 @@ struct SeasonDetailView: View {
     private var content: some View {
         switch store.state {
         case .idle, .loading:
-            LoadingStateView(label: "Loading season...")
+            LoadingStateView(label: strings.detail.loadingSeason)
         case let .failed(message):
             MarinerMessageView(
-                title: "Could not load this season",
+                title: strings.detail.couldNotLoadSeason,
                 message: message,
-                actionTitle: "Try again",
+                actionTitle: strings.common.tryAgain,
                 action: {
                     Task { await store.load(seasonId: seasonId, client: client, force: true) }
                 }
@@ -80,10 +80,10 @@ private struct SeasonDetailContent: View {
 
             GenreChipRow(genres: detail.genres)
 
-            DetailSectionView(title: "Episodes") {
+            DetailSectionView(title: strings.detail.episodes) {
                 if episodes.isEmpty {
                     DetailCardView {
-                        Text("No episodes are available for this season yet.")
+                        Text(strings.detail.noEpisodes)
                             .font(.subheadline)
                             .foregroundStyle(MarinerPalette.textMuted)
                     }
@@ -96,7 +96,7 @@ private struct SeasonDetailContent: View {
                                 }
                             }
                             .buttonStyle(.plain)
-                            .accessibilityLabel("Play \(episode.displayTitle)")
+                            .accessibilityLabel(strings.playNamed(episode.displayTitle))
                         }
 
                         if let loadMoreError {
@@ -105,7 +105,7 @@ private struct SeasonDetailContent: View {
                                     .font(.footnote)
                                     .foregroundStyle(MarinerPalette.error)
                                     .fixedSize(horizontal: false, vertical: true)
-                                Button("Try again", action: onLoadMore)
+                                Button(strings.common.tryAgain, action: onLoadMore)
                                     .buttonStyle(SecondaryButtonStyle())
                             }
                             .padding(12)

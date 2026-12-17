@@ -98,7 +98,7 @@ public final class SessionStore {
             throw MarinerError.server(
                 status: 400,
                 code: "invalid_input",
-                message: "Enter your username and password."
+                message: AppLanguage.strings.login.enterCredentials
             )
         }
 
@@ -227,6 +227,6 @@ public final class SessionStore {
     private func expireSession() {
         persistence.clear()
         state = .signedOut
-        notice = "Your session expired. Sign in again."
+        notice = AppLanguage.strings.errors.unauthorized
     }
 }

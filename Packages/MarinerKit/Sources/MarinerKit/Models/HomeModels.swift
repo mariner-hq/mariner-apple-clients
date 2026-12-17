@@ -34,12 +34,13 @@ public struct MediaLibrary: Decodable, Sendable, Hashable, Identifiable {
     }
 
     public var kindLabel: String {
+        let types = AppLanguage.strings.libraryTypes
         switch type {
-        case "movie": "Movies"
-        case "tv": "TV"
-        case "music": "Music"
-        case "other": "Other"
-        default: type.capitalized
+        case "movie": return types.movie
+        case "tv": return types.tv
+        case "music": return types.music
+        case "other": return types.other
+        default: return type.capitalized
         }
     }
 }
@@ -248,7 +249,7 @@ public struct MediaItem: Decodable, Sendable, Hashable, Identifiable {
     public var displayTitle: String {
         if let title = title?.trimmedNonEmpty { return title }
         if let showTitle = showTitle?.trimmedNonEmpty { return showTitle }
-        return "Untitled"
+        return AppLanguage.strings.common.untitled
     }
 
     /// "S1 E4 · Show" for episodes, year for movies, nil when unknown.
@@ -353,7 +354,7 @@ public struct Show: Decodable, Sendable, Hashable, Identifiable {
     }
 
     public var displayTitle: String {
-        title.trimmedNonEmpty ?? "Untitled"
+        title.trimmedNonEmpty ?? AppLanguage.strings.common.untitled
     }
 
     /// Human-facing metadata chips for the detail hero.

@@ -126,6 +126,49 @@ struct MarinerMessageView: View {
     }
 }
 
+/// Selectable settings row shared by theme and language pickers.
+struct SettingsChoiceRow: View {
+    let title: String
+    let description: String?
+    let isSelected: Bool
+    let isBusy: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(alignment: .top, spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(MarinerPalette.textFoam)
+                    if let description = description?.trimmedNonEmpty {
+                        Text(description)
+                            .font(.caption)
+                            .foregroundStyle(MarinerPalette.textMuted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                Spacer(minLength: 8)
+                if isSelected {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundStyle(MarinerPalette.accent)
+                } else if isBusy {
+                    ProgressView()
+                        .controlSize(.small)
+                        .tint(MarinerPalette.accent)
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .frame(minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(isBusy)
+        .accessibilityLabel(isSelected ? strings.selected(title) : title)
+    }
+}
+
 /// Thin sea-glass progress indicator used on cards and the spotlight.
 struct ProgressLine: View {
     let value: Double
@@ -259,12 +302,12 @@ struct LoadMoreButton: View {
                         .controlSize(.small)
                         .tint(MarinerPalette.textFoam)
                 }
-                Text(isLoading ? "Loading..." : "Load more")
+                Text(isLoading ? strings.common.loading : strings.common.loadMore)
             }
         }
         .buttonStyle(SecondaryButtonStyle())
         .disabled(isLoading)
-        .accessibilityLabel(isLoading ? "Loading more" : "Load more")
+        .accessibilityLabel(isLoading ? strings.common.loadingMore : strings.common.loadMore)
     }
 }
 

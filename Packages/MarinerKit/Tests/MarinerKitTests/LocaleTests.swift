@@ -57,6 +57,35 @@ struct LocaleTests {
         #expect(fallback.source == .fallback)
     }
 
+    @Test("every locale catalog is complete and interpolation stays non-empty")
+    func catalogsComplete() {
+        func collectStrings(_ value: Any, path: String = "") -> [(String, String)] {
+            var results: [(String, String)] = []
+            for child in Mirror(reflecting: value).children {
+                let name = path + "." + (child.label ?? "?")
+                if let text = child.value as? String {
+                    results.append((name, text))
+                } else if type(of: child.value) != String.self {
+                    results.append(contentsOf: collectStrings(child.value, path: name))
+                }
+            }
+            return results
+        }
+        for locale in AppLocale.allCases {
+            let catalog = AppStrings.forLocale(locale)
+            let entries = collectStrings(catalog)
+            #expect(!entries.isEmpty)
+            for (key, value) in entries {
+                #expect(!value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, "\(locale.rawValue)\(key)")
+            }
+            #expect(catalog.welcome("Ada").contains("Ada"))
+            #expect(!catalog.itemCount(1).isEmpty)
+            #expect(!catalog.titlesCount(2).isEmpty)
+            #expect(!catalog.seasonNumber(3).isEmpty)
+            #expect(!catalog.playNamed("Film").isEmpty)
+        }
+    }
+
     @Test("parses the locale boot script and rejects malformed scripts")
     func bootScript() throws {
         let script = #"window.__MARINER_LOCALE__={"serverDefault":"de","acceptLanguage":"fr-CA,fr;q=0.9","profileLanguage":"es"};"#

@@ -516,7 +516,46 @@ struct NetworkTests {
             #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer t")
         }
 
-        @Test("does not leak credentials to an absolute third-party image URL")
+        @Test("preferences read, set and reset use the preferences routes")
+        func preferences() async throws {
+            let log = RequestLog()
+            MockURLProtocol.setHandler { request in
+                log.append(request)
+                let path = request.url?.path ?? ""
+                if path == "/api/v1/me/preferences" {
+                    return .init(json: #"{"preferences":[{"key":"interface.language","value":"fr","source":"profile","kind":"language","section":"interface","options":[],"hidden":false},{"key":"playback.autoplay_next","value":true,"source":"default","kind":"bool","section":"playback","options":[],"hidden":false}]}"#)
+                }
+                if path == "/api/v1/me/preferences/interface.language" {
+                    if request.httpMethod == "PUT" {
+                        return .init(json: #"{"key":"interface.language","value":"de","source":"profile","applied":true}"#)
+                    }
+                    return .init(status: 204, headers: [:], body: Data())
+                }
+                return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+            }
+            defer { MockURLProtocol.setHandler(nil) }
+
+            let client = MarinerClient(baseURL: baseURL, token: "t", session: makeStubURLSession())
+            let snapshot = try await client.preferences()
+            #expect(snapshot.preferences.count == 2)
+            #expect(snapshot.preferences[0].key == "interface.language")
+            #expect(snapshot.preferences[0].value.stringValue == "fr")
+            #expect(snapshot.preferences[1].value == .bool(true))
+
+            let applied = try await client.setPreference(key: "interface.language", value: .string("de"))
+            #expect(applied.applied)
+            #expect(applied.value.stringValue == "de")
+            let put = try #require(log.requests.first(where: { $0.httpMethod == "PUT" }))
+            #expect(put.url?.path == "/api/v1/me/preferences/interface.language")
+            let body = try #require(JSONSerialization.jsonObject(with: requestBodyData(put)) as? [String: Any])
+            #expect(body["value"] as? String == "de")
+
+            try await client.deletePreference(key: "interface.language")
+            let delete = try #require(log.requests.first(where: { $0.httpMethod == "DELETE" }))
+            #expect(delete.url?.path == "/api/v1/me/preferences/interface.language")
+        }
+
+        @Test("locale boot fetches and parses the locale boot script")
         func externalImageOmitsAuth() async throws {
             let box = RequestBox()
             MockURLProtocol.setHandler { request in
@@ -811,7 +850,7 @@ struct NetworkTests {
 
             #expect(store.state.isSignedOut)
             #expect(persistence.load() == nil)
-            #expect(store.notice == "Your session expired. Sign in again.")
+            #expect(store.notice == AppStrings.english.errors.unauthorized)
         }
 
         @Test("profile updates refresh the cached user and persisted session")

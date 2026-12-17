@@ -30,12 +30,12 @@ struct ShowDetailView: View {
     private var content: some View {
         switch store.state {
         case .idle, .loading:
-            LoadingStateView(label: "Loading show...")
+            LoadingStateView(label: strings.detail.loadingShow)
         case let .failed(message):
             MarinerMessageView(
-                title: "Could not load this show",
+                title: strings.detail.couldNotLoadShow,
                 message: message,
-                actionTitle: "Try again",
+                actionTitle: strings.common.tryAgain,
                 action: {
                     Task { await store.load(showId: showId, client: client, force: true) }
                 }
@@ -55,7 +55,7 @@ private struct ShowDetailContent: View {
         VStack(alignment: .leading, spacing: 24) {
             DetailHeroView(
                 title: detail.show.displayTitle,
-                eyebrow: "TV Show",
+                eyebrow: strings.detail.tvShow,
                 metadata: detail.show.detailMetadata,
                 overview: detail.show.overview,
                 backdropPath: detail.show.backdropUrl,
@@ -66,7 +66,7 @@ private struct ShowDetailContent: View {
             GenreChipRow(genres: detail.genres)
 
             if !detail.seasons.isEmpty {
-                DetailSectionView(title: "Seasons") {
+                DetailSectionView(title: strings.detail.seasons) {
                     LazyVStack(spacing: 10) {
                         ForEach(detail.seasons) { season in
                             NavigationLink(value: AppRoute(season: season)) {
@@ -77,9 +77,9 @@ private struct ShowDetailContent: View {
                     }
                 }
             } else {
-                DetailSectionView(title: "Seasons") {
+                DetailSectionView(title: strings.detail.seasons) {
                     DetailCardView {
-                        Text("No seasons are available for this show yet.")
+                        Text(strings.detail.noSeasons)
                             .font(.subheadline)
                             .foregroundStyle(MarinerPalette.textMuted)
                     }
@@ -87,7 +87,7 @@ private struct ShowDetailContent: View {
             }
 
             if !detail.companies.isEmpty {
-                DetailSectionView(title: "Production") {
+                DetailSectionView(title: strings.detail.production) {
                     DetailCardView {
                         Text(detail.companies.map(\.name).joined(separator: ", "))
                             .font(.subheadline)

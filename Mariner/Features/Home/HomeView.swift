@@ -33,9 +33,9 @@ struct HomeView: View {
             HomeLoadingView(displayName: displayName)
         case let .failed(message):
             MarinerMessageView(
-                title: "Could not load your home",
+                title: strings.home.couldNotLoad,
                 message: message,
-                actionTitle: "Try again",
+                actionTitle: strings.common.tryAgain,
                 action: {
                     Task { await store.refresh(client: client) }
                 }
@@ -52,7 +52,7 @@ private struct HomeLoadingView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {
-            Text("Welcome back, \(displayName)")
+            Text(strings.welcome(displayName))
                 .font(.system(size: 28, weight: .bold))
                 .foregroundStyle(MarinerPalette.textFoam)
                 .padding(.horizontal, 20)
@@ -80,7 +80,7 @@ private struct HomeLoadingView: View {
                 .padding(.horizontal, 20)
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Loading your home")
+        .accessibilityLabel(strings.home.loadingAccessibility)
     }
 }
 
@@ -103,7 +103,7 @@ private struct HomeFeedView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 28) {
-            Text("Welcome back, \(displayName)")
+            Text(strings.welcome(displayName))
                 .font(.system(size: 28, weight: .bold))
                 .foregroundStyle(MarinerPalette.textFoam)
                 .padding(.horizontal, 20)
@@ -111,18 +111,18 @@ private struct HomeFeedView: View {
 
             if !feed.hasLibraries {
                 MarinerMessageView(
-                    title: "No libraries yet",
-                    message: "Add a library in the Mariner web app. Your movies, shows and music will appear here."
+                    title: strings.home.noLibrariesTitle,
+                    message: strings.home.noLibrariesMessage
                 )
             } else if !feed.hasItems {
                 MarinerMessageView(
-                    title: "Your library is getting ready",
-                    message: "Mariner has libraries but nothing to show yet. Once a scan finds media, it will appear here."
+                    title: strings.home.gettingReadyTitle,
+                    message: strings.home.gettingReadyMessage
                 )
             } else if spotlight == nil && !hasRows {
                 MarinerMessageView(
-                    title: "Nothing to watch yet",
-                    message: "Files exist in your libraries, but none are ready to present yet."
+                    title: strings.home.nothingTitle,
+                    message: strings.home.nothingMessage
                 )
             } else {
                 if let spotlight {
@@ -148,7 +148,7 @@ private struct HomeFeedView: View {
     private var spotlight: SpotlightData? {
         if let item = feed.spotlightItem {
             return SpotlightData(
-                label: "Continue watching",
+                label: strings.home.continueWatching,
                 title: item.displayTitle,
                 subtitle: item.contextLabel,
                 overview: item.overview,
@@ -159,9 +159,9 @@ private struct HomeFeedView: View {
         }
         if let show = feed.spotlightShow {
             return SpotlightData(
-                label: "Featured",
+                label: strings.home.featured,
                 title: show.displayTitle,
-                subtitle: ["TV", show.year.map(String.init)].compactMap { $0 }.joined(separator: " · "),
+                subtitle: [strings.common.tv, show.year.map(String.init)].compactMap { $0 }.joined(separator: " · "),
                 overview: show.overview,
                 artPath: show.backdropUrl ?? show.posterUrl,
                 progress: nil,
@@ -170,7 +170,7 @@ private struct HomeFeedView: View {
         }
         if let movie = feed.spotlightFeaturedItem {
             return SpotlightData(
-                label: "Featured",
+                label: strings.home.featured,
                 title: movie.displayTitle,
                 subtitle: movie.contextLabel,
                 overview: movie.overview,
@@ -188,7 +188,7 @@ private struct HomeFeedView: View {
 
         let continueWatching = feed.continueWatching.filter { $0.id != promotedID }
         if !continueWatching.isEmpty {
-            MediaRowView(title: "Continue watching", items: continueWatching) { item in
+            MediaRowView(title: strings.home.continueWatching, items: continueWatching) { item in
                 NavigationLink(value: AppRoute(item: item)) {
                     WideCardView(item: item, client: client)
                 }
@@ -198,7 +198,7 @@ private struct HomeFeedView: View {
 
         let upNext = feed.upNext.filter { $0.id != promotedID }
         if !upNext.isEmpty {
-            MediaRowView(title: "Up next", items: upNext) { item in
+            MediaRowView(title: strings.home.upNext, items: upNext) { item in
                 NavigationLink(value: AppRoute(item: item)) {
                     WideCardView(item: item, client: client)
                 }
@@ -208,7 +208,7 @@ private struct HomeFeedView: View {
 
         let featured = feed.featured.filter { $0.id != promotedID }
         if !featured.isEmpty {
-            MediaRowView(title: "Featured", items: featured) { entry in
+            MediaRowView(title: strings.home.featured, items: featured) { entry in
                 NavigationLink(value: AppRoute(entry: entry)) {
                     PosterCardView(data: entry.posterCardData, client: client)
                         .frame(width: 132, alignment: .leading)
@@ -218,7 +218,7 @@ private struct HomeFeedView: View {
         }
 
         if !feed.favorites.isEmpty {
-            MediaRowView(title: "My favorites", items: feed.favorites) { item in
+            MediaRowView(title: strings.home.myFavorites, items: feed.favorites) { item in
                 NavigationLink(value: AppRoute(item: item)) {
                     PosterCardView(data: item.posterCardData, client: client)
                         .frame(width: 132, alignment: .leading)
