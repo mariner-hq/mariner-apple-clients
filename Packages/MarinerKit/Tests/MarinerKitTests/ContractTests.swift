@@ -111,7 +111,17 @@ struct ContractTests {
             #expect(encoding == "snake_case" || encoding == "camelCase")
             #expect(Set(required).isSubset(of: Set(fields)))
             let fixture = try #require(fixtures[name] as? [String: Any], "fixture for \(name)")
-            let missing = Set(fields).subtracting(fixture.keys)
+            var covered = Set(fixture.keys)
+            if name == "LibraryEntry" {
+                let tv: [String: Any] = [
+                    "kind": "tv", "show": try #require(fixtures["Show"]),
+                    "seasons": [try #require(fixtures["SeasonEntry"])]
+                ]
+                let data = try JSONSerialization.data(withJSONObject: tv)
+                _ = try snakeDecoder.decode(LibraryEntry.self, from: data)
+                covered.formUnion(tv.keys)
+            }
+            let missing = Set(fields).subtracting(covered)
             #expect(missing.isEmpty, "\(name) fixture missing fields: \(missing.sorted())")
             let data = try JSONSerialization.data(withJSONObject: fixture)
             try decodeDTO(
@@ -135,6 +145,11 @@ struct ContractTests {
         let item = try snakeDecoder.decode(MediaItem.self, from: mediaData)
         #expect(item.id == "sample")
         #expect(item.favorited)
+
+        let playlistData = try fixtureData("SmartPlaylist", from: fixtures)
+        let playlist = try snakeDecoder.decode(SmartPlaylist.self, from: playlistData)
+        #expect(playlist.sorts == ["rating_desc", "title_asc"])
+        #expect(SmartPlaylistDraft(playlist).filter.watched == false)
 
         let authData = try fixtureData("AuthResponse", from: fixtures)
         let auth = try snakeDecoder.decode(AuthResponse.self, from: authData)

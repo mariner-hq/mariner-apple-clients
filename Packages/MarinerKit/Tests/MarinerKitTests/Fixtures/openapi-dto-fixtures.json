@@ -215,9 +215,7 @@
       "vote_count": 1,
       "year": 1
     },
-    "kind": "movie",
-    "seasons": [],
-    "show": null
+    "kind": "movie"
   },
   "LocaleBootPayload": {
     "acceptLanguage": "en-US,en;q=0.9",
@@ -311,7 +309,7 @@
     "body": "sample",
     "display_name": "sample",
     "id": 1,
-    "kind": "sample",
+    "kind": "text",
     "user_id": "sample"
   },
   "PartyDetail": {
@@ -569,8 +567,15 @@
   "SmartPlaylist": {
     "id": "sample",
     "name": "sample",
-    "rules": null,
-    "sorts": null
+    "rules": {
+      "kind": "clause",
+      "field": "watched",
+      "operator": "eq",
+      "value": {"type": "bool", "value": false}
+    },
+    "sorts": "rating_desc,title_asc",
+    "created_at": 1,
+    "updated_at": 2
   },
   "SubtitleTrack": {
     "burnable": true,

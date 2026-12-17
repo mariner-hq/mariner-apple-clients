@@ -30,7 +30,7 @@ struct SocialClientTests {
             }
             if path == "/api/v1/smart-playlists" {
                 if request.httpMethod == "POST" {
-                    return .init(json: #"{"id":"sp1","name":"Recent","rules":{"kind":"clause","field":"kind","operator":"eq","value":{"type":"text","value":"movie"}},"sorts":["added_desc"],"created_at":1,"updated_at":2}"#)
+                    return .init(status: 201, json: #"{"id":"sp1","name":"Recent","rules":{"kind":"clause","field":"kind","operator":"eq","value":{"type":"text","value":"movie"}},"sorts":"added_desc","created_at":1,"updated_at":2}"#)
                 }
                 return .init(json: #"[{"id":"sp1","name":"Recent","rules":null,"sorts":null,"created_at":1,"updated_at":2}]"#)
             }
@@ -74,6 +74,7 @@ struct SocialClientTests {
             sorts: ["added_desc"]
         )
         #expect(newPlaylist.id == "sp1")
+        #expect(newPlaylist.sorts == ["added_desc"])
         let createRequest = try #require(log.requests.first(where: { $0.url?.path == "/api/v1/smart-playlists" && $0.httpMethod == "POST" }))
         let createBody = try #require(JSONSerialization.jsonObject(with: requestBodyData(createRequest)) as? [String: Any])
         #expect(createBody["sorts"] as? [String] == ["added_desc"])
@@ -81,6 +82,44 @@ struct SocialClientTests {
         let items = try await client.smartPlaylistItems(id: "sp1")
         #expect(items.items.count == 1)
         try await client.deleteSmartPlaylist(id: "sp1")
+    }
+
+    @Test("list, rename and PUT round trip saved rules and ordered tokens", arguments: [
+        (#","sorts":"runtime_desc,title_asc,size_desc""#, ["runtime_desc", "title_asc", "size_desc"]),
+        (#","sorts":"""#, []), (#","sorts":null"#, []), ("", [])
+    ])
+    @MainActor
+    func playlistRoundTrip(field: String, expected: [String]) async throws {
+        let rules = """
+        {"kind":"group","conjunction":"or","children":[
+          {"kind":"clause","field":"watched","operator":"eq","value":{"type":"bool","value":false}},
+          {"kind":"clause","field":"year","operator":"gte","value":{"type":"number","value":2020}}
+        ]}
+        """
+        let response = #"{"id":"sp1","name":"Recent","created_at":1,"updated_at":2,"rules":\#(rules)\#(field)}"#
+        let log = RequestLog()
+        let stub = StubSession { request in
+            log.append(request)
+            if request.httpMethod == "GET" { return .init(json: "[\(response)]") }
+            return .init(json: response.replacingOccurrences(of: "Recent", with: "Renamed"))
+        }
+        defer { stub.invalidate() }
+        let client = MarinerClient(baseURL: baseURL, token: "t", session: stub.session)
+        let store = SmartPlaylistsStore()
+        await store.load(client: client)
+        let existing = try #require(store.playlists.first)
+        let draft = SmartPlaylistDraft(existing)
+        #expect(draft.sorts == expected)
+        let saved = await store.save(editing: existing, name: "Renamed", rules: draft.rules,
+                                     sorts: draft.sorts, client: client)
+        #expect(saved?.name == "Renamed")
+        #expect(saved?.sorts == existing.sorts)
+        let request = try #require(log.requests.last)
+        #expect(request.httpMethod == "PUT")
+        let body = try JSONDecoder().decode([String: JSONValue].self, from: requestBodyData(request))
+        #expect(body["sorts"] == .array(expected.map(JSONValue.string)))
+        #expect(body["rules"] == existing.rules)
+        #expect(body["name"] == .string("Renamed"))
     }
 
     @Test("party endpoints and room SSE events decode")

@@ -78,21 +78,42 @@ struct PartyAndPlaylistTests {
         #expect(BrowseFilter(json: nil).isEmpty)
     }
 
-    @Test("smart playlist request encodes rules and sorts in snake case")
-    func smartPlaylistEncoding() throws {
-        let body = SmartPlaylistProbe(name: "Recent", rules: BrowseFilter(kind: "tv").node?.jsonValue, sorts: ["added_desc"])
-        let data = try JSONEncoder().encode(body)
-        let json = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
-        #expect(json["name"] as? String == "Recent")
-        #expect(json["sorts"] as? [String] == ["added_desc"])
-        let rules = try #require(json["rules"] as? [String: Any])
-        #expect(rules["kind"] as? String == "clause")
-        #expect(rules["field"] as? String == "kind")
+    @Test("editing a chip keeps other predicates, nested OR semantics and secondary sorts")
+    func editedPlaylist() throws {
+        let json = """
+        {"id":"p","name":"Films","sorts":"rating_desc,runtime_asc,title_asc",
+         "rules":{"kind":"group","conjunction":"and","children":[
+           {"kind":"clause","field":"year","operator":"eq","value":{"type":"number","value":2020}},
+           {"kind":"group","conjunction":"or","children":[
+             {"kind":"clause","field":"rating","operator":"gte","value":{"type":"float","value":8.5}},
+             {"kind":"clause","field":"watched","operator":"eq","value":{"type":"bool","value":true}}
+           ]},
+           {"kind":"clause","field":"kind","operator":"eq","value":{"type":"text","value":"movie"}}
+         ]}}
+        """
+        let playlist = try decoder.decode(SmartPlaylist.self, from: Data(json.utf8))
+        var draft = SmartPlaylistDraft(playlist)
+        #expect(draft.filter == BrowseFilter(kind: "movie"))
+        #expect(draft.rules == playlist.rules)
+        draft.primarySort = "added_desc"
+        #expect(draft.sorts == ["added_desc", "runtime_asc", "title_asc"])
+        draft.primarySort = nil
+        #expect(draft.sorts.isEmpty)
+        draft.filter = BrowseFilter()
+        let expected = try #require(BrowseFilter.conjuncts(playlist.rules).dropLast().last)
+        #expect(BrowseFilter.conjuncts(draft.rules) == Array(BrowseFilter.conjuncts(playlist.rules).dropLast()))
+        #expect(BrowseFilter(json: expected).isEmpty)
+        draft.filter.watched = false
+        #expect(BrowseFilter.conjuncts(draft.rules).last == BrowseFilter(watched: false).node?.jsonValue)
     }
-}
 
-private struct SmartPlaylistProbe: Encodable {
-    let name: String
-    let rules: JSONValue?
-    let sorts: [String]?
+    @Test("legacy arrays decode but malformed sorts fail")
+    func compatibleSorts() throws {
+        let legacy = #"{"id":"p","name":"List","rules":null,"sorts":["added_desc"]}"#
+        #expect(try decoder.decode(SmartPlaylist.self, from: Data(legacy.utf8)).sorts == ["added_desc"])
+        let invalid = #"{"id":"p","name":"List","rules":null,"sorts":42}"#
+        #expect(throws: DecodingError.self) {
+            try decoder.decode(SmartPlaylist.self, from: Data(invalid.utf8))
+        }
+    }
 }

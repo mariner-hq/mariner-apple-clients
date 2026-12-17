@@ -161,7 +161,7 @@ struct FeatureStoreTests {
             let path = request.url?.path ?? ""
             if path == "/api/v1/smart-playlists" {
                 if request.httpMethod == "POST" {
-                    return .init(status: 201, json: #"{"id":"sp1","name":"Recent","rules":null,"sorts":null,"created_at":1,"updated_at":2}"#)
+                    return .init(status: 201, json: #"{"id":"sp1","name":"Recent","rules":null,"sorts":"added_desc","created_at":1,"updated_at":2}"#)
                 }
                 return .init(json: #"[{"id":"sp1","name":"Recent","rules":null,"sorts":null,"created_at":1,"updated_at":2}]"#)
             }

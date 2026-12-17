@@ -1,5 +1,5 @@
 {
-  "manifest_version": 1,
+  "manifest_version": 2,
   "openapi": "3.1.0",
   "spec_version": "0.3.0",
   "source": "mariner/openapi/spec.json",
@@ -11,8 +11,31 @@
       "used_by": [
         "login"
       ],
-      "request_schema": "LoginRequest",
-      "response_schema": "AuthResponse",
+      "parameters": [],
+      "request": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/LoginRequest"
+            }
+          }
+        },
+        "required": true
+      },
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AuthResponse"
+              }
+            }
+          }
+        },
+        "401": {},
+        "429": {},
+        "500": {}
+      },
       "success_statuses": [
         "200"
       ]
@@ -24,8 +47,21 @@
       "used_by": [
         "me"
       ],
-      "request_schema": null,
-      "response_schema": "UserResponse",
+      "parameters": [],
+      "request": null,
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserResponse"
+              }
+            }
+          }
+        },
+        "401": {},
+        "500": {}
+      },
       "success_statuses": [
         "200"
       ]
@@ -37,8 +73,28 @@
       "used_by": [
         "home"
       ],
-      "request_schema": null,
-      "response_schema": "HomeResponse",
+      "parameters": [],
+      "request": null,
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HomeResponse"
+              }
+            }
+          }
+        },
+        "500": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        }
+      },
       "success_statuses": [
         "200"
       ]
@@ -50,8 +106,13 @@
       "used_by": [
         "logout"
       ],
-      "request_schema": null,
-      "response_schema": null,
+      "parameters": [],
+      "request": null,
+      "responses": {
+        "200": {},
+        "401": {},
+        "500": {}
+      },
       "success_statuses": [
         "200"
       ]
@@ -63,8 +124,46 @@
       "used_by": [
         "browse"
       ],
-      "request_schema": "BrowseRequest",
-      "response_schema": "PaginatedLibraryItemsResponse",
+      "parameters": [],
+      "request": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/BrowseRequest"
+            }
+          }
+        },
+        "required": true
+      },
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaginatedLibraryItemsResponse"
+              }
+            }
+          }
+        },
+        "422": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "500": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        }
+      },
       "success_statuses": [
         "200"
       ]
@@ -76,8 +175,55 @@
       "used_by": [
         "item"
       ],
-      "request_schema": null,
-      "response_schema": "ItemResponse",
+      "parameters": [
+        {
+          "in": "path",
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "request": null,
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ItemResponse"
+              }
+            }
+          }
+        },
+        "404": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "422": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "500": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        }
+      },
       "success_statuses": [
         "200"
       ]
@@ -89,8 +235,55 @@
       "used_by": [
         "show"
       ],
-      "request_schema": null,
-      "response_schema": "ShowDetailResponse",
+      "parameters": [
+        {
+          "in": "path",
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "request": null,
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShowDetailResponse"
+              }
+            }
+          }
+        },
+        "404": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "422": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "500": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        }
+      },
       "success_statuses": [
         "200"
       ]
@@ -102,8 +295,55 @@
       "used_by": [
         "season"
       ],
-      "request_schema": null,
-      "response_schema": "SeasonDetailResponse",
+      "parameters": [
+        {
+          "in": "path",
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "request": null,
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SeasonDetailResponse"
+              }
+            }
+          }
+        },
+        "404": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "422": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "500": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        }
+      },
       "success_statuses": [
         "200"
       ]
@@ -115,8 +355,73 @@
       "used_by": [
         "seasonItems"
       ],
-      "request_schema": null,
-      "response_schema": "PaginatedItemsResponse",
+      "parameters": [
+        {
+          "in": "path",
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "in": "query",
+          "name": "offset",
+          "required": false,
+          "schema": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        {
+          "in": "query",
+          "name": "limit",
+          "required": false,
+          "schema": {
+            "format": "int64",
+            "type": "integer"
+          }
+        }
+      ],
+      "request": null,
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaginatedItemsResponse"
+              }
+            }
+          }
+        },
+        "404": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "422": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "500": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        }
+      },
       "success_statuses": [
         "200"
       ]
@@ -128,8 +433,47 @@
       "used_by": [
         "setFavorite"
       ],
-      "request_schema": null,
-      "response_schema": null,
+      "parameters": [
+        {
+          "in": "path",
+          "name": "itemId",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "request": null,
+      "responses": {
+        "204": {},
+        "404": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "422": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "500": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        }
+      },
       "success_statuses": [
         "204"
       ]
@@ -141,8 +485,38 @@
       "used_by": [
         "setFavorite"
       ],
-      "request_schema": null,
-      "response_schema": null,
+      "parameters": [
+        {
+          "in": "path",
+          "name": "itemId",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "request": null,
+      "responses": {
+        "204": {},
+        "422": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "500": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        }
+      },
       "success_statuses": [
         "204"
       ]
@@ -154,8 +528,55 @@
       "used_by": [
         "technicalInfo"
       ],
-      "request_schema": null,
-      "response_schema": "TechnicalInfoResponse",
+      "parameters": [
+        {
+          "in": "path",
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "request": null,
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TechnicalInfoResponse"
+              }
+            }
+          }
+        },
+        "404": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "422": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "500": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        }
+      },
       "success_statuses": [
         "200"
       ]
@@ -167,8 +588,55 @@
       "used_by": [
         "playbackState"
       ],
-      "request_schema": null,
-      "response_schema": "PlaybackStateResponse",
+      "parameters": [
+        {
+          "in": "path",
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "request": null,
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlaybackStateResponse"
+              }
+            }
+          }
+        },
+        "404": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "422": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "500": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        }
+      },
       "success_statuses": [
         "200"
       ]
@@ -180,8 +648,56 @@
       "used_by": [
         "updatePlaybackState"
       ],
-      "request_schema": "PlaybackUpdateRequest",
-      "response_schema": "PlaybackStateResponse",
+      "parameters": [
+        {
+          "in": "path",
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "request": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/PlaybackUpdateRequest"
+            }
+          }
+        },
+        "required": true
+      },
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlaybackStateResponse"
+              }
+            }
+          }
+        },
+        "204": {},
+        "422": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "500": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        }
+      },
       "success_statuses": [
         "200",
         "204"
@@ -194,8 +710,57 @@
       "used_by": [
         "startHlsSession"
       ],
-      "request_schema": null,
-      "response_schema": "HlsSessionResponse",
+      "parameters": [
+        {
+          "in": "path",
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "in": "query",
+          "name": "start_seconds",
+          "required": false,
+          "schema": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        {
+          "in": "query",
+          "name": "client_session_id",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "in": "query",
+          "name": "subtitle_track_id",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "request": null,
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HlsSessionResponse"
+              }
+            }
+          }
+        },
+        "401": {},
+        "404": {},
+        "422": {},
+        "500": {}
+      },
       "success_statuses": [
         "200"
       ]
@@ -207,8 +772,56 @@
       "used_by": [
         "endHlsSession"
       ],
-      "request_schema": null,
-      "response_schema": null,
+      "parameters": [
+        {
+          "in": "path",
+          "name": "session_id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "in": "query",
+          "name": "client_session_id",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "request": null,
+      "responses": {
+        "204": {},
+        "401": {},
+        "404": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "429": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "500": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        }
+      },
       "success_statuses": [
         "204"
       ]
@@ -220,8 +833,59 @@
       "used_by": [
         "streamURL"
       ],
-      "request_schema": null,
-      "response_schema": null,
+      "parameters": [
+        {
+          "in": "path",
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "in": "query",
+          "name": "container",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "in": "query",
+          "name": "video_codec",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "in": "query",
+          "name": "audio_codec",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "in": "query",
+          "name": "start_seconds",
+          "required": false,
+          "schema": {
+            "format": "double",
+            "type": "number"
+          }
+        }
+      ],
+      "request": null,
+      "responses": {
+        "200": {},
+        "206": {},
+        "401": {},
+        "404": {},
+        "416": {},
+        "422": {},
+        "500": {}
+      },
       "success_statuses": [
         "200",
         "206"
@@ -234,8 +898,16 @@
       "used_by": [
         "themeBoot"
       ],
-      "request_schema": null,
-      "response_schema": null,
+      "parameters": [],
+      "request": null,
+      "responses": {
+        "200": {
+          "content": {
+            "application/javascript": {}
+          }
+        },
+        "500": {}
+      },
       "success_statuses": [
         "200"
       ]
@@ -247,8 +919,24 @@
       "used_by": [
         "themes"
       ],
-      "request_schema": null,
-      "response_schema": null,
+      "parameters": [],
+      "request": null,
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "items": {
+                  "$ref": "#/components/schemas/ThemeSummaryResponse"
+                },
+                "type": "array"
+              }
+            }
+          }
+        },
+        "401": {},
+        "500": {}
+      },
       "success_statuses": [
         "200"
       ]
@@ -260,8 +948,40 @@
       "used_by": [
         "setTheme"
       ],
-      "request_schema": "UpdateThemeRequest",
-      "response_schema": "ProfileResponse",
+      "parameters": [],
+      "request": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/UpdateThemeRequest"
+            }
+          }
+        },
+        "required": true
+      },
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProfileResponse"
+              }
+            }
+          }
+        },
+        "401": {},
+        "404": {},
+        "422": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "500": {}
+      },
       "success_statuses": [
         "200"
       ]
@@ -273,8 +993,39 @@
       "used_by": [
         "downloadFile"
       ],
-      "request_schema": null,
-      "response_schema": null,
+      "parameters": [
+        {
+          "in": "path",
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "request": null,
+      "responses": {
+        "200": {},
+        "404": {},
+        "409": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "422": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        }
+      },
       "success_statuses": [
         "200"
       ]
@@ -286,8 +1037,58 @@
       "used_by": [
         "subtitles"
       ],
-      "request_schema": null,
-      "response_schema": null,
+      "parameters": [
+        {
+          "in": "path",
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "request": null,
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "items": {
+                  "$ref": "#/components/schemas/SubtitleResponse"
+                },
+                "type": "array"
+              }
+            }
+          }
+        },
+        "404": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "422": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "500": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        }
+      },
       "success_statuses": [
         "200"
       ]
@@ -299,8 +1100,59 @@
       "used_by": [
         "subtitleVTT"
       ],
-      "request_schema": null,
-      "response_schema": null,
+      "parameters": [
+        {
+          "in": "path",
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "in": "path",
+          "name": "track_id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "request": null,
+      "responses": {
+        "200": {
+          "content": {
+            "text/vtt": {}
+          }
+        },
+        "404": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "422": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "500": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        }
+      },
       "success_statuses": [
         "200"
       ]
@@ -312,8 +1164,55 @@
       "used_by": [
         "markers"
       ],
-      "request_schema": null,
-      "response_schema": "MarkersResponse",
+      "parameters": [
+        {
+          "in": "path",
+          "name": "item_id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "request": null,
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MarkersResponse"
+              }
+            }
+          }
+        },
+        "404": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "422": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "503": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        }
+      },
       "success_statuses": [
         "200"
       ]
@@ -325,8 +1224,55 @@
       "used_by": [
         "trickplayManifest"
       ],
-      "request_schema": null,
-      "response_schema": "TrickplayManifestResponse",
+      "parameters": [
+        {
+          "in": "path",
+          "name": "item_id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "request": null,
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrickplayManifestResponse"
+              }
+            }
+          }
+        },
+        "404": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "422": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "503": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        }
+      },
       "success_statuses": [
         "200"
       ]
@@ -338,8 +1284,51 @@
       "used_by": [
         "trickplaySpriteData"
       ],
-      "request_schema": null,
-      "response_schema": null,
+      "parameters": [
+        {
+          "in": "path",
+          "name": "item_id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "request": null,
+      "responses": {
+        "200": {
+          "content": {
+            "image/jpeg": {}
+          }
+        },
+        "404": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "422": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "503": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        }
+      },
       "success_statuses": [
         "200"
       ]
@@ -351,8 +1340,56 @@
       "used_by": [
         "nextUp"
       ],
-      "request_schema": null,
-      "response_schema": "ItemResponse",
+      "parameters": [
+        {
+          "in": "path",
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "request": null,
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ItemResponse"
+              }
+            }
+          }
+        },
+        "204": {},
+        "404": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "422": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "500": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        }
+      },
       "success_statuses": [
         "200",
         "204"
@@ -365,8 +1402,15 @@
       "used_by": [
         "localeBoot"
       ],
-      "request_schema": null,
-      "response_schema": null,
+      "parameters": [],
+      "request": null,
+      "responses": {
+        "200": {
+          "content": {
+            "application/javascript": {}
+          }
+        }
+      },
       "success_statuses": [
         "200"
       ]
@@ -378,8 +1422,20 @@
       "used_by": [
         "preferences"
       ],
-      "request_schema": null,
-      "response_schema": "PreferencesResponse",
+      "parameters": [],
+      "request": null,
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreferencesResponse"
+              }
+            }
+          }
+        },
+        "401": {}
+      },
       "success_statuses": [
         "200"
       ]
@@ -391,8 +1447,47 @@
       "used_by": [
         "setPreference"
       ],
-      "request_schema": "UpdatePreferenceRequest",
-      "response_schema": "PreferenceAppliedResponse",
+      "parameters": [
+        {
+          "in": "path",
+          "name": "key",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "request": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/UpdatePreferenceRequest"
+            }
+          }
+        },
+        "required": true
+      },
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreferenceAppliedResponse"
+              }
+            }
+          }
+        },
+        "401": {},
+        "422": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        }
+      },
       "success_statuses": [
         "200"
       ]
@@ -404,8 +1499,38 @@
       "used_by": [
         "deletePreference"
       ],
-      "request_schema": null,
-      "response_schema": "PreferenceAppliedResponse",
+      "parameters": [
+        {
+          "in": "path",
+          "name": "key",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "request": null,
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreferenceAppliedResponse"
+              }
+            }
+          }
+        },
+        "401": {},
+        "422": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        }
+      },
       "success_statuses": [
         "200"
       ]
@@ -417,8 +1542,72 @@
       "used_by": [
         "search"
       ],
-      "request_schema": null,
-      "response_schema": "SearchResponse",
+      "parameters": [
+        {
+          "in": "query",
+          "name": "q",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "in": "query",
+          "name": "type",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "in": "query",
+          "name": "offset",
+          "required": false,
+          "schema": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        {
+          "in": "query",
+          "name": "limit",
+          "required": false,
+          "schema": {
+            "format": "int64",
+            "type": "integer"
+          }
+        }
+      ],
+      "request": null,
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SearchResponse"
+              }
+            }
+          }
+        },
+        "422": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "500": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        }
+      },
       "success_statuses": [
         "200"
       ]
@@ -430,8 +1619,31 @@
       "used_by": [
         "genres"
       ],
-      "request_schema": null,
-      "response_schema": null,
+      "parameters": [],
+      "request": null,
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "items": {
+                  "$ref": "#/components/schemas/GenreResponse"
+                },
+                "type": "array"
+              }
+            }
+          }
+        },
+        "500": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        }
+      },
       "success_statuses": [
         "200"
       ]
@@ -443,8 +1655,80 @@
       "used_by": [
         "people"
       ],
-      "request_schema": null,
-      "response_schema": "PaginatedPeopleResponse",
+      "parameters": [
+        {
+          "in": "query",
+          "name": "offset",
+          "required": false,
+          "schema": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        {
+          "in": "query",
+          "name": "limit",
+          "required": false,
+          "schema": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        {
+          "in": "query",
+          "name": "sort",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "in": "query",
+          "name": "direction",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "in": "query",
+          "name": "role",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "request": null,
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaginatedPeopleResponse"
+              }
+            }
+          }
+        },
+        "422": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "500": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        }
+      },
       "success_statuses": [
         "200"
       ]
@@ -456,8 +1740,55 @@
       "used_by": [
         "person"
       ],
-      "request_schema": null,
-      "response_schema": "PersonResponse",
+      "parameters": [
+        {
+          "in": "path",
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "request": null,
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PersonResponse"
+              }
+            }
+          }
+        },
+        "404": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "422": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "500": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        }
+      },
       "success_statuses": [
         "200"
       ]
@@ -469,8 +1800,46 @@
       "used_by": [
         "browseFavorites"
       ],
-      "request_schema": "BrowseRequest",
-      "response_schema": "PaginatedItemsResponse",
+      "parameters": [],
+      "request": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/BrowseRequest"
+            }
+          }
+        },
+        "required": true
+      },
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaginatedItemsResponse"
+              }
+            }
+          }
+        },
+        "422": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "500": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        }
+      },
       "success_statuses": [
         "200"
       ]
@@ -482,8 +1851,20 @@
       "used_by": [
         "userStats"
       ],
-      "request_schema": null,
-      "response_schema": "UserStatsResponse",
+      "parameters": [],
+      "request": null,
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserStatsResponse"
+              }
+            }
+          }
+        },
+        "401": {}
+      },
       "success_statuses": [
         "200"
       ]
@@ -495,8 +1876,49 @@
       "used_by": [
         "activityFeed"
       ],
-      "request_schema": null,
-      "response_schema": "ActivityFeedResponse",
+      "parameters": [
+        {
+          "in": "query",
+          "name": "page",
+          "required": false,
+          "schema": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        {
+          "in": "query",
+          "name": "per_page",
+          "required": false,
+          "schema": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        }
+      ],
+      "request": null,
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActivityFeedResponse"
+              }
+            }
+          }
+        },
+        "401": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        }
+      },
       "success_statuses": [
         "200"
       ]
@@ -508,8 +1930,48 @@
       "used_by": [
         "collections"
       ],
-      "request_schema": null,
-      "response_schema": null,
+      "parameters": [
+        {
+          "in": "query",
+          "name": "contains_item_id",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "in": "query",
+          "name": "contains_show_id",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "request": null,
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "items": {
+                  "$ref": "#/components/schemas/CollectionResponse"
+                },
+                "type": "array"
+              }
+            }
+          }
+        },
+        "500": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        }
+      },
       "success_statuses": [
         "200"
       ]
@@ -521,8 +1983,46 @@
       "used_by": [
         "createCollection"
       ],
-      "request_schema": "CollectionRequest",
-      "response_schema": "CollectionResponse",
+      "parameters": [],
+      "request": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/CollectionRequest"
+            }
+          }
+        },
+        "required": true
+      },
+      "responses": {
+        "201": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CollectionResponse"
+              }
+            }
+          }
+        },
+        "422": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "500": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        }
+      },
       "success_statuses": [
         "201"
       ]
@@ -534,8 +2034,64 @@
       "used_by": [
         "renameCollection"
       ],
-      "request_schema": "CollectionRequest",
-      "response_schema": "CollectionResponse",
+      "parameters": [
+        {
+          "in": "path",
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "request": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/CollectionRequest"
+            }
+          }
+        },
+        "required": true
+      },
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CollectionResponse"
+              }
+            }
+          }
+        },
+        "404": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "422": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "500": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        }
+      },
       "success_statuses": [
         "200"
       ]
@@ -547,8 +2103,47 @@
       "used_by": [
         "deleteCollection"
       ],
-      "request_schema": null,
-      "response_schema": null,
+      "parameters": [
+        {
+          "in": "path",
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "request": null,
+      "responses": {
+        "204": {},
+        "404": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "422": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "500": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        }
+      },
       "success_statuses": [
         "204"
       ]
@@ -561,8 +2156,56 @@
         "addCollectionItem",
         "addCollectionShow"
       ],
-      "request_schema": "AddCollectionItemRequest",
-      "response_schema": null,
+      "parameters": [
+        {
+          "in": "path",
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "request": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/AddCollectionItemRequest"
+            }
+          }
+        },
+        "required": true
+      },
+      "responses": {
+        "204": {},
+        "404": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "422": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "500": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        }
+      },
       "success_statuses": [
         "204"
       ]
@@ -574,8 +2217,55 @@
       "used_by": [
         "removeCollectionItem"
       ],
-      "request_schema": null,
-      "response_schema": null,
+      "parameters": [
+        {
+          "in": "path",
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "in": "path",
+          "name": "itemId",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "request": null,
+      "responses": {
+        "204": {},
+        "404": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "422": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "500": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        }
+      },
       "success_statuses": [
         "204"
       ]
@@ -587,8 +2277,30 @@
       "used_by": [
         "overridePin"
       ],
-      "request_schema": "PinOverrideRequest",
-      "response_schema": null,
+      "parameters": [],
+      "request": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/PinOverrideRequest"
+            }
+          }
+        },
+        "required": true
+      },
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          }
+        },
+        "401": {},
+        "422": {},
+        "429": {},
+        "500": {}
+      },
       "success_statuses": [
         "200"
       ]
@@ -600,8 +2312,38 @@
       "used_by": [
         "updateProfile"
       ],
-      "request_schema": "UpdateProfileRequest",
-      "response_schema": "ProfileResponse",
+      "parameters": [],
+      "request": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/UpdateProfileRequest"
+            }
+          }
+        },
+        "required": true
+      },
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProfileResponse"
+              }
+            }
+          }
+        },
+        "401": {},
+        "422": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        }
+      },
       "success_statuses": [
         "200"
       ]
@@ -613,8 +2355,39 @@
       "used_by": [
         "changePassword"
       ],
-      "request_schema": "ChangePasswordRequest",
-      "response_schema": "ChangePasswordResponse",
+      "parameters": [],
+      "request": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ChangePasswordRequest"
+            }
+          }
+        },
+        "required": true
+      },
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangePasswordResponse"
+              }
+            }
+          }
+        },
+        "401": {},
+        "422": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "429": {}
+      },
       "success_statuses": [
         "200"
       ]
@@ -626,8 +2399,23 @@
       "used_by": [
         "devices"
       ],
-      "request_schema": null,
-      "response_schema": null,
+      "parameters": [],
+      "request": null,
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "items": {
+                  "$ref": "#/components/schemas/DeviceResponse"
+                },
+                "type": "array"
+              }
+            }
+          }
+        },
+        "401": {}
+      },
       "success_statuses": [
         "200"
       ]
@@ -639,8 +2427,39 @@
       "used_by": [
         "renameDevice"
       ],
-      "request_schema": "RenameDeviceRequest",
-      "response_schema": null,
+      "parameters": [
+        {
+          "in": "path",
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "request": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/RenameDeviceRequest"
+            }
+          }
+        },
+        "required": true
+      },
+      "responses": {
+        "204": {},
+        "401": {},
+        "404": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        }
+      },
       "success_statuses": [
         "204"
       ]
@@ -652,8 +2471,39 @@
       "used_by": [
         "mergeDevice"
       ],
-      "request_schema": "MergeDeviceRequest",
-      "response_schema": null,
+      "parameters": [
+        {
+          "in": "path",
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "request": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/MergeDeviceRequest"
+            }
+          }
+        },
+        "required": true
+      },
+      "responses": {
+        "204": {},
+        "401": {},
+        "404": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        }
+      },
       "success_statuses": [
         "204"
       ]
@@ -665,8 +2515,30 @@
       "used_by": [
         "revokeDevice"
       ],
-      "request_schema": null,
-      "response_schema": null,
+      "parameters": [
+        {
+          "in": "path",
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "request": null,
+      "responses": {
+        "204": {},
+        "401": {},
+        "404": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        }
+      },
       "success_statuses": [
         "204"
       ]
@@ -678,8 +2550,31 @@
       "used_by": [
         "smartPlaylists"
       ],
-      "request_schema": null,
-      "response_schema": null,
+      "parameters": [],
+      "request": null,
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "items": {
+                  "$ref": "#/components/schemas/SmartPlaylistResponse"
+                },
+                "type": "array"
+              }
+            }
+          }
+        },
+        "500": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        }
+      },
       "success_statuses": [
         "200"
       ]
@@ -691,8 +2586,46 @@
       "used_by": [
         "createSmartPlaylist"
       ],
-      "request_schema": "SmartPlaylistRequest",
-      "response_schema": "SmartPlaylistResponse",
+      "parameters": [],
+      "request": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/SmartPlaylistRequest"
+            }
+          }
+        },
+        "required": true
+      },
+      "responses": {
+        "201": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SmartPlaylistResponse"
+              }
+            }
+          }
+        },
+        "422": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "500": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        }
+      },
       "success_statuses": [
         "201"
       ]
@@ -704,8 +2637,64 @@
       "used_by": [
         "updateSmartPlaylist"
       ],
-      "request_schema": "SmartPlaylistRequest",
-      "response_schema": "SmartPlaylistResponse",
+      "parameters": [
+        {
+          "in": "path",
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "request": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/SmartPlaylistRequest"
+            }
+          }
+        },
+        "required": true
+      },
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SmartPlaylistResponse"
+              }
+            }
+          }
+        },
+        "404": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "422": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "500": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        }
+      },
       "success_statuses": [
         "200"
       ]
@@ -717,8 +2706,47 @@
       "used_by": [
         "deleteSmartPlaylist"
       ],
-      "request_schema": null,
-      "response_schema": null,
+      "parameters": [
+        {
+          "in": "path",
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "request": null,
+      "responses": {
+        "204": {},
+        "404": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "422": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "500": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        }
+      },
       "success_statuses": [
         "204"
       ]
@@ -730,8 +2758,73 @@
       "used_by": [
         "smartPlaylistItems"
       ],
-      "request_schema": null,
-      "response_schema": "PaginatedLibraryItemsResponse",
+      "parameters": [
+        {
+          "in": "path",
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "in": "query",
+          "name": "offset",
+          "required": false,
+          "schema": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        {
+          "in": "query",
+          "name": "limit",
+          "required": false,
+          "schema": {
+            "format": "int64",
+            "type": "integer"
+          }
+        }
+      ],
+      "request": null,
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaginatedLibraryItemsResponse"
+              }
+            }
+          }
+        },
+        "404": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "422": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "500": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        }
+      },
       "success_statuses": [
         "200"
       ]
@@ -743,8 +2836,22 @@
       "used_by": [
         "downloads"
       ],
-      "request_schema": null,
-      "response_schema": null,
+      "parameters": [],
+      "request": null,
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "items": {
+                  "$ref": "#/components/schemas/DownloadResponse"
+                },
+                "type": "array"
+              }
+            }
+          }
+        }
+      },
       "success_statuses": [
         "200"
       ]
@@ -756,8 +2863,46 @@
       "used_by": [
         "downloadOptions"
       ],
-      "request_schema": null,
-      "response_schema": "DownloadOptionsResponse",
+      "parameters": [
+        {
+          "in": "path",
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "request": null,
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DownloadOptionsResponse"
+              }
+            }
+          }
+        },
+        "404": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "422": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        }
+      },
       "success_statuses": [
         "200"
       ]
@@ -769,8 +2914,83 @@
       "used_by": [
         "requestDownload"
       ],
-      "request_schema": "DownloadRequest",
-      "response_schema": "DownloadResponse",
+      "parameters": [
+        {
+          "in": "path",
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "request": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/DownloadRequest"
+            }
+          }
+        },
+        "required": true
+      },
+      "responses": {
+        "202": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DownloadResponse"
+              }
+            }
+          }
+        },
+        "404": {},
+        "409": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "413": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "422": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "429": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "507": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        }
+      },
       "success_statuses": [
         "202"
       ]
@@ -782,8 +3002,46 @@
       "used_by": [
         "cancelDownload"
       ],
-      "request_schema": null,
-      "response_schema": "DownloadResponse",
+      "parameters": [
+        {
+          "in": "path",
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "request": null,
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DownloadResponse"
+              }
+            }
+          }
+        },
+        "404": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "409": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        }
+      },
       "success_statuses": [
         "200"
       ]
@@ -795,8 +3053,46 @@
       "used_by": [
         "retryDownload"
       ],
-      "request_schema": null,
-      "response_schema": "DownloadResponse",
+      "parameters": [
+        {
+          "in": "path",
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "request": null,
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DownloadResponse"
+              }
+            }
+          }
+        },
+        "404": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "409": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        }
+      },
       "success_statuses": [
         "200"
       ]
@@ -808,8 +3104,30 @@
       "used_by": [
         "deleteDownload"
       ],
-      "request_schema": null,
-      "response_schema": null,
+      "parameters": [
+        {
+          "in": "path",
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "request": null,
+      "responses": {
+        "204": {},
+        "404": {},
+        "422": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        }
+      },
       "success_statuses": [
         "204"
       ]
@@ -821,8 +3139,31 @@
       "used_by": [
         "parties"
       ],
-      "request_schema": null,
-      "response_schema": null,
+      "parameters": [],
+      "request": null,
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "items": {
+                  "$ref": "#/components/schemas/PartySummaryResponse"
+                },
+                "type": "array"
+              }
+            }
+          }
+        },
+        "401": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        }
+      },
       "success_statuses": [
         "200"
       ]
@@ -834,8 +3175,55 @@
       "used_by": [
         "createParty"
       ],
-      "request_schema": "CreatePartyRequest",
-      "response_schema": "PartyDetailResponse",
+      "parameters": [],
+      "request": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/CreatePartyRequest"
+            }
+          }
+        },
+        "required": true
+      },
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PartyDetailResponse"
+              }
+            }
+          }
+        },
+        "401": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "404": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "422": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        }
+      },
       "success_statuses": [
         "200"
       ]
@@ -847,8 +3235,46 @@
       "used_by": [
         "party"
       ],
-      "request_schema": null,
-      "response_schema": "PartyDetailResponse",
+      "parameters": [
+        {
+          "in": "path",
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "request": null,
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PartyDetailResponse"
+              }
+            }
+          }
+        },
+        "401": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "404": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        }
+      },
       "success_statuses": [
         "200"
       ]
@@ -860,8 +3286,55 @@
       "used_by": [
         "joinParty"
       ],
-      "request_schema": null,
-      "response_schema": "PartyDetailResponse",
+      "parameters": [
+        {
+          "in": "path",
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "request": null,
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PartyDetailResponse"
+              }
+            }
+          }
+        },
+        "401": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "404": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "409": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        }
+      },
       "success_statuses": [
         "200"
       ]
@@ -873,8 +3346,47 @@
       "used_by": [
         "leaveParty"
       ],
-      "request_schema": null,
-      "response_schema": null,
+      "parameters": [
+        {
+          "in": "path",
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "request": null,
+      "responses": {
+        "204": {},
+        "401": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "403": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "404": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        }
+      },
       "success_statuses": [
         "204"
       ]
@@ -886,8 +3398,64 @@
       "used_by": [
         "setPartyReady"
       ],
-      "request_schema": "ReadyRequest",
-      "response_schema": "PartyDetailResponse",
+      "parameters": [
+        {
+          "in": "path",
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "request": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ReadyRequest"
+            }
+          }
+        },
+        "required": true
+      },
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PartyDetailResponse"
+              }
+            }
+          }
+        },
+        "401": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "403": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "404": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        }
+      },
       "success_statuses": [
         "200"
       ]
@@ -899,8 +3467,55 @@
       "used_by": [
         "startParty"
       ],
-      "request_schema": null,
-      "response_schema": "PartyDetailResponse",
+      "parameters": [
+        {
+          "in": "path",
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "request": null,
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PartyDetailResponse"
+              }
+            }
+          }
+        },
+        "401": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "409": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "503": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        }
+      },
       "success_statuses": [
         "200"
       ]
@@ -912,8 +3527,83 @@
       "used_by": [
         "sendPartyChat"
       ],
-      "request_schema": "ChatRequest",
-      "response_schema": null,
+      "parameters": [
+        {
+          "in": "path",
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "request": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ChatRequest"
+            }
+          }
+        },
+        "required": true
+      },
+      "responses": {
+        "204": {},
+        "401": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "403": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "404": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "409": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "422": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "429": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        }
+      },
       "success_statuses": [
         "204"
       ]
@@ -925,8 +3615,74 @@
       "used_by": [
         "controlParty"
       ],
-      "request_schema": "ControlAction",
-      "response_schema": null,
+      "parameters": [
+        {
+          "in": "path",
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "request": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ControlAction"
+            }
+          }
+        },
+        "required": true
+      },
+      "responses": {
+        "204": {},
+        "401": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "403": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "404": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "409": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "422": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        }
+      },
       "success_statuses": [
         "204"
       ]
@@ -938,8 +3694,42 @@
       "used_by": [
         "partyEvents"
       ],
-      "request_schema": null,
-      "response_schema": null,
+      "parameters": [
+        {
+          "in": "path",
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "request": null,
+      "responses": {
+        "200": {
+          "content": {
+            "text/event-stream": {}
+          }
+        },
+        "401": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "404": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        }
+      },
       "success_statuses": [
         "200"
       ]
@@ -2038,6 +4828,3061 @@
         "total_plays",
         "total_watched_seconds"
       ]
+    }
+  },
+  "schemas": {
+    "ActivityFeedEntryDto": {
+      "properties": {
+        "created_at": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "event_data": {},
+        "event_name": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "event_name",
+        "event_data",
+        "created_at"
+      ],
+      "type": "object"
+    },
+    "ActivityFeedResponse": {
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/components/schemas/ActivityFeedEntryDto"
+          },
+          "type": "array"
+        },
+        "total": {
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "items",
+        "total"
+      ],
+      "type": "object"
+    },
+    "AddCollectionItemRequest": {
+      "properties": {
+        "media_item_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "show_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "AudioTrackResponse": {
+      "properties": {
+        "channels": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "codec": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "language": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "track_index": {
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "track_index"
+      ],
+      "type": "object"
+    },
+    "AuthResponse": {
+      "properties": {
+        "token": {
+          "type": "string"
+        },
+        "user": {
+          "$ref": "#/components/schemas/UserResponse"
+        }
+      },
+      "required": [
+        "user",
+        "token"
+      ],
+      "type": "object"
+    },
+    "BrowseRequest": {
+      "properties": {
+        "cursor": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "filter": {},
+        "limit": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "offset": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "scope": {
+          "$ref": "#/components/schemas/BrowseScopeRequest"
+        },
+        "sorts": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "scope"
+      ],
+      "type": "object"
+    },
+    "BrowseScopeRequest": {
+      "properties": {
+        "id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "type": "object"
+    },
+    "CastSummary": {
+      "properties": {
+        "billing_order": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "character_name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "headshot_url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "person_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "person_id",
+        "name"
+      ],
+      "type": "object"
+    },
+    "ChangePasswordRequest": {
+      "properties": {
+        "current_password": {
+          "type": "string"
+        },
+        "new_password": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "current_password",
+        "new_password"
+      ],
+      "type": "object"
+    },
+    "ChangePasswordResponse": {
+      "properties": {
+        "status": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "status"
+      ],
+      "type": "object"
+    },
+    "ChatKindDto": {
+      "enum": [
+        "text",
+        "reaction"
+      ],
+      "type": "string"
+    },
+    "ChatRequest": {
+      "properties": {
+        "body": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/components/schemas/ChatKindDto"
+        }
+      },
+      "required": [
+        "kind",
+        "body"
+      ],
+      "type": "object"
+    },
+    "CollectionRequest": {
+      "properties": {
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "CollectionResponse": {
+      "properties": {
+        "contains_target": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "created_at": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "id": {
+          "type": "string"
+        },
+        "item_count": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "updated_at": {
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "item_count",
+        "created_at",
+        "updated_at"
+      ],
+      "type": "object"
+    },
+    "CompanySummary": {
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "slug": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
+      "type": "object"
+    },
+    "ControlAction": {
+      "oneOf": [
+        {
+          "properties": {
+            "action": {
+              "enum": [
+                "play"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "action"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "action": {
+              "enum": [
+                "pause"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "action"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "action": {
+              "enum": [
+                "seek"
+              ],
+              "type": "string"
+            },
+            "position": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "position",
+            "action"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "action": {
+              "enum": [
+                "set_subtitle"
+              ],
+              "type": "string"
+            },
+            "track_id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "action"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "CreatePartyRequest": {
+      "properties": {
+        "item_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "item_id"
+      ],
+      "type": "object"
+    },
+    "CrewSummary": {
+      "properties": {
+        "headshot_url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "job": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "person_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "person_id",
+        "name",
+        "job"
+      ],
+      "type": "object"
+    },
+    "DeviceResponse": {
+      "properties": {
+        "active_session_count": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "browser": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "display_name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "first_seen_at": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "label": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "last_seen_at": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "platform": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "session_count": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "user_id": {
+          "type": "string"
+        },
+        "username": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "user_id",
+        "kind",
+        "first_seen_at",
+        "last_seen_at",
+        "session_count",
+        "active_session_count"
+      ],
+      "type": "object"
+    },
+    "DownloadCodecResponse": {
+      "properties": {
+        "container": {
+          "type": "string"
+        },
+        "hardware": {
+          "type": "boolean"
+        },
+        "label": {
+          "type": "string"
+        },
+        "video_codec": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "video_codec",
+        "container",
+        "label",
+        "hardware"
+      ],
+      "type": "object"
+    },
+    "DownloadOptionsResponse": {
+      "properties": {
+        "codecs": {
+          "items": {
+            "$ref": "#/components/schemas/DownloadCodecResponse"
+          },
+          "type": "array"
+        },
+        "original": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/components/schemas/DownloadOriginalResponse"
+            }
+          ]
+        },
+        "tiers": {
+          "items": {
+            "$ref": "#/components/schemas/DownloadTierResponse"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "tiers",
+        "codecs"
+      ],
+      "type": "object"
+    },
+    "DownloadOriginalResponse": {
+      "properties": {
+        "audio_codec": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "container": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "content_type": {
+          "type": "string"
+        },
+        "duration_seconds": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "filename": {
+          "type": "string"
+        },
+        "size_bytes": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "video_codec": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "filename",
+        "size_bytes",
+        "content_type"
+      ],
+      "type": "object"
+    },
+    "DownloadProgressResponse": {
+      "properties": {
+        "done": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "percent": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "rate": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "total": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "unit": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "done",
+        "unit"
+      ],
+      "type": "object"
+    },
+    "DownloadRequest": {
+      "properties": {
+        "subtitle_track_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tier": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "video_codec": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "DownloadResponse": {
+      "properties": {
+        "audio_codec": {
+          "type": "string"
+        },
+        "container": {
+          "type": "string"
+        },
+        "created_at": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "device_label": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "estimated_bytes": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "expires_at": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "file_size": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "job_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "media_item_id": {
+          "type": "string"
+        },
+        "progress": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/components/schemas/DownloadProgressResponse"
+            }
+          ]
+        },
+        "ready_at": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "status": {
+          "type": "string"
+        },
+        "subtitle_track_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tier_name": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "user_id": {
+          "type": "string"
+        },
+        "video_codec": {
+          "type": "string"
+        },
+        "waiting_reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "user_id",
+        "media_item_id",
+        "title",
+        "status",
+        "tier_name",
+        "container",
+        "video_codec",
+        "audio_codec",
+        "estimated_bytes",
+        "created_at"
+      ],
+      "type": "object"
+    },
+    "DownloadTierResponse": {
+      "properties": {
+        "height": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "video_bitrate_kbps": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "width": {
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "name",
+        "width",
+        "height",
+        "video_bitrate_kbps"
+      ],
+      "type": "object"
+    },
+    "ErrorBody": {
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ],
+      "type": "object"
+    },
+    "GenreResponse": {
+      "properties": {
+        "created_at": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "id": {
+          "type": "string"
+        },
+        "image_url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "item_count": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "updated_at": {
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "item_count",
+        "created_at",
+        "updated_at"
+      ],
+      "type": "object"
+    },
+    "GenreSummary": {
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
+      "type": "object"
+    },
+    "HlsSessionResponse": {
+      "properties": {
+        "active_tiers": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "duration_seconds": {
+          "format": "double",
+          "type": "number"
+        },
+        "master_playlist_url": {
+          "type": "string"
+        },
+        "session_id": {
+          "type": "string"
+        },
+        "start_seconds": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "session_id",
+        "master_playlist_url",
+        "active_tiers",
+        "duration_seconds",
+        "start_seconds"
+      ],
+      "type": "object"
+    },
+    "HomeLibraryRowResponse": {
+      "properties": {
+        "library": {
+          "$ref": "#/components/schemas/LibraryResponse"
+        },
+        "recently_added": {
+          "items": {
+            "$ref": "#/components/schemas/LibraryItemResponse"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "library",
+        "recently_added"
+      ],
+      "type": "object"
+    },
+    "HomeResponse": {
+      "properties": {
+        "continue_watching": {
+          "items": {
+            "$ref": "#/components/schemas/ItemResponse"
+          },
+          "type": "array"
+        },
+        "favorites": {
+          "items": {
+            "$ref": "#/components/schemas/ItemResponse"
+          },
+          "type": "array"
+        },
+        "featured": {
+          "items": {
+            "$ref": "#/components/schemas/LibraryItemResponse"
+          },
+          "type": "array"
+        },
+        "libraries": {
+          "items": {
+            "$ref": "#/components/schemas/LibraryResponse"
+          },
+          "type": "array"
+        },
+        "recently_added": {
+          "items": {
+            "$ref": "#/components/schemas/HomeLibraryRowResponse"
+          },
+          "type": "array"
+        },
+        "up_next": {
+          "items": {
+            "$ref": "#/components/schemas/ItemResponse"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "libraries",
+        "featured",
+        "continue_watching",
+        "up_next",
+        "favorites",
+        "recently_added"
+      ],
+      "type": "object"
+    },
+    "ItemResponse": {
+      "properties": {
+        "album_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "art_chain_resolved": {
+          "type": "boolean"
+        },
+        "backdrop_url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "budget": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "cast": {
+          "items": {
+            "$ref": "#/components/schemas/CastSummary"
+          },
+          "type": "array"
+        },
+        "companies": {
+          "items": {
+            "$ref": "#/components/schemas/CompanySummary"
+          },
+          "type": "array"
+        },
+        "content_rating": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "created_at": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "crew": {
+          "items": {
+            "$ref": "#/components/schemas/CrewSummary"
+          },
+          "type": "array"
+        },
+        "duration_seconds": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "episode_number": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "favorited": {
+          "type": "boolean"
+        },
+        "genres": {
+          "items": {
+            "$ref": "#/components/schemas/GenreSummary"
+          },
+          "type": "array"
+        },
+        "has_overrides": {
+          "type": "boolean"
+        },
+        "id": {
+          "type": "string"
+        },
+        "library_id": {
+          "type": "string"
+        },
+        "mariner_popularity": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "mariner_score": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "missing_since": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "mtime": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "needs_review": {
+          "type": "boolean"
+        },
+        "original_country": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "original_language": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "overview": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "path": {
+          "type": "string"
+        },
+        "position_seconds": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "poster_url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "provider": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "provider_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "release_date": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "revenue": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "runtime": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "season_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "season_number": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "show_title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "size": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "status": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tagline": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "track_number": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "trailers": {
+          "items": {
+            "$ref": "#/components/schemas/TrailerSummary"
+          },
+          "type": "array"
+        },
+        "updated_at": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "vote_average": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "vote_count": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "year": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "library_id",
+        "path",
+        "size",
+        "mtime",
+        "created_at",
+        "updated_at",
+        "title",
+        "art_chain_resolved",
+        "needs_review",
+        "trailers",
+        "companies",
+        "has_overrides",
+        "genres",
+        "cast",
+        "crew",
+        "favorited"
+      ],
+      "type": "object"
+    },
+    "LibraryItemResponse": {
+      "oneOf": [
+        {
+          "properties": {
+            "item": {
+              "$ref": "#/components/schemas/ItemResponse"
+            },
+            "kind": {
+              "enum": [
+                "movie"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "item",
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "item": {
+              "$ref": "#/components/schemas/ItemResponse"
+            },
+            "kind": {
+              "enum": [
+                "music"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "item",
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "enum": [
+                "tv"
+              ],
+              "type": "string"
+            },
+            "seasons": {
+              "items": {
+                "$ref": "#/components/schemas/TvSeasonEntryResponse"
+              },
+              "type": "array"
+            },
+            "show": {
+              "$ref": "#/components/schemas/ShowResponse"
+            }
+          },
+          "required": [
+            "show",
+            "seasons",
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "LibraryResponse": {
+      "properties": {
+        "created_at": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "enrichment_done": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "enrichment_episodes_written": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "enrichment_failed": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "enrichment_status": {
+          "type": "string"
+        },
+        "enrichment_total": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "id": {
+          "type": "string"
+        },
+        "item_count": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "last_scan_at": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "probe_done": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "probe_failed": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "probe_status": {
+          "type": "string"
+        },
+        "probe_total": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "scan_status": {
+          "type": "string"
+        },
+        "trickplay_enabled": {
+          "type": "boolean"
+        },
+        "type": {
+          "type": "string"
+        },
+        "updated_at": {
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "type",
+        "path",
+        "scan_status",
+        "enrichment_status",
+        "enrichment_done",
+        "enrichment_total",
+        "enrichment_failed",
+        "enrichment_episodes_written",
+        "probe_status",
+        "probe_done",
+        "probe_total",
+        "probe_failed",
+        "item_count",
+        "trickplay_enabled",
+        "created_at",
+        "updated_at"
+      ],
+      "type": "object"
+    },
+    "LoginRequest": {
+      "properties": {
+        "password": {
+          "type": "string"
+        },
+        "username": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "username",
+        "password"
+      ],
+      "type": "object"
+    },
+    "MarkerDto": {
+      "properties": {
+        "confidence": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "end_seconds": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        },
+        "start_seconds": {
+          "format": "double",
+          "type": "number"
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "start_seconds",
+        "source"
+      ],
+      "type": "object"
+    },
+    "MarkersResponse": {
+      "properties": {
+        "analysis_status": {
+          "type": "string"
+        },
+        "markers": {
+          "items": {
+            "$ref": "#/components/schemas/MarkerDto"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "markers",
+        "analysis_status"
+      ],
+      "type": "object"
+    },
+    "MergeDeviceRequest": {
+      "properties": {
+        "target_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "target_id"
+      ],
+      "type": "object"
+    },
+    "MonthlyStatResponse": {
+      "properties": {
+        "month": {
+          "type": "string"
+        },
+        "watched_seconds": {
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "month",
+        "watched_seconds"
+      ],
+      "type": "object"
+    },
+    "PaginatedItemsResponse": {
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/components/schemas/ItemResponse"
+          },
+          "type": "array"
+        },
+        "limit": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "next_cursor": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "offset": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "total": {
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "items",
+        "total",
+        "offset",
+        "limit"
+      ],
+      "type": "object"
+    },
+    "PaginatedLibraryItemsResponse": {
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/components/schemas/LibraryItemResponse"
+          },
+          "type": "array"
+        },
+        "limit": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "next_cursor": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "offset": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "total": {
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "items",
+        "total",
+        "offset",
+        "limit"
+      ],
+      "type": "object"
+    },
+    "PaginatedPeopleResponse": {
+      "properties": {
+        "limit": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "offset": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "people": {
+          "items": {
+            "$ref": "#/components/schemas/PersonResponse"
+          },
+          "type": "array"
+        },
+        "total": {
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "people",
+        "total",
+        "offset",
+        "limit"
+      ],
+      "type": "object"
+    },
+    "PartyChatMessageDto": {
+      "properties": {
+        "avatar_key": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "body": {
+          "type": "string"
+        },
+        "display_name": {
+          "type": "string"
+        },
+        "id": {
+          "format": "int64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "user_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "user_id",
+        "display_name",
+        "body"
+      ],
+      "type": "object"
+    },
+    "PartyDetailResponse": {
+      "properties": {
+        "created_by": {
+          "$ref": "#/components/schemas/PartyMemberDto"
+        },
+        "duration_seconds": {
+          "format": "double",
+          "type": "number"
+        },
+        "id": {
+          "type": "string"
+        },
+        "item_id": {
+          "type": "string"
+        },
+        "item_title": {
+          "type": "string"
+        },
+        "poster_url": {
+          "type": "string"
+        },
+        "recent_chat": {
+          "items": {
+            "$ref": "#/components/schemas/PartyChatMessageDto"
+          },
+          "type": "array"
+        },
+        "seats": {
+          "items": {
+            "$ref": "#/components/schemas/PartySeatDto"
+          },
+          "type": "array"
+        },
+        "state": {
+          "type": "string"
+        },
+        "transport": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/components/schemas/PartyTransportDto"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "item_id",
+        "item_title",
+        "poster_url",
+        "state",
+        "created_by",
+        "seats",
+        "duration_seconds",
+        "recent_chat"
+      ],
+      "type": "object"
+    },
+    "PartyMemberDto": {
+      "properties": {
+        "avatar_key": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "display_name": {
+          "type": "string"
+        },
+        "user_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "user_id",
+        "display_name"
+      ],
+      "type": "object"
+    },
+    "PartySeatDto": {
+      "properties": {
+        "avatar_key": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "connected": {
+          "type": "boolean"
+        },
+        "display_name": {
+          "type": "string"
+        },
+        "ready": {
+          "type": "boolean"
+        },
+        "user_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "user_id",
+        "display_name",
+        "ready",
+        "connected"
+      ],
+      "type": "object"
+    },
+    "PartySessionDto": {
+      "properties": {
+        "session_id": {
+          "type": "string"
+        },
+        "session_start_seconds": {
+          "format": "double",
+          "type": "number"
+        },
+        "subtitle_track_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tier_names": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "session_id",
+        "session_start_seconds",
+        "tier_names"
+      ],
+      "type": "object"
+    },
+    "PartySummaryResponse": {
+      "properties": {
+        "created_by_avatar_key": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "created_by_name": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "item_id": {
+          "type": "string"
+        },
+        "item_title": {
+          "type": "string"
+        },
+        "poster_url": {
+          "type": "string"
+        },
+        "seat_count": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "state": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "item_id",
+        "item_title",
+        "poster_url",
+        "state",
+        "seat_count",
+        "created_by_name"
+      ],
+      "type": "object"
+    },
+    "PartyTransportDto": {
+      "properties": {
+        "paused_by": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/components/schemas/PartyMemberDto"
+            }
+          ]
+        },
+        "playing": {
+          "type": "boolean"
+        },
+        "position_seconds": {
+          "format": "double",
+          "type": "number"
+        },
+        "session": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/components/schemas/PartySessionDto"
+            }
+          ]
+        }
+      },
+      "required": [
+        "playing",
+        "position_seconds"
+      ],
+      "type": "object"
+    },
+    "PersonResponse": {
+      "properties": {
+        "created_at": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "credit_count": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "headshot_url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "provider_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "updated_at": {
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "credit_count",
+        "created_at",
+        "updated_at"
+      ],
+      "type": "object"
+    },
+    "PinOverrideRequest": {
+      "properties": {
+        "pin": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "pin"
+      ],
+      "type": "object"
+    },
+    "PlaybackStateResponse": {
+      "properties": {
+        "completed": {
+          "type": "boolean"
+        },
+        "duration_seconds": {
+          "format": "double",
+          "type": "number"
+        },
+        "media_item_id": {
+          "type": "string"
+        },
+        "position_seconds": {
+          "format": "double",
+          "type": "number"
+        },
+        "updated_at": {
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "media_item_id",
+        "position_seconds",
+        "duration_seconds",
+        "completed",
+        "updated_at"
+      ],
+      "type": "object"
+    },
+    "PlaybackUpdateRequest": {
+      "properties": {
+        "duration_seconds": {
+          "format": "double",
+          "type": "number"
+        },
+        "position_seconds": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "position_seconds",
+        "duration_seconds"
+      ],
+      "type": "object"
+    },
+    "PreferenceAppliedResponse": {
+      "properties": {
+        "applied": {
+          "type": "boolean"
+        },
+        "key": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        },
+        "value": {}
+      },
+      "required": [
+        "key",
+        "value",
+        "source",
+        "applied"
+      ],
+      "type": "object"
+    },
+    "PreferenceValueResponse": {
+      "properties": {
+        "hidden": {
+          "type": "boolean"
+        },
+        "key": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "max": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "min": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "options": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "section": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        },
+        "value": {}
+      },
+      "required": [
+        "key",
+        "value",
+        "source",
+        "kind",
+        "section",
+        "options",
+        "hidden"
+      ],
+      "type": "object"
+    },
+    "PreferencesResponse": {
+      "properties": {
+        "preferences": {
+          "items": {
+            "$ref": "#/components/schemas/PreferenceValueResponse"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "preferences"
+      ],
+      "type": "object"
+    },
+    "ProbeStateResponse": {
+      "enum": [
+        "pending",
+        "ok",
+        "failed"
+      ],
+      "type": "string"
+    },
+    "ProfileResponse": {
+      "properties": {
+        "avatar_key": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "created_at": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "display_name": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "max_content_rating": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "theme_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "updated_at": {
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "display_name",
+        "kind",
+        "created_at",
+        "updated_at"
+      ],
+      "type": "object"
+    },
+    "ReadyRequest": {
+      "properties": {
+        "ready": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "ready"
+      ],
+      "type": "object"
+    },
+    "RenameDeviceRequest": {
+      "properties": {
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "SearchResponse": {
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/components/schemas/LibraryItemResponse"
+          },
+          "type": "array"
+        },
+        "limit": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "offset": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "people": {
+          "items": {
+            "$ref": "#/components/schemas/PersonResponse"
+          },
+          "type": "array"
+        },
+        "suggestion": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "total": {
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "items",
+        "people",
+        "total",
+        "offset",
+        "limit"
+      ],
+      "type": "object"
+    },
+    "SeasonDetailResponse": {
+      "properties": {
+        "cast": {
+          "items": {
+            "$ref": "#/components/schemas/CastSummary"
+          },
+          "type": "array"
+        },
+        "crew": {
+          "items": {
+            "$ref": "#/components/schemas/CrewSummary"
+          },
+          "type": "array"
+        },
+        "genres": {
+          "items": {
+            "$ref": "#/components/schemas/GenreSummary"
+          },
+          "type": "array"
+        },
+        "season": {
+          "$ref": "#/components/schemas/SeasonResponse"
+        },
+        "show": {
+          "$ref": "#/components/schemas/ShowSummary"
+        },
+        "trailers": {
+          "items": {
+            "$ref": "#/components/schemas/TrailerSummary"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "season",
+        "show",
+        "cast",
+        "crew",
+        "trailers",
+        "genres"
+      ],
+      "type": "object"
+    },
+    "SeasonResponse": {
+      "properties": {
+        "air_date": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "backdrop_url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "created_at": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "needs_review": {
+          "type": "boolean"
+        },
+        "overview": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "poster_url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "provider_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "season_number": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "show_id": {
+          "type": "string"
+        },
+        "updated_at": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "year": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "show_id",
+        "season_number",
+        "needs_review",
+        "created_at",
+        "updated_at"
+      ],
+      "type": "object"
+    },
+    "ShowDetailResponse": {
+      "properties": {
+        "cast": {
+          "items": {
+            "$ref": "#/components/schemas/CastSummary"
+          },
+          "type": "array"
+        },
+        "companies": {
+          "items": {
+            "$ref": "#/components/schemas/CompanySummary"
+          },
+          "type": "array"
+        },
+        "crew": {
+          "items": {
+            "$ref": "#/components/schemas/CrewSummary"
+          },
+          "type": "array"
+        },
+        "genres": {
+          "items": {
+            "$ref": "#/components/schemas/GenreSummary"
+          },
+          "type": "array"
+        },
+        "seasons": {
+          "items": {
+            "$ref": "#/components/schemas/SeasonResponse"
+          },
+          "type": "array"
+        },
+        "show": {
+          "$ref": "#/components/schemas/ShowResponse"
+        },
+        "trailers": {
+          "items": {
+            "$ref": "#/components/schemas/TrailerSummary"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "show",
+        "seasons",
+        "cast",
+        "crew",
+        "trailers",
+        "companies",
+        "genres"
+      ],
+      "type": "object"
+    },
+    "ShowResponse": {
+      "properties": {
+        "average_runtime": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "backdrop_url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "content_rating": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "created_at": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "first_aired": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "last_aired": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "library_id": {
+          "type": "string"
+        },
+        "mariner_popularity": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "mariner_score": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "needs_review": {
+          "type": "boolean"
+        },
+        "next_aired": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "original_country": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "original_language": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "original_network": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "overview": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "poster_url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "provider": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "provider_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "score": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "status": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "type": "string"
+        },
+        "updated_at": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "year": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "library_id",
+        "title",
+        "needs_review",
+        "created_at",
+        "updated_at"
+      ],
+      "type": "object"
+    },
+    "ShowSummary": {
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title"
+      ],
+      "type": "object"
+    },
+    "SmartPlaylistRequest": {
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "rules": {},
+        "sorts": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "SmartPlaylistResponse": {
+      "properties": {
+        "created_at": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "rules": {},
+        "sorts": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "updated_at": {
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "rules",
+        "created_at",
+        "updated_at"
+      ],
+      "type": "object"
+    },
+    "SubtitleResponse": {
+      "properties": {
+        "burnable": {
+          "type": "boolean"
+        },
+        "created_at": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "forced": {
+          "type": "boolean"
+        },
+        "format": {
+          "type": "string"
+        },
+        "hearing_impaired": {
+          "type": "boolean"
+        },
+        "id": {
+          "type": "string"
+        },
+        "is_default": {
+          "type": "boolean"
+        },
+        "language": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "media_item_id": {
+          "type": "string"
+        },
+        "servable": {
+          "type": "boolean"
+        },
+        "source": {
+          "type": "string"
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "track_index": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "updated_at": {
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "media_item_id",
+        "format",
+        "source",
+        "servable",
+        "burnable",
+        "forced",
+        "is_default",
+        "hearing_impaired",
+        "created_at",
+        "updated_at"
+      ],
+      "type": "object"
+    },
+    "SubtitleTrackResponse": {
+      "properties": {
+        "forced": {
+          "type": "boolean"
+        },
+        "format": {
+          "type": "string"
+        },
+        "hearing_impaired": {
+          "type": "boolean"
+        },
+        "is_default": {
+          "type": "boolean"
+        },
+        "language": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "track_index": {
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "track_index",
+        "format",
+        "forced",
+        "is_default",
+        "hearing_impaired"
+      ],
+      "type": "object"
+    },
+    "TechnicalInfoResponse": {
+      "properties": {
+        "audio_tracks": {
+          "items": {
+            "$ref": "#/components/schemas/AudioTrackResponse"
+          },
+          "type": "array"
+        },
+        "probe_attempts": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "probe_error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "probe_state": {
+          "$ref": "#/components/schemas/ProbeStateResponse"
+        },
+        "subtitle_tracks": {
+          "items": {
+            "$ref": "#/components/schemas/SubtitleTrackResponse"
+          },
+          "type": "array"
+        },
+        "summary": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/components/schemas/TechnicalSummaryResponse"
+            }
+          ]
+        }
+      },
+      "required": [
+        "probe_state",
+        "probe_attempts",
+        "audio_tracks",
+        "subtitle_tracks"
+      ],
+      "type": "object"
+    },
+    "TechnicalSummaryResponse": {
+      "properties": {
+        "audio_channels": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "audio_codec": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "audio_sample_rate": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "color_primaries": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "color_transfer": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "container": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "created_at": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "duration_seconds": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "resolution_height": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "resolution_width": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "updated_at": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "video_codec": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "video_frame_rate": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "video_pix_fmt": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "video_profile": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "created_at",
+        "updated_at"
+      ],
+      "type": "object"
+    },
+    "ThemeSourceResponse": {
+      "enum": [
+        "builtin",
+        "upload"
+      ],
+      "type": "string"
+    },
+    "ThemeSummaryResponse": {
+      "properties": {
+        "active": {
+          "type": "boolean"
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/components/schemas/ThemeSourceResponse"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "source",
+        "active"
+      ],
+      "type": "object"
+    },
+    "TrailerSummary": {
+      "properties": {
+        "is_official": {
+          "type": "boolean"
+        },
+        "kind": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "site": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "is_official"
+      ],
+      "type": "object"
+    },
+    "TrickplayManifestResponse": {
+      "properties": {
+        "frame_count": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "frames": {},
+        "interval_seconds": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "sprite_url": {
+          "type": "string"
+        },
+        "thumb_height": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "thumb_width": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "tile_columns": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "tile_rows": {
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "sprite_url",
+        "thumb_width",
+        "thumb_height",
+        "tile_columns",
+        "tile_rows",
+        "interval_seconds",
+        "frame_count",
+        "frames"
+      ],
+      "type": "object"
+    },
+    "TvSeasonEntryResponse": {
+      "properties": {
+        "episodes": {
+          "items": {
+            "$ref": "#/components/schemas/ItemResponse"
+          },
+          "type": "array"
+        },
+        "season": {
+          "$ref": "#/components/schemas/SeasonResponse"
+        }
+      },
+      "required": [
+        "season",
+        "episodes"
+      ],
+      "type": "object"
+    },
+    "UpdatePreferenceRequest": {
+      "properties": {
+        "value": {}
+      },
+      "required": [
+        "value"
+      ],
+      "type": "object"
+    },
+    "UpdateProfileRequest": {
+      "properties": {
+        "avatar_key": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "display_name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "display_name"
+      ],
+      "type": "object"
+    },
+    "UpdateThemeRequest": {
+      "properties": {
+        "theme_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "UserResponse": {
+      "properties": {
+        "created_at": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "display_name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "is_admin": {
+          "type": "boolean"
+        },
+        "profile": {
+          "$ref": "#/components/schemas/ProfileResponse"
+        },
+        "updated_at": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "username": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "username",
+        "is_admin",
+        "profile",
+        "created_at",
+        "updated_at"
+      ],
+      "type": "object"
+    },
+    "UserStatsResponse": {
+      "properties": {
+        "monthly": {
+          "items": {
+            "$ref": "#/components/schemas/MonthlyStatResponse"
+          },
+          "type": "array"
+        },
+        "total_completed_items": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "total_plays": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "total_watched_seconds": {
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "total_watched_seconds",
+        "total_completed_items",
+        "total_plays",
+        "monthly"
+      ],
+      "type": "object"
     }
   }
 }

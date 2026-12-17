@@ -83,45 +83,53 @@ public struct BrowseFilter: Sendable, Hashable {
         kind == nil && watched == nil && addedWithinDays == nil && minimumRating == nil && minimumYear == nil
     }
 
-    /// Decodes the known chip-controllable clauses from a saved filter tree.
-    /// Unsupported clauses are ignored here; the editor preserves the original
-    /// tree when the filter controls are left untouched.
     public init(json: JSONValue?) {
-        self.init()
-        guard let node = json else { return }
-        var clauses: [JSONValue] = []
-        if case let .object(object) = node {
-            if object["kind"]?.stringValue == "clause" {
-                clauses = [node]
-            } else if object["kind"]?.stringValue == "group",
-                      let children = object["children"]?.arrayValue {
-                clauses = children
-            }
+        self = Self.splitRules(json).filter
+    }
+
+    /// Only top-level AND children are independent. Treat OR and nested
+    /// groups as indivisible predicates, even if they contain known fields.
+    static func conjuncts(_ json: JSONValue?) -> [JSONValue] {
+        guard let json, json != .null else { return [] }
+        guard case let .object(group) = json, group.count == 3,
+              group["kind"] == .string("group"), group["conjunction"] == .string("and"),
+              case let .array(children)? = group["children"] else { return [json] }
+        return children
+    }
+
+    static func splitRules(_ json: JSONValue?) -> (filter: BrowseFilter, retained: [JSONValue]) {
+        var filter = BrowseFilter()
+        var retained: [JSONValue] = []
+        for clause in conjuncts(json) {
+            if !filter.absorb(clause) { retained.append(clause) }
         }
-        for clause in clauses {
-            guard case let .object(object) = clause,
-                  object["kind"]?.stringValue == "clause",
-                  let field = object["field"]?.stringValue,
-                  object["operator"]?.stringValue == "eq" || object["operator"]?.stringValue == "gte",
-                  case let .object(valueObject)? = object["value"]
-            else { continue }
-            let type = valueObject["type"]?.stringValue
-            let value = valueObject["value"]
-            switch field {
-            case "kind":
-                if type == "text" { self.kind = value?.stringValue }
-            case "watched":
-                if type == "bool" { self.watched = value?.boolValue }
-            case "added_within_days":
-                if type == "number" { self.addedWithinDays = value?.intValue }
-            case "rating":
-                if type == "number" { self.minimumRating = value?.intValue }
-            case "year":
-                if type == "number" { self.minimumYear = value?.intValue }
-            default:
-                break
-            }
+        return (filter, retained)
+    }
+
+    private mutating func absorb(_ clause: JSONValue) -> Bool {
+        guard case let .object(node) = clause, node.count == 4, node["kind"] == .string("clause"),
+              case let .object(typed)? = node["value"], typed.count == 2,
+              let value = typed["value"] else { return false }
+        let number = value.doubleValue.flatMap(Int.init(exactly:))
+        switch (node["field"]?.stringValue, node["operator"]?.stringValue, typed["type"]?.stringValue) {
+        case ("kind", "eq", "text") where kind == nil:
+            guard let text = value.stringValue, !text.isEmpty else { return false }
+            kind = text
+        case ("watched", "eq", "bool") where watched == nil:
+            guard let flag = value.boolValue else { return false }
+            watched = flag
+        case ("added_within_days", "eq", "number") where addedWithinDays == nil:
+            guard let number, number > 0 else { return false }
+            addedWithinDays = number
+        case ("rating", "gte", "number") where minimumRating == nil:
+            guard let number else { return false }
+            minimumRating = number
+        case ("year", "gte", "number") where minimumYear == nil:
+            guard let number else { return false }
+            minimumYear = number
+        default: return false
         }
+        return true
     }
 
     public var node: BrowseFilterNode? {

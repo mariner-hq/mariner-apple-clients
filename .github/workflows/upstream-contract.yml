@@ -1,0 +1,29 @@
+name: Upstream OpenAPI drift
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 6 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: mariner-hq/mariner
+          ref: main
+          path: upstream
+          sparse-checkout: openapi/spec.json
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Compare pin with upstream main
+        run: |
+          git -C upstream log -1 --format='Upstream commit %H'
+          python3 scripts/contracts/refresh_openapi_manifest.py --check --spec upstream/openapi/spec.json

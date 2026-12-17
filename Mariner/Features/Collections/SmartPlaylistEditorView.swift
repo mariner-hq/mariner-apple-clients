@@ -2,8 +2,7 @@ import MarinerKit
 import SwiftUI
 
 /// Create or edit a smart playlist: name, primary sort and the shared browse
-/// filter chips. Existing unsupported rules are preserved unless the filter
-/// controls are changed.
+/// filter chips. The draft carries forward additional server rules.
 struct SmartPlaylistEditorView: View {
     let playlist: SmartPlaylist?
     let client: MarinerClient
@@ -11,9 +10,7 @@ struct SmartPlaylistEditorView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(SessionStore.self) private var session
     @State private var name: String
-    @State private var selectedSort: BrowseSort?
-    @State private var filter: BrowseFilter
-    @State private var initialFilter: BrowseFilter
+    @State private var draft: SmartPlaylistDraft
     @State private var showFilters = false
     @State private var store = SmartPlaylistsStore()
 
@@ -21,11 +18,8 @@ struct SmartPlaylistEditorView: View {
         self.playlist = playlist
         self.client = client
         self.onSaved = onSaved
-        let initial = BrowseFilter(json: playlist?.rules)
         _name = State(initialValue: playlist?.name ?? "")
-        _selectedSort = State(initialValue: playlist?.sorts?.first.flatMap { BrowseSort(rawValue: $0) })
-        _filter = State(initialValue: initial)
-        _initialFilter = State(initialValue: initial)
+        _draft = State(initialValue: SmartPlaylistDraft(playlist))
     }
 
     var body: some View {
@@ -42,13 +36,13 @@ struct SmartPlaylistEditorView: View {
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(MarinerPalette.textMuted)
                         Menu {
-                            Button(strings.smartPlaylists.defaultSort) { selectedSort = nil }
+                            Button(strings.smartPlaylists.defaultSort) { draft.primarySort = nil }
                             ForEach(BrowseSort.allCases) { option in
-                                Button(option.displayLabel) { selectedSort = option }
+                                Button(option.displayLabel) { draft.primarySort = option.rawValue }
                             }
                         } label: {
                             HStack {
-                                Text(selectedSort?.displayLabel ?? strings.smartPlaylists.defaultSort)
+                                Text(sortSummary)
                                     .font(.subheadline.weight(.semibold))
                                     .foregroundStyle(MarinerPalette.textFoam)
                                 Spacer()
@@ -114,8 +108,8 @@ struct SmartPlaylistEditorView: View {
             }
         }
         .sheet(isPresented: $showFilters) {
-            BrowseFilterSheet(filter: filter) { updated in
-                filter = updated
+            BrowseFilterSheet(filter: draft.filter) { updated in
+                draft.filter = updated
             }
         }
         .onChange(of: store.authExpired) { _, expired in
@@ -126,8 +120,17 @@ struct SmartPlaylistEditorView: View {
         }
     }
 
+    private var sortSummary: String {
+        let labels = draft.sorts.map { BrowseSort(rawValue: $0)?.displayLabel ?? $0 }
+        return labels.isEmpty ? strings.smartPlaylists.defaultSort : labels.joined(separator: " · ")
+    }
+
     private var filterSummary: String {
+        let filter = draft.filter
         var parts: [String] = []
+        if draft.retainedRuleCount > 0 {
+            parts.append("\(strings.browse.filters): \(draft.retainedRuleCount)")
+        }
         if let kind = filter.kind {
             switch kind {
             case "movie": parts.append(strings.libraryTypes.movie)
@@ -155,20 +158,13 @@ struct SmartPlaylistEditorView: View {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, !store.isMutating else { return }
 
-        let rules: JSONValue?
-        if let playlist, filter == initialFilter {
-            rules = playlist.rules
-        } else {
-            rules = filter.node?.jsonValue ?? .null
-        }
-        let sorts: [String]? = selectedSort.map { [$0.rawValue] } ?? []
-
+        let definition = draft
         Task {
             if await store.save(
                 editing: playlist,
                 name: trimmed,
-                rules: rules,
-                sorts: sorts,
+                rules: definition.rules,
+                sorts: definition.sorts,
                 client: client
             ) != nil {
                 onSaved()

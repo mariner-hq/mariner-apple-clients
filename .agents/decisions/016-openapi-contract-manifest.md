@@ -19,20 +19,26 @@ enforced_by:
 2. **Checked-in contract manifest.** `Fixtures/openapi-used.json` is generated
    from the server OpenAPI spec by
    `scripts/contracts/refresh_openapi_manifest.py` and pins every used
-   endpoint and DTO field. `Fixtures/openapi-dto-fixtures.json` provides one
-   decoding fixture per manifest DTO.
+   endpoint's parameters, body and responses plus their transitive schemas,
+   including required fields, types, nulls, unions, enums and array items.
+   `Fixtures/openapi-dto-fixtures.json` provides projected decoding fixtures.
 3. **Contract tests.** `ContractTests` fail when client endpoint samples,
    manifest endpoints or DTO fixtures drift, and decode every manifest DTO
    fixture into its Swift model.
-4. **Offline verification.** Builds and tests must not depend on a sibling
-   server checkout; refreshing the manifest is an explicit local/CI step with
-   `MARINER_OPENAPI_SPEC` or the default server spec path.
+4. **Offline verification.** `--pinned` checks Swift DTOs and fixtures against
+   the committed schema slice. Builds never discover another checkout or
+   fetch a spec. An explicit `MARINER_OPENAPI_SPEC` requires a valid matching
+   file. Run the generator with `--spec PATH --check` to compare and review
+   drift, then `--spec PATH` to refresh after reconciling changes.
+5. **Upstream evidence.** The scheduled/manual `upstream-contract.yml` job
+   compares GitHub main independently and logs the server revision, spec
+   digest and any diff. Offline verification does not imply upstream parity.
 
 ## Enforcement
 
 - `scripts/adr/guards/adr-016.sh` -- verifies the endpoint catalog, manifest,
   DTO fixtures, refresh script and contract tests exist and stay structurally
-  aligned; runs `--check` when a server spec is available.
+  aligned; runs negative mutation probes and `--check` for an explicit spec.
 - `Packages/MarinerKit/Tests/MarinerKitTests/ContractTests.swift` -- endpoint
   and decoding contract assertions.
 
