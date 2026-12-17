@@ -71,9 +71,9 @@ struct PartyLivePlayerView: View {
                 .font(.subheadline)
                 .foregroundStyle(MarinerPalette.textMuted)
         }
-        .padding(20)
+        .padding(MarinerSpacing.xl)
         .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
+            RoundedRectangle(cornerRadius: MarinerRadius.large, style: .continuous)
                 .fill(MarinerPalette.overlayScrim)
         )
     }
@@ -114,13 +114,13 @@ struct PartyLivePlayerView: View {
             .buttonStyle(PrimaryButtonStyle())
             .frame(maxWidth: 220)
         }
-        .padding(20)
+        .padding(MarinerSpacing.xl)
         .frame(maxWidth: 320)
         .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
+            RoundedRectangle(cornerRadius: MarinerRadius.large, style: .continuous)
                 .fill(MarinerPalette.overlayScrim)
         )
-        .padding(.horizontal, 24)
+        .padding(.horizontal, MarinerSpacing.xxl)
     }
 
     private var endedOverlay: some View {
@@ -135,12 +135,12 @@ struct PartyLivePlayerView: View {
             Button(strings.common.close, action: close)
                 .buttonStyle(SecondaryButtonStyle())
         }
-        .padding(24)
+        .padding(MarinerSpacing.xxl)
         .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
+            RoundedRectangle(cornerRadius: MarinerRadius.large, style: .continuous)
                 .fill(MarinerPalette.overlayScrim)
         )
-        .padding(.horizontal, 24)
+        .padding(.horizontal, MarinerSpacing.xxl)
     }
 
     private func errorOverlay(message: String) -> some View {
@@ -155,13 +155,13 @@ struct PartyLivePlayerView: View {
             Button(strings.common.close, action: close)
                 .buttonStyle(SecondaryButtonStyle())
         }
-        .padding(24)
+        .padding(MarinerSpacing.xxl)
         .frame(maxWidth: 340)
         .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
+            RoundedRectangle(cornerRadius: MarinerRadius.large, style: .continuous)
                 .fill(MarinerPalette.overlayScrim)
         )
-        .padding(.horizontal, 24)
+        .padding(.horizontal, MarinerSpacing.xxl)
     }
 
     private var playerControls: some View {
@@ -212,8 +212,8 @@ struct PartyLivePlayerView: View {
                 }
                 .accessibilityLabel(strings.party.chatTitle)
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 12)
+            .padding(.horizontal, MarinerSpacing.lg)
+            .padding(.top, MarinerSpacing.md)
 
             Spacer()
 
@@ -221,10 +221,10 @@ struct PartyLivePlayerView: View {
                 Text(error)
                     .font(.footnote)
                     .foregroundStyle(MarinerPalette.error)
-                    .padding(.horizontal, 14)
+                    .padding(.horizontal, MarinerSpacing.compact)
                     .padding(.vertical, 6)
                     .background(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        RoundedRectangle(cornerRadius: MarinerRadius.small, style: .continuous)
                             .fill(MarinerPalette.overlayScrim)
                     )
             }
@@ -265,11 +265,11 @@ struct PartyLivePlayerView: View {
             Text("\(MediaFormatting.clockText(seconds: model.position)) / \(MediaFormatting.clockText(seconds: model.duration))")
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(MarinerPalette.onMedia)
-                .padding(.horizontal, 12)
+                .padding(.horizontal, MarinerSpacing.md)
                 .padding(.vertical, 5)
                 .background(Capsule().fill(MarinerPalette.overlayScrim))
                 .padding(.top, 6)
-                .padding(.bottom, 24)
+                .padding(.bottom, MarinerSpacing.xxl)
         }
     }
 
@@ -303,7 +303,7 @@ private struct PartyChatView: View {
                                     .id(message.id)
                             }
                         }
-                        .padding(16)
+                        .padding(MarinerSpacing.lg)
                     }
                     .onChange(of: model.detail?.recentChat.last?.id) { _, id in
                         if let id {
@@ -325,15 +325,15 @@ private struct PartyChatView: View {
                         .accessibilityLabel(emoji)
                     }
                 }
-                .padding(.horizontal, 12)
+                .padding(.horizontal, MarinerSpacing.md)
                 .padding(.vertical, 6)
 
                 HStack(spacing: 8) {
                     TextField(strings.party.chatPlaceholder, text: $draft, axis: .vertical)
                         .lineLimit(1...4)
                         .textFieldStyle(.plain)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 10)
+                        .padding(.horizontal, MarinerSpacing.md)
+                        .padding(.vertical, MarinerSpacing.ten)
                         .frame(minHeight: 44)
                         .background(
                             RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -348,7 +348,7 @@ private struct PartyChatView: View {
                     .frame(width: 88)
                     .disabled(isSending || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
-                .padding(12)
+                .padding(MarinerSpacing.md)
             }
             .marinerScreenBackground()
             .navigationTitle(strings.party.chatTitle)
@@ -384,7 +384,7 @@ private struct PartyChatView: View {
             }
             Spacer(minLength: 0)
         }
-        .padding(10)
+        .padding(MarinerSpacing.ten)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: 10, style: .continuous)

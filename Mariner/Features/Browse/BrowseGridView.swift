@@ -37,8 +37,8 @@ struct BrowseGridView: View {
     var body: some View {
         ScrollView {
             content
-                .padding(.horizontal, 20)
-                .padding(.top, 8)
+                .padding(.horizontal, MarinerSpacing.xl)
+                .padding(.top, MarinerSpacing.sm)
                 .padding(.bottom, 32)
         }
         .scrollIndicators(.hidden)
@@ -153,7 +153,7 @@ struct BrowseGridView: View {
                                     }
                                     .font(.footnote.weight(.semibold))
                                     .foregroundStyle(MarinerPalette.textFoam)
-                                    .padding(.horizontal, 12)
+                                    .padding(.horizontal, MarinerSpacing.md)
                                     .frame(minHeight: 44)
                                     .background(
                                         Capsule().fill(MarinerPalette.accent.opacity(0.18))
@@ -292,10 +292,10 @@ struct BrowseGridView: View {
             Button(strings.common.tryAgain, action: retry)
                 .buttonStyle(SecondaryButtonStyle())
         }
-        .padding(12)
+        .padding(MarinerSpacing.md)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
+            RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
                 .fill(MarinerPalette.error.opacity(0.1))
         )
     }
@@ -309,9 +309,9 @@ private struct BrowseListRow: View {
         HStack(spacing: 12) {
             RemoteImage(path: data.artPath, client: client)
                 .frame(width: 56, height: 84)
-                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: MarinerRadius.tiny, style: .continuous))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    RoundedRectangle(cornerRadius: MarinerRadius.tiny, style: .continuous)
                         .stroke(MarinerPalette.outlineVariant.opacity(0.35), lineWidth: 1)
                 )
             VStack(alignment: .leading, spacing: 3) {
@@ -332,14 +332,14 @@ private struct BrowseListRow: View {
                 .foregroundStyle(MarinerPalette.textMuted)
                 .accessibilityHidden(true)
         }
-        .padding(10)
+        .padding(MarinerSpacing.ten)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
+            RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
                 .fill(MarinerPalette.surfaceContainer)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
+            RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
                 .stroke(MarinerPalette.outlineVariant.opacity(0.35), lineWidth: 1)
         )
         .accessibilityElement(children: .combine)

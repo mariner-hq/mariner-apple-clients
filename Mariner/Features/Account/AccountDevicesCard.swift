@@ -41,11 +41,11 @@ struct AccountDevicesCard: View {
                     }
                 }
                 .background(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
                         .fill(MarinerPalette.surfaceContainer)
                 )
                 .overlay(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
                         .stroke(MarinerPalette.outlineVariant.opacity(0.35), lineWidth: 1)
                 )
             }
@@ -138,8 +138,8 @@ struct AccountDevicesCard: View {
             }
             .accessibilityLabel(device.displayName)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .padding(.horizontal, MarinerSpacing.compact)
+        .padding(.vertical, MarinerSpacing.ten)
     }
 
     private func saveRename() {

@@ -21,8 +21,8 @@ struct PartyLobbyView: View {
     var body: some View {
         ScrollView {
             content
-                .padding(.horizontal, 20)
-                .padding(.top, 8)
+                .padding(.horizontal, MarinerSpacing.xl)
+                .padding(.top, MarinerSpacing.sm)
                 .padding(.bottom, 32)
         }
         .scrollIndicators(.hidden)
@@ -122,7 +122,7 @@ struct PartyLobbyView: View {
                         Text(detail.isLive ? strings.party.live : strings.party.lobby)
                             .font(.caption2.weight(.bold))
                             .foregroundStyle(detail.isLive ? MarinerPalette.onPrimary : MarinerPalette.textFoam)
-                            .padding(.horizontal, 8)
+                            .padding(.horizontal, MarinerSpacing.sm)
                             .padding(.vertical, 3)
                             .background(
                                 Capsule().fill(
@@ -217,7 +217,7 @@ struct PartyLobbyView: View {
                         .foregroundStyle(MarinerPalette.onPrimary)
                         .frame(maxWidth: .infinity, minHeight: 50)
                         .background(
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
                                 .fill(MarinerPalette.accent)
                         )
                     }
@@ -280,13 +280,13 @@ struct PartyLobbyView: View {
                 .foregroundStyle(seat.ready ? MarinerPalette.accent : MarinerPalette.textMuted)
             }
         }
-        .padding(12)
+        .padding(MarinerSpacing.md)
         .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
+            RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
                 .fill(MarinerPalette.surfaceContainer)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
+            RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
                 .stroke(MarinerPalette.outlineVariant.opacity(0.35), lineWidth: 1)
         )
         .accessibilityElement(children: .combine)

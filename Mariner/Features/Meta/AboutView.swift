@@ -38,7 +38,7 @@ struct AboutView: View {
                     .font(.caption)
                     .foregroundStyle(MarinerPalette.textMuted)
             }
-            .padding(20)
+            .padding(MarinerSpacing.xl)
             .frame(maxWidth: .infinity)
         }
         .scrollIndicators(.hidden)

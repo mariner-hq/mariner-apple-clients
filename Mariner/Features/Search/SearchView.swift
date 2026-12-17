@@ -8,13 +8,13 @@ struct SearchView: View {
     @State private var query = ""
     @State private var filter = "all"
 
-    private let filters = ["all", "movie", "tv", "music"]
+    private let filters = ["all", "movie", "tv"]
 
     var body: some View {
         ScrollView {
             content
-                .padding(.horizontal, 20)
-                .padding(.top, 8)
+                .padding(.horizontal, MarinerSpacing.xl)
+                .padding(.top, MarinerSpacing.sm)
                 .padding(.bottom, 32)
         }
         .scrollIndicators(.hidden)
@@ -44,7 +44,6 @@ struct SearchView: View {
         switch value {
         case "movie": strings.libraryTypes.movie
         case "tv": strings.libraryTypes.tv
-        case "music": strings.libraryTypes.music
         default: strings.search.all
         }
     }
@@ -57,7 +56,7 @@ struct SearchView: View {
             }
         }
         .pickerStyle(.segmented)
-        .padding(.bottom, 12)
+        .padding(.bottom, MarinerSpacing.md)
 
         if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             MarinerMessageView(
@@ -91,7 +90,7 @@ struct SearchView: View {
                         .foregroundStyle(MarinerPalette.accent)
                 }
                 .buttonStyle(.plain)
-                .padding(.vertical, 4)
+                .padding(.vertical, MarinerSpacing.xs)
             }
             if results.items.isEmpty && results.people.isEmpty {
                 MarinerMessageView(
@@ -125,7 +124,7 @@ struct SearchView: View {
                             .buttonStyle(.plain)
                         }
                     }
-                    .padding(.top, 8)
+                    .padding(.top, MarinerSpacing.sm)
                 }
                 if let loadMoreError = store.loadMoreError {
                     Text(loadMoreError)
@@ -178,13 +177,13 @@ struct PersonRowView: View {
                 .foregroundStyle(MarinerPalette.textMuted)
                 .accessibilityHidden(true)
         }
-        .padding(12)
+        .padding(MarinerSpacing.md)
         .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
+            RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
                 .fill(MarinerPalette.surfaceContainer)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
+            RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
                 .stroke(MarinerPalette.outlineVariant.opacity(0.35), lineWidth: 1)
         )
         .accessibilityElement(children: .combine)

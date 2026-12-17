@@ -108,10 +108,10 @@ private struct SeasonDetailContent: View {
                                 Button(strings.common.tryAgain, action: onLoadMore)
                                     .buttonStyle(SecondaryButtonStyle())
                             }
-                            .padding(12)
+                            .padding(MarinerSpacing.md)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .background(
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
                                     .fill(MarinerPalette.error.opacity(0.1))
                             )
                         }
@@ -119,7 +119,7 @@ private struct SeasonDetailContent: View {
                         if hasMore {
                             LoadMoreButton(isLoading: isLoadingMore, action: onLoadMore)
                                 .frame(maxWidth: .infinity)
-                                .padding(.top, 4)
+                                .padding(.top, MarinerSpacing.xs)
                         }
                     }
                 }

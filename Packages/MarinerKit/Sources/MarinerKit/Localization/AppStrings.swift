@@ -269,6 +269,7 @@ public struct AppStrings: Sendable {
         public let selfHostedNote: String
         public let signInHint: String
         public let enterCredentials: String
+        public let cleartextWarning: String
     }
 
     public struct Home: Sendable {

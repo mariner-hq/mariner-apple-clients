@@ -54,13 +54,13 @@ struct DetailHeroView<Actions: View>: View {
                 HStack(alignment: .bottom, spacing: 14) {
                     RemoteImage(path: posterPath ?? backdropPath, client: client)
                         .frame(width: 96, height: 144)
-                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: MarinerRadius.small, style: .continuous))
                         .background(
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            RoundedRectangle(cornerRadius: MarinerRadius.small, style: .continuous)
                                 .fill(MarinerPalette.surfaceContainer)
                         )
                         .overlay(
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            RoundedRectangle(cornerRadius: MarinerRadius.small, style: .continuous)
                                 .stroke(MarinerPalette.outlineVariant.opacity(0.45), lineWidth: 1)
                         )
 
@@ -85,8 +85,8 @@ struct DetailHeroView<Actions: View>: View {
                     }
                     Spacer(minLength: 0)
                 }
-                .padding(.horizontal, 20)
-                .padding(.bottom, 4)
+                .padding(.horizontal, MarinerSpacing.xl)
+                .padding(.bottom, MarinerSpacing.xs)
             }
             .frame(height: 280)
             .clipped()
@@ -96,11 +96,11 @@ struct DetailHeroView<Actions: View>: View {
                     .font(.body)
                     .foregroundStyle(MarinerPalette.onSurfaceVariant)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 20)
+                    .padding(.horizontal, MarinerSpacing.xl)
             }
 
             actions()
-                .padding(.horizontal, 20)
+                .padding(.horizontal, MarinerSpacing.xl)
         }
     }
 }
@@ -141,7 +141,7 @@ struct DetailSectionView<Content: View>: View {
             content()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 20)
+        .padding(.horizontal, MarinerSpacing.xl)
     }
 }
 
@@ -151,14 +151,14 @@ struct DetailCardView<Content: View>: View {
 
     var body: some View {
         content()
-            .padding(14)
+            .padding(MarinerSpacing.compact)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
                     .fill(MarinerPalette.surfaceContainer)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
                     .stroke(MarinerPalette.outlineVariant.opacity(0.35), lineWidth: 1)
             )
     }
@@ -268,14 +268,14 @@ struct CastCrewSectionView: View {
                         Text(strings.detail.cast)
                             .font(MarinerTypography.sectionTitle)
                             .foregroundStyle(MarinerPalette.textFoam)
-                            .padding(.horizontal, 20)
+                            .padding(.horizontal, MarinerSpacing.xl)
                         ScrollView(.horizontal, showsIndicators: false) {
                             LazyHStack(alignment: .top, spacing: 12) {
                                 ForEach(Array(cast.prefix(16))) { member in
                                     CastCardView(member: member, client: client)
                                 }
                             }
-                            .padding(.horizontal, 20)
+                            .padding(.horizontal, MarinerSpacing.xl)
                         }
                     }
                 }
@@ -363,14 +363,14 @@ struct EpisodeRowView: View {
                     .clipped()
                 if let progress = item.progressFraction {
                     ProgressLine(value: progress)
-                        .padding(.horizontal, 4)
-                        .padding(.bottom, 4)
+                        .padding(.horizontal, MarinerSpacing.xs)
+                        .padding(.bottom, MarinerSpacing.xs)
                 }
             }
             .frame(width: 118, height: 66)
-            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: MarinerRadius.small, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                RoundedRectangle(cornerRadius: MarinerRadius.small, style: .continuous)
                     .stroke(MarinerPalette.outlineVariant.opacity(0.4), lineWidth: 1)
             )
 
@@ -433,9 +433,9 @@ struct SeasonRowView: View {
         HStack(spacing: 12) {
             RemoteImage(path: season.posterUrl ?? season.backdropUrl, client: client)
                 .frame(width: 64, height: 96)
-                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: MarinerRadius.small, style: .continuous))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    RoundedRectangle(cornerRadius: MarinerRadius.small, style: .continuous)
                         .stroke(MarinerPalette.outlineVariant.opacity(0.4), lineWidth: 1)
                 )
 
@@ -462,14 +462,14 @@ struct SeasonRowView: View {
                 .foregroundStyle(MarinerPalette.textMuted)
                 .accessibilityHidden(true)
         }
-        .padding(12)
+        .padding(MarinerSpacing.md)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
+            RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
                 .fill(MarinerPalette.surfaceContainer)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
+            RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
                 .stroke(MarinerPalette.outlineVariant.opacity(0.35), lineWidth: 1)
         )
         .accessibilityElement(children: .combine)
@@ -485,10 +485,10 @@ struct AccentActionLabel: View {
         Label(title, systemImage: systemImage)
             .font(MarinerTypography.subheadlineSemibold)
             .foregroundStyle(MarinerPalette.onPrimary)
-            .padding(.horizontal, 16)
+            .padding(.horizontal, MarinerSpacing.lg)
             .frame(minHeight: 44)
             .background(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
                     .fill(MarinerPalette.accent)
             )
     }
@@ -515,14 +515,14 @@ struct FavoriteButton: View {
                     .font(MarinerTypography.subheadlineSemibold)
             }
             .foregroundStyle(isFavorite ? MarinerPalette.onPrimary : MarinerPalette.textFoam)
-            .padding(.horizontal, 16)
+            .padding(.horizontal, MarinerSpacing.lg)
             .frame(minHeight: 44)
             .background(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
                     .fill(isFavorite ? MarinerPalette.accent : MarinerPalette.surfaceContainer)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
                     .stroke(
                         isFavorite ? MarinerPalette.accent.opacity(0) : MarinerPalette.outlineVariant.opacity(0.8),
                         lineWidth: 1

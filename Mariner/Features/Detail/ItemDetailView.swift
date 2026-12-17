@@ -100,7 +100,12 @@ struct ItemDetailView: View {
                     }
                 },
                 onToggleFavorite: {
-                    Task { await store.toggleFavorite(client: client) }
+                    Task {
+                        await store.toggleFavorite(client: client)
+                        if store.favoriteError == nil {
+                            NotificationCenter.default.post(name: .homeFeedDidChange, object: nil)
+                        }
+                    }
                 }
             )
         }
@@ -146,11 +151,11 @@ private struct ItemDetailContent: View {
                             .foregroundStyle(MarinerPalette.textFoam)
                             .frame(width: 44, height: 44)
                             .background(
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
                                     .fill(MarinerPalette.surfaceContainer)
                             )
                             .overlay(
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
                                     .stroke(MarinerPalette.outlineVariant.opacity(0.8), lineWidth: 1)
                             )
                     }

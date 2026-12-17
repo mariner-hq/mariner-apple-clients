@@ -66,12 +66,12 @@ struct WelcomeTourView: View {
                 }
                 .buttonStyle(SecondaryButtonStyle())
                 .overlay(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
                         .stroke(MarinerPalette.accent.opacity(0.8), lineWidth: 1)
                 )
             }
         }
-        .padding(24)
+        .padding(MarinerSpacing.xxl)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(MarinerPalette.background.ignoresSafeArea())
     }

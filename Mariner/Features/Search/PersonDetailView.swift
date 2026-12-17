@@ -22,8 +22,8 @@ struct PersonDetailView: View {
                 header
                 creditsContent
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 8)
+            .padding(.horizontal, MarinerSpacing.xl)
+            .padding(.top, MarinerSpacing.sm)
             .padding(.bottom, 32)
         }
         .scrollIndicators(.hidden)
@@ -110,7 +110,7 @@ struct PersonDetailView: View {
                     Task { await credits.loadMore(client: client) }
                 }
                 .frame(maxWidth: .infinity)
-                .padding(.top, 4)
+                .padding(.top, MarinerSpacing.xs)
             }
         }
     }

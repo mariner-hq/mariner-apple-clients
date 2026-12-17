@@ -34,27 +34,25 @@ final class PlayerModel {
     private(set) var resumePromptPosition: Double?
     private(set) var didFinish = false
 
-    @ObservationIgnored private let player = AVPlayer()
+    @ObservationIgnored let player = AVPlayer()
     @ObservationIgnored private let clientSessionId = UUID().uuidString
     @ObservationIgnored private var statusObservation: NSKeyValueObservation?
     @ObservationIgnored private var timeControlObservation: NSKeyValueObservation?
     @ObservationIgnored private var timeObserver: Any?
     @ObservationIgnored private var endObserver: NSObjectProtocol?
     @ObservationIgnored private var failObserver: NSObjectProtocol?
-    @ObservationIgnored private var client: MarinerClient?
+    @ObservationIgnored var client: MarinerClient?
     @ObservationIgnored private var itemId = ""
     @ObservationIgnored private var hlsSession: HlsSession?
     @ObservationIgnored private var windowStart: Double = 0
     @ObservationIgnored private var contentDuration: Double = 0
     @ObservationIgnored private var pendingResume: Double = 0
-    @ObservationIgnored private var lastSavedPosition: Double = -1
-    @ObservationIgnored private var isSaving = false
     @ObservationIgnored private var tornDown = false
     @ObservationIgnored private var subtitleCues: [VttCue] = []
     @ObservationIgnored private var extrasTask: Task<Void, Never>?
-    @ObservationIgnored var markerPollTask: Task<Void, Never>?
-    @ObservationIgnored var trickplayPollTask: Task<Void, Never>?
-    @ObservationIgnored private let systemIntegration = PlayerSystemIntegration()
+    @ObservationIgnored let systemIntegration = PlayerSystemIntegration()
+    @ObservationIgnored private let extrasPoller = PlayerExtrasPoller()
+    @ObservationIgnored private let progressRecorder = PlaybackProgressRecorder()
     @ObservationIgnored private(set) var settings = PlaybackPreferences()
     @ObservationIgnored private var offlineItem: MediaItem?
     @ObservationIgnored private var offlineURL: URL?
@@ -68,10 +66,6 @@ final class PlayerModel {
 
     var avPlayer: AVPlayer { player }
 
-    var isTornDownForPolling: Bool { tornDown }
-    func storeMarkers(_ value: MarkersResponse) { markers = value }
-    func storeTrickplayValue(_ value: TrickplayManifest) { trickplay = value }
-    func markAuthExpiredFromPolling() { authExpired = true }
 
     // MARK: - Lifecycle
 
@@ -143,6 +137,7 @@ final class PlayerModel {
 
     private func resetForLoad() {
         tornDown = false
+        progressRecorder.reset()
         offlineItem = nil
         offlineURL = nil
         phase = .loading
@@ -153,7 +148,6 @@ final class PlayerModel {
         isPlaying = false
         isBuffering = true
         authExpired = false
-        lastSavedPosition = -1
         hlsSession = nil
         windowStart = 0
         contentDuration = 0
@@ -265,15 +259,17 @@ final class PlayerModel {
         systemIntegration.stop()
 
         guard let activeClient else { return }
-        Task {
-            if finalDuration > 0, finalPosition > 0 {
-                _ = try? await activeClient.updatePlaybackState(
-                    itemId: id,
-                    positionSeconds: finalPosition,
-                    durationSeconds: finalDuration
-                )
-            }
-            if let sessionId {
+        if finalDuration > 0, finalPosition > 0 {
+            progressRecorder.recordFinal(
+                client: activeClient,
+                itemId: id,
+                position: finalPosition,
+                duration: finalDuration,
+                onUnauthorized: { [weak self] in self?.authExpired = true }
+            )
+        }
+        if let sessionId {
+            Task {
                 try? await activeClient.endHlsSession(
                     sessionId: sessionId,
                     clientSessionId: sessionClientId
@@ -614,27 +610,14 @@ final class PlayerModel {
         if contentDuration > 0 {
             position = contentDuration
         }
-        if let client {
-            let id = itemId
-            let pos = position
-            let dur = contentDuration
-            guard dur > 0 else { return }
-            lastSavedPosition = pos
-            isSaving = true
-            Task { [weak self] in
-                defer { self?.isSaving = false }
-                do {
-                    _ = try await client.updatePlaybackState(
-                        itemId: id,
-                        positionSeconds: pos,
-                        durationSeconds: dur
-                    )
-                } catch MarinerError.unauthorized {
-                    self?.authExpired = true
-                } catch {
-                    // Best-effort save; playback already ended.
-                }
-            }
+        if let client, contentDuration > 0 {
+            progressRecorder.recordFinal(
+                client: client,
+                itemId: itemId,
+                position: position,
+                duration: contentDuration,
+                onUnauthorized: { [weak self] in self?.authExpired = true }
+            )
         }
         if settings.autoplayNext, let next = nextUp, let activeClient = client {
             Task { [weak self] in
@@ -644,70 +627,22 @@ final class PlayerModel {
     }
 
     private func maybeSaveProgress() {
-        guard !tornDown, !isSaving, contentDuration > 0, position > 0,
-              let client else { return }
-        guard abs(position - lastSavedPosition) >= 5 else { return }
-        lastSavedPosition = position
-        let id = itemId
-        let pos = position
-        let dur = contentDuration
-        isSaving = true
-        Task { [weak self] in
-            defer { self?.isSaving = false }
-            do {
-                _ = try await client.updatePlaybackState(
-                    itemId: id,
-                    positionSeconds: pos,
-                    durationSeconds: dur
-                )
-            } catch MarinerError.unauthorized {
-                self?.authExpired = true
-            } catch {
-                // Resume saves are best-effort and retried on the next tick.
-            }
-        }
-    }
-
-    // MARK: - System integration
-
-    private func configureSystemIntegration() {
-        systemIntegration.start(
-            player: player,
-            onPlay: { [weak self] in
-                self?.togglePlayback()
-            },
-            onPause: { [weak self] in
-                self?.player.pause()
-            },
-            onSeek: { [weak self] target in
-                guard let self, let client = self.client else { return }
-                Task { @MainActor [weak self] in
-                    await self?.seek(to: target, client: client)
-                }
-            }
-        )
-        updateSystemNowPlaying()
-    }
-
-    private func updateSystemNowPlaying() {
-        systemIntegration.updateNowPlaying(
-            title: item?.displayTitle,
-            subtitle: item?.contextLabel,
+        guard !tornDown, contentDuration > 0, position > 0, let client else { return }
+        progressRecorder.recordIfNeeded(
+            client: client,
+            itemId: itemId,
             position: position,
-            duration: duration,
-            isPlaying: isPlaying
+            duration: contentDuration,
+            onUnauthorized: { [weak self] in self?.authExpired = true }
         )
     }
 
-    // MARK: - Extras    // MARK: - Extras
+    // MARK: - Extras
 
     private func cancelExtras() {
         extrasTask?.cancel()
         extrasTask = nil
-        markerPollTask?.cancel()
-        markerPollTask = nil
-        trickplayPollTask?.cancel()
-        trickplayPollTask = nil
+        extrasPoller.cancel()
     }
 
     private func loadExtras(itemId: String, client: MarinerClient) async {
@@ -729,7 +664,15 @@ final class PlayerModel {
             guard !tornDown, !Task.isCancelled else { return }
             markers = response
             if response.isAnalysisPending {
-                startMarkerPolling(itemId: itemId, client: client)
+                extrasPoller.startMarkerPolling(
+                    itemId: itemId,
+                    client: client,
+                    onMarkers: { [weak self] updated in
+                        guard let self, !self.tornDown else { return }
+                        self.markers = updated
+                    },
+                    onUnauthorized: { [weak self] in self?.authExpired = true }
+                )
             }
         } catch MarinerError.unauthorized {
             authExpired = true
@@ -742,7 +685,15 @@ final class PlayerModel {
                 guard !tornDown else { return }
                 trickplay = manifest
             } else if !Task.isCancelled {
-                startTrickplayPolling(itemId: itemId, client: client)
+                extrasPoller.startTrickplayPolling(
+                    itemId: itemId,
+                    client: client,
+                    onManifest: { [weak self] manifest in
+                        guard let self, !self.tornDown else { return }
+                        self.trickplay = manifest
+                    },
+                    onUnauthorized: { [weak self] in self?.authExpired = true }
+                )
             }
         } catch {
             // Trickplay is optional.

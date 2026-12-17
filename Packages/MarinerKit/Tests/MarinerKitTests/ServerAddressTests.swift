@@ -34,4 +34,14 @@ struct ServerAddressTests {
         #expect(ServerAddress.normalize("ftp://example.com") == nil)
         #expect(ServerAddress.normalize("http://") == nil)
     }
+
+    @Test("flags cleartext non-local servers but not loopback or local names")
+    func cleartextRemote() {
+        #expect(!ServerAddress.isCleartextRemote("http://localhost:7797"))
+        #expect(!ServerAddress.isCleartextRemote("http://127.0.0.1:7797"))
+        #expect(!ServerAddress.isCleartextRemote("http://media.local:7797"))
+        #expect(!ServerAddress.isCleartextRemote("https://media.example.com"))
+        #expect(ServerAddress.isCleartextRemote("http://media.example.com:7797"))
+        #expect(!ServerAddress.isCleartextRemote("not a url"))
+    }
 }

@@ -22,7 +22,7 @@ struct CollectionDetailView: View {
                 Text(errorMessage)
                     .font(.footnote)
                     .foregroundStyle(MarinerPalette.error)
-                    .padding(.horizontal, 20)
+                    .padding(.horizontal, MarinerSpacing.xl)
                     .padding(.top, 6)
             }
             BrowseGridView(

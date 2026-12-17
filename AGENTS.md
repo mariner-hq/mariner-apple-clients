@@ -32,7 +32,9 @@ project.yml                 Xcode project source of truth; run `xcodegen generat
 Mariner/                    iOS app target (SwiftUI, Swift 6 strict concurrency)
   App/                      MarinerApp, RootView + MainTabView
   Design/                   Shared chrome (components, fields, message states)
-  Features/<Feature>/       Auth, Home, Browse, Detail, Player, Account, Shared -- feature-owned files
+  Features/<Feature>/       Auth, Home, Libraries, Browse, Detail, Search,
+                            Collections, Downloads, Party, Player, Account,
+                            Activity, Favorites, More, Meta, Onboarding, Shared
   Resources/                Info.plist, Assets.xcassets (AppIcon, Port Light, colors)
 Packages/MarinerKit/        Shared Swift package for iOS / macOS / tvOS
   Sources/MarinerKit/

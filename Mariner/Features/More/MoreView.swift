@@ -37,7 +37,7 @@ struct MoreView: View {
                     Text(strings.tabs.more)
                         .font(MarinerTypography.screenTitle)
                         .foregroundStyle(MarinerPalette.textFoam)
-                        .padding(.top, 4)
+                        .padding(.top, MarinerSpacing.xs)
 
                     LazyVStack(spacing: 10) {
                         ForEach(destinations) { destination in
@@ -61,13 +61,13 @@ struct MoreView: View {
                                         .foregroundStyle(MarinerPalette.textMuted)
                                         .accessibilityHidden(true)
                                 }
-                                .padding(14)
+                                .padding(MarinerSpacing.compact)
                                 .background(
-                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
                                         .fill(MarinerPalette.surfaceContainer)
                                 )
                                 .overlay(
-                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
                                         .stroke(MarinerPalette.outlineVariant.opacity(0.35), lineWidth: 1)
                                 )
                                 .accessibilityElement(children: .combine)
@@ -76,7 +76,7 @@ struct MoreView: View {
                         }
                     }
                 }
-                .padding(.horizontal, 20)
+                .padding(.horizontal, MarinerSpacing.xl)
                 .padding(.bottom, 32)
             }
             .scrollIndicators(.hidden)

@@ -80,15 +80,15 @@ struct PlayerControlsView: View {
             if let modeLabel = model.modeLabel {
                 Text(modeLabel)
                     .font(.caption2.weight(.semibold))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
+                    .padding(.horizontal, MarinerSpacing.sm)
+                    .padding(.vertical, MarinerSpacing.xs)
                     .background(Capsule().fill(MarinerPalette.overlayScrim.opacity(0.7)))
                     .accessibilityLabel(strings.playbackMode(modeLabel))
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 8)
-        .padding(.bottom, 24)
+        .padding(.horizontal, MarinerSpacing.lg)
+        .padding(.top, MarinerSpacing.sm)
+        .padding(.bottom, MarinerSpacing.xxl)
     }
 
     private var bottomBar: some View {
@@ -96,9 +96,9 @@ struct PlayerControlsView: View {
             if let manifest = model.trickplay, let scrubValue {
                 TrickplayPreviewView(manifest: manifest, client: client, seconds: scrubValue)
                     .frame(width: 160, height: 90)
-                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: MarinerRadius.small, style: .continuous))
                     .overlay(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        RoundedRectangle(cornerRadius: MarinerRadius.small, style: .continuous)
                             .stroke(MarinerPalette.onMedia.opacity(0.3), lineWidth: 1)
                     )
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -170,10 +170,10 @@ struct PlayerControlsView: View {
                     .frame(width: 44, height: 44)
                     .accessibilityLabel(strings.player.airPlay)
             }
-            .padding(.bottom, 12)
+            .padding(.bottom, MarinerSpacing.md)
         }
-        .padding(.horizontal, 20)
-        .padding(.top, 24)
+        .padding(.horizontal, MarinerSpacing.xl)
+        .padding(.top, MarinerSpacing.xxl)
     }
 
     private var subtitleMenu: some View {

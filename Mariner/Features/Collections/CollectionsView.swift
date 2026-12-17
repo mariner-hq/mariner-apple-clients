@@ -13,8 +13,8 @@ struct CollectionsView: View {
     var body: some View {
         ScrollView {
             content
-                .padding(.horizontal, 20)
-                .padding(.top, 8)
+                .padding(.horizontal, MarinerSpacing.xl)
+                .padding(.top, MarinerSpacing.sm)
                 .padding(.bottom, 32)
         }
         .scrollIndicators(.hidden)
@@ -113,14 +113,14 @@ struct CollectionsView: View {
                                 }
                                 Spacer(minLength: 0)
                             }
-                            .padding(12)
+                            .padding(MarinerSpacing.md)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .background(
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
                                     .fill(MarinerPalette.surfaceContainer)
                             )
                             .overlay(
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
                                     .stroke(MarinerPalette.outlineVariant.opacity(0.35), lineWidth: 1)
                             )
                         }

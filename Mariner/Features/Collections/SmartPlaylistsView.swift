@@ -17,8 +17,8 @@ struct SmartPlaylistsView: View {
     var body: some View {
         ScrollView {
             content
-                .padding(.horizontal, 20)
-                .padding(.top, 8)
+                .padding(.horizontal, MarinerSpacing.xl)
+                .padding(.top, MarinerSpacing.sm)
                 .padding(.bottom, 32)
         }
         .scrollIndicators(.hidden)
@@ -117,14 +117,14 @@ struct SmartPlaylistsView: View {
                 .lineLimit(2)
             Spacer(minLength: 0)
         }
-        .padding(14)
+        .padding(MarinerSpacing.compact)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
+            RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
                 .fill(MarinerPalette.surfaceContainer)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
+            RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
                 .stroke(MarinerPalette.outlineVariant.opacity(0.35), lineWidth: 1)
         )
         .accessibilityElement(children: .combine)
@@ -177,8 +177,8 @@ struct SmartPlaylistDetailView: View {
     var body: some View {
         ScrollView {
             content
-                .padding(.horizontal, 20)
-                .padding(.top, 8)
+                .padding(.horizontal, MarinerSpacing.xl)
+                .padding(.top, MarinerSpacing.sm)
                 .padding(.bottom, 32)
         }
         .scrollIndicators(.hidden)
@@ -260,7 +260,7 @@ struct SmartPlaylistDetailView: View {
                     Task { await store.loadMore(client: client) }
                 }
                 .frame(maxWidth: .infinity)
-                .padding(.top, 12)
+                .padding(.top, MarinerSpacing.md)
             }
         }
     }

@@ -76,13 +76,13 @@ struct PosterCardView: View {
                         .padding(.bottom, 6)
                 }
             }
-            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: MarinerRadius.small, style: .continuous))
             .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                RoundedRectangle(cornerRadius: MarinerRadius.small, style: .continuous)
                     .fill(MarinerPalette.surfaceContainer)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                RoundedRectangle(cornerRadius: MarinerRadius.small, style: .continuous)
                     .stroke(MarinerPalette.outlineVariant.opacity(0.35), lineWidth: 1)
             )
 
@@ -134,16 +134,16 @@ struct WideCardView: View {
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(MarinerPalette.textFoam)
                     .lineLimit(2)
-                    .padding(10)
+                    .padding(MarinerSpacing.ten)
             }
             .frame(width: width, height: width * 9.0 / 16.0)
-            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: MarinerRadius.small, style: .continuous))
             .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                RoundedRectangle(cornerRadius: MarinerRadius.small, style: .continuous)
                     .fill(MarinerPalette.surfaceContainer)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                RoundedRectangle(cornerRadius: MarinerRadius.small, style: .continuous)
                     .stroke(MarinerPalette.outlineVariant.opacity(0.35), lineWidth: 1)
             )
 
@@ -219,16 +219,16 @@ struct SpotlightCardView: View {
                         .padding(.top, 6)
                 }
             }
-            .padding(20)
+            .padding(MarinerSpacing.xl)
         }
         .frame(maxWidth: .infinity)
         .frame(height: 340)
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: MarinerRadius.large, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
+            RoundedRectangle(cornerRadius: MarinerRadius.large, style: .continuous)
                 .stroke(MarinerPalette.outlineVariant.opacity(0.45), lineWidth: 1)
         )
-        .padding(.horizontal, 20)
+        .padding(.horizontal, MarinerSpacing.xl)
         .accessibilityElement(children: .combine)
     }
 }
@@ -244,14 +244,14 @@ struct MediaRowView<Item: Identifiable, Content: View>: View {
             Text(title)
                 .font(MarinerTypography.sectionTitle)
                 .foregroundStyle(MarinerPalette.textFoam)
-                .padding(.horizontal, 20)
+                .padding(.horizontal, MarinerSpacing.xl)
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: 12) {
                     ForEach(items) { item in
                         content(item)
                     }
                 }
-                .padding(.horizontal, 20)
+                .padding(.horizontal, MarinerSpacing.xl)
             }
         }
     }

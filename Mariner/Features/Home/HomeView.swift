@@ -10,7 +10,7 @@ struct HomeView: View {
         NavigationStack {
             ScrollView {
                 content
-                    .padding(.top, 8)
+                    .padding(.top, MarinerSpacing.sm)
                     .padding(.bottom, 32)
             }
             .scrollIndicators(.hidden)
@@ -22,6 +22,9 @@ struct HomeView: View {
             }
             .task {
                 await store.load(client: client)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .homeFeedDidChange)) { _ in
+                Task { await store.refresh(client: client) }
             }
         }
     }
@@ -55,29 +58,29 @@ private struct HomeLoadingView: View {
             Text(strings.welcome(displayName))
                 .font(MarinerTypography.screenTitle)
                 .foregroundStyle(MarinerPalette.textFoam)
-                .padding(.horizontal, 20)
+                .padding(.horizontal, MarinerSpacing.xl)
 
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
+            RoundedRectangle(cornerRadius: MarinerRadius.large, style: .continuous)
                 .fill(MarinerPalette.surfaceContainer.opacity(0.7))
                 .frame(height: 300)
-                .padding(.horizontal, 20)
+                .padding(.horizontal, MarinerSpacing.xl)
                 .accessibilityHidden(true)
 
             HStack(spacing: 12) {
                 ForEach(0..<3, id: \.self) { _ in
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    RoundedRectangle(cornerRadius: MarinerRadius.small, style: .continuous)
                         .fill(MarinerPalette.surfaceContainer.opacity(0.6))
                         .frame(width: 132, height: 198)
                         .accessibilityHidden(true)
                 }
             }
-            .padding(.horizontal, 20)
+            .padding(.horizontal, MarinerSpacing.xl)
             .frame(maxWidth: .infinity, alignment: .leading)
             .clipped()
 
             ProgressView()
                 .tint(MarinerPalette.accent)
-                .padding(.horizontal, 20)
+                .padding(.horizontal, MarinerSpacing.xl)
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(strings.home.loadingAccessibility)
@@ -106,8 +109,8 @@ private struct HomeFeedView: View {
             Text(strings.welcome(displayName))
                 .font(MarinerTypography.screenTitle)
                 .foregroundStyle(MarinerPalette.textFoam)
-                .padding(.horizontal, 20)
-                .padding(.top, 4)
+                .padding(.horizontal, MarinerSpacing.xl)
+                .padding(.top, MarinerSpacing.xs)
 
             if !feed.hasLibraries {
                 MarinerMessageView(

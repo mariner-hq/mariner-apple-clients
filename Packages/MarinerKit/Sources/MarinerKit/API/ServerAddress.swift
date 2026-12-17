@@ -34,4 +34,17 @@ public enum ServerAddress {
 
         return components.url
     }
+
+    /// True for a plain-HTTP address that is not loopback or `.local`; callers
+    /// show a warning before sending credentials over an untrusted network.
+    public static func isCleartextRemote(_ input: String) -> Bool {
+        guard let url = normalize(input),
+              url.scheme?.lowercased() == "http",
+              let host = url.host?.lowercased()
+        else { return false }
+        if host == "localhost" || host == "127.0.0.1" || host == "::1" || host.hasSuffix(".local") {
+            return false
+        }
+        return true
+    }
 }

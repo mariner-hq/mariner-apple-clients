@@ -17,7 +17,7 @@ struct AddToCollectionView: View {
                     HStack(spacing: 8) {
                         TextField(strings.collections.namePlaceholder, text: $newName)
                             .textFieldStyle(.plain)
-                            .padding(.horizontal, 12)
+                            .padding(.horizontal, MarinerSpacing.md)
                             .frame(minHeight: 44)
                             .background(
                                 RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -64,14 +64,14 @@ struct AddToCollectionView: View {
                                         Image(systemName: collection.containsTarget == true ? "checkmark.circle.fill" : "plus.circle")
                                             .foregroundStyle(MarinerPalette.accent)
                                     }
-                                    .padding(12)
+                                    .padding(MarinerSpacing.md)
                                     .frame(minHeight: 52)
                                     .background(
-                                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                        RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
                                             .fill(MarinerPalette.surfaceContainer)
                                     )
                                     .overlay(
-                                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                        RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
                                             .stroke(MarinerPalette.outlineVariant.opacity(0.35), lineWidth: 1)
                                     )
                                 }
@@ -81,7 +81,7 @@ struct AddToCollectionView: View {
                         }
                     }
                 }
-                .padding(20)
+                .padding(MarinerSpacing.xl)
             }
             .scrollIndicators(.hidden)
             .marinerScreenBackground()

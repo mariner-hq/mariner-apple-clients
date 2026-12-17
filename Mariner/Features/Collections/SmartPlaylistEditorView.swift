@@ -57,7 +57,7 @@ struct SmartPlaylistEditorView: View {
                                     .foregroundStyle(MarinerPalette.textMuted)
                             }
                             .frame(minHeight: 44)
-                            .padding(.horizontal, 12)
+                            .padding(.horizontal, MarinerSpacing.md)
                             .background(
                                 RoundedRectangle(cornerRadius: 10, style: .continuous)
                                     .fill(MarinerPalette.surfaceContainer)
@@ -101,7 +101,7 @@ struct SmartPlaylistEditorView: View {
                             || name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                     )
                 }
-                .padding(20)
+                .padding(MarinerSpacing.xl)
             }
             .scrollIndicators(.hidden)
             .marinerScreenBackground()

@@ -17,7 +17,7 @@ struct RoadmapView: View {
                         .foregroundStyle(MarinerPalette.accent)
                 }
             }
-            .padding(20)
+            .padding(MarinerSpacing.xl)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .scrollIndicators(.hidden)

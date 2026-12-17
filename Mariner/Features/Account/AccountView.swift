@@ -29,7 +29,7 @@ struct AccountView: View {
                     Text(strings.account.title)
                         .font(MarinerTypography.screenTitle)
                         .foregroundStyle(MarinerPalette.textFoam)
-                        .padding(.top, 4)
+                        .padding(.top, MarinerSpacing.xs)
 
                     AccountProfileCard(
                         user: user,
@@ -65,14 +65,14 @@ struct AccountView: View {
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(MarinerPalette.textMuted)
                         }
-                        .padding(14)
+                        .padding(MarinerSpacing.compact)
                         .frame(minHeight: 52)
                         .background(
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
                                 .fill(MarinerPalette.surfaceContainer)
                         )
                         .overlay(
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
                                 .stroke(MarinerPalette.outlineVariant.opacity(0.35), lineWidth: 1)
                         )
                     }
@@ -103,11 +103,11 @@ struct AccountView: View {
                         .foregroundStyle(MarinerPalette.error)
                         .frame(maxWidth: .infinity, minHeight: 50)
                         .background(
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
                                 .fill(MarinerPalette.error.opacity(0.1))
                         )
                         .overlay(
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
                                 .stroke(MarinerPalette.error.opacity(0.35), lineWidth: 1)
                         )
                     }
@@ -117,9 +117,9 @@ struct AccountView: View {
                         .font(.caption)
                         .foregroundStyle(MarinerPalette.textMuted)
                         .frame(maxWidth: .infinity, alignment: .center)
-                        .padding(.top, 8)
+                        .padding(.top, MarinerSpacing.sm)
                 }
-                .padding(.horizontal, 20)
+                .padding(.horizontal, MarinerSpacing.xl)
                 .padding(.bottom, 32)
             }
             .scrollIndicators(.hidden)
@@ -164,13 +164,13 @@ struct AccountView: View {
                 .foregroundStyle(MarinerPalette.textFoam)
         }
         .tint(MarinerPalette.accent)
-        .padding(14)
+        .padding(MarinerSpacing.compact)
         .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
+            RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
                 .fill(MarinerPalette.surfaceContainer)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
+            RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
                 .stroke(MarinerPalette.outlineVariant.opacity(0.35), lineWidth: 1)
         )
     }
@@ -185,7 +185,7 @@ struct AccountView: View {
                 ProgressView()
                     .tint(MarinerPalette.accent)
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 20)
+                    .padding(.vertical, MarinerSpacing.xl)
             } else if let catalogError = theme.catalogError {
                 errorBlock(catalogError) {
                     Task { await theme.loadCatalog(client: session.client) }
@@ -211,11 +211,11 @@ struct AccountView: View {
                     }
                 }
                 .background(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
                         .fill(MarinerPalette.surfaceContainer)
                 )
                 .overlay(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
                         .stroke(MarinerPalette.outlineVariant.opacity(0.35), lineWidth: 1)
                 )
 
@@ -254,11 +254,11 @@ struct AccountView: View {
                 }
             }
             .background(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
                     .fill(MarinerPalette.surfaceContainer)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
                     .stroke(MarinerPalette.outlineVariant.opacity(0.35), lineWidth: 1)
             )
 
@@ -306,14 +306,14 @@ struct AccountView: View {
                 .disabled(account.isUnlockingPin)
             }
         }
-        .padding(14)
+        .padding(MarinerSpacing.compact)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
+            RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
                 .fill(MarinerPalette.surfaceContainer)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
+            RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
                 .stroke(MarinerPalette.outlineVariant.opacity(0.35), lineWidth: 1)
         )
     }

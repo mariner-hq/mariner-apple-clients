@@ -17,7 +17,7 @@ struct PrimaryButtonStyle: ButtonStyle {
             .foregroundStyle(isEnabled ? MarinerPalette.onPrimary : MarinerPalette.textMuted)
             .frame(maxWidth: .infinity, minHeight: 50)
             .background(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
                     .fill(buttonBackground)
             )
             .scaleEffect(configuration.isPressed && isEnabled && !reduceMotion ? 0.985 : 1)
@@ -34,11 +34,11 @@ struct SecondaryButtonStyle: ButtonStyle {
             .padding(.horizontal, 18)
             .frame(minHeight: 44)
             .background(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
                     .fill(MarinerPalette.surfaceContainer.opacity(configuration.isPressed ? 0.7 : 1))
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
                     .stroke(MarinerPalette.outlineVariant.opacity(0.8), lineWidth: 1)
             )
     }
@@ -60,14 +60,14 @@ struct MarinerField<Content: View>: View {
                 .font(MarinerTypography.body)
                 .foregroundStyle(MarinerPalette.textFoam)
                 .tint(MarinerPalette.accent)
-                .padding(.horizontal, 14)
+                .padding(.horizontal, MarinerSpacing.compact)
                 .frame(minHeight: 50)
                 .background(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
                         .fill(MarinerPalette.surfaceContainer)
                 )
                 .overlay(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
                         .stroke(MarinerPalette.outlineVariant.opacity(0.7), lineWidth: 1)
                 )
         }
@@ -117,7 +117,7 @@ struct MarinerMessageView: View {
             if let actionTitle, let action {
                 Button(actionTitle, action: action)
                     .buttonStyle(SecondaryButtonStyle())
-                    .padding(.top, 4)
+                    .padding(.top, MarinerSpacing.xs)
             }
         }
         .padding(.horizontal, 32)
@@ -159,8 +159,8 @@ struct SettingsChoiceRow: View {
                         .tint(MarinerPalette.accent)
                 }
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
+            .padding(.horizontal, MarinerSpacing.compact)
+            .padding(.vertical, MarinerSpacing.md)
             .frame(minHeight: 44, alignment: .leading)
             .contentShape(Rectangle())
         }
@@ -237,7 +237,7 @@ struct TagChipView: View {
         Text(text)
             .font(.caption.weight(.medium))
             .foregroundStyle(MarinerPalette.onSurfaceVariant)
-            .padding(.horizontal, 10)
+            .padding(.horizontal, MarinerSpacing.ten)
             .padding(.vertical, 5)
             .background(
                 Capsule().fill(MarinerPalette.surfaceContainerHigh)

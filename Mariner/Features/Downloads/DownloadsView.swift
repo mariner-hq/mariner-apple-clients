@@ -11,8 +11,8 @@ struct DownloadsView: View {
     var body: some View {
         ScrollView {
             content
-                .padding(.horizontal, 20)
-                .padding(.top, 8)
+                .padding(.horizontal, MarinerSpacing.xl)
+                .padding(.top, MarinerSpacing.sm)
                 .padding(.bottom, 32)
         }
         .scrollIndicators(.hidden)
@@ -114,7 +114,7 @@ struct DownloadsView: View {
                             }
                             .font(.footnote.weight(.semibold))
                             .foregroundStyle(MarinerPalette.accent)
-                            .padding(.horizontal, 12)
+                            .padding(.horizontal, MarinerSpacing.md)
                             .frame(minHeight: 44)
                             .background(
                                 RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -153,13 +153,13 @@ struct DownloadsView: View {
                 .frame(minHeight: 44)
             }
         }
-        .padding(14)
+        .padding(MarinerSpacing.compact)
         .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
+            RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
                 .fill(MarinerPalette.surfaceContainer)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
+            RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
                 .stroke(MarinerPalette.outlineVariant.opacity(0.35), lineWidth: 1)
         )
     }

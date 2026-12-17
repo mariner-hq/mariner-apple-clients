@@ -9,8 +9,8 @@ struct FavoritesView: View {
     var body: some View {
         ScrollView {
             content
-                .padding(.horizontal, 20)
-                .padding(.top, 8)
+                .padding(.horizontal, MarinerSpacing.xl)
+                .padding(.top, MarinerSpacing.sm)
                 .padding(.bottom, 32)
         }
         .scrollIndicators(.hidden)
@@ -82,14 +82,14 @@ struct FavoritesView: View {
                 Text(error)
                     .font(.footnote)
                     .foregroundStyle(MarinerPalette.error)
-                    .padding(.top, 8)
+                    .padding(.top, MarinerSpacing.sm)
             }
             if store.hasMore {
                 LoadMoreButton(isLoading: store.isLoadingMore) {
                     Task { await store.loadMore(client: client) }
                 }
                 .frame(maxWidth: .infinity)
-                .padding(.top, 12)
+                .padding(.top, MarinerSpacing.md)
             }
         }
     }

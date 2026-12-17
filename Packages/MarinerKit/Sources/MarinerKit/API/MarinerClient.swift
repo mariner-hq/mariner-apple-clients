@@ -12,6 +12,7 @@ public struct MarinerClient: Sendable {
     public let token: String?
     public let deviceToken: String?
     public let userAgent: String
+    public let retryPolicy: RetryPolicy
     let session: URLSession
 
     /// A 401 means different things depending on the endpoint: rejected
@@ -39,13 +40,15 @@ public struct MarinerClient: Sendable {
         token: String? = nil,
         deviceToken: String? = nil,
         session: URLSession = .mariner(),
-        userAgent: String = MarinerClient.defaultUserAgent
+        userAgent: String = MarinerClient.defaultUserAgent,
+        retryPolicy: RetryPolicy = RetryPolicy()
     ) {
         self.baseURL = baseURL
         self.token = token
         self.deviceToken = deviceToken
         self.session = session
         self.userAgent = userAgent
+        self.retryPolicy = retryPolicy
     }
 
     /// A copy of this client carrying freshly issued credentials.
@@ -55,7 +58,8 @@ public struct MarinerClient: Sendable {
             token: token,
             deviceToken: deviceToken,
             session: session,
-            userAgent: userAgent
+            userAgent: userAgent,
+            retryPolicy: retryPolicy
         )
     }
 
@@ -578,27 +582,65 @@ public struct MarinerClient: Sendable {
         _ request: URLRequest,
         unauthorizedContext: UnauthorizedContext = .session
     ) async throws -> (data: Data, response: HTTPURLResponse) {
-        let data: Data
-        let response: URLResponse
-        do {
-            (data, response) = try await session.data(for: request)
-        } catch let error as URLError {
-            throw MarinerError.transport(Self.message(for: error))
-        } catch {
-            throw MarinerError.transport(error.localizedDescription)
-        }
+        var attempt = 1
+        while true {
+            let data: Data
+            let response: URLResponse
+            do {
+                (data, response) = try await session.data(for: request)
+            } catch let error as URLError {
+                if Self.canRetry(request: request, policy: retryPolicy, attempt: attempt),
+                   Self.isRetryableTransport(error) {
+                    try await waitBeforeRetry(attempt: attempt)
+                    attempt += 1
+                    continue
+                }
+                throw MarinerError.transport(Self.message(for: error))
+            } catch {
+                throw MarinerError.transport(error.localizedDescription)
+            }
 
-        guard let http = response as? HTTPURLResponse else {
-            throw MarinerError.invalidResponse
-        }
-        guard (200..<300).contains(http.statusCode) else {
+            guard let http = response as? HTTPURLResponse else {
+                throw MarinerError.invalidResponse
+            }
+            if (200..<300).contains(http.statusCode) {
+                return (data, http)
+            }
+            if Self.canRetry(request: request, policy: retryPolicy, attempt: attempt),
+               Self.isRetryableStatus(http.statusCode) {
+                try await waitBeforeRetry(attempt: attempt)
+                attempt += 1
+                continue
+            }
             throw Self.mapError(
                 data: data,
                 response: http,
                 unauthorizedContext: unauthorizedContext
             )
         }
-        return (data, http)
+    }
+
+    private static func canRetry(request: URLRequest, policy: RetryPolicy, attempt: Int) -> Bool {
+        let method = (request.httpMethod ?? "GET").uppercased()
+        return method == "GET" && attempt < policy.maxAttempts
+    }
+
+    private static func isRetryableTransport(_ error: URLError) -> Bool {
+        error.code == .timedOut || error.code == .networkConnectionLost
+    }
+
+    private static func isRetryableStatus(_ status: Int) -> Bool {
+        status == 408 || status == 500 || status == 502 || status == 503 || status == 504
+    }
+
+    private func waitBeforeRetry(attempt: Int) async throws {
+        let delay = retryPolicy.baseDelayMilliseconds * (1 << max(0, attempt - 1))
+        guard delay > 0 else { return }
+        do {
+            try await Task.sleep(for: .milliseconds(delay))
+        } catch {
+            throw MarinerError.transport(AppLanguage.strings.errors.cancelled)
+        }
     }
 
     private static func decode<T: Decodable>(_ type: T.Type, from data: Data) throws -> T {

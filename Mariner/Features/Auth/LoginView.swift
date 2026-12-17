@@ -35,7 +35,7 @@ struct LoginView: View {
                     header
                     form
                 }
-                .padding(.horizontal, 24)
+                .padding(.horizontal, MarinerSpacing.xxl)
                 .padding(.top, 64)
                 .padding(.bottom, 40)
                 .frame(maxWidth: 480)
@@ -74,10 +74,10 @@ struct LoginView: View {
                         .foregroundStyle(MarinerPalette.error)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                .padding(12)
+                .padding(MarinerSpacing.md)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
                         .fill(MarinerPalette.error.opacity(0.12))
                 )
                 .transition(.opacity)
@@ -93,6 +93,24 @@ struct LoginView: View {
                     .focused($focusedField, equals: .server)
                     .onSubmit { focusedField = .username }
                     .onChange(of: serverAddress) { _, _ in errorMessage = nil }
+            }
+
+            if ServerAddress.isCleartextRemote(serverAddress) {
+                HStack(alignment: .top, spacing: 8) {
+                    Image(systemName: "lock.slash")
+                        .foregroundStyle(MarinerPalette.warning)
+                        .accessibilityHidden(true)
+                    Text(strings.login.cleartextWarning)
+                        .font(.caption)
+                        .foregroundStyle(MarinerPalette.warning)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(MarinerSpacing.ten)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(MarinerPalette.warning.opacity(0.1))
+                )
             }
 
             MarinerField(label: strings.login.username) {
@@ -127,14 +145,14 @@ struct LoginView: View {
             }
             .buttonStyle(PrimaryButtonStyle())
             .disabled(!canSubmit)
-            .padding(.top, 4)
+            .padding(.top, MarinerSpacing.xs)
             .accessibilityHint(strings.login.signInHint)
 
             Text(strings.login.selfHostedNote)
                 .font(.caption)
                 .foregroundStyle(MarinerPalette.textMuted)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 4)
+                .padding(.top, MarinerSpacing.xs)
         }
     }
 

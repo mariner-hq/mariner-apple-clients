@@ -11,8 +11,8 @@ struct PartiesView: View {
     var body: some View {
         ScrollView {
             content
-                .padding(.horizontal, 20)
-                .padding(.top, 8)
+                .padding(.horizontal, MarinerSpacing.xl)
+                .padding(.top, MarinerSpacing.sm)
                 .padding(.bottom, 32)
         }
         .scrollIndicators(.hidden)
@@ -47,9 +47,9 @@ struct PartiesView: View {
                         HStack(spacing: 12) {
                             RemoteImage(path: summary.posterUrl, client: client)
                                 .frame(width: 52, height: 76)
-                                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                .clipShape(RoundedRectangle(cornerRadius: MarinerRadius.small, style: .continuous))
                                 .overlay(
-                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    RoundedRectangle(cornerRadius: MarinerRadius.small, style: .continuous)
                                         .stroke(MarinerPalette.outlineVariant.opacity(0.35), lineWidth: 1)
                                 )
                             VStack(alignment: .leading, spacing: 4) {
@@ -65,7 +65,7 @@ struct PartiesView: View {
                                     Text(summary.isLive ? strings.party.live : strings.party.lobby)
                                         .font(.caption2.weight(.bold))
                                         .foregroundStyle(summary.isLive ? MarinerPalette.onPrimary : MarinerPalette.textFoam)
-                                        .padding(.horizontal, 8)
+                                        .padding(.horizontal, MarinerSpacing.sm)
                                         .padding(.vertical, 3)
                                         .background(
                                             Capsule().fill(
@@ -89,13 +89,13 @@ struct PartiesView: View {
                                 .foregroundStyle(MarinerPalette.textMuted)
                                 .accessibilityHidden(true)
                         }
-                        .padding(12)
+                        .padding(MarinerSpacing.md)
                         .background(
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
                                 .fill(MarinerPalette.surfaceContainer)
                         )
                         .overlay(
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
                                 .stroke(MarinerPalette.outlineVariant.opacity(0.35), lineWidth: 1)
                         )
                         .accessibilityElement(children: .combine)

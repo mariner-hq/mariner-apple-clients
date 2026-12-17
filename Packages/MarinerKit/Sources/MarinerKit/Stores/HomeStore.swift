@@ -3,6 +3,11 @@ import Observation
 
 /// Loads and holds the server-ordered home feed for the signed-in viewer.
 /// One request (`GET /api/v1/home`) feeds Home and the Libraries tab.
+public extension Notification.Name {
+    /// Posted after mutations that can change Home rows (favorites, resume position).
+    static let homeFeedDidChange = Notification.Name("mariner.homeFeedDidChange")
+}
+
 @MainActor
 @Observable
 public final class HomeStore {

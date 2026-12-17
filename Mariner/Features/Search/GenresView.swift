@@ -9,8 +9,8 @@ struct GenresView: View {
     var body: some View {
         ScrollView {
             content
-                .padding(.horizontal, 20)
-                .padding(.top, 8)
+                .padding(.horizontal, MarinerSpacing.xl)
+                .padding(.top, MarinerSpacing.sm)
                 .padding(.bottom, 32)
         }
         .scrollIndicators(.hidden)
@@ -51,14 +51,14 @@ struct GenresView: View {
                                 .font(.caption)
                                 .foregroundStyle(MarinerPalette.textMuted)
                         }
-                        .padding(14)
+                        .padding(MarinerSpacing.compact)
                         .frame(maxWidth: .infinity, minHeight: 76, alignment: .leading)
                         .background(
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
                                 .fill(MarinerPalette.surfaceContainer)
                         )
                         .overlay(
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
                                 .stroke(MarinerPalette.outlineVariant.opacity(0.35), lineWidth: 1)
                         )
                         .accessibilityElement(children: .combine)

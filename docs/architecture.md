@@ -101,7 +101,6 @@ Decisions behind this layout are recorded in `.agents/decisions/` (read the
 | `POST /api/v1/auth/pin-override` | session-scoped parental PIN unlock; wrong PIN mapped as credential error, never session expiry |
 | theme `layout.navSet` / profile kind | full tabs for standard profiles, simplified Home/Libraries/Favorites/Account tabs for kid/simple navigation |
 | `GET /api/v1/me/stats` | viewer watch stats summary (completed titles, plays, watch time, monthly bars) |
-| `GET /api/v1/me/preferences` | profile preferences; `PlaybackPreferences` feeds player defaults |
 | `GET/PUT/DELETE /api/v1/me/preferences` | registry-driven preferences screen; `PlaybackPreferences` feeds player defaults |
 | `/api/v1/items/{id}/download` + `/downloads` + `/{id}/cancel|retry|file` | download options, preparation polling, local offline copies and offline playback |
 | `/api/v1/parties` + `/{id}` + `join|leave|ready|start|control|chat|events` | watch-party list/lobby, SSE room events, synced live party playback and room chat |
@@ -112,9 +111,10 @@ Decisions behind this layout are recorded in `.agents/decisions/` (read the
 | `GET /api/v1/theme/boot.js` | resolved server theme package for the viewer (parsed from the boot script into `ResolvedTheme`) |
 | `GET /api/v1/themes` + `PUT /api/v1/me/theme` | authenticated theme catalog and profile theme override |
 | `GET /api/v1/locale/boot.js` | server default, device `Accept-Language`, profile language override for locale resolution |
-| `GET /api/v1/me/preferences` + `PUT`/`DELETE /api/v1/me/preferences/{key}` | profile preferences (interface language read/write/reset) |
 
-`MarinerTypography` is the semantic Dynamic Type ramp used by all views
+`MarinerTypography`, `MarinerSpacing` and `MarinerRadius` are the semantic
+typography, spacing and corner design tokens used by shared components and
+screens
 (ADR-011). `EasyReadingModifier` may raise the Dynamic Type floor but never
 clamps a larger system size. `ArtworkImageLoader` decodes artwork off the main
 actor with downsampling, cost-bounded caching and in-flight deduplication.

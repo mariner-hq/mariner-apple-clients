@@ -76,6 +76,7 @@ struct PlayerView: View {
         .onDisappear {
             pip.stop()
             model.tearDown()
+            NotificationCenter.default.post(name: .homeFeedDidChange, object: nil)
         }
         .onChange(of: model.authExpired) { _, expired in
             if expired {
@@ -96,14 +97,14 @@ struct PlayerView: View {
                 .font(MarinerTypography.bodySemibold)
                 .foregroundStyle(MarinerPalette.onMedia)
                 .multilineTextAlignment(.center)
-                .padding(.horizontal, 12)
+                .padding(.horizontal, MarinerSpacing.md)
                 .padding(.vertical, 6)
                 .background(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    RoundedRectangle(cornerRadius: MarinerRadius.small, style: .continuous)
                         .fill(MarinerPalette.overlayScrim.opacity(0.75))
                 )
                 .frame(maxWidth: 560)
-                .padding(.horizontal, 24)
+                .padding(.horizontal, MarinerSpacing.xxl)
                 .padding(.bottom, 170)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                 .allowsHitTesting(false)
@@ -127,7 +128,7 @@ struct PlayerView: View {
                         }
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(MarinerPalette.onMedia)
-                        .padding(.horizontal, 14)
+                        .padding(.horizontal, MarinerSpacing.compact)
                         .frame(minHeight: 44)
                         .background(
                             Capsule().fill(MarinerPalette.overlayScrim.opacity(0.85))
@@ -139,7 +140,7 @@ struct PlayerView: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel(marker.kind == "intro" ? strings.player.skipIntro : strings.player.skipCredits)
                 }
-                .padding(.trailing, 16)
+                .padding(.trailing, MarinerSpacing.lg)
                 .padding(.bottom, 150)
             }
             .id(end)
@@ -157,7 +158,7 @@ struct PlayerView: View {
                     onPlay: { Task { await model.playNext(client: client) } },
                     onDismiss: { model.dismissNextUp() }
                 )
-                .padding(.horizontal, 20)
+                .padding(.horizontal, MarinerSpacing.xl)
                 .padding(.bottom, 165)
             }
             .transition(.opacity)
@@ -184,13 +185,13 @@ struct PlayerView: View {
                 .buttonStyle(PrimaryButtonStyle())
             }
         }
-        .padding(24)
+        .padding(MarinerSpacing.xxl)
         .frame(maxWidth: 340)
         .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
+            RoundedRectangle(cornerRadius: MarinerRadius.large, style: .continuous)
                 .fill(MarinerPalette.overlayScrim)
         )
-        .padding(.horizontal, 24)
+        .padding(.horizontal, MarinerSpacing.xxl)
     }
 
     private var loadingOverlay: some View {
@@ -202,9 +203,9 @@ struct PlayerView: View {
                 .font(.subheadline)
                 .foregroundStyle(MarinerPalette.textMuted)
         }
-        .padding(24)
+        .padding(MarinerSpacing.xxl)
         .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
+            RoundedRectangle(cornerRadius: MarinerRadius.large, style: .continuous)
                 .fill(MarinerPalette.overlayScrim)
         )
         .accessibilityElement(children: .combine)
@@ -242,13 +243,13 @@ struct PlayerView: View {
                     .buttonStyle(SecondaryButtonStyle())
             }
         }
-        .padding(24)
+        .padding(MarinerSpacing.xxl)
         .frame(maxWidth: 360)
         .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
+            RoundedRectangle(cornerRadius: MarinerRadius.large, style: .continuous)
                 .fill(MarinerPalette.overlayScrim)
         )
-        .padding(.horizontal, 24)
+        .padding(.horizontal, MarinerSpacing.xxl)
     }
 
     private func close() {

@@ -69,7 +69,7 @@ struct BrowseFilterSheet: View {
                     }
                     .buttonStyle(PrimaryButtonStyle())
                 }
-                .padding(20)
+                .padding(MarinerSpacing.xl)
             }
             .scrollIndicators(.hidden)
             .marinerScreenBackground()
@@ -102,7 +102,7 @@ struct BrowseFilterSheet: View {
             Text(label)
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(selected ? MarinerPalette.onPrimary : MarinerPalette.textFoam)
-                .padding(.horizontal, 12)
+                .padding(.horizontal, MarinerSpacing.md)
                 .frame(minHeight: 44)
                 .background(
                     Capsule().fill(selected ? MarinerPalette.accent : MarinerPalette.surfaceContainer)

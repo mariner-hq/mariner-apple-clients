@@ -11,8 +11,8 @@ struct LibrariesView: View {
         NavigationStack {
             ScrollView {
                 content
-                    .padding(.horizontal, 20)
-                    .padding(.top, 8)
+                    .padding(.horizontal, MarinerSpacing.xl)
+                    .padding(.top, MarinerSpacing.sm)
                     .padding(.bottom, 32)
             }
             .scrollIndicators(.hidden)
@@ -31,7 +31,7 @@ struct LibrariesView: View {
             Text(strings.libraries.title)
                 .font(MarinerTypography.screenTitle)
                 .foregroundStyle(MarinerPalette.textFoam)
-                .padding(.top, 4)
+                .padding(.top, MarinerSpacing.xs)
 
             switch store.state {
             case .idle, .loading:
@@ -106,13 +106,13 @@ private struct LibraryRow: View {
                 .foregroundStyle(MarinerPalette.textMuted)
                 .accessibilityHidden(true)
         }
-        .padding(14)
+        .padding(MarinerSpacing.compact)
         .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
+            RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
                 .fill(MarinerPalette.surfaceContainer)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
+            RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
                 .stroke(MarinerPalette.outlineVariant.opacity(0.35), lineWidth: 1)
         )
         .accessibilityElement(children: .combine)

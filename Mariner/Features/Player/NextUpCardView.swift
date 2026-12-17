@@ -12,9 +12,9 @@ struct NextUpCardView: View {
         HStack(alignment: .top, spacing: 12) {
             RemoteImage(path: item.posterUrl ?? item.backdropUrl, client: client)
                 .frame(width: 96, height: 54)
-                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: MarinerRadius.tiny, style: .continuous))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    RoundedRectangle(cornerRadius: MarinerRadius.tiny, style: .continuous)
                         .stroke(MarinerPalette.outlineVariant.opacity(0.4), lineWidth: 1)
                 )
 
@@ -38,10 +38,10 @@ struct NextUpCardView: View {
                         Text(strings.player.playNext)
                             .font(.footnote.weight(.semibold))
                             .foregroundStyle(MarinerPalette.onPrimary)
-                            .padding(.horizontal, 12)
+                            .padding(.horizontal, MarinerSpacing.md)
                             .frame(minHeight: 44)
                             .background(
-                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                RoundedRectangle(cornerRadius: MarinerRadius.small, style: .continuous)
                                     .fill(MarinerPalette.accent)
                             )
                     }
@@ -52,27 +52,27 @@ struct NextUpCardView: View {
                         Text(strings.player.stay)
                             .font(.footnote.weight(.semibold))
                             .foregroundStyle(MarinerPalette.textFoam)
-                            .padding(.horizontal, 12)
+                            .padding(.horizontal, MarinerSpacing.md)
                             .frame(minHeight: 44)
                             .background(
-                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                RoundedRectangle(cornerRadius: MarinerRadius.small, style: .continuous)
                                     .fill(MarinerPalette.surfaceContainerHigh)
                             )
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(strings.player.stay)
                 }
-                .padding(.top, 4)
+                .padding(.top, MarinerSpacing.xs)
             }
             Spacer(minLength: 0)
         }
-        .padding(12)
+        .padding(MarinerSpacing.md)
         .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
+            RoundedRectangle(cornerRadius: MarinerRadius.panel, style: .continuous)
                 .fill(MarinerPalette.surfaceContainer.opacity(0.96))
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
+            RoundedRectangle(cornerRadius: MarinerRadius.panel, style: .continuous)
                 .stroke(MarinerPalette.outlineVariant.opacity(0.4), lineWidth: 1)
         )
     }

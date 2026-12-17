@@ -50,7 +50,7 @@ struct AccountProfileCard: View {
                             .font(.caption2.weight(.semibold))
                             .tracking(0.8)
                             .foregroundStyle(MarinerPalette.accent)
-                            .padding(.horizontal, 8)
+                            .padding(.horizontal, MarinerSpacing.sm)
                             .padding(.vertical, 3)
                             .background(
                                 Capsule().fill(MarinerPalette.accent.opacity(0.14))
@@ -60,13 +60,13 @@ struct AccountProfileCard: View {
                 }
                 Spacer(minLength: 0)
             }
-            .padding(16)
+            .padding(MarinerSpacing.lg)
             .background(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                RoundedRectangle(cornerRadius: MarinerRadius.large, style: .continuous)
                     .fill(MarinerPalette.surfaceContainer)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                RoundedRectangle(cornerRadius: MarinerRadius.large, style: .continuous)
                     .stroke(MarinerPalette.outlineVariant.opacity(0.35), lineWidth: 1)
             )
 
@@ -84,11 +84,11 @@ struct AccountProfileCard: View {
                 )
             }
             .background(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
                     .fill(MarinerPalette.surfaceContainer)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
                     .stroke(MarinerPalette.outlineVariant.opacity(0.35), lineWidth: 1)
             )
         }
@@ -105,7 +105,7 @@ struct AccountProfileCard: View {
                 .foregroundStyle(MarinerPalette.textFoam)
                 .multilineTextAlignment(.trailing)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
+        .padding(.horizontal, MarinerSpacing.compact)
+        .padding(.vertical, MarinerSpacing.md)
     }
 }

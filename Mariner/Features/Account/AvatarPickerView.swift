@@ -79,7 +79,7 @@ struct AvatarPickerView: View {
                         }
                     }
                 }
-                .padding(20)
+                .padding(MarinerSpacing.xl)
             }
             .scrollIndicators(.hidden)
             .marinerScreenBackground()

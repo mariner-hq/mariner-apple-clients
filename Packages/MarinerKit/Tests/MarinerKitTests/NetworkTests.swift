@@ -928,6 +928,39 @@ struct NetworkTests {
             #expect(sameOrigin.value(forHTTPHeaderField: "Authorization") == "Bearer secret")
         }
 
+        @Test("GET requests retry transient failures while POST does not")
+        func retryPolicy() async throws {
+            let log = RequestLog()
+            let homeJSON = #"{"libraries":[],"featured":[],"continue_watching":[],"up_next":[],"favorites":[],"recently_added":[]}"#
+            MockURLProtocol.setHandler { request in
+                log.append(request)
+                if request.url?.path == "/api/v1/home" {
+                    return log.requests.count == 1
+                        ? .init(status: 503, json: #"{"code":"busy","message":"try later"}"#)
+                        : .init(json: homeJSON)
+                }
+                return .init(status: 503, json: #"{"code":"busy","message":"try later"}"#)
+            }
+            defer { MockURLProtocol.setHandler(nil) }
+
+            let client = MarinerClient(
+                baseURL: baseURL,
+                token: "t",
+                session: makeStubURLSession(),
+                retryPolicy: RetryPolicy(maxAttempts: 2, baseDelayMilliseconds: 0)
+            )
+            _ = try await client.home()
+            #expect(log.requests.count == 2)
+
+            let loginClient = MarinerClient(baseURL: baseURL, session: makeStubURLSession(), retryPolicy: RetryPolicy(maxAttempts: 2, baseDelayMilliseconds: 0))
+            do {
+                _ = try await loginClient.login(username: "u", password: "p")
+                Issue.record("expected POST failure")
+            } catch {
+                #expect(log.requests.count == 3)
+            }
+        }
+
         @Test("does not leak credentials to an absolute third-party image URL")
         func externalImageOmitsAuth() async throws {
             let box = RequestBox()
@@ -1370,7 +1403,6 @@ struct NetworkTests {
 
         @Test("CollectionsStore handles membership toggles, creation and deletion")
         func collectionsStoreMutations() async throws {
-            let collectionJSON = #"{"id":"c1","name":"Comfort","item_count":1,"contains_target":false,"created_at":1,"updated_at":2}"#
             let createdJSON = #"{"id":"c2","name":"New","item_count":0,"created_at":1,"updated_at":2}"#
             MockURLProtocol.setHandler { request in
                 let path = request.url?.path ?? ""
@@ -1471,6 +1503,48 @@ struct NetworkTests {
             #expect(listStore.playlists.isEmpty)
             let detailDeleted = await detail.delete(client: client())
             #expect(detailDeleted)
+        }
+
+        @Test("Supporting stores load read-only resources and device actions")
+        func supportingStores() async throws {
+            let devicesJSON = #"[{"id":"d1","kind":"web","name":"TV","platform":"iOS","active_session_count":1,"session_count":1,"last_seen_at":1700000000,"user_id":"u1"}]"#
+            let optionsJSON = #"{"tiers":[{"name":"720p","width":1280,"height":720,"video_bitrate_kbps":2500}],"codecs":[{"video_codec":"h264","container":"mp4","label":"H.264","hardware":true}],"original":null}"#
+            MockURLProtocol.setHandler { request in
+                let path = request.url?.path ?? ""
+                if path == "/api/v1/me/devices" { return .init(json: devicesJSON) }
+                if path.hasPrefix("/api/v1/me/devices/d1") { return .init(status: 204, headers: [:], body: Data()) }
+                if path == "/api/v1/items/m1/download/options" { return .init(json: optionsJSON) }
+                if path == "/api/v1/genres" {
+                    return .init(json: #"[{"id":"g1","name":"Drama","item_count":3}]"#)
+                }
+                if path == "/api/v1/people/p1" {
+                    return .init(json: #"{"id":"p1","name":"Ada","credit_count":2}"#)
+                }
+                return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+            }
+            defer { MockURLProtocol.setHandler(nil) }
+
+            let devices = DevicesStore()
+            await devices.load(client: client())
+            #expect(devices.devices.first?.displayName == "TV")
+            let renamed = await devices.rename(id: "d1", name: "Living room", client: client())
+            #expect(renamed)
+            let merged = await devices.merge(id: "d1", into: "d2", client: client())
+            #expect(merged)
+            let revoked = await devices.revoke(id: "d1", client: client())
+            #expect(revoked)
+
+            let options = DownloadOptionsStore()
+            await options.load(itemId: "m1", client: client())
+            #expect(options.options?.tiers.first?.name == "720p")
+
+            let genres = GenresStore()
+            await genres.load(client: client())
+            #expect(genres.genres.first?.name == "Drama")
+
+            let person = PersonDetailStore()
+            await person.load(personId: "p1", client: client())
+            #expect(person.person?.name == "Ada")
         }
 
     }

@@ -29,7 +29,7 @@ struct AccountStatsCard: View {
                 ForEach(recent) { entry in
                     VStack(spacing: 4) {
                         Spacer(minLength: 0)
-                        RoundedRectangle(cornerRadius: 4, style: .continuous)
+                        RoundedRectangle(cornerRadius: MarinerRadius.xs, style: .continuous)
                             .fill(MarinerPalette.accent)
                             .frame(height: max(4, CGFloat(entry.watchedSeconds) / CGFloat(maxSeconds) * 64))
                         Text(monthLabel(entry.month))
@@ -43,13 +43,13 @@ struct AccountStatsCard: View {
                 }
             }
             .frame(height: 90)
-            .padding(12)
+            .padding(MarinerSpacing.md)
             .background(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
                     .fill(MarinerPalette.surfaceContainer)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
                     .stroke(MarinerPalette.outlineVariant.opacity(0.35), lineWidth: 1)
             )
         }
@@ -75,14 +75,14 @@ struct AccountStatsCard: View {
                 .foregroundStyle(MarinerPalette.textMuted)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(12)
+        .padding(MarinerSpacing.md)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
+            RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
                 .fill(MarinerPalette.surfaceContainer)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
+            RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
                 .stroke(MarinerPalette.outlineVariant.opacity(0.35), lineWidth: 1)
         )
         .accessibilityElement(children: .combine)

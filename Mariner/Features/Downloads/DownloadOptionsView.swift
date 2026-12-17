@@ -53,7 +53,7 @@ struct DownloadOptionsView: View {
                         .disabled(isStarting)
                     }
                 }
-                .padding(20)
+                .padding(MarinerSpacing.xl)
             }
             .scrollIndicators(.hidden)
             .marinerScreenBackground()
@@ -95,14 +95,14 @@ struct DownloadOptionsView: View {
                     .font(.caption)
                     .foregroundStyle(MarinerPalette.textMuted)
             }
-            .padding(14)
+            .padding(MarinerSpacing.compact)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
                     .fill(MarinerPalette.surfaceContainer)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
                     .stroke(MarinerPalette.outlineVariant.opacity(0.35), lineWidth: 1)
             )
         }
@@ -151,14 +151,14 @@ struct DownloadOptionsView: View {
             content()
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(14)
+        .padding(MarinerSpacing.compact)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
+            RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
                 .fill(MarinerPalette.surfaceContainer)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
+            RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
                 .stroke(MarinerPalette.outlineVariant.opacity(0.35), lineWidth: 1)
         )
     }

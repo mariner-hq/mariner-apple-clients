@@ -34,7 +34,8 @@ extension AppStrings {
             connecting: "Conectando...",
             selfHostedNote: "O Mariner é auto-hospedado. Entre com a conta do seu servidor; sua senha só sai deste aparelho para autenticar.",
             signInHint: "Entra no seu servidor Mariner",
-            enterCredentials: "Digite seu usuário e sua senha."
+            enterCredentials: "Digite seu usuário e sua senha.",
+            cleartextWarning: "Este servidor usa HTTP sem criptografia. Em uma rede não confiável, prefira HTTPS."
         ),
         home: Home(
             welcomeBackFormat: "Bem-vindo de volta, %@",
