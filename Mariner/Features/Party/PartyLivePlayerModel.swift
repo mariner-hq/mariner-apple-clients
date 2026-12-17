@@ -41,8 +41,6 @@ final class PartyLivePlayerModel {
     @ObservationIgnored private var leftParty = false
     @ObservationIgnored private let systemIntegration = PlayerSystemIntegration()
 
-    private static let headerFieldsKey = "AVURLAssetHTTPHeaderFieldsKey"
-
     var avPlayer: AVPlayer { player }
 
     init(partyId: String, client: MarinerClient) {
@@ -153,9 +151,10 @@ final class PartyLivePlayerModel {
             player.removeTimeObserver(timeObserver)
             self.timeObserver = nil
         }
-        let headers = client.mediaRequestHeaders()
-        let options: [String: Any] = headers.isEmpty ? [:] : [Self.headerFieldsKey: headers]
-        let asset = AVURLAsset(url: url, options: options)
+        let asset = PlaybackAssetFactory.makeAsset(
+            url: url,
+            headers: client.mediaRequestHeaders()
+        )
         let playerItem = AVPlayerItem(asset: asset)
         isBuffering = true
         phase = .loading

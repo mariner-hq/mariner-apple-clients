@@ -20,7 +20,7 @@ struct AddToCollectionView: View {
                             .padding(.horizontal, MarinerSpacing.md)
                             .frame(minHeight: 44)
                             .background(
-                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                RoundedRectangle(cornerRadius: MarinerRadius.chip, style: .continuous)
                                     .fill(MarinerPalette.surfaceContainer)
                             )
                         Button(strings.collections.create) {

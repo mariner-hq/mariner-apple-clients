@@ -336,7 +336,7 @@ private struct PartyChatView: View {
                         .padding(.vertical, MarinerSpacing.ten)
                         .frame(minHeight: 44)
                         .background(
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            RoundedRectangle(cornerRadius: MarinerRadius.chip, style: .continuous)
                                 .fill(MarinerPalette.surfaceContainer)
                         )
                     Button {
@@ -387,7 +387,7 @@ private struct PartyChatView: View {
         .padding(MarinerSpacing.ten)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
+            RoundedRectangle(cornerRadius: MarinerRadius.chip, style: .continuous)
                 .fill(MarinerPalette.surfaceContainer)
         )
         .accessibilityElement(children: .combine)

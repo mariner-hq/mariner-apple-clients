@@ -108,7 +108,7 @@ struct LoginView: View {
                 .padding(MarinerSpacing.ten)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    RoundedRectangle(cornerRadius: MarinerRadius.chip, style: .continuous)
                         .fill(MarinerPalette.warning.opacity(0.1))
                 )
             }

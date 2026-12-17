@@ -105,9 +105,9 @@ struct PartyLobbyView: View {
             HStack(alignment: .top, spacing: 14) {
                 RemoteImage(path: detail.posterUrl, client: client)
                     .frame(width: 84, height: 124)
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: MarinerRadius.chip, style: .continuous))
                     .overlay(
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        RoundedRectangle(cornerRadius: MarinerRadius.chip, style: .continuous)
                             .stroke(MarinerPalette.outlineVariant.opacity(0.35), lineWidth: 1)
                     )
                 VStack(alignment: .leading, spacing: 6) {

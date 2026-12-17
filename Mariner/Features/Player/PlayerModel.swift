@@ -60,10 +60,6 @@ final class PlayerModel {
     @ObservationIgnored private var pendingStartClient: MarinerClient?
     @ObservationIgnored private var pendingStartDuration: Double = 0
 
-    /// AVFoundation's documented-in-practice options key for adding headers to
-    /// media requests (HLS playlists/segments and direct streams).
-    private static let headerFieldsKey = "AVURLAssetHTTPHeaderFieldsKey"
-
     var avPlayer: AVPlayer { player }
 
 
@@ -406,9 +402,10 @@ final class PlayerModel {
     }
 
     private func installPlayerItem(url: URL, client: MarinerClient) {
-        let headers = client.mediaRequestHeaders()
-        let options: [String: Any] = headers.isEmpty ? [:] : [Self.headerFieldsKey: headers]
-        let asset = AVURLAsset(url: url, options: options)
+        let asset = PlaybackAssetFactory.makeAsset(
+            url: url,
+            headers: client.mediaRequestHeaders()
+        )
         let playerItem = AVPlayerItem(asset: asset)
         observeItem(playerItem)
         player.replaceCurrentItem(with: playerItem)

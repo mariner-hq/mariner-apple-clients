@@ -86,7 +86,7 @@ private struct LibraryRow: View {
                 .foregroundStyle(MarinerPalette.accent)
                 .frame(width: 42, height: 42)
                 .background(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    RoundedRectangle(cornerRadius: MarinerRadius.chip, style: .continuous)
                         .fill(MarinerPalette.accent.opacity(0.12))
                 )
                 .accessibilityHidden(true)

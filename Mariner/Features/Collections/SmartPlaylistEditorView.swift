@@ -59,7 +59,7 @@ struct SmartPlaylistEditorView: View {
                             .frame(minHeight: 44)
                             .padding(.horizontal, MarinerSpacing.md)
                             .background(
-                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                RoundedRectangle(cornerRadius: MarinerRadius.chip, style: .continuous)
                                     .fill(MarinerPalette.surfaceContainer)
                             )
                         }

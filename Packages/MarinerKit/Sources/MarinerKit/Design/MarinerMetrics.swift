@@ -18,6 +18,7 @@ public enum MarinerRadius {
     public static let tiny: CGFloat = 6
     public static let small: CGFloat = 8
     public static let medium: CGFloat = 12
+    public static let chip: CGFloat = 10
     public static let panel: CGFloat = 14
     public static let large: CGFloat = 16
 }

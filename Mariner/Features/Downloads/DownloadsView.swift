@@ -63,7 +63,7 @@ struct DownloadsView: View {
                     .foregroundStyle(download.isFailed ? MarinerPalette.error : MarinerPalette.accent)
                     .frame(width: 42, height: 42)
                     .background(
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        RoundedRectangle(cornerRadius: MarinerRadius.chip, style: .continuous)
                             .fill((download.isFailed ? MarinerPalette.error : MarinerPalette.accent).opacity(0.12))
                     )
                     .accessibilityHidden(true)
@@ -117,7 +117,7 @@ struct DownloadsView: View {
                             .padding(.horizontal, MarinerSpacing.md)
                             .frame(minHeight: 44)
                             .background(
-                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                RoundedRectangle(cornerRadius: MarinerRadius.chip, style: .continuous)
                                     .fill(MarinerPalette.accent.opacity(0.12))
                             )
                         }
