@@ -20,38 +20,24 @@ public final class HomeStore {
 
     public private(set) var state: State = .idle
     /// Set when a request returns 401 so the shell can return to sign-in.
-    public private(set) var authExpired = false
+    public var authExpired: Bool { loadState.authExpired }
+    private var loadState = StoreLoadState()
 
     public init() {}
 
     public func load(client: MarinerClient, force: Bool = false) async {
         if !force, case .loaded = state { return }
-        if case .loading = state { return }
-
-        let previous: HomeResponse? = {
-            if case let .loaded(feed) = state { return feed }
-            return nil
-        }()
-        if previous == nil {
-            state = .loading
+        guard let id = loadState.startRequest() else { return }
+        switch state {
+        case .idle, .failed: state = .loading
+        case .loading, .loaded: break // Keep cached rows visible during refresh.
         }
-
-        let outcome = await StoreOperation.run { try await client.home() }
-        switch outcome {
-        case let .success(feed):
-            authExpired = false
+        let outcome = await StoreOperation.cancellable { try await client.home() }
+        guard loadState.finishRequest(id) else { return }
+        if let feed = outcome?.applyPrimary(to: &loadState) {
             state = .loaded(feed)
-        case .unauthorized:
-            authExpired = true
-            if previous == nil {
-                state = .failed(StoreOutcome<HomeResponse>.unauthorizedMessage)
-            }
-        case let .failure(message):
-            if let previous {
-                state = .loaded(previous)
-            } else {
-                state = .failed(message)
-            }
+        } else if case .loading = state {
+            state = loadState.errorMessage.map(State.failed) ?? .idle
         }
     }
 

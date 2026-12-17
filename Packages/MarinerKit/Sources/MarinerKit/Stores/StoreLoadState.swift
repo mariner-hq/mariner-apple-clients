@@ -11,6 +11,33 @@ struct StoreLoadState: Sendable, Equatable {
     var errorMessage: String?
     var loadMoreError: String?
     var authExpired = false
+    private var requestID: UUID?
+
+    /// A replacement owns both channels. A page may only start while idle.
+    mutating func startRequest(more: Bool = false) -> UUID? {
+        guard !Task.isCancelled, !more || requestID == nil else { return nil }
+        let id = UUID()
+        requestID = id
+        if more {
+            beginLoadMore()
+        } else {
+            isLoadingMore = false
+            beginLoad()
+        }
+        return id
+    }
+
+    func owns(_ id: UUID) -> Bool { requestID == id }
+
+    /// Release and commit in one actor turn. A superseded request cannot
+    /// clear the successor's loading flags, even on cancellation or failure.
+    mutating func finishRequest(_ id: UUID) -> Bool {
+        guard owns(id) else { return false }
+        requestID = nil
+        finishLoad()
+        finishLoadMore()
+        return true
+    }
 
     mutating func beginLoad() {
         isLoading = true
@@ -123,6 +150,28 @@ enum StoreOutcome<Value: Sendable>: Sendable {
 /// Runs one store async operation and maps thrown errors into `StoreOutcome`.
 @MainActor
 enum StoreOperation {
+    /// Nil means the caller should release ownership without publishing an
+    /// error. The client currently wraps URL cancellation in localized transport
+    /// text; restrict that fallback to transport errors, never server messages.
+    static func cancellable<Value: Sendable>(
+        _ operation: () async throws -> Value
+    ) async -> StoreOutcome<Value>? {
+        guard !Task.isCancelled else { return nil }
+        do {
+            let value = try await operation()
+            return Task.isCancelled ? nil : .success(value)
+        } catch {
+            guard !Task.isCancelled, !(error is CancellationError),
+                  (error as? URLError)?.code != .cancelled else { return nil }
+            if case let MarinerError.transport(message) = error,
+               message == AppLanguage.strings.errors.cancelled || message == URLError(.cancelled).localizedDescription {
+                return nil
+            }
+            if case MarinerError.unauthorized = error { return .unauthorized }
+            return .failure(error.localizedDescription)
+        }
+    }
+
     static func run<Value: Sendable>(
         _ operation: () async throws -> Value
     ) async -> StoreOutcome<Value> {
@@ -138,7 +187,21 @@ enum StoreOperation {
 
 /// Ordered deduplication for paginated stores whose cursor/offset pages can
 /// overlap.
-enum StorePagination {
+struct StorePagination: Sendable {
+    /// Server rows consumed, independent of the number of unique visible IDs.
+    private(set) var offset = 0
+    private(set) var hasMore = false
+
+    mutating func replace(count: Int, total: Int) {
+        offset = 0
+        advance(count: count, total: total)
+    }
+
+    mutating func advance(count: Int, total: Int) {
+        offset += count
+        hasMore = count > 0 && offset < total
+    }
+
     /// Appends elements from `incoming` whose `id` is not already present,
     /// preserving order across page boundaries.
     static func appendUnique<Element>(

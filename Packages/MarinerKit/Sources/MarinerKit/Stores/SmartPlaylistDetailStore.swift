@@ -12,64 +12,58 @@ public final class SmartPlaylistDetailStore {
     public private(set) var total = 0
 
     private var loadState = StoreLoadState()
+    private var pagination = StorePagination()
     public var isLoading: Bool { loadState.isLoading }
     public var isLoadingMore: Bool { loadState.isLoadingMore }
-    public var errorMessage: String? { loadState.errorMessage }
+    public var errorMessage: String? { loadState.errorMessage ?? loadState.loadMoreError }
     public var authExpired: Bool { loadState.authExpired }
 
     public init(playlistId: String) {
         self.playlistId = playlistId
     }
 
-    public var hasMore: Bool { items.count < total }
+    public var hasMore: Bool { pagination.hasMore }
 
     public func load(client: MarinerClient) async {
-        guard !loadState.isLoading else { return }
-        loadState.beginLoad()
-        defer { loadState.finishLoad() }
-        async let pageOutcome = StoreOperation.run {
-            try await client.smartPlaylistItems(id: playlistId, offset: 0, limit: 40)
+        guard !loadState.isMutating, let id = loadState.startRequest() else { return }
+        let outcome = await StoreOperation.cancellable {
+            async let page = client.smartPlaylistItems(id: playlistId, offset: 0, limit: 40)
+            async let playlists = client.smartPlaylists()
+            return try await (page, playlists)
         }
-        async let playlistsOutcome = StoreOperation.run {
-            try await client.smartPlaylists()
-        }
-        let pageResult = await pageOutcome
-        let playlistsResult = await playlistsOutcome
-        guard let page = pageResult.value else {
-            _ = pageResult.applyPrimary(to: &loadState)
-            return
-        }
-        guard let allPlaylists = playlistsResult.applyPrimary(to: &loadState) else {
-            return
-        }
+        guard loadState.finishRequest(id),
+              let (page, allPlaylists) = outcome?.applyPrimary(to: &loadState) else { return }
         items = page.items
         total = page.total
+        pagination.replace(count: items.count, total: total)
         playlist = allPlaylists.first { $0.id == playlistId }
     }
 
     public func loadMore(client: MarinerClient) async {
-        guard hasMore, !loadState.isLoading, !loadState.isLoadingMore else { return }
-        loadState.beginLoadMore()
-        defer { loadState.finishLoadMore() }
-        let outcome = await StoreOperation.run {
+        guard hasMore, let id = loadState.startRequest(more: true) else { return }
+        let outcome = await StoreOperation.cancellable {
             try await client.smartPlaylistItems(
                 id: playlistId,
-                offset: items.count,
+                offset: pagination.offset,
                 limit: 40
             )
         }
-        if let page = outcome.applyLoadMore(to: &loadState) {
+        if loadState.finishRequest(id), let page = outcome?.applyLoadMore(to: &loadState) {
             StorePagination.appendUnique(page.items, to: &items) { $0.id }
+            pagination.advance(count: page.items.count, total: page.total)
             total = page.total
         }
     }
 
     @discardableResult
     public func delete(client: MarinerClient) async -> Bool {
-        let outcome = await StoreOperation.run {
+        guard !loadState.isMutating, let id = loadState.startRequest() else { return false }
+        loadState.beginMutation()
+        let outcome = await StoreOperation.cancellable {
             try await client.deleteSmartPlaylist(id: playlistId)
         }
-        if let _ = outcome.applyMutation(to: &loadState) { return true }
-        return false
+        loadState.finishMutation()
+        guard loadState.finishRequest(id) else { return false }
+        return outcome?.applyMutation(to: &loadState) != nil
     }
 }

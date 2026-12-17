@@ -17,6 +17,7 @@ public final class FavoritesStore {
     public var authExpired: Bool { loadState.authExpired }
 
     private let pageSize: Int
+    private var pagination = StorePagination()
 
     public init(sort: BrowseSort = .addedDesc, pageSize: Int = 40) {
         self.sort = sort
@@ -24,43 +25,42 @@ public final class FavoritesStore {
     }
 
     public var hasMore: Bool {
-        items.count < total
+        pagination.hasMore
     }
 
     public func load(client: MarinerClient) async {
-        guard !loadState.isLoading else { return }
-        loadState.beginLoad()
-        defer { loadState.finishLoad() }
-        items = []
-        total = 0
-        let outcome = await StoreOperation.run {
+        guard let id = loadState.startRequest() else { return }
+        let outcome = await StoreOperation.cancellable {
             try await client.browseFavorites(
                 BrowseRequest(scope: .favorites, sorts: [sort], limit: pageSize)
             )
         }
-        if let page = outcome.applyPrimary(to: &loadState) {
+        if loadState.finishRequest(id), let page = outcome?.applyPrimary(to: &loadState) {
             items = page.items
             total = page.total
+            pagination.replace(count: page.items.count, total: total)
         }
     }
 
     public func setSort(_ option: BrowseSort, client: MarinerClient) async {
-        guard option != sort, !loadState.isLoading else { return }
+        guard option != sort, !Task.isCancelled else { return }
         sort = option
+        items = []
+        total = 0
+        pagination = StorePagination()
         await load(client: client)
     }
 
     public func loadMore(client: MarinerClient) async {
-        guard hasMore, !loadState.isLoading, !loadState.isLoadingMore else { return }
-        loadState.beginLoadMore()
-        defer { loadState.finishLoadMore() }
-        let outcome = await StoreOperation.run {
+        guard hasMore, let id = loadState.startRequest(more: true) else { return }
+        let outcome = await StoreOperation.cancellable {
             try await client.browseFavorites(
-                BrowseRequest(scope: .favorites, sorts: [sort], offset: items.count, limit: pageSize)
+                BrowseRequest(scope: .favorites, sorts: [sort], offset: pagination.offset, limit: pageSize)
             )
         }
-        if let page = outcome.applyLoadMore(to: &loadState) {
+        if loadState.finishRequest(id), let page = outcome?.applyLoadMore(to: &loadState) {
             StorePagination.appendUnique(page.items, to: &items) { $0.id }
+            pagination.advance(count: page.items.count, total: page.total)
             total = page.items.isEmpty ? items.count : page.total
         }
     }

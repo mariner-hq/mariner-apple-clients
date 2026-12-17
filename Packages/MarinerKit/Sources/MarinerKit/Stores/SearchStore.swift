@@ -15,68 +15,59 @@ public final class SearchStore {
     public var authExpired: Bool { loadState.authExpired }
 
     private var activeQuery = ""
-    @ObservationIgnored private var searchGeneration = 0
+    private var activeType: String?
+    private var pagination = StorePagination()
 
     public init() {}
 
     public var hasMore: Bool {
-        results?.hasMore ?? false
+        pagination.hasMore
     }
 
     public func clear() {
-        searchGeneration += 1
         activeQuery = ""
+        activeType = nil
         results = nil
-        loadState.isLoading = false
-        loadState.isLoadingMore = false
-        loadState.errorMessage = nil
-        loadState.loadMoreError = nil
+        pagination = StorePagination()
+        loadState = StoreLoadState()
     }
 
     public func search(query: String, type: String?, client: MarinerClient) async {
+        guard !Task.isCancelled else { return }
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
             clear()
             return
         }
-        searchGeneration += 1
-        let generation = searchGeneration
-        activeQuery = trimmed
-        loadState.beginLoad()
-        defer {
-            if searchGeneration == generation {
-                loadState.finishLoad()
-            }
+        guard let id = loadState.startRequest() else { return }
+        if activeQuery != trimmed || activeType != type {
+            results = nil
+            pagination = StorePagination()
         }
-        let outcome = await StoreOperation.run {
+        activeQuery = trimmed
+        activeType = type
+        let outcome = await StoreOperation.cancellable {
             try await client.search(query: trimmed, type: type, offset: 0, limit: 20)
         }
-        guard searchGeneration == generation else { return }
-        if let response = outcome.value {
-            guard activeQuery == trimmed else { return }
-            _ = outcome.applyPrimary(to: &loadState)
+        if loadState.finishRequest(id), let response = outcome?.applyPrimary(to: &loadState) {
             results = response
-        } else {
-            _ = outcome.applyPrimary(to: &loadState)
+            pagination.replace(count: response.items.count, total: response.total)
         }
     }
 
     public func loadMore(type: String?, client: MarinerClient) async {
-        let generation = searchGeneration
-        guard let results, hasMore, !loadState.isLoading, !loadState.isLoadingMore else { return }
-        loadState.beginLoadMore()
-        defer { loadState.finishLoadMore() }
-        let outcome = await StoreOperation.run {
+        guard let results, hasMore, type == activeType,
+              let id = loadState.startRequest(more: true) else { return }
+        let outcome = await StoreOperation.cancellable {
             try await client.search(
                 query: activeQuery,
                 type: type,
-                offset: results.items.count,
+                offset: pagination.offset,
                 limit: 20
             )
         }
-        if let page = outcome.value {
-            guard generation == searchGeneration else { return }
-            _ = outcome.applyLoadMore(to: &loadState)
+        if loadState.finishRequest(id), let page = outcome?.applyLoadMore(to: &loadState) {
+            pagination.advance(count: page.items.count, total: page.total)
             var appended = results.items
             StorePagination.appendUnique(page.items, to: &appended) { $0.id }
             var people = results.people
@@ -89,8 +80,6 @@ public final class SearchStore {
                 offset: 0,
                 limit: results.limit
             )
-        } else {
-            _ = outcome.applyLoadMore(to: &loadState)
         }
     }
 }

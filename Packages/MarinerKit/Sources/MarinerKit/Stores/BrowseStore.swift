@@ -22,7 +22,7 @@ public final class BrowseStore {
     public var authExpired: Bool { loadState.authExpired }
 
     private let pageSize: Int
-    @ObservationIgnored private var loadGeneration = 0
+    private var pagination = StorePagination()
 
     public init(
         scope: BrowseScope,
@@ -37,8 +37,7 @@ public final class BrowseStore {
     }
 
     public var hasMore: Bool {
-        if let nextCursor = nextCursor?.trimmedNonEmpty { return !nextCursor.isEmpty }
-        return items.count < total
+        nextCursor != nil || pagination.hasMore
     }
 
     public var itemCountLabel: String {
@@ -46,63 +45,69 @@ public final class BrowseStore {
     }
 
     public func load(client: MarinerClient) async {
-        loadGeneration += 1
-        let generation = loadGeneration
-        loadState.beginLoad()
-        defer {
-            if loadGeneration == generation {
-                loadState.finishLoad()
-            }
-        }
-        let outcome = await StoreOperation.run {
+        guard let id = loadState.startRequest() else { return }
+        let outcome = await StoreOperation.cancellable {
             try await client.browse(
                 BrowseRequest(scope: scope, sorts: [sort], limit: pageSize, filter: filter.node)
             )
         }
-        guard loadGeneration == generation else { return }
-        if let page = outcome.applyPrimary(to: &loadState) {
+        if loadState.finishRequest(id), let page = outcome?.applyPrimary(to: &loadState) {
             items = page.items
             total = page.total
-            nextCursor = page.nextCursor
+            nextCursor = page.items.isEmpty ? nil : page.nextCursor?.trimmedNonEmpty
+            pagination.replace(count: page.items.count, total: total)
         }
     }
 
     public func setSort(_ newSort: BrowseSort, client: MarinerClient) async {
-        guard newSort != sort else { return }
+        guard newSort != sort, !Task.isCancelled else { return }
         sort = newSort
+        resetListing()
         await load(client: client)
     }
 
     public func setFilter(_ newFilter: BrowseFilter, client: MarinerClient) async {
-        guard newFilter != filter else { return }
+        guard newFilter != filter, !Task.isCancelled else { return }
         filter = newFilter
+        resetListing()
         await load(client: client)
     }
 
+    private func resetListing() {
+        items = []
+        total = 0
+        nextCursor = nil
+        pagination = StorePagination()
+    }
+
     public func loadMore(client: MarinerClient) async {
-        let generation = loadGeneration
-        guard hasMore, !loadState.isLoading, !loadState.isLoadingMore else { return }
-        loadState.beginLoadMore()
-        defer { loadState.finishLoadMore() }
+        guard hasMore, let id = loadState.startRequest(more: true) else { return }
 
         let request = BrowseRequest(
             scope: scope,
             sorts: [sort],
-            cursor: nextCursor?.trimmedNonEmpty,
-            offset: nextCursor?.trimmedNonEmpty == nil ? items.count : nil,
+            cursor: nextCursor,
+            offset: nextCursor == nil ? pagination.offset : nil,
             limit: pageSize,
             filter: filter.node
         )
-        let outcome = await StoreOperation.run { try await client.browse(request) }
-        guard generation == loadGeneration else { return }
-        if let page = outcome.applyLoadMore(to: &loadState) {
+        let outcome = await StoreOperation.cancellable { try await client.browse(request) }
+        if loadState.finishRequest(id), let page = outcome?.applyLoadMore(to: &loadState) {
             StorePagination.appendUnique(page.items, to: &items) { $0.id }
             total = page.total
+            if request.cursor == nil {
+                pagination.advance(count: page.items.count, total: total)
+            } else {
+                // Keyset pages can overlap. Resume offset paging at the
+                // visible boundary once the server stops advancing the cursor.
+                pagination.replace(count: page.items.isEmpty ? 0 : items.count, total: total)
+            }
             if page.items.isEmpty {
                 nextCursor = nil
                 total = min(total, items.count)
             } else {
-                nextCursor = page.nextCursor
+                let cursor = page.nextCursor?.trimmedNonEmpty
+                nextCursor = cursor == request.cursor ? nil : cursor
             }
         }
     }

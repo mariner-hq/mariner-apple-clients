@@ -9,6 +9,7 @@ final class MockURLProtocol: URLProtocol {
         let status: Int
         let headers: [String: String]
         let body: Data
+        var beforeDelivery: (@Sendable () async -> Void)?
 
         init(status: Int = 200, headers: [String: String] = ["Content-Type": "application/json"], body: Data = Data()) {
             self.status = status
@@ -46,6 +47,25 @@ final class MockURLProtocol: URLProtocol {
     }
 
     private static let registry = Registry()
+    // URLProtocol callbacks belong on the original loading thread. The
+    // background task only schedules work on its run loop.
+    private final class PendingResponse: @unchecked Sendable {
+        let runLoop = RunLoop.current
+        weak var owner: MockURLProtocol?
+
+        init(_ owner: MockURLProtocol) {
+            self.owner = owner
+        }
+
+        func schedule(_ stub: Stub) {
+            runLoop.perform {
+                guard let owner = self.owner, owner.delivery?.isCancelled == false else { return }
+                owner.deliver(stub)
+            }
+        }
+    }
+
+    private var delivery: Task<Void, Never>?
 
     fileprivate static func register(_ handler: @escaping Handler, for token: String) {
         registry.register(handler, for: token)
@@ -72,21 +92,36 @@ final class MockURLProtocol: URLProtocol {
             var handlerRequest = request
             handlerRequest.setValue(nil, forHTTPHeaderField: Self.sessionHeader)
             let stub = try handler(handlerRequest)
-            let response = HTTPURLResponse(
-                url: request.url ?? URL(string: "http://localhost")!,
-                statusCode: stub.status,
-                httpVersion: "HTTP/1.1",
-                headerFields: stub.headers
-            )!
-            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-            client?.urlProtocol(self, didLoad: stub.body)
-            client?.urlProtocolDidFinishLoading(self)
+            if let beforeDelivery = stub.beforeDelivery {
+                let pending = PendingResponse(self)
+                delivery = Task {
+                    await beforeDelivery()
+                    guard !Task.isCancelled else { return }
+                    pending.schedule(stub)
+                }
+            } else {
+                deliver(stub)
+            }
         } catch {
             client?.urlProtocol(self, didFailWithError: error)
         }
     }
 
-    override func stopLoading() {}
+    private func deliver(_ stub: Stub) {
+        let response = HTTPURLResponse(
+            url: request.url ?? URL(string: "http://localhost")!,
+            statusCode: stub.status,
+            httpVersion: "HTTP/1.1",
+            headerFields: stub.headers
+        )!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: stub.body)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {
+        delivery?.cancel()
+    }
 }
 
 /// An isolated stub session: one `StubSession` owns one handler registration

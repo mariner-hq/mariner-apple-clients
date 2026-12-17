@@ -18,6 +18,7 @@ public final class PeopleStore {
     public var authExpired: Bool { loadState.authExpired }
 
     private let pageSize: Int
+    private var pagination = StorePagination()
 
     public init(sort: PersonSortOption = .credits, role: PersonRoleFilter = .all, pageSize: Int = 40) {
         self.sort = sort
@@ -26,50 +27,54 @@ public final class PeopleStore {
     }
 
     public var hasMore: Bool {
-        people.count < total
+        pagination.hasMore
     }
 
     public func load(client: MarinerClient) async {
-        guard !loadState.isLoading else { return }
-        loadState.beginLoad()
-        defer { loadState.finishLoad() }
-        people = []
-        total = 0
-        let outcome = await StoreOperation.run {
+        guard let id = loadState.startRequest() else { return }
+        let outcome = await StoreOperation.cancellable {
             try await client.people(offset: 0, limit: pageSize, sort: sort, role: role)
         }
-        if let page = outcome.applyPrimary(to: &loadState) {
+        if loadState.finishRequest(id), let page = outcome?.applyPrimary(to: &loadState) {
             people = page.people
             total = page.total
+            pagination.replace(count: page.people.count, total: total)
         }
     }
 
     public func setSort(_ option: PersonSortOption, client: MarinerClient) async {
-        guard option != sort, !loadState.isLoading else { return }
+        guard option != sort, !Task.isCancelled else { return }
         sort = option
+        resetListing()
         await load(client: client)
     }
 
     public func setRole(_ option: PersonRoleFilter, client: MarinerClient) async {
-        guard option != role, !loadState.isLoading else { return }
+        guard option != role, !Task.isCancelled else { return }
         role = option
+        resetListing()
         await load(client: client)
     }
 
+    private func resetListing() {
+        people = []
+        total = 0
+        pagination = StorePagination()
+    }
+
     public func loadMore(client: MarinerClient) async {
-        guard hasMore, !loadState.isLoading, !loadState.isLoadingMore else { return }
-        loadState.beginLoadMore()
-        defer { loadState.finishLoadMore() }
-        let outcome = await StoreOperation.run {
+        guard hasMore, let id = loadState.startRequest(more: true) else { return }
+        let outcome = await StoreOperation.cancellable {
             try await client.people(
-                offset: people.count,
+                offset: pagination.offset,
                 limit: pageSize,
                 sort: sort,
                 role: role
             )
         }
-        if let page = outcome.applyLoadMore(to: &loadState) {
+        if loadState.finishRequest(id), let page = outcome?.applyLoadMore(to: &loadState) {
             StorePagination.appendUnique(page.people, to: &people) { $0.id }
+            pagination.advance(count: page.people.count, total: page.total)
             total = page.people.isEmpty ? people.count : page.total
         }
     }

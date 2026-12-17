@@ -1,0 +1,319 @@
+import Foundation
+import Testing
+@testable import MarinerKit
+
+/// One response barrier per request. Finishing the streams also works when
+/// the signal precedes the waiter; no scheduling assumptions or sleeps.
+private struct ResponseBarrier: Sendable {
+    private let started = AsyncStream<Void>.makeStream()
+    private let released = AsyncStream<Void>.makeStream()
+
+    func hold(_ response: MockURLProtocol.Stub) -> MockURLProtocol.Stub {
+        var stub = response
+        stub.beforeDelivery = {
+            started.continuation.finish()
+            for await _ in released.stream {}
+        }
+        return stub
+    }
+
+    func waitForRequest() async {
+        for await _ in started.stream {}
+    }
+
+    func release() { released.continuation.finish() }
+}
+
+private func media(_ id: String) -> String {
+    #"{"id":"\#(id)","library_id":"lib","title":"Film","favorited":true}"#
+}
+
+private func entries(_ id: String) -> String {
+    #"{"items":[{"kind":"movie","item":\#(media(id))}],"people":[],"total":3,"limit":1,"offset":0}"#
+}
+
+private func feed(_ id: String) -> String {
+    #"{"libraries":[],"featured":[],"continue_watching":[],"up_next":[],"favorites":[\#(media(id))],"recently_added":[]}"#
+}
+
+@Suite("Store request ownership", .timeLimit(.minutes(1)))
+@MainActor
+struct StoreRequestOwnershipTests {
+    private func client(_ stub: StubSession) -> MarinerClient {
+        MarinerClient(baseURL: URL(string: "http://mariner.test")!, token: "token", session: stub.session)
+    }
+
+    @Test("an older home refresh cannot restore a previous feed or expire the session",
+          arguments: [200, 401, 422])
+    func homeRefresh(status: Int) async throws {
+        let store = HomeStore()
+        let stub = StubSession { _ in .init(json: feed("cached")) }
+        defer { stub.invalidate() }
+        let client = client(stub)
+        await store.load(client: client)
+        let old = ResponseBarrier()
+        stub.setHandler { _ in old.hold(.init(status: status, json: feed("old"))) }
+        let task = Task { await store.refresh(client: client) }
+        await old.waitForRequest()
+        stub.setHandler { _ in .init(json: feed("new")) }
+        await store.refresh(client: client)
+        old.release()
+        await task.value
+        guard case let .loaded(response) = store.state else {
+            Issue.record("Expected a loaded feed")
+            return
+        }
+        #expect(response.favorites.first?.id == "new")
+        #expect(!store.authExpired)
+    }
+
+    @Test("superseded search page cannot publish errors or clear the current page flag",
+          arguments: [200, 401, 422])
+    func searchPages(status: Int) async {
+        let store = SearchStore()
+        let stub = StubSession { _ in .init(json: entries("old")) }
+        defer { stub.invalidate() }
+        let client = client(stub)
+        await store.search(query: "old", type: nil, client: client)
+        let old = ResponseBarrier()
+        stub.setHandler { _ in old.hold(.init(status: status, json: entries("stale"))) }
+        let stale = Task { await store.loadMore(type: nil, client: client) }
+        await old.waitForRequest()
+        stub.setHandler { _ in .init(json: entries("new")) }
+        await store.search(query: "new", type: "movie", client: client)
+        #expect(!store.isLoadingMore)
+        await store.loadMore(type: nil, client: client)
+        #expect(store.results?.items.count == 1)
+        let current = ResponseBarrier()
+        stub.setHandler { _ in current.hold(.init(json: entries("next"))) }
+        let page = Task { await store.loadMore(type: "movie", client: client) }
+        await current.waitForRequest()
+        old.release()
+        await stale.value
+        #expect(store.isLoadingMore)
+        #expect(!store.authExpired)
+        #expect(store.loadMoreError == nil)
+        #expect(store.results?.items.map(\.id) == ["new"])
+        current.release()
+        await page.value
+        #expect(store.results?.items.map(\.id) == ["new", "next"])
+        #expect(!store.isLoadingMore)
+    }
+
+    @Test("a cancelled page and a wrapped URL cancellation leave cached data retryable")
+    func cancellation() async {
+        let store = BrowseStore(scope: .all)
+        let stub = StubSession { _ in .init(json: entries("cached")) }
+        defer { stub.invalidate() }
+        let client = client(stub)
+        await store.load(client: client)
+        let barrier = ResponseBarrier()
+        stub.setHandler { _ in barrier.hold(.init(json: entries("cancelled"))) }
+        let page = Task { await store.loadMore(client: client) }
+        await barrier.waitForRequest()
+        page.cancel()
+        barrier.release()
+        await page.value
+        #expect(store.items.map(\.id) == ["cached"])
+        #expect(!store.isLoadingMore && store.loadMoreError == nil)
+        stub.setHandler { _ in throw URLError(.cancelled) }
+        await store.load(client: client)
+        await store.loadMore(client: client)
+        #expect(!store.isLoading && !store.isLoadingMore)
+        #expect(store.errorMessage == nil && store.loadMoreError == nil)
+        #expect(store.items.map(\.id) == ["cached"])
+        #expect(store.hasMore)
+        let home = HomeStore()
+        await home.load(client: client)
+        guard case .idle = home.state else {
+            Issue.record("Cancelled initial load should return to idle")
+            return
+        }
+        let direct = await StoreOperation.cancellable { throw CancellationError() }
+        #expect(direct == nil)
+    }
+
+    @Test("cancellation wins over a late success or unauthorized response", arguments: [false, true])
+    func cancelledOutcome(unauthorized: Bool) async {
+        let task = Task {
+            await StoreOperation.cancellable {
+                withUnsafeCurrentTask { $0?.cancel() }
+                if unauthorized { throw MarinerError.unauthorized }
+                return 42
+            }
+        }
+        let outcome = await task.value
+        #expect(outcome == nil)
+    }
+
+    @Test("clearing a search revokes its pending request even for an identical later query")
+    func clearSearch() async {
+        let store = SearchStore()
+        let old = ResponseBarrier()
+        let stub = StubSession { _ in old.hold(.init(status: 401)) }
+        defer { stub.invalidate() }
+        let client = client(stub)
+        let task = Task { await store.search(query: "film", type: nil, client: client) }
+        await old.waitForRequest()
+        store.clear()
+        #expect(store.results == nil && !store.isLoading)
+        stub.setHandler { _ in .init(json: entries("fresh")) }
+        await store.search(query: "film", type: nil, client: client)
+        old.release()
+        await task.value
+        #expect(!store.authExpired && store.errorMessage == nil)
+        #expect(store.results?.items.map(\.id) == ["fresh"])
+    }
+
+    @Test("a failed filter replacement cannot page into the previous listing")
+    func browseFilter() async {
+        let store = BrowseStore(scope: .all)
+        let stub = StubSession { _ in .init(json: entries("old")) }
+        defer { stub.invalidate() }
+        let client = client(stub)
+        await store.load(client: client)
+        let old = ResponseBarrier()
+        stub.setHandler { _ in old.hold(.init(json: entries("stale"))) }
+        let page = Task { await store.loadMore(client: client) }
+        await old.waitForRequest()
+        stub.setHandler { _ in .init(status: 422, json: #"{"code":"invalid","message":"bad filter"}"#) }
+        await store.setFilter(BrowseFilter(watched: true), client: client)
+        old.release()
+        await page.value
+        #expect(store.errorMessage == "bad filter")
+        #expect(!store.isLoadingMore && !store.hasMore)
+        #expect(store.items.isEmpty && store.nextCursor == nil)
+    }
+
+    @Test("changing the people role during a sort leaves the newest first page in charge")
+    func peopleRole() async {
+        let store = PeopleStore()
+        let old = ResponseBarrier()
+        let current = ResponseBarrier()
+        let stub = StubSession { _ in old.hold(.init(status: 401)) }
+        defer { stub.invalidate() }
+        let client = client(stub)
+        let first = Task { await store.setSort(.name, client: client) }
+        await old.waitForRequest()
+        stub.setHandler { _ in
+            current.hold(.init(json: #"{"people":[{"id":"p","name":"Actor","credit_count":1}],"total":1,"offset":0,"limit":40}"#))
+        }
+        let second = Task { await store.setRole(.actor, client: client) }
+        await current.waitForRequest()
+        old.release()
+        await first.value
+        #expect(store.isLoading && !store.authExpired)
+        current.release()
+        await second.value
+        #expect(store.people.map(\.id) == ["p"])
+        #expect(store.role == .actor && store.sort == .name)
+        #expect(!store.isLoading)
+    }
+
+    @Test("favorites change sort during an append, then advance past an all-duplicate offset")
+    func favoritesProgress() async throws {
+        let store = FavoritesStore(pageSize: 1)
+        let stub = StubSession { _ in .init(json: #"{"items":[\#(media("old"))],"total":3,"limit":1,"offset":0}"#) }
+        defer { stub.invalidate() }
+        let client = client(stub)
+        await store.load(client: client)
+        let old = ResponseBarrier()
+        stub.setHandler { _ in old.hold(.init(json: #"{"items":[\#(media("stale"))],"total":3,"limit":1,"offset":1}"#)) }
+        let page = Task { await store.loadMore(client: client) }
+        await old.waitForRequest()
+        let log = RequestLog()
+        stub.setHandler { request in
+            log.append(request)
+            let body = try JSONSerialization.jsonObject(with: requestBodyData(request)) as? [String: Any]
+            let offset = body?["offset"] as? Int ?? 0
+            let id = offset == 2 ? "last" : "new"
+            return .init(json: #"{"items":[\#(media(id))],"total":3,"limit":1,"offset":\#(offset)}"#)
+        }
+        await store.setSort(.titleAsc, client: client)
+        old.release()
+        await page.value
+        await store.loadMore(client: client)
+        #expect(store.items.map(\.id) == ["new"])
+        #expect(store.hasMore)
+        await store.loadMore(client: client)
+        #expect(store.items.map(\.id) == ["new", "last"])
+        #expect(!store.hasMore && log.requests.count == 3)
+    }
+
+    @Test("switching seasons supersedes either stage of the old load", arguments: [false, true])
+    func seasonChange(waitForEpisodes: Bool) async {
+        let store = SeasonDetailStore()
+        let old = ResponseBarrier()
+        let log = RequestLog()
+        let stub = StubSession { request in
+            log.append(request)
+            let path = request.url?.path ?? ""
+            let id = path.contains("/old") ? "old" : "new"
+            let episodes = path.hasSuffix("/items")
+            let json = episodes
+                ? #"{"items":[\#(media(id))],"total":1,"offset":0,"limit":20}"#
+                : #"{"season":{"id":"\#(id)","show_id":"s","season_number":1},"show":{"id":"s","title":"Show"},"cast":[],"crew":[],"trailers":[],"genres":[]}"#
+            if id == "old", episodes == waitForEpisodes {
+                return old.hold(.init(json: json))
+            }
+            return .init(json: json)
+        }
+        defer { stub.invalidate() }
+        let client = client(stub)
+        let task = Task { await store.load(seasonId: "old", client: client) }
+        await old.waitForRequest()
+        await store.load(seasonId: "new", client: client)
+        old.release()
+        await task.value
+        #expect(store.state.value?.season.id == "new")
+        #expect(store.episodes.map(\.id) == ["new"])
+        #expect(log.requests.count == (waitForEpisodes ? 4 : 3))
+    }
+
+    @Test("playlist refresh commits metadata and results only as a current pair")
+    func playlistRefresh() async {
+        let store = SmartPlaylistDetailStore(playlistId: "p")
+        let old = ResponseBarrier()
+        let stub = StubSession { request in
+            if request.url?.path.hasSuffix("/items") == true { return .init(json: entries("old")) }
+            return old.hold(.init(status: 401))
+        }
+        defer { stub.invalidate() }
+        let client = client(stub)
+        let task = Task { await store.load(client: client) }
+        await old.waitForRequest()
+        stub.setHandler { request in
+            if request.url?.path.hasSuffix("/items") == true { return .init(json: entries("new")) }
+            return .init(json: #"[{"id":"p","name":"New","rules":null,"sorts":null}]"#)
+        }
+        await store.load(client: client)
+        old.release()
+        await task.value
+        #expect(store.playlist?.name == "New")
+        #expect(store.items.map(\.id) == ["new"])
+        #expect(!store.authExpired && !store.isLoading)
+    }
+
+    @Test("activity refresh invalidates old pages and empty pages stop pagination")
+    func activityRefresh() async {
+        let store = ActivityStore(perPage: 1)
+        let response = #"{"items":[{"id":"a","event_name":"playback.finished","event_data":{},"created_at":1}],"total":3}"#
+        let stub = StubSession { _ in .init(json: response) }
+        defer { stub.invalidate() }
+        let client = client(stub)
+        await store.load(client: client)
+        let old = ResponseBarrier()
+        stub.setHandler { _ in old.hold(.init(status: 422)) }
+        let task = Task { await store.loadMore(client: client) }
+        await old.waitForRequest()
+        stub.setHandler { _ in .init(json: response) }
+        await store.load(client: client)
+        old.release()
+        await task.value
+        #expect(store.errorMessage == nil && !store.isLoadingMore)
+        stub.setHandler { _ in .init(json: #"{"items":[],"total":3}"#) }
+        await store.loadMore(client: client)
+        #expect(!store.hasMore)
+        #expect(store.entries.map(\.id) == ["a"])
+    }
+}
