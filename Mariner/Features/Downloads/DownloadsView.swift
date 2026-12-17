@@ -72,7 +72,8 @@ struct DownloadsView: View {
                         .font(MarinerTypography.bodySemibold)
                         .foregroundStyle(MarinerPalette.textFoam)
                         .lineLimit(2)
-                    Text("\(strings.downloadStatus(download.status)) · \(download.tierName.uppercased()) · \(download.byteCountText)")
+                    Text([strings.downloadStatus(download.status), download.tierName.uppercased(), download.byteCountText]
+                        .filter { !$0.isEmpty }.joined(separator: " · "))
                         .font(.caption)
                         .foregroundStyle(MarinerPalette.textMuted)
                         .lineLimit(2)
@@ -105,9 +106,11 @@ struct DownloadsView: View {
             }
 
             HStack(spacing: 10) {
-                if download.isReady {
-                    if store.localURL(for: download.mediaItemId) != nil {
-                        NavigationLink(value: AppRoute.player(download.mediaItemId)) {
+                if download.isReady || store.isSaved(download) {
+                    if store.isSaved(download) {
+                        NavigationLink {
+                            PlayerView(itemId: download.mediaItemId, client: client, downloadID: download.id)
+                        } label: {
                             HStack(spacing: 6) {
                                 Image(systemName: "play.fill")
                                 Text(strings.downloads.playOffline)
@@ -122,10 +125,11 @@ struct DownloadsView: View {
                             )
                         }
                         .buttonStyle(.plain)
-                    } else {
-                        Text(strings.downloads.saving)
-                            .font(.caption)
-                            .foregroundStyle(MarinerPalette.textMuted)
+                    } else if !store.downloadingIds.contains(download.id) {
+                        Button(strings.downloads.download) {
+                            Task { await store.save(download, client: client) }
+                        }
+                        .frame(minHeight: 44)
                     }
                 }
                 Spacer(minLength: 0)

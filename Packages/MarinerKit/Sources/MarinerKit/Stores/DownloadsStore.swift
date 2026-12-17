@@ -1,7 +1,8 @@
 import Foundation
 import Observation
 
-/// Owns the viewer's download records and their local offline copies.
+/// One lifetime per signed-in shell. Invalidation is terminal, even if a
+/// cancelled request ignores cancellation and eventually returns success.
 @MainActor
 @Observable
 public final class DownloadsStore {
@@ -12,38 +13,60 @@ public final class DownloadsStore {
     public private(set) var authExpired = false
     public private(set) var downloadingIds: Set<String> = []
     public private(set) var localFiles: [String: URL] = [:]
-
-    @ObservationIgnored private var monitorTask: Task<Void, Never>?
-
+    public private(set) var isInvalidated = false
     public let directory: URL
 
-    public init(directory: URL) {
-        self.directory = directory
+    typealias Transfer = @Sendable (MarinerClient, String) async throws -> URL
+    private let transfer: Transfer
+    private let repository: OfflineRepository
+    private let userID: String?
+    private var copies: [String: OfflineCopy] = [:]
+    private var remote: [DownloadItem] = []
+    private var deleted: Set<String> = []
+    private var revision = 0
+    @ObservationIgnored private var monitorTask: Task<Void, Never>?
+    @ObservationIgnored private var restoration: Task<[OfflineCopy], Error>?
+    @ObservationIgnored private var restored = false
+    @ObservationIgnored private var cancellations: [UUID: () -> Void] = [:]
+    @ObservationIgnored private var transfers: [String: Task<OfflineCopy, Error>] = [:]
+    @ObservationIgnored private var purge: Task<Bool, Never>?
+    // A rapid re-login must not read an account before its previous purge.
+    private static var purges: [URL: (id: UUID, work: Task<Bool, Never>)] = [:]
+
+    public convenience init(directory: URL) {
+        self.init(directory: directory, userID: nil)
     }
 
     public convenience init(serverURL: URL, userID: String) {
-        self.init(directory: OfflineDownloads.accountDirectory(serverURL: serverURL, userID: userID))
+        self.init(serverURL: serverURL, userID: userID, base: OfflineDownloads.root)
     }
 
-    public var hasActiveDownloads: Bool {
-        items.contains(where: \.isActive)
+    convenience init(serverURL: URL, userID: String, base: URL) {
+        self.init(
+            directory: OfflineDownloads.accountPath(serverURL: serverURL, userID: userID, in: base),
+            userID: userID,
+            legacy: OfflineDownloads.legacyPath(serverURL: serverURL, userID: userID, in: base)
+        )
     }
 
-    /// Polls the server while a preparation or local copy is in flight. The
-    /// store is app-owned, so polling survives individual screen changes.
+    init(directory: URL, userID: String?, legacy: URL? = nil,
+         transfer: @escaping Transfer = { try await $0.stageDownload(downloadId: $1) }) {
+        self.directory = directory
+        self.userID = userID
+        self.transfer = transfer
+        repository = OfflineRepository(directory: directory, legacy: legacy, userID: userID)
+    }
+
+    public var hasActiveDownloads: Bool { items.contains(where: \.isActive) }
+
     public func startMonitoring(client: MarinerClient) {
-        guard monitorTask == nil else { return }
+        guard !isInvalidated, monitorTask == nil else { return }
         monitorTask = Task { [weak self] in
+            await self?.restoreLocalCopies()
             while !Task.isCancelled {
-                do {
-                    try await Task.sleep(for: .seconds(2))
-                } catch {
-                    return
-                }
+                do { try await Task.sleep(for: .seconds(2)) } catch { return }
                 guard let self else { return }
-                if self.hasActiveDownloads || !self.downloadingIds.isEmpty {
-                    await self.refresh(client: client)
-                }
+                if self.hasActiveDownloads { await self.refresh(client: client) }
             }
         }
     }
@@ -53,187 +76,232 @@ public final class DownloadsStore {
         monitorTask = nil
     }
 
-    /// Removes all local offline copies for this account (used on sign-out).
-    public func clearLocalCopies() {
+    public func invalidate() {
+        guard !isInvalidated else { return }
+        isInvalidated = true
         stopMonitoring()
-        OfflineDownloads.removeDirectory(directory)
-        localFiles.removeAll()
+        restoration?.cancel()
+        restoration = nil
+        for cancel in cancellations.values { cancel() }
+        cancellations.removeAll()
+        for task in transfers.values { task.cancel() }
+        transfers.removeAll()
         downloadingIds.removeAll()
-        items.removeAll()
+        remote.removeAll()
+        copies.removeAll()
+        publish()
+        isLoading = false
+        isRefreshing = false
+        errorMessage = nil
+        authExpired = false
+        Task { [repository] in await repository.close() }
     }
 
-    public func localURL(for itemId: String) -> URL? {
-        if let cached = localFiles[itemId] { return cached }
-        if let found = OfflineDownloads.localFileURL(forItemId: itemId, in: directory) {
-            localFiles[itemId] = found
-            return found
+    @discardableResult
+    public func clearLocalCopies() -> Task<Bool, Never> {
+        if let purge { return purge }
+        invalidate()
+        let id = UUID()
+        let previous = Self.purges[directory]?.work
+        let task = Task { [weak self, repository, directory] in
+            _ = await previous?.value
+            let success = await repository.purge()
+            if success, Self.purges[directory]?.id == id { Self.purges[directory] = nil }
+            if !success { self?.purge = nil }
+            return success
         }
-        return nil
+        Self.purges[directory] = (id, task)
+        purge = task
+        return task
+    }
+
+    /// Local launch and player lookups share a single disk read. No client,
+    /// network validation or server listing is required to publish copies.
+    public func restoreLocalCopies() async {
+        guard !isInvalidated, !restored else { return }
+        let pending = Self.purges[directory]?.work
+        let task = restoration ?? Task { [repository] in
+            if await pending?.value == false { throw MarinerError.invalidResponse }
+            return try await repository.restore()
+        }
+        restoration = task
+        do {
+            let saved = try await task.value
+            guard !isInvalidated, !restored else { return }
+            restored = true
+            for copy in saved { copies[copy.item.id] = copy }
+            publish()
+        } catch { report(error) }
+        restoration = nil
+    }
+
+    public func localURL(for itemId: String, downloadID: String? = nil) -> URL? {
+        guard let downloadID else { return localFiles[itemId] }
+        guard let copy = copies[downloadID], copy.item.mediaItemId == itemId else { return nil }
+        return copy.url
+    }
+
+    public func localTitle(for itemId: String, downloadID: String? = nil) -> String? {
+        let url = localURL(for: itemId, downloadID: downloadID)
+        return copies.values.first { $0.url == url }?.item.title
+    }
+
+    public func isSaved(_ item: DownloadItem) -> Bool {
+        copies[item.id]?.item.mediaItemId == item.mediaItemId
     }
 
     public func load(client: MarinerClient) async {
-        guard !isLoading, !isRefreshing else { return }
-        isLoading = true
-        errorMessage = nil
-        defer { isLoading = false }
-        do {
-            items = try await client.downloads()
-            authExpired = false
-            await materializeReadyDownloads(client: client)
-        } catch MarinerError.unauthorized {
-            authExpired = true
-            errorMessage = (MarinerError.unauthorized as Error).localizedDescription
-        } catch {
-            errorMessage = error.localizedDescription
-        }
+        await synchronize(client, refreshing: false)
     }
 
     public func refresh(client: MarinerClient) async {
-        guard !isLoading, !isRefreshing else { return }
-        isRefreshing = true
-        defer { isRefreshing = false }
+        await synchronize(client, refreshing: true)
+    }
+
+    private func synchronize(_ client: MarinerClient, refreshing: Bool) async {
+        guard !isInvalidated, !isLoading, !isRefreshing else { return }
+        isLoading = !refreshing
+        isRefreshing = refreshing
+        defer { isLoading = false; isRefreshing = false }
+        errorMessage = nil
+        await restoreLocalCopies()
+        let version = revision
         do {
-            items = try await client.downloads()
-            authExpired = false
-        } catch MarinerError.unauthorized {
-            authExpired = true
-            return
-        } catch {
-            MarinerLog.downloads.info("Download refresh failed transiently")
-            return
-        }
-        await materializeReadyDownloads(client: client)
+            let records = try await request { try await client.downloads() }
+            guard !isInvalidated, version == revision else { return }
+            var seen = Set<String>()
+            remote = records.filter { accepts($0) && seen.insert($0.id).inserted }
+            publish()
+            for item in remote where item.isReady && !isSaved(item) {
+                guard !isInvalidated, !Task.isCancelled else { return }
+                await save(item, client: client)
+            }
+        } catch { report(error) }
     }
 
     @discardableResult
     public func startDownload(
-        itemId: String,
-        title: String,
-        tier: String?,
-        videoCodec: String?,
-        subtitleTrackId: String? = nil,
-        client: MarinerClient
+        itemId: String, title: String, tier: String?, videoCodec: String?,
+        subtitleTrackId: String? = nil, client: MarinerClient
     ) async -> DownloadItem? {
-        errorMessage = nil
-        do {
-            let created = try await client.requestDownload(
-                itemId: itemId,
-                tier: tier,
-                videoCodec: videoCodec,
-                subtitleTrackId: subtitleTrackId
-            )
-            insertOrReplace(created)
-            OfflineDownloads.writeTitle(title, forItemId: itemId, in: directory)
-            if created.isReady {
-                await materialize(created, client: client)
-            }
-            authExpired = false
-            return created
-        } catch MarinerError.unauthorized {
-            authExpired = true
-        } catch {
-            errorMessage = error.localizedDescription
+        await update(client: client) {
+            try await client.requestDownload(itemId: itemId, tier: tier, videoCodec: videoCodec,
+                                             subtitleTrackId: subtitleTrackId)
         }
-        return nil
     }
 
     public func cancel(_ download: DownloadItem, client: MarinerClient) async {
-        await mutate(download, client: client) { client in
-            try await client.cancelDownload(id: download.id)
-        }
+        await update(client: client) { try await client.cancelDownload(id: download.id) }
     }
 
     public func retry(_ download: DownloadItem, client: MarinerClient) async {
-        await mutate(download, client: client) { client in
-            try await client.retryDownload(id: download.id)
-        }
+        await update(client: client) { try await client.retryDownload(id: download.id) }
+    }
+
+    @discardableResult
+    private func update(client: MarinerClient, action: @escaping @Sendable () async throws -> DownloadItem) async -> DownloadItem? {
+        guard !isInvalidated else { return nil }
+        errorMessage = nil
+        await restoreLocalCopies()
+        do {
+            let item = try await request(action)
+            guard !isInvalidated, accepts(item) else { return nil }
+            revision += 1
+            remote.removeAll { $0.id == item.id }
+            remote.insert(item, at: 0)
+            publish()
+            if item.isReady { await save(item, client: client) }
+            return isInvalidated ? nil : item
+        } catch { report(error); return nil }
     }
 
     public func delete(_ download: DownloadItem, client: MarinerClient) async {
+        guard !isInvalidated else { return }
         errorMessage = nil
         do {
-            try await client.deleteDownload(id: download.id)
-            items.removeAll { $0.id == download.id }
-            removeLocalFileIfUnused(itemId: download.mediaItemId)
-            authExpired = false
-        } catch MarinerError.unauthorized {
-            authExpired = true
-        } catch {
-            errorMessage = error.localizedDescription
-        }
+            if remote.contains(where: { $0.id == download.id }) {
+                try await request { try await client.deleteDownload(id: download.id) }
+            }
+            guard !isInvalidated else { return }
+            revision += 1
+            deleted.insert(download.id)
+            remote.removeAll { $0.id == download.id }
+            let active = transfers[download.id]
+            active?.cancel()
+            let completed = try? await active?.value
+            guard !isInvalidated else { return }
+            if let copy = copies[download.id] ?? completed {
+                try await repository.delete(copy)
+            }
+            guard !isInvalidated else { return }
+            copies[download.id] = nil
+            publish()
+        } catch { report(error) }
     }
 
     public func localFileName(for download: DownloadItem) -> String {
-        "\(OfflineDownloads.folderName(for: download.id)).\(download.fileExtension)"
+        OfflineRepository.fileName(download)
     }
 
-    private func mutate(
-        _ download: DownloadItem,
-        client: MarinerClient,
-        action: (MarinerClient) async throws -> DownloadItem
-    ) async {
+    public func save(_ item: DownloadItem, client: MarinerClient) async {
+        guard !isInvalidated, restored, accepts(item), item.isReady, !isSaved(item),
+              transfers[item.id] == nil else { return }
         errorMessage = nil
+        let task = Task { [transfer, repository] in
+            try Task.checkCancellation()
+            let file = try await transfer(client, item.id)
+            return try await repository.commit(file, item: item)
+        }
+        transfers[item.id] = task
+        downloadingIds.insert(item.id)
+        defer {
+            transfers[item.id] = nil
+            downloadingIds.remove(item.id)
+        }
         do {
-            let updated = try await action(client)
-            insertOrReplace(updated)
-            authExpired = false
-            if updated.isReady {
-                await materialize(updated, client: client)
-            }
-        } catch MarinerError.unauthorized {
-            authExpired = true
+            let copy = try await task.value
+            guard !isInvalidated, accepts(item) else { return }
+            copies[item.id] = copy
+            publish()
         } catch {
-            errorMessage = error.localizedDescription
+            if !deleted.contains(item.id) { report(error) }
         }
     }
 
-    private func insertOrReplace(_ download: DownloadItem) {
-        if let index = items.firstIndex(where: { $0.id == download.id }) {
-            items[index] = download
+    private func request<Value: Sendable>(_ action: @escaping @Sendable () async throws -> Value) async throws -> Value {
+        guard !isInvalidated else { throw CancellationError() }
+        try Task.checkCancellation()
+        let id = UUID()
+        let task = Task {
+            try Task.checkCancellation()
+            return try await action()
+        }
+        cancellations[id] = { task.cancel() }
+        defer { cancellations[id] = nil }
+        return try await withTaskCancellationHandler {
+            try await task.value
+        } onCancel: { task.cancel() }
+    }
+
+    private func accepts(_ item: DownloadItem) -> Bool {
+        !deleted.contains(item.id) && !item.id.isEmpty && !item.mediaItemId.isEmpty
+            && (userID == nil || userID == item.userId)
+    }
+
+    private func publish() {
+        let ids = Set(remote.map(\.id))
+        let saved = copies.values.sorted { $0.item.createdAt > $1.item.createdAt }
+        items = remote + saved.map(\.item).filter { !ids.contains($0.id) }
+        localFiles = Dictionary(saved.map { ($0.item.mediaItemId, $0.url) }, uniquingKeysWith: { first, _ in first })
+    }
+
+    private func report(_ error: Error) {
+        guard !isInvalidated, !Task.isCancelled, !(error is CancellationError) else { return }
+        if let failure = error as? MarinerError {
+            if failure == .unauthorized { authExpired = true }
+            errorMessage = failure.localizedDescription
         } else {
-            items.insert(download, at: 0)
-        }
-    }
-
-    private func materializeReadyDownloads(client: MarinerClient) async {
-        for item in items where item.isReady {
-            if localURL(for: item.mediaItemId) == nil {
-                await materialize(item, client: client)
-            }
-        }
-    }
-
-    private func materialize(_ download: DownloadItem, client: MarinerClient) async {
-        guard !downloadingIds.contains(download.id) else { return }
-        let itemDirectory = OfflineDownloads.itemDirectory(for: download.mediaItemId, in: directory)
-        OfflineDownloads.secureDirectory(itemDirectory)
-        let destination = itemDirectory.appendingPathComponent(localFileName(for: download), isDirectory: false)
-        if FileManager.default.fileExists(atPath: destination.path) {
-            OfflineDownloads.secureFile(destination)
-            localFiles[download.mediaItemId] = destination
-            return
-        }
-        downloadingIds.insert(download.id)
-        defer { downloadingIds.remove(download.id) }
-        do {
-            try await client.downloadFile(downloadId: download.id, to: destination)
-            OfflineDownloads.secureFile(destination)
-            OfflineDownloads.writeTitle(download.title, forItemId: download.mediaItemId, in: directory)
-            localFiles[download.mediaItemId] = destination
-            authExpired = false
-        } catch MarinerError.unauthorized {
-            authExpired = true
-        } catch {
-            errorMessage = error.localizedDescription
-            MarinerLog.downloads.error("Saving an offline copy failed")
-        }
-    }
-
-    private func removeLocalFileIfUnused(itemId: String) {
-        let stillReferenced = items.contains { $0.mediaItemId == itemId }
-        if !stillReferenced {
-            localFiles.removeValue(forKey: itemId)
-            OfflineDownloads.removeLocalCopy(forItemId: itemId, in: directory)
+            errorMessage = AppLanguage.strings.downloads.couldNotLoad
         }
     }
 }

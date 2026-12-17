@@ -1,6 +1,6 @@
 import Foundation
 
-public struct DownloadProgress: Decodable, Sendable, Hashable {
+public struct DownloadProgress: Codable, Sendable, Hashable {
     public let done: Int
     public let unit: String
     public let percent: Double?
@@ -16,7 +16,7 @@ public struct DownloadProgress: Decodable, Sendable, Hashable {
     }
 }
 
-public struct DownloadItem: Decodable, Sendable, Hashable, Identifiable {
+public struct DownloadItem: Codable, Sendable, Hashable, Identifiable {
     public let id: String
     public let userId: String
     public let mediaItemId: String
@@ -55,8 +55,13 @@ public struct DownloadItem: Decodable, Sendable, Hashable, Identifiable {
     }
 
     public var fileExtension: String {
-        let trimmed = container.trimmingCharacters(in: CharacterSet(charactersIn: ".")).lowercased()
-        return trimmed.isEmpty ? "mp4" : trimmed
+        let value = container.trimmingCharacters(in: CharacterSet(charactersIn: ".")).lowercased()
+        return Self.isMediaExtension(value) ? value : "mp4"
+    }
+
+    static func isMediaExtension(_ value: String) -> Bool {
+        ["mp4", "m4v", "mov", "mkv", "webm", "avi", "ts", "m2ts", "mpg", "mpeg",
+         "m4a", "aac", "mp3", "flac", "ogg", "wav", "opus"].contains(value.lowercased())
     }
 
     public var byteCountText: String {

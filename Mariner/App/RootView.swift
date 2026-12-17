@@ -83,6 +83,14 @@ struct MainTabView: View {
                 NavigationStack {
                     FavoritesView(client: session.client)
                         .marinerDestinations(client: session.client)
+                        .toolbar {
+                            if !downloads.localFiles.isEmpty {
+                                NavigationLink(value: AppRoute.downloads) {
+                                    Label(strings.more.downloads, systemImage: "arrow.down.circle")
+                                        .frame(minWidth: 44, minHeight: 44)
+                                }
+                            }
+                        }
                 }
                 .tabItem { Label(strings.more.favorites, systemImage: "heart.fill") }
                 .tag(2)
@@ -101,7 +109,11 @@ struct MainTabView: View {
             downloads.startMonitoring(client: session.client)
         }
         .onDisappear {
-            downloads.stopMonitoring()
+            if store.currentSession?.token == session.token {
+                downloads.stopMonitoring()
+            } else {
+                downloads.invalidate()
+            }
         }
         .task {
             await theme.load(client: session.client)
@@ -126,6 +138,9 @@ struct MainTabView: View {
             if expired {
                 store.handleUnauthorized()
             }
+        }
+        .onChange(of: downloads.authExpired) { _, expired in
+            if expired { store.handleUnauthorized() }
         }
     }
 }

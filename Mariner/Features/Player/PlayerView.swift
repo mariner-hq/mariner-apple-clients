@@ -6,6 +6,7 @@ import SwiftUI
 struct PlayerView: View {
     let itemId: String
     let client: MarinerClient
+    var downloadID: String?
     @Environment(\.dismiss) private var dismiss
     @Environment(SessionStore.self) private var session
     @Environment(DownloadsStore.self) private var downloads
@@ -59,11 +60,10 @@ struct PlayerView: View {
         .toolbar(.hidden, for: .tabBar)
         .statusBarHidden(true)
         .task(id: itemId) {
-            if let localURL = downloads.localURL(for: itemId) {
-                let title = OfflineDownloads.localTitle(
-                    forItemId: itemId,
-                    in: downloads.directory
-                )
+            await downloads.restoreLocalCopies()
+            guard !Task.isCancelled, !downloads.isInvalidated else { return }
+            if let localURL = downloads.localURL(for: itemId, downloadID: downloadID) {
+                let title = downloads.localTitle(for: itemId, downloadID: downloadID)
                 let offlineItem = MediaItem(
                     id: itemId,
                     libraryId: "downloads",

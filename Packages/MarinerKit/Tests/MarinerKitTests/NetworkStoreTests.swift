@@ -315,7 +315,7 @@ struct StoreTests {
         let delete = try #require(log.requests.first(where: { $0.httpMethod == "DELETE" }))
         #expect(delete.url?.path == "/api/v1/downloads/d1")
 
-        store.clearLocalCopies()
+        #expect(await store.clearLocalCopies().value)
         #expect(store.items.isEmpty)
         #expect(!FileManager.default.fileExists(atPath: directory.path))
     }

@@ -25,9 +25,16 @@ enforced_by:
 4. **App-owned lifecycle.** One `DownloadsStore` environment object owns
    polling and materialization for the signed-in session; screens observe it
    rather than creating competing stores. Explicit sign-out purges the local
-   account copies.
+   account copies. Revoke the store and cancel all operations synchronously
+   before scheduling verified removal. A late response cannot publish a file,
+   write metadata or change the signed-out shell.
 5. **Playback lookup is account aware.** The player resolves local files via
    the session's `DownloadsStore`, never a global unscoped path.
+6. **Local-first catalogue.** Restore validated copies and legacy titles
+   without a server response. Reads from view bodies use only the published
+   in-memory snapshot. An account repository actor serializes disk work,
+   validates staged downloads and publishes media with an atomic rename.
+   Failed purges must be reported; quarantined remnants are removed on reopen.
 
 ## Enforcement
 
@@ -35,7 +42,8 @@ enforced_by:
   backup exclusion, file protection, environment ownership and sign-out purge
   hooks exist.
 - `Packages/MarinerKit/Tests/MarinerKitTests/DownloadsTests.swift` -- proves
-  traversal rejection, server/user directory isolation and backup exclusion.
+  path safety, account isolation, backup exclusion, legacy recovery, local-only
+  launch and rejection of a delayed transfer after logout.
 
 ## Consequences
 

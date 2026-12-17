@@ -280,50 +280,54 @@ public struct MarinerClient: Sendable {
 
     /// `GET /api/v1/downloads/{id}/file` -- stream a ready copy to disk.
     public func downloadFile(downloadId: String, to destination: URL) async throws {
-        let request = try makeRequest(endpoint: .downloadFile(downloadId: downloadId))
-        let tempURL: URL
-        let response: URLResponse
-        do {
-            (tempURL, response) = try await session.download(for: request)
-        } catch let error as URLError {
-            throw MarinerError.transport(Self.message(for: error))
-        } catch {
-            throw MarinerError.transport(error.localizedDescription)
-        }
-        guard let http = response as? HTTPURLResponse else {
-            Self.removeTemporaryDownloadFile(at: tempURL)
-            throw MarinerError.invalidResponse
-        }
-        guard (200..<300).contains(http.statusCode) else {
-            var errorBody = Data()
-            do {
-                errorBody = try Data(contentsOf: tempURL)
-            } catch {
-                MarinerLog.network.info("Download error response body could not be read")
-            }
-            Self.removeTemporaryDownloadFile(at: tempURL)
-            throw Self.mapError(data: errorBody, response: http, unauthorizedContext: .session)
-        }
-        do {
-            let manager = FileManager.default
-            try manager.createDirectory(
-                at: destination.deletingLastPathComponent(),
-                withIntermediateDirectories: true
-            )
-            if manager.fileExists(atPath: destination.path) {
-                do {
-                    try manager.removeItem(at: destination)
-                } catch {
-                    MarinerLog.network.info("Existing download destination could not be replaced")
-                }
-            }
-            try manager.moveItem(at: tempURL, to: destination)
-        } catch {
-            throw MarinerError.transport(error.localizedDescription)
+        let file = try await stageDownload(downloadId: downloadId)
+        defer { Self.removeTemporaryDownloadFile(at: file) }
+        try Task.checkCancellation()
+        let manager = FileManager.default
+        try manager.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if manager.fileExists(atPath: destination.path) {
+            _ = try manager.replaceItemAt(destination, withItemAt: file)
+        } else {
+            try manager.moveItem(at: file, to: destination)
         }
     }
 
-    private static func removeTemporaryDownloadFile(at url: URL) {
+    /// Only the repository can publish a staged response to the account catalogue.
+    func stageDownload(downloadId: String) async throws -> URL {
+        let request = try makeRequest(endpoint: .downloadFile(downloadId: downloadId))
+        let configuration = session.configuration
+        configuration.timeoutIntervalForResource = 24 * 60 * 60
+        configuration.urlCache = nil
+        let transfer = URLSession(configuration: configuration, delegate: MarinerRedirectPolicy(), delegateQueue: nil)
+        defer { transfer.finishTasksAndInvalidate() }
+        let tempURL: URL
+        let response: URLResponse
+        do {
+            (tempURL, response) = try await transfer.download(for: request)
+        } catch let error as URLError {
+            throw MarinerError.transport(Self.message(for: error))
+        } catch {
+            throw MarinerError.invalidResponse
+        }
+        var accepted = false
+        defer { if !accepted { Self.removeTemporaryDownloadFile(at: tempURL) } }
+        try Task.checkCancellation()
+        guard let http = response as? HTTPURLResponse else { throw MarinerError.invalidResponse }
+        guard http.statusCode == 200 else {
+            let handle = try? FileHandle(forReadingFrom: tempURL)
+            defer { try? handle?.close() }
+            let body = try? handle?.read(upToCount: 64 * 1024)
+            throw Self.mapError(data: body ?? Data(), response: http, unauthorizedContext: .session)
+        }
+        let size = try tempURL.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+        guard size > 0, http.expectedContentLength < 0 || http.expectedContentLength == Int64(size),
+              http.mimeType != "text/html", http.mimeType != "application/json"
+        else { throw MarinerError.invalidResponse }
+        accepted = true
+        return tempURL
+    }
+
+    static func removeTemporaryDownloadFile(at url: URL) {
         guard FileManager.default.fileExists(atPath: url.path) else { return }
         do {
             try FileManager.default.removeItem(at: url)
