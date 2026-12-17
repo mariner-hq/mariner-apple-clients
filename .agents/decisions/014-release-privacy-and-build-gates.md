@@ -25,7 +25,9 @@ enforced_by:
    failures. It is wired into `verify.sh` as the `release-build` gate and runs
    whenever app or project files change and under `--all`.
 4. **CI.** `.github/workflows/verify.yml` runs `bash scripts/verify.sh --all`
-   for every push to `main` and every pull request.
+   for every push to `main` and every pull request. CI also validates an
+   unsigned device archive with pinned tools and read-only repository access.
+   Signing, export and TestFlight upload require separate local commands.
 5. **ATS exception is documented, not accidental.** `NSAllowsArbitraryLoads`
    remains allowed for self-hosted HTTP servers (ADR-002 rule 6) and the login
    screen warns for non-local cleartext HTTP addresses.
@@ -33,12 +35,13 @@ enforced_by:
 ## Enforcement
 
 - `scripts/adr/guards/adr-014.sh` -- checks the privacy manifest, all six
-  localized InfoPlist strings, release gate wiring and CI workflow.
+  localized InfoPlist strings, release gate wiring and unsigned CI invocation.
 - `scripts/verify/release-build.sh` -- proves the Release device build compiles
   without warnings.
 
 ## Consequences
 
-- App Store privacy and localization requirements are satisfied at build time.
+- Archive checks cover packaged resources and symbols. App Store acceptance
+  and device behavior still require the checks in `docs/release.md`.
 - Release/device configuration failures are caught locally and in CI rather
   than only at archive time.
