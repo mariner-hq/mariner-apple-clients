@@ -18,18 +18,18 @@ enforced_by:
    applicable gates. Flags: `--all`, `--scope=kit|app|all`, `--base=<ref>`,
    `--only=a,b`, `--skip=a,b`, `--list`.
 2. **Gates are standalone scripts.** Every gate lives in `scripts/verify/*.sh`
-   and can be run alone: `guards`, `kit-test`, `ios-build`,
-   `project-drift`.
-3. **Scopes.** Changes under `Packages/MarinerKit/` require `kit-test`;
-   changes under `Mariner/` require `ios-build`; changes to `project.yml` or
-   `Mariner.xcodeproj/` require `project-drift`; docs/infra-only changes still
+   and can be run alone: `guards`, `kit-test`, `coverage`, `ios-build`,
+   `ios-test`, `ui-test`, `release-build`, `project-drift`.
+3. **Scopes.** Changes under `Packages/MarinerKit/` require `kit-test` and `coverage`;
+   changes under `Mariner/`, `MarinerUITests/` or to the UI harness require
+   `ios-build`, `ios-test`, `ui-test` and `release-build`; changes to `project.yml` or
+   `Mariner.xcodeproj/` also require `project-drift`; docs/infra-only changes still
    run `guards`. Guards always run.
 4. **A task is not done until applicable gates pass.** Never mark work complete
    with a failing gate; do not disable checks to silence warnings -- fix the
    violation. Warnings in app builds fail `ios-build`.
-5. **`--all` is the release gate.** It runs guards, kit tests, the simulator
-   build and project drift. Full test/UI smoke on a simulator and device
-   provisioning stay manual release checks documented in `docs/testing.md`.
+5. **`--all` is the release gate.** It runs every gate including simulator
+   UI automation. Physical-device checks remain in `docs/testing.md`.
 
 ## Enforcement
 
@@ -39,6 +39,5 @@ enforced_by:
 
 ## Consequences
 
-- Fast feedback for kit-only changes (seconds) and app-only changes (one
-  `xcodebuild`), while docs edits stay instant.
+- Kit-only changes and docs edits do not boot a simulator.
 - Every failure is reproducible by running the single failing gate script.

@@ -6,6 +6,7 @@
 #   bash scripts/verify/kit-test.sh
 #   bash scripts/verify/ios-build.sh
 #   bash scripts/verify/ios-test.sh
+#   bash scripts/verify/ui-test.sh
 #   bash scripts/verify/coverage.sh
 #   bash scripts/verify/guards.sh
 #   bash scripts/verify/project-drift.sh
@@ -20,7 +21,7 @@
 #   --serial              accepted for compatibility (gates run sequentially)
 #   --list                print the gates that would run, then exit
 #
-# Gate names: guards, kit-test, coverage, ios-build, ios-test, release-build, project-drift
+# Gate names: guards, kit-test, coverage, ios-build, ios-test, ui-test, release-build, project-drift
 set -euo pipefail
 
 . "$(dirname "$0")/verify/lib.sh"
@@ -52,7 +53,7 @@ if ! git rev-parse --verify "$BASE^{commit}" >/dev/null 2>&1; then
   exit 2
 fi
 
-ALL_GATES=(guards kit-test coverage ios-build ios-test release-build project-drift)
+ALL_GATES=(guards kit-test coverage ios-build ios-test ui-test release-build project-drift)
 
 valid_gate() {
   local candidate="$1" gate
@@ -119,6 +120,7 @@ else
   if [ "$HAS_APP" = "1" ]; then
     add_gate ios-build
     add_gate ios-test
+    add_gate ui-test
     add_gate release-build
   fi
   if [ "$HAS_PROJECT" = "1" ]; then

@@ -21,5 +21,6 @@ if git ls-files | grep -q 'xcuserdata'; then
 fi
 grep -q 'xcuserdata' .gitignore || fail ".gitignore must ignore xcuserdata"
 grep -q 'DerivedData' .gitignore || fail ".gitignore must ignore DerivedData"
+grep -q 'CODE_SIGN_IDENTITY=-' scripts/verify/ui_fixture.py || fail "UI fixture requires ad hoc simulator signing"
 
 ok "toolchain and project generation settings intact"

@@ -6,11 +6,11 @@ require_file scripts/verify.sh
 require_file scripts/verify/lib.sh
 [ -x scripts/verify.sh ] || fail "scripts/verify.sh must be executable"
 
-for gate in guards kit-test coverage ios-build ios-test release-build project-drift; do
+for gate in guards kit-test coverage ios-build ios-test ui-test release-build project-drift; do
   file="scripts/verify/${gate}.sh"
   require_file "$file"
   [ -x "$file" ] || fail "$file must be executable"
-  grep -q "$gate" scripts/verify.sh || fail "scripts/verify.sh does not wire gate: $gate"
+  grep -qE "^[[:space:]]+add_gate $gate$" scripts/verify.sh || fail "scripts/verify.sh does not wire gate: $gate"
 done
 
 grep -q -- '--all' scripts/verify.sh || fail "verify.sh must support --all"

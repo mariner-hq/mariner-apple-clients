@@ -24,7 +24,9 @@ enforced_by:
    `scripts/verify/project-drift.sh` fails when the two disagree.
 4. **No user-specific state in the project.** Signing teams, provisioning
    profiles and `xcuserdata/` stay out of git; simulator builds use
-   `CODE_SIGNING_ALLOWED=NO` in verification.
+   `CODE_SIGNING_ALLOWED=NO` in verification except `ui-test`. That gate
+   uses simulator-only ad hoc signing (`CODE_SIGN_IDENTITY=-`) for the
+   application identifier needed by real Keychain persistence across launches.
 5. **Toolchain discovery.** Commands run with the active Xcode developer
    directory. Scripts fall back to `/Applications/Xcode.app/Contents/Developer`
    when `xcode-select` still points at CommandLineTools, because Swift Testing

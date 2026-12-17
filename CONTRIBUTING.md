@@ -150,8 +150,9 @@ Test placement follows the code:
   process-global, so all tests that install a handler live inside the single
   serialized `Network` suite. Reset handlers with `defer`.
 - Every new client method, DTO decoder, session transition and error mapping
-  ships with tests. App-only UI behavior is verified by a simulator build and
-  a manual smoke pass (see `docs/testing.md`).
+  ships with tests. Keep app logic in Swift Testing; only native UI automation
+  under `MarinerUITests/` uses XCTest (ADR-004). See `docs/testing.md` for
+  simulator flows and manual smoke checks.
 
 ## Documentation must stay in sync
 
@@ -205,6 +206,7 @@ The gates are separate scripts you can run alone:
 - `scripts/verify/kit-test.sh` -- Swift Testing suite for `MarinerKit`.
 - `scripts/verify/ios-build.sh` -- iOS simulator build; compiler warnings fail
   the gate.
+- `scripts/verify/ui-test.sh` -- isolated XCUITest journey and accessibility audits.
 - `scripts/verify/project-drift.sh` -- regenerates `Mariner.xcodeproj` from
   `project.yml` and fails on drift.
 

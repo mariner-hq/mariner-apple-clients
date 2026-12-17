@@ -20,9 +20,9 @@ Scopes are detected from changed paths (staged + unstaged + untracked):
 | Changed path | Gates |
 |---|---|
 | `.agents/**`, `docs/**`, `AGENTS.md`, `README.md`, `scripts/**` | `guards` (always) |
-| `Packages/MarinerKit/**` | `guards`, `kit-test` |
-| `Mariner/**` | `guards`, `ios-build` |
-| `project.yml`, `Mariner.xcodeproj/**` | `guards`, `ios-build`, `project-drift` |
+| `Packages/MarinerKit/**` | `guards`, `kit-test`, `coverage` |
+| `Mariner/**`, `MarinerUITests/**`, `scripts/verify/ui-test.sh`, `scripts/verify/ui_fixture.py` | `guards`, `ios-build`, `ios-test`, `ui-test`, `release-build` |
+| `project.yml`, `Mariner.xcodeproj/**` | app gates plus `project-drift` |
 
 `--scope=kit|app|docs|all` forces a scope. `--only=` / `--skip=` override
 selection by gate name. Logs land in `.build/verify-logs/` (gitignored).
@@ -35,6 +35,7 @@ selection by gate name. Logs land in `.build/verify-logs/` (gitignored).
 | `kit-test` | `scripts/verify/kit-test.sh` | Swift Testing suite in `Packages/MarinerKit/Tests` passes with Xcode's Swift toolchain |
 | `ios-build` | `scripts/verify/ios-build.sh` | `xcodebuild` builds the `Mariner` scheme Debug for `generic/platform=iOS Simulator` with `CODE_SIGNING_ALLOWED=NO`; compiler warnings fail the gate |
 | `ios-test` | `scripts/verify/ios-test.sh` | runs the `MarinerTests` Swift Testing bundle (artwork pipeline and SwiftUI rendering smoke tests) on an available iPhone simulator with warnings as failures |
+| `ui-test` | `scripts/verify/ui-test.sh` | native XCUITest session journey, RTL tab order and accessibility audits on a disposable iPhone |
 | `coverage` | `scripts/verify/coverage.sh` | runs `swift test --enable-code-coverage` and enforces at least 70% MarinerKit line coverage via `llvm-cov` |
 | `release-build` | `scripts/verify/release-build.sh` | `xcodebuild` compiles the `Mariner` scheme in Release for a generic iOS device with signing disabled; compiler warnings fail the gate |
 | `project-drift` | `scripts/verify/project-drift.sh` | `xcodegen generate` from `project.yml` reproduces the committed `Mariner.xcodeproj` byte-for-byte |
@@ -60,7 +61,7 @@ Guards in this repo:
 | 001 | `adr-001.sh` | local MarinerKit package for iOS/macOS/tvOS, app depends on it, kit stays free of UIKit/AppKit |
 | 002 | `adr-002.sh` | URLSession/URLRequest/auth headers only in `MarinerKit/API`; credential host scoping; contextual 401 mapping; TLS hint |
 | 003 | `adr-003.sh` | Keychain device-only persistence, no secrets in UserDefaults/@AppStorage, no persisted password, single SessionStore authority |
-| 004 | `adr-004.sh` | test target exists, Swift Testing only, no skipped/focused tests, key symbols exercised |
+| 004 | `adr-004.sh` | Swift Testing for logic, XCUITest only for native UI automation, no skipped/focused tests, key symbols exercised |
 | 005 | `adr-005.sh` | no raw colour literals outside `MarinerPalette`; palette parity test; Port Light mark; required tokens |
 | 006 | `adr-006.sh` | PascalCase source names, no Utils/Helpers/Common, no `try!`/`as!`/`fatalError`/`print`, 800-line budget |
 | 007 | `adr-007.sh` | no remote Swift packages or suppressed warnings |
@@ -130,6 +131,36 @@ reviewed, not machine-enforced.
 When adding a client method: add a fixture decode test + a request/response
 test in the `Network` suite. When adding a pure view-model rule: put it in
 `MarinerKit` or a testable app `lib` file and test it without SwiftUI.
+
+## Native UI automation
+
+Run `bash scripts/verify/ui-test.sh` on a Mac with an installed iOS simulator
+runtime. CI runs it through `bash scripts/verify.sh --all`. Use the script
+rather than launching the `MarinerUITests` scheme directly: the runner checks
+its simulator ID and fixture port before launching Mariner. The Python standard
+library harness creates a fresh iPhone with a private Keychain and defaults,
+binds an ephemeral port on `127.0.0.1`, and deletes the simulator on exit.
+Only this gate uses ad hoc simulator signing to exercise Keychain restore
+without a developer team or provisioning profile (ADR-000).
+No existing simulator is erased. Test-only viewer credentials and per-run
+bearer and device tokens never require a Mariner installation.
+
+The test enters a loopback address in the real login form, checks rejected
+credentials and successful sign-in, relaunches, opens Libraries and Account, then
+relaunches in Arabic. Only authenticated `/auth/me` returns the refreshed
+display name. The test checks selected tab persistence, reversed tab positions,
+Arabic empty state, sign-out and a final cold launch. The fixture verifies the
+ordered authentication requests independently of the UI assertions. Theme boot
+uses the app's embedded fallback and the fixture profile has completed onboarding.
+
+`performAccessibilityAudit` checks descriptions and traits on login and both
+localized Libraries screens, plus clipped text on Libraries. The single-line
+login fields trigger potential clipping reports for larger text on iOS 27.3.
+The final launch checks actual username field height growth at Accessibility XL;
+visual clipping still needs manual review. Inspect
+`.build/verify-logs/ui-test-xcodebuild.log` and the result bundle under
+`.build/DerivedDataUI/Logs/Test/` for failures. Manual VoiceOver traversal,
+contrast, large text and physical-device interaction still need review.
 
 ## App / simulator checks
 

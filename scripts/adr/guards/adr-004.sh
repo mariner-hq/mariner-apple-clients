@@ -47,6 +47,18 @@ done < <(find "$APP_TESTS" -name '*.swift' | sort)
 app_skipped="$(grep -rnE '\.disabled\(|\.skip\b|XCTSkip|\.only\b' "$APP_TESTS" --include='*.swift' || true)"
 [ -z "$app_skipped" ] || fail "disabled/skipped/focused app tests are not allowed: $app_skipped"
 
+grep -q '^  MarinerUITests:' project.yml || fail "missing MarinerUITests"
+grep -q 'type: bundle.ui-testing' project.yml || fail "missing XCUITest target"
+require_file scripts/verify/ui_fixture.py
+grep -rq 'performAccessibilityAudit' MarinerUITests --include='*.swift' || fail "missing accessibility audit"
+while IFS= read -r file; do
+  if grep -q 'import XCTest' "$file"; then
+    grep -q 'XCUIApplication' "$file" || fail "$file: XCTest is only for application UI automation"
+  fi
+done < <(find MarinerUITests -name '*.swift')
+ui_skipped="$(grep -rnE '\.disabled\(|\.skip\b|XCTSkip|\.only\b' MarinerUITests --include='*.swift' || true)"
+[ -z "$ui_skipped" ] || fail "disabled/skipped/focused UI tests are not allowed: $ui_skipped"
+
 require_file_script() {
   [ -e "$1" ] || fail "missing $1"
   [ -x "$1" ] || fail "$1 must be executable"

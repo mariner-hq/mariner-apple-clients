@@ -20,8 +20,10 @@ enforced_by:
    simulator; remaining iOS-only logic and view rendering smoke tests live
    under `MarinerTests/` using Swift Testing.
 2. **Swift Testing only.** Use `import Testing`, `@Suite`, `@Test`, `#expect`
-   and `#require`. No XCTest in new tests unless a capability genuinely
-   requires it.
+   and `#require`. Only `MarinerUITests/` may use XCTest for native
+   XCUIApplication automation and accessibility audits. Exercise the real
+   app on a fresh simulator against a per-run loopback fixture; never use
+   real accounts, production secrets or an app-side authentication bypass.
 3. **Stub the network per session.** Each network test creates a `StubSession`
    owning its own handler and per-session registry token; `MockURLProtocol`
    routes requests by that session header so independent suites can run in
@@ -35,7 +37,7 @@ enforced_by:
    markers in committed tests; remove skipped tests or open an issue
    explaining the blocker.
 6. **Gates are mandatory before done.** `kit-test`, `coverage`, `ios-build`,
-   `ios-test` (simulator Swift Testing), and `release-build` are required for
+   `ios-test` (simulator Swift Testing), `ui-test` and `release-build` are required for
    app changes; see ADR-008 and `scripts/verify.sh`.
 7. **Measured coverage floor.** MarinerKit line coverage must stay at or above
    70% as measured by `scripts/verify/coverage.sh` using `swift test
@@ -48,6 +50,7 @@ enforced_by:
   test coverage.
 - `scripts/verify/kit-test.sh` -- runs the kit suite with Xcode's Swift toolchain.
 - `scripts/verify/ios-test.sh` -- runs `MarinerTests` on an available iPhone simulator with warnings as failures.
+- `scripts/verify/ui-test.sh` -- runs the isolated XCUITest session and checks the fixture lifecycle.
 - `scripts/verify/coverage.sh` -- runs the kit suite with code coverage and enforces the 70% line coverage minimum.
 
 ## Consequences
