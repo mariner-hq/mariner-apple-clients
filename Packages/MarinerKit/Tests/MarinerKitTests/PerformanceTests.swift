@@ -236,11 +236,11 @@ struct PerformanceTests {
     }
 
     @Test("network cache and request bounds are explicit")
-    func cacheAndMemoryBounds() throws {
+    func cacheAndMemoryBounds() {
         let session = URLSession.mariner()
-        let cache = try #require(session.configuration.urlCache)
-        #expect(cache.memoryCapacity == 64 * 1024 * 1024)
-        #expect(cache.diskCapacity == 256 * 1024 * 1024)
+        defer { session.invalidateAndCancel() }
+        #expect(session.configuration.urlCache == nil)
+        #expect(session.configuration.requestCachePolicy == .reloadIgnoringLocalCacheData)
         #expect(session.configuration.httpCookieStorage == nil)
         #expect(!session.configuration.httpShouldSetCookies)
         #expect(session.configuration.timeoutIntervalForRequest == 30)

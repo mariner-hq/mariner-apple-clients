@@ -82,7 +82,7 @@ struct PlayerView: View {
         }
         .onChange(of: model.authExpired) { _, expired in
             if expired {
-                session.handleUnauthorized()
+                session.handleUnauthorized(for: client)
             }
         }
         .onChange(of: model.didFinish) { _, finished in

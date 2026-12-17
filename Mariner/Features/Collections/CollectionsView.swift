@@ -37,7 +37,7 @@ struct CollectionsView: View {
             Task { await store.load(client: client) }
         }
         .onChange(of: store.authExpired) { _, expired in
-            if expired { session.handleUnauthorized() }
+            if expired { session.handleUnauthorized(for: client) }
         }
         .alert(strings.collections.new, isPresented: $showCreate) {
             TextField(strings.collections.namePlaceholder, text: $newName)

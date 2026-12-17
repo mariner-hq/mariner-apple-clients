@@ -56,7 +56,7 @@ struct PartyLivePlayerView: View {
             Task { await model.leaveAndTearDown() }
         }
         .onChange(of: model.authExpired) { _, expired in
-            if expired { session.handleUnauthorized() }
+            if expired { session.handleUnauthorized(for: client) }
         }
         .sheet(isPresented: $showChat) {
             PartyChatView(model: model)

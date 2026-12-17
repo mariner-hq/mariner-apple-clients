@@ -295,10 +295,7 @@ public struct MarinerClient: Sendable {
     /// Only the repository can publish a staged response to the account catalogue.
     func stageDownload(downloadId: String) async throws -> URL {
         let request = try makeRequest(endpoint: .downloadFile(downloadId: downloadId))
-        let configuration = session.configuration
-        configuration.timeoutIntervalForResource = 24 * 60 * 60
-        configuration.urlCache = nil
-        let transfer = URLSession(configuration: configuration, delegate: MarinerRedirectPolicy(), delegateQueue: nil)
+        let transfer = longLivedSession()
         defer { transfer.finishTasksAndInvalidate() }
         let tempURL: URL
         let response: URLResponse
@@ -431,6 +428,26 @@ public struct MarinerClient: Sendable {
 
     // MARK: - Transport
 
+    /// Downloads and room streams can outlive the REST resource deadline.
+    /// Keep the short idle timeout for stalled connections.
+    func longLivedSession() -> URLSession {
+        let configuration = session.configuration
+        configuration.timeoutIntervalForResource = 24 * 60 * 60
+        configuration.urlCache = nil
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        return URLSession(
+            configuration: configuration,
+            delegate: MarinerRedirectPolicy(scope: scope),
+            delegateQueue: nil
+        )
+    }
+
+    private func uncachedRequest(_ url: URL) -> URLRequest {
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
+        request.setValue("no-store", forHTTPHeaderField: "Cache-Control")
+        return request
+    }
+
     func encodeBody<Body: Encodable>(_ body: Body) throws -> Data {
         let encoder = JSONEncoder()
         encoder.keyEncodingStrategy = .convertToSnakeCase
@@ -469,7 +486,7 @@ public struct MarinerClient: Sendable {
               shouldAuthenticate(url) else {
             throw MarinerError.invalidServerAddress
         }
-        var request = URLRequest(url: url)
+        var request = uncachedRequest(url)
         request.httpMethod = method
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
@@ -490,7 +507,7 @@ public struct MarinerClient: Sendable {
         guard let url = resolvedURL(path: path) else {
             throw MarinerError.invalidServerAddress
         }
-        var request = URLRequest(url: url)
+        var request = uncachedRequest(url)
         request.httpMethod = "GET"
         request.setValue("*/*", forHTTPHeaderField: "Accept")
         request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
@@ -703,20 +720,15 @@ public struct MarinerClient: Sendable {
 }
 
 extension URLSession {
-    /// Session configuration for Mariner: ephemeral cookies (the app sends
-    /// bearer tokens instead of relying on cookie storage), a shared URLCache
-    /// for artwork, and a 30-second request timeout.
+    /// Authenticated URLs can return different bytes for each viewer.
+    /// Only the session-namespaced artwork loader may cache those images.
     public static func mariner() -> URLSession {
-        let configuration = URLSessionConfiguration.default
+        let configuration = URLSessionConfiguration.ephemeral
         configuration.httpCookieStorage = nil
         configuration.httpShouldSetCookies = false
         configuration.httpCookieAcceptPolicy = .never
-        configuration.urlCache = URLCache(
-            memoryCapacity: 64 * 1024 * 1024,
-            diskCapacity: 256 * 1024 * 1024,
-            directory: nil
-        )
-        configuration.requestCachePolicy = .useProtocolCachePolicy
+        configuration.urlCache = nil
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
         configuration.timeoutIntervalForRequest = 30
         configuration.timeoutIntervalForResource = 120
         return URLSession(

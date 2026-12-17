@@ -68,13 +68,13 @@ struct DownloadOptionsView: View {
         .task { await load() }
         .onChange(of: store.authExpired) { _, expired in
             if expired {
-                session.handleUnauthorized()
+                session.handleUnauthorized(for: client)
                 dismiss()
             }
         }
         .onChange(of: optionsStore.authExpired) { _, expired in
             if expired {
-                session.handleUnauthorized()
+                session.handleUnauthorized(for: client)
                 dismiss()
             }
         }

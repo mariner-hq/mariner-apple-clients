@@ -6,7 +6,6 @@ struct AccountView: View {
     @Environment(SessionStore.self) private var store
     @Environment(ThemeStore.self) private var theme
     @Environment(LanguageStore.self) private var language
-    @Environment(DownloadsStore.self) private var downloads
     @State private var themeError: String?
     @State private var isSelectingTheme = false
     @State private var languageError: String?
@@ -90,11 +89,7 @@ struct AccountView: View {
                     }
 
                     Button(role: .destructive) {
-                        guard store.isCurrent(session.client) else { return }
-                        downloads.clearLocalCopies()
-                        theme.reset()
-                        language.resetToDevice()
-                        store.signOut()
+                        store.signOut(for: session.client)
                     } label: {
                         HStack(spacing: 8) {
                             Image(systemName: "rectangle.portrait.and.arrow.right")
@@ -144,6 +139,7 @@ struct AccountView: View {
                 } ?? strings.account.pinLabel))
             }
             .task {
+                guard store.isCurrent(session.client) else { return }
                 displayName = user.profile.displayName
                 await theme.loadCatalog(client: session.client)
                 await account.loadStats(client: session.client)
@@ -189,7 +185,10 @@ struct AccountView: View {
                     .padding(.vertical, MarinerSpacing.xl)
             } else if let catalogError = theme.catalogError {
                 errorBlock(catalogError) {
-                    Task { await theme.loadCatalog(client: session.client) }
+                    Task {
+                        guard store.isCurrent(session.client) else { return }
+                        await theme.loadCatalog(client: session.client)
+                    }
                 }
             } else {
                 VStack(spacing: 0) {
@@ -419,6 +418,7 @@ struct AccountView: View {
         isSelectingTheme = true
         themeError = nil
         Task {
+            guard store.isCurrent(session.client) else { return }
             do {
                 let profile = try await theme.selectTheme(id: id, client: session.client)
                 store.updateProfile(profile, for: session.client)
@@ -436,6 +436,7 @@ struct AccountView: View {
         isSelectingLanguage = true
         languageError = nil
         Task {
+            guard store.isCurrent(session.client) else { return }
             do {
                 try await language.setLanguage(locale, client: session.client)
             } catch MarinerError.unauthorized {

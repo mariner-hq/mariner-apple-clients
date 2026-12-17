@@ -56,7 +56,7 @@ struct PartyLobbyView: View {
             store.stopStream()
         }
         .onChange(of: store.authExpired) { _, expired in
-            if expired { session.handleUnauthorized() }
+            if expired { session.handleUnauthorized(for: client) }
         }
         .confirmationDialog(
             strings.party.joinLiveTitle,

@@ -163,6 +163,7 @@ struct LoginView: View {
         isSubmitting = true
         let submittedAddress = serverAddress
         Task {
+            guard session.currentSession == nil else { return }
             do {
                 _ = try await session.signIn(
                     serverAddress: submittedAddress,

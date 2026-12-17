@@ -22,7 +22,7 @@ struct SeasonDetailView: View {
         }
         .onChange(of: store.authExpired) { _, expired in
             if expired {
-                session.handleUnauthorized()
+                session.handleUnauthorized(for: client)
             }
         }
     }

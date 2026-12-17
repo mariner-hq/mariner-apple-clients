@@ -37,10 +37,10 @@ struct PersonDetailView: View {
             _ = await (personTask, creditsTask)
         }
         .onChange(of: personStore.authExpired) { _, expired in
-            if expired { session.handleUnauthorized() }
+            if expired { session.handleUnauthorized(for: client) }
         }
         .onChange(of: credits.authExpired) { _, expired in
-            if expired { session.handleUnauthorized() }
+            if expired { session.handleUnauthorized(for: client) }
         }
     }
 

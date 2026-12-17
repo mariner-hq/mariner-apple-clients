@@ -27,7 +27,11 @@ enforced_by:
    rather than creating competing stores. Explicit sign-out purges the local
    account copies. Revoke the store and cancel all operations synchronously
    before scheduling verified removal. A late response cannot publish a file,
-   write metadata or change the signed-out shell.
+   write metadata or change the signed-out shell. `SessionStore` owns this
+   store across all windows. A window disappearing does not stop monitoring.
+   Expiry and replacement invalidate without deleting the account's files.
+   Only a session identity change rebuilds the shell; asynchronous expiry
+   and sign-out callbacks must identify their originating client.
 5. **Playback lookup is account aware.** The player resolves local files via
    the session's `DownloadsStore`, never a global unscoped path.
 6. **Local-first catalogue.** Restore validated copies and legacy titles
@@ -35,6 +39,11 @@ enforced_by:
    in-memory snapshot. An account repository actor serializes disk work,
    validates staged downloads and publishes media with an atomic rename.
    Failed purges must be reported; quarantined remnants are removed on reopen.
+   Record a non-secret per-account deletion intent before scheduling removal,
+   verify the result and retry unfinished removal before reopening the account.
+7. **Transport isolation.** Do not reuse the HTTP response cache for API,
+   artwork, downloads or party events. Long-lived transfers use the same
+   server-mount redirect policy as ordinary authenticated requests.
 
 ## Enforcement
 
@@ -44,6 +53,8 @@ enforced_by:
 - `Packages/MarinerKit/Tests/MarinerKitTests/DownloadsTests.swift` -- proves
   path safety, account isolation, backup exclusion, legacy recovery, local-only
   launch and rejection of a delayed transfer after logout.
+- `SessionIsolationTests` covers replacement, expiry, sign-out, purge failure,
+  retry and cache isolation.
 
 ## Consequences
 

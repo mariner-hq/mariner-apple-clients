@@ -43,7 +43,7 @@ struct CollectionDetailView: View {
             )
         }
         .onChange(of: store.authExpired) { _, expired in
-            if expired { session.handleUnauthorized() }
+            if expired { session.handleUnauthorized(for: client) }
         }
         .confirmationDialog(
             strings.collections.deleteConfirm,

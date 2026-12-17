@@ -43,6 +43,12 @@ public final class SessionStore {
     }
 
     public private(set) var state: State
+    public private(set) var downloads: DownloadsStore?
+    public var offlineRemovalFailed: Bool { failedRemoval != nil }
+    private let offline: SessionDownloads
+    private var failedRemoval: DownloadsStore?
+    @ObservationIgnored private var removalID: UUID?
+    @ObservationIgnored private(set) var removalTask: Task<Void, Never>?
     /// A one-line message for the login screen (expired session, sign-in
     /// notices). Cleared on the next successful sign-in.
     public private(set) var notice: String?
@@ -57,11 +63,21 @@ public final class SessionStore {
     /// do not trigger account-scoped cleanup.
     @ObservationIgnored public var onSessionChange: (@MainActor (Session?, Session?) -> Void)?
 
-    public init(
+    public convenience init(
         persistence: any SessionPersistence = KeychainSessionPersistence(),
         session: URLSession = .mariner(),
         userAgent: String = MarinerClient.defaultUserAgent
     ) {
+        self.init(persistence: persistence, session: session, userAgent: userAgent, offline: SessionDownloads())
+    }
+
+    init(
+        persistence: any SessionPersistence,
+        session: URLSession,
+        userAgent: String = MarinerClient.defaultUserAgent,
+        offline: SessionDownloads
+    ) {
+        self.offline = offline
         self.persistence = persistence
         self.urlSession = session
         self.userAgent = userAgent
@@ -84,6 +100,7 @@ public final class SessionStore {
                 )
             )
             pendingValidation = client.cacheNamespace
+            downloads = currentSession.map(offline.open)
         } else {
             self.state = .signedOut
         }
@@ -166,12 +183,12 @@ public final class SessionStore {
 
         do {
             let user = try await active.client.me()
-            guard let current = currentSession, current.id == active.id,
-                  current.user == active.user else { return }
+            guard let current = currentSession, current.id == active.id else { return }
             guard user.id == active.user.id else {
                 expireSession()
                 return
             }
+            guard current.user == active.user else { return }
             let refreshed = Session(
                 serverURL: current.serverURL,
                 token: current.token,
@@ -204,12 +221,35 @@ public final class SessionStore {
     public func signOut() {
         loginAttempt = nil
         if case let .signedIn(active) = state {
+            if let downloads { removeOfflineCopies(downloads) }
             let client = active.client
             Task { try? await client.logout() }
         }
         persistence.clear()
         notice = nil
         replaceSession(with: nil)
+    }
+
+    public func signOut(for client: MarinerClient) {
+        guard isCurrent(client) else { return }
+        signOut()
+    }
+
+    public func retryOfflineRemoval() {
+        guard currentSession == nil, let failedRemoval else { return }
+        removeOfflineCopies(failedRemoval)
+    }
+
+    private func removeOfflineCopies(_ downloads: DownloadsStore) {
+        let id = UUID()
+        removalID = id
+        failedRemoval = nil
+        let purge = offline.purge(downloads)
+        removalTask = Task { [weak self] in
+            let removed = await purge.value
+            guard let self, removalID == id, currentSession == nil else { return }
+            if !removed { failedRemoval = downloads }
+        }
     }
 
     /// Compatibility for synchronous callers acting on the current session.
@@ -279,8 +319,15 @@ public final class SessionStore {
     private func replaceSession(with next: Session?) {
         let previous = currentSession
         pendingValidation = nil
-        state = next.map(State.signedIn) ?? .signedOut
         guard previous?.id != next?.id else { return }
+        downloads?.invalidate()
+        if next != nil {
+            removalID = nil
+            removalTask = nil
+            failedRemoval = nil
+        }
+        downloads = next.map(offline.open)
+        state = next.map(State.signedIn) ?? .signedOut
         onSessionChange?(previous, next)
     }
 }

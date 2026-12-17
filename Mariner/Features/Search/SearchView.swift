@@ -37,7 +37,7 @@ struct SearchView: View {
             )
         }
         .onChange(of: store.authExpired) { _, expired in
-            if expired { session.handleUnauthorized() }
+            if expired { session.handleUnauthorized(for: client) }
         }
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: strings.search.placeholder)
     }

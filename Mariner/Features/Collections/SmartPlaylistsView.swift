@@ -40,7 +40,7 @@ struct SmartPlaylistsView: View {
             Task { await reload() }
         }
         .onChange(of: store.authExpired) { _, expired in
-            if expired { session.handleUnauthorized() }
+            if expired { session.handleUnauthorized(for: client) }
         }
         .sheet(item: $editorTarget) { target in
             SmartPlaylistEditorView(playlist: target.playlist, client: client) {
@@ -206,7 +206,7 @@ struct SmartPlaylistDetailView: View {
         }
         .task { await reload() }
         .onChange(of: store.authExpired) { _, expired in
-            if expired { session.handleUnauthorized() }
+            if expired { session.handleUnauthorized(for: client) }
         }
         .sheet(isPresented: $showEditor) {
             SmartPlaylistEditorView(playlist: store.playlist, client: client) {

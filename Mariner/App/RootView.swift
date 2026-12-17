@@ -19,8 +19,22 @@ struct RootView: View {
             switch session.state {
             case .signedOut:
                 LoginView()
+                    .safeAreaInset(edge: .bottom) {
+                        if session.offlineRemovalFailed {
+                            Button(action: session.retryOfflineRemoval) {
+                                Label(
+                                    "\(strings.more.downloads): \(strings.downloads.retry) (\(strings.downloads.delete))",
+                                    systemImage: "exclamationmark.triangle"
+                                )
+                                .frame(minHeight: 44)
+                            }
+                        }
+                    }
             case let .signedIn(active):
-                MainTabView(session: active)
+                if let downloads = session.downloads {
+                    MainTabView(session: active, downloads: downloads)
+                        .id(active.id)
+                }
             }
         }
         .environment(
@@ -44,15 +58,8 @@ struct MainTabView: View {
     @Environment(\.marinerLayout) private var layout
     @State private var home = HomeStore()
     @State private var onboarding = OnboardingStore()
-    @State private var downloads: DownloadsStore
+    let downloads: DownloadsStore
     @AppStorage("mariner.selectedTab") private var selectedTab = 0
-
-    init(session: SessionStore.Session) {
-        self.session = session
-        _downloads = State(
-            initialValue: DownloadsStore(serverURL: session.serverURL, userID: session.user.id)
-        )
-    }
 
     private var navSet: MarinerNavSet {
         if theme.resolvedTheme != nil {
@@ -108,17 +115,12 @@ struct MainTabView: View {
         .task {
             downloads.startMonitoring(client: session.client)
         }
-        .onDisappear {
-            if store.currentSession?.token == session.token {
-                downloads.stopMonitoring()
-            } else {
-                downloads.invalidate()
-            }
-        }
         .task {
+            guard store.isCurrent(session.client) else { return }
             await theme.load(client: session.client)
         }
         .task {
+            guard store.isCurrent(session.client) else { return }
             await language.load(client: session.client)
         }
         .task {
@@ -136,11 +138,14 @@ struct MainTabView: View {
         }
         .onChange(of: home.authExpired) { _, expired in
             if expired {
-                store.handleUnauthorized()
+                store.handleUnauthorized(for: session.client)
             }
         }
-        .onChange(of: downloads.authExpired) { _, expired in
-            if expired { store.handleUnauthorized() }
+        .onChange(of: downloads.authExpired, initial: true) { _, expired in
+            if expired { store.handleUnauthorized(for: session.client) }
+        }
+        .onChange(of: onboarding.authExpired) { _, expired in
+            if expired { store.handleUnauthorized(for: session.client) }
         }
     }
 }

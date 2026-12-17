@@ -75,6 +75,7 @@ extension MarinerClient {
     /// `GET /api/v1/parties/{id}/events` -- request for the room SSE stream.
     public func partyEventsRequest(id: String) throws -> URLRequest {
         var request = try makeRequest(endpoint: .partyEvents(id: id))
+        request.timeoutInterval = 5 * 60
         request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
         return request
     }
@@ -87,7 +88,9 @@ extension MarinerClient {
             let task = Task {
                 do {
                     let request = try partyEventsRequest(id: id)
-                    let (bytes, response) = try await session.bytes(for: request)
+                    let stream = longLivedSession()
+                    defer { stream.invalidateAndCancel() }
+                    let (bytes, response) = try await stream.bytes(for: request)
                     guard let http = response as? HTTPURLResponse else {
                         throw MarinerError.invalidResponse
                     }

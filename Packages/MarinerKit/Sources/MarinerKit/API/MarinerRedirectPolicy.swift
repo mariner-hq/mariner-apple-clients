@@ -25,7 +25,7 @@ final class MarinerRedirectPolicy: NSObject, URLSessionTaskDelegate {
         if let scope, scope.contains(origin), scope.contains(source), scope.contains(destination) {
             return request
         }
-        // A shared session (downloads and event streams) has no client mount.
+        // A fallback session delegate without a client has no known mount.
         // Only a redirect to the original path can prove scope in that case.
         if scope == nil, ServerScope.sameOrigin(origin, source), ServerScope.sameOrigin(origin, destination),
            origin.path(percentEncoded: true) == source.path(percentEncoded: true),
