@@ -189,7 +189,11 @@ extension AppStrings {
             changePassword: "Passwort ändern",
             currentPassword: "Aktuelles Passwort",
             newPassword: "Neues Passwort",
-            passwordChanged: "Passwort geändert."
+            passwordChanged: "Passwort geändert.",
+            statsTitle: "Sehstatistik",
+            statsCompleted: "Abgeschlossene Titel",
+            statsPlays: "Wiedergaben gesamt",
+            statsWatchTime: "Sehzeit"
         ),
         player: Player(
             preparing: "Wiedergabe wird vorbereitet...",

@@ -18,6 +18,7 @@ struct AccountView: View {
     @State private var passwordError: String?
     @State private var passwordNotice: String?
     @State private var isChangingPassword = false
+    @State private var stats: UserStats?
 
     private var user: User { session.user }
 
@@ -31,6 +32,10 @@ struct AccountView: View {
                         .padding(.top, 4)
 
                     profileCard
+
+                    if let stats {
+                        statsCard(stats)
+                    }
 
                     editProfileCard
 
@@ -100,6 +105,7 @@ struct AccountView: View {
             .task {
                 displayName = user.profile.displayName
                 await theme.loadCatalog(client: session.client)
+                stats = try? await session.client.userStats()
             }
         }
     }
@@ -211,6 +217,43 @@ struct AccountView: View {
             Button(strings.common.tryAgain, action: retry)
                 .buttonStyle(SecondaryButtonStyle())
         }
+    }
+
+    private func statsCard(_ stats: UserStats) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(strings.account.statsTitle)
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundStyle(MarinerPalette.textFoam)
+            HStack(spacing: 10) {
+                statTile(value: "\(stats.totalCompletedItems)", label: strings.account.statsCompleted)
+                statTile(value: "\(stats.totalPlays)", label: strings.account.statsPlays)
+                statTile(value: stats.watchedHoursText, label: strings.account.statsWatchTime)
+            }
+        }
+    }
+
+    private func statTile(value: String, label: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(value)
+                .font(.system(size: 22, weight: .bold))
+                .foregroundStyle(MarinerPalette.accent)
+                .monospacedDigit()
+            Text(label)
+                .font(.caption)
+                .foregroundStyle(MarinerPalette.textMuted)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(MarinerPalette.surfaceContainer)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .stroke(MarinerPalette.outlineVariant.opacity(0.35), lineWidth: 1)
+        )
+        .accessibilityElement(children: .combine)
     }
 
     private var editProfileCard: some View {

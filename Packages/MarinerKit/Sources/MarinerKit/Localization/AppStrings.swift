@@ -223,6 +223,10 @@ public struct AppStrings: Sendable {
         public let currentPassword: String
         public let newPassword: String
         public let passwordChanged: String
+        public let statsTitle: String
+        public let statsCompleted: String
+        public let statsPlays: String
+        public let statsWatchTime: String
     }
 
     public struct Player: Sendable {
@@ -546,7 +550,11 @@ public struct AppStrings: Sendable {
             changePassword: "Change password",
             currentPassword: "Current password",
             newPassword: "New password",
-            passwordChanged: "Password changed."
+            passwordChanged: "Password changed.",
+            statsTitle: "Watch stats",
+            statsCompleted: "Completed titles",
+            statsPlays: "Total plays",
+            statsWatchTime: "Watch time"
         ),
         player: Player(
             preparing: "Preparing playback...",

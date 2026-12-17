@@ -301,6 +301,12 @@ public struct MarinerClient: Sendable {
         _ = try await send(request, as: ChangePasswordResponse.self).value
     }
 
+    /// `GET /api/v1/me/stats` -- viewer watch statistics summary.
+    public func userStats() async throws -> UserStats {
+        let request = try makeRequest(path: "api/v1/me/stats")
+        return try await send(request, as: UserStats.self).value
+    }
+
     /// `GET /api/v1/activity-feed` -- paginated viewer activity entries.
     public func activityFeed(page: Int = 0, perPage: Int = 50) async throws -> ActivityFeedResponse {
         let request = try makeRequest(
