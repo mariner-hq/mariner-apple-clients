@@ -67,6 +67,7 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   preservation of untouched saved rule trees.
 - Add-to-collection on show detail with show-target membership probes.
 - Device rename and merge controls alongside revoke.
+- Collection detail per-entry remove and delete; smart playlist detail edit/delete.
 - Smart playlists read-only listing and paginated results view.
 - First-run welcome tour persisted per account via `onboarding.tour_completed`.
 - Browse grid/list view toggle with localized labels.

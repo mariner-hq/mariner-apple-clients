@@ -39,6 +39,7 @@ struct ItemDetailView: View {
         .sheet(item: $createdParty) { party in
             NavigationStack {
                 PartyLobbyView(partyId: party.id, client: client)
+                    .marinerDestinations(client: client)
             }
         }
         .alert(
