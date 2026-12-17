@@ -554,13 +554,17 @@ public struct MarinerClient: Sendable {
     ) async throws -> (data: Data, response: HTTPURLResponse) {
         var attempt = 1
         while true {
+            try Task.checkCancellation()
             let data: Data
             let response: URLResponse
             do {
                 (data, response) = try await session.data(
                     for: request, delegate: MarinerRedirectPolicy(scope: scope)
                 )
+            } catch let cancellation as CancellationError {
+                throw cancellation
             } catch let error as URLError {
+                if error.code == .cancelled { throw CancellationError() }
                 if Self.canRetry(request: request, policy: retryPolicy, attempt: attempt),
                    Self.isRetryableTransport(error) {
                     try await waitBeforeRetry(attempt: attempt)
@@ -605,14 +609,10 @@ public struct MarinerClient: Sendable {
         status == 408 || status == 500 || status == 502 || status == 503 || status == 504
     }
 
-    private func waitBeforeRetry(attempt: Int) async throws {
+    func waitBeforeRetry(attempt: Int) async throws {
         let delay = retryPolicy.baseDelayMilliseconds * (1 << max(0, attempt - 1))
         guard delay > 0 else { return }
-        do {
-            try await Task.sleep(for: .milliseconds(delay))
-        } catch {
-            throw MarinerError.transport(AppLanguage.strings.errors.cancelled)
-        }
+        try await Task.sleep(for: .milliseconds(delay))
     }
 
     private static func decode<T: Decodable>(_ type: T.Type, from data: Data) throws -> T {

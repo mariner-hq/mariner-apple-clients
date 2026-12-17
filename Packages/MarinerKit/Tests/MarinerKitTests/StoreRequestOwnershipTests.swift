@@ -100,7 +100,7 @@ struct StoreRequestOwnershipTests {
         #expect(!store.isLoadingMore)
     }
 
-    @Test("a cancelled page and a wrapped URL cancellation leave cached data retryable")
+    @Test("a cancelled page and URL cancellation leave cached data retryable")
     func cancellation() async {
         let store = BrowseStore(scope: .all)
         let stub = StubSession { _ in .init(json: entries("cached")) }
@@ -117,6 +117,7 @@ struct StoreRequestOwnershipTests {
         #expect(store.items.map(\.id) == ["cached"])
         #expect(!store.isLoadingMore && store.loadMoreError == nil)
         stub.setHandler { _ in throw URLError(.cancelled) }
+        await #expect(throws: CancellationError.self) { try await client.home() }
         await store.load(client: client)
         await store.loadMore(client: client)
         #expect(!store.isLoading && !store.isLoadingMore)
@@ -131,6 +132,31 @@ struct StoreRequestOwnershipTests {
         }
         let direct = await StoreOperation.cancellable { throw CancellationError() }
         #expect(direct == nil)
+    }
+
+    @Test("cancelling an in-flight URLProtocol request throws typed cancellation")
+    func inFlightCancellation() async {
+        let barrier = ResponseBarrier()
+        let stub = StubSession { _ in barrier.hold(.init(json: feed("cancelled"))) }
+        defer { stub.invalidate() }
+        let client = client(stub)
+        let request = Task { try await client.home() }
+        await barrier.waitForRequest()
+        request.cancel()
+        await #expect(throws: CancellationError.self) { try await request.value }
+        barrier.release()
+    }
+
+    @Test("transport errors with cancellation wording remain failures")
+    func cancellationText() async {
+        for message in [AppLanguage.strings.errors.cancelled, URLError(.cancelled).localizedDescription] {
+            let result = await StoreOperation.cancellable { throw MarinerError.transport(message) }
+            guard case let .failure(text) = result else {
+                Issue.record("A transport error was mistaken for cancellation")
+                continue
+            }
+            #expect(text == message)
+        }
     }
 
     @Test("cancellation wins over a late success or unauthorized response", arguments: [false, true])

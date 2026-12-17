@@ -19,6 +19,7 @@ let package = Package(
         .testTarget(
             name: "MarinerKitTests",
             dependencies: ["MarinerKit"],
+            resources: [.copy("Fixtures")],
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),
     ]

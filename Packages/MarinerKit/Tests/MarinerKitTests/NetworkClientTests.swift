@@ -278,6 +278,14 @@ struct ClientTests {
         }
     }
 
+    @Test("cancelled retry backoff propagates CancellationError")
+    func cancelledRetry() async {
+        let client = MarinerClient(baseURL: baseURL, retryPolicy: RetryPolicy(baseDelayMilliseconds: 10_000))
+        let backoff = Task { try await client.waitBeforeRetry(attempt: 1) }
+        backoff.cancel()
+        await #expect(throws: CancellationError.self) { try await backoff.value }
+    }
+
     @Test("does not leak credentials to an absolute third-party image URL")
     func externalImageOmitsAuth() async throws {
         let box = RequestBox()

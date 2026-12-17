@@ -10,10 +10,7 @@ private enum ContractFixtureError: Error {
 @Suite("OpenAPI contract")
 struct ContractTests {
     private func loadFixture(_ name: String) throws -> Any {
-        let url = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent()
-            .appendingPathComponent("Fixtures")
-            .appendingPathComponent(name)
+        let url = try #require(Bundle.module.url(forResource: name, withExtension: nil, subdirectory: "Fixtures"))
         let data = try Data(contentsOf: url)
         return try JSONSerialization.jsonObject(with: data)
     }

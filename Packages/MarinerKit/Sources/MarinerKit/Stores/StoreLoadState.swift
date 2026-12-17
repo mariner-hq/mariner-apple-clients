@@ -151,8 +151,7 @@ enum StoreOutcome<Value: Sendable>: Sendable {
 @MainActor
 enum StoreOperation {
     /// Nil means the caller should release ownership without publishing an
-    /// error. The client currently wraps URL cancellation in localized transport
-    /// text; restrict that fallback to transport errors, never server messages.
+    /// error. Cancellation is identified by type, never by display text.
     static func cancellable<Value: Sendable>(
         _ operation: () async throws -> Value
     ) async -> StoreOutcome<Value>? {
@@ -163,10 +162,6 @@ enum StoreOperation {
         } catch {
             guard !Task.isCancelled, !(error is CancellationError),
                   (error as? URLError)?.code != .cancelled else { return nil }
-            if case let MarinerError.transport(message) = error,
-               message == AppLanguage.strings.errors.cancelled || message == URLError(.cancelled).localizedDescription {
-                return nil
-            }
             if case MarinerError.unauthorized = error { return .unauthorized }
             return .failure(error.localizedDescription)
         }
