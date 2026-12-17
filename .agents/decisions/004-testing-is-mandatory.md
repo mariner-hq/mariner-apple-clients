@@ -22,21 +22,23 @@ enforced_by:
 2. **Swift Testing only.** Use `import Testing`, `@Suite`, `@Test`, `#expect`
    and `#require`. No XCTest in new tests unless a capability genuinely
    requires it.
-3. **Stub the network at `URLProtocol`.** `MockURLProtocol` is process-global;
-   every suite that installs a handler lives under the single serialized
-   `Network` suite. Reset handlers with `defer` and record requests with
-   `RequestBox`.
+3. **Stub the network per session.** Each network test creates a `StubSession`
+   owning its own handler and per-session registry token; `MockURLProtocol`
+   routes requests by that session header so independent suites can run in
+   parallel. Do not use a process-global handler or a serialized parent suite.
+   Record requests with `RequestBox`/`RequestLog` and unregister through the
+   session lifetime.
 4. **Test behavior, not implementation.** Assert requests, decoded values,
    error meaning and state transitions through public APIs; avoid snapshotting
    layout or internal state shapes.
-5. **No disabled or focused tests.** No `.disabled`, `.skip`, or
-   `.serialized`-bypassing leaks in committed tests; remove skipped tests or
-   open an issue explaining the blocker.
+5. **No disabled or focused tests.** No `.disabled`, `.skip`, or `.only`
+   markers in committed tests; remove skipped tests or open an issue
+   explaining the blocker.
 6. **Gates are mandatory before done.** `kit-test`, `coverage`, `ios-build`,
    `ios-test` (simulator Swift Testing), and `release-build` are required for
    app changes; see ADR-008 and `scripts/verify.sh`.
 7. **Measured coverage floor.** MarinerKit line coverage must stay at or above
-   65% as measured by `scripts/verify/coverage.sh` using `swift test
+   70% as measured by `scripts/verify/coverage.sh` using `swift test
    --enable-code-coverage` and `llvm-cov`; the gate fails below the floor.
 
 ## Enforcement
@@ -46,7 +48,7 @@ enforced_by:
   test coverage.
 - `scripts/verify/kit-test.sh` -- runs the kit suite with Xcode's Swift toolchain.
 - `scripts/verify/ios-test.sh` -- runs `MarinerTests` on an available iPhone simulator with warnings as failures.
-- `scripts/verify/coverage.sh` -- runs the kit suite with code coverage and enforces the 65% line coverage minimum.
+- `scripts/verify/coverage.sh` -- runs the kit suite with code coverage and enforces the 70% line coverage minimum.
 
 ## Consequences
 

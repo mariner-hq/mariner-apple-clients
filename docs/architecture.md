@@ -51,6 +51,9 @@ Decisions behind this layout are recorded in `.agents/decisions/` (read the
   `CastCrewSectionView`, `EpisodeRowView` and `SeasonRowView` are reusable
   presentational views. Navigation is value-based through `AppRoute` and one
   `.marinerDestinations(client:)` registration per tab stack.
+- **Shared store mechanics.** `StoreLoadState`, `StoreOutcome`,
+  `StoreOperation` and `StorePagination` standardize loading/mutation/error
+  channels and ordered dedupe across stores.
 - **Server state lives in a store.** `HomeStore` (in `MarinerKit/Stores`) owns
   the single `GET /api/v1/home` request; Home and Libraries read from it,
   avoiding per-card network fan-out. Server ordering is never re-ranked
@@ -116,10 +119,14 @@ Decisions behind this layout are recorded in `.agents/decisions/` (read the
 
 `MarinerTypography`, `MarinerSpacing` and `MarinerRadius` are the semantic
 typography, spacing and corner design tokens used by shared components and
-screens. `ThemeStore.shouldShowRatingText(profileKind:)` hides rating text for
-kid profiles and for themes whose `showRatingText` capability is false. The
-signed-in shell persists the selected tab so theme and language changes do not
-reset the viewer to Home
+screens. `ThemeLayoutStyle` resolves every server theme layout role (`nav`,
+`navSet`, `targets`, `density`, `content`, `hero`, `cards`, `motion`, `chrome`,
+`focus`, `typeScale`) into semantic SwiftUI environment values
+(`ThemeEnvironment.swift`) applied across shared components and screens.
+`ThemeStore.shouldShowRatingText(profileKind:)` hides rating text for kid
+profiles and themes whose rating capability is false. The signed-in shell
+persists the selected tab so theme and language changes do not reset the
+viewer to Home
 (ADR-011). `EasyReadingModifier` may raise the Dynamic Type floor but never
 clamps a larger system size. `ArtworkImageLoader` decodes artwork off the main
 actor with downsampling, cost-bounded caching and in-flight deduplication.
@@ -169,11 +176,13 @@ lock-screen/remote play, pause, toggle and seek commands. The player surface
 reports its `AVPlayerLayer` to `PictureInPictureController` for PiP start/stop,
 and the controls host `AVRoutePickerView` for AirPlay routing. Party live
 playback uses the same system integration plus PiP/AirPlay and reconnects its
-room SSE stream with backoff and snapshot resync. Shared playback plumbing in `MarinerKit/Playback` (`PlaybackTimebase`,
+room SSE stream with backoff and snapshot resync. `MarinerKit/Playback` owns the shared solo/offline/party engine:
+`PlaybackEngine`, explicit `PlaybackStateMachine`, injectable
+`PlaybackPlayer`/`PlaybackService` boundaries, source/resume planners,
+`PartyTransportSync`, `PartyRoomStream`, `PlaybackTimebase`,
 `PlaybackProgressRecorder`, `PlayerObservationBridge`, `PlaybackAssetFactory`,
-`PlayerExtrasPoller`, `PlayerStreamWaiter`) keeps solo, offline and party
-playback on one implementation for time mapping, observation, retries and
-progress saving.
+`PlayerExtrasPoller` and `PlayerStreamWaiter`. `PlayerModel` and
+`PartyLivePlayerModel` are thin app-side facades over that engine.
 Background audio is enabled by `UIBackgroundModes = audio` in `Info.plist`;
 PiP/AirPlay/remote behavior is verified on physical devices and the simulator
 build only proves compilation.
@@ -234,6 +243,15 @@ fetch never breaks the UI. Account shows an Appearance picker backed by
 `GET /api/v1/themes`; `PUT /api/v1/me/theme` saves the profile override (or
 null for the server default), updates the cached session profile through
 `SessionStore.updateProfile`, and reloads the boot payload.
+
+## OpenAPI contract
+
+`MarinerEndpoint` is the single typed list of server endpoints/path templates.
+`scripts/contracts/refresh_openapi_manifest.py` extracts the used endpoints and
+DTO fields from the server OpenAPI spec into
+`Packages/MarinerKit/Tests/MarinerKitTests/Fixtures/openapi-used.json`;
+`openapi-dto-fixtures.json` holds matching decoding fixtures. `ContractTests`
+fail if client endpoint samples or DTO fixtures drift from the manifest.
 
 ## Privacy, localization and release
 

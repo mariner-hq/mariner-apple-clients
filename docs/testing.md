@@ -35,7 +35,7 @@ selection by gate name. Logs land in `.build/verify-logs/` (gitignored).
 | `kit-test` | `scripts/verify/kit-test.sh` | Swift Testing suite in `Packages/MarinerKit/Tests` passes with Xcode's Swift toolchain |
 | `ios-build` | `scripts/verify/ios-build.sh` | `xcodebuild` builds the `Mariner` scheme Debug for `generic/platform=iOS Simulator` with `CODE_SIGNING_ALLOWED=NO`; compiler warnings fail the gate |
 | `ios-test` | `scripts/verify/ios-test.sh` | runs the `MarinerTests` Swift Testing bundle (artwork pipeline and SwiftUI rendering smoke tests) on an available iPhone simulator with warnings as failures |
-| `coverage` | `scripts/verify/coverage.sh` | runs `swift test --enable-code-coverage` and enforces at least 65% MarinerKit line coverage via `llvm-cov` |
+| `coverage` | `scripts/verify/coverage.sh` | runs `swift test --enable-code-coverage` and enforces at least 70% MarinerKit line coverage via `llvm-cov` |
 | `release-build` | `scripts/verify/release-build.sh` | `xcodebuild` compiles the `Mariner` scheme in Release for a generic iOS device with signing disabled; compiler warnings fail the gate |
 | `project-drift` | `scripts/verify/project-drift.sh` | `xcodegen generate` from `project.yml` reproduces the committed `Mariner.xcodeproj` byte-for-byte |
 
@@ -76,20 +76,23 @@ reviewed, not machine-enforced.
   `#expect`, `#require`). No XCTest unless an ADR allows it.
 - Run: `swift test --package-path Packages/MarinerKit` (or
   `bash scripts/verify/kit-test.sh`).
-- Network stubbing: `MockURLProtocol` + `makeStubURLSession()` +
-  `RequestBox`. The stub handler is process-global, so **all** network/session
-  tests live inside one `@Suite("Network", .serialized)` container, split across
-  `NetworkClientTests.swift`, `NetworkStoreTests.swift` and
-  `NetworkSessionStoreTests.swift` extensions; reset the handler with
-  `defer { MockURLProtocol.setHandler(nil) }`.
+- Network stubbing: each test uses `StubSession`, which registers a handler
+  under a per-session header token handled by `MockURLProtocol`; suites run in
+  parallel with no process-global handler or serialized parent suite. Record
+  requests with `RequestBox`/`RequestLog`; the session unregisters on deinit.
+- Network suites are split by responsibility: `NetworkClientTests.swift`,
+  `NetworkClientCatalogTests.swift`, `NetworkClientFeatureTests.swift`,
+  `NetworkClientSocialTests.swift`, `NetworkStoreTests.swift`,
+  `NetworkFeatureStoreTests.swift`, `NetworkSessionStoreTests.swift` and
+  `StubSessionTests.swift`.
 - Suites today:
   - `ServerAddressTests` -- scheme defaulting, path prefix, query/fragment trimming, rejection.
   - `ModelDecodingTests` -- real-shaped auth + home fixtures, `LibraryEntry` discrimination, progress invariants.
-  - `NetworkTests/ClientTests` -- login request/body/device-cookie extraction, bearer + device headers, base-path resolution, 401 (session vs login credentials), 429 Retry-After, 422 server message, TLS mismatch hint, external image credential isolation.
-  - `NetworkTests/SessionStoreTests` -- sign-in/persist/sign-out, invalid address rejection, restore, validation refresh, expiry clearing, offline retention.
+  - Client network suites -- login request/body/device-cookie extraction, bearer + device headers, base-path resolution, credential scope/redirects, 401 (session vs login credentials), 429 Retry-After, 422 server message, TLS mismatch hint, external image credential isolation, GET retry policy.
+  - Session/network store suites -- sign-in/persist/sign-out, invalid address rejection, restore, validation refresh, expiry clearing, offline retention, store load/outcome behavior.
   - `MarinerPaletteTests` -- hex parity of every baseline token with `themes/mariner-dark.json`.
   - `BrowseAndDetailModelTests` -- browse pages, TV entry subtrees, item/show/season detail decoding, browse request encoding, formatting helpers.
-  - `NetworkTests/StoreTests` -- `BrowseStore` cursor/offset pagination, dedupe, sort reset; `ItemDetailStore` favorite rollback/auth expiry; `SeasonDetailStore` episode paging.
+  - Store suites -- `BrowseStore` cursor/offset pagination/dedupe/filters, `ItemDetailStore` favorite rollback/auth expiry, `SeasonDetailStore`, preferences, downloads, parties, account, devices and supporting stores.
   - `PlaybackPlannerTests` -- direct-play container/codec/high-bit-depth rules, probe fallback, resume-position rules.
   - Playback network tests -- technical info, playback-state GET/PUT/404/204, HLS session start/playlist/end, stream URL and media headers.
   - `PlayerExtrasModelsTests` -- WebVTT cue parsing/entities, marker skip windows and chapter sorting, trickplay frame lookup, subtitle labels.
@@ -110,7 +113,10 @@ reviewed, not machine-enforced.
   - `ServerAddressTests` and `RetryPolicy` tests -- cleartext warning classification, credential scoping and GET-only retries.
   - Artwork loading is off-main-actor with downsampling, cost-bounded cache and in-flight deduplication.
   - `PlaybackTimebaseTests` and `PlaybackProgressRecorder`/poller extraction keep playback helpers independent of SwiftUI views.
-  - `MarinerTests` (simulator) -- off-main artwork decode/cache/dedupe/invalid-data tests and `ImageRenderer` smoke tests for Login and shared message states.
+  - `MarinerTests` (simulator) -- off-main artwork decode/cache/dedupe/invalid-data tests, `ImageRenderer` snapshots for English/Arabic RTL, Dynamic Type/Easy Reading, GeometryReader/card components, accessibility labels and shared message states.
+  - `PlaybackEngineTests`, `PlaybackStateMachineTests`, `PlaybackSourceAndResumeTests`, `PlaybackProgressRecorderTests`, `PartyPlaybackSyncTests`, `PartyRoomStreamTests` -- fake-driven playback engine, source/resume planning, HLS ownership, progress recording, party drift/resync/reconnect/end and auth expiry.
+  - `ThemeLayoutRolesTests` -- semantic resolution for every server theme layout role and capability; `ThemeLayoutRenderingTests` -- SwiftUI environment layout rendering.
+  - `ContractTests` -- checked-in OpenAPI manifest and DTO fixtures; `PerformanceTests` -- deterministic benchmark-style bounds and store state helpers.
   - `CollectionsAndActivityTests` -- collection summaries with membership probe and activity feed decoding.
   - `CollectionTargetTests` -- item/show collection targets and snake_case request encoding.
   - `DownloadsTests` -- download records/progress, options tiers/codecs/original, offline folder mapping.

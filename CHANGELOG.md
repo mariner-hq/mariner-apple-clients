@@ -1,5 +1,14 @@
 # Changelog
 
+- Shared playback engine with explicit state machine, injectable AVFoundation
+  seams and deterministic solo/offline/party transition tests.
+- Theme layout role resolution and SwiftUI environment injection across
+  components and screens.
+- Session-scoped URLProtocol stubbing, parallel network suites, simulator
+  accessibility/Dynamic Type/RTL snapshot tests, 70% coverage floor.
+- Shared store loading/mutation helpers, structured fallback diagnostics,
+  performance/memory tests and checked-in OpenAPI contract manifest/tests.
+
 All notable changes to Mariner for Apple platforms are documented here. The
 format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the
 project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).

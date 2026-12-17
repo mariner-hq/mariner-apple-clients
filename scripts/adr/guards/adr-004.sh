@@ -53,6 +53,6 @@ require_file_script() {
 }
 require_file_script scripts/verify/coverage.sh
 grep -q 'coverage' scripts/verify.sh || fail "verify.sh must wire the coverage gate"
-grep -q 'MARINER_MIN_LINE_COVERAGE:-65' scripts/verify/coverage.sh || fail "coverage gate must enforce the 65% minimum"
+grep -q 'MARINER_MIN_LINE_COVERAGE:-70' scripts/verify/coverage.sh || fail "coverage gate must enforce the 70% minimum"
 
 ok "test suite structure and coverage intact ($count kit test files, $app_count app test files)"

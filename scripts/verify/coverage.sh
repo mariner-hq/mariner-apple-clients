@@ -6,7 +6,7 @@ ensure_xcode
 log="$LOGS/coverage-xctest.log"
 report="$LOGS/coverage-report.txt"
 mkdir -p "$LOGS"
-minimum="${MARINER_MIN_LINE_COVERAGE:-65}"
+minimum="${MARINER_MIN_LINE_COVERAGE:-70}"
 
 if ! swift test --package-path Packages/MarinerKit --enable-code-coverage >"$log" 2>&1; then
   tail -100 "$log" >&2
