@@ -53,7 +53,9 @@ final class PlayerModel {
     @ObservationIgnored private var markerPollTask: Task<Void, Never>?
     @ObservationIgnored private var trickplayPollTask: Task<Void, Never>?
     @ObservationIgnored private let systemIntegration = PlayerSystemIntegration()
-    @ObservationIgnored private var settings = PlaybackPreferences()
+    @ObservationIgnored private(set) var settings = PlaybackPreferences()
+    @ObservationIgnored private var offlineItem: MediaItem?
+    @ObservationIgnored private var offlineURL: URL?
 
     /// AVFoundation's documented-in-practice options key for adding headers to
     /// media requests (HLS playlists/segments and direct streams).
@@ -61,53 +63,14 @@ final class PlayerModel {
 
     var avPlayer: AVPlayer { player }
 
-    var modeLabel: String? {
-        switch plan?.mode {
-        case .direct: strings.player.directPlay
-        case .hls: strings.player.adaptiveStream
-        case nil: nil
-        }
-    }
-
-    var activeSkipMarker: MediaMarker? {
-        markers?.activeSkipMarker(at: position)
-    }
-
-    var showsNextUp: Bool {
-        guard nextUp != nil, !nextUpDismissed, case .ready = phase, duration > 0 else { return false }
-        let wait = Double(max(settings.nextUpWait, 0))
-        return position >= max(duration - wait, 0)
-    }
-
     // MARK: - Lifecycle
 
     func load(itemId: String, client: MarinerClient) async {
         cancelExtras()
         cleanup(endSession: true)
-        tornDown = false
+        resetForLoad()
         self.client = client
         self.itemId = itemId
-        phase = .loading
-        item = nil
-        plan = nil
-        position = 0
-        duration = 0
-        isPlaying = false
-        isBuffering = true
-        authExpired = false
-        lastSavedPosition = -1
-        hlsSession = nil
-        windowStart = 0
-        contentDuration = 0
-        pendingResume = 0
-        subtitleTracks = []
-        selectedSubtitleId = nil
-        activeSubtitleText = nil
-        subtitleCues = []
-        markers = nil
-        trickplay = nil
-        nextUp = nil
-        nextUpDismissed = false
 
         do {
             async let itemTask = client.item(id: itemId)
@@ -157,8 +120,67 @@ final class PlayerModel {
         }
     }
 
+    private func resetForLoad() {
+        tornDown = false
+        offlineItem = nil
+        offlineURL = nil
+        phase = .loading
+        item = nil
+        plan = nil
+        position = 0
+        duration = 0
+        isPlaying = false
+        isBuffering = true
+        authExpired = false
+        lastSavedPosition = -1
+        hlsSession = nil
+        windowStart = 0
+        contentDuration = 0
+        pendingResume = 0
+        subtitleTracks = []
+        selectedSubtitleId = nil
+        activeSubtitleText = nil
+        subtitleCues = []
+        markers = nil
+        trickplay = nil
+        nextUp = nil
+        nextUpDismissed = false
+    }
+
     func retry(client: MarinerClient) async {
-        await load(itemId: itemId, client: client)
+        if let offlineItem, let offlineURL {
+            await loadOffline(item: offlineItem, localURL: offlineURL, client: client)
+        } else {
+            await load(itemId: itemId, client: client)
+        }
+    }
+
+    /// Plays a locally saved copy without touching the network.
+    func loadOffline(item: MediaItem, localURL: URL, client: MarinerClient) async {
+        cancelExtras()
+        cleanup(endSession: false)
+        resetForLoad()
+        self.client = client
+        self.itemId = item.id
+        offlineItem = item
+        offlineURL = localURL
+        self.item = item
+
+        configureSystemIntegration()
+        let asset = AVURLAsset(url: localURL)
+        let playerItem = AVPlayerItem(asset: asset)
+        observeItem(playerItem)
+        player.replaceCurrentItem(with: playerItem)
+        observeTimeControl()
+        addTimeObserver()
+        observeNotifications(for: playerItem)
+        player.volume = Float(settings.defaultVolume) / 100
+
+        if let seconds = try? await asset.load(.duration).seconds,
+           seconds.isFinite, seconds > 0 {
+            contentDuration = seconds
+            duration = seconds
+        }
     }
 
     /// Stops playback immediately and saves the final position, then releases
@@ -306,7 +328,7 @@ final class PlayerModel {
             if session.durationSeconds > 0 {
                 total = session.durationSeconds
             }
-            try await waitForPlaylist(path: session.masterPlaylistUrl, client: client)
+            try await PlayerStreamWaiter.waitForPlaylist(path: session.masterPlaylistUrl, client: client)
             guard let playlistURL = client.resolvedURL(forPath: session.masterPlaylistUrl) else {
                 throw MarinerError.invalidServerAddress
             }
@@ -356,7 +378,7 @@ final class PlayerModel {
                 contentDuration = session.durationSeconds
                 duration = session.durationSeconds
             }
-            try await waitForPlaylist(path: session.masterPlaylistUrl, client: client)
+            try await PlayerStreamWaiter.waitForPlaylist(path: session.masterPlaylistUrl, client: client)
             guard !tornDown, !Task.isCancelled else { return }
             guard let url = client.resolvedURL(forPath: session.masterPlaylistUrl) else {
                 throw MarinerError.invalidServerAddress
@@ -377,28 +399,6 @@ final class PlayerModel {
             isBuffering = false
             phase = .failed(error.localizedDescription)
         }
-    }
-
-    private func waitForPlaylist(path: String, client: MarinerClient) async throws {
-        let deadline = Date().addingTimeInterval(60)
-        while Date() < deadline {
-            if Task.isCancelled { throw CancellationError() }
-            do {
-                _ = try await client.fetchData(path: path)
-                return
-            } catch let error as MarinerError {
-                if case let .server(status, _, _) = error, status == 404 || status == 503 {
-                    try await Task.sleep(for: .milliseconds(250))
-                    continue
-                }
-                throw error
-            }
-        }
-        throw MarinerError.server(
-            status: 408,
-            code: "timeout",
-            message: strings.player.streamTimeout
-        )
     }
 
     // MARK: - Observations
@@ -434,6 +434,13 @@ final class PlayerModel {
 
     private func beginPlaybackWhenReady() async {
         guard !tornDown else { return }
+        if contentDuration <= 0, let currentItem = player.currentItem {
+            let seconds = currentItem.duration.seconds
+            if seconds.isFinite, seconds > 0 {
+                contentDuration = seconds
+                duration = seconds
+            }
+        }
         if pendingResume > 0 {
             let target = pendingResume
             pendingResume = 0

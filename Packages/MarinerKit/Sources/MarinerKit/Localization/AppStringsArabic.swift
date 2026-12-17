@@ -107,7 +107,7 @@ extension AppStrings {
             trailers: "الإعلانات",
             playback: "التشغيل"
         ),
-        more: More(search: "بحث", genres: "الأنواع", people: "الأشخاص", favorites: "المفضلة", collections: "المجموعات", activity: "النشاط", about: "حول والاعتمادات", roadmap: "خريطة الطريق", donate: "تبرع", smartPlaylists: "القوائم الذكية"),
+        more: More(search: "بحث", genres: "الأنواع", people: "الأشخاص", favorites: "المفضلة", collections: "المجموعات", activity: "النشاط", about: "حول والاعتمادات", roadmap: "خريطة الطريق", donate: "تبرع", smartPlaylists: "القوائم الذكية", downloads: "التنزيلات"),
         search: Search(
             title: "بحث",
             placeholder: "ابحث عن العناوين والأشخاص",
@@ -183,6 +183,30 @@ extension AppStrings {
             emptyTitle: "لا توجد قوائم ذكية بعد",
             emptyMessage: "أنشئ قائمة ذكية في تطبيق مارينر على الويب وستظهر هنا.",
             couldNotLoad: "تعذّر تحميل القوائم الذكية"
+        ),
+        downloads: Downloads(
+            title: "التنزيلات",
+            couldNotLoad: "تعذّر تحميل التنزيلات",
+            emptyTitle: "لا توجد تنزيلات بعد",
+            emptyMessage: "نزّل العناوين من صفحة تفاصيلها لمشاهدتها دون اتصال.",
+            download: "تنزيل",
+            options: "خيارات التنزيل",
+            quality: "الجودة",
+            codec: "الترميز",
+            original: "الملف الأصلي",
+            start: "بدء التنزيل",
+            cancel: "إلغاء",
+            retry: "إعادة المحاولة",
+            delete: "حذف",
+            playOffline: "تشغيل دون اتصال",
+            saving: "جارٍ حفظ النسخة دون اتصال...",
+            statusQueued: "في قائمة الانتظار",
+            statusWaiting: "قيد الانتظار",
+            statusPreparing: "جارٍ التحضير",
+            statusReady: "جاهز",
+            statusFailed: "فشل",
+            statusCancelled: "ملغى",
+            noOptions: "لا تتوفر خيارات تنزيل لهذا العنوان."
         ),
         preferences: Preferences(
             title: "التفضيلات",

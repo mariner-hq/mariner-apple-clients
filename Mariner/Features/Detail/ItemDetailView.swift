@@ -8,6 +8,8 @@ struct ItemDetailView: View {
     @Environment(SessionStore.self) private var session
     @State private var store = ItemDetailStore()
     @State private var showCollectionsSheet = false
+    @State private var showDownloadSheet = false
+    @State private var downloadTitle = ""
 
     var body: some View {
         ScrollView {
@@ -27,6 +29,9 @@ struct ItemDetailView: View {
         }
         .sheet(isPresented: $showCollectionsSheet) {
             AddToCollectionView(itemId: itemId, client: client)
+        }
+        .sheet(isPresented: $showDownloadSheet) {
+            DownloadOptionsView(itemId: itemId, title: downloadTitle, client: client)
         }
         .alert(
             strings.detail.couldNotLoadTitle,
@@ -64,6 +69,10 @@ struct ItemDetailView: View {
                 isUpdatingFavorite: store.isUpdatingFavorite,
                 client: client,
                 onAddToCollection: { showCollectionsSheet = true },
+                onDownload: { title in
+                    downloadTitle = title
+                    showDownloadSheet = true
+                },
                 onToggleFavorite: {
                     Task { await store.toggleFavorite(client: client) }
                 }
@@ -79,6 +88,7 @@ private struct ItemDetailContent: View {
     let isUpdatingFavorite: Bool
     let client: MarinerClient
     let onAddToCollection: () -> Void
+    let onDownload: (String) -> Void
     let onToggleFavorite: () -> Void
 
     var body: some View {

@@ -16,7 +16,7 @@ public struct MarinerClient: Sendable {
 
     /// A 401 means different things depending on the endpoint: rejected
     /// credentials on login, an expired/invalid session everywhere else.
-    private enum UnauthorizedContext {
+    enum UnauthorizedContext {
         case credentials
         case session
     }
@@ -270,72 +270,38 @@ public struct MarinerClient: Sendable {
         return try await send(request, as: UserProfile.self).value
     }
 
-    private struct UpdateProfileBody: Encodable {
-        let displayName: String
-        let avatarKey: String?
-    }
-
-    private struct ChangePasswordBody: Encodable {
-        let currentPassword: String
-        let newPassword: String
-    }
-
-    private struct ChangePasswordResponse: Decodable {
-        let status: String
-    }
-
-    /// `PUT /api/v1/me/profile` -- updates the viewer's display name while
-    /// preserving the current avatar key.
-    public func updateProfile(displayName: String, avatarKey: String?) async throws -> UserProfile {
-        let body = try encodeBody(UpdateProfileBody(displayName: displayName, avatarKey: avatarKey))
-        let request = try makeRequest(path: "api/v1/me/profile", method: "PUT", body: body)
-        return try await send(request, as: UserProfile.self).value
-    }
-
-    /// `PUT /api/v1/me/password` -- changes the account password.
-    public func changePassword(currentPassword: String, newPassword: String) async throws {
-        let body = try encodeBody(
-            ChangePasswordBody(currentPassword: currentPassword, newPassword: newPassword)
-        )
-        let request = try makeRequest(path: "api/v1/me/password", method: "PUT", body: body)
-        _ = try await send(request, as: ChangePasswordResponse.self).value
-    }
-
-    /// `GET /api/v1/me/devices` -- the viewer's grouped client installations.
-    public func devices() async throws -> [UserDevice] {
-        let request = try makeRequest(path: "api/v1/me/devices")
-        return try await send(request, as: [UserDevice].self).value
-    }
-
-    /// `POST /api/v1/me/devices/{id}/revoke` -- revokes the device sessions.
-    public func revokeDevice(id: String) async throws {
-        let request = try makeRequest(
-            path: "api/v1/me/devices/\(pathComponent(id))/revoke",
-            method: "POST"
-        )
-        _ = try await perform(request)
-    }
-
-    /// `GET /api/v1/smart-playlists` -- viewer's saved smart playlists.
-    public func smartPlaylists() async throws -> [SmartPlaylist] {
-        let request = try makeRequest(path: "api/v1/smart-playlists")
-        return try await send(request, as: [SmartPlaylist].self).value
-    }
-
-    /// `GET /api/v1/smart-playlists/{id}/items` -- paginated playlist results.
-    public func smartPlaylistItems(
-        id: String,
-        offset: Int = 0,
-        limit: Int = 40
-    ) async throws -> PaginatedLibraryEntries {
-        let request = try makeRequest(
-            path: "api/v1/smart-playlists/\(pathComponent(id))/items",
-            queryItems: [
-                URLQueryItem(name: "offset", value: String(offset)),
-                URLQueryItem(name: "limit", value: String(limit)),
-            ]
-        )
-        return try await send(request, as: PaginatedLibraryEntries.self).value
+    /// `GET /api/v1/downloads/{id}/file` -- stream a ready copy to disk.
+    public func downloadFile(downloadId: String, to destination: URL) async throws {
+        let request = try makeRequest(path: "api/v1/downloads/\(pathComponent(downloadId))/file")
+        let tempURL: URL
+        let response: URLResponse
+        do {
+            (tempURL, response) = try await session.download(for: request)
+        } catch let error as URLError {
+            throw MarinerError.transport(Self.message(for: error))
+        } catch {
+            throw MarinerError.transport(error.localizedDescription)
+        }
+        guard let http = response as? HTTPURLResponse else {
+            try? FileManager.default.removeItem(at: tempURL)
+            throw MarinerError.invalidResponse
+        }
+        guard (200..<300).contains(http.statusCode) else {
+            let data = (try? Data(contentsOf: tempURL)) ?? Data()
+            try? FileManager.default.removeItem(at: tempURL)
+            throw Self.mapError(data: data, response: http, unauthorizedContext: .session)
+        }
+        do {
+            let manager = FileManager.default
+            try manager.createDirectory(
+                at: destination.deletingLastPathComponent(),
+                withIntermediateDirectories: true
+            )
+            try? manager.removeItem(at: destination)
+            try manager.moveItem(at: tempURL, to: destination)
+        } catch {
+            throw MarinerError.transport(error.localizedDescription)
+        }
     }
 
     /// `GET /api/v1/me/stats` -- viewer watch statistics summary.
@@ -560,7 +526,7 @@ public struct MarinerClient: Sendable {
 
     // MARK: - Transport
 
-    private func encodeBody<Body: Encodable>(_ body: Body) throws -> Data {
+    func encodeBody<Body: Encodable>(_ body: Body) throws -> Data {
         let encoder = JSONEncoder()
         encoder.keyEncodingStrategy = .convertToSnakeCase
         do {
@@ -571,13 +537,13 @@ public struct MarinerClient: Sendable {
     }
 
     /// Percent-encodes one path segment without letting a slash alter the path.
-    private func pathComponent(_ value: String) -> String {
+    func pathComponent(_ value: String) -> String {
         var allowed = CharacterSet.urlPathAllowed
         allowed.remove(charactersIn: "/")
         return value.addingPercentEncoding(withAllowedCharacters: allowed) ?? value
     }
 
-    private func makeRequest(
+    func makeRequest(
         path: String,
         method: String = "GET",
         queryItems: [URLQueryItem] = [],
@@ -646,7 +612,7 @@ public struct MarinerClient: Sendable {
         url.host == baseURL.host
     }
 
-    private func send<T: Decodable>(
+    func send<T: Decodable>(
         _ request: URLRequest,
         as type: T.Type,
         unauthorizedContext: UnauthorizedContext = .session
@@ -656,7 +622,7 @@ public struct MarinerClient: Sendable {
         return (value, response)
     }
 
-    private func perform(
+    func perform(
         _ request: URLRequest,
         unauthorizedContext: UnauthorizedContext = .session
     ) async throws -> (data: Data, response: HTTPURLResponse) {

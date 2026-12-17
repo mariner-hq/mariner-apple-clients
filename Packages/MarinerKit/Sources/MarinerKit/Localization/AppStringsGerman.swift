@@ -107,7 +107,7 @@ extension AppStrings {
             trailers: "Trailer",
             playback: "Wiedergabe"
         ),
-        more: More(search: "Suche", genres: "Genres", people: "Personen", favorites: "Favoriten", collections: "Sammlungen", activity: "Aktivität", about: "Über & Credits", roadmap: "Roadmap", donate: "Spenden", smartPlaylists: "Intelligente Playlists"),
+        more: More(search: "Suche", genres: "Genres", people: "Personen", favorites: "Favoriten", collections: "Sammlungen", activity: "Aktivität", about: "Über & Credits", roadmap: "Roadmap", donate: "Spenden", smartPlaylists: "Intelligente Playlists", downloads: "Downloads"),
         search: Search(
             title: "Suche",
             placeholder: "Titel und Personen suchen",
@@ -183,6 +183,30 @@ extension AppStrings {
             emptyTitle: "Noch keine intelligenten Playlists",
             emptyMessage: "Erstelle eine intelligente Playlist in der Mariner-Web-App und sie erscheint hier.",
             couldNotLoad: "Intelligente Playlists konnten nicht geladen werden"
+        ),
+        downloads: Downloads(
+            title: "Downloads",
+            couldNotLoad: "Downloads konnten nicht geladen werden",
+            emptyTitle: "Noch keine Downloads",
+            emptyMessage: "Lade Titel von ihrer Detailseite herunter, um sie offline anzusehen.",
+            download: "Herunterladen",
+            options: "Download-Optionen",
+            quality: "Qualität",
+            codec: "Codec",
+            original: "Originaldatei",
+            start: "Download starten",
+            cancel: "Abbrechen",
+            retry: "Erneut versuchen",
+            delete: "Löschen",
+            playOffline: "Offline abspielen",
+            saving: "Offline-Kopie wird gespeichert...",
+            statusQueued: "In Warteschlange",
+            statusWaiting: "Wartet",
+            statusPreparing: "Wird vorbereitet",
+            statusReady: "Bereit",
+            statusFailed: "Fehlgeschlagen",
+            statusCancelled: "Abgebrochen",
+            noOptions: "Für diesen Titel sind keine Download-Optionen verfügbar."
         ),
         preferences: Preferences(
             title: "Einstellungen",

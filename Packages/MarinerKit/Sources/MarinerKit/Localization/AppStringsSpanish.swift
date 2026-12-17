@@ -107,7 +107,7 @@ extension AppStrings {
             trailers: "Tráilers",
             playback: "Reproducción"
         ),
-        more: More(search: "Buscar", genres: "Géneros", people: "Personas", favorites: "Favoritos", collections: "Colecciones", activity: "Actividad", about: "Acerca de y créditos", roadmap: "Hoja de ruta", donate: "Donar", smartPlaylists: "Listas inteligentes"),
+        more: More(search: "Buscar", genres: "Géneros", people: "Personas", favorites: "Favoritos", collections: "Colecciones", activity: "Actividad", about: "Acerca de y créditos", roadmap: "Hoja de ruta", donate: "Donar", smartPlaylists: "Listas inteligentes", downloads: "Descargas"),
         search: Search(
             title: "Buscar",
             placeholder: "Buscar títulos y personas",
@@ -183,6 +183,30 @@ extension AppStrings {
             emptyTitle: "Aún no hay listas inteligentes",
             emptyMessage: "Crea una lista inteligente en la aplicación web de Mariner y aparecerá aquí.",
             couldNotLoad: "No se pudieron cargar las listas inteligentes"
+        ),
+        downloads: Downloads(
+            title: "Descargas",
+            couldNotLoad: "No se pudieron cargar las descargas",
+            emptyTitle: "Aún no hay descargas",
+            emptyMessage: "Descarga títulos desde su página de detalles para verlos sin conexión.",
+            download: "Descargar",
+            options: "Opciones de descarga",
+            quality: "Calidad",
+            codec: "Códec",
+            original: "Archivo original",
+            start: "Iniciar descarga",
+            cancel: "Cancelar",
+            retry: "Reintentar",
+            delete: "Eliminar",
+            playOffline: "Reproducir sin conexión",
+            saving: "Guardando copia sin conexión...",
+            statusQueued: "En cola",
+            statusWaiting: "Esperando",
+            statusPreparing: "Preparando",
+            statusReady: "Listo",
+            statusFailed: "Fallido",
+            statusCancelled: "Cancelado",
+            noOptions: "No hay opciones de descarga para este título."
         ),
         preferences: Preferences(
             title: "Preferencias",

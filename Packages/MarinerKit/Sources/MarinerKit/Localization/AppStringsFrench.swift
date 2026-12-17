@@ -107,7 +107,7 @@ extension AppStrings {
             trailers: "Bandes-annonces",
             playback: "Lecture"
         ),
-        more: More(search: "Recherche", genres: "Genres", people: "Personnes", favorites: "Favoris", collections: "Collections", activity: "Activité", about: "À propos et crédits", roadmap: "Feuille de route", donate: "Faire un don", smartPlaylists: "Listes intelligentes"),
+        more: More(search: "Recherche", genres: "Genres", people: "Personnes", favorites: "Favoris", collections: "Collections", activity: "Activité", about: "À propos et crédits", roadmap: "Feuille de route", donate: "Faire un don", smartPlaylists: "Listes intelligentes", downloads: "Téléchargements"),
         search: Search(
             title: "Recherche",
             placeholder: "Rechercher des titres et des personnes",
@@ -183,6 +183,30 @@ extension AppStrings {
             emptyTitle: "Aucune liste intelligente",
             emptyMessage: "Créez une liste intelligente dans l'application web Mariner et elle apparaîtra ici.",
             couldNotLoad: "Impossible de charger les listes intelligentes"
+        ),
+        downloads: Downloads(
+            title: "Téléchargements",
+            couldNotLoad: "Impossible de charger les téléchargements",
+            emptyTitle: "Aucun téléchargement",
+            emptyMessage: "Téléchargez des titres depuis leur page pour les regarder hors ligne.",
+            download: "Télécharger",
+            options: "Options de téléchargement",
+            quality: "Qualité",
+            codec: "Codec",
+            original: "Fichier original",
+            start: "Lancer le téléchargement",
+            cancel: "Annuler",
+            retry: "Réessayer",
+            delete: "Supprimer",
+            playOffline: "Lire hors ligne",
+            saving: "Enregistrement hors ligne...",
+            statusQueued: "En file",
+            statusWaiting: "En attente",
+            statusPreparing: "Préparation",
+            statusReady: "Prêt",
+            statusFailed: "Échec",
+            statusCancelled: "Annulé",
+            noOptions: "Aucune option de téléchargement pour ce titre."
         ),
         preferences: Preferences(
             title: "Préférences",

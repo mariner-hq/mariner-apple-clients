@@ -53,6 +53,8 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   accessibility, discovery) with reset-to-default and typed controls.
 - Player now honours default volume, preferred/disabled subtitles, restart
   resume behaviour, next-up delay and autoplay next.
+- Downloads: options sheet from item detail, active preparation polling,
+  cancel/retry/delete and offline playback from locally saved copies.
 - Smart playlists read-only listing and paginated results view.
 - First-run welcome tour persisted per account via `onboarding.tour_completed`.
 - Browse grid/list view toggle with localized labels.

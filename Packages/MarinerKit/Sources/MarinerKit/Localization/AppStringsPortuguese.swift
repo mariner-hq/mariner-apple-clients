@@ -107,7 +107,7 @@ extension AppStrings {
             trailers: "Trailers",
             playback: "Reprodução"
         ),
-        more: More(search: "Buscar", genres: "Gêneros", people: "Pessoas", favorites: "Favoritos", collections: "Coleções", activity: "Atividade", about: "Sobre e créditos", roadmap: "Roteiro", donate: "Doar", smartPlaylists: "Listas inteligentes"),
+        more: More(search: "Buscar", genres: "Gêneros", people: "Pessoas", favorites: "Favoritos", collections: "Coleções", activity: "Atividade", about: "Sobre e créditos", roadmap: "Roteiro", donate: "Doar", smartPlaylists: "Listas inteligentes", downloads: "Downloads"),
         search: Search(
             title: "Buscar",
             placeholder: "Buscar títulos e pessoas",
@@ -183,6 +183,30 @@ extension AppStrings {
             emptyTitle: "Ainda sem listas inteligentes",
             emptyMessage: "Crie uma lista inteligente no aplicativo web do Mariner e ela aparecerá aqui.",
             couldNotLoad: "Não foi possível carregar as listas inteligentes"
+        ),
+        downloads: Downloads(
+            title: "Downloads",
+            couldNotLoad: "Não foi possível carregar os downloads",
+            emptyTitle: "Ainda sem downloads",
+            emptyMessage: "Baixe títulos na página de detalhes para assisti-los offline.",
+            download: "Baixar",
+            options: "Opções de download",
+            quality: "Qualidade",
+            codec: "Codec",
+            original: "Arquivo original",
+            start: "Iniciar download",
+            cancel: "Cancelar",
+            retry: "Tentar novamente",
+            delete: "Excluir",
+            playOffline: "Reproduzir offline",
+            saving: "Salvando cópia offline...",
+            statusQueued: "Na fila",
+            statusWaiting: "Aguardando",
+            statusPreparing: "Preparando",
+            statusReady: "Pronto",
+            statusFailed: "Falhou",
+            statusCancelled: "Cancelado",
+            noOptions: "Não há opções de download para este título."
         ),
         preferences: Preferences(
             title: "Preferências",

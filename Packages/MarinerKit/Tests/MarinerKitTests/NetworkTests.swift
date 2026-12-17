@@ -914,6 +914,59 @@ struct NetworkTests {
             #expect(store.visiblePreferences.first?.intValue == 10)
         }
 
+        @Test("DownloadsStore lists, saves and deletes prepared copies")
+        func downloadsStore() async throws {
+            let directory = FileManager.default.temporaryDirectory
+                .appendingPathComponent("mariner-downloads-\(UUID().uuidString)", isDirectory: true)
+            defer { try? FileManager.default.removeItem(at: directory) }
+
+            let log = RequestLog()
+            MockURLProtocol.setHandler { request in
+                log.append(request)
+                let path = request.url?.path ?? ""
+                if path == "/api/v1/downloads" {
+                    return .init(json: #"[{"id":"d1","user_id":"u1","media_item_id":"m1","title":"Arrival","status":"ready","tier_name":"720p","container":"mp4","video_codec":"h264","audio_codec":"aac","estimated_bytes":10,"file_size":5,"created_at":1700000000}]"#)
+                }
+                if path == "/api/v1/downloads/d1/file" {
+                    return .init(status: 200, headers: ["Content-Type": "video/mp4"], body: Data("video".utf8))
+                }
+                if path == "/api/v1/downloads/d1", request.httpMethod == "DELETE" {
+                    return .init(status: 204, headers: [:], body: Data())
+                }
+                if path == "/api/v1/items/m2/download" {
+                    return .init(status: 202, json: #"{"id":"d2","user_id":"u1","media_item_id":"m2","title":"Dune","status":"queued","tier_name":"720p","container":"mp4","video_codec":"h264","audio_codec":"aac","estimated_bytes":10,"created_at":1700000100}"#)
+                }
+                return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+            }
+            defer { MockURLProtocol.setHandler(nil) }
+
+            let store = DownloadsStore(directory: directory)
+            await store.load(client: client())
+            #expect(store.items.map(\.id) == ["d1"])
+            let local = try #require(store.localURL(for: "m1"))
+            #expect(try String(contentsOf: local, encoding: .utf8) == "video")
+            #expect(OfflineDownloads.localTitle(forItemId: "m1", in: directory) == "Arrival")
+            #expect(store.hasActiveDownloads == false)
+
+            let created = await store.startDownload(
+                itemId: "m2",
+                title: "Dune",
+                tier: "720p",
+                videoCodec: "h264",
+                client: client()
+            )
+            #expect(created?.id == "d2")
+            #expect(store.items.first?.id == "d2")
+            #expect(store.hasActiveDownloads)
+
+            let ready = try #require(store.items.first { $0.id == "d1" })
+            await store.delete(ready, client: client())
+            #expect(store.items.contains { $0.id == "d1" } == false)
+            #expect(store.localURL(for: "m1") == nil)
+            let delete = try #require(log.requests.first(where: { $0.httpMethod == "DELETE" }))
+            #expect(delete.url?.path == "/api/v1/downloads/d1")
+        }
+
     }
 
     @Suite("SessionStore")

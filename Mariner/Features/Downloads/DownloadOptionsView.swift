@@ -1,0 +1,197 @@
+import MarinerKit
+import SwiftUI
+
+/// Download sheet shown from item detail: quality tier and codec come from the
+/// server's options endpoint; defaults mirror the server (`720p` / H.264).
+struct DownloadOptionsView: View {
+    let itemId: String
+    let title: String
+    let client: MarinerClient
+    @Environment(\.dismiss) private var dismiss
+    @Environment(SessionStore.self) private var session
+    @State private var store = DownloadsStore()
+    @State private var options: DownloadOptions?
+    @State private var isLoading = true
+    @State private var errorMessage: String?
+    @State private var selectedTier: String?
+    @State private var selectedCodec: String?
+    @State private var isStarting = false
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    Text(title)
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(MarinerPalette.textFoam)
+
+                    if isLoading {
+                        LoadingStateView(label: strings.common.loading)
+                    } else if let errorMessage, options == nil {
+                        MarinerMessageView(
+                            title: strings.downloads.couldNotLoad,
+                            message: errorMessage,
+                            actionTitle: strings.common.tryAgain,
+                            action: { Task { await load() } }
+                        )
+                    } else if let options {
+                        optionRows(options)
+                        if let error = store.errorMessage {
+                            Text(error)
+                                .font(.footnote)
+                                .foregroundStyle(MarinerPalette.error)
+                        }
+                        Button {
+                            startDownload()
+                        } label: {
+                            HStack(spacing: 8) {
+                                if isStarting {
+                                    ProgressView().tint(MarinerPalette.onPrimary)
+                                }
+                                Text(strings.downloads.start)
+                            }
+                        }
+                        .buttonStyle(PrimaryButtonStyle())
+                        .disabled(isStarting)
+                    }
+                }
+                .padding(20)
+            }
+            .scrollIndicators(.hidden)
+            .marinerScreenBackground()
+            .navigationTitle(strings.downloads.options)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(strings.downloads.cancel) { dismiss() }
+                }
+            }
+        }
+        .task { await load() }
+        .onChange(of: store.authExpired) { _, expired in
+            if expired {
+                session.handleUnauthorized()
+                dismiss()
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func optionRows(_ options: DownloadOptions) -> some View {
+        if let original = options.original {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(strings.downloads.original)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(MarinerPalette.textMuted)
+                Text(original.filename)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(MarinerPalette.textFoam)
+                    .lineLimit(2)
+                Text(original.sizeText)
+                    .font(.caption)
+                    .foregroundStyle(MarinerPalette.textMuted)
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(MarinerPalette.surfaceContainer)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .stroke(MarinerPalette.outlineVariant.opacity(0.35), lineWidth: 1)
+            )
+        }
+
+        if !options.tiers.isEmpty {
+            labeledPicker(strings.downloads.quality) {
+                Picker(strings.downloads.quality, selection: $selectedTier) {
+                    ForEach(options.tiers) { tier in
+                        Text("\(tier.name) · \(tier.resolutionLabel)")
+                            .tag(Optional(tier.name))
+                    }
+                }
+                .pickerStyle(.menu)
+                .tint(MarinerPalette.accent)
+            }
+        }
+
+        if !options.codecs.isEmpty {
+            labeledPicker(strings.downloads.codec) {
+                Picker(strings.downloads.codec, selection: $selectedCodec) {
+                    ForEach(options.codecs) { codec in
+                        Text(codec.label)
+                            .tag(Optional(codec.videoCodec))
+                    }
+                }
+                .pickerStyle(.menu)
+                .tint(MarinerPalette.accent)
+            }
+        }
+
+        if options.tiers.isEmpty, options.codecs.isEmpty, options.original == nil {
+            Text(strings.downloads.noOptions)
+                .font(.subheadline)
+                .foregroundStyle(MarinerPalette.textMuted)
+        }
+    }
+
+    private func labeledPicker<Content: View>(
+        _ label: String,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(label)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(MarinerPalette.textMuted)
+            content()
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(MarinerPalette.surfaceContainer)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .stroke(MarinerPalette.outlineVariant.opacity(0.35), lineWidth: 1)
+        )
+    }
+
+    private func load() async {
+        isLoading = true
+        errorMessage = nil
+        defer { isLoading = false }
+        do {
+            let loaded = try await client.downloadOptions(itemId: itemId)
+            options = loaded
+            selectedTier = loaded.tiers.first(where: { $0.name.lowercased() == "720p" })?.name
+                ?? loaded.tiers.first?.name
+            selectedCodec = loaded.codecs.first(where: { $0.videoCodec.lowercased() == "h264" })?.videoCodec
+                ?? loaded.codecs.first?.videoCodec
+        } catch MarinerError.unauthorized {
+            session.handleUnauthorized()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func startDownload() {
+        guard !isStarting else { return }
+        isStarting = true
+        Task {
+            let created = await store.startDownload(
+                itemId: itemId,
+                title: title,
+                tier: selectedTier,
+                videoCodec: selectedCodec,
+                client: client
+            )
+            isStarting = false
+            if created != nil {
+                dismiss()
+            }
+        }
+    }
+}

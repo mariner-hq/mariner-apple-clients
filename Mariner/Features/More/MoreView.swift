@@ -20,6 +20,7 @@ struct MoreView: View {
             Destination(id: "people", title: strings.more.people, systemImage: "person.2.fill", route: .people),
             Destination(id: "favorites", title: strings.more.favorites, systemImage: "heart.fill", route: .favorites),
             Destination(id: "collections", title: strings.more.collections, systemImage: "rectangle.stack.fill", route: .collections),
+            Destination(id: "downloads", title: strings.more.downloads, systemImage: "arrow.down.circle.fill", route: .downloads),
             Destination(id: "activity", title: strings.more.activity, systemImage: "bell.fill", route: .activity),
             Destination(id: "smart-playlists", title: strings.more.smartPlaylists, systemImage: "wand.and.stars", route: .smartPlaylists),
             Destination(id: "about", title: strings.more.about, systemImage: "info.circle.fill", route: .about),

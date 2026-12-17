@@ -52,7 +52,18 @@ struct PlayerView: View {
         .toolbar(.hidden, for: .tabBar)
         .statusBarHidden(true)
         .task(id: itemId) {
-            await model.load(itemId: itemId, client: client)
+            if let localURL = OfflineDownloads.localFileURL(forItemId: itemId) {
+                let title = OfflineDownloads.localTitle(forItemId: itemId)
+                let offlineItem = MediaItem(
+                    id: itemId,
+                    libraryId: "downloads",
+                    title: title,
+                    favorited: false
+                )
+                await model.loadOffline(item: offlineItem, localURL: localURL, client: client)
+            } else {
+                await model.load(itemId: itemId, client: client)
+            }
         }
         .onDisappear {
             pip.stop()
