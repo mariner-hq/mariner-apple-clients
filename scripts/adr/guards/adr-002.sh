@@ -18,6 +18,10 @@ header_hits="$(swift_grep '"(Authorization|Bearer |X-Mariner-Device)"' Mariner P
   | grep -v "^${API_DIR}/" || true)"
 [ -z "$header_hits" ] || fail "auth headers may only be built in MarinerKit/API: $header_hits"
 
+helper_hits="$(swift_grep '\.(makeRequest|encodeBody|pathComponent|perform)\(' Mariner Packages/MarinerKit/Sources \
+  | grep -v "^${API_DIR}/" || true)"
+[ -z "$helper_hits" ] || fail "transport helpers may only be used inside MarinerKit/API: $helper_hits"
+
 client="$API_DIR/MarinerClient.swift"
 grep -q '"Authorization"' "$client" || fail "MarinerClient must send Authorization"
 grep -q '"X-Mariner-Device"' "$client" || fail "MarinerClient must send the device token header"

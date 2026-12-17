@@ -9,9 +9,9 @@ The table below is generated from the ADRs' front-matter by `python3 scripts/adr
 | [founding premise](founding-premise.md) | Mariner for Apple platforms is pre-1.0: quality, architecture and no breaking changes | process | accepted | `premise.sh` |
 | [ADR-000](000-toolchain-and-project-generation.md) | Toolchain and project generation | process | accepted | `adr-000.sh` |
 | [ADR-001](001-repo-and-platform-strategy.md) | One repository, shared MarinerKit core, per-platform app targets | shared | accepted | `adr-001.sh` |
-| [ADR-002](002-networking-boundary-and-api-contract.md) | Networking boundary and API contract | shared | accepted | `adr-002.sh`, `NetworkTests.swift` |
-| [ADR-003](003-session-and-credentials.md) | Session and credentials live in one store, secrets only in Keychain | shared | accepted | `adr-003.sh`, `NetworkTests.swift` |
-| [ADR-004](004-testing-is-mandatory.md) | Testing is mandatory | process | accepted | `adr-004.sh`, `NetworkTests.swift` |
+| [ADR-002](002-networking-boundary-and-api-contract.md) | Networking boundary and API contract | shared | accepted | `adr-002.sh`, `NetworkClientTests.swift` |
+| [ADR-003](003-session-and-credentials.md) | Session and credentials live in one store, secrets only in Keychain | shared | accepted | `adr-003.sh`, `NetworkClientTests.swift` |
+| [ADR-004](004-testing-is-mandatory.md) | Testing is mandatory | process | accepted | `adr-004.sh`, `NetworkClientTests.swift` |
 | [ADR-005](005-design-system-tokens.md) | Design system tokens are the only source of colour | ui | accepted | `adr-005.sh`, `PaletteTests.swift` |
 | [ADR-006](006-code-organisation-and-swift-safety.md) | Code organisation and Swift safety | process | accepted | `adr-006.sh` |
 | [ADR-007](007-dependencies-require-justification.md) | Dependencies require justification | process | accepted | `adr-007.sh` |

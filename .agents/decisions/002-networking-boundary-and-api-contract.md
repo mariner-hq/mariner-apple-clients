@@ -6,7 +6,7 @@ area: shared
 date: 2026-12-17
 enforced_by:
   - scripts/adr/guards/adr-002.sh
-  - Packages/MarinerKit/Tests/MarinerKitTests/NetworkTests.swift
+  - Packages/MarinerKit/Tests/MarinerKitTests/NetworkClientTests.swift
 ---
 
 # ADR-002: Networking boundary and API contract
@@ -43,7 +43,7 @@ enforced_by:
 
 - `scripts/adr/guards/adr-002.sh` -- forbids networking primitives outside
   `MarinerKit/API` and checks the header/credential-scope invariants.
-- `Packages/MarinerKit/Tests/MarinerKitTests/NetworkTests.swift` -- request
+- `Packages/MarinerKit/Tests/MarinerKitTests/NetworkClientTests.swift` -- request
   shape, headers, credential isolation, status mapping and login 401 behavior.
 
 ## Consequences
@@ -52,3 +52,9 @@ enforced_by:
   screens stay free of transport concerns.
 - Third-party artwork (for example external headshots) still renders, without
   ever receiving the session token.
+
+## Amendments
+
+- 2026-12-17 -- credential scoping includes scheme, effective port and base
+  path; cross-origin redirects strip credentials; GET-only retry policy;
+  transport helpers stay confined to `MarinerKit/API` (guard enforced).

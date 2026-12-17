@@ -36,6 +36,7 @@ Mariner/                    iOS app target (SwiftUI, Swift 6 strict concurrency)
                             Collections, Downloads, Party, Player, Account,
                             Activity, Favorites, More, Meta, Onboarding, Shared
   Resources/                Info.plist, Assets.xcassets (AppIcon, Port Light, colors)
+MarinerTests/               iOS app-level Swift Testing target (artwork pipeline, view smoke)
 Packages/MarinerKit/        Shared Swift package for iOS / macOS / tvOS
   Sources/MarinerKit/
     API/                    MarinerClient (only networking boundary), ServerAddress, errors
@@ -46,7 +47,7 @@ Packages/MarinerKit/        Shared Swift package for iOS / macOS / tvOS
   Tests/MarinerKitTests/    Swift Testing suite (MockURLProtocol, model/session/palette tests)
 scripts/
   verify.sh                 Scoped verification orchestrator (ADR-008)
-  verify/*.sh               Standalone gates: guards, kit-test, ios-build, release-build, project-drift
+  verify/*.sh               Standalone gates: guards, kit-test, ios-build, ios-test, release-build, project-drift
   adr/adr.py                ADR format/index/enforcement checker
   adr/guards/*.sh           Executable guards declared in ADR front-matter
   adr/run-guards.sh         Runs all declared guards
@@ -70,7 +71,7 @@ docs/
 Commands:
 
 - Verify (auto-scoped): `bash scripts/verify.sh`
-- Full gate: `bash scripts/verify.sh --all` (guards + kit-test + ios-build + release-build + project-drift)
+- Full gate: `bash scripts/verify.sh --all` (guards + kit-test + ios-build + ios-test + release-build + project-drift)
 - Kit tests: `swift test --package-path Packages/MarinerKit`
 - Build iOS simulator: `xcodebuild -project Mariner.xcodeproj -scheme Mariner -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build`
 - Build release device target: `bash scripts/verify/release-build.sh`

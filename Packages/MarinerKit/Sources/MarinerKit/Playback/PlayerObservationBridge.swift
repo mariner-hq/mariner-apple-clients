@@ -1,11 +1,11 @@
 import AVFoundation
 import Foundation
-import MarinerKit
 
 /// Owns the AVPlayer/AVPlayerItem KVO and notification wiring shared by solo
 /// and party playback models. Callbacks hop to the main actor.
 @MainActor
-final class PlayerObservationBridge {
+public final class PlayerObservationBridge {
+    public init() {}
     private var statusObservation: NSKeyValueObservation?
     private var timeControlObservation: NSKeyValueObservation?
     private var timeObserver: Any?
@@ -13,7 +13,7 @@ final class PlayerObservationBridge {
     private var endObserver: NSObjectProtocol?
     private var failObserver: NSObjectProtocol?
 
-    func observeItem(
+    public func observeItem(
         _ item: AVPlayerItem,
         onStatus: @escaping @MainActor (AVPlayerItem.Status, String?) -> Void,
         onEnd: @escaping @MainActor () -> Void,
@@ -45,7 +45,7 @@ final class PlayerObservationBridge {
         }
     }
 
-    func observePlayer(
+    public func observePlayer(
         _ player: AVPlayer,
         onTimeControl: @escaping @MainActor (AVPlayer.TimeControlStatus) -> Void,
         onTime: @escaping @MainActor (Double) -> Void
@@ -66,7 +66,7 @@ final class PlayerObservationBridge {
         }
     }
 
-    func invalidate() {
+    public func invalidate() {
         statusObservation?.invalidate()
         statusObservation = nil
         timeControlObservation?.invalidate()

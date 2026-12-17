@@ -1,10 +1,9 @@
 import Foundation
-import MarinerKit
 
 /// Waits for a freshly started HLS preparation to publish its master playlist,
 /// retrying while the server reports the transcode as still warming up.
-enum PlayerStreamWaiter {
-    static func waitForPlaylist(path: String, client: MarinerClient) async throws {
+public enum PlayerStreamWaiter {
+    public static func waitForPlaylist(path: String, client: MarinerClient) async throws {
         let deadline = Date().addingTimeInterval(60)
         while Date() < deadline {
             if Task.isCancelled { throw CancellationError() }

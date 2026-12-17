@@ -18,6 +18,7 @@ require_file scripts/verify/release-build.sh
 [ -x scripts/verify/release-build.sh ] || fail "release-build gate must be executable"
 grep -q 'release-build' scripts/verify.sh || fail "verify.sh must wire the release-build gate"
 grep -q 'release-build' scripts/adr/guards/adr-008.sh || fail "ADR-008 guard must register release-build"
+grep -q 'ios-test' scripts/verify.sh || fail "verify.sh must wire the ios-test gate"
 require_file .github/workflows/verify.yml
 grep -q 'scripts/verify.sh --all' .github/workflows/verify.yml || fail "CI must run verify.sh --all"
 

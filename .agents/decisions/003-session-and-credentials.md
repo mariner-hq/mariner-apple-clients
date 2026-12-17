@@ -6,7 +6,7 @@ area: shared
 date: 2026-12-17
 enforced_by:
   - scripts/adr/guards/adr-003.sh
-  - Packages/MarinerKit/Tests/MarinerKitTests/NetworkTests.swift
+  - Packages/MarinerKit/Tests/MarinerKitTests/NetworkClientTests.swift
 ---
 
 # ADR-003: Session and credentials live in one store, secrets only in Keychain
@@ -37,7 +37,7 @@ enforced_by:
 - `scripts/adr/guards/adr-003.sh` -- forbids secret names in `UserDefaults`/
   `@AppStorage`, requires Keychain persistence with device-only accessibility,
   and checks the single `SessionStore` boundary.
-- `Packages/MarinerKit/Tests/MarinerKitTests/NetworkTests.swift` -- session
+- `Packages/MarinerKit/Tests/MarinerKitTests/NetworkClientTests.swift` -- session
   sign-in/persist/sign-out, restore, validation refresh/expiry/offline tests.
 
 ## Consequences

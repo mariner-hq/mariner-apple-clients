@@ -34,6 +34,7 @@ selection by gate name. Logs land in `.build/verify-logs/` (gitignored).
 | `guards` | `scripts/verify/guards.sh` | ADR front-matter/index/enforcement clean (`adr.py check`) + every declared guard passes (`scripts/adr/run-guards.sh`) |
 | `kit-test` | `scripts/verify/kit-test.sh` | Swift Testing suite in `Packages/MarinerKit/Tests` passes with Xcode's Swift toolchain |
 | `ios-build` | `scripts/verify/ios-build.sh` | `xcodebuild` builds the `Mariner` scheme Debug for `generic/platform=iOS Simulator` with `CODE_SIGNING_ALLOWED=NO`; compiler warnings fail the gate |
+| `ios-test` | `scripts/verify/ios-test.sh` | runs the `MarinerTests` Swift Testing bundle (artwork pipeline and SwiftUI rendering smoke tests) on an available iPhone simulator with warnings as failures |
 | `release-build` | `scripts/verify/release-build.sh` | `xcodebuild` compiles the `Mariner` scheme in Release for a generic iOS device with signing disabled; compiler warnings fail the gate |
 | `project-drift` | `scripts/verify/project-drift.sh` | `xcodegen generate` from `project.yml` reproduces the committed `Mariner.xcodeproj` byte-for-byte |
 
@@ -76,8 +77,10 @@ reviewed, not machine-enforced.
   `bash scripts/verify/kit-test.sh`).
 - Network stubbing: `MockURLProtocol` + `makeStubURLSession()` +
   `RequestBox`. The stub handler is process-global, so **all** network/session
-  tests live inside one `@Suite("Network", .serialized)` container; reset the
-  handler with `defer { MockURLProtocol.setHandler(nil) }`.
+  tests live inside one `@Suite("Network", .serialized)` container, split across
+  `NetworkClientTests.swift`, `NetworkStoreTests.swift` and
+  `NetworkSessionStoreTests.swift` extensions; reset the handler with
+  `defer { MockURLProtocol.setHandler(nil) }`.
 - Suites today:
   - `ServerAddressTests` -- scheme defaulting, path prefix, query/fragment trimming, rejection.
   - `ModelDecodingTests` -- real-shaped auth + home fixtures, `LibraryEntry` discrimination, progress invariants.
@@ -106,6 +109,7 @@ reviewed, not machine-enforced.
   - `ServerAddressTests` and `RetryPolicy` tests -- cleartext warning classification, credential scoping and GET-only retries.
   - Artwork loading is off-main-actor with downsampling, cost-bounded cache and in-flight deduplication.
   - `PlaybackTimebaseTests` and `PlaybackProgressRecorder`/poller extraction keep playback helpers independent of SwiftUI views.
+  - `MarinerTests` (simulator) -- off-main artwork decode/cache/dedupe/invalid-data tests and `ImageRenderer` smoke tests for Login and shared message states.
   - `CollectionsAndActivityTests` -- collection summaries with membership probe and activity feed decoding.
   - `CollectionTargetTests` -- item/show collection targets and snake_case request encoding.
   - `DownloadsTests` -- download records/progress, options tiers/codecs/original, offline folder mapping.

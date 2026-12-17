@@ -169,8 +169,11 @@ lock-screen/remote play, pause, toggle and seek commands. The player surface
 reports its `AVPlayerLayer` to `PictureInPictureController` for PiP start/stop,
 and the controls host `AVRoutePickerView` for AirPlay routing. Party live
 playback uses the same system integration plus PiP/AirPlay and reconnects its
-room SSE stream with backoff and snapshot resync. Shared `PlaybackTimebase`
-maps AVPlayer time to content time for HLS windows and party sessions.
+room SSE stream with backoff and snapshot resync. Shared playback plumbing in `MarinerKit/Playback` (`PlaybackTimebase`,
+`PlaybackProgressRecorder`, `PlayerObservationBridge`, `PlaybackAssetFactory`,
+`PlayerExtrasPoller`, `PlayerStreamWaiter`) keeps solo, offline and party
+playback on one implementation for time mapping, observation, retries and
+progress saving.
 Background audio is enabled by `UIBackgroundModes = audio` in `Info.plist`;
 PiP/AirPlay/remote behavior is verified on physical devices and the simulator
 build only proves compilation.

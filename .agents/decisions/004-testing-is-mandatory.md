@@ -6,7 +6,7 @@ area: process
 date: 2026-12-17
 enforced_by:
   - scripts/adr/guards/adr-004.sh
-  - Packages/MarinerKit/Tests/MarinerKitTests/NetworkTests.swift
+  - Packages/MarinerKit/Tests/MarinerKitTests/NetworkClientTests.swift
 ---
 
 # ADR-004: Testing is mandatory
@@ -17,7 +17,8 @@ enforced_by:
    transitions, error mappings and pure derivations ship with Swift Testing
    tests under `Packages/MarinerKit/Tests/MarinerKitTests/`. App-level logic
    that can move to `MarinerKit` should move there to be testable without a
-   simulator.
+   simulator; remaining iOS-only logic and view rendering smoke tests live
+   under `MarinerTests/` using Swift Testing.
 2. **Swift Testing only.** Use `import Testing`, `@Suite`, `@Test`, `#expect`
    and `#require`. No XCTest in new tests unless a capability genuinely
    requires it.
@@ -31,20 +32,22 @@ enforced_by:
 5. **No disabled or focused tests.** No `.disabled`, `.skip`, or
    `.serialized`-bypassing leaks in committed tests; remove skipped tests or
    open an issue explaining the blocker.
-6. **Gates are mandatory before done.** `kit-test` (Swift Testing) and
-   `ios-build` (simulator compile) are required for any kit/app change; see
-   ADR-008 and `scripts/verify.sh`.
+6. **Gates are mandatory before done.** `kit-test`, `ios-build`, `ios-test`
+   (simulator Swift Testing), and `release-build` are required for app changes;
+   see ADR-008 and `scripts/verify.sh`.
 
 ## Enforcement
 
 - `scripts/adr/guards/adr-004.sh` -- checks the test target exists, tests use
   Swift Testing, no skipped/disabled markers, and each source module area has
   test coverage.
-- `scripts/verify/kit-test.sh` -- runs the suite with Xcode's Swift toolchain.
+- `scripts/verify/kit-test.sh` -- runs the kit suite with Xcode's Swift toolchain.
+- `scripts/verify/ios-test.sh` -- runs `MarinerTests` on an available iPhone simulator with warnings as failures.
 
 ## Consequences
 
 - Logic regressions fail locally in milliseconds (`swift test --package-path
   Packages/MarinerKit`), before a simulator build.
-- UI-only behavior is still verified with a simulator build and a manual smoke
-  pass; playback and streaming need their own integration tests when added.
+- Remaining SwiftUI rendering smoke tests run in the simulator test target;
+  playback and streaming still need physical-device manual checks where no
+  host-side fake can cover AVFoundation output.

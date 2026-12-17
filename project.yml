@@ -43,14 +43,32 @@ targets:
         DEVELOPMENT_TEAM: ""
         SWIFT_EMIT_LOC_STRINGS: YES
 
+  MarinerTests:
+    type: bundle.unit-test
+    platform: iOS
+    deploymentTarget: "18.0"
+    sources:
+      - path: MarinerTests
+    dependencies:
+      - target: Mariner
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.marinerhq.mariner.tests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Mariner.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Mariner"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+
 schemes:
   Mariner:
     build:
       targets:
         Mariner: all
+        MarinerTests: [test]
     run:
       config: Debug
     test:
       config: Debug
+      targets:
+        - MarinerTests
     archive:
       config: Release

@@ -27,7 +27,7 @@ actor ArtworkImageLoader {
     private let cache = NSCache<NSString, ArtworkCacheEntry>()
     private var inFlight: [String: Task<DecodedArtwork?, Never>] = [:]
 
-    private init() {
+    init() {
         cache.countLimit = 300
         cache.totalCostLimit = 64 * 1024 * 1024
     }

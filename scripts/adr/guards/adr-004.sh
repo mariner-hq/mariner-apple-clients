@@ -30,4 +30,21 @@ for symbol in MarinerClient HomeResponse MediaItem SessionStore MarinerPalette; 
   fi
 done
 
-ok "test suite structure and coverage intact ($count test files)"
+APP_TESTS="MarinerTests"
+[ -d "$APP_TESTS" ] || fail "missing app test target directory $APP_TESTS"
+grep -q 'MarinerTests:' project.yml || fail "project.yml must declare MarinerTests target"
+app_count=0
+while IFS= read -r file; do
+  [ -n "$file" ] || continue
+  app_count=$((app_count + 1))
+  grep -q '@Test' "$file" || fail "$file must contain Swift Testing @Test"
+  grep -q '^import Testing' "$file" || fail "$file must use Swift Testing (import Testing)"
+  if grep -q '^import XCTest' "$file"; then
+    fail "$file must not use XCTest unless an ADR allows it"
+  fi
+done < <(find "$APP_TESTS" -name '*.swift' | sort)
+[ "$app_count" -gt 0 ] || fail "no app test files found"
+app_skipped="$(grep -rnE '\.disabled\(|\.skip\b|XCTSkip|\.only\b' "$APP_TESTS" --include='*.swift' || true)"
+[ -z "$app_skipped" ] || fail "disabled/skipped/focused app tests are not allowed: $app_skipped"
+
+ok "test suite structure and coverage intact ($count kit test files, $app_count app test files)"

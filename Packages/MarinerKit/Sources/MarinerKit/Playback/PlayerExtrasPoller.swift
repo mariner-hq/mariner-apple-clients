@@ -1,14 +1,14 @@
 import Foundation
-import MarinerKit
 
 /// Polls marker analysis and trickplay generation without leaking task
 /// lifecycle mutations into `PlayerModel`. Cancelling stops all polling.
 @MainActor
-final class PlayerExtrasPoller {
+public final class PlayerExtrasPoller {
+    public init() {}
     private var markerTask: Task<Void, Never>?
     private var trickplayTask: Task<Void, Never>?
 
-    func startMarkerPolling(
+    public func startMarkerPolling(
         itemId: String,
         client: MarinerClient,
         onMarkers: @escaping @MainActor (MarkersResponse) -> Void,
@@ -38,7 +38,7 @@ final class PlayerExtrasPoller {
         }
     }
 
-    func startTrickplayPolling(
+    public func startTrickplayPolling(
         itemId: String,
         client: MarinerClient,
         onManifest: @escaping @MainActor (TrickplayManifest) -> Void,
@@ -69,7 +69,7 @@ final class PlayerExtrasPoller {
         }
     }
 
-    func cancel() {
+    public func cancel() {
         markerTask?.cancel()
         markerTask = nil
         trickplayTask?.cancel()
