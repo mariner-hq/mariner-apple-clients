@@ -10,6 +10,7 @@ struct BrowseGridView: View {
     let onRemoveEntry: ((LibraryEntry) async -> Void)?
     let onDelete: (() -> Void)?
     @Environment(SessionStore.self) private var session
+    @Environment(\.marinerLayout) private var layout
     @State private var store: BrowseStore
     @State private var isListView = false
     @State private var showFilters = false
@@ -30,16 +31,17 @@ struct BrowseGridView: View {
         _store = State(initialValue: BrowseStore(scope: scope, sort: initialSort))
     }
 
-    private let columns = [
-        GridItem(.adaptive(minimum: 132), spacing: 12, alignment: .top),
-    ]
+    private var columns: [GridItem] {
+        [GridItem(.adaptive(minimum: layout.cards.gridMinimumWidth), spacing: layout.density.gridSpacing, alignment: .top)]
+    }
 
     var body: some View {
         ScrollView {
             content
-                .padding(.horizontal, MarinerSpacing.xl)
+                .padding(.horizontal, layout.density.screenMargin)
                 .padding(.top, MarinerSpacing.sm)
                 .padding(.bottom, 32)
+                .marinerContentWidth()
         }
         .scrollIndicators(.hidden)
         .marinerScreenBackground()
@@ -126,7 +128,7 @@ struct BrowseGridView: View {
             )
             .padding(.top, 32)
         } else {
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: layout.density.rowSpacing) {
                 HStack {
                     Text(store.itemCountLabel)
                         .font(.caption)
@@ -159,7 +161,10 @@ struct BrowseGridView: View {
                                         Capsule().fill(MarinerPalette.accent.opacity(0.18))
                                     )
                                     .overlay(
-                                        Capsule().stroke(MarinerPalette.accent.opacity(0.5), lineWidth: 1)
+                                        Capsule().stroke(
+                                            MarinerPalette.accent.opacity(layout.focus.ringOpacity),
+                                            lineWidth: layout.focus.borderWidth
+                                        )
                                     )
                                 }
                                 .buttonStyle(.plain)
@@ -177,7 +182,7 @@ struct BrowseGridView: View {
                 }
 
                 if isListView {
-                    LazyVStack(spacing: 8) {
+                    LazyVStack(spacing: layout.density.rowSpacing) {
                         ForEach(store.items) { entry in
                             ZStack(alignment: .topTrailing) {
                                 NavigationLink(value: AppRoute(entry: entry)) {
@@ -191,7 +196,7 @@ struct BrowseGridView: View {
                         }
                     }
                 } else {
-                    LazyVGrid(columns: columns, alignment: .leading, spacing: 18) {
+                    LazyVGrid(columns: columns, alignment: .leading, spacing: layout.density.gridSpacing) {
                         ForEach(store.items) { entry in
                             ZStack(alignment: .topTrailing) {
                                 NavigationLink(value: AppRoute(entry: entry)) {
@@ -304,6 +309,7 @@ struct BrowseGridView: View {
 private struct BrowseListRow: View {
     let data: PosterCardData
     let client: MarinerClient
+    @Environment(\.marinerLayout) private var layout
 
     var body: some View {
         HStack(spacing: 12) {
@@ -332,7 +338,7 @@ private struct BrowseListRow: View {
                 .foregroundStyle(MarinerPalette.textMuted)
                 .accessibilityHidden(true)
         }
-        .padding(MarinerSpacing.ten)
+        .padding(layout.density.cardPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
@@ -340,7 +346,10 @@ private struct BrowseListRow: View {
         )
         .overlay(
             RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
-                .stroke(MarinerPalette.outlineVariant.opacity(0.35), lineWidth: 1)
+                .stroke(
+                    MarinerPalette.outlineVariant.opacity(layout.chrome.usesSolidChrome ? 0.65 : 0.35),
+                    lineWidth: layout.focus.borderWidth
+                )
         )
         .accessibilityElement(children: .combine)
     }

@@ -6,13 +6,14 @@ struct ShowDetailView: View {
     let showId: String
     let client: MarinerClient
     @Environment(SessionStore.self) private var session
-    @Environment(ThemeStore.self) private var theme
+    @Environment(\.marinerShowsRatingText) private var showsRating
     @State private var store = ShowDetailStore()
     @State private var showCollectionsSheet = false
 
     var body: some View {
         ScrollView {
             content
+                .marinerContentWidth()
                 .padding(.bottom, 32)
         }
         .scrollIndicators(.hidden)
@@ -29,12 +30,6 @@ struct ShowDetailView: View {
         .sheet(isPresented: $showCollectionsSheet) {
             AddToCollectionView(target: .show(showId), client: client)
         }
-    }
-
-    private var showsRating: Bool {
-        theme.shouldShowRatingText(
-            profileKind: session.currentSession?.user.profile.kind ?? "standard"
-        )
     }
 
     @ViewBuilder
@@ -68,9 +63,10 @@ private struct ShowDetailContent: View {
     let client: MarinerClient
     let showsRating: Bool
     let onAddToCollection: () -> Void
+    @Environment(\.marinerLayout) private var layout
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 24) {
+        VStack(alignment: .leading, spacing: layout.density.detailSpacing) {
             DetailHeroView(
                 title: detail.show.displayTitle,
                 eyebrow: strings.detail.tvShow,

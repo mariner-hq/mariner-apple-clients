@@ -4,6 +4,7 @@ import SwiftUI
 struct SearchView: View {
     let client: MarinerClient
     @Environment(SessionStore.self) private var session
+    @Environment(\.marinerLayout) private var layout
     @State private var store = SearchStore()
     @State private var query = ""
     @State private var filter = "all"
@@ -13,9 +14,10 @@ struct SearchView: View {
     var body: some View {
         ScrollView {
             content
-                .padding(.horizontal, MarinerSpacing.xl)
+                .padding(.horizontal, layout.density.screenMargin)
                 .padding(.top, MarinerSpacing.sm)
                 .padding(.bottom, 32)
+                .marinerContentWidth()
         }
         .scrollIndicators(.hidden)
         .marinerScreenBackground()
@@ -113,9 +115,9 @@ struct SearchView: View {
                 }
                 if !results.items.isEmpty {
                     LazyVGrid(
-                        columns: [GridItem(.adaptive(minimum: 132), spacing: 12, alignment: .top)],
+                        columns: [GridItem(.adaptive(minimum: layout.cards.gridMinimumWidth), spacing: layout.density.gridSpacing, alignment: .top)],
                         alignment: .leading,
-                        spacing: 18
+                        spacing: layout.density.gridSpacing
                     ) {
                         ForEach(results.items) { entry in
                             NavigationLink(value: AppRoute(entry: entry)) {

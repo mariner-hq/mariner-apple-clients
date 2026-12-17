@@ -9,6 +9,8 @@ struct PlayerView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(SessionStore.self) private var session
     @Environment(DownloadsStore.self) private var downloads
+    @Environment(\.marinerLayout) private var layout
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var model = PlayerModel()
     @State private var pip = PictureInPictureController()
 
@@ -97,14 +99,14 @@ struct PlayerView: View {
                 .font(MarinerTypography.bodySemibold)
                 .foregroundStyle(MarinerPalette.onMedia)
                 .multilineTextAlignment(.center)
-                .padding(.horizontal, MarinerSpacing.md)
+                .padding(.horizontal, layout.density.rowSpacing)
                 .padding(.vertical, 6)
                 .background(
                     RoundedRectangle(cornerRadius: MarinerRadius.small, style: .continuous)
-                        .fill(MarinerPalette.overlayScrim.opacity(0.75))
+                        .fill(subtitleFill)
                 )
                 .frame(maxWidth: 560)
-                .padding(.horizontal, MarinerSpacing.xxl)
+                .padding(.horizontal, layout.density.detailSpacing)
                 .padding(.bottom, 170)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                 .allowsHitTesting(false)
@@ -131,7 +133,7 @@ struct PlayerView: View {
                         .padding(.horizontal, MarinerSpacing.compact)
                         .frame(minHeight: 44)
                         .background(
-                            Capsule().fill(MarinerPalette.overlayScrim.opacity(0.85))
+                            Capsule().fill(panelFill)
                         )
                         .overlay(
                             Capsule().stroke(MarinerPalette.onMedia.opacity(0.35), lineWidth: 1)
@@ -140,7 +142,7 @@ struct PlayerView: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel(marker.kind == "intro" ? strings.player.skipIntro : strings.player.skipCredits)
                 }
-                .padding(.trailing, MarinerSpacing.lg)
+                .padding(.trailing, layout.density.screenMargin - 4)
                 .padding(.bottom, 150)
             }
             .id(end)
@@ -158,10 +160,14 @@ struct PlayerView: View {
                     onPlay: { Task { await model.playNext(client: client) } },
                     onDismiss: { model.dismissNextUp() }
                 )
-                .padding(.horizontal, MarinerSpacing.xl)
+                .padding(.horizontal, layout.density.screenMargin)
                 .padding(.bottom, 165)
             }
-            .transition(.opacity)
+            .transition(layout.motion.allowsMotion && !reduceMotion ? .opacity : .identity)
+            .animation(
+                layout.motion.animation(.easeOut(duration: 0.2), reduceMotion: reduceMotion),
+                value: model.showsNextUp
+            )
         }
     }
 
@@ -185,13 +191,13 @@ struct PlayerView: View {
                 .buttonStyle(PrimaryButtonStyle())
             }
         }
-        .padding(MarinerSpacing.xxl)
+        .padding(layout.density.detailSpacing)
         .frame(maxWidth: 340)
         .background(
             RoundedRectangle(cornerRadius: MarinerRadius.large, style: .continuous)
-                .fill(MarinerPalette.overlayScrim)
+                .fill(panelFill)
         )
-        .padding(.horizontal, MarinerSpacing.xxl)
+        .padding(.horizontal, layout.density.detailSpacing)
     }
 
     private var loadingOverlay: some View {
@@ -203,10 +209,10 @@ struct PlayerView: View {
                 .font(.subheadline)
                 .foregroundStyle(MarinerPalette.textMuted)
         }
-        .padding(MarinerSpacing.xxl)
+        .padding(layout.density.detailSpacing)
         .background(
             RoundedRectangle(cornerRadius: MarinerRadius.large, style: .continuous)
-                .fill(MarinerPalette.overlayScrim)
+                .fill(panelFill)
         )
         .accessibilityElement(children: .combine)
         .accessibilityLabel(strings.player.preparingAccessibility)
@@ -217,7 +223,7 @@ struct PlayerView: View {
             .tint(MarinerPalette.onMedia)
             .controlSize(.large)
             .padding(18)
-            .background(Circle().fill(MarinerPalette.overlayScrim))
+            .background(Circle().fill(panelFill))
             .accessibilityLabel(strings.player.bufferingAccessibility)
     }
 
@@ -243,13 +249,23 @@ struct PlayerView: View {
                     .buttonStyle(SecondaryButtonStyle())
             }
         }
-        .padding(MarinerSpacing.xxl)
+        .padding(layout.density.detailSpacing)
         .frame(maxWidth: 360)
         .background(
             RoundedRectangle(cornerRadius: MarinerRadius.large, style: .continuous)
-                .fill(MarinerPalette.overlayScrim)
+                .fill(panelFill)
         )
-        .padding(.horizontal, MarinerSpacing.xxl)
+        .padding(.horizontal, layout.density.detailSpacing)
+    }
+
+    private var panelFill: Color {
+        layout.chrome.usesSolidChrome ? MarinerPalette.surfaceContainer : MarinerPalette.overlayScrim
+    }
+
+    private var subtitleFill: Color {
+        layout.chrome.usesSolidChrome
+            ? MarinerPalette.surfaceContainer.opacity(0.92)
+            : MarinerPalette.overlayScrim.opacity(0.75)
     }
 
     private func close() {

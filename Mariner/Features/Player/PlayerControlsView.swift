@@ -11,6 +11,7 @@ struct PlayerControlsView: View {
     var onTogglePiP: (() -> Void)?
     var isPiPActive = false
 
+    @Environment(\.marinerLayout) private var layout
     @State private var scrubValue: Double?
 
     private var displayedSeconds: Double {
@@ -21,13 +22,7 @@ struct PlayerControlsView: View {
         ZStack {
             VStack(spacing: 0) {
                 topBar
-                    .background(
-                        LinearGradient(
-                            colors: [MarinerPalette.overlayScrim, MarinerPalette.overlayScrim.opacity(0)],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    )
+                    .background(chromeBarBackground(isTop: true))
                 Spacer(minLength: 0)
                 if !model.isPlaying, !model.isBuffering, case .ready = model.phase {
                     Button {
@@ -37,19 +32,13 @@ struct PlayerControlsView: View {
                             .font(MarinerTypography.iconTitle)
                             .foregroundStyle(MarinerPalette.onMedia)
                             .frame(width: 76, height: 76)
-                            .background(Circle().fill(MarinerPalette.overlayScrim))
+                            .background(Circle().fill(controlFill))
                     }
                     .accessibilityLabel(strings.common.play)
                 }
                 Spacer(minLength: 0)
                 bottomBar
-                    .background(
-                        LinearGradient(
-                            colors: [MarinerPalette.overlayScrim.opacity(0), MarinerPalette.overlayScrim],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    )
+                    .background(chromeBarBackground(isTop: false))
             }
         }
         .foregroundStyle(MarinerPalette.onMedia)
@@ -61,7 +50,7 @@ struct PlayerControlsView: View {
                 Image(systemName: "xmark")
                     .font(MarinerTypography.bodySemibold)
                     .frame(width: 44, height: 44)
-                    .background(Circle().fill(MarinerPalette.overlayScrim.opacity(0.7)))
+                    .background(Circle().fill(controlFill))
             }
             .accessibilityLabel(strings.player.closePlayer)
 
@@ -82,13 +71,13 @@ struct PlayerControlsView: View {
                     .font(.caption2.weight(.semibold))
                     .padding(.horizontal, MarinerSpacing.sm)
                     .padding(.vertical, MarinerSpacing.xs)
-                    .background(Capsule().fill(MarinerPalette.overlayScrim.opacity(0.7)))
+                    .background(Capsule().fill(controlFill))
                     .accessibilityLabel(strings.playbackMode(modeLabel))
             }
         }
-        .padding(.horizontal, MarinerSpacing.lg)
+        .padding(.horizontal, layout.density.screenMargin - 4)
         .padding(.top, MarinerSpacing.sm)
-        .padding(.bottom, MarinerSpacing.xxl)
+        .padding(.bottom, layout.density.detailSpacing)
     }
 
     private var bottomBar: some View {
@@ -145,7 +134,7 @@ struct PlayerControlsView: View {
                     Image(systemName: model.isPlaying ? "pause.fill" : "play.fill")
                         .font(MarinerTypography.itemTitleSemibold)
                         .frame(width: 56, height: 56)
-                        .background(Circle().fill(MarinerPalette.overlayScrim.opacity(0.8)))
+                        .background(Circle().fill(controlFill))
                 }
                 .accessibilityLabel(model.isPlaying ? strings.common.pause : strings.common.play)
                 transportButton(
@@ -172,8 +161,29 @@ struct PlayerControlsView: View {
             }
             .padding(.bottom, MarinerSpacing.md)
         }
-        .padding(.horizontal, MarinerSpacing.xl)
-        .padding(.top, MarinerSpacing.xxl)
+        .padding(.horizontal, layout.density.screenMargin)
+        .padding(.top, layout.density.detailSpacing)
+    }
+
+    @ViewBuilder
+    private func chromeBarBackground(isTop: Bool) -> some View {
+        if layout.chrome.usesSolidChrome {
+            MarinerPalette.surfaceContainerLowest
+        } else {
+            LinearGradient(
+                colors: isTop
+                    ? [MarinerPalette.overlayScrim, MarinerPalette.overlayScrim.opacity(0)]
+                    : [MarinerPalette.overlayScrim.opacity(0), MarinerPalette.overlayScrim],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+        }
+    }
+
+    private var controlFill: Color {
+        layout.chrome.usesSolidChrome
+            ? MarinerPalette.surfaceContainerHigh
+            : MarinerPalette.overlayScrim.opacity(0.75)
     }
 
     private var subtitleMenu: some View {

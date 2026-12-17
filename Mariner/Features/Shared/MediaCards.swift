@@ -60,16 +60,18 @@ extension LibraryEntry {
 }
 
 /// Poster-shaped card sized by its container: rails constrain width, grids
-/// let columns decide. Aspect ratios come from the entry kind.
+/// let columns decide. Aspect ratios come from the entry kind unless the
+/// theme's `cards` role forces landscape art.
 struct PosterCardView: View {
     let data: PosterCardData
     let client: MarinerClient
+    @Environment(\.marinerLayout) private var layout
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: layout.density.textSpacing) {
             ZStack(alignment: .bottom) {
                 RemoteImage(path: data.artPath, client: client)
-                    .aspectRatio(data.aspect, contentMode: .fit)
+                    .aspectRatio(layout.cards.aspectRatio(for: data.aspect), contentMode: .fit)
                 if let progress = data.progress {
                     ProgressLine(value: progress)
                         .padding(.horizontal, 6)
@@ -113,9 +115,10 @@ struct WideCardView: View {
     let item: MediaItem
     let client: MarinerClient
     var width: CGFloat = 236
+    @Environment(\.marinerLayout) private var layout
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: layout.density.textSpacing) {
             ZStack(alignment: .bottomLeading) {
                 RemoteImage(
                     path: item.backdropUrl ?? item.posterUrl,
@@ -164,8 +167,8 @@ struct WideCardView: View {
     }
 }
 
-/// Full-width Hearth spotlight card. The lead artwork sits behind a scrim so
-/// overlays stay readable in every palette.
+/// Full-width Hearth spotlight card. Cinema themes put the lead artwork
+/// behind a scrim; simple themes use a solid surface with the same content.
 struct SpotlightCardView: View {
     let label: String
     let title: String
@@ -174,11 +177,26 @@ struct SpotlightCardView: View {
     let artPath: String?
     let progress: Double?
     let client: MarinerClient
+    @Environment(\.marinerLayout) private var layout
 
     var body: some View {
+        Group {
+            switch layout.hero {
+            case .none:
+                EmptyView()
+            case .simple:
+                simpleCard
+            case .cinema:
+                cinemaCard
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var cinemaCard: some View {
         ZStack(alignment: .bottomLeading) {
             RemoteImage(path: artPath, client: client, contentMode: .fill)
-                .frame(height: 340)
+                .frame(height: layout.hero.spotlightHeight ?? 340)
                 .frame(maxWidth: .infinity)
                 .clipped()
 
@@ -192,44 +210,65 @@ struct SpotlightCardView: View {
                 endPoint: .bottom
             )
 
-            VStack(alignment: .leading, spacing: 8) {
-                Text(label.uppercased())
-                    .font(.caption.weight(.semibold))
-                    .tracking(1.2)
-                    .foregroundStyle(MarinerPalette.accent)
-                Text(title)
-                    .font(MarinerTypography.screenTitle)
-                    .foregroundStyle(MarinerPalette.textFoam)
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-                if let subtitle {
-                    Text(subtitle)
-                        .font(.subheadline)
-                        .foregroundStyle(MarinerPalette.onSurfaceVariant)
-                }
-                if let overview = overview?.trimmedNonEmpty {
-                    Text(overview)
-                        .font(.footnote)
-                        .foregroundStyle(MarinerPalette.textMuted)
-                        .lineLimit(3)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                if let progress {
-                    ProgressLine(value: progress)
-                        .padding(.top, 6)
-                }
-            }
-            .padding(MarinerSpacing.xl)
+            spotlightText
+                .padding(layout.density.screenMargin)
         }
         .frame(maxWidth: .infinity)
-        .frame(height: 340)
+        .frame(height: layout.hero.spotlightHeight ?? 340)
         .clipShape(RoundedRectangle(cornerRadius: MarinerRadius.large, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: MarinerRadius.large, style: .continuous)
                 .stroke(MarinerPalette.outlineVariant.opacity(0.45), lineWidth: 1)
         )
-        .padding(.horizontal, MarinerSpacing.xl)
-        .accessibilityElement(children: .combine)
+        .padding(.horizontal, layout.density.screenMargin)
+    }
+
+    private var simpleCard: some View {
+        spotlightText
+            .padding(layout.density.screenMargin)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: MarinerRadius.large, style: .continuous)
+                    .fill(MarinerPalette.surfaceContainer)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: MarinerRadius.large, style: .continuous)
+                    .stroke(
+                        MarinerPalette.outlineVariant.opacity(layout.chrome.usesSolidChrome ? 0.65 : 0.45),
+                        lineWidth: layout.focus.borderWidth
+                    )
+            )
+            .padding(.horizontal, layout.density.screenMargin)
+    }
+
+    private var spotlightText: some View {
+        VStack(alignment: .leading, spacing: layout.density.textSpacing + 2) {
+            Text(label.uppercased())
+                .font(.caption.weight(.semibold))
+                .tracking(1.2)
+                .foregroundStyle(MarinerPalette.accent)
+            Text(title)
+                .font(MarinerTypography.screenTitle)
+                .foregroundStyle(MarinerPalette.textFoam)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+            if let subtitle {
+                Text(subtitle)
+                    .font(.subheadline)
+                    .foregroundStyle(MarinerPalette.onSurfaceVariant)
+            }
+            if let overview = overview?.trimmedNonEmpty {
+                Text(overview)
+                    .font(.footnote)
+                    .foregroundStyle(MarinerPalette.textMuted)
+                    .lineLimit(3)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let progress {
+                ProgressLine(value: progress)
+                    .padding(.top, 6)
+            }
+        }
     }
 }
 
@@ -238,20 +277,21 @@ struct MediaRowView<Item: Identifiable, Content: View>: View {
     let title: String
     let items: [Item]
     @ViewBuilder let content: (Item) -> Content
+    @Environment(\.marinerLayout) private var layout
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: layout.density.rowSpacing) {
             Text(title)
                 .font(MarinerTypography.sectionTitle)
                 .foregroundStyle(MarinerPalette.textFoam)
-                .padding(.horizontal, MarinerSpacing.xl)
+                .padding(.horizontal, layout.density.screenMargin)
             ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(alignment: .top, spacing: 12) {
+                LazyHStack(alignment: .top, spacing: layout.density.rowSpacing) {
                     ForEach(items) { item in
                         content(item)
                     }
                 }
-                .padding(.horizontal, MarinerSpacing.xl)
+                .padding(.horizontal, layout.density.screenMargin)
             }
         }
     }

@@ -5,6 +5,14 @@ import SwiftUI
 /// session once per launch.
 struct RootView: View {
     @Environment(SessionStore.self) private var session
+    @Environment(ThemeStore.self) private var theme
+
+    private var profileKind: String {
+        if case let .signedIn(active) = session.state {
+            return active.user.profile.kind
+        }
+        return "standard"
+    }
 
     var body: some View {
         Group {
@@ -15,6 +23,10 @@ struct RootView: View {
                 MainTabView(session: active)
             }
         }
+        .environment(
+            \.marinerShowsRatingText,
+            theme.shouldShowRatingText(profileKind: profileKind, snapshot: theme.current)
+        )
         .background(MarinerPalette.background.ignoresSafeArea())
         .task {
             await session.validateRestoredSession()
@@ -29,6 +41,7 @@ struct MainTabView: View {
     @Environment(SessionStore.self) private var store
     @Environment(ThemeStore.self) private var theme
     @Environment(LanguageStore.self) private var language
+    @Environment(\.marinerLayout) private var layout
     @State private var home = HomeStore()
     @State private var onboarding = OnboardingStore()
     @State private var downloads: DownloadsStore
@@ -41,11 +54,11 @@ struct MainTabView: View {
         )
     }
 
-    private var navSet: String {
+    private var navSet: MarinerNavSet {
         if theme.resolvedTheme != nil {
-            return theme.current.layout.navSet
+            return layout.navSet
         }
-        return session.user.profile.kind == "kid" ? "kid" : "full"
+        return session.user.profile.kind == "kid" ? .kid : .full
     }
 
     var body: some View {
@@ -62,7 +75,7 @@ struct MainTabView: View {
                 .tabItem { Label(strings.tabs.libraries, systemImage: "rectangle.stack.fill") }
                 .tag(1)
 
-            if navSet == "full" {
+            if navSet == .full {
                 MoreView(client: session.client)
                     .tabItem { Label(strings.tabs.more, systemImage: "square.grid.2x2.fill") }
                     .tag(2)

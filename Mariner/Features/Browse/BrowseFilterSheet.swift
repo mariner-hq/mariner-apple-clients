@@ -6,6 +6,7 @@ import SwiftUI
 struct BrowseFilterSheet: View {
     let onApply: (BrowseFilter) -> Void
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.marinerLayout) private var layout
     @State private var draft: BrowseFilter
 
     init(filter: BrowseFilter, onApply: @escaping (BrowseFilter) -> Void) {
@@ -69,7 +70,7 @@ struct BrowseFilterSheet: View {
                     }
                     .buttonStyle(PrimaryButtonStyle())
                 }
-                .padding(MarinerSpacing.xl)
+                .padding(layout.density.screenMargin)
             }
             .scrollIndicators(.hidden)
             .marinerScreenBackground()
@@ -110,7 +111,7 @@ struct BrowseFilterSheet: View {
                 .overlay(
                     Capsule().stroke(
                         selected ? MarinerPalette.accent : MarinerPalette.outlineVariant.opacity(0.6),
-                        lineWidth: 1
+                        lineWidth: layout.focus.borderWidth
                     )
                 )
         }

@@ -11,6 +11,16 @@ public struct ResolvedTheme: Decodable, Sendable, Equatable {
     public let layout: ThemeLayout
     public let capabilities: ThemeCapabilities
 
+    private enum CodingKeys: String, CodingKey {
+        case schema
+        case id
+        case name
+        case description
+        case tokens
+        case layout
+        case capabilities
+    }
+
     public init(
         schema: Int = 1,
         id: String,
@@ -27,6 +37,18 @@ public struct ResolvedTheme: Decodable, Sendable, Equatable {
         self.tokens = tokens
         self.layout = layout
         self.capabilities = capabilities
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        schema = try container.decodeIfPresent(Int.self, forKey: .schema) ?? 1
+        id = try container.decode(String.self, forKey: .id)
+        name = try container.decode(String.self, forKey: .name)
+        description = try container.decodeIfPresent(String.self, forKey: .description)
+        tokens = try container.decodeIfPresent([String: String].self, forKey: .tokens) ?? [:]
+        layout = try container.decodeIfPresent(ThemeLayout.self, forKey: .layout) ?? ThemeLayout()
+        capabilities = try container.decodeIfPresent(ThemeCapabilities.self, forKey: .capabilities)
+            ?? ThemeCapabilities()
     }
 
     /// Extracts the JSON manifest embedded in the server's boot script:
@@ -59,6 +81,20 @@ public struct ThemeLayout: Decodable, Sendable, Equatable {
     public let focus: String
     public let typeScale: String
 
+    private enum CodingKeys: String, CodingKey {
+        case nav
+        case navSet
+        case targets
+        case density
+        case content
+        case hero
+        case cards
+        case motion
+        case chrome
+        case focus
+        case typeScale
+    }
+
     public init(
         nav: String = "top",
         navSet: String = "full",
@@ -84,13 +120,38 @@ public struct ThemeLayout: Decodable, Sendable, Equatable {
         self.focus = focus
         self.typeScale = typeScale
     }
+
+    public init(from decoder: Decoder) throws {
+        let defaults = ThemeLayout()
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        nav = try container.decodeIfPresent(String.self, forKey: .nav) ?? defaults.nav
+        navSet = try container.decodeIfPresent(String.self, forKey: .navSet) ?? defaults.navSet
+        targets = try container.decodeIfPresent(String.self, forKey: .targets) ?? defaults.targets
+        density = try container.decodeIfPresent(String.self, forKey: .density) ?? defaults.density
+        content = try container.decodeIfPresent(String.self, forKey: .content) ?? defaults.content
+        hero = try container.decodeIfPresent(String.self, forKey: .hero) ?? defaults.hero
+        cards = try container.decodeIfPresent(String.self, forKey: .cards) ?? defaults.cards
+        motion = try container.decodeIfPresent(String.self, forKey: .motion) ?? defaults.motion
+        chrome = try container.decodeIfPresent(String.self, forKey: .chrome) ?? defaults.chrome
+        focus = try container.decodeIfPresent(String.self, forKey: .focus) ?? defaults.focus
+        typeScale = try container.decodeIfPresent(String.self, forKey: .typeScale) ?? defaults.typeScale
+    }
 }
 
 public struct ThemeCapabilities: Decodable, Sendable, Equatable {
     public let showRatingText: Bool
 
+    private enum CodingKeys: String, CodingKey {
+        case showRatingText
+    }
+
     public init(showRatingText: Bool = true) {
         self.showRatingText = showRatingText
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        showRatingText = try container.decodeIfPresent(Bool.self, forKey: .showRatingText) ?? true
     }
 }
 

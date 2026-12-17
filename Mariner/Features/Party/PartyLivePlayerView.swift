@@ -8,6 +8,7 @@ struct PartyLivePlayerView: View {
     let client: MarinerClient
     @Environment(\.dismiss) private var dismiss
     @Environment(SessionStore.self) private var session
+    @Environment(\.marinerLayout) private var layout
     @State private var model: PartyLivePlayerModel
     @State private var pip = PictureInPictureController()
     @State private var showChat = false
@@ -71,10 +72,10 @@ struct PartyLivePlayerView: View {
                 .font(.subheadline)
                 .foregroundStyle(MarinerPalette.textMuted)
         }
-        .padding(MarinerSpacing.xl)
+        .padding(layout.density.screenMargin)
         .background(
             RoundedRectangle(cornerRadius: MarinerRadius.large, style: .continuous)
-                .fill(MarinerPalette.overlayScrim)
+                .fill(panelFill)
         )
     }
 
@@ -83,7 +84,7 @@ struct PartyLivePlayerView: View {
             .tint(MarinerPalette.onMedia)
             .controlSize(.large)
             .padding(18)
-            .background(Circle().fill(MarinerPalette.overlayScrim))
+            .background(Circle().fill(panelFill))
             .accessibilityLabel(strings.player.bufferingAccessibility)
     }
 
@@ -114,13 +115,13 @@ struct PartyLivePlayerView: View {
             .buttonStyle(PrimaryButtonStyle())
             .frame(maxWidth: 220)
         }
-        .padding(MarinerSpacing.xl)
+        .padding(layout.density.screenMargin)
         .frame(maxWidth: 320)
         .background(
             RoundedRectangle(cornerRadius: MarinerRadius.large, style: .continuous)
-                .fill(MarinerPalette.overlayScrim)
+                .fill(panelFill)
         )
-        .padding(.horizontal, MarinerSpacing.xxl)
+        .padding(.horizontal, layout.density.detailSpacing)
     }
 
     private var endedOverlay: some View {
@@ -135,12 +136,12 @@ struct PartyLivePlayerView: View {
             Button(strings.common.close, action: close)
                 .buttonStyle(SecondaryButtonStyle())
         }
-        .padding(MarinerSpacing.xxl)
+        .padding(layout.density.detailSpacing)
         .background(
             RoundedRectangle(cornerRadius: MarinerRadius.large, style: .continuous)
-                .fill(MarinerPalette.overlayScrim)
+                .fill(panelFill)
         )
-        .padding(.horizontal, MarinerSpacing.xxl)
+        .padding(.horizontal, layout.density.detailSpacing)
     }
 
     private func errorOverlay(message: String) -> some View {
@@ -155,13 +156,13 @@ struct PartyLivePlayerView: View {
             Button(strings.common.close, action: close)
                 .buttonStyle(SecondaryButtonStyle())
         }
-        .padding(MarinerSpacing.xxl)
+        .padding(layout.density.detailSpacing)
         .frame(maxWidth: 340)
         .background(
             RoundedRectangle(cornerRadius: MarinerRadius.large, style: .continuous)
-                .fill(MarinerPalette.overlayScrim)
+                .fill(panelFill)
         )
-        .padding(.horizontal, MarinerSpacing.xxl)
+        .padding(.horizontal, layout.density.detailSpacing)
     }
 
     private var playerControls: some View {
@@ -172,7 +173,7 @@ struct PartyLivePlayerView: View {
                         .font(MarinerTypography.heading)
                         .foregroundStyle(MarinerPalette.onMedia)
                         .frame(width: 44, height: 44)
-                        .background(Circle().fill(MarinerPalette.overlayScrim))
+                        .background(Circle().fill(controlFill))
                 }
                 .accessibilityLabel(strings.player.closePlayer)
 
@@ -208,11 +209,11 @@ struct PartyLivePlayerView: View {
                         .font(MarinerTypography.bodySemibold)
                         .foregroundStyle(MarinerPalette.onMedia)
                         .frame(width: 44, height: 44)
-                        .background(Circle().fill(MarinerPalette.overlayScrim))
+                        .background(Circle().fill(controlFill))
                 }
                 .accessibilityLabel(strings.party.chatTitle)
             }
-            .padding(.horizontal, MarinerSpacing.lg)
+            .padding(.horizontal, layout.density.screenMargin - 4)
             .padding(.top, MarinerSpacing.md)
 
             Spacer()
@@ -225,7 +226,7 @@ struct PartyLivePlayerView: View {
                     .padding(.vertical, 6)
                     .background(
                         RoundedRectangle(cornerRadius: MarinerRadius.small, style: .continuous)
-                            .fill(MarinerPalette.overlayScrim)
+                            .fill(panelFill)
                     )
             }
 
@@ -247,7 +248,7 @@ struct PartyLivePlayerView: View {
                         .font(MarinerTypography.iconTitle)
                         .foregroundStyle(MarinerPalette.onMedia)
                         .frame(width: 64, height: 64)
-                        .background(Circle().fill(MarinerPalette.overlayScrim))
+                        .background(Circle().fill(controlFill))
                 }
                 .accessibilityLabel(model.isPlaying ? strings.common.pause : strings.common.play)
 
@@ -273,6 +274,16 @@ struct PartyLivePlayerView: View {
         }
     }
 
+    private var panelFill: Color {
+        layout.chrome.usesSolidChrome ? MarinerPalette.surfaceContainer : MarinerPalette.overlayScrim
+    }
+
+    private var controlFill: Color {
+        layout.chrome.usesSolidChrome
+            ? MarinerPalette.surfaceContainerHigh
+            : MarinerPalette.overlayScrim.opacity(0.85)
+    }
+
     private func close() {
         Task {
             await model.leaveAndTearDown()
@@ -285,6 +296,7 @@ struct PartyLivePlayerView: View {
 private struct PartyChatView: View {
     let model: PartyLivePlayerModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.marinerLayout) private var layout
     @State private var draft = ""
     @State private var isSending = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -307,7 +319,7 @@ private struct PartyChatView: View {
                     }
                     .onChange(of: model.detail?.recentChat.last?.id) { _, id in
                         if let id {
-                            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
+                            withAnimation(layout.motion.animation(.easeOut(duration: 0.2), reduceMotion: reduceMotion)) {
                                 proxy.scrollTo(id, anchor: .bottom)
                             }
                         }

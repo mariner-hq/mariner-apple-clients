@@ -6,14 +6,16 @@ import SwiftUI
 struct LibrariesView: View {
     let store: HomeStore
     let client: MarinerClient
+    @Environment(\.marinerLayout) private var layout
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 content
-                    .padding(.horizontal, MarinerSpacing.xl)
+                    .padding(.horizontal, layout.density.screenMargin)
                     .padding(.top, MarinerSpacing.sm)
                     .padding(.bottom, 32)
+                    .marinerContentWidth()
             }
             .scrollIndicators(.hidden)
             .marinerScreenBackground()
@@ -27,7 +29,7 @@ struct LibrariesView: View {
 
     @ViewBuilder
     private var content: some View {
-        VStack(alignment: .leading, spacing: 20) {
+        VStack(alignment: .leading, spacing: layout.density.detailSpacing) {
             Text(strings.libraries.title)
                 .font(MarinerTypography.screenTitle)
                 .foregroundStyle(MarinerPalette.textFoam)
@@ -53,7 +55,7 @@ struct LibrariesView: View {
                         message: strings.libraries.noLibrariesMessage
                     )
                 } else {
-                    LazyVStack(spacing: 10) {
+                    LazyVStack(spacing: layout.density.rowSpacing) {
                         ForEach(feed.libraries) { library in
                             NavigationLink(value: AppRoute(library: library)) {
                                 LibraryRow(library: library)
@@ -69,6 +71,7 @@ struct LibrariesView: View {
 
 private struct LibraryRow: View {
     let library: MediaLibrary
+    @Environment(\.marinerLayout) private var layout
 
     private var iconName: String {
         switch library.type {
@@ -106,14 +109,17 @@ private struct LibraryRow: View {
                 .foregroundStyle(MarinerPalette.textMuted)
                 .accessibilityHidden(true)
         }
-        .padding(MarinerSpacing.compact)
+        .padding(layout.density.cardPadding)
         .background(
             RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
                 .fill(MarinerPalette.surfaceContainer)
         )
         .overlay(
             RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
-                .stroke(MarinerPalette.outlineVariant.opacity(0.35), lineWidth: 1)
+                .stroke(
+                    MarinerPalette.outlineVariant.opacity(layout.chrome.usesSolidChrome ? 0.65 : 0.35),
+                    lineWidth: layout.focus.borderWidth
+                )
         )
         .accessibilityElement(children: .combine)
     }

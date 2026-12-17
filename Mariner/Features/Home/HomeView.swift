@@ -10,6 +10,7 @@ struct HomeView: View {
         NavigationStack {
             ScrollView {
                 content
+                    .marinerContentWidth()
                     .padding(.top, MarinerSpacing.sm)
                     .padding(.bottom, 32)
             }
@@ -52,35 +53,39 @@ struct HomeView: View {
 
 private struct HomeLoadingView: View {
     let displayName: String
+    @Environment(\.marinerLayout) private var layout
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 24) {
+        VStack(alignment: .leading, spacing: layout.density.detailSpacing) {
             Text(strings.welcome(displayName))
                 .font(MarinerTypography.screenTitle)
                 .foregroundStyle(MarinerPalette.textFoam)
-                .padding(.horizontal, MarinerSpacing.xl)
+                .padding(.horizontal, layout.density.screenMargin)
 
             RoundedRectangle(cornerRadius: MarinerRadius.large, style: .continuous)
                 .fill(MarinerPalette.surfaceContainer.opacity(0.7))
-                .frame(height: 300)
-                .padding(.horizontal, MarinerSpacing.xl)
+                .frame(height: layout.hero.spotlightHeight ?? 220)
+                .padding(.horizontal, layout.density.screenMargin)
                 .accessibilityHidden(true)
 
-            HStack(spacing: 12) {
+            HStack(spacing: layout.density.rowSpacing) {
                 ForEach(0..<3, id: \.self) { _ in
                     RoundedRectangle(cornerRadius: MarinerRadius.small, style: .continuous)
                         .fill(MarinerPalette.surfaceContainer.opacity(0.6))
-                        .frame(width: 132, height: 198)
+                        .frame(
+                            width: layout.cards.railCardWidth,
+                            height: layout.cards.railCardWidth * (layout.cards.usesLandscapeAspect ? 9.0 / 16.0 : 1.5)
+                        )
                         .accessibilityHidden(true)
                 }
             }
-            .padding(.horizontal, MarinerSpacing.xl)
+            .padding(.horizontal, layout.density.screenMargin)
             .frame(maxWidth: .infinity, alignment: .leading)
             .clipped()
 
             ProgressView()
                 .tint(MarinerPalette.accent)
-                .padding(.horizontal, MarinerSpacing.xl)
+                .padding(.horizontal, layout.density.screenMargin)
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(strings.home.loadingAccessibility)
@@ -91,6 +96,7 @@ private struct HomeFeedView: View {
     let feed: HomeResponse
     let client: MarinerClient
     let displayName: String
+    @Environment(\.marinerLayout) private var layout
 
     private var spotlightID: String? {
         feed.spotlightItem?.id ?? feed.spotlightShow?.id ?? feed.spotlightFeaturedItem?.id
@@ -105,11 +111,11 @@ private struct HomeFeedView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 28) {
+        VStack(alignment: .leading, spacing: layout.density.sectionSpacing) {
             Text(strings.welcome(displayName))
                 .font(MarinerTypography.screenTitle)
                 .foregroundStyle(MarinerPalette.textFoam)
-                .padding(.horizontal, MarinerSpacing.xl)
+                .padding(.horizontal, layout.density.screenMargin)
                 .padding(.top, MarinerSpacing.xs)
 
             if !feed.hasLibraries {
@@ -128,7 +134,7 @@ private struct HomeFeedView: View {
                     message: strings.home.nothingMessage
                 )
             } else {
-                if let spotlight {
+                if layout.hero.showsSpotlight, let spotlight {
                     NavigationLink(value: spotlight.route) {
                         SpotlightCardView(
                             label: spotlight.label,
@@ -187,7 +193,7 @@ private struct HomeFeedView: View {
 
     @ViewBuilder
     private var rows: some View {
-        let promotedID = spotlightID
+        let promotedID = layout.hero.showsSpotlight ? spotlightID : nil
 
         let continueWatching = feed.continueWatching.filter { $0.id != promotedID }
         if !continueWatching.isEmpty {
@@ -214,7 +220,7 @@ private struct HomeFeedView: View {
             MediaRowView(title: strings.home.featured, items: featured) { entry in
                 NavigationLink(value: AppRoute(entry: entry)) {
                     PosterCardView(data: entry.posterCardData, client: client)
-                        .frame(width: 132, alignment: .leading)
+                        .frame(width: layout.cards.railCardWidth, alignment: .leading)
                 }
                 .buttonStyle(.plain)
             }
@@ -224,7 +230,7 @@ private struct HomeFeedView: View {
             MediaRowView(title: strings.home.myFavorites, items: feed.favorites) { item in
                 NavigationLink(value: AppRoute(item: item)) {
                     PosterCardView(data: item.posterCardData, client: client)
-                        .frame(width: 132, alignment: .leading)
+                        .frame(width: layout.cards.railCardWidth, alignment: .leading)
                 }
                 .buttonStyle(.plain)
             }
@@ -235,7 +241,7 @@ private struct HomeFeedView: View {
                 MediaRowView(title: row.library.name, items: row.recentlyAdded) { entry in
                     NavigationLink(value: AppRoute(entry: entry)) {
                         PosterCardView(data: entry.posterCardData, client: client)
-                            .frame(width: 132, alignment: .leading)
+                            .frame(width: layout.cards.railCardWidth, alignment: .leading)
                     }
                     .buttonStyle(.plain)
                 }

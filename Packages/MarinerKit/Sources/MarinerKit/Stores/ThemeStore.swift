@@ -16,6 +16,12 @@ public final class ThemeStore {
 
     public init() {}
 
+    /// Semantic layout roles resolved from the active snapshot. Views receive
+    /// this through the SwiftUI environment rather than reading `ThemeRuntime`.
+    public var layout: MarinerThemeLayout {
+        MarinerThemeLayout(themeLayout: current.layout)
+    }
+
     /// Web parity: kid profiles never show rating text; otherwise the active
     /// theme capability decides.
     public func shouldShowRatingText(

@@ -12,6 +12,7 @@ struct DetailHeroView<Actions: View>: View {
     let posterPath: String?
     let client: MarinerClient
     let actions: () -> Actions
+    @Environment(\.marinerLayout) private var layout
 
     init(
         title: String,
@@ -34,73 +35,110 @@ struct DetailHeroView<Actions: View>: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            ZStack(alignment: .bottomLeading) {
-                RemoteImage(path: backdropPath ?? posterPath, client: client, contentMode: .fill)
-                    .frame(height: 280)
-                    .frame(maxWidth: .infinity)
-                    .clipped()
-
-                LinearGradient(
-                    colors: [
-                        MarinerPalette.background.opacity(0.15),
-                        MarinerPalette.background.opacity(0.55),
-                        MarinerPalette.background,
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-
-                HStack(alignment: .bottom, spacing: 14) {
-                    RemoteImage(path: posterPath ?? backdropPath, client: client)
-                        .frame(width: 96, height: 144)
-                        .clipShape(RoundedRectangle(cornerRadius: MarinerRadius.small, style: .continuous))
-                        .background(
-                            RoundedRectangle(cornerRadius: MarinerRadius.small, style: .continuous)
-                                .fill(MarinerPalette.surfaceContainer)
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: MarinerRadius.small, style: .continuous)
-                                .stroke(MarinerPalette.outlineVariant.opacity(0.45), lineWidth: 1)
-                        )
-
-                    VStack(alignment: .leading, spacing: 6) {
-                        if let eyebrow = eyebrow?.trimmedNonEmpty {
-                            Text(eyebrow.uppercased())
-                                .font(.caption.weight(.semibold))
-                                .tracking(1.1)
-                                .foregroundStyle(MarinerPalette.accent)
-                        }
-                        Text(title)
-                            .font(MarinerTypography.screenTitle)
-                            .foregroundStyle(MarinerPalette.textFoam)
-                            .lineLimit(3)
-                            .fixedSize(horizontal: false, vertical: true)
-                        if !metadata.isEmpty {
-                            Text(metadata.joined(separator: " · "))
-                                .font(.subheadline)
-                                .foregroundStyle(MarinerPalette.onSurfaceVariant)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
-                    Spacer(minLength: 0)
-                }
-                .padding(.horizontal, MarinerSpacing.xl)
-                .padding(.bottom, MarinerSpacing.xs)
+        VStack(alignment: .leading, spacing: layout.density.textSpacing + 8) {
+            if layout.chrome.showsBackdropArtwork {
+                cinemaHeader
+            } else {
+                flatHeader
             }
-            .frame(height: 280)
-            .clipped()
 
             if let overview = overview?.trimmedNonEmpty {
                 Text(overview)
                     .font(.body)
                     .foregroundStyle(MarinerPalette.onSurfaceVariant)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, MarinerSpacing.xl)
+                    .padding(.horizontal, layout.density.screenMargin)
             }
 
             actions()
-                .padding(.horizontal, MarinerSpacing.xl)
+                .padding(.horizontal, layout.density.screenMargin)
+        }
+    }
+
+    private var cinemaHeader: some View {
+        ZStack(alignment: .bottomLeading) {
+            RemoteImage(path: backdropPath ?? posterPath, client: client, contentMode: .fill)
+                .frame(height: 280)
+                .frame(maxWidth: .infinity)
+                .clipped()
+
+            LinearGradient(
+                colors: [
+                    MarinerPalette.background.opacity(0.15),
+                    MarinerPalette.background.opacity(0.55),
+                    MarinerPalette.background,
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+
+            HStack(alignment: .bottom, spacing: 14) {
+                posterImage
+                titleBlock
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, layout.density.screenMargin)
+            .padding(.bottom, MarinerSpacing.xs)
+        }
+        .frame(height: 280)
+        .clipped()
+    }
+
+    private var flatHeader: some View {
+        HStack(alignment: .bottom, spacing: 14) {
+            posterImage
+            titleBlock
+            Spacer(minLength: 0)
+        }
+        .padding(layout.density.screenMargin)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: MarinerRadius.large, style: .continuous)
+                .fill(MarinerPalette.surfaceContainer)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: MarinerRadius.large, style: .continuous)
+                .stroke(
+                    MarinerPalette.outlineVariant.opacity(layout.chrome.usesSolidChrome ? 0.65 : 0.4),
+                    lineWidth: layout.focus.borderWidth
+                )
+        )
+        .padding(.horizontal, layout.density.screenMargin)
+    }
+
+    private var posterImage: some View {
+        RemoteImage(path: posterPath ?? backdropPath, client: client)
+            .frame(width: 96, height: 144)
+            .clipShape(RoundedRectangle(cornerRadius: MarinerRadius.small, style: .continuous))
+            .background(
+                RoundedRectangle(cornerRadius: MarinerRadius.small, style: .continuous)
+                    .fill(MarinerPalette.surfaceContainer)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: MarinerRadius.small, style: .continuous)
+                    .stroke(MarinerPalette.outlineVariant.opacity(0.45), lineWidth: 1)
+            )
+    }
+
+    private var titleBlock: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let eyebrow = eyebrow?.trimmedNonEmpty {
+                Text(eyebrow.uppercased())
+                    .font(.caption.weight(.semibold))
+                    .tracking(1.1)
+                    .foregroundStyle(MarinerPalette.accent)
+            }
+            Text(title)
+                .font(MarinerTypography.screenTitle)
+                .foregroundStyle(MarinerPalette.textFoam)
+                .lineLimit(3)
+                .fixedSize(horizontal: false, vertical: true)
+            if !metadata.isEmpty {
+                Text(metadata.joined(separator: " · "))
+                    .font(.subheadline)
+                    .foregroundStyle(MarinerPalette.onSurfaceVariant)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 }
@@ -132,26 +170,28 @@ extension DetailHeroView where Actions == EmptyView {
 struct DetailSectionView<Content: View>: View {
     let title: String
     @ViewBuilder let content: () -> Content
+    @Environment(\.marinerLayout) private var layout
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: layout.density.rowSpacing) {
             Text(title)
                 .font(MarinerTypography.sectionTitle)
                 .foregroundStyle(MarinerPalette.textFoam)
             content()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, MarinerSpacing.xl)
+        .padding(.horizontal, layout.density.screenMargin)
     }
 }
 
 /// Recessed card used for lists inside a detail section.
 struct DetailCardView<Content: View>: View {
     @ViewBuilder let content: () -> Content
+    @Environment(\.marinerLayout) private var layout
 
     var body: some View {
         content()
-            .padding(MarinerSpacing.compact)
+            .padding(layout.density.cardPadding)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
                 RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
@@ -159,7 +199,10 @@ struct DetailCardView<Content: View>: View {
             )
             .overlay(
                 RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
-                    .stroke(MarinerPalette.outlineVariant.opacity(0.35), lineWidth: 1)
+                    .stroke(
+                        MarinerPalette.outlineVariant.opacity(layout.chrome.usesSolidChrome ? 0.65 : 0.35),
+                        lineWidth: 1
+                    )
             )
     }
 }
@@ -257,25 +300,26 @@ struct CastCrewSectionView: View {
     let cast: [CastSummary]
     let crew: [CrewSummary]
     let client: MarinerClient
+    @Environment(\.marinerLayout) private var layout
 
     var body: some View {
         if cast.isEmpty && crew.isEmpty {
             EmptyView()
         } else {
-            VStack(alignment: .leading, spacing: 22) {
+            VStack(alignment: .leading, spacing: layout.density.detailSpacing - 2) {
                 if !cast.isEmpty {
-                    VStack(alignment: .leading, spacing: 12) {
+                    VStack(alignment: .leading, spacing: layout.density.rowSpacing) {
                         Text(strings.detail.cast)
                             .font(MarinerTypography.sectionTitle)
                             .foregroundStyle(MarinerPalette.textFoam)
-                            .padding(.horizontal, MarinerSpacing.xl)
+                            .padding(.horizontal, layout.density.screenMargin)
                         ScrollView(.horizontal, showsIndicators: false) {
-                            LazyHStack(alignment: .top, spacing: 12) {
+                            LazyHStack(alignment: .top, spacing: layout.density.rowSpacing) {
                                 ForEach(Array(cast.prefix(16))) { member in
                                     CastCardView(member: member, client: client)
                                 }
                             }
-                            .padding(.horizontal, MarinerSpacing.xl)
+                            .padding(.horizontal, layout.density.screenMargin)
                         }
                     }
                 }
@@ -354,7 +398,8 @@ private struct CastCardView: View {
 struct EpisodeRowView: View {
     let item: MediaItem
     let client: MarinerClient
-    var showsRating: Bool = true
+    var showsRating: Bool?
+    @Environment(\.marinerShowsRatingText) private var showsRatingByDefault
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -414,7 +459,9 @@ struct EpisodeRowView: View {
     private var metadataLine: String? {
         var parts: [String] = []
         if let runtime = MediaFormatting.runtimeText(minutes: item.runtime) { parts.append(runtime) }
-        if showsRating, let rating = item.contentRating?.trimmedNonEmpty { parts.append(rating) }
+        if showsRating ?? showsRatingByDefault, let rating = item.contentRating?.trimmedNonEmpty {
+            parts.append(rating)
+        }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
@@ -429,6 +476,7 @@ struct EpisodeRowView: View {
 struct SeasonRowView: View {
     let season: Season
     let client: MarinerClient
+    @Environment(\.marinerLayout) private var layout
 
     var body: some View {
         HStack(spacing: 12) {
@@ -463,7 +511,7 @@ struct SeasonRowView: View {
                 .foregroundStyle(MarinerPalette.textMuted)
                 .accessibilityHidden(true)
         }
-        .padding(MarinerSpacing.md)
+        .padding(layout.density.rowSpacing)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
@@ -471,7 +519,10 @@ struct SeasonRowView: View {
         )
         .overlay(
             RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
-                .stroke(MarinerPalette.outlineVariant.opacity(0.35), lineWidth: 1)
+                .stroke(
+                    MarinerPalette.outlineVariant.opacity(layout.chrome.usesSolidChrome ? 0.65 : 0.35),
+                    lineWidth: 1
+                )
         )
         .accessibilityElement(children: .combine)
     }
@@ -481,13 +532,14 @@ struct SeasonRowView: View {
 struct AccentActionLabel: View {
     let title: String
     let systemImage: String
+    @Environment(\.marinerLayout) private var layout
 
     var body: some View {
         Label(title, systemImage: systemImage)
             .font(MarinerTypography.subheadlineSemibold)
             .foregroundStyle(MarinerPalette.onPrimary)
-            .padding(.horizontal, MarinerSpacing.lg)
-            .frame(minHeight: 44)
+            .padding(.horizontal, layout.density.rowSpacing + 4)
+            .frame(minHeight: max(44, layout.targets.minimumTargetHeight))
             .background(
                 RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
                     .fill(MarinerPalette.accent)
@@ -500,6 +552,7 @@ struct FavoriteButton: View {
     let isFavorite: Bool
     let isUpdating: Bool
     let action: () -> Void
+    @Environment(\.marinerLayout) private var layout
 
     var body: some View {
         Button(action: action) {
@@ -516,8 +569,8 @@ struct FavoriteButton: View {
                     .font(MarinerTypography.subheadlineSemibold)
             }
             .foregroundStyle(isFavorite ? MarinerPalette.onPrimary : MarinerPalette.textFoam)
-            .padding(.horizontal, MarinerSpacing.lg)
-            .frame(minHeight: 44)
+            .padding(.horizontal, layout.density.rowSpacing + 4)
+            .frame(minHeight: max(44, layout.targets.minimumTargetHeight))
             .background(
                 RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
                     .fill(isFavorite ? MarinerPalette.accent : MarinerPalette.surfaceContainer)
@@ -526,7 +579,7 @@ struct FavoriteButton: View {
                 RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
                     .stroke(
                         isFavorite ? MarinerPalette.accent.opacity(0) : MarinerPalette.outlineVariant.opacity(0.8),
-                        lineWidth: 1
+                        lineWidth: layout.focus.borderWidth
                     )
             )
         }

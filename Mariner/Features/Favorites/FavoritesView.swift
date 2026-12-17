@@ -4,14 +4,16 @@ import SwiftUI
 struct FavoritesView: View {
     let client: MarinerClient
     @Environment(SessionStore.self) private var session
+    @Environment(\.marinerLayout) private var layout
     @State private var store = FavoritesStore()
 
     var body: some View {
         ScrollView {
             content
-                .padding(.horizontal, MarinerSpacing.xl)
+                .padding(.horizontal, layout.density.screenMargin)
                 .padding(.top, MarinerSpacing.sm)
                 .padding(.bottom, 32)
+                .marinerContentWidth()
         }
         .scrollIndicators(.hidden)
         .marinerScreenBackground()
@@ -67,9 +69,9 @@ struct FavoritesView: View {
             )
         } else {
             LazyVGrid(
-                columns: [GridItem(.adaptive(minimum: 132), spacing: 12, alignment: .top)],
+                columns: [GridItem(.adaptive(minimum: layout.cards.gridMinimumWidth), spacing: layout.density.gridSpacing, alignment: .top)],
                 alignment: .leading,
-                spacing: 18
+                spacing: layout.density.gridSpacing
             ) {
                 ForEach(store.items) { item in
                     NavigationLink(value: AppRoute(item: item)) {

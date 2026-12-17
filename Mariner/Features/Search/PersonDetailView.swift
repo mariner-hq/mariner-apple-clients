@@ -6,6 +6,7 @@ struct PersonDetailView: View {
     let name: String
     let client: MarinerClient
     @Environment(SessionStore.self) private var session
+    @Environment(\.marinerLayout) private var layout
     @State private var personStore = PersonDetailStore()
     @State private var credits: BrowseStore
 
@@ -22,9 +23,10 @@ struct PersonDetailView: View {
                 header
                 creditsContent
             }
-            .padding(.horizontal, MarinerSpacing.xl)
+            .padding(.horizontal, layout.density.screenMargin)
             .padding(.top, MarinerSpacing.sm)
             .padding(.bottom, 32)
+            .marinerContentWidth()
         }
         .scrollIndicators(.hidden)
         .marinerScreenBackground()
@@ -89,9 +91,9 @@ struct PersonDetailView: View {
             )
         } else {
             LazyVGrid(
-                columns: [GridItem(.adaptive(minimum: 132), spacing: 12, alignment: .top)],
+                columns: [GridItem(.adaptive(minimum: layout.cards.gridMinimumWidth), spacing: layout.density.gridSpacing, alignment: .top)],
                 alignment: .leading,
-                spacing: 18
+                spacing: layout.density.gridSpacing
             ) {
                 ForEach(credits.items) { entry in
                     NavigationLink(value: AppRoute(entry: entry)) {

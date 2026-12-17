@@ -5,6 +5,7 @@ import SwiftUI
 struct PrimaryButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.marinerLayout) private var layout
 
     private var buttonBackground: Color {
         guard isEnabled else { return MarinerPalette.surfaceContainerHigh }
@@ -15,31 +16,43 @@ struct PrimaryButtonStyle: ButtonStyle {
         configuration.label
             .font(MarinerTypography.bodySemibold)
             .foregroundStyle(isEnabled ? MarinerPalette.onPrimary : MarinerPalette.textMuted)
-            .frame(maxWidth: .infinity, minHeight: 50)
+            .frame(maxWidth: .infinity, minHeight: max(50, layout.targets.minimumTargetHeight))
             .background(
                 RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
                     .fill(buttonBackground)
             )
-            .scaleEffect(configuration.isPressed && isEnabled && !reduceMotion ? 0.985 : 1)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: configuration.isPressed)
+            .scaleEffect(
+                configuration.isPressed && isEnabled && !reduceMotion && layout.motion.allowsMotion
+                    ? 0.985
+                    : 1
+            )
+            .animation(
+                layout.motion.animation(.easeOut(duration: 0.12), reduceMotion: reduceMotion),
+                value: configuration.isPressed
+            )
     }
 }
 
 /// Outline secondary action on dark surfaces.
 struct SecondaryButtonStyle: ButtonStyle {
+    @Environment(\.marinerLayout) private var layout
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(MarinerTypography.subheadlineSemibold)
             .foregroundStyle(MarinerPalette.textFoam)
-            .padding(.horizontal, 18)
-            .frame(minHeight: 44)
+            .padding(.horizontal, layout.density.rowSpacing + 6)
+            .frame(minHeight: max(44, layout.targets.minimumTargetHeight))
             .background(
                 RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
                     .fill(MarinerPalette.surfaceContainer.opacity(configuration.isPressed ? 0.7 : 1))
             )
             .overlay(
                 RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
-                    .stroke(MarinerPalette.outlineVariant.opacity(0.8), lineWidth: 1)
+                    .stroke(
+                        MarinerPalette.outlineVariant.opacity(0.8),
+                        lineWidth: layout.focus.borderWidth
+                    )
             )
     }
 }
@@ -48,9 +61,11 @@ struct SecondaryButtonStyle: ButtonStyle {
 struct MarinerField<Content: View>: View {
     let label: String
     @ViewBuilder let content: () -> Content
+    @Environment(\.marinerLayout) private var layout
+    @FocusState private var isFocused: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: layout.density.textSpacing) {
             Text(label)
                 .font(.caption.weight(.semibold))
                 .tracking(0.6)
@@ -60,15 +75,21 @@ struct MarinerField<Content: View>: View {
                 .font(MarinerTypography.body)
                 .foregroundStyle(MarinerPalette.textFoam)
                 .tint(MarinerPalette.accent)
-                .padding(.horizontal, MarinerSpacing.compact)
-                .frame(minHeight: 50)
+                .focused($isFocused)
+                .padding(.horizontal, layout.density.cardPadding)
+                .frame(minHeight: max(50, layout.targets.minimumTargetHeight))
                 .background(
                     RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
                         .fill(MarinerPalette.surfaceContainer)
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
-                        .stroke(MarinerPalette.outlineVariant.opacity(0.7), lineWidth: 1)
+                        .stroke(
+                            isFocused
+                                ? MarinerPalette.accent.opacity(layout.focus.ringOpacity)
+                                : MarinerPalette.outlineVariant.opacity(0.7),
+                            lineWidth: isFocused ? layout.focus.ringWidth : layout.focus.borderWidth
+                        )
                 )
         }
     }
@@ -98,9 +119,10 @@ struct MarinerMessageView: View {
     let message: String
     var actionTitle: String?
     var action: (() -> Void)?
+    @Environment(\.marinerLayout) private var layout
 
     var body: some View {
-        VStack(spacing: 16) {
+        VStack(spacing: layout.density.rowSpacing + 4) {
             Image("PortLight")
                 .resizable()
                 .scaledToFit()
@@ -134,6 +156,7 @@ struct SettingsChoiceRow: View {
     let isSelected: Bool
     let isBusy: Bool
     let action: () -> Void
+    @Environment(\.marinerLayout) private var layout
 
     var body: some View {
         Button(action: action) {
@@ -159,9 +182,9 @@ struct SettingsChoiceRow: View {
                         .tint(MarinerPalette.accent)
                 }
             }
-            .padding(.horizontal, MarinerSpacing.compact)
-            .padding(.vertical, MarinerSpacing.md)
-            .frame(minHeight: 44, alignment: .leading)
+            .padding(.horizontal, layout.density.cardPadding)
+            .padding(.vertical, layout.density.rowSpacing)
+            .frame(minHeight: max(44, layout.targets.minimumTargetHeight), alignment: .leading)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -322,10 +345,64 @@ extension View {
 
     /// Standard chrome for pushed detail screens: dark nav bar with back.
     func marinerDetailChrome(title: String = "") -> some View {
-        navigationTitle(title)
+        modifier(MarinerDetailChromeModifier(title: title))
+    }
+
+    /// Applies the active theme's content width role: wide stays full width,
+    /// boxed centers the screen content in a readable column.
+    func marinerContentWidth() -> some View {
+        modifier(MarinerContentWidthModifier())
+    }
+}
+
+private struct MarinerDetailChromeModifier: ViewModifier {
+    let title: String
+    @Environment(\.marinerLayout) private var layout
+
+    func body(content: Content) -> some View {
+        content
+            .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(.visible, for: .navigationBar)
-            .toolbarBackground(MarinerPalette.background, for: .navigationBar)
+            .toolbarBackground(
+                layout.chrome.usesSolidChrome
+                    ? AnyShapeStyle(MarinerPalette.surfaceContainerHigh)
+                    : AnyShapeStyle(.ultraThinMaterial),
+                for: .navigationBar
+            )
             .toolbarBackground(.visible, for: .navigationBar)
+    }
+}
+
+private struct MarinerContentWidthModifier: ViewModifier {
+    @Environment(\.marinerLayout) private var layout
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if let maxWidth = layout.content.maxWidth {
+            content
+                .frame(maxWidth: maxWidth)
+                .frame(maxWidth: .infinity)
+        } else {
+            content
+        }
+    }
+}
+
+/// Maps the theme's `typeScale` role onto the viewer's Dynamic Type setting
+/// as an upward-only step; Easy Reading and system accessibility sizes are
+/// never reduced.
+struct MarinerTypeScaleModifier: ViewModifier {
+    @Environment(\.marinerLayout) private var layout
+    @Environment(\.dynamicTypeSize) private var currentSize
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        let scaled = layout.typeScale.scaledDynamicTypeSize(currentSize)
+        if scaled != currentSize {
+            content.dynamicTypeSize(scaled)
+        } else {
+            content
+        }
     }
 }

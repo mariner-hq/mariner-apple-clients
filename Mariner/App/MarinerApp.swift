@@ -14,6 +14,7 @@ struct MarinerApp: App {
                 .environment(session)
                 .environment(theme)
                 .environment(language)
+                .marinerThemeContext(theme.current)
                 .environment(
                     \.layoutDirection,
                     language.current.direction == .rtl ? .rightToLeft : .leftToRight
@@ -22,6 +23,7 @@ struct MarinerApp: App {
                     \.locale,
                     Locale(identifier: language.current.locale.rawValue)
                 )
+                .modifier(MarinerTypeScaleModifier())
                 .modifier(EasyReadingModifier(enabled: easyReading))
                 .preferredColorScheme(theme.current.colorScheme == "light" ? .light : .dark)
                 .tint(MarinerPalette.accent)

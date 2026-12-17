@@ -6,12 +6,12 @@ struct SeasonDetailView: View {
     let seasonId: String
     let client: MarinerClient
     @Environment(SessionStore.self) private var session
-    @Environment(ThemeStore.self) private var theme
     @State private var store = SeasonDetailStore()
 
     var body: some View {
         ScrollView {
             content
+                .marinerContentWidth()
                 .padding(.bottom, 32)
         }
         .scrollIndicators(.hidden)
@@ -25,12 +25,6 @@ struct SeasonDetailView: View {
                 session.handleUnauthorized()
             }
         }
-    }
-
-    private var showsRating: Bool {
-        theme.shouldShowRatingText(
-            profileKind: session.currentSession?.user.profile.kind ?? "standard"
-        )
     }
 
     @ViewBuilder
@@ -51,7 +45,6 @@ struct SeasonDetailView: View {
         case let .loaded(detail):
             SeasonDetailContent(
                 detail: detail,
-                showsRating: showsRating,
                 episodes: store.episodes,
                 hasMore: store.hasMore,
                 isLoadingMore: store.isLoadingMore,
@@ -67,16 +60,16 @@ struct SeasonDetailView: View {
 
 private struct SeasonDetailContent: View {
     let detail: SeasonDetail
-    let showsRating: Bool
     let episodes: [MediaItem]
     let hasMore: Bool
     let isLoadingMore: Bool
     let loadMoreError: String?
     let client: MarinerClient
     let onLoadMore: () -> Void
+    @Environment(\.marinerLayout) private var layout
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 24) {
+        VStack(alignment: .leading, spacing: layout.density.detailSpacing) {
             DetailHeroView(
                 title: detail.season.displayTitle,
                 eyebrow: detail.show.displayTitle,
@@ -103,8 +96,7 @@ private struct SeasonDetailContent: View {
                                 DetailCardView {
                                     EpisodeRowView(
                                         item: episode,
-                                        client: client,
-                                        showsRating: showsRating
+                                        client: client
                                     )
                                 }
                             }
