@@ -8,7 +8,7 @@ require_file "$PALETTE"
 require_file "$PALETTE_TEST"
 require_file Mariner/Resources/Assets.xcassets/PortLight.imageset/port-light.svg
 
-forbidden='(Color\((hex|red|white|hue|saturation|brightness):|#colorLiteral|UIColor\(|\.white\b|\.black\b)'
+forbidden='((^|[^A-Za-z0-9_])Color\((hex|red|white|hue|saturation|brightness):|#colorLiteral|UIColor\(|\.white\b|\.black\b)'
 literal_hits="$(swift_grep "$forbidden" Mariner Packages/MarinerKit/Sources \
   | grep -v "^${PALETTE}:" || true)"
 [ -z "$literal_hits" ] || fail "raw colour literals belong only in MarinerPalette: $literal_hits"
@@ -20,7 +20,7 @@ if ! grep -rq 'Image("PortLight")' Mariner --include='*.swift'; then
 fi
 
 for token in background surfaceContainer surfaceContainerHigh primaryContainer accent onPrimary textFoam textMuted error warning outlineVariant; do
-  grep -q "static let $token" "$PALETTE" || fail "MarinerPalette is missing token: $token"
+  grep -Eq "static (let|var) $token" "$PALETTE" || fail "MarinerPalette is missing token: $token"
 done
 
 ok "design tokens and palette parity guard intact"

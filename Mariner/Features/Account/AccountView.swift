@@ -4,6 +4,9 @@ import SwiftUI
 struct AccountView: View {
     let session: SessionStore.Session
     @Environment(SessionStore.self) private var store
+    @Environment(ThemeStore.self) private var theme
+    @State private var themeError: String?
+    @State private var isSelectingTheme = false
 
     private var user: User { session.user }
 
@@ -17,6 +20,8 @@ struct AccountView: View {
                         .padding(.top, 4)
 
                     profileCard
+
+                    appearanceCard
 
                     VStack(spacing: 0) {
                         infoRow(label: "Server", value: session.serverURL.absoluteString)
@@ -35,6 +40,7 @@ struct AccountView: View {
                     )
 
                     Button(role: .destructive) {
+                        theme.reset()
                         store.signOut()
                     } label: {
                         HStack(spacing: 8) {
@@ -65,8 +71,126 @@ struct AccountView: View {
                 .padding(.bottom, 32)
             }
             .scrollIndicators(.hidden)
-            .background(MarinerPalette.background.ignoresSafeArea())
+            .marinerScreenBackground()
             .toolbar(.hidden, for: .navigationBar)
+            .task {
+                await theme.loadCatalog(client: session.client)
+            }
+        }
+    }
+
+    private var appearanceCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Appearance")
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundStyle(MarinerPalette.textFoam)
+
+            if theme.catalogLoading && theme.catalog.isEmpty {
+                ProgressView()
+                    .tint(MarinerPalette.accent)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 20)
+            } else if let catalogError = theme.catalogError {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(catalogError)
+                        .font(.footnote)
+                        .foregroundStyle(MarinerPalette.error)
+                    Button("Try again") {
+                        Task { await theme.loadCatalog(client: session.client) }
+                    }
+                    .buttonStyle(SecondaryButtonStyle())
+                }
+            } else {
+                VStack(spacing: 0) {
+                    themeRow(
+                        id: nil,
+                        name: "Server default",
+                        description: "Follow your profile persona and the server default.",
+                        selected: session.user.profile.themeId == nil
+                    )
+                    ForEach(theme.catalog) { summary in
+                        Divider().overlay(MarinerPalette.outlineVariant.opacity(0.35))
+                        themeRow(
+                            id: summary.id,
+                            name: summary.name,
+                            description: summary.description,
+                            selected: theme.current.id == summary.id
+                        )
+                    }
+                }
+                .background(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(MarinerPalette.surfaceContainer)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .stroke(MarinerPalette.outlineVariant.opacity(0.35), lineWidth: 1)
+                )
+
+                if let themeError {
+                    Text(themeError)
+                        .font(.footnote)
+                        .foregroundStyle(MarinerPalette.error)
+                }
+            }
+        }
+    }
+
+    private func themeRow(
+        id: String?,
+        name: String,
+        description: String?,
+        selected: Bool
+    ) -> some View {
+        Button {
+            selectTheme(id)
+        } label: {
+            HStack(alignment: .top, spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(name)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(MarinerPalette.textFoam)
+                    if let description = description?.trimmedNonEmpty {
+                        Text(description)
+                            .font(.caption)
+                            .foregroundStyle(MarinerPalette.textMuted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                Spacer(minLength: 8)
+                if selected {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundStyle(MarinerPalette.accent)
+                } else if isSelectingTheme {
+                    ProgressView()
+                        .controlSize(.small)
+                        .tint(MarinerPalette.accent)
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .frame(minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(isSelectingTheme)
+        .accessibilityLabel(selected ? "\(name), selected" : name)
+    }
+
+    private func selectTheme(_ id: String?) {
+        guard !isSelectingTheme else { return }
+        isSelectingTheme = true
+        themeError = nil
+        Task {
+            do {
+                let profile = try await theme.selectTheme(id: id, client: session.client)
+                store.updateProfile(profile)
+            } catch MarinerError.unauthorized {
+                store.handleUnauthorized()
+            } catch {
+                themeError = error.localizedDescription
+            }
+            isSelectingTheme = false
         }
     }
 

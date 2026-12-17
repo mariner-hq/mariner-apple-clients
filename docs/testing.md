@@ -87,6 +87,8 @@ reviewed, not machine-enforced.
   - `NetworkTests/StoreTests` -- `BrowseStore` cursor/offset pagination, dedupe, sort reset; `ItemDetailStore` favorite rollback/auth expiry; `SeasonDetailStore` episode paging.
   - `PlaybackPlannerTests` -- direct-play container/codec/high-bit-depth rules, probe fallback, resume-position rules.
   - Playback network tests -- technical info, playback-state GET/PUT/404/204, HLS session start/playlist/end, stream URL and media headers.
+  - `ThemeModelsTests` -- boot script JSON extraction, malformed script rejection, hex/rgb/rgba/var token resolution and default-token fallback.
+  - Theme network tests -- boot payload fetch, catalog listing, profile theme set/clear (including null `theme_id`) and `SessionStore.updateProfile` cache refresh.
 
 When adding a client method: add a fixture decode test + a request/response
 test in the `Network` suite. When adding a pure view-model rule: put it in

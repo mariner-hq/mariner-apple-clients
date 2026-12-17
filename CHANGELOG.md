@@ -24,6 +24,9 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Basic video playback: AVPlayer direct play for probed native formats,
   adaptive HLS fallback with session lifecycle, play/pause, seek, +/-10s,
   resume-position restore/save and error/retry overlay.
+- Server palette themes: theme boot parsing, runtime palette tokens, light/dark
+  scheme switching, and an Appearance picker in Account backed by the server
+  theme catalog and profile override.
 - Account tab (profile, server, role, sign-out).
 - Mariner dark palette tokens and Port Light app mark/icons.
 - Shared `MarinerKit` package supporting iOS 18, macOS 15 and tvOS 18.

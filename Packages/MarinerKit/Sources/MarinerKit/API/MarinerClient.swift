@@ -247,6 +247,29 @@ public struct MarinerClient: Sendable {
         return try await perform(request).data
     }
 
+    /// `GET /api/v1/theme/boot.js` -- server-resolved theme package for the
+    /// current viewer, parsed from the render-blocking boot script.
+    public func themeBoot() async throws -> ResolvedTheme {
+        let data = try await fetchData(path: "api/v1/theme/boot.js")
+        guard let script = String(data: data, encoding: .utf8) else {
+            throw MarinerError.decoding("theme boot script encoding")
+        }
+        return try ResolvedTheme.parseBootScript(script)
+    }
+
+    /// `GET /api/v1/themes` -- the authenticated theme catalog.
+    public func themes() async throws -> [ThemeSummary] {
+        let request = try makeRequest(path: "api/v1/themes")
+        return try await send(request, as: [ThemeSummary].self).value
+    }
+
+    /// `PUT /api/v1/me/theme` -- saves or clears the profile theme override.
+    public func setTheme(themeId: String?) async throws -> UserProfile {
+        let body = try encodeBody(UpdateThemeRequest(themeId: themeId))
+        let request = try makeRequest(path: "api/v1/me/theme", method: "PUT", body: body)
+        return try await send(request, as: UserProfile.self).value
+    }
+
     /// Fetches an authenticated artwork or image byte payload. Relative paths
     /// (the DTOs rewrite artwork URLs to local `/api/v1/...` routes) resolve
     /// against the server base URL. Absolute URLs on another host are fetched

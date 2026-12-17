@@ -27,6 +27,7 @@ struct RootView: View {
 struct MainTabView: View {
     let session: SessionStore.Session
     @Environment(SessionStore.self) private var store
+    @Environment(ThemeStore.self) private var theme
     @State private var home = HomeStore()
 
     var body: some View {
@@ -47,6 +48,9 @@ struct MainTabView: View {
         .tint(MarinerPalette.accent)
         .task {
             await home.load(client: session.client)
+        }
+        .task {
+            await theme.load(client: session.client)
         }
         .onChange(of: home.authExpired) { _, expired in
             if expired {

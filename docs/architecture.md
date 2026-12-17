@@ -73,6 +73,8 @@ Decisions behind this layout are recorded in `.agents/decisions/` (read the
 | `GET /api/v1/items/{id}/stream` | direct-play source (HTTP Range) for natively supported containers/codecs |
 | `GET /api/v1/items/{id}/hls` + `DELETE /api/v1/hls/{session_id}` | adaptive transcode session start/poll/end for everything else |
 | `GET /api/v1/.../images/{kind}` | authenticated artwork bytes; relative paths resolved against the server base URL |
+| `GET /api/v1/theme/boot.js` | resolved server theme package for the viewer (parsed from the boot script into `ResolvedTheme`) |
+| `GET /api/v1/themes` + `PUT /api/v1/me/theme` | authenticated theme catalog and profile theme override |
 
 `MediaItem` exposes `progressFraction` / `remainingSeconds` only for finite,
 positive durations (invalid positions never render a misleading resume bar).
@@ -115,15 +117,27 @@ same-host URLs and omits credentials for absolute third-party URLs, then caches
 decoded images in a main-actor cache (`ImageMemoryCache`) on top of
 URLSession's URLCache. Missing or failed art shows the Port Light placeholder.
 
-## Design system
+## Design system and themes
 
-`MarinerPalette` mirrors the palette subset of `themes/mariner-dark.json`:
-background `#131314`, card `#201F21`, elevated `#2A2A2B`, sea-glass accent
-`#14B8A6` with dark `onPrimary` `#2A3040`, text foam `#F8FAFC`, muted `#94A3B8`,
-error `#FFB4AB`, warning `#FBBF24`. Auth uses the maritime gradient
-(`#1A2235 → #0B1220 → #131314`). The Port Light mark is the server's
-`logo.svg` in the asset catalog. Dynamic palette boot from the server is a
-later milestone; components already consume semantic names.
+`MarinerPalette` exposes semantic colour names that resolve through
+`ThemeRuntime` from the active `ThemeSnapshot`. The embedded baseline mirrors
+`themes/mariner-dark.json`: background `#131314`, card `#201F21`, elevated
+`#2A2A2B`, sea-glass accent `#14B8A6` with dark `onPrimary` `#2A3040`, text
+foam `#F8FAFC`, muted `#94A3B8`, error `#FFB4AB`, warning `#FBBF24`. Auth
+uses the maritime gradient (`#1A2235 -> #0B1220 -> #131314`). The Port Light
+mark is the server's `logo.svg` in the asset catalog.
+
+At sign-in the app's `ThemeStore` fetches `/api/v1/theme/boot.js` and parses
+the embedded `ResolvedTheme` JSON (`ResolvedTheme.parseBootScript`), including
+`extends`-resolved palette tokens, colour scheme, layout roles and
+capabilities. `ThemeSnapshot` resolves `var(--theme-*)` references and parses
+hex/rgb/rgba values; applying it updates the process-wide `ThemeRuntime` and
+the root view re-renders under the new theme id and colour scheme. Missing
+tokens fall back to the embedded mariner-dark baseline, and a failed boot
+fetch never breaks the UI. Account shows an Appearance picker backed by
+`GET /api/v1/themes`; `PUT /api/v1/me/theme` saves the profile override (or
+null for the server default), updates the cached session profile through
+`SessionStore.updateProfile`, and reloads the boot payload.
 
 ## Testing and harness
 

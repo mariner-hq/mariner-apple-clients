@@ -191,6 +191,35 @@ public final class SessionStore {
         expireSession()
     }
 
+    /// Replaces the cached viewer profile after a profile/theme/preference
+    /// mutation returns a fresh `ProfileResponse`.
+    public func updateProfile(_ profile: UserProfile) {
+        guard case let .signedIn(active) = state else { return }
+        let user = User(
+            id: active.user.id,
+            username: active.user.username,
+            displayName: active.user.displayName,
+            isAdmin: active.user.isAdmin,
+            profile: profile
+        )
+        let updated = Session(
+            serverURL: active.serverURL,
+            token: active.token,
+            deviceToken: active.deviceToken,
+            user: user,
+            client: active.client
+        )
+        state = .signedIn(updated)
+        try? persistence.save(
+            PersistedSession(
+                serverURL: updated.serverURL,
+                token: updated.token,
+                deviceToken: updated.deviceToken,
+                user: user
+            )
+        )
+    }
+
     public func clearNotice() {
         notice = nil
     }

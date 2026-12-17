@@ -448,6 +448,54 @@ struct NetworkTests {
             #expect(anonymous.resolvedURL(forPath: "/api/v1/hls/sess1/master.m3u8")?.absoluteString == "http://mariner.test:7797/api/v1/hls/sess1/master.m3u8")
         }
 
+        @Test("theme boot, catalog and theme selection use the theme routes")
+        func themes() async throws {
+            let log = RequestLog()
+            MockURLProtocol.setHandler { request in
+                log.append(request)
+                let path = request.url?.path ?? ""
+                if path == "/api/v1/theme/boot.js" {
+                    let script = "(function(){var t={\"schema\":1,\"id\":\"mariner-light\",\"name\":\"Mariner Light\",\"tokens\":{\"background\":\"#f8fafc\",\"color-scheme\":\"light\"},\"layout\":{\"nav\":\"top\",\"navSet\":\"full\",\"targets\":\"standard\",\"density\":\"comfortable\",\"content\":\"wide\",\"hero\":\"cinema\",\"cards\":\"poster\",\"motion\":\"full\",\"chrome\":\"glass\",\"focus\":\"subtle\",\"typeScale\":\"standard\"},\"capabilities\":{\"showRatingText\":true}};var r=document.documentElement;})();"
+                    return .init(status: 200, headers: ["Content-Type": "application/javascript"], body: Data(script.utf8))
+                }
+                if path == "/api/v1/themes" {
+                    return .init(json: #"[{"id":"mariner-dark","name":"Mariner Dark","description":"Default","source":"builtin","active":true},{"id":"paper","name":"Paper","source":"upload","active":false}]"#)
+                }
+                if path == "/api/v1/me/theme" {
+                    return .init(json: #"{"id":"p1","display_name":"Nour","kind":"standard","theme_id":"paper","created_at":1,"updated_at":2}"#)
+                }
+                return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+            }
+            defer { MockURLProtocol.setHandler(nil) }
+
+            let client = MarinerClient(baseURL: baseURL, token: "t", session: makeStubURLSession())
+            let boot = try await client.themeBoot()
+            #expect(boot.id == "mariner-light")
+            #expect(boot.tokens["color-scheme"] == "light")
+            let bootRequest = try #require(log.requests.first)
+            #expect(bootRequest.url?.path == "/api/v1/theme/boot.js")
+            #expect(bootRequest.value(forHTTPHeaderField: "Authorization") == "Bearer t")
+
+            let catalog = try await client.themes()
+            #expect(catalog.count == 2)
+            #expect(catalog[0].active)
+            #expect(catalog[1].source == "upload")
+
+            let profile = try await client.setTheme(themeId: "paper")
+            #expect(profile.themeId == "paper")
+            let put = try #require(log.requests.last)
+            #expect(put.httpMethod == "PUT")
+            #expect(put.url?.path == "/api/v1/me/theme")
+            let body = try #require(JSONSerialization.jsonObject(with: requestBodyData(put)) as? [String: Any])
+            #expect(body["theme_id"] as? String == "paper")
+
+            _ = try await client.setTheme(themeId: nil)
+            let clearRequest = try #require(log.requests.last)
+            let clearBody = try #require(JSONSerialization.jsonObject(with: requestBodyData(clearRequest)) as? [String: Any])
+            #expect(clearBody.keys.contains("theme_id"))
+            #expect(clearBody["theme_id"] is NSNull)
+        }
+
         @Test("does not leak credentials to an absolute third-party image URL")
         func externalImageOmitsAuth() async throws {
             let box = RequestBox()
@@ -744,6 +792,29 @@ struct NetworkTests {
             #expect(store.state.isSignedOut)
             #expect(persistence.load() == nil)
             #expect(store.notice == "Your session expired. Sign in again.")
+        }
+
+        @Test("profile updates refresh the cached user and persisted session")
+        func updateProfile() {
+            let saved = PersistedSession(
+                serverURL: URL(string: "https://media.example.com")!,
+                token: "token-1",
+                deviceToken: nil,
+                user: User(
+                    id: "u1",
+                    username: "nour",
+                    displayName: "Nour",
+                    isAdmin: false,
+                    profile: UserProfile(id: "p1", displayName: "Nour", kind: "standard")
+                )
+            )
+            let persistence = InMemorySessionPersistence(initial: saved)
+            let store = SessionStore(persistence: persistence, session: makeStubURLSession())
+            let updated = UserProfile(id: "p1", displayName: "Nour Updated", kind: "standard", themeId: "paper")
+            store.updateProfile(updated)
+            #expect(store.currentSession?.user.profile == updated)
+            #expect(persistence.load()?.user.profile == updated)
+            #expect(store.currentSession?.token == "token-1")
         }
 
         @Test("offline validation keeps the cached session")

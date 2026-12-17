@@ -44,7 +44,13 @@ enforced_by:
 
 ## Consequences
 
-- Runtime palette boot from `/api/v1/theme/boot.js` can be layered on later
-  without touching feature views.
-- New tokens (for example player chrome or scrims) are added to `MarinerPalette`
-  with a parity test entry, not sprinkled through views.
+- Server palette boot from `/api/v1/theme/boot.js` paints every feature view
+  through `ThemeSnapshot`/`ThemeRuntime` without per-view theme branches.
+- New tokens (for example player chrome or scrims) are added to the theme token
+  map and `MarinerPalette` with a parity test entry, not sprinkled through views.
+
+## Amendments
+
+- 2026-12-17 -- palette values resolve at runtime from the server-resolved
+  `ThemeSnapshot`; the embedded mariner-dark baseline remains in
+  `ThemeSnapshot.defaultTokens` and `MarinerPalette` exposes computed tokens.
