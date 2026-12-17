@@ -496,6 +496,26 @@ struct NetworkTests {
             #expect(clearBody["theme_id"] is NSNull)
         }
 
+        @Test("locale boot fetches and parses the locale boot script")
+        func localeBoot() async throws {
+            let box = RequestBox()
+            MockURLProtocol.setHandler { request in
+                box.set(request)
+                let script = #"window.__MARINER_LOCALE__={"serverDefault":"en","acceptLanguage":"fr-FR,fr;q=0.9","profileLanguage":""};"#
+                return .init(status: 200, headers: ["Content-Type": "application/javascript"], body: Data(script.utf8))
+            }
+            defer { MockURLProtocol.setHandler(nil) }
+
+            let client = MarinerClient(baseURL: baseURL, token: "t", session: makeStubURLSession())
+            let payload = try await client.localeBoot()
+            #expect(payload.serverDefault == "en")
+            #expect(payload.acceptLanguage == "fr-FR,fr;q=0.9")
+            #expect(payload.profileLanguage == "")
+            let request = try #require(box.request)
+            #expect(request.url?.path == "/api/v1/locale/boot.js")
+            #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer t")
+        }
+
         @Test("does not leak credentials to an absolute third-party image URL")
         func externalImageOmitsAuth() async throws {
             let box = RequestBox()

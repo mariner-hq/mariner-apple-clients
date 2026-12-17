@@ -89,6 +89,8 @@ reviewed, not machine-enforced.
   - Playback network tests -- technical info, playback-state GET/PUT/404/204, HLS session start/playlist/end, stream URL and media headers.
   - `ThemeModelsTests` -- boot script JSON extraction, malformed script rejection, hex/rgb/rgba/var token resolution and default-token fallback.
   - Theme network tests -- boot payload fetch, catalog listing, profile theme set/clear (including null `theme_id`) and `SessionStore.updateProfile` cache refresh.
+  - `LocaleTests` -- regional tag matching, weighted Accept-Language parsing, profile/device/server/fallback precedence, locale boot script parsing.
+  - Locale network test -- `GET /api/v1/locale/boot.js` fetch and parse.
 
 When adding a client method: add a fixture decode test + a request/response
 test in the `Network` suite. When adding a pure view-model rule: put it in

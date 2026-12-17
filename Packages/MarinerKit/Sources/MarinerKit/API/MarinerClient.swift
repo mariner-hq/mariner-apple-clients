@@ -270,6 +270,16 @@ public struct MarinerClient: Sendable {
         return try await send(request, as: UserProfile.self).value
     }
 
+    /// `GET /api/v1/locale/boot.js` -- server default, device
+    /// `Accept-Language`, and profile language override for locale resolution.
+    public func localeBoot() async throws -> LocaleBootPayload {
+        let data = try await fetchData(path: "api/v1/locale/boot.js")
+        guard let script = String(data: data, encoding: .utf8) else {
+            throw MarinerError.decoding("locale boot script encoding")
+        }
+        return try LocaleBootPayload.parseBootScript(script)
+    }
+
     /// Fetches an authenticated artwork or image byte payload. Relative paths
     /// (the DTOs rewrite artwork URLs to local `/api/v1/...` routes) resolve
     /// against the server base URL. Absolute URLs on another host are fetched

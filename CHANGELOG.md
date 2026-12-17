@@ -27,6 +27,8 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Server palette themes: theme boot parsing, runtime palette tokens, light/dark
   scheme switching, and an Appearance picker in Account backed by the server
   theme catalog and profile override.
+- Locale foundation: server locale boot parsing, locale resolution
+  (profile/device/server/fallback) and RTL metadata.
 - Account tab (profile, server, role, sign-out).
 - Mariner dark palette tokens and Port Light app mark/icons.
 - Shared `MarinerKit` package supporting iOS 18, macOS 15 and tvOS 18.

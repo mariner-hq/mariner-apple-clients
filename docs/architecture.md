@@ -75,6 +75,7 @@ Decisions behind this layout are recorded in `.agents/decisions/` (read the
 | `GET /api/v1/.../images/{kind}` | authenticated artwork bytes; relative paths resolved against the server base URL |
 | `GET /api/v1/theme/boot.js` | resolved server theme package for the viewer (parsed from the boot script into `ResolvedTheme`) |
 | `GET /api/v1/themes` + `PUT /api/v1/me/theme` | authenticated theme catalog and profile theme override |
+| `GET /api/v1/locale/boot.js` | server default, device `Accept-Language`, profile language override for locale resolution |
 
 `MediaItem` exposes `progressFraction` / `remainingSeconds` only for finite,
 positive durations (invalid positions never render a misleading resume bar).
@@ -107,6 +108,14 @@ Resume position is read once before playback and saved every 5 seconds while
 playing plus on end/close (server enforces the ignore floor and 95% completion
 threshold). Player state is owned by `PlayerModel`; `PlayerControlsView` and
 `PlayerSurfaceView` are thin presentation layers.
+
+## Localization
+
+`LocaleModels` mirrors the server's locale boot payload and resolution rules:
+profile override, then weighted device `Accept-Language`, then server default,
+then English (`en`, `fr`, `de`, `ar` RTL, `es`, `pt`). The pure resolver and
+boot-script parser are tested; the app-level localized string catalogue and
+RTL layout wiring are the next localization step.
 
 ## Artwork
 
