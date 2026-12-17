@@ -20,6 +20,7 @@ public enum MarinerError: Error, Sendable, Equatable, LocalizedError {
     case rateLimited(retryAfterSeconds: Int?)
     case server(status: Int, code: String?, message: String)
     case transport(String)
+    case encoding
     case decoding(String)
 
     public var errorDescription: String? {
@@ -36,6 +37,8 @@ public enum MarinerError: Error, Sendable, Equatable, LocalizedError {
             message
         case let .transport(message):
             message
+        case .encoding:
+            "Could not prepare the request."
         case .decoding:
             "The server returned data this version of Mariner does not understand."
         }

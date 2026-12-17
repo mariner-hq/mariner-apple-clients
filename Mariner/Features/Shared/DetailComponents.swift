@@ -1,0 +1,462 @@
+import MarinerKit
+import SwiftUI
+
+/// Shared detail header: backdrop with scrim, poster, title, metadata and
+/// overview. Actions are supplied by the owning screen; omitted when absent.
+struct DetailHeroView<Actions: View>: View {
+    let title: String
+    let eyebrow: String?
+    let metadata: [String]
+    let overview: String?
+    let backdropPath: String?
+    let posterPath: String?
+    let client: MarinerClient
+    let actions: () -> Actions
+
+    init(
+        title: String,
+        eyebrow: String? = nil,
+        metadata: [String] = [],
+        overview: String? = nil,
+        backdropPath: String? = nil,
+        posterPath: String? = nil,
+        client: MarinerClient,
+        @ViewBuilder actions: @escaping () -> Actions
+    ) {
+        self.title = title
+        self.eyebrow = eyebrow
+        self.metadata = metadata
+        self.overview = overview
+        self.backdropPath = backdropPath
+        self.posterPath = posterPath
+        self.client = client
+        self.actions = actions
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            ZStack(alignment: .bottomLeading) {
+                RemoteImage(path: backdropPath ?? posterPath, client: client, contentMode: .fill)
+                    .frame(height: 280)
+                    .frame(maxWidth: .infinity)
+                    .clipped()
+
+                LinearGradient(
+                    colors: [
+                        MarinerPalette.background.opacity(0.15),
+                        MarinerPalette.background.opacity(0.55),
+                        MarinerPalette.background,
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+
+                HStack(alignment: .bottom, spacing: 14) {
+                    RemoteImage(path: posterPath ?? backdropPath, client: client)
+                        .frame(width: 96, height: 144)
+                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .background(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .fill(MarinerPalette.surfaceContainer)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .stroke(MarinerPalette.outlineVariant.opacity(0.45), lineWidth: 1)
+                        )
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        if let eyebrow = eyebrow?.trimmedNonEmpty {
+                            Text(eyebrow.uppercased())
+                                .font(.caption.weight(.semibold))
+                                .tracking(1.1)
+                                .foregroundStyle(MarinerPalette.accent)
+                        }
+                        Text(title)
+                            .font(.system(size: 26, weight: .bold))
+                            .foregroundStyle(MarinerPalette.textFoam)
+                            .lineLimit(3)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if !metadata.isEmpty {
+                            Text(metadata.joined(separator: " · "))
+                                .font(.subheadline)
+                                .foregroundStyle(MarinerPalette.onSurfaceVariant)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 20)
+                .padding(.bottom, 4)
+            }
+            .frame(height: 280)
+            .clipped()
+
+            if let overview = overview?.trimmedNonEmpty {
+                Text(overview)
+                    .font(.body)
+                    .foregroundStyle(MarinerPalette.onSurfaceVariant)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 20)
+            }
+
+            actions()
+                .padding(.horizontal, 20)
+        }
+    }
+}
+
+extension DetailHeroView where Actions == EmptyView {
+    init(
+        title: String,
+        eyebrow: String? = nil,
+        metadata: [String] = [],
+        overview: String? = nil,
+        backdropPath: String? = nil,
+        posterPath: String? = nil,
+        client: MarinerClient
+    ) {
+        self.init(
+            title: title,
+            eyebrow: eyebrow,
+            metadata: metadata,
+            overview: overview,
+            backdropPath: backdropPath,
+            posterPath: posterPath,
+            client: client,
+            actions: { EmptyView() }
+        )
+    }
+}
+
+/// Titled section with consistent horizontal gutters.
+struct DetailSectionView<Content: View>: View {
+    let title: String
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(title)
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundStyle(MarinerPalette.textFoam)
+            content()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 20)
+    }
+}
+
+/// Recessed card used for lists inside a detail section.
+struct DetailCardView<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        content()
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(MarinerPalette.surfaceContainer)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .stroke(MarinerPalette.outlineVariant.opacity(0.35), lineWidth: 1)
+            )
+    }
+}
+
+/// Label/value row inside a `DetailCardView`.
+struct DetailInfoRow: View {
+    let label: String
+    let value: String
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Text(label)
+                .font(.subheadline)
+                .foregroundStyle(MarinerPalette.textMuted)
+            Spacer(minLength: 8)
+            Text(value)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(MarinerPalette.textFoam)
+                .multilineTextAlignment(.trailing)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+struct GenreChipRow: View {
+    let genres: [GenreSummary]
+
+    var body: some View {
+        if !genres.isEmpty {
+            DetailSectionView(title: "Genres") {
+                FlowLayout(spacing: 8) {
+                    ForEach(genres) { genre in
+                        TagChipView(text: genre.name)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Aggregated cast and crew sections, reusable across item, show and season detail.
+struct CastCrewSectionView: View {
+    let cast: [CastSummary]
+    let crew: [CrewSummary]
+    let client: MarinerClient
+
+    var body: some View {
+        if cast.isEmpty && crew.isEmpty {
+            EmptyView()
+        } else {
+            VStack(alignment: .leading, spacing: 22) {
+                if !cast.isEmpty {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("Cast")
+                            .font(.system(size: 20, weight: .semibold))
+                            .foregroundStyle(MarinerPalette.textFoam)
+                            .padding(.horizontal, 20)
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            LazyHStack(alignment: .top, spacing: 12) {
+                                ForEach(Array(cast.prefix(16))) { member in
+                                    CastCardView(member: member, client: client)
+                                }
+                            }
+                            .padding(.horizontal, 20)
+                        }
+                    }
+                }
+
+                if !crew.isEmpty {
+                    DetailSectionView(title: "Crew") {
+                        DetailCardView {
+                            VStack(alignment: .leading, spacing: 10) {
+                                ForEach(Array(crew.prefix(8).enumerated()), id: \.element.id) { index, member in
+                                    if index > 0 {
+                                        Divider().overlay(MarinerPalette.outlineVariant.opacity(0.35))
+                                    }
+                                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                                        Text(member.name)
+                                            .font(.subheadline.weight(.medium))
+                                            .foregroundStyle(MarinerPalette.textFoam)
+                                            .lineLimit(1)
+                                        Spacer(minLength: 8)
+                                        Text(member.job)
+                                            .font(.caption)
+                                            .foregroundStyle(MarinerPalette.textMuted)
+                                            .multilineTextAlignment(.trailing)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private struct CastCardView: View {
+    let member: CastSummary
+    let client: MarinerClient
+
+    var body: some View {
+        VStack(spacing: 6) {
+            RemoteImage(
+                path: member.headshotUrl,
+                client: client,
+                placeholder: .initials(MediaFormatting.initials(for: member.name))
+            )
+            .frame(width: 64, height: 64)
+            .clipShape(Circle())
+            .overlay(Circle().stroke(MarinerPalette.outlineVariant.opacity(0.4), lineWidth: 1))
+
+            Text(member.name)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(MarinerPalette.textFoam)
+                .lineLimit(2)
+                .multilineTextAlignment(.center)
+            if let character = member.characterName?.trimmedNonEmpty {
+                Text(character)
+                    .font(.caption2)
+                    .foregroundStyle(MarinerPalette.textMuted)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.center)
+            }
+        }
+        .frame(width: 92)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(accessibilityLabel)
+    }
+
+    private var accessibilityLabel: String {
+        if let character = member.characterName?.trimmedNonEmpty {
+            return "\(member.name), \(character)"
+        }
+        return member.name
+    }
+}
+
+/// One episode row for season pages. Playback controls arrive with the player.
+struct EpisodeRowView: View {
+    let item: MediaItem
+    let client: MarinerClient
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            ZStack(alignment: .bottom) {
+                RemoteImage(path: item.posterUrl ?? item.backdropUrl, client: client)
+                    .frame(width: 118, height: 66)
+                    .clipped()
+                if let progress = item.progressFraction {
+                    ProgressLine(value: progress)
+                        .padding(.horizontal, 4)
+                        .padding(.bottom, 4)
+                }
+            }
+            .frame(width: 118, height: 66)
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .stroke(MarinerPalette.outlineVariant.opacity(0.4), lineWidth: 1)
+            )
+
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    if let episode = item.episodeNumber {
+                        Text("E\(episode)")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(MarinerPalette.accent)
+                    }
+                    Text(item.displayTitle)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(MarinerPalette.textFoam)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                }
+                if let meta = metadataLine {
+                    Text(meta)
+                        .font(.caption)
+                        .foregroundStyle(MarinerPalette.textMuted)
+                }
+                if let overview = item.overview?.trimmedNonEmpty {
+                    Text(overview)
+                        .font(.caption)
+                        .foregroundStyle(MarinerPalette.textMuted)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(accessibilityLabel)
+    }
+
+    private var metadataLine: String? {
+        var parts: [String] = []
+        if let runtime = MediaFormatting.runtimeText(minutes: item.runtime) { parts.append(runtime) }
+        if let rating = item.contentRating?.trimmedNonEmpty { parts.append(rating) }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    private var accessibilityLabel: String {
+        var parts = [item.contextLabel, item.displayTitle].compactMap { $0 }
+        if let metadataLine { parts.append(metadataLine) }
+        return parts.joined(separator: ", ")
+    }
+}
+
+/// One season row on a show detail page.
+struct SeasonRowView: View {
+    let season: Season
+    let client: MarinerClient
+
+    var body: some View {
+        HStack(spacing: 12) {
+            RemoteImage(path: season.posterUrl ?? season.backdropUrl, client: client)
+                .frame(width: 64, height: 96)
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .stroke(MarinerPalette.outlineVariant.opacity(0.4), lineWidth: 1)
+                )
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text(season.displayTitle)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(MarinerPalette.textFoam)
+                    .lineLimit(2)
+                if let year = season.year {
+                    Text(String(year))
+                        .font(.caption)
+                        .foregroundStyle(MarinerPalette.textMuted)
+                }
+                if let overview = season.overview?.trimmedNonEmpty {
+                    Text(overview)
+                        .font(.caption)
+                        .foregroundStyle(MarinerPalette.textMuted)
+                        .lineLimit(2)
+                }
+            }
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(MarinerPalette.textMuted)
+                .accessibilityHidden(true)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(MarinerPalette.surfaceContainer)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .stroke(MarinerPalette.outlineVariant.opacity(0.35), lineWidth: 1)
+        )
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Watchlist toggle with pending and error-safe behavior owned by the caller.
+struct FavoriteButton: View {
+    let isFavorite: Bool
+    let isUpdating: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                if isUpdating {
+                    ProgressView()
+                        .controlSize(.small)
+                        .tint(isFavorite ? MarinerPalette.onPrimary : MarinerPalette.textFoam)
+                } else {
+                    Image(systemName: isFavorite ? "heart.fill" : "heart")
+                        .font(.system(size: 14, weight: .semibold))
+                }
+                Text(isFavorite ? "Favorited" : "Favorite")
+                    .font(.system(size: 15, weight: .semibold))
+            }
+            .foregroundStyle(isFavorite ? MarinerPalette.onPrimary : MarinerPalette.textFoam)
+            .padding(.horizontal, 16)
+            .frame(minHeight: 44)
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(isFavorite ? MarinerPalette.accent : MarinerPalette.surfaceContainer)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .stroke(
+                        isFavorite ? MarinerPalette.accent.opacity(0) : MarinerPalette.outlineVariant.opacity(0.8),
+                        lineWidth: 1
+                    )
+            )
+        }
+        .buttonStyle(.plain)
+        .disabled(isUpdating)
+        .accessibilityLabel(isFavorite ? "Remove from favorites" : "Add to favorites")
+    }
+}

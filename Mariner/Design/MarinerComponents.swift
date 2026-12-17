@@ -141,5 +141,145 @@ struct ProgressLine: View {
         }
         .frame(height: 3)
         .clipShape(Capsule())
+        .accessibilityHidden(true)
+    }
+}
+
+/// Circular initials fallback for people without a headshot.
+struct InitialsAvatarView: View {
+    let initials: String
+
+    var body: some View {
+        GeometryReader { proxy in
+            let side = min(proxy.size.width, proxy.size.height)
+            ZStack {
+                Circle().fill(MarinerPalette.surfaceContainerHigh)
+                Text(initials)
+                    .font(.system(size: side * 0.34, weight: .semibold))
+                    .foregroundStyle(MarinerPalette.textMuted)
+            }
+            .frame(width: side, height: side)
+            .frame(width: proxy.size.width, height: proxy.size.height)
+        }
+    }
+}
+
+/// Stable loading state for detail and browse screens.
+struct LoadingStateView: View {
+    let label: String
+
+    var body: some View {
+        VStack(spacing: 14) {
+            ProgressView()
+                .tint(MarinerPalette.accent)
+            Text(label)
+                .font(.subheadline)
+                .foregroundStyle(MarinerPalette.textMuted)
+                .multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 56)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Pill-shaped tag used for genres and metadata.
+struct TagChipView: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(.caption.weight(.medium))
+            .foregroundStyle(MarinerPalette.onSurfaceVariant)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(
+                Capsule().fill(MarinerPalette.surfaceContainerHigh)
+            )
+            .overlay(
+                Capsule().stroke(MarinerPalette.outlineVariant.opacity(0.45), lineWidth: 1)
+            )
+    }
+}
+
+/// Wrapping layout for chips; rows break to the next line as width requires.
+struct FlowLayout: Layout {
+    var spacing: CGFloat = 8
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let maxWidth = proposal.width ?? .infinity
+        var x: CGFloat = 0
+        var y: CGFloat = 0
+        var rowHeight: CGFloat = 0
+        var maxRowWidth: CGFloat = 0
+
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            if x > 0 && x + size.width > maxWidth {
+                x = 0
+                y += rowHeight + spacing
+                rowHeight = 0
+            }
+            x += size.width + spacing
+            rowHeight = max(rowHeight, size.height)
+            maxRowWidth = max(maxRowWidth, x - spacing)
+        }
+        return CGSize(width: min(maxRowWidth, maxWidth), height: y + rowHeight)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX
+        var y = bounds.minY
+        var rowHeight: CGFloat = 0
+
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            if x > bounds.minX && x + size.width > bounds.maxX {
+                x = bounds.minX
+                y += rowHeight + spacing
+                rowHeight = 0
+            }
+            subview.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
+            x += size.width + spacing
+            rowHeight = max(rowHeight, size.height)
+        }
+    }
+}
+
+/// Load-more affordance shared by paginated browse and season lists.
+struct LoadMoreButton: View {
+    let isLoading: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                if isLoading {
+                    ProgressView()
+                        .controlSize(.small)
+                        .tint(MarinerPalette.textFoam)
+                }
+                Text(isLoading ? "Loading..." : "Load more")
+            }
+        }
+        .buttonStyle(SecondaryButtonStyle())
+        .disabled(isLoading)
+        .accessibilityLabel(isLoading ? "Loading more" : "Load more")
+    }
+}
+
+extension View {
+    /// Full-screen Mariner canvas behind a screen's scroll content.
+    func marinerScreenBackground() -> some View {
+        background(MarinerPalette.background.ignoresSafeArea())
+    }
+
+    /// Standard chrome for pushed detail screens: dark nav bar with back.
+    func marinerDetailChrome(title: String = "") -> some View {
+        navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar(.visible, for: .navigationBar)
+            .toolbarBackground(MarinerPalette.background, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
     }
 }

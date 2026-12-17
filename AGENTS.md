@@ -32,13 +32,14 @@ project.yml                 Xcode project source of truth; run `xcodegen generat
 Mariner/                    iOS app target (SwiftUI, Swift 6 strict concurrency)
   App/                      MarinerApp, RootView + MainTabView
   Design/                   Shared chrome (components, fields, message states)
-  Features/<Feature>/       Auth, Home, Account, Shared -- feature-owned files
+  Features/<Feature>/       Auth, Home, Browse, Detail, Account, Shared -- feature-owned files
   Resources/                Info.plist, Assets.xcassets (AppIcon, Port Light, colors)
 Packages/MarinerKit/        Shared Swift package for iOS / macOS / tvOS
   Sources/MarinerKit/
     API/                    MarinerClient (only networking boundary), ServerAddress, errors
     Models/                 DTOs mirroring the Mariner OpenAPI spec on GitHub
     Session/                SessionStore (@Observable @MainActor), Keychain persistence
+    Stores/                 Shared @Observable stores (Browse, Item/Show/Season detail)
     Design/                 MarinerPalette tokens from themes/mariner-dark.json
   Tests/MarinerKitTests/    Swift Testing suite (MockURLProtocol, model/session/palette tests)
 scripts/

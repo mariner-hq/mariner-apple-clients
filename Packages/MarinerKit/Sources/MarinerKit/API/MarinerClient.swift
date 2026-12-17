@@ -68,7 +68,7 @@ public struct MarinerClient: Sendable {
             let username: String
             let password: String
         }
-        let body = try JSONEncoder().encode(Body(username: username, password: password))
+        let body = try encodeBody(Body(username: username, password: password))
         let request = try makeRequest(path: "api/v1/auth/login", method: "POST", body: body)
         let (auth, response) = try await send(
             request,
@@ -97,6 +97,59 @@ public struct MarinerClient: Sendable {
         _ = try await perform(request)
     }
 
+    /// `POST /api/v1/browse` -- one page of structured library entries for a
+    /// compound query. Server ordering and viewer gating are preserved.
+    public func browse(_ query: BrowseRequest) async throws -> PaginatedLibraryEntries {
+        let body = try encodeBody(query)
+        let request = try makeRequest(path: "api/v1/browse", method: "POST", body: body)
+        return try await send(request, as: PaginatedLibraryEntries.self).value
+    }
+
+    /// `GET /api/v1/items/{id}` -- an item with its effective metadata.
+    public func item(id: String) async throws -> MediaItem {
+        let request = try makeRequest(path: "api/v1/items/\(pathComponent(id))")
+        return try await send(request, as: MediaItem.self).value
+    }
+
+    /// `GET /api/v1/shows/{id}` -- a show with seasons and aggregated credits.
+    public func show(id: String) async throws -> ShowDetail {
+        let request = try makeRequest(path: "api/v1/shows/\(pathComponent(id))")
+        return try await send(request, as: ShowDetail.self).value
+    }
+
+    /// `GET /api/v1/seasons/{id}` -- a season with its parent show and credits.
+    public func season(id: String) async throws -> SeasonDetail {
+        let request = try makeRequest(path: "api/v1/seasons/\(pathComponent(id))")
+        return try await send(request, as: SeasonDetail.self).value
+    }
+
+    /// `GET /api/v1/seasons/{id}/items` -- one page of a season's episodes,
+    /// ordered by episode number.
+    public func seasonItems(
+        id: String,
+        offset: Int = 0,
+        limit: Int = 20
+    ) async throws -> PaginatedMediaItems {
+        let queryItems = [
+            URLQueryItem(name: "offset", value: String(offset)),
+            URLQueryItem(name: "limit", value: String(limit)),
+        ]
+        let request = try makeRequest(
+            path: "api/v1/seasons/\(pathComponent(id))/items",
+            queryItems: queryItems
+        )
+        return try await send(request, as: PaginatedMediaItems.self).value
+    }
+
+    /// `PUT`/`DELETE /api/v1/favorites/{itemId}` -- idempotent watchlist toggle.
+    public func setFavorite(itemId: String, isFavorite: Bool) async throws {
+        let request = try makeRequest(
+            path: "api/v1/favorites/\(pathComponent(itemId))",
+            method: isFavorite ? "PUT" : "DELETE"
+        )
+        _ = try await perform(request)
+    }
+
     /// Fetches an authenticated artwork or image byte payload. Relative paths
     /// (the DTOs rewrite artwork URLs to local `/api/v1/...` routes) resolve
     /// against the server base URL. Absolute URLs on another host are fetched
@@ -107,6 +160,23 @@ public struct MarinerClient: Sendable {
     }
 
     // MARK: - Transport
+
+    private func encodeBody<Body: Encodable>(_ body: Body) throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.keyEncodingStrategy = .convertToSnakeCase
+        do {
+            return try encoder.encode(body)
+        } catch {
+            throw MarinerError.encoding
+        }
+    }
+
+    /// Percent-encodes one path segment without letting a slash alter the path.
+    private func pathComponent(_ value: String) -> String {
+        var allowed = CharacterSet.urlPathAllowed
+        allowed.remove(charactersIn: "/")
+        return value.addingPercentEncoding(withAllowedCharacters: allowed) ?? value
+    }
 
     private func makeRequest(
         path: String,

@@ -194,6 +194,152 @@ struct NetworkTests {
             }
         }
 
+        @Test("browse posts the query body and decodes entries")
+        func browse() async throws {
+            let box = RequestBox()
+            MockURLProtocol.setHandler { request in
+                box.set(request)
+                return .init(
+                    status: 200,
+                    json: """
+                    {
+                      "items": [
+                        {"kind": "movie", "item": {"id": "m1", "library_id": "lib", "title": "Blue Hour", "favorited": false}}
+                      ],
+                      "total": 3,
+                      "offset": 0,
+                      "limit": 40,
+                      "next_cursor": "next"
+                    }
+                    """
+                )
+            }
+            defer { MockURLProtocol.setHandler(nil) }
+
+            let client = MarinerClient(baseURL: baseURL, token: "t", session: makeStubURLSession())
+            let page = try await client.browse(
+                BrowseRequest(scope: .library(id: "lib-1"), sorts: [.addedDesc], limit: 40)
+            )
+
+            #expect(page.items.count == 1)
+            #expect(page.total == 3)
+            #expect(page.nextCursor == "next")
+            #expect(page.hasMore)
+
+            let request = try #require(box.request)
+            #expect(request.url?.path == "/api/v1/browse")
+            #expect(request.httpMethod == "POST")
+            #expect(request.value(forHTTPHeaderField: "Content-Type") == "application/json")
+            #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer t")
+            let body = try #require(JSONSerialization.jsonObject(with: requestBodyData(request)) as? [String: Any])
+            #expect((body["scope"] as? [String: Any])?["kind"] as? String == "library")
+            #expect((body["scope"] as? [String: Any])?["id"] as? String == "lib-1")
+            #expect(body["sorts"] as? [String] == ["added_desc"])
+            #expect(body["limit"] as? Int == 40)
+        }
+
+        @Test("item detail uses the item route")
+        func itemDetail() async throws {
+            let box = RequestBox()
+            MockURLProtocol.setHandler { request in
+                box.set(request)
+                return .init(json: #"{"id":"m1","library_id":"lib","title":"Blue Hour","favorited":true}"#)
+            }
+            defer { MockURLProtocol.setHandler(nil) }
+
+            let client = MarinerClient(baseURL: baseURL, token: "t", session: makeStubURLSession())
+            let item = try await client.item(id: "m1")
+            #expect(item.favorited)
+            #expect(item.displayTitle == "Blue Hour")
+            let request = try #require(box.request)
+            #expect(request.url?.path == "/api/v1/items/m1")
+            #expect(request.httpMethod == "GET")
+        }
+
+        @Test("show and season detail use their routes")
+        func showAndSeasonDetail() async throws {
+            let box = RequestBox()
+            MockURLProtocol.setHandler { request in
+                box.set(request)
+                if request.url?.path.hasSuffix("/shows/s1") == true {
+                    return .init(json: """
+                    {"show":{"id":"s1","library_id":"lib","title":"Harbor Lights"},"seasons":[{"id":"sea1","show_id":"s1","season_number":1}],"cast":[],"crew":[],"trailers":[],"companies":[],"genres":[]}
+                    """)
+                }
+                return .init(json: """
+                {"season":{"id":"sea1","show_id":"s1","season_number":1},"show":{"id":"s1","title":"Harbor Lights"},"cast":[],"crew":[],"trailers":[],"genres":[]}
+                """)
+            }
+            defer { MockURLProtocol.setHandler(nil) }
+
+            let client = MarinerClient(baseURL: baseURL, token: "t", session: makeStubURLSession())
+            let show = try await client.show(id: "s1")
+            #expect(show.show.displayTitle == "Harbor Lights")
+            #expect(show.seasons.first?.id == "sea1")
+            #expect(box.request?.url?.path == "/api/v1/shows/s1")
+
+            let season = try await client.season(id: "sea1")
+            #expect(season.season.id == "sea1")
+            #expect(season.show.title == "Harbor Lights")
+            #expect(box.request?.url?.path == "/api/v1/seasons/sea1")
+        }
+
+        @Test("season items sends pagination query parameters")
+        func seasonItems() async throws {
+            let box = RequestBox()
+            MockURLProtocol.setHandler { request in
+                box.set(request)
+                return .init(json: #"{"items":[{"id":"e2","library_id":"lib","title":"Second","favorited":false}],"total":5,"offset":2,"limit":2,"next_cursor":"c3"}"#)
+            }
+            defer { MockURLProtocol.setHandler(nil) }
+
+            let client = MarinerClient(baseURL: baseURL, token: "t", session: makeStubURLSession())
+            let page = try await client.seasonItems(id: "sea1", offset: 2, limit: 2)
+            #expect(page.items.first?.id == "e2")
+            #expect(page.hasMore)
+            let request = try #require(box.request)
+            let components = try #require(URLComponents(url: request.url!, resolvingAgainstBaseURL: false))
+            #expect(components.path == "/api/v1/seasons/sea1/items")
+            #expect(components.queryItems?.first(where: { $0.name == "offset" })?.value == "2")
+            #expect(components.queryItems?.first(where: { $0.name == "limit" })?.value == "2")
+        }
+
+        @Test("favorites toggle uses PUT and DELETE")
+        func favoritesToggle() async throws {
+            let log = RequestLog()
+            MockURLProtocol.setHandler { request in
+                log.append(request)
+                return .init(status: 204, headers: [:], body: Data())
+            }
+            defer { MockURLProtocol.setHandler(nil) }
+
+            let client = MarinerClient(baseURL: baseURL, token: "t", session: makeStubURLSession())
+            try await client.setFavorite(itemId: "m1", isFavorite: true)
+            try await client.setFavorite(itemId: "m1", isFavorite: false)
+
+            let requests = log.requests
+            #expect(requests.count == 2)
+            #expect(requests[0].httpMethod == "PUT")
+            #expect(requests[0].url?.path == "/api/v1/favorites/m1")
+            #expect(requests[1].httpMethod == "DELETE")
+            #expect(requests[1].url?.path == "/api/v1/favorites/m1")
+            #expect(requests[0].value(forHTTPHeaderField: "Authorization") == "Bearer t")
+        }
+
+        @Test("path ids are escaped as one segment")
+        func pathComponentEscaping() async throws {
+            let box = RequestBox()
+            MockURLProtocol.setHandler { request in
+                box.set(request)
+                return .init(json: #"{"id":"a/b","library_id":"lib","title":"Odd","favorited":false}"#)
+            }
+            defer { MockURLProtocol.setHandler(nil) }
+
+            let client = MarinerClient(baseURL: baseURL, token: "t", session: makeStubURLSession())
+            _ = try await client.item(id: "a/b")
+            #expect(box.request?.url?.absoluteString == "http://mariner.test:7797/api/v1/items/a%2Fb")
+        }
+
         @Test("does not leak credentials to an absolute third-party image URL")
         func externalImageOmitsAuth() async throws {
             let box = RequestBox()
@@ -209,6 +355,158 @@ struct NetworkTests {
             let request = try #require(box.request)
             #expect(request.url?.host == "cdn.example.com")
             #expect(request.value(forHTTPHeaderField: "Authorization") == nil)
+        }
+    }
+
+    @Suite("Stores")
+    @MainActor
+    struct StoreTests {
+        private let baseURL = URL(string: "http://mariner.test:7797")!
+
+        private func client() -> MarinerClient {
+            MarinerClient(baseURL: baseURL, token: "token", session: makeStubURLSession())
+        }
+
+        @Test("BrowseStore paginates, dedupes and resets on sort change")
+        func browseStorePagination() async throws {
+            let log = RequestLog()
+            MockURLProtocol.setHandler { request in
+                log.append(request)
+                let body = (try? JSONSerialization.jsonObject(with: requestBodyData(request))) as? [String: Any]
+                let sorts = body?["sorts"] as? [String] ?? []
+                let cursor = body?["cursor"] as? String
+                let offset = body?["offset"] as? Int
+
+                if sorts == ["rating_desc"] {
+                    return .init(json: #"{"items":[{"kind":"movie","item":{"id":"m9","library_id":"lib","title":"Rated","favorited":false}}],"total":1,"offset":0,"limit":2,"next_cursor":null}"#)
+                }
+                if cursor == "c2" {
+                    return .init(json: #"{"items":[{"kind":"movie","item":{"id":"m2","library_id":"lib","title":"Two","favorited":false}},{"kind":"movie","item":{"id":"m3","library_id":"lib","title":"Three","favorited":false}}],"total":4,"offset":0,"limit":2,"next_cursor":null}"#)
+                }
+                if offset == 3 {
+                    return .init(json: #"{"items":[{"kind":"movie","item":{"id":"m4","library_id":"lib","title":"Four","favorited":false}}],"total":4,"offset":3,"limit":2,"next_cursor":null}"#)
+                }
+                return .init(json: #"{"items":[{"kind":"movie","item":{"id":"m1","library_id":"lib","title":"One","favorited":false}},{"kind":"movie","item":{"id":"m2","library_id":"lib","title":"Two","favorited":false}}],"total":4,"offset":0,"limit":2,"next_cursor":"c2"}"#)
+            }
+            defer { MockURLProtocol.setHandler(nil) }
+
+            let store = BrowseStore(scope: .library(id: "lib"), sort: .titleAsc, pageSize: 2)
+            await store.load(client: client())
+            #expect(store.items.map(\.id) == ["m1", "m2"])
+            #expect(store.total == 4)
+            #expect(store.nextCursor == "c2")
+            #expect(store.hasMore)
+            #expect(store.itemCountLabel == "4 titles")
+
+            await store.loadMore(client: client())
+            #expect(store.items.map(\.id) == ["m1", "m2", "m3"])
+            #expect(store.nextCursor == nil)
+            #expect(store.hasMore)
+
+            await store.loadMore(client: client())
+            #expect(store.items.map(\.id) == ["m1", "m2", "m3", "m4"])
+            #expect(!store.hasMore)
+
+            await store.setSort(.ratingDesc, client: client())
+            #expect(store.sort == .ratingDesc)
+            #expect(store.items.map(\.id) == ["m9"])
+            #expect(store.total == 1)
+            #expect(!store.hasMore)
+
+            let requests = log.requests
+            #expect(requests.count == 4)
+            let secondBody = (try JSONSerialization.jsonObject(with: requestBodyData(requests[1]))) as? [String: Any]
+            #expect(secondBody?["cursor"] as? String == "c2")
+            let thirdBody = (try JSONSerialization.jsonObject(with: requestBodyData(requests[2]))) as? [String: Any]
+            #expect(thirdBody?["offset"] as? Int == 3)
+            let fourthBody = (try JSONSerialization.jsonObject(with: requestBodyData(requests[3]))) as? [String: Any]
+            #expect(fourthBody?["sorts"] as? [String] == ["rating_desc"])
+        }
+
+        @Test("ItemDetailStore toggles favorites and rolls back on failure")
+        func itemDetailFavorite() async {
+            let log = RequestLog()
+            MockURLProtocol.setHandler { request in
+                log.append(request)
+                switch request.httpMethod {
+                case "GET":
+                    return .init(json: #"{"id":"m1","library_id":"lib","title":"Blue Hour","favorited":false}"#)
+                case "PUT":
+                    let putCount = log.requests.filter { $0.httpMethod == "PUT" }.count
+                    if putCount == 1 {
+                        return .init(status: 500, json: #"{"code":"internal_error","message":"server exploded"}"#)
+                    }
+                    return .init(status: 204, headers: [:], body: Data())
+                default:
+                    return .init(status: 204, headers: [:], body: Data())
+                }
+            }
+            defer { MockURLProtocol.setHandler(nil) }
+
+            let store = ItemDetailStore()
+            await store.load(itemId: "m1", client: client())
+            #expect(store.state.value?.id == "m1")
+            #expect(!store.isFavorite)
+
+            await store.toggleFavorite(client: client())
+            #expect(!store.isFavorite)
+            #expect(store.favoriteError == "server exploded")
+            #expect(!store.isUpdatingFavorite)
+
+            store.clearFavoriteError()
+            #expect(store.favoriteError == nil)
+            await store.toggleFavorite(client: client())
+            #expect(store.isFavorite)
+            #expect(store.favoriteError == nil)
+
+            await store.toggleFavorite(client: client())
+            #expect(!store.isFavorite)
+            #expect(log.requests.compactMap(\.httpMethod) == ["GET", "PUT", "PUT", "DELETE"])
+        }
+
+        @Test("ItemDetailStore flags expired sessions")
+        func itemDetailAuthExpiry() async {
+            MockURLProtocol.setHandler { _ in
+                .init(status: 401, json: #"{"code":"unauthorized","message":"authentication required"}"#)
+            }
+            defer { MockURLProtocol.setHandler(nil) }
+
+            let store = ItemDetailStore()
+            await store.load(itemId: "m1", client: client())
+            #expect(store.authExpired)
+            #expect(store.state.value == nil)
+        }
+
+        @Test("SeasonDetailStore pages episodes by offset")
+        func seasonDetailPagination() async {
+            let log = RequestLog()
+            MockURLProtocol.setHandler { request in
+                log.append(request)
+                let path = request.url?.path ?? ""
+                if path == "/api/v1/seasons/sea1" {
+                    return .init(json: """
+                    {"season":{"id":"sea1","show_id":"s1","season_number":1,"name":"Arrival"},"show":{"id":"s1","title":"Harbor Lights"},"cast":[],"crew":[],"trailers":[],"genres":[]}
+                    """)
+                }
+                let components = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)
+                let offset = components?.queryItems?.first(where: { $0.name == "offset" })?.value ?? "0"
+                if offset == "0" {
+                    return .init(json: #"{"items":[{"id":"e1","library_id":"lib","title":"One","episode_number":1,"favorited":false},{"id":"e2","library_id":"lib","title":"Two","episode_number":2,"favorited":false}],"total":3,"offset":0,"limit":2,"next_cursor":null}"#)
+                }
+                return .init(json: #"{"items":[{"id":"e3","library_id":"lib","title":"Three","episode_number":3,"favorited":false}],"total":3,"offset":2,"limit":2,"next_cursor":null}"#)
+            }
+            defer { MockURLProtocol.setHandler(nil) }
+
+            let store = SeasonDetailStore(pageSize: 2)
+            await store.load(seasonId: "sea1", client: client())
+            #expect(store.state.value?.season.id == "sea1")
+            #expect(store.episodes.map(\.id) == ["e1", "e2"])
+            #expect(store.hasMore)
+
+            await store.loadMore(client: client())
+            #expect(store.episodes.map(\.id) == ["e1", "e2", "e3"])
+            #expect(!store.hasMore)
+            #expect(log.requests.count == 3)
         }
     }
 

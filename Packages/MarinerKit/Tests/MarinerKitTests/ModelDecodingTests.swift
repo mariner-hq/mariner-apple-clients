@@ -48,8 +48,9 @@ struct ModelDecodingTests {
         } else {
             Issue.record("expected a movie entry")
         }
-        if case let .tv(show) = feed.featured[1] {
+        if case let .tv(show, seasons) = feed.featured[1] {
             #expect(show.displayTitle == "Harbor Lights")
+            #expect(seasons.isEmpty)
         } else {
             Issue.record("expected a tv entry")
         }

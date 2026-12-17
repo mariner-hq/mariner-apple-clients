@@ -16,7 +16,12 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   and per-library Recently Added rails, preserving server order.
 - Authenticated artwork loading with in-memory caching and the Port Light
   fallback mark.
-- Libraries list and Account tab (profile, server, role, sign-out).
+- Libraries list with a paginated browse grid per library, sort control, and
+  keyset/offset pagination.
+- Item, show and season detail pages with backdrop/poster artwork, metadata,
+  overview, genres, credits, season rows, episode rows and favorite toggling
+  (with rollback on failure).
+- Account tab (profile, server, role, sign-out).
 - Mariner dark palette tokens and Port Light app mark/icons.
 - Shared `MarinerKit` package supporting iOS 18, macOS 15 and tvOS 18.
 - Harness: ADRs in `.agents/decisions/` with executable guards, scoped

@@ -1,9 +1,8 @@
 import MarinerKit
 import SwiftUI
 
-/// Lists the libraries the signed-in viewer can access. Browsing posters and
-/// detail pages arrive in the next milestone; the tab proves the shared home
-/// feed and palette tokens across screens.
+/// Lists the libraries the signed-in viewer can access. Each row pushes the
+/// shared browse grid scoped to that library.
 struct LibrariesView: View {
     let store: HomeStore
     let client: MarinerClient
@@ -17,8 +16,9 @@ struct LibrariesView: View {
                     .padding(.bottom, 32)
             }
             .scrollIndicators(.hidden)
-            .background(MarinerPalette.background.ignoresSafeArea())
+            .marinerScreenBackground()
             .toolbar(.hidden, for: .navigationBar)
+            .marinerDestinations(client: client)
             .refreshable {
                 await store.refresh(client: client)
             }
@@ -55,7 +55,10 @@ struct LibrariesView: View {
                 } else {
                     LazyVStack(spacing: 10) {
                         ForEach(feed.libraries) { library in
-                            LibraryRow(library: library)
+                            NavigationLink(value: AppRoute(library: library)) {
+                                LibraryRow(library: library)
+                            }
+                            .buttonStyle(.plain)
                         }
                     }
                 }
@@ -98,6 +101,10 @@ private struct LibraryRow: View {
                     .foregroundStyle(MarinerPalette.textMuted)
             }
             Spacer(minLength: 0)
+            Image(systemName: "chevron.right")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(MarinerPalette.textMuted)
+                .accessibilityHidden(true)
         }
         .padding(14)
         .background(

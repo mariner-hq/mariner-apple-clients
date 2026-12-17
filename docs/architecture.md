@@ -13,6 +13,7 @@ MarinerKit (shared Swift package -- iOS / macOS / tvOS)
   API/          MarinerClient (URLSession, async/await), MarinerError, ServerAddress
   Models/       Account + Home DTOs mirroring the server OpenAPI shapes
   Session/      SessionStore (@Observable @MainActor), KeychainSessionPersistence
+  Stores/       BrowseStore, Item/Show/Season detail stores (@Observable @MainActor)
   Design/       MarinerPalette (semantic tokens)
 ```
 
@@ -31,12 +32,19 @@ Decisions behind this layout are recorded in `.agents/decisions/` (read the
 - **ADR-008** -- change-scoped verification via `scripts/verify.sh`; see
   [testing.md](testing.md).
 
-- **Pages/views coordinate.** `HomeView`, `LibrariesView` and `AccountView`
-  render from `HomeStore` / `SessionStore` state; cards (`PosterCardView`,
-  `WideCardView`, `SpotlightCardView`) are pure prop views.
+- **Pages/views coordinate.** `HomeView`, `LibrariesView`, the detail pages
+  and `AccountView` render from shared stores; cards (`PosterCardView`,
+  `WideCardView`, `SpotlightCardView`), `DetailHeroView`, `DetailSectionView`,
+  `CastCrewSectionView`, `EpisodeRowView` and `SeasonRowView` are reusable
+  presentational views. Navigation is value-based through `AppRoute` and one
+  `.marinerDestinations(client:)` registration per tab stack.
 - **Server state lives in a store.** `HomeStore` owns the single
   `GET /api/v1/home` request; Home and Libraries read from it, avoiding
   per-card network fan-out. Server ordering is never re-ranked client-side.
+  Detail and browse state lives in shared `@MainActor @Observable` stores in
+  `MarinerKit/Stores` (`BrowseStore`, `ItemDetailStore`, `ShowDetailStore`,
+  `SeasonDetailStore`) so pagination, sort resets, favorite rollback and
+  session-expiry handling are tested without UI and reusable on macOS/tvOS.
 - **Session state lives at the session boundary.** `SessionStore` owns
   token/device/user, validates once per launch, and exposes
   `handleUnauthorized()` for 401s from authenticated requests.
@@ -55,6 +63,11 @@ Decisions behind this layout are recorded in `.agents/decisions/` (read the
 | `GET /api/v1/auth/me` | validate a restored session, refresh cached user |
 | `GET /api/v1/home` | `HomeResponse { libraries, featured, continue_watching, up_next, favorites, recently_added }` |
 | `POST /api/v1/auth/logout` | destroy the session (best-effort on sign-out) |
+| `POST /api/v1/browse` | one page of structured `LibraryEntry` rows (`scope`, `sorts`, `cursor`/`offset`, `limit`), preserving server keyset pagination |
+| `GET /api/v1/items/{id}` | item detail with effective metadata, credits, genres, companies and trailers |
+| `GET /api/v1/shows/{id}` | show detail with seasons and aggregated cast/crew/genres/companies |
+| `GET /api/v1/seasons/{id}` + `/seasons/{id}/items` | season detail plus offset-paginated episodes |
+| `PUT`/`DELETE /api/v1/favorites/{itemId}` | idempotent watchlist toggle from item detail |
 | `GET /api/v1/.../images/{kind}` | authenticated artwork bytes; relative paths resolved against the server base URL |
 
 `MediaItem` exposes `progressFraction` / `remainingSeconds` only for finite,

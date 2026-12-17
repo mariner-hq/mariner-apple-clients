@@ -73,6 +73,20 @@ final class RequestBox: @unchecked Sendable {
     }
 }
 
+/// Thread-safe recorder for tests that issue more than one request.
+final class RequestLog: @unchecked Sendable {
+    private let lock = NSLock()
+    private var storage: [URLRequest] = []
+
+    var requests: [URLRequest] {
+        lock.withLock { storage }
+    }
+
+    func append(_ request: URLRequest) {
+        lock.withLock { storage.append(request) }
+    }
+}
+
 /// Reads the body of a URLRequest whether URLSession delivered it as
 /// `httpBody` or a stream.
 func requestBodyData(_ request: URLRequest) -> Data {

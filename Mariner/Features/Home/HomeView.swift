@@ -14,8 +14,9 @@ struct HomeView: View {
                     .padding(.bottom, 32)
             }
             .scrollIndicators(.hidden)
-            .background(MarinerPalette.background.ignoresSafeArea())
+            .marinerScreenBackground()
             .toolbar(.hidden, for: .navigationBar)
+            .marinerDestinations(client: client)
             .refreshable {
                 await store.refresh(client: client)
             }
@@ -125,15 +126,18 @@ private struct HomeFeedView: View {
                 )
             } else {
                 if let spotlight {
-                    SpotlightCardView(
-                        label: spotlight.label,
-                        title: spotlight.title,
-                        subtitle: spotlight.subtitle,
-                        overview: spotlight.overview,
-                        artPath: spotlight.artPath,
-                        progress: spotlight.progress,
-                        client: client
-                    )
+                    NavigationLink(value: spotlight.route) {
+                        SpotlightCardView(
+                            label: spotlight.label,
+                            title: spotlight.title,
+                            subtitle: spotlight.subtitle,
+                            overview: spotlight.overview,
+                            artPath: spotlight.artPath,
+                            progress: spotlight.progress,
+                            client: client
+                        )
+                    }
+                    .buttonStyle(.plain)
                 }
 
                 rows
@@ -149,7 +153,8 @@ private struct HomeFeedView: View {
                 subtitle: item.contextLabel,
                 overview: item.overview,
                 artPath: item.backdropUrl ?? item.posterUrl,
-                progress: item.progressFraction
+                progress: item.progressFraction,
+                route: AppRoute(item: item)
             )
         }
         if let show = feed.spotlightShow {
@@ -159,7 +164,8 @@ private struct HomeFeedView: View {
                 subtitle: ["TV", show.year.map(String.init)].compactMap { $0 }.joined(separator: " · "),
                 overview: show.overview,
                 artPath: show.backdropUrl ?? show.posterUrl,
-                progress: nil
+                progress: nil,
+                route: AppRoute(show: show)
             )
         }
         if let movie = feed.spotlightFeaturedItem {
@@ -169,7 +175,8 @@ private struct HomeFeedView: View {
                 subtitle: movie.contextLabel,
                 overview: movie.overview,
                 artPath: movie.backdropUrl ?? movie.posterUrl,
-                progress: nil
+                progress: nil,
+                route: AppRoute(item: movie)
             )
         }
         return nil
@@ -182,34 +189,52 @@ private struct HomeFeedView: View {
         let continueWatching = feed.continueWatching.filter { $0.id != promotedID }
         if !continueWatching.isEmpty {
             MediaRowView(title: "Continue watching", items: continueWatching) { item in
-                WideCardView(item: item, client: client)
+                NavigationLink(value: AppRoute(item: item)) {
+                    WideCardView(item: item, client: client)
+                }
+                .buttonStyle(.plain)
             }
         }
 
         let upNext = feed.upNext.filter { $0.id != promotedID }
         if !upNext.isEmpty {
             MediaRowView(title: "Up next", items: upNext) { item in
-                WideCardView(item: item, client: client)
+                NavigationLink(value: AppRoute(item: item)) {
+                    WideCardView(item: item, client: client)
+                }
+                .buttonStyle(.plain)
             }
         }
 
         let featured = feed.featured.filter { $0.id != promotedID }
         if !featured.isEmpty {
             MediaRowView(title: "Featured", items: featured) { entry in
-                PosterCardView(data: entry.posterCardData, client: client)
+                NavigationLink(value: AppRoute(entry: entry)) {
+                    PosterCardView(data: entry.posterCardData, client: client)
+                        .frame(width: 132, alignment: .leading)
+                }
+                .buttonStyle(.plain)
             }
         }
 
         if !feed.favorites.isEmpty {
             MediaRowView(title: "My favorites", items: feed.favorites) { item in
-                PosterCardView(data: item.posterCardData, client: client)
+                NavigationLink(value: AppRoute(item: item)) {
+                    PosterCardView(data: item.posterCardData, client: client)
+                        .frame(width: 132, alignment: .leading)
+                }
+                .buttonStyle(.plain)
             }
         }
 
         ForEach(feed.recentlyAdded) { row in
             if !row.recentlyAdded.isEmpty {
                 MediaRowView(title: row.library.name, items: row.recentlyAdded) { entry in
-                    PosterCardView(data: entry.posterCardData, client: client)
+                    NavigationLink(value: AppRoute(entry: entry)) {
+                        PosterCardView(data: entry.posterCardData, client: client)
+                            .frame(width: 132, alignment: .leading)
+                    }
+                    .buttonStyle(.plain)
                 }
             }
         }
@@ -223,4 +248,5 @@ private struct SpotlightData {
     let overview: String?
     let artPath: String?
     let progress: Double?
+    let route: AppRoute
 }

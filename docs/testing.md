@@ -83,6 +83,8 @@ reviewed, not machine-enforced.
   - `NetworkTests/ClientTests` -- login request/body/device-cookie extraction, bearer + device headers, base-path resolution, 401 (session vs login credentials), 429 Retry-After, 422 server message, TLS mismatch hint, external image credential isolation.
   - `NetworkTests/SessionStoreTests` -- sign-in/persist/sign-out, invalid address rejection, restore, validation refresh, expiry clearing, offline retention.
   - `MarinerPaletteTests` -- hex parity of every baseline token with `themes/mariner-dark.json`.
+  - `BrowseAndDetailModelTests` -- browse pages, TV entry subtrees, item/show/season detail decoding, browse request encoding, formatting helpers.
+  - `NetworkTests/StoreTests` -- `BrowseStore` cursor/offset pagination, dedupe, sort reset; `ItemDetailStore` favorite rollback/auth expiry; `SeasonDetailStore` episode paging.
 
 When adding a client method: add a fixture decode test + a request/response
 test in the `Network` suite. When adding a pure view-model rule: put it in

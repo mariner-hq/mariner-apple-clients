@@ -2,6 +2,12 @@ import MarinerKit
 import SwiftUI
 import UIKit
 
+/// What to render while artwork loads, is absent, or fails.
+enum RemoteImagePlaceholder {
+    case artwork
+    case initials(String)
+}
+
 /// In-memory cache on top of URLSession's HTTP cache so scrolled rows do not
 /// re-decode the same artwork.
 @MainActor
@@ -24,11 +30,12 @@ final class ImageMemoryCache {
 
 /// Fetches artwork through the authenticated Mariner client (relative
 /// `/api/v1/.../images/...` routes need the bearer token) and falls back to
-/// the Port Light placeholder when art is absent or fails to load.
+/// the Port Light placeholder or person initials when art is absent.
 struct RemoteImage: View {
     let path: String?
     let client: MarinerClient
     var contentMode: ContentMode = .fill
+    var placeholder: RemoteImagePlaceholder = .artwork
 
     @State private var image: UIImage?
 
@@ -42,13 +49,23 @@ struct RemoteImage: View {
                         .frame(width: proxy.size.width, height: proxy.size.height)
                         .clipped()
                 } else {
-                    MissingArtworkView()
+                    placeholderView
                 }
             }
             .frame(width: proxy.size.width, height: proxy.size.height)
         }
         .task(id: path) {
             await load()
+        }
+    }
+
+    @ViewBuilder
+    private var placeholderView: some View {
+        switch placeholder {
+        case .artwork:
+            MissingArtworkView()
+        case let .initials(initials):
+            InitialsAvatarView(initials: initials)
         }
     }
 
@@ -67,7 +84,7 @@ struct RemoteImage: View {
             ImageMemoryCache.shared.store(decoded, for: path)
             image = decoded
         } catch {
-            // Keep the Port Light placeholder.
+            // Keep the placeholder.
         }
     }
 }

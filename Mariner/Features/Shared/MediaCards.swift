@@ -46,7 +46,7 @@ extension LibraryEntry {
                 aspect: 1,
                 progress: nil
             )
-        case let .tv(show):
+        case let .tv(show, _):
             PosterCardData(
                 id: show.id,
                 title: show.displayTitle,
@@ -59,11 +59,11 @@ extension LibraryEntry {
     }
 }
 
-/// Poster-shaped card used in horizontal rails.
+/// Poster-shaped card sized by its container: rails constrain width, grids
+/// let columns decide. Aspect ratios come from the entry kind.
 struct PosterCardView: View {
     let data: PosterCardData
     let client: MarinerClient
-    var width: CGFloat = 132
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -76,7 +76,6 @@ struct PosterCardView: View {
                         .padding(.bottom, 6)
                 }
             }
-            .frame(width: width, height: width / data.aspect)
             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             .background(
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
@@ -99,7 +98,7 @@ struct PosterCardView: View {
                     .lineLimit(1)
             }
         }
-        .frame(width: width, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(accessibilityLabel)
     }

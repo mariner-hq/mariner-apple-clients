@@ -42,7 +42,7 @@ This repository is the iOS app, and it needs a Mariner server to talk to.
 
 Open `Mariner.xcodeproj` in Xcode 27 or newer and press **Run** (⌘R). On first launch, enter your server address (for example `http://localhost:7797` on the simulator), your username, and your password. Your server address and session stay on your device; your password is never stored.
 
-**What works today:** sign-in and encrypted Keychain session restore, the server-ordered Home feed (Continue Watching spotlight, Up Next, Featured, Favorites, per-library Recently Added), authenticated artwork, the Libraries list, and your Account with sign-out. Library browsing, search, playback, subtitles, watch-together rooms and downloads are next.
+**What works today:** sign-in and encrypted Keychain session restore, the server-ordered Home feed (Continue Watching spotlight, Up Next, Featured, Favorites, per-library Recently Added), authenticated artwork, the Libraries list with paginated browse grids and sorting, item/show/season detail pages with credits, genres and favorite toggling, and your Account with sign-out. Search, playback, subtitles, watch-together rooms and downloads are next.
 
 <details>
 <summary><strong>Explore the rest of Mariner</strong></summary>

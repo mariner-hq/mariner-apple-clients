@@ -1,9 +1,9 @@
 import Foundation
 
-// Models mirror the generated OpenAPI shapes for the endpoints this milestone
-// uses (`POST /auth/login`, `GET /auth/me`, `GET /home`). Fields the client
-// does not read yet are intentionally omitted: synthesized Codable ignores
-// unknown JSON keys, so the server can add fields without breaking the client.
+// Models mirror the generated OpenAPI shapes for the endpoints this client
+// consumes. Fields the client does not read yet are intentionally omitted:
+// synthesized Codable ignores unknown JSON keys, so the server can add fields
+// without breaking the client.
 
 /// A library the signed-in viewer can access.
 public struct MediaLibrary: Decodable, Sendable, Hashable, Identifiable {
@@ -47,6 +47,23 @@ public struct MediaLibrary: Decodable, Sendable, Hashable, Identifiable {
 public struct GenreSummary: Decodable, Sendable, Hashable, Identifiable {
     public let id: String
     public let name: String
+
+    public init(id: String, name: String) {
+        self.id = id
+        self.name = name
+    }
+}
+
+public struct CompanySummary: Decodable, Sendable, Hashable, Identifiable {
+    public let id: String
+    public let name: String
+    public let slug: String?
+
+    public init(id: String, name: String, slug: String? = nil) {
+        self.id = id
+        self.name = name
+        self.slug = slug
+    }
 }
 
 public struct CastSummary: Decodable, Sendable, Hashable, Identifiable {
@@ -54,7 +71,24 @@ public struct CastSummary: Decodable, Sendable, Hashable, Identifiable {
     public let personId: String
     public let name: String
     public let characterName: String?
+    public let billingOrder: Int?
     public let headshotUrl: String?
+
+    public init(
+        id: String,
+        personId: String,
+        name: String,
+        characterName: String? = nil,
+        billingOrder: Int? = nil,
+        headshotUrl: String? = nil
+    ) {
+        self.id = id
+        self.personId = personId
+        self.name = name
+        self.characterName = characterName
+        self.billingOrder = billingOrder
+        self.headshotUrl = headshotUrl
+    }
 }
 
 public struct CrewSummary: Decodable, Sendable, Hashable, Identifiable {
@@ -63,6 +97,42 @@ public struct CrewSummary: Decodable, Sendable, Hashable, Identifiable {
     public let name: String
     public let job: String
     public let headshotUrl: String?
+
+    public init(
+        id: String,
+        personId: String,
+        name: String,
+        job: String,
+        headshotUrl: String? = nil
+    ) {
+        self.id = id
+        self.personId = personId
+        self.name = name
+        self.job = job
+        self.headshotUrl = headshotUrl
+    }
+}
+
+public struct TrailerSummary: Decodable, Sendable, Hashable {
+    public let isOfficial: Bool
+    public let kind: String?
+    public let name: String?
+    public let site: String?
+    public let url: String?
+
+    public init(
+        isOfficial: Bool,
+        kind: String? = nil,
+        name: String? = nil,
+        site: String? = nil,
+        url: String? = nil
+    ) {
+        self.isOfficial = isOfficial
+        self.kind = kind
+        self.name = name
+        self.site = site
+        self.url = url
+    }
 }
 
 /// A playback item (movie, episode, or music track) with its effective
@@ -89,6 +159,19 @@ public struct MediaItem: Decodable, Sendable, Hashable, Identifiable {
     public let genres: [GenreSummary]?
     public let cast: [CastSummary]?
     public let crew: [CrewSummary]?
+    public let tagline: String?
+    public let releaseDate: String?
+    public let voteAverage: Double?
+    public let voteCount: Int?
+    public let marinerScore: Double?
+    public let marinerPopularity: Double?
+    public let originalLanguage: String?
+    public let originalCountry: String?
+    public let status: String?
+    public let budget: Int?
+    public let revenue: Int?
+    public let companies: [CompanySummary]?
+    public let trailers: [TrailerSummary]?
 
     public init(
         id: String,
@@ -111,7 +194,20 @@ public struct MediaItem: Decodable, Sendable, Hashable, Identifiable {
         favorited: Bool = false,
         genres: [GenreSummary]? = nil,
         cast: [CastSummary]? = nil,
-        crew: [CrewSummary]? = nil
+        crew: [CrewSummary]? = nil,
+        tagline: String? = nil,
+        releaseDate: String? = nil,
+        voteAverage: Double? = nil,
+        voteCount: Int? = nil,
+        marinerScore: Double? = nil,
+        marinerPopularity: Double? = nil,
+        originalLanguage: String? = nil,
+        originalCountry: String? = nil,
+        status: String? = nil,
+        budget: Int? = nil,
+        revenue: Int? = nil,
+        companies: [CompanySummary]? = nil,
+        trailers: [TrailerSummary]? = nil
     ) {
         self.id = id
         self.libraryId = libraryId
@@ -134,6 +230,19 @@ public struct MediaItem: Decodable, Sendable, Hashable, Identifiable {
         self.genres = genres
         self.cast = cast
         self.crew = crew
+        self.tagline = tagline
+        self.releaseDate = releaseDate
+        self.voteAverage = voteAverage
+        self.voteCount = voteCount
+        self.marinerScore = marinerScore
+        self.marinerPopularity = marinerPopularity
+        self.originalLanguage = originalLanguage
+        self.originalCountry = originalCountry
+        self.status = status
+        self.budget = budget
+        self.revenue = revenue
+        self.companies = companies
+        self.trailers = trailers
     }
 
     public var displayTitle: String {
@@ -145,8 +254,8 @@ public struct MediaItem: Decodable, Sendable, Hashable, Identifiable {
     /// "S1 E4 · Show" for episodes, year for movies, nil when unknown.
     public var contextLabel: String? {
         var parts: [String] = []
-        if let seasonNumber, let episodeNumber {
-            parts.append("S\(seasonNumber) E\(episodeNumber)")
+        if let code = MediaFormatting.episodeCode(season: seasonNumber, episode: episodeNumber) {
+            parts.append(code)
         }
         if seasonNumber != nil || episodeNumber != nil,
            let showTitle = showTitle?.trimmedNonEmpty {
@@ -171,6 +280,15 @@ public struct MediaItem: Decodable, Sendable, Hashable, Identifiable {
         else { return nil }
         return duration - position
     }
+
+    /// Human-facing metadata chips for the detail hero (year, rating, runtime).
+    public var detailMetadata: [String] {
+        MediaFormatting.metadata(
+            year: year,
+            contentRating: contentRating,
+            runtimeMinutes: runtime
+        )
+    }
 }
 
 /// A TV show as exposed by the API.
@@ -183,6 +301,16 @@ public struct Show: Decodable, Sendable, Hashable, Identifiable {
     public let posterUrl: String?
     public let backdropUrl: String?
     public let contentRating: String?
+    public let status: String?
+    public let originalLanguage: String?
+    public let originalCountry: String?
+    public let originalNetwork: String?
+    public let averageRuntime: Int?
+    public let firstAired: Int?
+    public let lastAired: Int?
+    public let nextAired: Int?
+    public let marinerScore: Double?
+    public let marinerPopularity: Double?
 
     public init(
         id: String,
@@ -192,7 +320,17 @@ public struct Show: Decodable, Sendable, Hashable, Identifiable {
         overview: String? = nil,
         posterUrl: String? = nil,
         backdropUrl: String? = nil,
-        contentRating: String? = nil
+        contentRating: String? = nil,
+        status: String? = nil,
+        originalLanguage: String? = nil,
+        originalCountry: String? = nil,
+        originalNetwork: String? = nil,
+        averageRuntime: Int? = nil,
+        firstAired: Int? = nil,
+        lastAired: Int? = nil,
+        nextAired: Int? = nil,
+        marinerScore: Double? = nil,
+        marinerPopularity: Double? = nil
     ) {
         self.id = id
         self.libraryId = libraryId
@@ -202,10 +340,33 @@ public struct Show: Decodable, Sendable, Hashable, Identifiable {
         self.posterUrl = posterUrl
         self.backdropUrl = backdropUrl
         self.contentRating = contentRating
+        self.status = status
+        self.originalLanguage = originalLanguage
+        self.originalCountry = originalCountry
+        self.originalNetwork = originalNetwork
+        self.averageRuntime = averageRuntime
+        self.firstAired = firstAired
+        self.lastAired = lastAired
+        self.nextAired = nextAired
+        self.marinerScore = marinerScore
+        self.marinerPopularity = marinerPopularity
     }
 
     public var displayTitle: String {
         title.trimmedNonEmpty ?? "Untitled"
+    }
+
+    /// Human-facing metadata chips for the detail hero.
+    public var detailMetadata: [String] {
+        var parts: [String] = []
+        if let year { parts.append(String(year)) }
+        if let contentRating = contentRating?.trimmedNonEmpty { parts.append(contentRating) }
+        if let status = status?.trimmedNonEmpty { parts.append(status) }
+        if let runtime = MediaFormatting.runtimeText(minutes: averageRuntime) {
+            parts.append(runtime)
+        }
+        if let network = originalNetwork?.trimmedNonEmpty { parts.append(network) }
+        return parts
     }
 }
 
@@ -213,12 +374,13 @@ public struct Show: Decodable, Sendable, Hashable, Identifiable {
 public enum LibraryEntry: Decodable, Sendable, Hashable, Identifiable {
     case movie(MediaItem)
     case music(MediaItem)
-    case tv(Show)
+    case tv(show: Show, seasons: [SeasonEntry])
 
     private enum CodingKeys: String, CodingKey {
         case kind
         case item
         case show
+        case seasons
     }
 
     public init(from decoder: Decoder) throws {
@@ -230,7 +392,10 @@ public enum LibraryEntry: Decodable, Sendable, Hashable, Identifiable {
         case "music":
             self = .music(try container.decode(MediaItem.self, forKey: .item))
         case "tv":
-            self = .tv(try container.decode(Show.self, forKey: .show))
+            self = .tv(
+                show: try container.decode(Show.self, forKey: .show),
+                seasons: try container.decode([SeasonEntry].self, forKey: .seasons)
+            )
         default:
             throw DecodingError.dataCorruptedError(
                 forKey: .kind,
@@ -243,42 +408,42 @@ public enum LibraryEntry: Decodable, Sendable, Hashable, Identifiable {
     public var id: String {
         switch self {
         case let .movie(item), let .music(item): item.id
-        case let .tv(show): show.id
+        case let .tv(show, _): show.id
         }
     }
 
     public var displayTitle: String {
         switch self {
         case let .movie(item), let .music(item): item.displayTitle
-        case let .tv(show): show.displayTitle
+        case let .tv(show, _): show.displayTitle
         }
     }
 
     public var year: Int? {
         switch self {
         case let .movie(item), let .music(item): item.year
-        case let .tv(show): show.year
+        case let .tv(show, _): show.year
         }
     }
 
     public var posterUrl: String? {
         switch self {
         case let .movie(item), let .music(item): item.posterUrl
-        case let .tv(show): show.posterUrl
+        case let .tv(show, _): show.posterUrl
         }
     }
 
     public var backdropUrl: String? {
         switch self {
         case let .movie(item), let .music(item): item.backdropUrl
-        case let .tv(show): show.backdropUrl
+        case let .tv(show, _): show.backdropUrl
         }
     }
 
     public var overview: String? {
         switch self {
         case let .movie(item), let .music(item): item.overview
-        case let .tv(show): show.overview
+        case let .tv(show, _): show.overview
         }
     }
 }
@@ -319,8 +484,7 @@ public struct HomeResponse: Decodable, Sendable, Hashable {
     public var hasLibraries: Bool { !libraries.isEmpty }
     public var hasItems: Bool { libraries.contains { $0.itemCount > 0 } }
 
-    /// First in-progress video with a usable position, else first video
-    /// featured entry, mirroring the Hearth spotlight priority.
+    /// First in-progress video with a usable position.
     public var spotlightItem: MediaItem? {
         continueWatching.first { $0.progressFraction != nil }
     }
@@ -328,7 +492,7 @@ public struct HomeResponse: Decodable, Sendable, Hashable {
     public var spotlightShow: Show? {
         guard spotlightItem == nil else { return nil }
         return featured.lazy.compactMap { entry -> Show? in
-            if case let .tv(show) = entry { return show }
+            if case let .tv(show, _) = entry { return show }
             return nil
         }.first
     }
