@@ -184,6 +184,58 @@ struct DetailInfoRow: View {
     }
 }
 
+/// Trailer links with a safe external URL check; empty sections are hidden.
+struct TrailersSectionView: View {
+    let trailers: [TrailerSummary]
+
+    private var playable: [(url: URL, title: String)] {
+        trailers.compactMap { trailer in
+            guard let raw = trailer.url?.trimmedNonEmpty,
+                  let url = URL(string: raw),
+                  let scheme = url.scheme?.lowercased(),
+                  scheme == "http" || scheme == "https"
+            else { return nil }
+            let title = trailer.name?.trimmedNonEmpty
+                ?? trailer.kind?.trimmedNonEmpty
+                ?? strings.detail.trailers
+            return (url, title)
+        }
+    }
+
+    var body: some View {
+        if !playable.isEmpty {
+            DetailSectionView(title: strings.detail.trailers) {
+                DetailCardView {
+                    VStack(alignment: .leading, spacing: 10) {
+                        ForEach(Array(playable.enumerated()), id: \.offset) { index, item in
+                            if index > 0 {
+                                Divider().overlay(MarinerPalette.outlineVariant.opacity(0.35))
+                            }
+                            Link(destination: item.url) {
+                                HStack(spacing: 10) {
+                                    Image(systemName: "play.rectangle.fill")
+                                        .foregroundStyle(MarinerPalette.accent)
+                                    Text(item.title)
+                                        .font(.subheadline.weight(.medium))
+                                        .foregroundStyle(MarinerPalette.textFoam)
+                                        .lineLimit(2)
+                                        .multilineTextAlignment(.leading)
+                                    Spacer(minLength: 8)
+                                    Image(systemName: "arrow.up.right.square")
+                                        .font(.caption)
+                                        .foregroundStyle(MarinerPalette.textMuted)
+                                }
+                                .frame(minHeight: 44)
+                            }
+                            .accessibilityLabel(item.title)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 struct GenreChipRow: View {
     let genres: [GenreSummary]
 

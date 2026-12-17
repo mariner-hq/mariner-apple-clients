@@ -55,6 +55,7 @@ struct ItemDetailView: View {
         case let .loaded(item):
             ItemDetailContent(
                 item: item,
+                technicalInfo: store.technicalInfo,
                 isFavorite: store.isFavorite,
                 isUpdatingFavorite: store.isUpdatingFavorite,
                 client: client,
@@ -68,6 +69,7 @@ struct ItemDetailView: View {
 
 private struct ItemDetailContent: View {
     let item: MediaItem
+    let technicalInfo: TechnicalInfo?
     let isFavorite: Bool
     let isUpdatingFavorite: Bool
     let client: MarinerClient
@@ -99,6 +101,12 @@ private struct ItemDetailContent: View {
             }
 
             GenreChipRow(genres: item.genres ?? [])
+
+            if let technicalInfo {
+                PlaybackInfoSectionView(technicalInfo: technicalInfo)
+            }
+
+            TrailersSectionView(trailers: item.trailers ?? [])
 
             if !detailRows.isEmpty {
                 DetailSectionView(title: strings.detail.details) {
@@ -140,5 +148,43 @@ private struct ItemDetailContent: View {
             rows.append((strings.detail.studio, companies.joined(separator: ", ")))
         }
         return rows
+    }
+}
+
+private struct PlaybackInfoSectionView: View {
+    let technicalInfo: TechnicalInfo
+
+    var body: some View {
+        let plan = PlaybackPlanner.plan(for: technicalInfo)
+        DetailSectionView(title: strings.detail.playback) {
+            DetailCardView {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(plan.mode == .direct ? strings.player.directPlay : strings.player.adaptiveStream)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(MarinerPalette.accent)
+                    if let summary = technicalLine(technicalInfo.summary) {
+                        Text(summary)
+                            .font(.caption)
+                            .foregroundStyle(MarinerPalette.textMuted)
+                    }
+                }
+            }
+        }
+    }
+
+    private func technicalLine(_ summary: TechnicalSummary?) -> String? {
+        guard let summary else { return nil }
+        var parts: [String] = []
+        if let video = summary.videoCodec?.trimmedNonEmpty { parts.append(video.uppercased()) }
+        if let audio = summary.audioCodec?.trimmedNonEmpty { parts.append(audio.uppercased()) }
+        if let width = summary.resolutionWidth, let height = summary.resolutionHeight {
+            parts.append("\(width)x\(height)")
+        }
+        if let duration = summary.durationSeconds, duration > 0 {
+            if let runtime = MediaFormatting.runtimeText(minutes: Int(duration / 60)) {
+                parts.append(runtime)
+            }
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 }

@@ -101,7 +101,9 @@ extension AppStrings {
             genres: "الأنواع",
             cast: "طاقم التمثيل",
             crew: "طاقم العمل",
-            episodeNumberFormat: "ح%d"
+            episodeNumberFormat: "ح%d",
+            trailers: "الإعلانات",
+            playback: "التشغيل"
         ),
         more: More(search: "بحث", genres: "الأنواع", people: "الأشخاص", favorites: "المفضلة"),
         search: Search(

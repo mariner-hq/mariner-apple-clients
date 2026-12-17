@@ -86,6 +86,8 @@ private struct ShowDetailContent: View {
                 }
             }
 
+            TrailersSectionView(trailers: detail.trailers)
+
             if !detail.companies.isEmpty {
                 DetailSectionView(title: strings.detail.production) {
                     DetailCardView {

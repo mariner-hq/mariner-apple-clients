@@ -168,6 +168,8 @@ public struct AppStrings: Sendable {
         public let cast: String
         public let crew: String
         public let episodeNumberFormat: String
+        public let trailers: String
+        public let playback: String
     }
 
     public struct Account: Sendable {
@@ -422,7 +424,9 @@ public struct AppStrings: Sendable {
             genres: "Genres",
             cast: "Cast",
             crew: "Crew",
-            episodeNumberFormat: "E%d"
+            episodeNumberFormat: "E%d",
+            trailers: "Trailers",
+            playback: "Playback"
         ),
         more: More(search: "Search", genres: "Genres", people: "People", favorites: "Favorites"),
         search: Search(

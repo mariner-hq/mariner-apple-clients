@@ -101,7 +101,9 @@ extension AppStrings {
             genres: "Genres",
             cast: "Besetzung",
             crew: "Crew",
-            episodeNumberFormat: "E%d"
+            episodeNumberFormat: "E%d",
+            trailers: "Trailer",
+            playback: "Wiedergabe"
         ),
         more: More(search: "Suche", genres: "Genres", people: "Personen", favorites: "Favoriten"),
         search: Search(

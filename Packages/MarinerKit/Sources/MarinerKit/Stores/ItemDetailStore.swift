@@ -10,6 +10,7 @@ public final class ItemDetailStore {
     public private(set) var isUpdatingFavorite = false
     public private(set) var favoriteError: String?
     public private(set) var authExpired = false
+    public private(set) var technicalInfo: TechnicalInfo?
 
     private var loadedId: String?
 
@@ -21,12 +22,20 @@ public final class ItemDetailStore {
 
         loadedId = itemId
         state = .loading
+        technicalInfo = nil
         do {
             let item = try await client.item(id: itemId)
             state = .loaded(item)
             isFavorite = item.favorited
             favoriteError = nil
             authExpired = false
+            do {
+                technicalInfo = try await client.technicalInfo(itemId: itemId)
+            } catch MarinerError.unauthorized {
+                authExpired = true
+            } catch {
+                technicalInfo = nil
+            }
         } catch MarinerError.unauthorized {
             authExpired = true
             state = .failed((MarinerError.unauthorized as Error).localizedDescription)

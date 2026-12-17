@@ -785,7 +785,7 @@ struct NetworkTests {
 
             await store.toggleFavorite(client: client())
             #expect(!store.isFavorite)
-            #expect(log.requests.compactMap(\.httpMethod) == ["GET", "PUT", "PUT", "DELETE"])
+            #expect(log.requests.compactMap(\.httpMethod) == ["GET", "GET", "PUT", "PUT", "DELETE"])
         }
 
         @Test("ItemDetailStore flags expired sessions")
