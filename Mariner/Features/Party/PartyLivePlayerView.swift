@@ -35,6 +35,9 @@ struct PartyLivePlayerView: View {
                 if model.isBuffering {
                     bufferingOverlay
                 }
+                if !model.isPlaying && !model.isBuffering {
+                    pausedCard
+                }
                 playerControls
             }
         }
@@ -78,6 +81,42 @@ struct PartyLivePlayerView: View {
             .padding(18)
             .background(Circle().fill(MarinerPalette.overlayScrim))
             .accessibilityLabel(strings.player.bufferingAccessibility)
+    }
+
+    private var pausedCard: some View {
+        let myId = session.currentSession?.user.id
+        let pausedBy = model.detail?.transport?.pausedBy
+        let title: String = {
+            guard let pausedBy else { return strings.party.pausedTitle }
+            if pausedBy.userId == myId { return strings.party.youPaused }
+            return String(format: strings.party.pausedByFormat, pausedBy.displayName)
+        }()
+        return VStack(spacing: 12) {
+            Image(systemName: "pause.circle.fill")
+                .font(.system(size: 34))
+                .foregroundStyle(MarinerPalette.onMedia)
+            Text(title)
+                .font(.headline)
+                .foregroundStyle(MarinerPalette.onMedia)
+                .multilineTextAlignment(.center)
+            Button {
+                Task { await model.togglePlayback() }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "play.fill")
+                    Text(strings.party.resumeTogether)
+                }
+            }
+            .buttonStyle(PrimaryButtonStyle())
+            .frame(maxWidth: 220)
+        }
+        .padding(20)
+        .frame(maxWidth: 320)
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(MarinerPalette.overlayScrim)
+        )
+        .padding(.horizontal, 24)
     }
 
     private var endedOverlay: some View {

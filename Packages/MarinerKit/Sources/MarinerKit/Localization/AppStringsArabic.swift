@@ -239,7 +239,11 @@ extension AppStrings {
             startedByFormat: "بدأها %@",
             chatTitle: "الدردشة",
             chatPlaceholder: "راسل الغرفة",
-            send: "إرسال"
+            send: "إرسال",
+            pausedByFormat: "%@ أوقف مؤقتاً",
+            youPaused: "أوقفت مؤقتاً",
+            pausedTitle: "متوقف مؤقتاً",
+            resumeTogether: "استئناف معاً"
         ),
         downloads: Downloads(
             title: "التنزيلات",

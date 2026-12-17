@@ -239,7 +239,11 @@ extension AppStrings {
             startedByFormat: "Iniciada por %@",
             chatTitle: "Chat",
             chatPlaceholder: "Mensagem para a sala",
-            send: "Enviar"
+            send: "Enviar",
+            pausedByFormat: "%@ pausou",
+            youPaused: "Você pausou",
+            pausedTitle: "Pausado",
+            resumeTogether: "Retomar juntos"
         ),
         downloads: Downloads(
             title: "Downloads",

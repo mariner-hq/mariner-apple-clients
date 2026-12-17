@@ -117,6 +117,10 @@ public struct AppStrings: Sendable {
         public let chatTitle: String
         public let chatPlaceholder: String
         public let send: String
+        public let pausedByFormat: String
+        public let youPaused: String
+        public let pausedTitle: String
+        public let resumeTogether: String
     }
 
     public struct SmartPlaylists: Sendable {

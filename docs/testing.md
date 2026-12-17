@@ -97,6 +97,16 @@ reviewed, not machine-enforced.
   - Locale network test -- `GET /api/v1/locale/boot.js` fetch and parse.
   - AppStrings completeness test -- every field of all six locale catalogues is non-empty and interpolation methods produce output.
   - Preferences network test -- list, set and delete `interface.language` through `/api/v1/me/preferences`.
+  - `PreferencesTests` -- typed preference values with bounds, derived `PlaybackPreferences`.
+  - `CollectionsAndActivityTests` -- collection summaries with membership probe and activity feed decoding.
+  - `CollectionTargetTests` -- item/show collection targets and snake_case request encoding.
+  - `DownloadsTests` -- download records/progress, options tiers/codecs/original, offline folder mapping.
+  - `BrowseFilterTests` -- clause/group filter encoding and browse request filter inclusion.
+  - `PartyAndPlaylistTests` -- room SSE event parsing, party detail merging/chat dedupe, saved filter decoding, smart playlist request encoding.
+  - Viewer management network test -- profile update, password change, stats, devices/revoke, PIN override 401 mapping.
+  - Collections/activity/smart playlist network test -- collection CRUD + item/show membership, activity feed, smart playlist CRUD and items.
+  - Party network test -- list/create/join/ready/start/chat/control/leave and SSE event stream parsing.
+  - Store tests for `PreferencesStore`, `DownloadsStore` (local file materialize/delete) and `PartiesStore` (lobby actions).
 
 When adding a client method: add a fixture decode test + a request/response
 test in the `Network` suite. When adding a pure view-model rule: put it in

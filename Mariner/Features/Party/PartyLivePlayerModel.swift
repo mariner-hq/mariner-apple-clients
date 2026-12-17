@@ -39,6 +39,7 @@ final class PartyLivePlayerModel {
     @ObservationIgnored private var shouldPlay = true
     @ObservationIgnored private var tornDown = false
     @ObservationIgnored private var leftParty = false
+    @ObservationIgnored private let systemIntegration = PlayerSystemIntegration()
 
     private static let headerFieldsKey = "AVURLAssetHTTPHeaderFieldsKey"
 
@@ -57,6 +58,7 @@ final class PartyLivePlayerModel {
             guard !Task.isCancelled, !tornDown else { return }
             detail = fetched
             duration = fetched.durationSeconds
+            configureSystemIntegration()
             guard let transport = fetched.transport,
                   let session = transport.session
             else {
@@ -180,6 +182,7 @@ final class PartyLivePlayerModel {
                 let clamped = self.duration > 0 ? min(max(0, media), self.duration) : max(0, media)
                 self.position = clamped
                 if self.isBuffering { self.isBuffering = false }
+                self.updateNowPlaying()
             }
         }
     }
@@ -222,11 +225,13 @@ final class PartyLivePlayerModel {
         case .playing:
             isPlaying = true
             isBuffering = false
+            updateNowPlaying()
         case .waitingToPlayAtSpecifiedRate:
             isBuffering = true
         case .paused:
             isPlaying = false
             isBuffering = false
+            updateNowPlaying()
         @unknown default:
             break
         }
@@ -328,7 +333,33 @@ final class PartyLivePlayerModel {
         }
     }
 
+    private func configureSystemIntegration() {
+        systemIntegration.start(
+            player: player,
+            onPlay: { [weak self] in
+                Task { @MainActor [weak self] in await self?.sendControl(.play) }
+            },
+            onPause: { [weak self] in
+                Task { @MainActor [weak self] in await self?.sendControl(.pause) }
+            },
+            onSeek: { [weak self] target in
+                Task { @MainActor [weak self] in await self?.sendControl(.seek(position: target)) }
+            }
+        )
+    }
+
+    private func updateNowPlaying() {
+        systemIntegration.updateNowPlaying(
+            title: detail?.itemTitle,
+            subtitle: strings.party.live,
+            position: position,
+            duration: duration,
+            isPlaying: isPlaying
+        )
+    }
+
     private func cleanup() {
+        systemIntegration.stop()
         statusObservation?.invalidate()
         statusObservation = nil
         timeControlObservation?.invalidate()
