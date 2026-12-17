@@ -84,11 +84,18 @@ private struct ItemDetailContent: View {
                 posterPath: item.posterUrl,
                 client: client
             ) {
-                FavoriteButton(
-                    isFavorite: isFavorite,
-                    isUpdating: isUpdatingFavorite,
-                    action: onToggleFavorite
-                )
+                HStack(spacing: 10) {
+                    NavigationLink(value: AppRoute.player(item.id)) {
+                        AccentActionLabel(title: "Play", systemImage: "play.fill")
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Play \(item.displayTitle)")
+                    FavoriteButton(
+                        isFavorite: isFavorite,
+                        isUpdating: isUpdatingFavorite,
+                        action: onToggleFavorite
+                    )
+                }
             }
 
             GenreChipRow(genres: item.genres ?? [])

@@ -340,6 +340,114 @@ struct NetworkTests {
             #expect(box.request?.url?.absoluteString == "http://mariner.test:7797/api/v1/items/a%2Fb")
         }
 
+        @Test("technical info and playback state decode; 404 state is nil")
+        func technicalInfoAndPlaybackState() async throws {
+            let log = RequestLog()
+            MockURLProtocol.setHandler { request in
+                log.append(request)
+                let path = request.url?.path ?? ""
+                if path.hasSuffix("/technical-info") {
+                    return .init(json: #"{"probe_state":"ok","probe_attempts":0,"audio_tracks":[],"subtitle_tracks":[],"summary":{"container":"mp4","video_codec":"h264","audio_codec":"aac","duration_seconds":3600,"created_at":1,"updated_at":2}}"#)
+                }
+                if path.hasSuffix("/playback-state") {
+                    if request.httpMethod == "PUT" {
+                        return .init(json: #"{"media_item_id":"m1","position_seconds":30.5,"duration_seconds":3600,"completed":false,"updated_at":3}"#)
+                    }
+                    let stateGets = log.requests.filter {
+                        $0.httpMethod == "GET" && ($0.url?.path.hasSuffix("/playback-state") ?? false)
+                    }.count
+                    if stateGets == 1 {
+                        return .init(status: 404, json: #"{"code":"not_found","message":"no resume state"}"#)
+                    }
+                    return .init(json: #"{"media_item_id":"m1","position_seconds":30.5,"duration_seconds":3600,"completed":false,"updated_at":3}"#)
+                }
+                return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+            }
+            defer { MockURLProtocol.setHandler(nil) }
+
+            let client = MarinerClient(baseURL: baseURL, token: "t", session: makeStubURLSession())
+            let info = try await client.technicalInfo(itemId: "m1")
+            #expect(info.probeState == "ok")
+            #expect(info.summary?.container == "mp4")
+            #expect(info.summary?.durationSeconds == 3600)
+
+            let missing = try await client.playbackState(itemId: "m1")
+            #expect(missing == nil)
+
+            let saved = try await client.updatePlaybackState(itemId: "m1", positionSeconds: 30.5, durationSeconds: 3600)
+            #expect(saved?.positionSeconds == 30.5)
+            #expect(saved?.completed == false)
+            let put = try #require(log.requests.first(where: { $0.httpMethod == "PUT" }))
+            #expect(put.url?.path == "/api/v1/items/m1/playback-state")
+            let body = try #require(JSONSerialization.jsonObject(with: requestBodyData(put)) as? [String: Any])
+            #expect(body["position_seconds"] as? Double == 30.5)
+            #expect(body["duration_seconds"] as? Double == 3600)
+
+            let existing = try await client.playbackState(itemId: "m1")
+            #expect(existing?.mediaItemId == "m1")
+        }
+
+        @Test("update playback state handles 204 below the floor")
+        func playbackFloor204() async throws {
+            MockURLProtocol.setHandler { _ in .init(status: 204, headers: [:], body: Data()) }
+            defer { MockURLProtocol.setHandler(nil) }
+
+            let client = MarinerClient(baseURL: baseURL, token: "t", session: makeStubURLSession())
+            let state = try await client.updatePlaybackState(itemId: "m1", positionSeconds: 2, durationSeconds: 100)
+            #expect(state == nil)
+        }
+
+        @Test("HLS session start, playlist fetch and end use expected routes")
+        func hlsSessionLifecycle() async throws {
+            let log = RequestLog()
+            MockURLProtocol.setHandler { request in
+                log.append(request)
+                let path = request.url?.path ?? ""
+                if path == "/api/v1/items/m1/hls" {
+                    return .init(json: #"{"session_id":"sess1","master_playlist_url":"/api/v1/hls/sess1/master.m3u8","active_tiers":["1080p","720p"],"duration_seconds":3600,"start_seconds":12.5}"#)
+                }
+                if path == "/api/v1/hls/sess1/master.m3u8" {
+                    return .init(status: 200, headers: ["Content-Type": "application/vnd.apple.mpegurl"], body: Data("#EXTM3U".utf8))
+                }
+                if path == "/api/v1/hls/sess1" {
+                    return .init(status: 204, headers: [:], body: Data())
+                }
+                return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+            }
+            defer { MockURLProtocol.setHandler(nil) }
+
+            let client = MarinerClient(baseURL: baseURL, token: "t", session: makeStubURLSession())
+            let session = try await client.startHlsSession(itemId: "m1", startSeconds: 12.5, clientSessionId: "client-1")
+            #expect(session.sessionId == "sess1")
+            #expect(session.activeTiers == ["1080p", "720p"])
+            #expect(session.startSeconds == 12.5)
+
+            let startRequest = try #require(log.requests.first)
+            let components = try #require(URLComponents(url: startRequest.url!, resolvingAgainstBaseURL: false))
+            #expect(components.path == "/api/v1/items/m1/hls")
+            #expect(components.queryItems?.first(where: { $0.name == "start_seconds" })?.value == "12.500")
+            #expect(components.queryItems?.first(where: { $0.name == "client_session_id" })?.value == "client-1")
+
+            let data = try await client.fetchData(path: session.masterPlaylistUrl)
+            #expect(String(data: data, encoding: .utf8) == "#EXTM3U")
+
+            try await client.endHlsSession(sessionId: "sess1", clientSessionId: "client-1")
+            let endRequest = try #require(log.requests.last)
+            #expect(endRequest.httpMethod == "DELETE")
+            #expect(endRequest.url?.path == "/api/v1/hls/sess1")
+            #expect(URLComponents(url: endRequest.url!, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "client_session_id" })?.value == "client-1")
+        }
+
+        @Test("stream URL and media headers resolve the server contract")
+        func streamURLAndHeaders() {
+            let client = MarinerClient(baseURL: baseURL, token: "t", session: makeStubURLSession())
+            #expect(client.streamURL(itemId: "m1")?.absoluteString == "http://mariner.test:7797/api/v1/items/m1/stream")
+            #expect(client.mediaRequestHeaders() == ["Authorization": "Bearer t"])
+            let anonymous = MarinerClient(baseURL: baseURL, session: makeStubURLSession())
+            #expect(anonymous.mediaRequestHeaders().isEmpty)
+            #expect(anonymous.resolvedURL(forPath: "/api/v1/hls/sess1/master.m3u8")?.absoluteString == "http://mariner.test:7797/api/v1/hls/sess1/master.m3u8")
+        }
+
         @Test("does not leak credentials to an absolute third-party image URL")
         func externalImageOmitsAuth() async throws {
             let box = RequestBox()

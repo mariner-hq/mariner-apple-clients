@@ -21,6 +21,9 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Item, show and season detail pages with backdrop/poster artwork, metadata,
   overview, genres, credits, season rows, episode rows and favorite toggling
   (with rollback on failure).
+- Basic video playback: AVPlayer direct play for probed native formats,
+  adaptive HLS fallback with session lifecycle, play/pause, seek, +/-10s,
+  resume-position restore/save and error/retry overlay.
 - Account tab (profile, server, role, sign-out).
 - Mariner dark palette tokens and Port Light app mark/icons.
 - Shared `MarinerKit` package supporting iOS 18, macOS 15 and tvOS 18.

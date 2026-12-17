@@ -150,13 +150,109 @@ public struct MarinerClient: Sendable {
         _ = try await perform(request)
     }
 
+    /// `GET /api/v1/items/{id}/technical-info` -- probe verdict and summary.
+    public func technicalInfo(itemId: String) async throws -> TechnicalInfo {
+        let request = try makeRequest(path: "api/v1/items/\(pathComponent(itemId))/technical-info")
+        return try await send(request, as: TechnicalInfo.self).value
+    }
+
+    /// `GET /api/v1/items/{id}/playback-state` -- nil when no resume row exists.
+    public func playbackState(itemId: String) async throws -> PlaybackState? {
+        let request = try makeRequest(path: "api/v1/items/\(pathComponent(itemId))/playback-state")
+        do {
+            return try await send(request, as: PlaybackState.self).value
+        } catch let error as MarinerError {
+            if case let .server(status, _, _) = error, status == 404 {
+                return nil
+            }
+            throw error
+        }
+    }
+
+    /// `PUT /api/v1/items/{id}/playback-state` -- saves the resume position.
+    /// Positions below the server's 5% floor return 204 (nil result).
+    public func updatePlaybackState(
+        itemId: String,
+        positionSeconds: Double,
+        durationSeconds: Double
+    ) async throws -> PlaybackState? {
+        let body = try encodeBody(
+            PlaybackUpdateRequest(positionSeconds: positionSeconds, durationSeconds: durationSeconds)
+        )
+        let request = try makeRequest(
+            path: "api/v1/items/\(pathComponent(itemId))/playback-state",
+            method: "PUT",
+            body: body
+        )
+        let (data, _) = try await perform(request)
+        guard !data.isEmpty else { return nil }
+        return try Self.decode(PlaybackState.self, from: data)
+    }
+
+    /// `GET /api/v1/items/{id}/hls` -- starts an adaptive transcode session.
+    public func startHlsSession(
+        itemId: String,
+        startSeconds: Double,
+        clientSessionId: String
+    ) async throws -> HlsSession {
+        let start = String(
+            format: "%.3f",
+            locale: Locale(identifier: "en_US_POSIX"),
+            max(0, startSeconds)
+        )
+        let query = [
+            URLQueryItem(name: "start_seconds", value: start),
+            URLQueryItem(name: "client_session_id", value: clientSessionId),
+        ]
+        let request = try makeRequest(
+            path: "api/v1/items/\(pathComponent(itemId))/hls",
+            queryItems: query
+        )
+        return try await send(request, as: HlsSession.self).value
+    }
+
+    /// `DELETE /api/v1/hls/{session_id}` -- releases the transcode slot.
+    public func endHlsSession(sessionId: String, clientSessionId: String) async throws {
+        let request = try makeRequest(
+            path: "api/v1/hls/\(pathComponent(sessionId))",
+            method: "DELETE",
+            queryItems: [URLQueryItem(name: "client_session_id", value: clientSessionId)]
+        )
+        _ = try await perform(request)
+    }
+
+    /// The direct-play stream URL for an item. Media players add the bearer
+    /// header from `mediaRequestHeaders()` themselves.
+    public func streamURL(itemId: String) -> URL? {
+        resolvedURL(path: "api/v1/items/\(pathComponent(itemId))/stream")
+    }
+
+    /// Resolves a server-relative API path (HLS playlists, artwork) to an
+    /// absolute URL against the configured server.
+    public func resolvedURL(forPath path: String) -> URL? {
+        resolvedURL(path: path)
+    }
+
+    /// Headers for AVFoundation media requests. Only the session bearer token
+    /// is needed; it is never attached to other hosts by `MarinerClient`.
+    public func mediaRequestHeaders() -> [String: String] {
+        guard let token = token?.trimmedNonEmpty else { return [:] }
+        return ["Authorization": "Bearer \(token)"]
+    }
+
+    /// Authenticated GET for small server payloads such as the HLS master
+    /// playlist poll before handing the URL to AVPlayer.
+    public func fetchData(path: String) async throws -> Data {
+        let request = try makeImageRequest(path: path)
+        return try await perform(request).data
+    }
+
     /// Fetches an authenticated artwork or image byte payload. Relative paths
     /// (the DTOs rewrite artwork URLs to local `/api/v1/...` routes) resolve
     /// against the server base URL. Absolute URLs on another host are fetched
     /// without credentials so the session token never leaves the server.
     public func fetchImageData(path: String) async throws -> Data {
-        let request = try makeImageRequest(path: path)
-        return try await perform(request).data
+        try await fetchData(path: path)
     }
 
     // MARK: - Transport

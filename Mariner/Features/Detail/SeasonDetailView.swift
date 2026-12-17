@@ -90,9 +90,13 @@ private struct SeasonDetailContent: View {
                 } else {
                     VStack(spacing: 10) {
                         ForEach(episodes) { episode in
-                            DetailCardView {
-                                EpisodeRowView(item: episode, client: client)
+                            NavigationLink(value: AppRoute.player(episode.id)) {
+                                DetailCardView {
+                                    EpisodeRowView(item: episode, client: client)
+                                }
                             }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Play \(episode.displayTitle)")
                         }
 
                         if let loadMoreError {

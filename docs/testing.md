@@ -85,6 +85,8 @@ reviewed, not machine-enforced.
   - `MarinerPaletteTests` -- hex parity of every baseline token with `themes/mariner-dark.json`.
   - `BrowseAndDetailModelTests` -- browse pages, TV entry subtrees, item/show/season detail decoding, browse request encoding, formatting helpers.
   - `NetworkTests/StoreTests` -- `BrowseStore` cursor/offset pagination, dedupe, sort reset; `ItemDetailStore` favorite rollback/auth expiry; `SeasonDetailStore` episode paging.
+  - `PlaybackPlannerTests` -- direct-play container/codec/high-bit-depth rules, probe fallback, resume-position rules.
+  - Playback network tests -- technical info, playback-state GET/PUT/404/204, HLS session start/playlist/end, stream URL and media headers.
 
 When adding a client method: add a fixture decode test + a request/response
 test in the `Network` suite. When adding a pure view-model rule: put it in
@@ -93,7 +95,9 @@ test in the `Network` suite. When adding a pure view-model rule: put it in
 ## App / simulator checks
 
 `ios-build` proves compilation only. Before declaring a UI feature done, smoke
-test it:
+test it. AVPlayer direct/HLS playback and header propagation need a real
+Mariner server with playable media, so they remain manual release checks until
+a test fixture server is available:
 
 ```sh
 # open the project (choose an iPhone simulator and Run)

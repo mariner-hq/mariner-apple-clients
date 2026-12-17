@@ -8,6 +8,7 @@ enum AppRoute: Hashable, Sendable {
     case show(String)
     case season(String)
     case library(id: String, name: String, type: String)
+    case player(String)
 }
 
 extension AppRoute {

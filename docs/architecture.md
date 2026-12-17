@@ -68,6 +68,10 @@ Decisions behind this layout are recorded in `.agents/decisions/` (read the
 | `GET /api/v1/shows/{id}` | show detail with seasons and aggregated cast/crew/genres/companies |
 | `GET /api/v1/seasons/{id}` + `/seasons/{id}/items` | season detail plus offset-paginated episodes |
 | `PUT`/`DELETE /api/v1/favorites/{itemId}` | idempotent watchlist toggle from item detail |
+| `GET /api/v1/items/{id}/technical-info` | probe verdict + summary used by `PlaybackPlanner` |
+| `GET`/`PUT /api/v1/items/{id}/playback-state` | resume position read (404 = none) and throttled save; 204 below the 5% floor |
+| `GET /api/v1/items/{id}/stream` | direct-play source (HTTP Range) for natively supported containers/codecs |
+| `GET /api/v1/items/{id}/hls` + `DELETE /api/v1/hls/{session_id}` | adaptive transcode session start/poll/end for everything else |
 | `GET /api/v1/.../images/{kind}` | authenticated artwork bytes; relative paths resolved against the server base URL |
 
 `MediaItem` exposes `progressFraction` / `remainingSeconds` only for finite,
@@ -77,6 +81,30 @@ Featured entries are decoded as a tagged `LibraryEntry` enum (`movie`, `music`,
 owned by the Mariner repository on GitHub
 ([openapi/spec.json](https://github.com/mariner-hq/mariner/blob/main/openapi/spec.json));
 DTOs mirror the shapes used so far and omit unread fields deliberately.
+
+## Playback
+
+`PlayerView` is pushed outside the tab chrome and owns one `PlayerModel`
+(`@MainActor @Observable`) per open. Playback starts in one of two modes,
+decided by pure, tested logic in `PlaybackPlanner`:
+
+- **Direct play** when the probed container is MP4/MOV/M4V with an AVPlayer-
+  supported video/audio codec pair (H.264/HEVC + AAC/MP3/AC3/E-AC3/ALAC, with
+  10-bit H.264 excluded; audio-only MP3/M4A/AAC/FLAC/WAV direct). AVPlayer
+  streams `/api/v1/items/{id}/stream` with HTTP Range.
+- **Adaptive HLS** for every other source or when the probe is unavailable.
+  The client mints `/api/v1/items/{id}/hls` at the resume position with a
+  per-player `client_session_id`, polls the master playlist until the
+  server's lazy transcode answers, plays the playlist, maps content time as
+  `player time + session.start_seconds`, and ends the session on close or
+  when seeking before the session window.
+
+Media requests carry the bearer token through AVFoundation's
+`AVURLAssetHTTPHeaderFieldsKey`; API calls keep using `MarinerClient`.
+Resume position is read once before playback and saved every 5 seconds while
+playing plus on end/close (server enforces the ignore floor and 95% completion
+threshold). Player state is owned by `PlayerModel`; `PlayerControlsView` and
+`PlayerSurfaceView` are thin presentation layers.
 
 ## Artwork
 

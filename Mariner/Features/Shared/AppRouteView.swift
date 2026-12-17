@@ -17,6 +17,8 @@ struct AppRouteView: View {
             SeasonDetailView(seasonId: id, client: client)
         case let .library(id, name, type):
             LibraryBrowseView(libraryId: id, name: name, type: type, client: client)
+        case let .player(id):
+            PlayerView(itemId: id, client: client)
         }
     }
 }

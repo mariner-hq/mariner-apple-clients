@@ -349,6 +349,10 @@ struct EpisodeRowView: View {
                 }
             }
             Spacer(minLength: 0)
+            Image(systemName: "play.circle.fill")
+                .font(.system(size: 22))
+                .foregroundStyle(MarinerPalette.accent)
+                .accessibilityHidden(true)
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(accessibilityLabel)
@@ -417,6 +421,24 @@ struct SeasonRowView: View {
                 .stroke(MarinerPalette.outlineVariant.opacity(0.35), lineWidth: 1)
         )
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// Accent pill used for a primary navigation action (for example Play).
+struct AccentActionLabel: View {
+    let title: String
+    let systemImage: String
+
+    var body: some View {
+        Label(title, systemImage: systemImage)
+            .font(.system(size: 15, weight: .semibold))
+            .foregroundStyle(MarinerPalette.onPrimary)
+            .padding(.horizontal, 16)
+            .frame(minHeight: 44)
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(MarinerPalette.accent)
+            )
     }
 }
 

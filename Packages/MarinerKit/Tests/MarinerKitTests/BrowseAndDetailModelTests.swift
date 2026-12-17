@@ -197,5 +197,9 @@ struct BrowseAndDetailModelTests {
         #expect(MediaFormatting.initials(for: "A. Actor") == "AA")
         #expect(MediaFormatting.initials(for: "NourAlhadi") == "N")
         #expect(MediaFormatting.initials(for: "   ") == "?")
+        #expect(MediaFormatting.clockText(seconds: -4) == "0:00")
+        #expect(MediaFormatting.clockText(seconds: .nan) == "0:00")
+        #expect(MediaFormatting.clockText(seconds: 65) == "1:05")
+        #expect(MediaFormatting.clockText(seconds: 3723) == "1:02:03")
     }
 }
