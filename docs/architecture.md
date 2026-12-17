@@ -65,10 +65,12 @@ Decisions behind this layout are recorded in `.agents/decisions/` (read the
   and render state; feature views avoid direct client mutations.
 - **Session state lives at the session boundary.** `SessionStore` owns
   token/device/user, validates once per launch, and exposes
-  `handleUnauthorized()` for 401s from authenticated requests.
+  `handleUnauthorized(for:)` for 401s from the originating client.
 - **Networking is shared and typed.** `MarinerClient` builds authenticated
   requests, attaches `Authorization: Bearer` and `X-Mariner-Device` only to
-  the configured server host, maps errors to `MarinerError` with plain-language
+  the configured scheme, host, port and base path. Separate client extensions
+  own requests, responses, execution, downloads and session configuration.
+  Cancellation stays typed. The client maps failures to `MarinerError` with plain-language
   messages, and decodes with `convertFromSnakeCase`. Login 401 surfaces the
   server's invalid-credentials message; authenticated 401 maps to session
   expiry. A TLS failure against a plain-HTTP server suggests `http://`.
@@ -268,8 +270,8 @@ Editing preserves unsupported rules and secondary sorts on unrelated changes.
 data and the UserDefaults required-reason API. Every shipped locale has an
 `InfoPlist.strings` localizing `NSLocalNetworkUsageDescription`. CI runs
 `bash scripts/verify.sh --all`, including the Release generic iOS device build
-with warnings treated as failures. The README and ADR index stay in sync with
-the shipped surface.
+with warnings treated as failures. See the [release runbook](release.md) for
+archive validation, distribution and device checks.
 
 ## Testing and harness
 

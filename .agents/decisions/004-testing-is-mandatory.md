@@ -40,7 +40,7 @@ enforced_by:
    `ios-test` (simulator Swift Testing), `ui-test` and `release-build` are required for
    app changes; see ADR-008 and `scripts/verify.sh`.
 7. **Measured coverage floor.** MarinerKit line coverage must stay at or above
-   70% as measured by `scripts/verify/coverage.sh` using `swift test
+   85% as measured by `scripts/verify/coverage.sh` using `swift test
    --enable-code-coverage` and `llvm-cov`; the gate fails below the floor.
 
 ## Enforcement
@@ -51,7 +51,7 @@ enforced_by:
 - `scripts/verify/kit-test.sh` -- runs the kit suite with Xcode's Swift toolchain.
 - `scripts/verify/ios-test.sh` -- runs `MarinerTests` on an available iPhone simulator with warnings as failures.
 - `scripts/verify/ui-test.sh` -- runs the isolated XCUITest session and checks the fixture lifecycle.
-- `scripts/verify/coverage.sh` -- runs the kit suite with code coverage and enforces the 70% line coverage minimum.
+- `scripts/verify/coverage.sh` -- runs the kit suite with code coverage and enforces the 85% line coverage minimum.
 
 ## Consequences
 

@@ -61,7 +61,7 @@ The client probes the media first and asks the server to do only the work the de
 | :--- | :--- |
 | **Direct play** | AVPlayer-native MP4/MOV/M4V with H.264/HEVC and supported audio stream from `/stream`. |
 | **Adaptive stream** | Everything else uses the server's HLS transcode session, starting at the resume position and polling until the playlist is ready. |
-| **Offline copy** | Account-scoped downloads play locally from protected, backup-excluded storage. |
+| **Offline copy** | Downloads reopen from a local catalogue without a network connection. Explicit sign-out removes the account's copies and offers retry if removal fails. |
 
 See the [playback guide](https://github.com/mariner-hq/mariner-docs/blob/main/docs/features/playback.md) for how the server decides.
 ## Behind the lighthouse

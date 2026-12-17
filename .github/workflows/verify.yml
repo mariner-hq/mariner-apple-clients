@@ -51,4 +51,5 @@ jobs:
           path: |
             .build/verify-logs/
             .build/DerivedDataTests/Logs/Test/*.xcresult/
+            .build/DerivedDataUI/Logs/Test/*.xcresult/
             .build/release/unsigned-*/archive.xcresult/

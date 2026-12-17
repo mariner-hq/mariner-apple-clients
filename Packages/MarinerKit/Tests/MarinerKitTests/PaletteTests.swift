@@ -8,6 +8,7 @@ import AppKit
 /// Locks the baseline palette to the server's `themes/mariner-dark.json`
 /// values (ADR-005). Accidental colour edits fail here before review.
 @Suite("MarinerPalette parity")
+@MainActor
 struct MarinerPaletteTests {
     private func hex(_ color: Color) throws -> UInt32 {
         let nsColor = try #require(NSColor(color).usingColorSpace(.sRGB))
