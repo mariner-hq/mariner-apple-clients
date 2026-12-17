@@ -26,7 +26,56 @@ public struct AppStrings: Sendable {
     public struct Tabs: Sendable {
         public let home: String
         public let libraries: String
+        public let more: String
         public let account: String
+    }
+
+    public struct More: Sendable {
+        public let search: String
+        public let genres: String
+        public let people: String
+        public let favorites: String
+    }
+
+    public struct Search: Sendable {
+        public let title: String
+        public let placeholder: String
+        public let all: String
+        public let noResultsTitle: String
+        public let noResultsMessage: String
+        public let people: String
+        public let suggestionFormat: String
+    }
+
+    public struct Genres: Sendable {
+        public let title: String
+        public let couldNotLoad: String
+        public let emptyTitle: String
+        public let emptyMessage: String
+    }
+
+    public struct People: Sendable {
+        public let title: String
+        public let couldNotLoad: String
+        public let emptyTitle: String
+        public let emptyMessage: String
+        public let sortCredits: String
+        public let sortName: String
+        public let sortRecent: String
+        public let allRoles: String
+        public let actors: String
+        public let directors: String
+        public let writers: String
+        public let creditsTitle: String
+        public let creditCountOne: String
+        public let creditCountMany: String
+    }
+
+    public struct Favorites: Sendable {
+        public let title: String
+        public let couldNotLoad: String
+        public let emptyTitle: String
+        public let emptyMessage: String
     }
 
     public struct LibraryTypes: Sendable {
@@ -192,6 +241,11 @@ public struct AppStrings: Sendable {
     public let libraries: Libraries
     public let browse: Browse
     public let detail: Detail
+    public let more: More
+    public let search: Search
+    public let genres: Genres
+    public let people: People
+    public let favorites: Favorites
     public let account: Account
     public let player: Player
     public let errors: Errors
@@ -240,6 +294,14 @@ public struct AppStrings: Sendable {
         String(format: account.versionFormat, version)
     }
 
+    public func creditCount(_ count: Int) -> String {
+        String(format: count == 1 ? people.creditCountOne : people.creditCountMany, count)
+    }
+
+    public func suggestion(_ text: String) -> String {
+        String(format: search.suggestionFormat, text)
+    }
+
     public func profileKind(_ rawKind: String) -> String {
         switch rawKind {
         case "standard": account.kindStandard
@@ -280,7 +342,7 @@ public struct AppStrings: Sendable {
             removeFavorite: "Remove from favorites",
             selectedFormat: "%@, selected"
         ),
-        tabs: Tabs(home: "Home", libraries: "Libraries", account: "Account"),
+        tabs: Tabs(home: "Home", libraries: "Libraries", more: "More", account: "Account"),
         libraryTypes: LibraryTypes(movie: "Movies", tv: "TV", music: "Music", other: "Other"),
         login: Login(
             tagline: "Your media. Your server. Your rules.",
@@ -361,6 +423,44 @@ public struct AppStrings: Sendable {
             cast: "Cast",
             crew: "Crew",
             episodeNumberFormat: "E%d"
+        ),
+        more: More(search: "Search", genres: "Genres", people: "People", favorites: "Favorites"),
+        search: Search(
+            title: "Search",
+            placeholder: "Search titles and people",
+            all: "All",
+            noResultsTitle: "No results",
+            noResultsMessage: "Try a different title, overview or name.",
+            people: "People",
+            suggestionFormat: "Did you mean \"%@\"?"
+        ),
+        genres: Genres(
+            title: "Genres",
+            couldNotLoad: "Could not load genres",
+            emptyTitle: "No genres yet",
+            emptyMessage: "Genres appear once your library is enriched."
+        ),
+        people: People(
+            title: "People",
+            couldNotLoad: "Could not load people",
+            emptyTitle: "No people yet",
+            emptyMessage: "People appear once titles are enriched with credits.",
+            sortCredits: "Most credits",
+            sortName: "Name A-Z",
+            sortRecent: "Recently credited",
+            allRoles: "All roles",
+            actors: "Actors",
+            directors: "Directors",
+            writers: "Writers",
+            creditsTitle: "Credits",
+            creditCountOne: "1 credit",
+            creditCountMany: "%d credits"
+        ),
+        favorites: Favorites(
+            title: "Favorites",
+            couldNotLoad: "Could not load favorites",
+            emptyTitle: "No favorites yet",
+            emptyMessage: "Tap the heart on a title to add it here."
         ),
         account: Account(
             title: "Account",

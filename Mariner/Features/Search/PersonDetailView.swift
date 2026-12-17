@@ -1,0 +1,123 @@
+import MarinerKit
+import SwiftUI
+
+struct PersonDetailView: View {
+    let personId: String
+    let name: String
+    let client: MarinerClient
+    @Environment(SessionStore.self) private var session
+    @State private var person: Person?
+    @State private var credits: BrowseStore
+
+    init(personId: String, name: String, client: MarinerClient) {
+        self.personId = personId
+        self.name = name
+        self.client = client
+        _credits = State(initialValue: BrowseStore(scope: .person(id: personId), sort: .titleAsc))
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                header
+                creditsContent
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 8)
+            .padding(.bottom, 32)
+        }
+        .scrollIndicators(.hidden)
+        .marinerScreenBackground()
+        .marinerDetailChrome(title: name)
+        .task {
+            await loadPerson()
+            await credits.load(client: client)
+        }
+        .onChange(of: credits.authExpired) { _, expired in
+            if expired { session.handleUnauthorized() }
+        }
+    }
+
+    private var header: some View {
+        HStack(alignment: .center, spacing: 16) {
+            RemoteImage(
+                path: person?.headshotUrl,
+                client: client,
+                placeholder: .initials(MediaFormatting.initials(for: name))
+            )
+            .frame(width: 88, height: 88)
+            .clipShape(Circle())
+            .overlay(Circle().stroke(MarinerPalette.outlineVariant.opacity(0.4), lineWidth: 1))
+            VStack(alignment: .leading, spacing: 4) {
+                Text(person?.name ?? name)
+                    .font(.system(size: 24, weight: .bold))
+                    .foregroundStyle(MarinerPalette.textFoam)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let person {
+                    Text(strings.creditCount(person.creditCount))
+                        .font(.subheadline)
+                        .foregroundStyle(MarinerPalette.textMuted)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    @ViewBuilder
+    private var creditsContent: some View {
+        Text(strings.people.creditsTitle)
+            .font(.system(size: 20, weight: .semibold))
+            .foregroundStyle(MarinerPalette.textFoam)
+
+        if credits.isLoading && credits.items.isEmpty {
+            LoadingStateView(label: strings.common.loading)
+        } else if let error = credits.errorMessage, credits.items.isEmpty {
+            MarinerMessageView(
+                title: strings.people.couldNotLoad,
+                message: error,
+                actionTitle: strings.common.tryAgain,
+                action: { Task { await credits.load(client: client) } }
+            )
+        } else if credits.items.isEmpty {
+            MarinerMessageView(
+                title: strings.people.emptyTitle,
+                message: strings.people.emptyMessage
+            )
+        } else {
+            LazyVGrid(
+                columns: [GridItem(.adaptive(minimum: 132), spacing: 12, alignment: .top)],
+                alignment: .leading,
+                spacing: 18
+            ) {
+                ForEach(credits.items) { entry in
+                    NavigationLink(value: AppRoute(entry: entry)) {
+                        PosterCardView(data: entry.posterCardData, client: client)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            if let error = credits.loadMoreError {
+                Text(error)
+                    .font(.footnote)
+                    .foregroundStyle(MarinerPalette.error)
+            }
+            if credits.hasMore {
+                LoadMoreButton(isLoading: credits.isLoadingMore) {
+                    Task { await credits.loadMore(client: client) }
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.top, 4)
+            }
+        }
+    }
+
+    private func loadPerson() async {
+        do {
+            person = try await client.person(id: personId)
+        } catch MarinerError.unauthorized {
+            session.handleUnauthorized()
+        } catch {
+            person = nil
+        }
+    }
+}

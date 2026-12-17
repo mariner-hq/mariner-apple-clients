@@ -19,6 +19,23 @@ struct AppRouteView: View {
             LibraryBrowseView(libraryId: id, name: name, type: type, client: client)
         case let .player(id):
             PlayerView(itemId: id, client: client)
+        case .search:
+            SearchView(client: client)
+        case .genres:
+            GenresView(client: client)
+        case let .genre(id, name):
+            BrowseGridView(
+                scope: .genre(id: id),
+                title: name,
+                initialSort: .titleAsc,
+                client: client
+            )
+        case .people:
+            PeopleView(client: client)
+        case let .person(id, name):
+            PersonDetailView(personId: id, name: name, client: client)
+        case .favorites:
+            FavoritesView(client: client)
         }
     }
 }

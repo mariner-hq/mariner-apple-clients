@@ -21,7 +21,7 @@ extension AppStrings {
             removeFavorite: "إزالة من المفضلة",
             selectedFormat: "%@، محدد"
         ),
-        tabs: Tabs(home: "الرئيسية", libraries: "المكتبات", account: "الحساب"),
+        tabs: Tabs(home: "الرئيسية", libraries: "المكتبات", more: "المزيد", account: "الحساب"),
         libraryTypes: LibraryTypes(movie: "أفلام", tv: "مسلسلات", music: "موسيقى", other: "أخرى"),
         login: Login(
             tagline: "وسائطك. خادمك. قواعدك.",
@@ -102,6 +102,44 @@ extension AppStrings {
             cast: "طاقم التمثيل",
             crew: "طاقم العمل",
             episodeNumberFormat: "ح%d"
+        ),
+        more: More(search: "بحث", genres: "الأنواع", people: "الأشخاص", favorites: "المفضلة"),
+        search: Search(
+            title: "بحث",
+            placeholder: "ابحث عن العناوين والأشخاص",
+            all: "الكل",
+            noResultsTitle: "لا نتائج",
+            noResultsMessage: "جرّب عنواناً أو وصفاً أو اسماً مختلفاً.",
+            people: "الأشخاص",
+            suggestionFormat: "هل تقصد \"%@\"؟"
+        ),
+        genres: Genres(
+            title: "الأنواع",
+            couldNotLoad: "تعذّر تحميل الأنواع",
+            emptyTitle: "لا توجد أنواع بعد",
+            emptyMessage: "تظهر الأنواع بعد إثراء مكتبتك."
+        ),
+        people: People(
+            title: "الأشخاص",
+            couldNotLoad: "تعذّر تحميل الأشخاص",
+            emptyTitle: "لا يوجد أشخاص بعد",
+            emptyMessage: "يظهر الأشخاص بعد إثراء العناوين بالأعمال.",
+            sortCredits: "الأكثر أعمالاً",
+            sortName: "الاسم أ-ي",
+            sortRecent: "أحدث الأعمال",
+            allRoles: "كل الأدوار",
+            actors: "الممثلون",
+            directors: "المخرجون",
+            writers: "الكتّاب",
+            creditsTitle: "الأعمال",
+            creditCountOne: "عمل واحد",
+            creditCountMany: "%d أعمال"
+        ),
+        favorites: Favorites(
+            title: "المفضلة",
+            couldNotLoad: "تعذّر تحميل المفضلة",
+            emptyTitle: "لا توجد مفضلات بعد",
+            emptyMessage: "اضغط على القلب في أي عنوان لإضافته هنا."
         ),
         account: Account(
             title: "الحساب",

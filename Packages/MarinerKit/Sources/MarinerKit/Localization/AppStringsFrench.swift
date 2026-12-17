@@ -21,7 +21,7 @@ extension AppStrings {
             removeFavorite: "Retirer des favoris",
             selectedFormat: "%@, sélectionné"
         ),
-        tabs: Tabs(home: "Accueil", libraries: "Bibliothèques", account: "Compte"),
+        tabs: Tabs(home: "Accueil", libraries: "Bibliothèques", more: "Plus", account: "Compte"),
         libraryTypes: LibraryTypes(movie: "Films", tv: "Séries", music: "Musique", other: "Autre"),
         login: Login(
             tagline: "Vos médias. Votre serveur. Vos règles.",
@@ -102,6 +102,44 @@ extension AppStrings {
             cast: "Distribution",
             crew: "Équipe",
             episodeNumberFormat: "E%d"
+        ),
+        more: More(search: "Recherche", genres: "Genres", people: "Personnes", favorites: "Favoris"),
+        search: Search(
+            title: "Recherche",
+            placeholder: "Rechercher des titres et des personnes",
+            all: "Tout",
+            noResultsTitle: "Aucun résultat",
+            noResultsMessage: "Essayez un autre titre, résumé ou nom.",
+            people: "Personnes",
+            suggestionFormat: "Vouliez-vous dire \"%@\" ?"
+        ),
+        genres: Genres(
+            title: "Genres",
+            couldNotLoad: "Impossible de charger les genres",
+            emptyTitle: "Aucun genre",
+            emptyMessage: "Les genres apparaissent une fois la bibliothèque enrichie."
+        ),
+        people: People(
+            title: "Personnes",
+            couldNotLoad: "Impossible de charger les personnes",
+            emptyTitle: "Aucune personne",
+            emptyMessage: "Les personnes apparaissent une fois les crédits enrichis.",
+            sortCredits: "Plus de crédits",
+            sortName: "Nom A-Z",
+            sortRecent: "Crédits récents",
+            allRoles: "Tous les rôles",
+            actors: "Acteurs",
+            directors: "Réalisateurs",
+            writers: "Scénaristes",
+            creditsTitle: "Crédits",
+            creditCountOne: "1 crédit",
+            creditCountMany: "%d crédits"
+        ),
+        favorites: Favorites(
+            title: "Favoris",
+            couldNotLoad: "Impossible de charger les favoris",
+            emptyTitle: "Aucun favori",
+            emptyMessage: "Touchez le cœur sur un titre pour l'ajouter ici."
         ),
         account: Account(
             title: "Compte",

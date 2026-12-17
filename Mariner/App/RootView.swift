@@ -43,6 +43,9 @@ struct MainTabView: View {
             LibrariesView(store: home, client: session.client)
                 .tabItem { Label(strings.tabs.libraries, systemImage: "rectangle.stack.fill") }
 
+            MoreView(client: session.client)
+                .tabItem { Label(strings.tabs.more, systemImage: "square.grid.2x2.fill") }
+
             AccountView(session: session)
                 .tabItem { Label(strings.tabs.account, systemImage: "person.crop.circle.fill") }
         }

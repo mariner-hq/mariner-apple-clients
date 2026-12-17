@@ -21,7 +21,7 @@ extension AppStrings {
             removeFavorite: "Remover dos favoritos",
             selectedFormat: "%@, selecionado"
         ),
-        tabs: Tabs(home: "Início", libraries: "Bibliotecas", account: "Conta"),
+        tabs: Tabs(home: "Início", libraries: "Bibliotecas", more: "Mais", account: "Conta"),
         libraryTypes: LibraryTypes(movie: "Filmes", tv: "Séries", music: "Música", other: "Outros"),
         login: Login(
             tagline: "Sua mídia. Seu servidor. Suas regras.",
@@ -102,6 +102,44 @@ extension AppStrings {
             cast: "Elenco",
             crew: "Equipe",
             episodeNumberFormat: "E%d"
+        ),
+        more: More(search: "Buscar", genres: "Gêneros", people: "Pessoas", favorites: "Favoritos"),
+        search: Search(
+            title: "Buscar",
+            placeholder: "Buscar títulos e pessoas",
+            all: "Tudo",
+            noResultsTitle: "Sem resultados",
+            noResultsMessage: "Tente outro título, sinopse ou nome.",
+            people: "Pessoas",
+            suggestionFormat: "Você quis dizer \"%@\"?"
+        ),
+        genres: Genres(
+            title: "Gêneros",
+            couldNotLoad: "Não foi possível carregar os gêneros",
+            emptyTitle: "Ainda sem gêneros",
+            emptyMessage: "Os gêneros aparecem quando sua biblioteca é enriquecida."
+        ),
+        people: People(
+            title: "Pessoas",
+            couldNotLoad: "Não foi possível carregar as pessoas",
+            emptyTitle: "Ainda sem pessoas",
+            emptyMessage: "As pessoas aparecem quando os títulos recebem créditos.",
+            sortCredits: "Mais créditos",
+            sortName: "Nome A-Z",
+            sortRecent: "Créditos recentes",
+            allRoles: "Todos os papéis",
+            actors: "Atores",
+            directors: "Diretores",
+            writers: "Roteiristas",
+            creditsTitle: "Créditos",
+            creditCountOne: "1 crédito",
+            creditCountMany: "%d créditos"
+        ),
+        favorites: Favorites(
+            title: "Favoritos",
+            couldNotLoad: "Não foi possível carregar os favoritos",
+            emptyTitle: "Ainda sem favoritos",
+            emptyMessage: "Toque no coração de um título para adicioná-lo aqui."
         ),
         account: Account(
             title: "Conta",

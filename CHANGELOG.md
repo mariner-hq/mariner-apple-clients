@@ -37,6 +37,9 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - System playback integration: background audio session, lock-screen Now
   Playing metadata and remote play/pause/seek commands, AirPlay route picker
   and Picture in Picture.
+- Discovery: Search with filter, suggestion and people hits, Genres list with
+  genre browse, People directory with sort/role filters and person credit
+  pages, a dedicated sortable Favorites page, and a More tab entry point.
 - Account tab (profile, server, role, sign-out).
 - Mariner dark palette tokens and Port Light app mark/icons.
 - Shared `MarinerKit` package supporting iOS 18, macOS 15 and tvOS 18.

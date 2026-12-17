@@ -76,6 +76,10 @@ Decisions behind this layout are recorded in `.agents/decisions/` (read the
 | `GET /api/v1/items/{id}/markers` | chapters, intro/credits skip windows; polls while analysis is pending |
 | `GET /api/v1/items/{id}/trickplay` + sprite | seek preview manifest and sprite sheet (404 triggers generation polling) |
 | `GET /api/v1/items/{id}/next-up` | next episode suggestion (204 = none) |
+| `GET /api/v1/search` | ranked titles + capped people matches + fuzzy suggestion |
+| `GET /api/v1/genres` | visible genres with tagged counts (genre items reuse browse scope) |
+| `GET /api/v1/people` + `/people/{id}` | paginated people directory, sort/role filters and person detail (credits reuse browse scope) |
+| `POST /api/v1/browse/favorites` | flat paginated favorites listing with sorts |
 | `GET /api/v1/.../images/{kind}` | authenticated artwork bytes; relative paths resolved against the server base URL |
 | `GET /api/v1/theme/boot.js` | resolved server theme package for the viewer (parsed from the boot script into `ResolvedTheme`) |
 | `GET /api/v1/themes` + `PUT /api/v1/me/theme` | authenticated theme catalog and profile theme override |
