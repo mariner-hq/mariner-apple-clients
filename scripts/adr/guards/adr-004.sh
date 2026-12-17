@@ -47,4 +47,12 @@ done < <(find "$APP_TESTS" -name '*.swift' | sort)
 app_skipped="$(grep -rnE '\.disabled\(|\.skip\b|XCTSkip|\.only\b' "$APP_TESTS" --include='*.swift' || true)"
 [ -z "$app_skipped" ] || fail "disabled/skipped/focused app tests are not allowed: $app_skipped"
 
+require_file_script() {
+  [ -e "$1" ] || fail "missing $1"
+  [ -x "$1" ] || fail "$1 must be executable"
+}
+require_file_script scripts/verify/coverage.sh
+grep -q 'coverage' scripts/verify.sh || fail "verify.sh must wire the coverage gate"
+grep -q 'MARINER_MIN_LINE_COVERAGE:-65' scripts/verify/coverage.sh || fail "coverage gate must enforce the 65% minimum"
+
 ok "test suite structure and coverage intact ($count kit test files, $app_count app test files)"

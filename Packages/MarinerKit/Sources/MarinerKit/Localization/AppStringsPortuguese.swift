@@ -21,8 +21,18 @@ extension AppStrings {
             removeFavorite: "Remover dos favoritos",
             selectedFormat: "%@, selecionado"
         ),
-        tabs: Tabs(home: "Início", libraries: "Bibliotecas", more: "Mais", account: "Conta"),
-        libraryTypes: LibraryTypes(movie: "Filmes", tv: "Séries", music: "Música", other: "Outros"),
+        tabs: Tabs(
+            home: "Início",
+            libraries: "Bibliotecas",
+            more: "Mais",
+            account: "Conta"
+        ),
+        libraryTypes: LibraryTypes(
+            movie: "Filmes",
+            tv: "Séries",
+            music: "Música",
+            other: "Outros"
+        ),
         login: Login(
             tagline: "Sua mídia. Seu servidor. Suas regras.",
             server: "Servidor",
@@ -92,7 +102,7 @@ extension AppStrings {
             decade: "Década",
             decadeFormat: "Anos %d",
             clearAll: "Limpar tudo",
-            apply: "Aplicar",
+            apply: "Aplicar"
         ),
         detail: Detail(
             loadingDetails: "Carregando detalhes...",
@@ -121,7 +131,20 @@ extension AppStrings {
             trailers: "Trailers",
             playback: "Reprodução"
         ),
-        more: More(search: "Buscar", genres: "Gêneros", people: "Pessoas", favorites: "Favoritos", collections: "Coleções", activity: "Atividade", about: "Sobre e créditos", roadmap: "Roteiro", donate: "Doar", smartPlaylists: "Listas inteligentes", downloads: "Downloads", parties: "Sessões de cinema"),
+        more: More(
+            search: "Buscar",
+            genres: "Gêneros",
+            people: "Pessoas",
+            favorites: "Favoritos",
+            collections: "Coleções",
+            activity: "Atividade",
+            about: "Sobre e créditos",
+            roadmap: "Roteiro",
+            donate: "Doar",
+            smartPlaylists: "Listas inteligentes",
+            downloads: "Downloads",
+            parties: "Sessões de cinema"
+        ),
         search: Search(
             title: "Buscar",
             placeholder: "Buscar títulos e pessoas",

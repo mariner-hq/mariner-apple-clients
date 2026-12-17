@@ -21,8 +21,18 @@ extension AppStrings {
             removeFavorite: "إزالة من المفضلة",
             selectedFormat: "%@، محدد"
         ),
-        tabs: Tabs(home: "الرئيسية", libraries: "المكتبات", more: "المزيد", account: "الحساب"),
-        libraryTypes: LibraryTypes(movie: "أفلام", tv: "مسلسلات", music: "موسيقى", other: "أخرى"),
+        tabs: Tabs(
+            home: "الرئيسية",
+            libraries: "المكتبات",
+            more: "المزيد",
+            account: "الحساب"
+        ),
+        libraryTypes: LibraryTypes(
+            movie: "أفلام",
+            tv: "مسلسلات",
+            music: "موسيقى",
+            other: "أخرى"
+        ),
         login: Login(
             tagline: "وسائطك. خادمك. قواعدك.",
             server: "الخادم",
@@ -92,7 +102,7 @@ extension AppStrings {
             decade: "العقد",
             decadeFormat: "%d",
             clearAll: "مسح الكل",
-            apply: "تطبيق",
+            apply: "تطبيق"
         ),
         detail: Detail(
             loadingDetails: "جارٍ تحميل التفاصيل...",
@@ -121,7 +131,20 @@ extension AppStrings {
             trailers: "الإعلانات",
             playback: "التشغيل"
         ),
-        more: More(search: "بحث", genres: "الأنواع", people: "الأشخاص", favorites: "المفضلة", collections: "المجموعات", activity: "النشاط", about: "حول والاعتمادات", roadmap: "خريطة الطريق", donate: "تبرع", smartPlaylists: "القوائم الذكية", downloads: "التنزيلات", parties: "جلسات المشاهدة"),
+        more: More(
+            search: "بحث",
+            genres: "الأنواع",
+            people: "الأشخاص",
+            favorites: "المفضلة",
+            collections: "المجموعات",
+            activity: "النشاط",
+            about: "حول والاعتمادات",
+            roadmap: "خريطة الطريق",
+            donate: "تبرع",
+            smartPlaylists: "القوائم الذكية",
+            downloads: "التنزيلات",
+            parties: "جلسات المشاهدة"
+        ),
         search: Search(
             title: "بحث",
             placeholder: "ابحث عن العناوين والأشخاص",

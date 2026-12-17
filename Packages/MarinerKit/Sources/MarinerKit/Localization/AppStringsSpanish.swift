@@ -21,8 +21,18 @@ extension AppStrings {
             removeFavorite: "Quitar de favoritos",
             selectedFormat: "%@, seleccionado"
         ),
-        tabs: Tabs(home: "Inicio", libraries: "Bibliotecas", more: "Más", account: "Cuenta"),
-        libraryTypes: LibraryTypes(movie: "Películas", tv: "Series", music: "Música", other: "Otros"),
+        tabs: Tabs(
+            home: "Inicio",
+            libraries: "Bibliotecas",
+            more: "Más",
+            account: "Cuenta"
+        ),
+        libraryTypes: LibraryTypes(
+            movie: "Películas",
+            tv: "Series",
+            music: "Música",
+            other: "Otros"
+        ),
         login: Login(
             tagline: "Tu contenido. Tu servidor. Tus reglas.",
             server: "Servidor",
@@ -92,7 +102,7 @@ extension AppStrings {
             decade: "Década",
             decadeFormat: "Años %d",
             clearAll: "Borrar todo",
-            apply: "Aplicar",
+            apply: "Aplicar"
         ),
         detail: Detail(
             loadingDetails: "Cargando detalles...",
@@ -121,7 +131,20 @@ extension AppStrings {
             trailers: "Tráilers",
             playback: "Reproducción"
         ),
-        more: More(search: "Buscar", genres: "Géneros", people: "Personas", favorites: "Favoritos", collections: "Colecciones", activity: "Actividad", about: "Acerca de y créditos", roadmap: "Hoja de ruta", donate: "Donar", smartPlaylists: "Listas inteligentes", downloads: "Descargas", parties: "Fiestas de visionado"),
+        more: More(
+            search: "Buscar",
+            genres: "Géneros",
+            people: "Personas",
+            favorites: "Favoritos",
+            collections: "Colecciones",
+            activity: "Actividad",
+            about: "Acerca de y créditos",
+            roadmap: "Hoja de ruta",
+            donate: "Donar",
+            smartPlaylists: "Listas inteligentes",
+            downloads: "Descargas",
+            parties: "Fiestas de visionado"
+        ),
         search: Search(
             title: "Buscar",
             placeholder: "Buscar títulos y personas",

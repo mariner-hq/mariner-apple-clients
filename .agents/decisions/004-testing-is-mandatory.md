@@ -32,9 +32,12 @@ enforced_by:
 5. **No disabled or focused tests.** No `.disabled`, `.skip`, or
    `.serialized`-bypassing leaks in committed tests; remove skipped tests or
    open an issue explaining the blocker.
-6. **Gates are mandatory before done.** `kit-test`, `ios-build`, `ios-test`
-   (simulator Swift Testing), and `release-build` are required for app changes;
-   see ADR-008 and `scripts/verify.sh`.
+6. **Gates are mandatory before done.** `kit-test`, `coverage`, `ios-build`,
+   `ios-test` (simulator Swift Testing), and `release-build` are required for
+   app changes; see ADR-008 and `scripts/verify.sh`.
+7. **Measured coverage floor.** MarinerKit line coverage must stay at or above
+   65% as measured by `scripts/verify/coverage.sh` using `swift test
+   --enable-code-coverage` and `llvm-cov`; the gate fails below the floor.
 
 ## Enforcement
 
@@ -43,6 +46,7 @@ enforced_by:
   test coverage.
 - `scripts/verify/kit-test.sh` -- runs the kit suite with Xcode's Swift toolchain.
 - `scripts/verify/ios-test.sh` -- runs `MarinerTests` on an available iPhone simulator with warnings as failures.
+- `scripts/verify/coverage.sh` -- runs the kit suite with code coverage and enforces the 65% line coverage minimum.
 
 ## Consequences
 

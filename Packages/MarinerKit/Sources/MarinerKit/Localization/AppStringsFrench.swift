@@ -21,8 +21,18 @@ extension AppStrings {
             removeFavorite: "Retirer des favoris",
             selectedFormat: "%@, sélectionné"
         ),
-        tabs: Tabs(home: "Accueil", libraries: "Bibliothèques", more: "Plus", account: "Compte"),
-        libraryTypes: LibraryTypes(movie: "Films", tv: "Séries", music: "Musique", other: "Autre"),
+        tabs: Tabs(
+            home: "Accueil",
+            libraries: "Bibliothèques",
+            more: "Plus",
+            account: "Compte"
+        ),
+        libraryTypes: LibraryTypes(
+            movie: "Films",
+            tv: "Séries",
+            music: "Musique",
+            other: "Autre"
+        ),
         login: Login(
             tagline: "Vos médias. Votre serveur. Vos règles.",
             server: "Serveur",
@@ -92,7 +102,7 @@ extension AppStrings {
             decade: "Décennie",
             decadeFormat: "Années %d",
             clearAll: "Tout effacer",
-            apply: "Appliquer",
+            apply: "Appliquer"
         ),
         detail: Detail(
             loadingDetails: "Chargement des détails...",
@@ -121,7 +131,20 @@ extension AppStrings {
             trailers: "Bandes-annonces",
             playback: "Lecture"
         ),
-        more: More(search: "Recherche", genres: "Genres", people: "Personnes", favorites: "Favoris", collections: "Collections", activity: "Activité", about: "À propos et crédits", roadmap: "Feuille de route", donate: "Faire un don", smartPlaylists: "Listes intelligentes", downloads: "Téléchargements", parties: "Soirées cinéma"),
+        more: More(
+            search: "Recherche",
+            genres: "Genres",
+            people: "Personnes",
+            favorites: "Favoris",
+            collections: "Collections",
+            activity: "Activité",
+            about: "À propos et crédits",
+            roadmap: "Feuille de route",
+            donate: "Faire un don",
+            smartPlaylists: "Listes intelligentes",
+            downloads: "Téléchargements",
+            parties: "Soirées cinéma"
+        ),
         search: Search(
             title: "Recherche",
             placeholder: "Rechercher des titres et des personnes",

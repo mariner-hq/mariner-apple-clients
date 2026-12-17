@@ -21,8 +21,18 @@ extension AppStrings {
             removeFavorite: "Remove from favorites",
             selectedFormat: "%@, selected"
         ),
-        tabs: Tabs(home: "Home", libraries: "Libraries", more: "More", account: "Account"),
-        libraryTypes: LibraryTypes(movie: "Movies", tv: "TV", music: "Music", other: "Other"),
+        tabs: Tabs(
+            home: "Home",
+            libraries: "Libraries",
+            more: "More",
+            account: "Account"
+        ),
+        libraryTypes: LibraryTypes(
+            movie: "Movies",
+            tv: "TV",
+            music: "Music",
+            other: "Other"
+        ),
         login: Login(
             tagline: "Your media. Your server. Your rules.",
             server: "Server",
@@ -121,7 +131,20 @@ extension AppStrings {
             trailers: "Trailers",
             playback: "Playback"
         ),
-        more: More(search: "Search", genres: "Genres", people: "People", favorites: "Favorites", collections: "Collections", activity: "Activity", about: "About & Credits", roadmap: "Roadmap", donate: "Donate", smartPlaylists: "Smart playlists", downloads: "Downloads", parties: "Watch parties"),
+        more: More(
+            search: "Search",
+            genres: "Genres",
+            people: "People",
+            favorites: "Favorites",
+            collections: "Collections",
+            activity: "Activity",
+            about: "About & Credits",
+            roadmap: "Roadmap",
+            donate: "Donate",
+            smartPlaylists: "Smart playlists",
+            downloads: "Downloads",
+            parties: "Watch parties"
+        ),
         search: Search(
             title: "Search",
             placeholder: "Search titles and people",

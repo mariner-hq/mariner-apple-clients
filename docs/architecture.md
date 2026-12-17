@@ -20,7 +20,7 @@ MarinerKit (shared Swift package -- iOS / macOS / tvOS)
                 CollectionsStore, SmartPlaylistsStore, DownloadsStore,
                 PartiesStore, ThemeStore, LanguageStore, AccountStore and more
   Design/       MarinerPalette + MarinerTypography semantic tokens
-  Localization/ Complete typed catalogues for six locales + locale resolver
+  Localization/ Complete typed catalogues generated from catalog.json + locale resolver
   Diagnostics/  Category os.Logger instances (no secrets)
 ```
 
@@ -185,6 +185,10 @@ and are purged on explicit sign-out; monitor polling survives screen changes.
 
 
 ## Localization
+
+`Packages/MarinerKit/Localization/catalog.json` is the single source of truth
+for all six typed catalogues; `scripts/localization/generate.py` generates the
+`AppStrings<Locale>.swift` files and the guards gate fails if they drift.
 
 `LocaleModels` mirrors the server's locale boot payload and resolution rules:
 profile override, then weighted device `Accept-Language`, then server default,

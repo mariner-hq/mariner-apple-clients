@@ -21,8 +21,18 @@ extension AppStrings {
             removeFavorite: "Aus Favoriten entfernen",
             selectedFormat: "%@, ausgewählt"
         ),
-        tabs: Tabs(home: "Start", libraries: "Mediatheken", more: "Mehr", account: "Konto"),
-        libraryTypes: LibraryTypes(movie: "Filme", tv: "Serien", music: "Musik", other: "Sonstiges"),
+        tabs: Tabs(
+            home: "Start",
+            libraries: "Mediatheken",
+            more: "Mehr",
+            account: "Konto"
+        ),
+        libraryTypes: LibraryTypes(
+            movie: "Filme",
+            tv: "Serien",
+            music: "Musik",
+            other: "Sonstiges"
+        ),
         login: Login(
             tagline: "Deine Medien. Dein Server. Deine Regeln.",
             server: "Server",
@@ -92,7 +102,7 @@ extension AppStrings {
             decade: "Jahrzehnt",
             decadeFormat: "%d Jahre",
             clearAll: "Alle löschen",
-            apply: "Anwenden",
+            apply: "Anwenden"
         ),
         detail: Detail(
             loadingDetails: "Details werden geladen...",
@@ -121,7 +131,20 @@ extension AppStrings {
             trailers: "Trailer",
             playback: "Wiedergabe"
         ),
-        more: More(search: "Suche", genres: "Genres", people: "Personen", favorites: "Favoriten", collections: "Sammlungen", activity: "Aktivität", about: "Über & Credits", roadmap: "Roadmap", donate: "Spenden", smartPlaylists: "Intelligente Playlists", downloads: "Downloads", parties: "Watch-Partys"),
+        more: More(
+            search: "Suche",
+            genres: "Genres",
+            people: "Personen",
+            favorites: "Favoriten",
+            collections: "Sammlungen",
+            activity: "Aktivität",
+            about: "Über & Credits",
+            roadmap: "Roadmap",
+            donate: "Spenden",
+            smartPlaylists: "Intelligente Playlists",
+            downloads: "Downloads",
+            parties: "Watch-Partys"
+        ),
         search: Search(
             title: "Suche",
             placeholder: "Titel und Personen suchen",
