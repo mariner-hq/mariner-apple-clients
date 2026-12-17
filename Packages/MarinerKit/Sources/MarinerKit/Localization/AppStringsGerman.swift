@@ -376,7 +376,9 @@ extension AppStrings {
             playNext: "Weiter abspielen",
             stay: "Bleiben",
             airPlay: "AirPlay",
-            pictureInPicture: "Bild-in-Bild"
+            pictureInPicture: "Bild-in-Bild",
+            resume: "Fortsetzen",
+            startOver: "Neu starten"
         ),
         errors: Errors(
             invalidServerAddress: "Gib eine gültige Serveradresse ein, zum Beispiel http://localhost:7797.",

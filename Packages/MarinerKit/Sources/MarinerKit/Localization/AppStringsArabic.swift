@@ -376,7 +376,9 @@ extension AppStrings {
             playNext: "تشغيل التالي",
             stay: "البقاء",
             airPlay: "AirPlay",
-            pictureInPicture: "صورة داخل صورة"
+            pictureInPicture: "صورة داخل صورة",
+            resume: "استئناف",
+            startOver: "البدء من جديد"
         ),
         errors: Errors(
             invalidServerAddress: "أدخل عنوان خادم صالحاً، مثل http://localhost:7797.",

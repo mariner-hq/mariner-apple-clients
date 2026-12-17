@@ -31,6 +31,8 @@ final class PlayerModel {
     private(set) var trickplay: TrickplayManifest?
     private(set) var nextUp: MediaItem?
     private(set) var nextUpDismissed = false
+    private(set) var resumePromptPosition: Double?
+    private(set) var didFinish = false
 
     @ObservationIgnored private let player = AVPlayer()
     @ObservationIgnored private let clientSessionId = UUID().uuidString
@@ -50,18 +52,26 @@ final class PlayerModel {
     @ObservationIgnored private var tornDown = false
     @ObservationIgnored private var subtitleCues: [VttCue] = []
     @ObservationIgnored private var extrasTask: Task<Void, Never>?
-    @ObservationIgnored private var markerPollTask: Task<Void, Never>?
-    @ObservationIgnored private var trickplayPollTask: Task<Void, Never>?
+    @ObservationIgnored var markerPollTask: Task<Void, Never>?
+    @ObservationIgnored var trickplayPollTask: Task<Void, Never>?
     @ObservationIgnored private let systemIntegration = PlayerSystemIntegration()
     @ObservationIgnored private(set) var settings = PlaybackPreferences()
     @ObservationIgnored private var offlineItem: MediaItem?
     @ObservationIgnored private var offlineURL: URL?
+    @ObservationIgnored private var pendingStartPlan: PlaybackPlan?
+    @ObservationIgnored private var pendingStartClient: MarinerClient?
+    @ObservationIgnored private var pendingStartDuration: Double = 0
 
     /// AVFoundation's documented-in-practice options key for adding headers to
     /// media requests (HLS playlists/segments and direct streams).
     private static let headerFieldsKey = "AVURLAssetHTTPHeaderFieldsKey"
 
     var avPlayer: AVPlayer { player }
+
+    var isTornDownForPolling: Bool { tornDown }
+    func storeMarkers(_ value: MarkersResponse) { markers = value }
+    func storeTrickplayValue(_ value: TrickplayManifest) { trickplay = value }
+    func markAuthExpiredFromPolling() { authExpired = true }
 
     // MARK: - Lifecycle
 
@@ -95,6 +105,17 @@ final class PlayerModel {
             let resume = settings.resumeBehaviour == "restart" ? 0 : savedResume
             duration = max(knownDuration, 0)
             position = resume
+            let shouldAskResume = settings.resumeBehaviour == "ask"
+                && savedResume > 30
+                && (knownDuration <= 0 || savedResume < knownDuration - 30)
+            if shouldAskResume {
+                resumePromptPosition = savedResume
+                pendingStartPlan = plan
+                pendingStartClient = client
+                pendingStartDuration = knownDuration
+                isBuffering = false
+                return
+            }
             try await startPlayback(
                 plan: plan,
                 itemId: itemId,
@@ -145,6 +166,51 @@ final class PlayerModel {
         trickplay = nil
         nextUp = nil
         nextUpDismissed = false
+        resumePromptPosition = nil
+        didFinish = false
+        pendingStartPlan = nil
+        pendingStartClient = nil
+        pendingStartDuration = 0
+    }
+
+    func resumeFromPrompt() async {
+        await startPending(resume: resumePromptPosition ?? 0)
+    }
+
+    func restartFromPrompt() async {
+        await startPending(resume: 0)
+    }
+
+    private func startPending(resume: Double) async {
+        guard let plan = pendingStartPlan, let client = pendingStartClient, !tornDown else { return }
+        let knownDuration = pendingStartDuration
+        resumePromptPosition = nil
+        pendingStartPlan = nil
+        pendingStartClient = nil
+        pendingStartDuration = 0
+        position = resume
+        do {
+            try await startPlayback(
+                plan: plan,
+                itemId: itemId,
+                resume: resume,
+                knownDuration: knownDuration,
+                client: client
+            )
+            extrasTask?.cancel()
+            extrasTask = Task { [weak self] in
+                await self?.loadExtras(itemId: self?.itemId ?? "", client: client)
+            }
+        } catch MarinerError.unauthorized {
+            authExpired = true
+            isBuffering = false
+            phase = .failed((MarinerError.unauthorized as Error).localizedDescription)
+        } catch is CancellationError {
+            // View went away while starting.
+        } catch {
+            isBuffering = false
+            phase = .failed(error.localizedDescription)
+        }
     }
 
     func retry(client: MarinerClient) async {
@@ -544,6 +610,7 @@ final class PlayerModel {
         guard !tornDown else { return }
         isPlaying = false
         isBuffering = false
+        didFinish = true
         if contentDuration > 0 {
             position = contentDuration
         }
@@ -688,69 +755,6 @@ final class PlayerModel {
             }
         } catch {
             // Next-up is optional.
-        }
-    }
-
-    private func defaultSubtitleTrack(in tracks: [SubtitleTrack]) -> SubtitleTrack? {
-        let servable = tracks.filter(\.servable)
-        if !settings.preferredSubtitleLanguage.isEmpty,
-           let preferred = servable.first(where: {
-               ($0.language ?? "").lowercased().hasPrefix(settings.preferredSubtitleLanguage.lowercased())
-           }) {
-            return preferred
-        }
-        if settings.preferForced, let forced = servable.first(where: { $0.forced }) {
-            return forced
-        }
-        return servable.first(where: { $0.isDefault || $0.forced })
-    }
-
-    private func startMarkerPolling(itemId: String, client: MarinerClient) {
-        markerPollTask?.cancel()
-        markerPollTask = Task { [weak self] in
-            for _ in 0..<12 {
-                do {
-                    try await Task.sleep(for: .seconds(5))
-                } catch {
-                    return
-                }
-                guard !Task.isCancelled, let self, !self.tornDown else { return }
-                do {
-                    let response = try await client.markers(itemId: itemId)
-                    self.markers = response
-                    if !response.isAnalysisPending { return }
-                } catch MarinerError.unauthorized {
-                    self.authExpired = true
-                    return
-                } catch {
-                    return
-                }
-            }
-        }
-    }
-
-    private func startTrickplayPolling(itemId: String, client: MarinerClient) {
-        trickplayPollTask?.cancel()
-        trickplayPollTask = Task { [weak self] in
-            for _ in 0..<12 {
-                do {
-                    try await Task.sleep(for: .seconds(5))
-                } catch {
-                    return
-                }
-                guard !Task.isCancelled, let self, !self.tornDown else { return }
-                do {
-                    if let manifest = try await client.trickplayManifest(itemId: itemId) {
-                        self.trickplay = manifest
-                        return
-                    }
-                } catch MarinerError.unauthorized {
-                    self.authExpired = true
-                    return
-                } catch {
-                    return
-                }
-            }
         }
     }
 

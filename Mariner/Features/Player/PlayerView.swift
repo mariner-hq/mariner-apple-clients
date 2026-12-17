@@ -22,7 +22,11 @@ struct PlayerView: View {
 
             switch model.phase {
             case .idle, .loading:
-                loadingOverlay
+                if let resumePosition = model.resumePromptPosition {
+                    resumePromptOverlay(position: resumePosition)
+                } else {
+                    loadingOverlay
+                }
             case let .failed(message):
                 errorOverlay(message: message)
                 PlayerControlsView(
@@ -72,6 +76,11 @@ struct PlayerView: View {
         .onChange(of: model.authExpired) { _, expired in
             if expired {
                 session.handleUnauthorized()
+            }
+        }
+        .onChange(of: model.didFinish) { _, finished in
+            if finished, model.finishShouldDismiss {
+                close()
             }
         }
     }
@@ -149,6 +158,35 @@ struct PlayerView: View {
             }
             .transition(.opacity)
         }
+    }
+
+    private func resumePromptOverlay(position: Double) -> some View {
+        VStack(spacing: 14) {
+            Text(strings.common.play)
+                .font(.headline)
+                .foregroundStyle(MarinerPalette.textFoam)
+            Text(MediaFormatting.clockText(seconds: position))
+                .font(.system(size: 26, weight: .bold, design: .rounded))
+                .foregroundStyle(MarinerPalette.accent)
+                .monospacedDigit()
+            HStack(spacing: 12) {
+                Button(strings.player.startOver) {
+                    Task { await model.restartFromPrompt() }
+                }
+                .buttonStyle(SecondaryButtonStyle())
+                Button(strings.player.resume) {
+                    Task { await model.resumeFromPrompt() }
+                }
+                .buttonStyle(PrimaryButtonStyle())
+            }
+        }
+        .padding(24)
+        .frame(maxWidth: 340)
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(MarinerPalette.overlayScrim)
+        )
+        .padding(.horizontal, 24)
     }
 
     private var loadingOverlay: some View {

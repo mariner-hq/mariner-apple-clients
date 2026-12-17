@@ -423,6 +423,8 @@ public struct AppStrings: Sendable {
         public let stay: String
         public let airPlay: String
         public let pictureInPicture: String
+        public let resume: String
+        public let startOver: String
     }
 
     public struct Errors: Sendable {
