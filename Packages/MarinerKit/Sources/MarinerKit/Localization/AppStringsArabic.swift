@@ -107,7 +107,7 @@ extension AppStrings {
             trailers: "الإعلانات",
             playback: "التشغيل"
         ),
-        more: More(search: "بحث", genres: "الأنواع", people: "الأشخاص", favorites: "المفضلة", collections: "المجموعات", activity: "النشاط", about: "حول والاعتمادات", roadmap: "خريطة الطريق", donate: "تبرع"),
+        more: More(search: "بحث", genres: "الأنواع", people: "الأشخاص", favorites: "المفضلة", collections: "المجموعات", activity: "النشاط", about: "حول والاعتمادات", roadmap: "خريطة الطريق", donate: "تبرع", smartPlaylists: "القوائم الذكية"),
         search: Search(
             title: "بحث",
             placeholder: "ابحث عن العناوين والأشخاص",
@@ -177,6 +177,12 @@ extension AppStrings {
             next: "التالي",
             skip: "تخطي",
             done: "تم"
+        ),
+        smartPlaylists: SmartPlaylists(
+            title: "القوائم الذكية",
+            emptyTitle: "لا توجد قوائم ذكية بعد",
+            emptyMessage: "أنشئ قائمة ذكية في تطبيق مارينر على الويب وستظهر هنا.",
+            couldNotLoad: "تعذّر تحميل القوائم الذكية"
         ),
         meta: Meta(
             aboutTitle: "حول والاعتمادات",

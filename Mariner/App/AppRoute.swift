@@ -18,6 +18,8 @@ enum AppRoute: Hashable, Sendable {
     case collections
     case collection(id: String, name: String)
     case activity
+    case smartPlaylists
+    case smartPlaylist(id: String, name: String)
     case about
     case roadmap
     case donate

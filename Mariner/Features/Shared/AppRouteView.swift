@@ -47,6 +47,10 @@ struct AppRouteView: View {
             )
         case .activity:
             ActivityView(client: client)
+        case .smartPlaylists:
+            SmartPlaylistsView(client: client)
+        case let .smartPlaylist(id, name):
+            SmartPlaylistDetailView(playlistId: id, name: name, client: client)
         case .about:
             AboutView()
         case .roadmap:

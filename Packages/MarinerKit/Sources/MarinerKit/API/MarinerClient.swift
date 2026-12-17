@@ -316,6 +316,28 @@ public struct MarinerClient: Sendable {
         _ = try await perform(request)
     }
 
+    /// `GET /api/v1/smart-playlists` -- viewer's saved smart playlists.
+    public func smartPlaylists() async throws -> [SmartPlaylist] {
+        let request = try makeRequest(path: "api/v1/smart-playlists")
+        return try await send(request, as: [SmartPlaylist].self).value
+    }
+
+    /// `GET /api/v1/smart-playlists/{id}/items` -- paginated playlist results.
+    public func smartPlaylistItems(
+        id: String,
+        offset: Int = 0,
+        limit: Int = 40
+    ) async throws -> PaginatedLibraryEntries {
+        let request = try makeRequest(
+            path: "api/v1/smart-playlists/\(pathComponent(id))/items",
+            queryItems: [
+                URLQueryItem(name: "offset", value: String(offset)),
+                URLQueryItem(name: "limit", value: String(limit)),
+            ]
+        )
+        return try await send(request, as: PaginatedLibraryEntries.self).value
+    }
+
     /// `GET /api/v1/me/stats` -- viewer watch statistics summary.
     public func userStats() async throws -> UserStats {
         let request = try makeRequest(path: "api/v1/me/stats")

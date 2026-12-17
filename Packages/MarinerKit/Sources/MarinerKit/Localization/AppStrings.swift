@@ -40,6 +40,7 @@ public struct AppStrings: Sendable {
         public let about: String
         public let roadmap: String
         public let donate: String
+        public let smartPlaylists: String
     }
 
     public struct Tour: Sendable {
@@ -53,6 +54,13 @@ public struct AppStrings: Sendable {
         public let next: String
         public let skip: String
         public let done: String
+    }
+
+    public struct SmartPlaylists: Sendable {
+        public let title: String
+        public let emptyTitle: String
+        public let emptyMessage: String
+        public let couldNotLoad: String
     }
 
     public struct Meta: Sendable {
@@ -320,6 +328,7 @@ public struct AppStrings: Sendable {
     public let collections: Collections
     public let activity: Activity
     public let tour: Tour
+    public let smartPlaylists: SmartPlaylists
     public let meta: Meta
     public let account: Account
     public let player: Player
@@ -503,7 +512,7 @@ public struct AppStrings: Sendable {
             trailers: "Trailers",
             playback: "Playback"
         ),
-        more: More(search: "Search", genres: "Genres", people: "People", favorites: "Favorites", collections: "Collections", activity: "Activity", about: "About & Credits", roadmap: "Roadmap", donate: "Donate"),
+        more: More(search: "Search", genres: "Genres", people: "People", favorites: "Favorites", collections: "Collections", activity: "Activity", about: "About & Credits", roadmap: "Roadmap", donate: "Donate", smartPlaylists: "Smart playlists"),
         search: Search(
             title: "Search",
             placeholder: "Search titles and people",
@@ -573,6 +582,12 @@ public struct AppStrings: Sendable {
             next: "Next",
             skip: "Skip",
             done: "Done"
+        ),
+        smartPlaylists: SmartPlaylists(
+            title: "Smart playlists",
+            emptyTitle: "No smart playlists yet",
+            emptyMessage: "Create a smart playlist in the Mariner web app and it will appear here.",
+            couldNotLoad: "Could not load smart playlists"
         ),
         meta: Meta(
             aboutTitle: "About & Credits",

@@ -21,6 +21,7 @@ struct MoreView: View {
             Destination(id: "favorites", title: strings.more.favorites, systemImage: "heart.fill", route: .favorites),
             Destination(id: "collections", title: strings.more.collections, systemImage: "rectangle.stack.fill", route: .collections),
             Destination(id: "activity", title: strings.more.activity, systemImage: "bell.fill", route: .activity),
+            Destination(id: "smart-playlists", title: strings.more.smartPlaylists, systemImage: "wand.and.stars", route: .smartPlaylists),
             Destination(id: "about", title: strings.more.about, systemImage: "info.circle.fill", route: .about),
             Destination(id: "roadmap", title: strings.more.roadmap, systemImage: "map.fill", route: .roadmap),
             Destination(id: "donate", title: strings.more.donate, systemImage: "heart.circle.fill", route: .donate),

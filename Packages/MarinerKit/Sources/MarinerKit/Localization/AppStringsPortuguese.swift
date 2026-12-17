@@ -107,7 +107,7 @@ extension AppStrings {
             trailers: "Trailers",
             playback: "Reprodução"
         ),
-        more: More(search: "Buscar", genres: "Gêneros", people: "Pessoas", favorites: "Favoritos", collections: "Coleções", activity: "Atividade", about: "Sobre e créditos", roadmap: "Roteiro", donate: "Doar"),
+        more: More(search: "Buscar", genres: "Gêneros", people: "Pessoas", favorites: "Favoritos", collections: "Coleções", activity: "Atividade", about: "Sobre e créditos", roadmap: "Roteiro", donate: "Doar", smartPlaylists: "Listas inteligentes"),
         search: Search(
             title: "Buscar",
             placeholder: "Buscar títulos e pessoas",
@@ -177,6 +177,12 @@ extension AppStrings {
             next: "Próximo",
             skip: "Pular",
             done: "Concluir"
+        ),
+        smartPlaylists: SmartPlaylists(
+            title: "Listas inteligentes",
+            emptyTitle: "Ainda sem listas inteligentes",
+            emptyMessage: "Crie uma lista inteligente no aplicativo web do Mariner e ela aparecerá aqui.",
+            couldNotLoad: "Não foi possível carregar as listas inteligentes"
         ),
         meta: Meta(
             aboutTitle: "Sobre e créditos",
