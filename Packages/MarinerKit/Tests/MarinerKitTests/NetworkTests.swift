@@ -1593,6 +1593,66 @@ struct NetworkTests {
             #expect(show.state.value?.show.displayTitle == "Harbor Lights")
         }
 
+        @Test("PlaybackProgressRecorder throttles and persists final progress")
+        func progressRecorder() async throws {
+            let log = RequestLog()
+            MockURLProtocol.setHandler { request in
+                log.append(request)
+                if request.url?.path == "/api/v1/items/m1/playback-state" {
+                    return .init(status: 204, headers: [:], body: Data())
+                }
+                return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+            }
+            defer { MockURLProtocol.setHandler(nil) }
+
+            let recorder = PlaybackProgressRecorder()
+            let first = recorder.recordIfNeeded(
+                client: client(),
+                itemId: "m1",
+                position: 10,
+                duration: 100,
+                onUnauthorized: {}
+            )
+            await first?.value
+            #expect(log.requests.count == 1)
+
+            let smallDelta = recorder.recordIfNeeded(
+                client: client(),
+                itemId: "m1",
+                position: 12,
+                duration: 100,
+                onUnauthorized: {}
+            )
+            #expect(smallDelta == nil)
+
+            let next = recorder.recordIfNeeded(
+                client: client(),
+                itemId: "m1",
+                position: 16,
+                duration: 100,
+                onUnauthorized: {}
+            )
+            await next?.value
+            #expect(log.requests.count == 2)
+
+            let final = recorder.recordFinal(
+                client: client(),
+                itemId: "m1",
+                position: 17,
+                duration: 100,
+                onUnauthorized: {}
+            )
+            await final?.value
+            #expect(log.requests.count == 3)
+            let finalRequest = try #require(log.requests.last)
+            let body = try #require(JSONSerialization.jsonObject(with: requestBodyData(finalRequest)) as? [String: Any])
+            #expect(body["position_seconds"] as? Double == 17)
+            #expect(body["duration_seconds"] as? Double == 100)
+
+            recorder.reset()
+            #expect(recorder.recordFinal(client: client(), itemId: "m1", position: 5, duration: 0, onUnauthorized: {}) == nil)
+        }
+
     }
 
     @Suite("SessionStore")
