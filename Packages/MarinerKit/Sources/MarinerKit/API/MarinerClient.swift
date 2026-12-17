@@ -270,6 +270,54 @@ public struct MarinerClient: Sendable {
         return try await send(request, as: UserProfile.self).value
     }
 
+    /// `GET /api/v1/collections` -- viewer's collections with member counts.
+    public func collections(containsItemId: String? = nil, containsShowId: String? = nil) async throws -> [CollectionSummary] {
+        var query: [URLQueryItem] = []
+        if let containsItemId = containsItemId?.trimmedNonEmpty {
+            query.append(URLQueryItem(name: "contains_item_id", value: containsItemId))
+        }
+        if let containsShowId = containsShowId?.trimmedNonEmpty {
+            query.append(URLQueryItem(name: "contains_show_id", value: containsShowId))
+        }
+        let request = try makeRequest(path: "api/v1/collections", queryItems: query)
+        return try await send(request, as: [CollectionSummary].self).value
+    }
+
+    public func createCollection(name: String) async throws -> CollectionSummary {
+        let body = try encodeBody(CollectionNameRequest(name: name))
+        let request = try makeRequest(path: "api/v1/collections", method: "POST", body: body)
+        return try await send(request, as: CollectionSummary.self).value
+    }
+
+    public func renameCollection(id: String, name: String) async throws -> CollectionSummary {
+        let body = try encodeBody(CollectionNameRequest(name: name))
+        let request = try makeRequest(path: "api/v1/collections/\(pathComponent(id))", method: "PUT", body: body)
+        return try await send(request, as: CollectionSummary.self).value
+    }
+
+    public func deleteCollection(id: String) async throws {
+        let request = try makeRequest(path: "api/v1/collections/\(pathComponent(id))", method: "DELETE")
+        _ = try await perform(request)
+    }
+
+    public func addCollectionItem(collectionId: String, itemId: String) async throws {
+        let body = try encodeBody(CollectionItemRequest(mediaItemId: itemId))
+        let request = try makeRequest(
+            path: "api/v1/collections/\(pathComponent(collectionId))/items",
+            method: "POST",
+            body: body
+        )
+        _ = try await perform(request)
+    }
+
+    public func removeCollectionItem(collectionId: String, itemId: String) async throws {
+        let request = try makeRequest(
+            path: "api/v1/collections/\(pathComponent(collectionId))/items/\(pathComponent(itemId))",
+            method: "DELETE"
+        )
+        _ = try await perform(request)
+    }
+
     /// `GET /api/v1/search` -- ranked titles plus capped people matches.
     public func search(
         query: String,

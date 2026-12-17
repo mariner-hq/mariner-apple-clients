@@ -15,6 +15,8 @@ enum AppRoute: Hashable, Sendable {
     case people
     case person(id: String, name: String)
     case favorites
+    case collections
+    case collection(id: String, name: String)
 }
 
 extension AppRoute {

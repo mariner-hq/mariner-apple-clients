@@ -35,6 +35,23 @@ public struct AppStrings: Sendable {
         public let genres: String
         public let people: String
         public let favorites: String
+        public let collections: String
+    }
+
+    public struct Collections: Sendable {
+        public let title: String
+        public let new: String
+        public let namePlaceholder: String
+        public let create: String
+        public let emptyTitle: String
+        public let emptyMessage: String
+        public let couldNotLoad: String
+        public let addToCollection: String
+        public let remove: String
+        public let delete: String
+        public let rename: String
+        public let save: String
+        public let cancel: String
     }
 
     public struct Search: Sendable {
@@ -248,6 +265,7 @@ public struct AppStrings: Sendable {
     public let genres: Genres
     public let people: People
     public let favorites: Favorites
+    public let collections: Collections
     public let account: Account
     public let player: Player
     public let errors: Errors
@@ -428,7 +446,7 @@ public struct AppStrings: Sendable {
             trailers: "Trailers",
             playback: "Playback"
         ),
-        more: More(search: "Search", genres: "Genres", people: "People", favorites: "Favorites"),
+        more: More(search: "Search", genres: "Genres", people: "People", favorites: "Favorites", collections: "Collections"),
         search: Search(
             title: "Search",
             placeholder: "Search titles and people",
@@ -465,6 +483,21 @@ public struct AppStrings: Sendable {
             couldNotLoad: "Could not load favorites",
             emptyTitle: "No favorites yet",
             emptyMessage: "Tap the heart on a title to add it here."
+        ),
+        collections: Collections(
+            title: "Collections",
+            new: "New collection",
+            namePlaceholder: "Collection name",
+            create: "Create",
+            emptyTitle: "No collections yet",
+            emptyMessage: "Group titles into collections to find them quickly.",
+            couldNotLoad: "Could not load collections",
+            addToCollection: "Add to collection",
+            remove: "Remove",
+            delete: "Delete",
+            rename: "Rename",
+            save: "Save",
+            cancel: "Cancel"
         ),
         account: Account(
             title: "Account",

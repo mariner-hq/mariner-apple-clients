@@ -81,6 +81,7 @@ Decisions behind this layout are recorded in `.agents/decisions/` (read the
 | `GET /api/v1/people` + `/people/{id}` | paginated people directory, sort/role filters and person detail (credits reuse browse scope) |
 | `GET /api/v1/items/{id}/technical-info` | also powers the item detail playback mode/technical summary |
 | `POST /api/v1/browse/favorites` | flat paginated favorites listing with sorts |
+| `/api/v1/collections` + `/{id}` + `/{id}/items` | viewer collections CRUD and membership; collection items reuse browse scope |
 | `GET /api/v1/.../images/{kind}` | authenticated artwork bytes; relative paths resolved against the server base URL |
 | `GET /api/v1/theme/boot.js` | resolved server theme package for the viewer (parsed from the boot script into `ResolvedTheme`) |
 | `GET /api/v1/themes` + `PUT /api/v1/me/theme` | authenticated theme catalog and profile theme override |

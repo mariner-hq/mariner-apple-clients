@@ -105,7 +105,7 @@ extension AppStrings {
             trailers: "Bandes-annonces",
             playback: "Lecture"
         ),
-        more: More(search: "Recherche", genres: "Genres", people: "Personnes", favorites: "Favoris"),
+        more: More(search: "Recherche", genres: "Genres", people: "Personnes", favorites: "Favoris", collections: "Collections"),
         search: Search(
             title: "Recherche",
             placeholder: "Rechercher des titres et des personnes",
@@ -142,6 +142,21 @@ extension AppStrings {
             couldNotLoad: "Impossible de charger les favoris",
             emptyTitle: "Aucun favori",
             emptyMessage: "Touchez le cœur sur un titre pour l'ajouter ici."
+        ),
+        collections: Collections(
+            title: "Collections",
+            new: "Nouvelle collection",
+            namePlaceholder: "Nom de la collection",
+            create: "Créer",
+            emptyTitle: "Aucune collection",
+            emptyMessage: "Regroupez des titres en collections pour les retrouver vite.",
+            couldNotLoad: "Impossible de charger les collections",
+            addToCollection: "Ajouter à une collection",
+            remove: "Retirer",
+            delete: "Supprimer",
+            rename: "Renommer",
+            save: "Enregistrer",
+            cancel: "Annuler"
         ),
         account: Account(
             title: "Compte",

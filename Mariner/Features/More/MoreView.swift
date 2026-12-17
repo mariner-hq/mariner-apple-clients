@@ -19,6 +19,7 @@ struct MoreView: View {
             Destination(id: "genres", title: strings.more.genres, systemImage: "tag.fill", route: .genres),
             Destination(id: "people", title: strings.more.people, systemImage: "person.2.fill", route: .people),
             Destination(id: "favorites", title: strings.more.favorites, systemImage: "heart.fill", route: .favorites),
+            Destination(id: "collections", title: strings.more.collections, systemImage: "rectangle.stack.fill", route: .collections),
         ]
     }
 

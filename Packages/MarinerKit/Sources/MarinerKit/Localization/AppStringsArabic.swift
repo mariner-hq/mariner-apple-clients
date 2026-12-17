@@ -105,7 +105,7 @@ extension AppStrings {
             trailers: "الإعلانات",
             playback: "التشغيل"
         ),
-        more: More(search: "بحث", genres: "الأنواع", people: "الأشخاص", favorites: "المفضلة"),
+        more: More(search: "بحث", genres: "الأنواع", people: "الأشخاص", favorites: "المفضلة", collections: "المجموعات"),
         search: Search(
             title: "بحث",
             placeholder: "ابحث عن العناوين والأشخاص",
@@ -142,6 +142,21 @@ extension AppStrings {
             couldNotLoad: "تعذّر تحميل المفضلة",
             emptyTitle: "لا توجد مفضلات بعد",
             emptyMessage: "اضغط على القلب في أي عنوان لإضافته هنا."
+        ),
+        collections: Collections(
+            title: "المجموعات",
+            new: "مجموعة جديدة",
+            namePlaceholder: "اسم المجموعة",
+            create: "إنشاء",
+            emptyTitle: "لا توجد مجموعات بعد",
+            emptyMessage: "جمّع العناوين في مجموعات للعثور عليها بسرعة.",
+            couldNotLoad: "تعذّر تحميل المجموعات",
+            addToCollection: "إضافة إلى مجموعة",
+            remove: "إزالة",
+            delete: "حذف",
+            rename: "إعادة تسمية",
+            save: "حفظ",
+            cancel: "إلغاء"
         ),
         account: Account(
             title: "الحساب",

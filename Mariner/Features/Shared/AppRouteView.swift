@@ -36,6 +36,15 @@ struct AppRouteView: View {
             PersonDetailView(personId: id, name: name, client: client)
         case .favorites:
             FavoritesView(client: client)
+        case .collections:
+            CollectionsView(client: client)
+        case let .collection(id, name):
+            BrowseGridView(
+                scope: .collection(id: id),
+                title: name,
+                initialSort: .titleAsc,
+                client: client
+            )
         }
     }
 }

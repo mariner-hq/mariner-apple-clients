@@ -7,6 +7,7 @@ struct ItemDetailView: View {
     let client: MarinerClient
     @Environment(SessionStore.self) private var session
     @State private var store = ItemDetailStore()
+    @State private var showCollectionsSheet = false
 
     var body: some View {
         ScrollView {
@@ -23,6 +24,9 @@ struct ItemDetailView: View {
             if expired {
                 session.handleUnauthorized()
             }
+        }
+        .sheet(isPresented: $showCollectionsSheet) {
+            AddToCollectionView(itemId: itemId, client: client)
         }
         .alert(
             strings.detail.couldNotLoadTitle,
@@ -59,6 +63,7 @@ struct ItemDetailView: View {
                 isFavorite: store.isFavorite,
                 isUpdatingFavorite: store.isUpdatingFavorite,
                 client: client,
+                onAddToCollection: { showCollectionsSheet = true },
                 onToggleFavorite: {
                     Task { await store.toggleFavorite(client: client) }
                 }
@@ -73,6 +78,7 @@ private struct ItemDetailContent: View {
     let isFavorite: Bool
     let isUpdatingFavorite: Bool
     let client: MarinerClient
+    let onAddToCollection: () -> Void
     let onToggleFavorite: () -> Void
 
     var body: some View {
@@ -97,6 +103,22 @@ private struct ItemDetailContent: View {
                         isUpdating: isUpdatingFavorite,
                         action: onToggleFavorite
                     )
+                    Button(action: onAddToCollection) {
+                        Image(systemName: "rectangle.stack.badge.plus")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(MarinerPalette.textFoam)
+                            .frame(width: 44, height: 44)
+                            .background(
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .fill(MarinerPalette.surfaceContainer)
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .stroke(MarinerPalette.outlineVariant.opacity(0.8), lineWidth: 1)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(strings.collections.addToCollection)
                 }
             }
 

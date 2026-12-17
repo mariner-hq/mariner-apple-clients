@@ -42,6 +42,8 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   pages, a dedicated sortable Favorites page, and a More tab entry point.
 - Detail completeness pass: external trailer links on item/show/season pages
   and a playback mode plus probed technical summary section on item detail.
+- Collections: list, create, rename, delete, browse grid and an add-to-collection
+  sheet with membership toggle from item detail.
 - Account tab (profile, server, role, sign-out).
 - Mariner dark palette tokens and Port Light app mark/icons.
 - Shared `MarinerKit` package supporting iOS 18, macOS 15 and tvOS 18.
