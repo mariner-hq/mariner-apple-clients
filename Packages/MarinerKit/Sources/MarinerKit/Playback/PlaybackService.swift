@@ -1,0 +1,79 @@
+import Foundation
+
+/// Network operations required by the shared playback engine. Production uses
+/// `ClientPlaybackService`; tests inject a fake without URLSession.
+@MainActor
+public protocol PlaybackService: AnyObject {
+    func streamURL(itemId: String) -> URL?
+    func startHlsSession(
+        itemId: String,
+        startSeconds: Double,
+        clientSessionId: String
+    ) async throws -> HlsSession
+    func waitForPlaylist(path: String) async throws
+    func resolvedURL(forPath path: String) -> URL?
+    func mediaRequestHeaders() -> [String: String]
+    func endHlsSession(sessionId: String, clientSessionId: String) async throws
+    func savePlaybackState(
+        itemId: String,
+        position: Double,
+        duration: Double
+    ) async throws
+}
+
+/// `MarinerClient` adapter for the shared playback engine.
+@MainActor
+public final class ClientPlaybackService: PlaybackService {
+    private let client: MarinerClient
+
+    public init(client: MarinerClient) {
+        self.client = client
+    }
+
+    public func streamURL(itemId: String) -> URL? {
+        client.streamURL(itemId: itemId)
+    }
+
+    public func startHlsSession(
+        itemId: String,
+        startSeconds: Double,
+        clientSessionId: String
+    ) async throws -> HlsSession {
+        try await client.startHlsSession(
+            itemId: itemId,
+            startSeconds: startSeconds,
+            clientSessionId: clientSessionId
+        )
+    }
+
+    public func waitForPlaylist(path: String) async throws {
+        try await PlayerStreamWaiter.waitForPlaylist(path: path, client: client)
+    }
+
+    public func resolvedURL(forPath path: String) -> URL? {
+        client.resolvedURL(forPath: path)
+    }
+
+    public func mediaRequestHeaders() -> [String: String] {
+        client.mediaRequestHeaders()
+    }
+
+    public func endHlsSession(sessionId: String, clientSessionId: String) async throws {
+        try await client.endHlsSession(
+            sessionId: sessionId,
+            clientSessionId: clientSessionId
+        )
+    }
+
+    public func savePlaybackState(
+        itemId: String,
+        position: Double,
+        duration: Double
+    ) async throws {
+        _ = try await client.updatePlaybackState(
+            itemId: itemId,
+            positionSeconds: position,
+            durationSeconds: duration
+        )
+    }
+}

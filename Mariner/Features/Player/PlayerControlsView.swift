@@ -104,7 +104,7 @@ struct PlayerControlsView: View {
                     } else {
                         let target = scrubValue ?? model.position
                         scrubValue = nil
-                        Task { await model.seek(to: target, client: client) }
+                        Task { await model.seek(to: target) }
                     }
                 }
             )
@@ -126,7 +126,7 @@ struct PlayerControlsView: View {
                     systemName: "gobackward.10",
                     label: strings.player.goBack10
                 ) {
-                    Task { await model.skip(by: -10, client: client) }
+                    Task { await model.skip(by: -10) }
                 }
                 Button {
                     model.togglePlayback()
@@ -141,7 +141,7 @@ struct PlayerControlsView: View {
                     systemName: "goforward.10",
                     label: strings.player.goForward10
                 ) {
-                    Task { await model.skip(by: 10, client: client) }
+                    Task { await model.skip(by: 10) }
                 }
                 if model.subtitleTracks.contains(where: \.servable) {
                     subtitleMenu

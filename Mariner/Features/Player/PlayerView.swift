@@ -121,7 +121,7 @@ struct PlayerView: View {
                 HStack {
                     Spacer()
                     Button {
-                        Task { await model.skipMarker(marker, client: client) }
+                        Task { await model.skipMarker(marker) }
                     } label: {
                         HStack(spacing: 6) {
                             Text(marker.kind == "intro" ? strings.player.skipIntro : strings.player.skipCredits)

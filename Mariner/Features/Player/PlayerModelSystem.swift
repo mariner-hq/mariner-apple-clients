@@ -4,17 +4,16 @@ import MarinerKit
 extension PlayerModel {
     func configureSystemIntegration() {
         systemIntegration.start(
-            player: player,
+            player: avPlayer,
             onPlay: { [weak self] in
                 self?.togglePlayback()
             },
             onPause: { [weak self] in
-                self?.player.pause()
+                self?.engine.pause()
             },
             onSeek: { [weak self] target in
-                guard let self, let client = self.client else { return }
                 Task { @MainActor [weak self] in
-                    await self?.seek(to: target, client: client)
+                    await self?.seek(to: target)
                 }
             }
         )

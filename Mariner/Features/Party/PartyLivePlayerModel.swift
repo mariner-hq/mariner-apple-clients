@@ -4,8 +4,9 @@ import MarinerKit
 import Observation
 
 /// Owns a live watch-party playback session: attaches to the party's shared
-/// HLS session, keeps the server timeline authoritative from room SSE events,
-/// forwards transport controls and sends chat.
+/// HLS session through the shared playback engine, keeps the server timeline
+/// authoritative from room SSE events, forwards transport controls and sends
+/// chat.
 @MainActor
 @Observable
 final class PartyLivePlayerModel {
@@ -19,69 +20,84 @@ final class PartyLivePlayerModel {
     let partyId: String
     let client: MarinerClient
 
-    private(set) var phase: Phase = .loading
     private(set) var detail: PartyDetail?
-    private(set) var position: Double = 0
-    private(set) var duration: Double = 0
-    private(set) var isPlaying = false
-    private(set) var isBuffering = true
-    private(set) var authExpired = false
     private(set) var actionError: String?
 
-    @ObservationIgnored private let player = AVPlayer()
-    @ObservationIgnored private let observerBridge = PlayerObservationBridge()
+    @ObservationIgnored let engine: PlaybackEngine
+    @ObservationIgnored private let playbackPlayer: AVPlaybackPlayer
+    @ObservationIgnored private var roomStream: PartyRoomStream?
     @ObservationIgnored private var streamTask: Task<Void, Never>?
-    @ObservationIgnored private var currentSessionId: String?
-    @ObservationIgnored private var windowStart: Double = 0
-    @ObservationIgnored private var pendingSeek: Double = 0
-    @ObservationIgnored private var shouldPlay = true
-    @ObservationIgnored private var tornDown = false
     @ObservationIgnored private var leftParty = false
     @ObservationIgnored private let systemIntegration = PlayerSystemIntegration()
-
-    var avPlayer: AVPlayer { player }
 
     init(partyId: String, client: MarinerClient) {
         self.partyId = partyId
         self.client = client
+        let player = AVPlaybackPlayer()
+        let engine = PlaybackEngine(
+            player: player,
+            service: ClientPlaybackService(client: client),
+            recordsProgress: false
+        )
+        playbackPlayer = player
+        self.engine = engine
+        engine.onPresentationChanged = { [weak self] in
+            self?.updateNowPlaying()
+        }
     }
 
+    var phase: Phase {
+        switch engine.phase {
+        case .idle, .loading:
+            return .loading
+        case .ready:
+            return .ready
+        case .ended:
+            return .ended
+        case let .failed(message):
+            return .failed(message)
+        }
+    }
+
+    var position: Double { engine.position }
+    var duration: Double { engine.duration }
+    var isPlaying: Bool { engine.isPlaying }
+    var isBuffering: Bool { engine.isBuffering }
+    var authExpired: Bool { engine.authExpired }
+    var avPlayer: AVPlayer { playbackPlayer.avPlayer }
+
     func load() async {
-        tornDown = false
-        phase = .loading
+        await engine.prepareForLoad(itemId: "")
         do {
             let fetched = try await client.party(id: partyId)
-            guard !Task.isCancelled, !tornDown else { return }
+            guard !Task.isCancelled, !engine.isTornDown else { return }
             detail = fetched
-            duration = fetched.durationSeconds
             configureSystemIntegration()
             guard let transport = fetched.transport,
                   let session = transport.session
             else {
-                phase = .failed(strings.party.endedNote)
+                engine.fail(message: strings.party.endedNote)
                 return
             }
-            position = transport.positionSeconds
-            shouldPlay = transport.playing
-            try await attach(session: session, transport: transport)
+            try await attach(session: session, transport: transport, duration: fetched.durationSeconds)
             startStream()
-        } catch MarinerError.unauthorized {
-            authExpired = true
-            phase = .failed(strings.errors.unauthorized)
+        } catch is CancellationError {
+            // The view went away mid-load; teardown owns cleanup.
         } catch {
-            phase = .failed(error.localizedDescription)
+            guard !engine.isTornDown, !Task.isCancelled else { return }
+            engine.fail(error)
         }
     }
 
     func togglePlayback() async {
         let target = !isPlaying
-        applyLocalPlay(target)
+        engine.setLocalPlayback(target)
         await sendControl(target ? .play : .pause)
     }
 
     func skip(by seconds: Double) async {
         let target = max(0, min(duration > 0 ? duration : position + seconds, position + seconds))
-        position = target
+        engine.setAuthoritativePosition(target)
         await sendControl(.seek(position: target))
     }
 
@@ -92,7 +108,7 @@ final class PartyLivePlayerModel {
             try await client.sendPartyChat(id: partyId, kind: .text, body: trimmed)
             actionError = nil
         } catch MarinerError.unauthorized {
-            authExpired = true
+            engine.markAuthExpired()
         } catch {
             actionError = error.localizedDescription
         }
@@ -103,174 +119,76 @@ final class PartyLivePlayerModel {
             try await client.sendPartyChat(id: partyId, kind: .reaction, body: emoji)
             actionError = nil
         } catch MarinerError.unauthorized {
-            authExpired = true
+            engine.markAuthExpired()
         } catch {
             actionError = error.localizedDescription
         }
     }
 
     func leaveAndTearDown() async {
-        streamTask?.cancel()
-        streamTask = nil
-        cleanup()
+        stopStream()
+        _ = engine.tearDown()
+        systemIntegration.stop()
         guard !leftParty else { return }
         leftParty = true
         try? await client.leaveParty(id: partyId)
     }
 
     func tearDown() {
-        streamTask?.cancel()
-        streamTask = nil
-        cleanup()
+        stopStream()
+        _ = engine.tearDown()
+        systemIntegration.stop()
     }
 
     // MARK: - Session attachment
 
-    private func attach(session: PartySessionInfo, transport: PartyTransport) async throws {
-        currentSessionId = session.sessionId
-        windowStart = session.sessionStartSeconds
-        position = transport.positionSeconds
-        pendingSeek = max(0, transport.positionSeconds - windowStart)
-        shouldPlay = transport.playing
-
-        let path = "/api/v1/hls/\(session.sessionId)/master.m3u8"
-        try await PlayerStreamWaiter.waitForPlaylist(path: path, client: client)
-        guard !tornDown, !Task.isCancelled else { return }
-        guard let url = client.resolvedURL(forPath: path) else {
-            throw MarinerError.invalidServerAddress
-        }
-        install(url: url)
-    }
-
-    private func install(url: URL) {
-        observerBridge.invalidate()
-        let asset = PlaybackAssetFactory.makeAsset(
-            url: url,
-            headers: client.mediaRequestHeaders()
-        )
-        let playerItem = AVPlayerItem(asset: asset)
-        isBuffering = true
-        phase = .loading
-        player.replaceCurrentItem(with: playerItem)
-        observerBridge.observeItem(
-            playerItem,
-            onStatus: { [weak self] status, message in
-                self?.itemStatusChanged(status, message: message)
-            },
-            onEnd: {},
-            onFailure: { [weak self] message in
-                guard let self, !self.tornDown else { return }
-                self.phase = .failed(message ?? strings.player.playbackFailed)
-                self.isBuffering = false
-            }
-        )
-        observerBridge.observePlayer(
-            player,
-            onTimeControl: { [weak self] status in
-                self?.timeControlChanged(status)
-            },
-            onTime: { [weak self] seconds in
-                guard let self, !self.tornDown, seconds.isFinite else { return }
-                let timebase = PlaybackTimebase(windowStart: self.windowStart, contentDuration: self.duration)
-                self.position = timebase.contentTime(fromPlayerSeconds: seconds)
-                if self.isBuffering { self.isBuffering = false }
-                self.updateNowPlaying()
-            }
+    private func attach(
+        session: PartySessionInfo,
+        transport: PartyTransport,
+        duration: Double
+    ) async throws {
+        try await engine.attachParty(
+            session: session,
+            transport: transport,
+            duration: duration,
+            volume: nil
         )
     }
 
-    private func itemStatusChanged(_ status: AVPlayerItem.Status, message: String?) {
-        guard !tornDown else { return }
-        switch status {
-        case .readyToPlay:
-            phase = .ready
-            let target = pendingSeek
-            pendingSeek = 0
-            if target > 0.25 {
-                Task { @MainActor [weak self] in
-                    guard let self else { return }
-                    _ = await self.player.seek(
-                        to: CMTime(seconds: target, preferredTimescale: 600),
-                        toleranceBefore: .zero,
-                        toleranceAfter: .zero
-                    )
-                    if self.shouldPlay { self.player.play() }
-                    self.isBuffering = false
-                }
-            } else if shouldPlay {
-                player.play()
-                isBuffering = false
-            }
-        case .failed:
-            phase = .failed(message ?? strings.player.playbackFailed)
-            isBuffering = false
-        case .unknown:
-            break
-        @unknown default:
-            break
-        }
-    }
-
-    private func timeControlChanged(_ status: AVPlayer.TimeControlStatus) {
-        guard !tornDown else { return }
-        switch status {
-        case .playing:
-            isPlaying = true
-            isBuffering = false
-            updateNowPlaying()
-        case .waitingToPlayAtSpecifiedRate:
-            isBuffering = true
-        case .paused:
-            isPlaying = false
-            isBuffering = false
-            updateNowPlaying()
-        @unknown default:
-            break
-        }
+    private func stopStream() {
+        streamTask?.cancel()
+        streamTask = nil
+        roomStream?.stop()
+        roomStream = nil
     }
 
     // MARK: - Room events and transport sync
 
     private func startStream() {
-        streamTask?.cancel()
-        streamTask = Task { [weak self] in
-            var backoff: UInt64 = 1
-            while !Task.isCancelled {
-                guard let self, !self.tornDown, self.phase != .ended else { return }
-                do {
-                    for try await event in self.client.partyEventStream(id: self.partyId) {
-                        guard !Task.isCancelled, !self.tornDown else { return }
-                        backoff = 1
-                        self.apply(event)
-                        if self.phase == .ended { return }
-                    }
-                } catch MarinerError.unauthorized {
-                    self.authExpired = true
-                    return
-                } catch {
-                    if Task.isCancelled || self.tornDown { return }
-                    MarinerLog.party.info("Party player stream dropped; reconnecting")
-                }
-                guard !Task.isCancelled, !self.tornDown, self.phase != .ended else { return }
-                do {
-                    try await Task.sleep(for: .seconds(backoff))
-                } catch {
-                    return
-                }
-                backoff = min(backoff * 2, 10)
-                if let fresh = try? await self.client.party(id: self.partyId),
-                   !Task.isCancelled,
-                   !self.tornDown {
-                    self.detail = fresh
-                    if let transport = fresh.transport {
-                        self.sync(transport)
-                    } else if fresh.state == "live" {
-                        // A live room without a transport snapshot cannot be
-                        // steered; wait for the next event or resync.
-                        continue
-                    }
-                }
+        stopStream()
+        let stream = PartyRoomStream(
+            partyId: partyId,
+            source: ClientPartyEventSource(client: client),
+            onEvent: { [weak self] event in
+                self?.apply(event)
+            },
+            onResync: { [weak self] fresh in
+                self?.applyResync(fresh)
+            },
+            onUnauthorized: { [weak self] in
+                self?.engine.markAuthExpired()
             }
+        )
+        roomStream = stream
+        streamTask = Task {
+            await stream.run()
+        }
+    }
+
+    private func applyResync(_ fresh: PartyDetail) {
+        detail = fresh
+        if let transport = fresh.transport {
+            sync(transport)
         }
     }
 
@@ -278,7 +196,12 @@ final class PartyLivePlayerModel {
         switch event {
         case let .updated(state, seats, transport):
             if let detail {
-                self.detail = detail.merging(state: state, seats: seats, transport: transport, keepTransport: transport != nil)
+                self.detail = detail.merging(
+                    state: state,
+                    seats: seats,
+                    transport: transport,
+                    keepTransport: transport != nil
+                )
             }
             if let transport {
                 sync(transport)
@@ -298,52 +221,52 @@ final class PartyLivePlayerModel {
                 self.detail = detail.appendingChat(message)
             }
         case .ended:
-            phase = .ended
+            engine.endRoom()
+            roomStream?.stop()
             streamTask?.cancel()
         }
     }
 
     private func sync(_ transport: PartyTransport) {
-        guard let session = transport.session else { return }
-        if session.sessionId != currentSessionId {
+        let directive = PartyTransportSyncPlanner.directive(
+            transport: transport,
+            attachedSessionId: engine.currentSessionId,
+            timebase: engine.timebase,
+            playerSeconds: engine.hasPlayerItem ? engine.playerSeconds : nil,
+            isReady: engine.phase == .ready,
+            hasItem: engine.hasPlayerItem,
+            isPlaying: engine.isPlaying
+        )
+        switch directive {
+        case .ignore:
+            return
+        case let .attach(session, transport):
+            let duration = engine.duration
             Task { [weak self] in
+                guard let self else { return }
                 do {
-                    try await self?.attach(session: session, transport: transport)
+                    try await self.attach(
+                        session: session,
+                        transport: transport,
+                        duration: duration
+                    )
                 } catch {
                     MarinerLog.playback.error("Party stream re-attach failed")
                 }
             }
-            return
-        }
-        position = transport.positionSeconds
-        shouldPlay = transport.playing
-        guard phase == .ready, player.currentItem != nil else { return }
-        let timebase = PlaybackTimebase(windowStart: windowStart, contentDuration: duration)
-        if timebase.needsResync(
-            playerSeconds: player.currentTime().seconds,
-            authoritativeSeconds: transport.positionSeconds
-        ) {
-            let target = timebase.playerTime(forContentSeconds: transport.positionSeconds)
-            Task { [weak self] in
-                await self?.player.seek(
-                    to: CMTime(seconds: target, preferredTimescale: 600),
-                    toleranceBefore: .zero,
-                    toleranceAfter: .zero
-                )
+        case let .update(update):
+            engine.setAuthoritativePosition(
+                update.positionSeconds,
+                playing: update.playing
+            )
+            if let target = update.seekPlayerSeconds {
+                Task { [weak self] in
+                    await self?.engine.seekPlayer(toPlayerSeconds: target)
+                }
             }
-        }
-        if transport.playing != isPlaying {
-            applyLocalPlay(transport.playing)
-        }
-    }
-
-    private func applyLocalPlay(_ play: Bool) {
-        if play {
-            player.play()
-            isPlaying = true
-        } else {
-            player.pause()
-            isPlaying = false
+            if let play = update.localPlaybackChange {
+                engine.setLocalPlayback(play)
+            }
         }
     }
 
@@ -352,7 +275,7 @@ final class PartyLivePlayerModel {
             try await client.controlParty(id: partyId, action: action)
             actionError = nil
         } catch MarinerError.unauthorized {
-            authExpired = true
+            engine.markAuthExpired()
         } catch {
             actionError = error.localizedDescription
         }
@@ -360,7 +283,7 @@ final class PartyLivePlayerModel {
 
     private func configureSystemIntegration() {
         systemIntegration.start(
-            player: player,
+            player: avPlayer,
             onPlay: { [weak self] in
                 Task { @MainActor [weak self] in await self?.sendControl(.play) }
             },
@@ -381,12 +304,5 @@ final class PartyLivePlayerModel {
             duration: duration,
             isPlaying: isPlaying
         )
-    }
-
-    private func cleanup() {
-        systemIntegration.stop()
-        observerBridge.invalidate()
-        player.pause()
-        player.replaceCurrentItem(with: nil)
     }
 }

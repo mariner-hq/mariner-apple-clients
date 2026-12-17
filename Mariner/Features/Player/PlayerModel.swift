@@ -3,9 +3,9 @@ import Foundation
 import MarinerKit
 import Observation
 
-/// Owns one playback session: tech probe and plan, AVPlayer item, HLS session
-/// lifecycle, resume/save state and transport commands. UI observes it and
-/// calls the commands; all AVFoundation work stays on the main actor.
+/// Owns one solo playback session: item/plan fetch, resume prompt, AVPlayer
+/// engine, subtitles, markers, trickplay and next-up. UI observes it and calls
+/// the commands; shared session/state behavior lives in `PlaybackEngine`.
 @MainActor
 @Observable
 final class PlayerModel {
@@ -16,14 +16,8 @@ final class PlayerModel {
         case failed(String)
     }
 
-    private(set) var phase: Phase = .idle
     private(set) var item: MediaItem?
     private(set) var plan: PlaybackPlan?
-    private(set) var position: Double = 0
-    private(set) var duration: Double = 0
-    private(set) var isPlaying = false
-    private(set) var isBuffering = false
-    private(set) var authExpired = false
     private(set) var subtitleTracks: [SubtitleTrack] = []
     private(set) var selectedSubtitleId: String?
     private(set) var activeSubtitleText: String?
@@ -34,21 +28,14 @@ final class PlayerModel {
     private(set) var resumePromptPosition: Double?
     private(set) var didFinish = false
 
-    @ObservationIgnored let player = AVPlayer()
-    @ObservationIgnored private let clientSessionId = UUID().uuidString
+    @ObservationIgnored let engine: PlaybackEngine
+    @ObservationIgnored private let playbackPlayer: AVPlaybackPlayer
     @ObservationIgnored var client: MarinerClient?
     @ObservationIgnored private var itemId = ""
-    @ObservationIgnored private var hlsSession: HlsSession?
-    @ObservationIgnored private var windowStart: Double = 0
-    @ObservationIgnored private var contentDuration: Double = 0
-    @ObservationIgnored private var pendingResume: Double = 0
-    @ObservationIgnored private var tornDown = false
     @ObservationIgnored private var subtitleCues: [VttCue] = []
     @ObservationIgnored private var extrasTask: Task<Void, Never>?
     @ObservationIgnored let systemIntegration = PlayerSystemIntegration()
     @ObservationIgnored private let extrasPoller = PlayerExtrasPoller()
-    @ObservationIgnored private let observerBridge = PlayerObservationBridge()
-    @ObservationIgnored private let progressRecorder = PlaybackProgressRecorder()
     @ObservationIgnored private(set) var settings = PlaybackPreferences()
     @ObservationIgnored private var offlineItem: MediaItem?
     @ObservationIgnored private var offlineURL: URL?
@@ -56,15 +43,51 @@ final class PlayerModel {
     @ObservationIgnored private var pendingStartClient: MarinerClient?
     @ObservationIgnored private var pendingStartDuration: Double = 0
 
-    var avPlayer: AVPlayer { player }
+    var avPlayer: AVPlayer { playbackPlayer.avPlayer }
 
+    var phase: Phase {
+        switch engine.phase {
+        case .idle:
+            return .idle
+        case .loading:
+            return .loading
+        case .ready, .ended:
+            return .ready
+        case let .failed(message):
+            return .failed(message)
+        }
+    }
+
+    var position: Double { engine.position }
+    var duration: Double { engine.duration }
+    var isPlaying: Bool { engine.isPlaying }
+    var isBuffering: Bool { engine.isBuffering }
+    var authExpired: Bool { engine.authExpired }
+
+    init() {
+        let player = AVPlaybackPlayer()
+        let engine = PlaybackEngine(
+            player: player,
+            service: nil,
+            recordsProgress: true
+        )
+        playbackPlayer = player
+        self.engine = engine
+        engine.onPlaybackEnded = { [weak self] in
+            self?.playbackEnded()
+        }
+        engine.onPresentationChanged = { [weak self] in
+            self?.presentationChanged()
+        }
+    }
 
     // MARK: - Lifecycle
 
     func load(itemId: String, client: MarinerClient) async {
         cancelExtras()
-        cleanup(endSession: true)
-        resetForLoad()
+        resetPresentationForLoad()
+        await engine.prepareForLoad(itemId: itemId)
+        engine.configure(service: ClientPlaybackService(client: client))
         self.client = client
         self.itemId = itemId
 
@@ -80,70 +103,48 @@ final class PlayerModel {
             settings = PlaybackPreferences(
                 response: preferencesResponse ?? PreferencesResponse(preferences: [])
             )
-            guard !Task.isCancelled, !tornDown else { return }
+            guard !Task.isCancelled, !engine.isTornDown else { return }
 
-            self.item = loadedItem
+            item = loadedItem
             configureSystemIntegration()
             let plan = PlaybackPlanner.plan(for: technical)
             self.plan = plan
             let knownDuration = technical.summary?.durationSeconds ?? loadedItem.durationSeconds ?? 0
-            let savedResume = PlaybackPlanner.resumePosition(from: savedState, knownDuration: knownDuration)
-            let resume = settings.resumeBehaviour == "restart" ? 0 : savedResume
-            duration = max(knownDuration, 0)
-            position = resume
-            let shouldAskResume = settings.resumeBehaviour == "ask"
-                && savedResume > 30
-                && (knownDuration <= 0 || savedResume < knownDuration - 30)
-            if shouldAskResume {
-                resumePromptPosition = savedResume
+            let decision = PlaybackResumePlanner.decide(
+                savedState: savedState,
+                knownDuration: knownDuration,
+                preferences: settings
+            )
+            if let prompt = decision.promptPosition {
+                resumePromptPosition = prompt
                 pendingStartPlan = plan
                 pendingStartClient = client
                 pendingStartDuration = knownDuration
-                isBuffering = false
+                engine.presentResumePrompt(
+                    position: decision.startPosition,
+                    duration: knownDuration
+                )
                 return
             }
-            try await startPlayback(
+            try await engine.start(
                 plan: plan,
                 itemId: itemId,
-                resume: resume,
+                resume: decision.startPosition,
                 knownDuration: knownDuration,
-                client: client
+                volume: Float(settings.defaultVolume) / 100
             )
-            extrasTask?.cancel()
-            extrasTask = Task { [weak self] in
-                await self?.loadExtras(itemId: itemId, client: client)
-            }
-        } catch MarinerError.unauthorized {
-            guard !tornDown else { return }
-            authExpired = true
-            isBuffering = false
-            phase = .failed((MarinerError.unauthorized as Error).localizedDescription)
+            startExtras(itemId: itemId, client: client)
         } catch is CancellationError {
             // The view went away mid-load; teardown owns cleanup.
         } catch {
-            guard !tornDown, !Task.isCancelled else { return }
-            isBuffering = false
-            phase = .failed(error.localizedDescription)
+            guard !engine.isTornDown, !Task.isCancelled else { return }
+            engine.fail(error)
         }
     }
 
-    private func resetForLoad() {
-        tornDown = false
-        progressRecorder.reset()
-        offlineItem = nil
-        offlineURL = nil
-        phase = .loading
+    private func resetPresentationForLoad() {
         item = nil
         plan = nil
-        position = 0
-        duration = 0
-        isPlaying = false
-        isBuffering = true
-        authExpired = false
-        hlsSession = nil
-        windowStart = 0
-        contentDuration = 0
-        pendingResume = 0
         subtitleTracks = []
         selectedSubtitleId = nil
         activeSubtitleText = nil
@@ -157,6 +158,8 @@ final class PlayerModel {
         pendingStartPlan = nil
         pendingStartClient = nil
         pendingStartDuration = 0
+        offlineItem = nil
+        offlineURL = nil
     }
 
     func resumeFromPrompt() async {
@@ -168,34 +171,26 @@ final class PlayerModel {
     }
 
     private func startPending(resume: Double) async {
-        guard let plan = pendingStartPlan, let client = pendingStartClient, !tornDown else { return }
+        guard let plan = pendingStartPlan, let client = pendingStartClient, !engine.isTornDown else { return }
         let knownDuration = pendingStartDuration
         resumePromptPosition = nil
         pendingStartPlan = nil
         pendingStartClient = nil
         pendingStartDuration = 0
-        position = resume
         do {
-            try await startPlayback(
+            try await engine.start(
                 plan: plan,
                 itemId: itemId,
                 resume: resume,
                 knownDuration: knownDuration,
-                client: client
+                volume: Float(settings.defaultVolume) / 100
             )
-            extrasTask?.cancel()
-            extrasTask = Task { [weak self] in
-                await self?.loadExtras(itemId: self?.itemId ?? "", client: client)
-            }
-        } catch MarinerError.unauthorized {
-            authExpired = true
-            isBuffering = false
-            phase = .failed((MarinerError.unauthorized as Error).localizedDescription)
+            startExtras(itemId: itemId, client: client)
         } catch is CancellationError {
             // View went away while starting.
         } catch {
-            isBuffering = false
-            phase = .failed(error.localizedDescription)
+            guard !Task.isCancelled else { return }
+            engine.fail(error)
         }
     }
 
@@ -210,85 +205,43 @@ final class PlayerModel {
     /// Plays a locally saved copy without touching the network.
     func loadOffline(item: MediaItem, localURL: URL, client: MarinerClient) async {
         cancelExtras()
-        cleanup(endSession: false)
-        resetForLoad()
+        resetPresentationForLoad()
+        await engine.prepareForLoad(itemId: item.id)
+        engine.configure(service: ClientPlaybackService(client: client))
         self.client = client
-        self.itemId = item.id
+        itemId = item.id
         offlineItem = item
         offlineURL = localURL
         self.item = item
-
         configureSystemIntegration()
-        let asset = AVURLAsset(url: localURL)
-        let playerItem = AVPlayerItem(asset: asset)
-        player.replaceCurrentItem(with: playerItem)
-        observe(playerItem: playerItem)
-        player.volume = Float(settings.defaultVolume) / 100
-
-        if let seconds = try? await asset.load(.duration).seconds,
-           seconds.isFinite, seconds > 0 {
-            contentDuration = seconds
-            duration = seconds
-        }
+        await engine.startOffline(
+            url: localURL,
+            volume: Float(settings.defaultVolume) / 100
+        )
     }
 
     /// Stops playback immediately and saves the final position, then releases
     /// any server HLS session. Safe to call from `onDisappear`.
     func tearDown() {
-        guard !tornDown else { return }
-        tornDown = true
+        guard !engine.isTornDown else { return }
         cancelExtras()
-        let finalPosition = position
-        let finalDuration = contentDuration
-        let id = itemId
-        let activeClient = client
-        let sessionId = hlsSession?.sessionId
-        let sessionClientId = clientSessionId
-        cleanup(endSession: false)
+        _ = engine.tearDown()
         systemIntegration.stop()
-
-        guard let activeClient else { return }
-        if finalDuration > 0, finalPosition > 0 {
-            progressRecorder.recordFinal(
-                client: activeClient,
-                itemId: id,
-                position: finalPosition,
-                duration: finalDuration,
-                onUnauthorized: { [weak self] in self?.authExpired = true }
-            )
-        }
-        if let sessionId {
-            Task {
-                try? await activeClient.endHlsSession(
-                    sessionId: sessionId,
-                    clientSessionId: sessionClientId
-                )
-            }
-        }
     }
 
     // MARK: - Transport
 
     func togglePlayback() {
-        guard case .ready = phase else { return }
-        if isPlaying {
-            player.pause()
-            return
-        }
-        if contentDuration > 0, position >= contentDuration - 0.5 {
-            player.seek(to: .zero)
-            position = 0
-        }
-        player.play()
+        engine.togglePlayback()
     }
 
-    func skip(by seconds: Double, client: MarinerClient) async {
-        await seek(to: position + seconds, client: client)
+    func skip(by seconds: Double) async {
+        await seek(to: position + seconds)
     }
 
-    func skipMarker(_ marker: MediaMarker, client: MarinerClient) async {
+    func skipMarker(_ marker: MediaMarker) async {
         guard let end = marker.endSeconds else { return }
-        await seek(to: end, client: client)
+        await seek(to: end)
     }
 
     func dismissNextUp() {
@@ -310,7 +263,7 @@ final class PlayerModel {
         }
         do {
             let vtt = try await client.subtitleVTT(itemId: itemId, trackId: id)
-            guard selectedSubtitleId == id, !tornDown else { return }
+            guard selectedSubtitleId == id, !engine.isTornDown else { return }
             subtitleCues = WebVTT.parse(vtt)
             updateActiveSubtitle()
         } catch {
@@ -320,254 +273,14 @@ final class PlayerModel {
         }
     }
 
-    func seek(to target: Double, client: MarinerClient) async {
-        guard target.isFinite, player.currentItem != nil else { return }
-        let clamped = max(0, min(contentDuration > 0 ? contentDuration : target, target))
-        position = clamped
-        updateActiveSubtitle()
-
-        switch plan?.mode {
-        case .direct:
-            await player.seek(
-                to: CMTime(seconds: clamped, preferredTimescale: 600),
-                toleranceBefore: .zero,
-                toleranceAfter: .zero
-            )
-        case .hls:
-            if clamped < windowStart - 0.25 {
-                await restartHls(at: clamped, client: client)
-            } else {
-                let mediaTarget = PlaybackTimebase(windowStart: windowStart).playerTime(forContentSeconds: clamped)
-                await player.seek(
-                    to: CMTime(seconds: mediaTarget, preferredTimescale: 600),
-                    toleranceBefore: .zero,
-                    toleranceAfter: .zero
-                )
-            }
-        case nil:
-            break
-        }
+    func seek(to target: Double) async {
+        await engine.seek(toContentSeconds: target)
     }
 
-    // MARK: - Start
-
-    private func startPlayback(
-        plan: PlaybackPlan,
-        itemId: String,
-        resume: Double,
-        knownDuration: Double,
-        client: MarinerClient
-    ) async throws {
-        var url: URL
-        var window = 0.0
-        var total = knownDuration
-
-        switch plan.mode {
-        case .direct:
-            guard let directURL = client.streamURL(itemId: itemId) else {
-                throw MarinerError.invalidServerAddress
-            }
-            url = directURL
-        case .hls:
-            let session = try await client.startHlsSession(
-                itemId: itemId,
-                startSeconds: resume,
-                clientSessionId: clientSessionId
-            )
-            hlsSession = session
-            window = session.startSeconds
-            if session.durationSeconds > 0 {
-                total = session.durationSeconds
-            }
-            try await PlayerStreamWaiter.waitForPlaylist(path: session.masterPlaylistUrl, client: client)
-            guard let playlistURL = client.resolvedURL(forPath: session.masterPlaylistUrl) else {
-                throw MarinerError.invalidServerAddress
-            }
-            url = playlistURL
-        }
-
-        guard !tornDown, !Task.isCancelled else { return }
-        windowStart = window
-        contentDuration = max(total, 0)
-        duration = contentDuration
-        pendingResume = plan.mode == .direct ? resume : 0
-        installPlayerItem(url: url, client: client)
-    }
-
-    private func installPlayerItem(url: URL, client: MarinerClient) {
-        let asset = PlaybackAssetFactory.makeAsset(
-            url: url,
-            headers: client.mediaRequestHeaders()
-        )
-        let playerItem = AVPlayerItem(asset: asset)
-        player.replaceCurrentItem(with: playerItem)
-        observe(playerItem: playerItem)
-        isBuffering = true
-        phase = .loading
-        player.volume = Float(settings.defaultVolume) / 100
-    }
-
-    private func restartHls(at contentPosition: Double, client: MarinerClient) async {
-        guard let plan, plan.mode == .hls else { return }
-        cleanup(endSession: true)
-        isBuffering = true
-        phase = .loading
-        position = contentPosition
-
-        do {
-            let session = try await client.startHlsSession(
-                itemId: itemId,
-                startSeconds: contentPosition,
-                clientSessionId: clientSessionId
-            )
-            guard !tornDown, !Task.isCancelled else { return }
-            hlsSession = session
-            windowStart = session.startSeconds
-            if session.durationSeconds > 0 {
-                contentDuration = session.durationSeconds
-                duration = session.durationSeconds
-            }
-            try await PlayerStreamWaiter.waitForPlaylist(path: session.masterPlaylistUrl, client: client)
-            guard !tornDown, !Task.isCancelled else { return }
-            guard let url = client.resolvedURL(forPath: session.masterPlaylistUrl) else {
-                throw MarinerError.invalidServerAddress
-            }
-            pendingResume = 0
-            installPlayerItem(url: url, client: client)
-            position = contentPosition
-            updateActiveSubtitle()
-        } catch MarinerError.unauthorized {
-            guard !tornDown else { return }
-            authExpired = true
-            isBuffering = false
-            phase = .failed((MarinerError.unauthorized as Error).localizedDescription)
-        } catch is CancellationError {
-            // Torn down while restarting.
-        } catch {
-            guard !tornDown, !Task.isCancelled else { return }
-            isBuffering = false
-            phase = .failed(error.localizedDescription)
-        }
-    }
-
-    // MARK: - Observations
-
-    private func observe(playerItem: AVPlayerItem) {
-        observerBridge.observeItem(
-            playerItem,
-            onStatus: { [weak self] status, message in
-                self?.itemStatusChanged(status, message: message)
-            },
-            onEnd: { [weak self] in
-                self?.playbackEnded()
-            },
-            onFailure: { [weak self] message in
-                guard let self, !self.tornDown else { return }
-                self.isPlaying = false
-                self.isBuffering = false
-                self.phase = .failed(message ?? strings.player.playbackFailed)
-            }
-        )
-        observerBridge.observePlayer(
-            player,
-            onTimeControl: { [weak self] status in
-                self?.timeControlChanged(status)
-            },
-            onTime: { [weak self] seconds in
-                self?.timeDidMove(to: seconds)
-            }
-        )
-    }
-
-    private func itemStatusChanged(_ status: AVPlayerItem.Status, message: String?) {
-        guard !tornDown else { return }
-        switch status {
-        case .readyToPlay:
-            Task { [weak self] in
-                await self?.beginPlaybackWhenReady()
-            }
-        case .failed:
-            isBuffering = false
-            isPlaying = false
-            phase = .failed(message ?? strings.player.playbackFailed)
-        case .unknown:
-            break
-        @unknown default:
-            break
-        }
-    }
-
-    private func beginPlaybackWhenReady() async {
-        guard !tornDown else { return }
-        if contentDuration <= 0, let currentItem = player.currentItem {
-            let seconds = currentItem.duration.seconds
-            if seconds.isFinite, seconds > 0 {
-                contentDuration = seconds
-                duration = seconds
-            }
-        }
-        if pendingResume > 0 {
-            let target = pendingResume
-            pendingResume = 0
-            _ = await player.seek(
-                to: CMTime(seconds: target, preferredTimescale: 600),
-                toleranceBefore: .zero,
-                toleranceAfter: .zero
-            )
-        }
-        guard !tornDown else { return }
-        player.play()
-        isBuffering = false
-        phase = .ready
-    }
-
-    private func timeControlChanged(_ status: AVPlayer.TimeControlStatus) {
-        guard !tornDown else { return }
-        switch status {
-        case .playing:
-            isPlaying = true
-            isBuffering = false
-            if case .ready = phase {} else { phase = .ready }
-        case .waitingToPlayAtSpecifiedRate:
-            isPlaying = true
-            isBuffering = true
-        case .paused:
-            isPlaying = false
-            isBuffering = false
-        @unknown default:
-            break
-        }
-        updateSystemNowPlaying()
-    }
-
-    private func timeDidMove(to playerSeconds: Double) {
-        guard !tornDown, playerSeconds.isFinite else { return }
-        let timebase = PlaybackTimebase(windowStart: windowStart, contentDuration: contentDuration)
-        position = timebase.contentTime(fromPlayerSeconds: playerSeconds)
-        updateActiveSubtitle()
-        updateSystemNowPlaying()
-        if isBuffering { isBuffering = false }
-        if case .ready = phase {} else { phase = .ready }
-        maybeSaveProgress()
-    }
+    // MARK: - Callbacks
 
     private func playbackEnded() {
-        guard !tornDown else { return }
-        isPlaying = false
-        isBuffering = false
         didFinish = true
-        if contentDuration > 0 {
-            position = contentDuration
-        }
-        if let client, contentDuration > 0 {
-            progressRecorder.recordFinal(
-                client: client,
-                itemId: itemId,
-                position: position,
-                duration: contentDuration,
-                onUnauthorized: { [weak self] in self?.authExpired = true }
-            )
-        }
         if settings.autoplayNext, let next = nextUp, let activeClient = client {
             Task { [weak self] in
                 await self?.load(itemId: next.id, client: activeClient)
@@ -575,18 +288,19 @@ final class PlayerModel {
         }
     }
 
-    private func maybeSaveProgress() {
-        guard !tornDown, contentDuration > 0, position > 0, let client else { return }
-        progressRecorder.recordIfNeeded(
-            client: client,
-            itemId: itemId,
-            position: position,
-            duration: contentDuration,
-            onUnauthorized: { [weak self] in self?.authExpired = true }
-        )
+    private func presentationChanged() {
+        updateActiveSubtitle()
+        updateSystemNowPlaying()
     }
 
     // MARK: - Extras
+
+    private func startExtras(itemId: String, client: MarinerClient) {
+        extrasTask?.cancel()
+        extrasTask = Task { [weak self] in
+            await self?.loadExtras(itemId: itemId, client: client)
+        }
+    }
 
     private func cancelExtras() {
         extrasTask?.cancel()
@@ -597,51 +311,51 @@ final class PlayerModel {
     private func loadExtras(itemId: String, client: MarinerClient) async {
         do {
             let tracks = try await client.subtitles(itemId: itemId)
-            guard !tornDown, !Task.isCancelled else { return }
+            guard !engine.isTornDown, !Task.isCancelled else { return }
             subtitleTracks = tracks
             if settings.subtitleDefaultMode != "off", let defaultTrack = defaultSubtitleTrack(in: tracks) {
                 await selectSubtitle(defaultTrack.id, client: client)
             }
         } catch MarinerError.unauthorized {
-            authExpired = true
+            engine.markAuthExpired()
         } catch {
             // Subtitles are optional.
         }
 
         do {
             let response = try await client.markers(itemId: itemId)
-            guard !tornDown, !Task.isCancelled else { return }
+            guard !engine.isTornDown, !Task.isCancelled else { return }
             markers = response
             if response.isAnalysisPending {
                 extrasPoller.startMarkerPolling(
                     itemId: itemId,
                     client: client,
                     onMarkers: { [weak self] updated in
-                        guard let self, !self.tornDown else { return }
+                        guard let self, !self.engine.isTornDown else { return }
                         self.markers = updated
                     },
-                    onUnauthorized: { [weak self] in self?.authExpired = true }
+                    onUnauthorized: { [weak self] in self?.engine.markAuthExpired() }
                 )
             }
         } catch MarinerError.unauthorized {
-            authExpired = true
+            engine.markAuthExpired()
         } catch {
             // Markers are optional (503 when not configured).
         }
 
         do {
             if let manifest = try await client.trickplayManifest(itemId: itemId) {
-                guard !tornDown else { return }
+                guard !engine.isTornDown else { return }
                 trickplay = manifest
             } else if !Task.isCancelled {
                 extrasPoller.startTrickplayPolling(
                     itemId: itemId,
                     client: client,
                     onManifest: { [weak self] manifest in
-                        guard let self, !self.tornDown else { return }
+                        guard let self, !self.engine.isTornDown else { return }
                         self.trickplay = manifest
                     },
-                    onUnauthorized: { [weak self] in self?.authExpired = true }
+                    onUnauthorized: { [weak self] in self?.engine.markAuthExpired() }
                 )
             }
         } catch {
@@ -650,7 +364,7 @@ final class PlayerModel {
 
         do {
             if let next = try await client.nextUp(itemId: itemId) {
-                guard !tornDown else { return }
+                guard !engine.isTornDown else { return }
                 nextUp = next
             }
         } catch {
@@ -663,20 +377,5 @@ final class PlayerModel {
         if text != activeSubtitleText {
             activeSubtitleText = text
         }
-    }
-
-    private func cleanup(endSession: Bool) {
-        observerBridge.invalidate()
-        player.pause()
-        player.replaceCurrentItem(with: nil)
-
-        if endSession, let session = hlsSession, let client {
-            let sessionId = session.sessionId
-            let clientId = clientSessionId
-            Task {
-                try? await client.endHlsSession(sessionId: sessionId, clientSessionId: clientId)
-            }
-        }
-        hlsSession = nil
     }
 }
