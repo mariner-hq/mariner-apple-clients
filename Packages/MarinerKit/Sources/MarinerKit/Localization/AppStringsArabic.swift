@@ -182,7 +182,14 @@ extension AppStrings {
             kindStandard: "قياسي",
             kindKid: "أطفال",
             kindGrandparent: "كبار السن",
-            adminBadge: "مسؤول"
+            adminBadge: "مسؤول",
+            editProfile: "تعديل الملف الشخصي",
+            displayName: "الاسم المعروض",
+            save: "حفظ",
+            changePassword: "تغيير كلمة المرور",
+            currentPassword: "كلمة المرور الحالية",
+            newPassword: "كلمة المرور الجديدة",
+            passwordChanged: "تم تغيير كلمة المرور."
         ),
         player: Player(
             preparing: "جارٍ تجهيز التشغيل...",

@@ -182,7 +182,14 @@ extension AppStrings {
             kindStandard: "Padrão",
             kindKid: "Infantil",
             kindGrandparent: "Avós",
-            adminBadge: "ADMIN"
+            adminBadge: "ADMIN",
+            editProfile: "Editar perfil",
+            displayName: "Nome exibido",
+            save: "Salvar",
+            changePassword: "Alterar senha",
+            currentPassword: "Senha atual",
+            newPassword: "Nova senha",
+            passwordChanged: "Senha alterada."
         ),
         player: Player(
             preparing: "Preparando a reprodução...",

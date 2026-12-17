@@ -216,6 +216,13 @@ public struct AppStrings: Sendable {
         public let kindKid: String
         public let kindGrandparent: String
         public let adminBadge: String
+        public let editProfile: String
+        public let displayName: String
+        public let save: String
+        public let changePassword: String
+        public let currentPassword: String
+        public let newPassword: String
+        public let passwordChanged: String
     }
 
     public struct Player: Sendable {
@@ -532,7 +539,14 @@ public struct AppStrings: Sendable {
             kindStandard: "Standard",
             kindKid: "Kid",
             kindGrandparent: "Grandparent",
-            adminBadge: "ADMIN"
+            adminBadge: "ADMIN",
+            editProfile: "Edit profile",
+            displayName: "Display name",
+            save: "Save",
+            changePassword: "Change password",
+            currentPassword: "Current password",
+            newPassword: "New password",
+            passwordChanged: "Password changed."
         ),
         player: Player(
             preparing: "Preparing playback...",

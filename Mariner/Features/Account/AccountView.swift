@@ -10,6 +10,14 @@ struct AccountView: View {
     @State private var isSelectingTheme = false
     @State private var languageError: String?
     @State private var isSelectingLanguage = false
+    @State private var displayName = ""
+    @State private var profileError: String?
+    @State private var isSavingProfile = false
+    @State private var currentPassword = ""
+    @State private var newPassword = ""
+    @State private var passwordError: String?
+    @State private var passwordNotice: String?
+    @State private var isChangingPassword = false
 
     private var user: User { session.user }
 
@@ -23,6 +31,10 @@ struct AccountView: View {
                         .padding(.top, 4)
 
                     profileCard
+
+                    editProfileCard
+
+                    changePasswordCard
 
                     appearanceCard
 
@@ -86,6 +98,7 @@ struct AccountView: View {
             .marinerScreenBackground()
             .toolbar(.hidden, for: .navigationBar)
             .task {
+                displayName = user.profile.displayName
                 await theme.loadCatalog(client: session.client)
             }
         }
@@ -197,6 +210,105 @@ struct AccountView: View {
                 .foregroundStyle(MarinerPalette.error)
             Button(strings.common.tryAgain, action: retry)
                 .buttonStyle(SecondaryButtonStyle())
+        }
+    }
+
+    private var editProfileCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(strings.account.editProfile)
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundStyle(MarinerPalette.textFoam)
+            MarinerField(label: strings.account.displayName) {
+                TextField(strings.account.displayName, text: $displayName)
+                    .autocorrectionDisabled()
+            }
+            if let profileError {
+                Text(profileError)
+                    .font(.footnote)
+                    .foregroundStyle(MarinerPalette.error)
+            }
+            Button {
+                saveProfile()
+            } label: {
+                Text(strings.account.save)
+            }
+            .buttonStyle(SecondaryButtonStyle())
+            .disabled(isSavingProfile || displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
+    }
+
+    private var changePasswordCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(strings.account.changePassword)
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundStyle(MarinerPalette.textFoam)
+            MarinerField(label: strings.account.currentPassword) {
+                SecureField(strings.account.currentPassword, text: $currentPassword)
+            }
+            MarinerField(label: strings.account.newPassword) {
+                SecureField(strings.account.newPassword, text: $newPassword)
+            }
+            if let passwordError {
+                Text(passwordError)
+                    .font(.footnote)
+                    .foregroundStyle(MarinerPalette.error)
+            }
+            if let passwordNotice {
+                Text(passwordNotice)
+                    .font(.footnote)
+                    .foregroundStyle(MarinerPalette.accent)
+            }
+            Button {
+                changePassword()
+            } label: {
+                Text(strings.account.changePassword)
+            }
+            .buttonStyle(SecondaryButtonStyle())
+            .disabled(isChangingPassword || currentPassword.isEmpty || newPassword.isEmpty)
+        }
+    }
+
+    private func saveProfile() {
+        let name = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, !isSavingProfile else { return }
+        isSavingProfile = true
+        profileError = nil
+        Task {
+            do {
+                let updated = try await session.client.updateProfile(
+                    displayName: name,
+                    avatarKey: user.profile.avatarKey
+                )
+                store.updateProfile(updated)
+            } catch MarinerError.unauthorized {
+                store.handleUnauthorized()
+            } catch {
+                profileError = error.localizedDescription
+            }
+            isSavingProfile = false
+        }
+    }
+
+    private func changePassword() {
+        guard !isChangingPassword, !currentPassword.isEmpty, !newPassword.isEmpty else { return }
+        isChangingPassword = true
+        passwordError = nil
+        passwordNotice = nil
+        Task {
+            do {
+                try await session.client.changePassword(
+                    currentPassword: currentPassword,
+                    newPassword: newPassword
+                )
+                passwordNotice = strings.account.passwordChanged
+                currentPassword = ""
+                newPassword = ""
+            } catch MarinerError.unauthorized {
+                store.handleUnauthorized()
+            } catch {
+                passwordError = error.localizedDescription
+            }
+            isChangingPassword = false
         }
     }
 

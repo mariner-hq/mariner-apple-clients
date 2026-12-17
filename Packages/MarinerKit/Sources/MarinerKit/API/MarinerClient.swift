@@ -270,6 +270,37 @@ public struct MarinerClient: Sendable {
         return try await send(request, as: UserProfile.self).value
     }
 
+    private struct UpdateProfileBody: Encodable {
+        let displayName: String
+        let avatarKey: String?
+    }
+
+    private struct ChangePasswordBody: Encodable {
+        let currentPassword: String
+        let newPassword: String
+    }
+
+    private struct ChangePasswordResponse: Decodable {
+        let status: String
+    }
+
+    /// `PUT /api/v1/me/profile` -- updates the viewer's display name while
+    /// preserving the current avatar key.
+    public func updateProfile(displayName: String, avatarKey: String?) async throws -> UserProfile {
+        let body = try encodeBody(UpdateProfileBody(displayName: displayName, avatarKey: avatarKey))
+        let request = try makeRequest(path: "api/v1/me/profile", method: "PUT", body: body)
+        return try await send(request, as: UserProfile.self).value
+    }
+
+    /// `PUT /api/v1/me/password` -- changes the account password.
+    public func changePassword(currentPassword: String, newPassword: String) async throws {
+        let body = try encodeBody(
+            ChangePasswordBody(currentPassword: currentPassword, newPassword: newPassword)
+        )
+        let request = try makeRequest(path: "api/v1/me/password", method: "PUT", body: body)
+        _ = try await send(request, as: ChangePasswordResponse.self).value
+    }
+
     /// `GET /api/v1/activity-feed` -- paginated viewer activity entries.
     public func activityFeed(page: Int = 0, perPage: Int = 50) async throws -> ActivityFeedResponse {
         let request = try makeRequest(
