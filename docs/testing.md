@@ -95,6 +95,8 @@ reviewed, not machine-enforced.
   - `BrowseAndDetailModelTests` -- browse pages, TV entry subtrees, item/show/season detail decoding, browse request encoding, formatting helpers.
   - Store suites -- `BrowseStore` cursor/offset pagination/dedupe/filters, `ItemDetailStore` favorite rollback/auth expiry, `SeasonDetailStore`, preferences, downloads, parties, account, devices and supporting stores.
   - `PlaybackPlannerTests` -- direct-play container/codec/high-bit-depth rules, probe fallback, resume-position rules.
+  - `AVPlaybackPlayerTests` -- generated silent WAV and corrupt local media exercise AVFoundation readiness, seeks, time events, failures, observation replacement and teardown.
+  - `PlayerExtrasPollerTests` and `PlayerStreamWaiterTests` -- per-session stubs exercise retry limits, cancellation, auth expiry, HLS warmup, progress and reader release.
   - Playback network tests -- technical info, playback-state GET/PUT/404/204, HLS session start/playlist/end, stream URL and media headers.
   - `PlayerExtrasModelsTests` -- WebVTT cue parsing/entities, marker skip windows and chapter sorting, trickplay frame lookup, subtitle labels.
   - Player extras network test -- subtitles list/VTT, markers, trickplay manifest 200/404 and next-up 200/204.

@@ -6,6 +6,12 @@ import Foundation
 @MainActor
 public final class PlayerObservationBridge {
     public init() {}
+    isolated deinit { invalidate() }
+
+    // Removing KVO and notification tokens cannot recall a queued actor hop.
+    // Item and player subscriptions can be replaced independently.
+    private var itemGeneration = 0
+    private var playerGeneration = 0
     private var statusObservation: NSKeyValueObservation?
     private var timeControlObservation: NSKeyValueObservation?
     private var timeObserver: Any?
@@ -19,29 +25,36 @@ public final class PlayerObservationBridge {
         onEnd: @escaping @MainActor () -> Void,
         onFailure: @escaping @MainActor (String?) -> Void
     ) {
-        statusObservation?.invalidate()
-        statusObservation = item.observe(\.status, options: [.initial, .new]) { playerItem, _ in
+        invalidateItem()
+        let generation = itemGeneration
+        statusObservation = item.observe(\.status, options: [.initial, .new]) { [weak self] playerItem, _ in
             let status = playerItem.status
             let message = playerItem.error?.localizedDescription
-            Task { @MainActor in
+            Task { @MainActor [weak self] in
+                guard self?.itemGeneration == generation else { return }
                 onStatus(status, message)
             }
         }
-        removeItemNotifications()
         endObserver = NotificationCenter.default.addObserver(
             forName: .AVPlayerItemDidPlayToEndTime,
             object: item,
             queue: .main
-        ) { _ in
-            Task { @MainActor in onEnd() }
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard self?.itemGeneration == generation else { return }
+                onEnd()
+            }
         }
         failObserver = NotificationCenter.default.addObserver(
             forName: .AVPlayerItemFailedToPlayToEndTime,
             object: item,
             queue: .main
-        ) { notification in
+        ) { [weak self] notification in
             let message = (notification.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error)?.localizedDescription
-            Task { @MainActor in onFailure(message) }
+            Task { @MainActor [weak self] in
+                guard self?.itemGeneration == generation else { return }
+                onFailure(message)
+            }
         }
     }
 
@@ -50,35 +63,46 @@ public final class PlayerObservationBridge {
         onTimeControl: @escaping @MainActor (AVPlayer.TimeControlStatus) -> Void,
         onTime: @escaping @MainActor (Double) -> Void
     ) {
+        invalidatePlayer()
         observedPlayer = player
-        timeControlObservation?.invalidate()
-        timeControlObservation = player.observe(\.timeControlStatus, options: [.new]) { player, _ in
+        let generation = playerGeneration
+        timeControlObservation = player.observe(\.timeControlStatus, options: [.new]) { [weak self] player, _ in
             let status = player.timeControlStatus
-            Task { @MainActor in onTimeControl(status) }
-        }
-        if let token = timeObserver {
-            player.removeTimeObserver(token)
+            Task { @MainActor [weak self] in
+                guard self?.playerGeneration == generation else { return }
+                onTimeControl(status)
+            }
         }
         let interval = CMTime(seconds: 0.25, preferredTimescale: 600)
-        timeObserver = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { time in
+        timeObserver = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] time in
             let seconds = time.seconds
-            Task { @MainActor in onTime(seconds) }
+            Task { @MainActor [weak self] in
+                guard self?.playerGeneration == generation else { return }
+                onTime(seconds)
+            }
         }
     }
 
     public func invalidate() {
-        statusObservation?.invalidate()
-        statusObservation = nil
+        invalidateItem()
+        invalidatePlayer()
+    }
+
+    private func invalidatePlayer() {
+        playerGeneration += 1
         timeControlObservation?.invalidate()
         timeControlObservation = nil
         if let timeObserver, let observedPlayer {
             observedPlayer.removeTimeObserver(timeObserver)
         }
         timeObserver = nil
-        removeItemNotifications()
+        observedPlayer = nil
     }
 
-    private func removeItemNotifications() {
+    private func invalidateItem() {
+        itemGeneration += 1
+        statusObservation?.invalidate()
+        statusObservation = nil
         let center = NotificationCenter.default
         if let endObserver {
             center.removeObserver(endObserver)
