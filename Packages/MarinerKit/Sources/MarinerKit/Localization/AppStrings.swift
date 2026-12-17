@@ -397,6 +397,10 @@ public struct AppStrings: Sendable {
         public let avatarTitle: String
         public let avatarHint: String
         public let avatarInitials: String
+        public let renameDevice: String
+        public let deviceNamePlaceholder: String
+        public let mergeDevice: String
+        public let mergeInto: String
     }
 
     public struct Player: Sendable {

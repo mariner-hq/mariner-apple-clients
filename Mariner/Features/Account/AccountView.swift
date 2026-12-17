@@ -19,8 +19,6 @@ struct AccountView: View {
     @State private var passwordNotice: String?
     @State private var isChangingPassword = false
     @State private var stats: UserStats?
-    @State private var devices: [UserDevice] = []
-    @State private var devicesError: String?
     @AppStorage("mariner.easyReading") private var easyReading = false
     @State private var showPinPrompt = false
     @State private var pin = ""
@@ -88,7 +86,9 @@ struct AccountView: View {
 
                     languageCard
 
-                    devicesCard
+                    AccountDevicesCard(client: session.client) {
+                        store.handleUnauthorized()
+                    }
 
                     VStack(spacing: 0) {
                         infoRow(label: strings.account.server, value: session.serverURL.absoluteString)
@@ -171,7 +171,6 @@ struct AccountView: View {
                 displayName = user.profile.displayName
                 await theme.loadCatalog(client: session.client)
                 stats = try? await session.client.userStats()
-                await loadDevices()
             }
         }
     }
@@ -384,81 +383,6 @@ struct AccountView: View {
                 .stroke(MarinerPalette.outlineVariant.opacity(0.35), lineWidth: 1)
         )
         .accessibilityElement(children: .combine)
-    }
-
-    private var devicesCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(strings.account.devicesTitle)
-                .font(.system(size: 20, weight: .semibold))
-                .foregroundStyle(MarinerPalette.textFoam)
-            if let devicesError {
-                Text(devicesError)
-                    .font(.footnote)
-                    .foregroundStyle(MarinerPalette.error)
-            }
-            if devices.isEmpty, devicesError == nil {
-                ProgressView()
-                    .tint(MarinerPalette.accent)
-            } else {
-                VStack(spacing: 0) {
-                    ForEach(Array(devices.enumerated()), id: \.element.id) { index, device in
-                        if index > 0 {
-                            Divider().overlay(MarinerPalette.outlineVariant.opacity(0.35))
-                        }
-                        HStack(alignment: .top, spacing: 10) {
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(device.displayName)
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(MarinerPalette.textFoam)
-                                Text(String(format: strings.account.sessionCountFormat, device.activeSessionCount))
-                                    .font(.caption)
-                                    .foregroundStyle(MarinerPalette.textMuted)
-                                Text(device.lastSeenDate, style: .relative)
-                                    .font(.caption)
-                                    .foregroundStyle(MarinerPalette.textMuted)
-                            }
-                            Spacer(minLength: 8)
-                            Button(strings.account.revokeDevice) {
-                                Task { await revoke(device) }
-                            }
-                            .buttonStyle(SecondaryButtonStyle())
-                        }
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 10)
-                    }
-                }
-                .background(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(MarinerPalette.surfaceContainer)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .stroke(MarinerPalette.outlineVariant.opacity(0.35), lineWidth: 1)
-                )
-            }
-        }
-    }
-
-    private func loadDevices() async {
-        do {
-            devices = try await session.client.devices()
-            devicesError = nil
-        } catch MarinerError.unauthorized {
-            store.handleUnauthorized()
-        } catch {
-            devicesError = error.localizedDescription
-        }
-    }
-
-    private func revoke(_ device: UserDevice) async {
-        do {
-            try await session.client.revokeDevice(id: device.id)
-            await loadDevices()
-        } catch MarinerError.unauthorized {
-            store.handleUnauthorized()
-        } catch {
-            devicesError = error.localizedDescription
-        }
     }
 
     private var restrictionCard: some View {

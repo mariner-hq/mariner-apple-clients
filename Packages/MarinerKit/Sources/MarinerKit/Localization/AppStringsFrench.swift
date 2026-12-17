@@ -351,7 +351,11 @@ extension AppStrings {
             pinUnlocked: "Contenu restreint déverrouillé pour cette session.",
             avatarTitle: "Avatar",
             avatarHint: "Choisissez un portrait pour votre profil.",
-            avatarInitials: "Initiales"
+            avatarInitials: "Initiales",
+            renameDevice: "Renommer",
+            deviceNamePlaceholder: "Nom de l’appareil",
+            mergeDevice: "Fusionner",
+            mergeInto: "Fusionner dans"
         ),
         player: Player(
             preparing: "Préparation de la lecture...",

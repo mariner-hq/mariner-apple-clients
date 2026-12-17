@@ -31,6 +31,7 @@
 		832B2F38FDCA3D0D1984469F /* PlayerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C8F592C43A6A883AAE22D49 /* PlayerView.swift */; };
 		83C09A0B46985F14A22B2B16 /* BrowsePresentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5B400A8537563F96A82200D8 /* BrowsePresentation.swift */; };
 		96477A8FE37954CDD25818C0 /* GenresView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 70D3E34DD9E8B8D027E94521 /* GenresView.swift */; };
+		967D58C34D9FA9873E558A43 /* AccountDevicesCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = E40DFD4E1EA58E66BD1B01DD /* AccountDevicesCard.swift */; };
 		968999D259D94FECC60FAD41 /* BrowseFilterSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A2E85D5490436EC283B2AFC /* BrowseFilterSheet.swift */; };
 		99112B31CB30DF1DF204C6A1 /* ItemDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D7E469358398B2DE7EBB73C /* ItemDetailView.swift */; };
 		A67D42CBED1742B9EEE6064A /* DownloadOptionsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 759305CA9B88697EA752797D /* DownloadOptionsView.swift */; };
@@ -120,6 +121,7 @@
 		DA3C35BCDCA344775FA60C5C /* RemoteImage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteImage.swift; sourceTree = "<group>"; };
 		DB7A492952F0D48CD3223441 /* RoadmapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoadmapView.swift; sourceTree = "<group>"; };
 		E046439B7F95B9C492D9B90D /* PictureInPictureController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PictureInPictureController.swift; sourceTree = "<group>"; };
+		E40DFD4E1EA58E66BD1B01DD /* AccountDevicesCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountDevicesCard.swift; sourceTree = "<group>"; };
 		E8E1C14D4260CFA8D804AA63 /* MoreView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoreView.swift; sourceTree = "<group>"; };
 		EA99437562503DD70132C036 /* MarinerComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarinerComponents.swift; sourceTree = "<group>"; };
 		EBDA10B62CF82D94E67C49BA /* NextUpCardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NextUpCardView.swift; sourceTree = "<group>"; };
@@ -153,6 +155,7 @@
 		0CA86C4D043C2DAEC8B80E0F /* Account */ = {
 			isa = PBXGroup;
 			children = (
+				E40DFD4E1EA58E66BD1B01DD /* AccountDevicesCard.swift */,
 				9E83C812261DC16F969F856A /* AccountView.swift */,
 				A463663AD18280F913E9615B /* AvatarPickerView.swift */,
 				81F68BF2ACADB376F2C6D5CA /* PreferencesView.swift */,
@@ -466,6 +469,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				F8FEC3105B1F404D282A7674 /* AboutView.swift in Sources */,
+				967D58C34D9FA9873E558A43 /* AccountDevicesCard.swift in Sources */,
 				C51A1424CA8D63DD3E0EA029 /* AccountView.swift in Sources */,
 				F5554E724934237E3E68CAC8 /* ActivityView.swift in Sources */,
 				71B28DC22931CDDB60DBC8A2 /* AddToCollectionView.swift in Sources */,

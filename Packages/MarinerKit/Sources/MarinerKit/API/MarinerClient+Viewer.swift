@@ -51,6 +51,36 @@ extension MarinerClient {
         return try await send(request, as: [UserDevice].self).value
     }
 
+    private struct RenameDeviceBody: Encodable {
+        let name: String?
+    }
+
+    private struct MergeDeviceBody: Encodable {
+        let targetId: String
+    }
+
+    /// `PATCH /api/v1/me/devices/{id}` -- rename (or clear the name of) a device.
+    public func renameDevice(id: String, name: String?) async throws {
+        let body = try encodeBody(RenameDeviceBody(name: name))
+        let request = try makeRequest(
+            path: "api/v1/me/devices/\(pathComponent(id))",
+            method: "PATCH",
+            body: body
+        )
+        _ = try await perform(request)
+    }
+
+    /// `POST /api/v1/me/devices/{id}/merge` -- merge this device into another.
+    public func mergeDevice(id: String, targetId: String) async throws {
+        let body = try encodeBody(MergeDeviceBody(targetId: targetId))
+        let request = try makeRequest(
+            path: "api/v1/me/devices/\(pathComponent(id))/merge",
+            method: "POST",
+            body: body
+        )
+        _ = try await perform(request)
+    }
+
     /// `POST /api/v1/me/devices/{id}/revoke` -- revokes the device sessions.
     public func revokeDevice(id: String) async throws {
         let request = try makeRequest(

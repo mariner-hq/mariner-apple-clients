@@ -351,7 +351,11 @@ extension AppStrings {
             pinUnlocked: "تم فتح المحتوى المقيّد لهذه الجلسة.",
             avatarTitle: "الصورة الرمزية",
             avatarHint: "اختر صورة لملفك الشخصي.",
-            avatarInitials: "الأحرف الأولى"
+            avatarInitials: "الأحرف الأولى",
+            renameDevice: "إعادة تسمية",
+            deviceNamePlaceholder: "اسم الجهاز",
+            mergeDevice: "دمج",
+            mergeInto: "دمج في"
         ),
         player: Player(
             preparing: "جارٍ تجهيز التشغيل...",
