@@ -1,5 +1,11 @@
 import Foundation
 
+/// Authorization belongs to this exact initial media URL.
+public struct PlaybackMediaRequest: Sendable {
+    public let url: URL
+    public let headers: [String: String]
+}
+
 /// Network operations required by the shared playback engine. Production uses
 /// `ClientPlaybackService`; tests inject a fake without URLSession.
 @MainActor
@@ -13,12 +19,21 @@ public protocol PlaybackService: AnyObject {
     func waitForPlaylist(path: String) async throws
     func resolvedURL(forPath path: String) -> URL?
     func mediaRequestHeaders() -> [String: String]
+    func mediaRequest(for url: URL) -> PlaybackMediaRequest
     func endHlsSession(sessionId: String, clientSessionId: String) async throws
     func savePlaybackState(
         itemId: String,
         position: Double,
         duration: Double
     ) async throws
+}
+
+public extension PlaybackService {
+    /// Preserve existing third-party conformers. The production adapter below
+    /// always derives authorization from the configured server scope.
+    func mediaRequest(for url: URL) -> PlaybackMediaRequest {
+        PlaybackMediaRequest(url: url, headers: mediaRequestHeaders())
+    }
 }
 
 /// `MarinerClient` adapter for the shared playback engine.
@@ -56,6 +71,10 @@ public final class ClientPlaybackService: PlaybackService {
 
     public func mediaRequestHeaders() -> [String: String] {
         client.mediaRequestHeaders()
+    }
+
+    public func mediaRequest(for url: URL) -> PlaybackMediaRequest {
+        client.mediaRequest(for: url)
     }
 
     public func endHlsSession(sessionId: String, clientSessionId: String) async throws {

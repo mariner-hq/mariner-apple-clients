@@ -325,12 +325,10 @@ public final class PlaybackEngine {
             currentVolume = volume
             player.setVolume(volume)
         }
-        let headers: [String: String] = source.kind == .offline
-            ? [:]
-            : (service?.mediaRequestHeaders() ?? [:])
+        let request = source.kind == .offline ? nil : service?.mediaRequest(for: source.url)
         isBuffering = true
         transition(.loading)
-        player.install(url: source.url, headers: headers)
+        player.install(url: request?.url ?? source.url, headers: request?.headers ?? [:])
     }
 
     // MARK: - Player events

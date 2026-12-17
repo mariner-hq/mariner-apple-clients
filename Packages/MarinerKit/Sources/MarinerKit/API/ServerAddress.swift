@@ -7,10 +7,16 @@ public enum ServerAddress {
     /// strings, fragments, and trailing slashes are dropped; a path prefix
     /// (a reverse proxy mount) is preserved.
     public static func normalize(_ input: String) -> URL? {
+        normalize(input, removingLegacyCredentials: false)
+    }
+
+    private static func normalize(_ input: String, removingLegacyCredentials: Bool) -> URL? {
         var raw = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !raw.isEmpty else { return nil }
 
-        if !raw.contains("://") {
+        let address = raw.prefix { $0 != "?" && $0 != "#" }
+        if !address.contains("://") {
+            guard !address.contains(":/") else { return nil }
             raw = "http://\(raw)"
         }
 
@@ -18,21 +24,38 @@ public enum ServerAddress {
               let scheme = components.scheme?.lowercased(),
               scheme == "http" || scheme == "https",
               let host = components.host,
-              !host.isEmpty
+              !host.isEmpty,
+              removingLegacyCredentials || (components.user == nil && components.password == nil),
+              !host.contains(where: \.isWhitespace)
         else { return nil }
 
         components.scheme = scheme
+        components.user = nil
+        components.password = nil
         components.query = nil
         components.fragment = nil
 
-        while components.path.count > 1 && components.path.hasSuffix("/") {
-            components.path.removeLast()
-        }
-        if components.path == "/" {
-            components.path = ""
+        while components.percentEncodedPath.hasSuffix("/") {
+            components.percentEncodedPath.removeLast()
         }
 
-        return components.url
+        guard let url = components.url, ServerScope(url) != nil else { return nil }
+        return url
+    }
+
+    private static let addressKey = "mariner.lastServerAddress"
+
+    /// Older releases stored every keystroke. Replace that value before display.
+    public static func restoreLastAddress(in defaults: UserDefaults = .standard) -> String? {
+        guard let raw = defaults.string(forKey: addressKey) else { return nil }
+        let clean = normalize(raw, removingLegacyCredentials: true)?.absoluteString
+        if clean != raw { defaults.set(clean, forKey: addressKey) }
+        return clean
+    }
+
+    public static func remember(_ address: String, in defaults: UserDefaults = .standard) {
+        guard let clean = normalize(address) else { return }
+        defaults.set(clean.absoluteString, forKey: addressKey)
     }
 
     /// True for a plain-HTTP address that is not loopback or `.local`; callers
@@ -40,7 +63,7 @@ public enum ServerAddress {
     public static func isCleartextRemote(_ input: String) -> Bool {
         guard let url = normalize(input),
               url.scheme?.lowercased() == "http",
-              let host = url.host?.lowercased()
+              let host = url.host()?.lowercased()
         else { return false }
         if host == "localhost" || host == "127.0.0.1" || host == "::1" || host.hasSuffix(".local") {
             return false

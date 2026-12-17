@@ -7,7 +7,7 @@ struct LoginView: View {
     }
 
     @Environment(SessionStore.self) private var session
-    @AppStorage("mariner.lastServerAddress") private var serverAddress = "http://localhost:7797"
+    @State private var serverAddress = ServerAddress.restoreLastAddress() ?? "http://localhost:7797"
     @State private var username = ""
     @State private var password = ""
     @State private var isSubmitting = false
@@ -161,13 +161,15 @@ struct LoginView: View {
         focusedField = nil
         errorMessage = nil
         isSubmitting = true
+        let submittedAddress = serverAddress
         Task {
             do {
                 _ = try await session.signIn(
-                    serverAddress: serverAddress,
+                    serverAddress: submittedAddress,
                     username: username,
                     password: password
                 )
+                ServerAddress.remember(submittedAddress)
             } catch {
                 errorMessage = error.localizedDescription
             }

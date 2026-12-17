@@ -233,13 +233,15 @@ struct ClientTests {
         request.setValue("device", forHTTPHeaderField: "X-Mariner-Device")
         let origin = URL(string: "https://mariner.example.com/api/v1/image")!
 
-        let crossOrigin = MarinerRedirectPolicy.strippingCredentials(from: request, originURL: origin)
+        let policy = MarinerRedirectPolicy(scope: ServerScope(origin.deletingLastPathComponent()))
+        let original = URLRequest(url: origin)
+        let crossOrigin = try #require(policy.redirect(request, from: origin, original: original))
         #expect(crossOrigin.value(forHTTPHeaderField: "Authorization") == nil)
         #expect(crossOrigin.value(forHTTPHeaderField: "X-Mariner-Device") == nil)
 
         var sameOriginRequest = URLRequest(url: URL(string: "https://mariner.example.com/api/v1/other")!)
         sameOriginRequest.setValue("Bearer secret", forHTTPHeaderField: "Authorization")
-        let sameOrigin = MarinerRedirectPolicy.strippingCredentials(from: sameOriginRequest, originURL: origin)
+        let sameOrigin = try #require(policy.redirect(sameOriginRequest, from: origin, original: original))
         #expect(sameOrigin.value(forHTTPHeaderField: "Authorization") == "Bearer secret")
     }
 

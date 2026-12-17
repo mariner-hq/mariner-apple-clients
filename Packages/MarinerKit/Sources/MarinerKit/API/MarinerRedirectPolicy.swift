@@ -1,0 +1,50 @@
+import Foundation
+
+final class MarinerRedirectPolicy: NSObject, URLSessionTaskDelegate {
+    private let scope: ServerScope?
+
+    init(scope: ServerScope? = nil) {
+        self.scope = scope
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest
+    ) async -> URLRequest? {
+        redirect(request, from: response.url, original: task.originalRequest)
+    }
+
+    func redirect(_ request: URLRequest, from source: URL?, original: URLRequest?) -> URLRequest? {
+        guard let source, let original, let origin = original.url,
+              let destination = request.url, ServerScope.isWebURL(destination),
+              ServerScope.safePath(destination.path(percentEncoded: true))
+        else { return nil }
+
+        if let scope, scope.contains(origin), scope.contains(source), scope.contains(destination) {
+            return request
+        }
+        // A shared session (downloads and event streams) has no client mount.
+        // Only a redirect to the original path can prove scope in that case.
+        if scope == nil, ServerScope.sameOrigin(origin, source), ServerScope.sameOrigin(origin, destination),
+           origin.path(percentEncoded: true) == source.path(percentEncoded: true),
+           origin.path(percentEncoded: true) == destination.path(percentEncoded: true) {
+            return request
+        }
+
+        // A 307/308 can replay the entire body. Even a rewritten GET must
+        // not continue a login or mutation outside the original mount.
+        guard Self.isRead(original), Self.isRead(request) else { return nil }
+        var clean = request
+        for field in ["Authorization", "X-Mariner-Device", "Cookie", "Referer"] {
+            clean.setValue(nil, forHTTPHeaderField: field)
+        }
+        return clean
+    }
+
+    private static func isRead(_ request: URLRequest) -> Bool {
+        (request.httpMethod == "GET" || request.httpMethod == "HEAD")
+            && request.httpBody == nil && request.httpBodyStream == nil
+    }
+}

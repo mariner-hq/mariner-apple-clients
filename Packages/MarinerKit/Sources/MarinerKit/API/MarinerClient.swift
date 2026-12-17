@@ -9,6 +9,9 @@ import Foundation
 /// added here as typed methods with models mirroring `openapi/spec.json`.
 public struct MarinerClient: Sendable {
     public let baseURL: URL
+    /// Opaque identity shared by value copies, rotated on authentication.
+    public let cacheNamespace = UUID()
+    private let scope: ServerScope?
     public let token: String?
     public let deviceToken: String?
     public let userAgent: String
@@ -44,6 +47,7 @@ public struct MarinerClient: Sendable {
         retryPolicy: RetryPolicy = RetryPolicy()
     ) {
         self.baseURL = baseURL
+        self.scope = ServerScope(baseURL)
         self.token = token
         self.deviceToken = deviceToken
         self.session = session
@@ -222,8 +226,7 @@ public struct MarinerClient: Sendable {
         _ = try await perform(request)
     }
 
-    /// The direct-play stream URL for an item. Media players add the bearer
-    /// header from `mediaRequestHeaders()` themselves.
+    /// The direct-play stream URL for an item.
     public func streamURL(itemId: String) -> URL? {
         resolvedURL(path: MarinerEndpoint.stream(itemId: itemId).path)
     }
@@ -234,11 +237,15 @@ public struct MarinerClient: Sendable {
         resolvedURL(path: path)
     }
 
-    /// Headers for AVFoundation media requests. Only the session bearer token
-    /// is needed; it is never attached to other hosts by `MarinerClient`.
+    /// Compatibility for callers that already verified the destination.
+    /// Use `mediaRequest(for:)` for server-provided URLs.
     public func mediaRequestHeaders() -> [String: String] {
-        guard let token = token?.trimmedNonEmpty else { return [:] }
+        guard scope != nil, let token = token?.trimmedNonEmpty else { return [:] }
         return ["Authorization": "Bearer \(token)"]
+    }
+
+    public func mediaRequest(for url: URL) -> PlaybackMediaRequest {
+        PlaybackMediaRequest(url: url, headers: shouldAuthenticate(url) ? mediaRequestHeaders() : [:])
     }
 
     /// Authenticated GET for small server payloads such as the HLS master
@@ -454,20 +461,19 @@ public struct MarinerClient: Sendable {
         queryItems: [URLQueryItem] = [],
         body: Data? = nil
     ) throws -> URLRequest {
-        guard let url = resolvedURL(path: path, queryItems: queryItems) else {
+        guard let url = resolvedURL(path: path, queryItems: queryItems),
+              shouldAuthenticate(url) else {
             throw MarinerError.invalidServerAddress
         }
         var request = URLRequest(url: url)
         request.httpMethod = method
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
-        if shouldAuthenticate(url) {
-            if let token = token?.trimmedNonEmpty {
-                request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-            }
-            if let deviceToken = deviceToken?.trimmedNonEmpty {
-                request.setValue(deviceToken, forHTTPHeaderField: "X-Mariner-Device")
-            }
+        if let token = token?.trimmedNonEmpty {
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        }
+        if let deviceToken = deviceToken?.trimmedNonEmpty {
+            request.setValue(deviceToken, forHTTPHeaderField: "X-Mariner-Device")
         }
         if let body {
             request.httpBody = body
@@ -491,11 +497,12 @@ public struct MarinerClient: Sendable {
     }
 
     private func resolvedURL(path: String, queryItems: [URLQueryItem] = []) -> URL? {
-        // Absolute URL from the server (for example a hotlinked headshot).
-        if let absolute = URL(string: path),
-           let scheme = absolute.scheme?.lowercased(),
-           (scheme == "http" || scheme == "https"),
-           absolute.host != nil {
+        guard scope != nil, !path.hasPrefix("//"),
+              let reference = URLComponents(string: path),
+              ServerScope.safePath(reference.percentEncodedPath)
+        else { return nil }
+        if reference.scheme != nil {
+            guard let absolute = reference.url, ServerScope.isWebURL(absolute) else { return nil }
             return absolute
         }
 
@@ -503,7 +510,8 @@ public struct MarinerClient: Sendable {
             ? baseURL
             : URL(string: baseURL.absoluteString + "/") ?? baseURL
         let relative = path.hasPrefix("/") ? String(path.dropFirst()) : path
-        guard let url = URL(string: relative, relativeTo: base)?.absoluteURL else {
+        guard let url = URL(string: relative, relativeTo: base)?.absoluteURL,
+              shouldAuthenticate(url) else {
             return nil
         }
         guard !queryItems.isEmpty,
@@ -514,16 +522,7 @@ public struct MarinerClient: Sendable {
     }
 
     private func shouldAuthenticate(_ url: URL) -> Bool {
-        guard let scheme = url.scheme?.lowercased(),
-              let baseScheme = baseURL.scheme?.lowercased(),
-              scheme == baseScheme,
-              url.host?.lowercased() == baseURL.host?.lowercased(),
-              Self.effectivePort(of: url) == Self.effectivePort(of: baseURL)
-        else { return false }
-        let basePath = baseURL.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        guard !basePath.isEmpty else { return true }
-        let urlPath = url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        return urlPath == basePath || urlPath.hasPrefix(basePath + "/")
+        scope?.contains(url) == true
     }
 
     static func effectivePort(of url: URL) -> Int? {
@@ -554,7 +553,9 @@ public struct MarinerClient: Sendable {
             let data: Data
             let response: URLResponse
             do {
-                (data, response) = try await session.data(for: request)
+                (data, response) = try await session.data(
+                    for: request, delegate: MarinerRedirectPolicy(scope: scope)
+                )
             } catch let error as URLError {
                 if Self.canRetry(request: request, policy: retryPolicy, attempt: attempt),
                    Self.isRetryableTransport(error) {
@@ -719,33 +720,5 @@ extension URLSession {
             delegate: MarinerRedirectPolicy(),
             delegateQueue: nil
         )
-    }
-}
-
-/// Keeps bearer and device credentials from being forwarded across redirects.
-final class MarinerRedirectPolicy: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
-    func urlSession(
-        _ session: URLSession,
-        task: URLSessionTask,
-        willPerformHTTPRedirection response: HTTPURLResponse,
-        newRequest request: URLRequest,
-        completionHandler: @escaping (URLRequest?) -> Void
-    ) {
-        completionHandler(Self.strippingCredentials(from: request, originURL: task.originalRequest?.url))
-    }
-
-    static func strippingCredentials(from request: URLRequest, originURL: URL?) -> URLRequest {
-        guard let originURL, let destinationURL = request.url else { return request }
-        if sameOrigin(originURL, destinationURL) { return request }
-        var cleaned = request
-        cleaned.setValue(nil, forHTTPHeaderField: "Authorization")
-        cleaned.setValue(nil, forHTTPHeaderField: "X-Mariner-Device")
-        return cleaned
-    }
-
-    private static func sameOrigin(_ lhs: URL, _ rhs: URL) -> Bool {
-        lhs.scheme?.lowercased() == rhs.scheme?.lowercased()
-            && lhs.host?.lowercased() == rhs.host?.lowercased()
-            && MarinerClient.effectivePort(of: lhs) == MarinerClient.effectivePort(of: rhs)
     }
 }
