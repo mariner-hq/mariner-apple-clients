@@ -607,6 +607,63 @@ struct NetworkTests {
             #expect(none == nil)
         }
 
+        @Test("discovery endpoints encode query parameters and decode responses")
+        func discoveryEndpoints() async throws {
+            let log = RequestLog()
+            MockURLProtocol.setHandler { request in
+                log.append(request)
+                let path = request.url?.path ?? ""
+                switch path {
+                case "/api/v1/search":
+                    return .init(json: #"{"items":[{"kind":"movie","item":{"id":"m1","library_id":"lib","title":"Blue Hour","favorited":false}}],"people":[{"id":"p1","name":"A. Actor","credit_count":3,"created_at":1,"updated_at":2}],"suggestion":null,"total":1,"offset":0,"limit":20}"#)
+                case "/api/v1/genres":
+                    return .init(json: #"[{"id":"g1","name":"Drama","item_count":2,"created_at":1,"updated_at":2}]"#)
+                case "/api/v1/people":
+                    return .init(json: #"{"people":[{"id":"p1","name":"A. Actor","credit_count":3,"created_at":1,"updated_at":2}],"total":1,"offset":0,"limit":40}"#)
+                case "/api/v1/people/p1":
+                    return .init(json: #"{"id":"p1","name":"A. Actor","credit_count":3,"created_at":1,"updated_at":2}"#)
+                case "/api/v1/browse/favorites":
+                    return .init(json: #"{"items":[{"id":"m1","library_id":"lib","title":"Blue Hour","favorited":true}],"total":1,"offset":0,"limit":40,"next_cursor":null}"#)
+                default:
+                    return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+                }
+            }
+            defer { MockURLProtocol.setHandler(nil) }
+
+            let client = MarinerClient(baseURL: baseURL, token: "t", session: makeStubURLSession())
+            let search = try await client.search(query: "blue hour", type: "movie", offset: 0, limit: 10)
+            #expect(search.items.first?.displayTitle == "Blue Hour")
+            #expect(search.people.first?.creditCount == 3)
+            let searchRequest = try #require(log.requests.last)
+            let searchRequestURL = try #require(searchRequest.url)
+            let searchURL = try #require(URLComponents(url: searchRequestURL, resolvingAgainstBaseURL: false))
+            #expect(searchURL.queryItems?.first(where: { $0.name == "q" })?.value == "blue hour")
+            #expect(searchURL.queryItems?.first(where: { $0.name == "type" })?.value == "movie")
+
+            let genres = try await client.genres()
+            #expect(genres.first?.itemCount == 2)
+
+            let people = try await client.people(offset: 0, limit: 40, sort: .name, role: .actor)
+            #expect(people.people.first?.id == "p1")
+            let peopleRequest = try #require(log.requests.last)
+            let peopleRequestURL = try #require(peopleRequest.url)
+            let peopleURL = try #require(URLComponents(url: peopleRequestURL, resolvingAgainstBaseURL: false))
+            #expect(peopleURL.queryItems?.first(where: { $0.name == "sort" })?.value == "name")
+            #expect(peopleURL.queryItems?.first(where: { $0.name == "role" })?.value == "actor")
+
+            let person = try await client.person(id: "p1")
+            #expect(person.name == "A. Actor")
+
+            let favorites = try await client.browseFavorites(
+                BrowseRequest(scope: .favorites, sorts: [.addedDesc], limit: 40)
+            )
+            #expect(favorites.items.first?.favorited == true)
+            let favRequest = try #require(log.requests.last)
+            #expect(favRequest.httpMethod == "POST")
+            let favBody = try #require(JSONSerialization.jsonObject(with: requestBodyData(favRequest)) as? [String: Any])
+            #expect((favBody["scope"] as? [String: Any])?["kind"] as? String == "favorites")
+        }
+
         @Test("does not leak credentials to an absolute third-party image URL")
         func externalImageOmitsAuth() async throws {
             let box = RequestBox()
@@ -775,6 +832,51 @@ struct NetworkTests {
             #expect(!store.hasMore)
             #expect(log.requests.count == 3)
         }
+
+        @Test("SearchStore, PeopleStore and FavoritesStore load and paginate")
+        func discoveryStores() async throws {
+            let log = RequestLog()
+            MockURLProtocol.setHandler { request in
+                log.append(request)
+                let path = request.url?.path ?? ""
+                if path == "/api/v1/search" {
+                    let offset = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?
+                        .queryItems?.first(where: { $0.name == "offset" })?.value ?? "0"
+                    if offset == "1" {
+                        return .init(json: #"{"items":[{"kind":"movie","item":{"id":"m2","library_id":"lib","title":"Second","favorited":false}}],"people":[],"suggestion":null,"total":2,"offset":1,"limit":20}"#)
+                    }
+                    return .init(json: #"{"items":[{"kind":"movie","item":{"id":"m1","library_id":"lib","title":"First","favorited":false}}],"people":[],"suggestion":"first","total":2,"offset":0,"limit":20}"#)
+                }
+                if path == "/api/v1/people" {
+                    return .init(json: #"{"people":[{"id":"p1","name":"A. Actor","credit_count":3,"created_at":1,"updated_at":2}],"total":1,"offset":0,"limit":40}"#)
+                }
+                if path == "/api/v1/browse/favorites" {
+                    return .init(json: #"{"items":[{"id":"m1","library_id":"lib","title":"Blue Hour","favorited":true}],"total":1,"offset":0,"limit":40,"next_cursor":null}"#)
+                }
+                return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+            }
+            defer { MockURLProtocol.setHandler(nil) }
+
+            let search = SearchStore()
+            await search.search(query: "first", type: nil, client: client())
+            #expect(search.results?.items.map(\.id) == ["m1"])
+            #expect(search.results?.suggestion == "first")
+            #expect(search.hasMore)
+            await search.loadMore(type: nil, client: client())
+            #expect(search.results?.items.map(\.id) == ["m1", "m2"])
+            #expect(!search.hasMore)
+
+            let people = PeopleStore()
+            await people.load(client: client())
+            #expect(people.people.map(\.id) == ["p1"])
+            #expect(!people.hasMore)
+
+            let favorites = FavoritesStore()
+            await favorites.load(client: client())
+            #expect(favorites.items.map(\.id) == ["m1"])
+            #expect(!favorites.hasMore)
+        }
+
     }
 
     @Suite("SessionStore")

@@ -89,6 +89,8 @@ reviewed, not machine-enforced.
   - Playback network tests -- technical info, playback-state GET/PUT/404/204, HLS session start/playlist/end, stream URL and media headers.
   - `PlayerExtrasModelsTests` -- WebVTT cue parsing/entities, marker skip windows and chapter sorting, trickplay frame lookup, subtitle labels.
   - Player extras network test -- subtitles list/VTT, markers, trickplay manifest 200/404 and next-up 200/204.
+  - `DiscoveryModelsTests` -- search responses with people/suggestion, genres and paginated people decoding.
+  - Discovery network and store tests -- search/genres/people/person/browse-favorites endpoints and query encoding; `SearchStore` pagination/suggestion, `PeopleStore` loading and `FavoritesStore` loading.
   - `ThemeModelsTests` -- boot script JSON extraction, malformed script rejection, hex/rgb/rgba/var token resolution and default-token fallback.
   - Theme network tests -- boot payload fetch, catalog listing, profile theme set/clear (including null `theme_id`) and `SessionStore.updateProfile` cache refresh.
   - `LocaleTests` -- regional tag matching, weighted Accept-Language parsing, profile/device/server/fallback precedence, locale boot script parsing.
