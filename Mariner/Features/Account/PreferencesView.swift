@@ -50,7 +50,7 @@ struct PreferencesView: View {
                     if !items.isEmpty {
                         VStack(alignment: .leading, spacing: 10) {
                             Text(strings.preferenceSectionTitle(section))
-                                .font(.system(size: 20, weight: .semibold))
+                                .font(MarinerTypography.sectionTitle)
                                 .foregroundStyle(MarinerPalette.textFoam)
                             VStack(spacing: 0) {
                                 ForEach(Array(items.enumerated()), id: \.element.id) { index, pref in
@@ -107,7 +107,7 @@ private struct PreferenceRow: View {
                     Button(strings.preferences.reset, action: onReset)
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(MarinerPalette.accent)
-                        .frame(minHeight: 32)
+                        .frame(minHeight: 44)
                         .disabled(isSaving)
                         .accessibilityLabel(strings.preferences.reset)
                 }
@@ -183,7 +183,7 @@ private struct PreferenceRow: View {
                         .font(.caption)
                         .foregroundStyle(MarinerPalette.textMuted)
                 }
-                .frame(minHeight: 36)
+                .frame(minHeight: 44)
             }
 
         case "oneof":
@@ -206,7 +206,7 @@ private struct PreferenceRow: View {
                         .font(.caption)
                         .foregroundStyle(MarinerPalette.textMuted)
                 }
-                .frame(minHeight: 36)
+                .frame(minHeight: 44)
             }
 
         default:

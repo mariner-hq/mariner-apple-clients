@@ -12,6 +12,7 @@ public final class SearchStore {
     public private(set) var loadMoreError: String?
     public private(set) var authExpired = false
     private var activeQuery = ""
+    @ObservationIgnored private var searchGeneration = 0
 
     public init() {}
 
@@ -20,6 +21,7 @@ public final class SearchStore {
     }
 
     public func clear() {
+        searchGeneration += 1
         activeQuery = ""
         results = nil
         isLoading = false
@@ -34,26 +36,34 @@ public final class SearchStore {
             clear()
             return
         }
+        searchGeneration += 1
+        let generation = searchGeneration
         activeQuery = trimmed
         isLoading = true
         errorMessage = nil
         loadMoreError = nil
-        results = nil
+        defer {
+            if searchGeneration == generation {
+                isLoading = false
+            }
+        }
         do {
             let response = try await client.search(query: trimmed, type: type, offset: 0, limit: 20)
-            guard activeQuery == trimmed else { return }
+            guard searchGeneration == generation, activeQuery == trimmed else { return }
             results = response
             authExpired = false
         } catch MarinerError.unauthorized {
+            guard searchGeneration == generation else { return }
             authExpired = true
             errorMessage = (MarinerError.unauthorized as Error).localizedDescription
         } catch {
+            guard searchGeneration == generation else { return }
             errorMessage = error.localizedDescription
         }
-        isLoading = false
     }
 
     public func loadMore(type: String?, client: MarinerClient) async {
+        let generation = searchGeneration
         guard let results, hasMore, !isLoading, !isLoadingMore else { return }
         isLoadingMore = true
         loadMoreError = nil
@@ -65,6 +75,7 @@ public final class SearchStore {
                 offset: results.items.count,
                 limit: 20
             )
+            guard generation == searchGeneration else { return }
             var seen = Set(results.items.map(\.id))
             var appended = results.items
             for entry in page.items where !seen.contains(entry.id) {

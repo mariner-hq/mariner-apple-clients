@@ -9,10 +9,8 @@ struct DownloadOptionsView: View {
     let client: MarinerClient
     @Environment(\.dismiss) private var dismiss
     @Environment(SessionStore.self) private var session
-    @State private var store = DownloadsStore()
-    @State private var options: DownloadOptions?
-    @State private var isLoading = true
-    @State private var errorMessage: String?
+    @Environment(DownloadsStore.self) private var store
+    @State private var optionsStore = DownloadOptionsStore()
     @State private var selectedTier: String?
     @State private var selectedCodec: String?
     @State private var isStarting = false
@@ -22,19 +20,19 @@ struct DownloadOptionsView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     Text(title)
-                        .font(.system(size: 18, weight: .semibold))
+                        .font(MarinerTypography.bodySemibold)
                         .foregroundStyle(MarinerPalette.textFoam)
 
-                    if isLoading {
+                    if optionsStore.isLoading && optionsStore.options == nil {
                         LoadingStateView(label: strings.common.loading)
-                    } else if let errorMessage, options == nil {
+                    } else if let errorMessage = optionsStore.errorMessage, optionsStore.options == nil {
                         MarinerMessageView(
                             title: strings.downloads.couldNotLoad,
                             message: errorMessage,
                             actionTitle: strings.common.tryAgain,
                             action: { Task { await load() } }
                         )
-                    } else if let options {
+                    } else if let options = optionsStore.options {
                         optionRows(options)
                         if let error = store.errorMessage {
                             Text(error)
@@ -69,6 +67,12 @@ struct DownloadOptionsView: View {
         }
         .task { await load() }
         .onChange(of: store.authExpired) { _, expired in
+            if expired {
+                session.handleUnauthorized()
+                dismiss()
+            }
+        }
+        .onChange(of: optionsStore.authExpired) { _, expired in
             if expired {
                 session.handleUnauthorized()
                 dismiss()
@@ -160,21 +164,12 @@ struct DownloadOptionsView: View {
     }
 
     private func load() async {
-        isLoading = true
-        errorMessage = nil
-        defer { isLoading = false }
-        do {
-            let loaded = try await client.downloadOptions(itemId: itemId)
-            options = loaded
-            selectedTier = loaded.tiers.first(where: { $0.name.lowercased() == "720p" })?.name
-                ?? loaded.tiers.first?.name
-            selectedCodec = loaded.codecs.first(where: { $0.videoCodec.lowercased() == "h264" })?.videoCodec
-                ?? loaded.codecs.first?.videoCodec
-        } catch MarinerError.unauthorized {
-            session.handleUnauthorized()
-        } catch {
-            errorMessage = error.localizedDescription
-        }
+        await optionsStore.load(itemId: itemId, client: client)
+        guard let loaded = optionsStore.options else { return }
+        selectedTier = loaded.tiers.first(where: { $0.name.lowercased() == "720p" })?.name
+            ?? loaded.tiers.first?.name
+        selectedCodec = loaded.codecs.first(where: { $0.videoCodec.lowercased() == "h264" })?.videoCodec
+            ?? loaded.codecs.first?.videoCodec
     }
 
     private func startDownload() {

@@ -6,25 +6,18 @@ struct AccountView: View {
     @Environment(SessionStore.self) private var store
     @Environment(ThemeStore.self) private var theme
     @Environment(LanguageStore.self) private var language
+    @Environment(DownloadsStore.self) private var downloads
     @State private var themeError: String?
     @State private var isSelectingTheme = false
     @State private var languageError: String?
     @State private var isSelectingLanguage = false
     @State private var displayName = ""
-    @State private var profileError: String?
-    @State private var isSavingProfile = false
     @State private var currentPassword = ""
     @State private var newPassword = ""
-    @State private var passwordError: String?
-    @State private var passwordNotice: String?
-    @State private var isChangingPassword = false
-    @State private var stats: UserStats?
+    @State private var account = AccountStore()
     @AppStorage("mariner.easyReading") private var easyReading = false
     @State private var showPinPrompt = false
     @State private var pin = ""
-    @State private var pinError: String?
-    @State private var pinNotice: String?
-    @State private var isUnlockingPin = false
     @State private var showAvatarPicker = false
 
     private var user: User { session.user }
@@ -34,18 +27,24 @@ struct AccountView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
                     Text(strings.account.title)
-                        .font(.system(size: 28, weight: .bold))
+                        .font(MarinerTypography.screenTitle)
                         .foregroundStyle(MarinerPalette.textFoam)
                         .padding(.top, 4)
 
-                    profileCard
+                    AccountProfileCard(
+                        user: user,
+                        serverURL: session.serverURL,
+                        client: session.client
+                    ) {
+                        showAvatarPicker = true
+                    }
 
-                    if user.profile.maxContentRating?.trimmedNonEmpty != nil || pinNotice != nil {
+                    if user.profile.maxContentRating?.trimmedNonEmpty != nil || account.pinNotice != nil {
                         restrictionCard
                     }
 
-                    if let stats {
-                        statsCard(stats)
+                    if let stats = account.stats {
+                        AccountStatsCard(stats: stats)
                     }
 
                     editProfileCard
@@ -90,29 +89,8 @@ struct AccountView: View {
                         store.handleUnauthorized()
                     }
 
-                    VStack(spacing: 0) {
-                        infoRow(label: strings.account.server, value: session.serverURL.absoluteString)
-                        Divider().overlay(MarinerPalette.outlineVariant.opacity(0.4))
-                        infoRow(
-                            label: strings.account.profile,
-                            value: strings.profileKind(user.profile.kind)
-                        )
-                        Divider().overlay(MarinerPalette.outlineVariant.opacity(0.4))
-                        infoRow(
-                            label: strings.account.role,
-                            value: user.isAdmin ? strings.account.administrator : strings.account.viewer
-                        )
-                    }
-                    .background(
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .fill(MarinerPalette.surfaceContainer)
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .stroke(MarinerPalette.outlineVariant.opacity(0.35), lineWidth: 1)
-                    )
-
                     Button(role: .destructive) {
+                        downloads.clearLocalCopies()
                         theme.reset()
                         language.resetToDevice()
                         store.signOut()
@@ -121,7 +99,7 @@ struct AccountView: View {
                             Image(systemName: "rectangle.portrait.and.arrow.right")
                             Text(strings.account.signOut)
                         }
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(MarinerTypography.bodySemibold)
                         .foregroundStyle(MarinerPalette.error)
                         .frame(maxWidth: .infinity, minHeight: 50)
                         .background(
@@ -146,7 +124,7 @@ struct AccountView: View {
             }
             .scrollIndicators(.hidden)
             .marinerScreenBackground()
-                .toolbar(.hidden, for: .navigationBar)
+            .toolbar(.hidden, for: .navigationBar)
             .sheet(isPresented: $showAvatarPicker) {
                 AvatarPickerView(
                     client: session.client,
@@ -158,19 +136,19 @@ struct AccountView: View {
                 TextField(strings.account.pinLabel, text: $pin)
                     .keyboardType(.numberPad)
                 Button(strings.account.unlock) { unlockPin() }
-                Button(strings.collections.cancel, role: .cancel) {
-                    pin = ""
-                    pinError = nil
-                }
+                Button(strings.collections.cancel, role: .cancel) { pin = "" }
             } message: {
-                Text(pinError ?? (user.profile.maxContentRating.map {
+                Text(account.pinError ?? (user.profile.maxContentRating.map {
                     String(format: strings.account.restrictionLabel, $0)
                 } ?? strings.account.pinLabel))
             }
             .task {
                 displayName = user.profile.displayName
                 await theme.loadCatalog(client: session.client)
-                stats = try? await session.client.userStats()
+                await account.loadStats(client: session.client)
+            }
+            .onChange(of: account.authExpired) { _, expired in
+                if expired { store.handleUnauthorized() }
             }
         }
     }
@@ -200,7 +178,7 @@ struct AccountView: View {
     private var appearanceCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(strings.account.appearance)
-                .font(.system(size: 20, weight: .semibold))
+                .font(MarinerTypography.sectionTitle)
                 .foregroundStyle(MarinerPalette.textFoam)
 
             if theme.catalogLoading && theme.catalog.isEmpty {
@@ -253,7 +231,7 @@ struct AccountView: View {
     private var languageCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(strings.account.language)
-                .font(.system(size: 20, weight: .semibold))
+                .font(MarinerTypography.sectionTitle)
                 .foregroundStyle(MarinerPalette.textFoam)
 
             VStack(spacing: 0) {
@@ -302,89 +280,6 @@ struct AccountView: View {
         }
     }
 
-    private func statsCard(_ stats: UserStats) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(strings.account.statsTitle)
-                .font(.system(size: 20, weight: .semibold))
-                .foregroundStyle(MarinerPalette.textFoam)
-            HStack(spacing: 10) {
-                statTile(value: "\(stats.totalCompletedItems)", label: strings.account.statsCompleted)
-                statTile(value: "\(stats.totalPlays)", label: strings.account.statsPlays)
-                statTile(value: stats.watchedHoursText, label: strings.account.statsWatchTime)
-            }
-            if !stats.monthly.isEmpty {
-                monthlyChart(stats.monthly)
-            }
-        }
-    }
-
-    private func monthlyChart(_ monthly: [MonthlyStat]) -> some View {
-        let recent = Array(monthly.suffix(6))
-        let maxSeconds = max(recent.map(\.watchedSeconds).max() ?? 1, 1)
-        return VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .bottom, spacing: 8) {
-                ForEach(recent) { entry in
-                    VStack(spacing: 4) {
-                        Spacer(minLength: 0)
-                        RoundedRectangle(cornerRadius: 4, style: .continuous)
-                            .fill(MarinerPalette.accent)
-                            .frame(height: max(4, CGFloat(entry.watchedSeconds) / CGFloat(maxSeconds) * 64))
-                        Text(monthLabel(entry.month))
-                            .font(.caption2)
-                            .foregroundStyle(MarinerPalette.textMuted)
-                            .lineLimit(1)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("\(monthLabel(entry.month)): \(MediaFormatting.runtimeText(minutes: max(1, entry.watchedSeconds / 60)) ?? "")")
-                }
-            }
-            .frame(height: 90)
-            .padding(12)
-            .background(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(MarinerPalette.surfaceContainer)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .stroke(MarinerPalette.outlineVariant.opacity(0.35), lineWidth: 1)
-            )
-        }
-    }
-
-    private func monthLabel(_ raw: String) -> String {
-        let parts = raw.split(separator: "-")
-        guard parts.count == 2, let month = Int(parts[1]), (1...12).contains(month) else {
-            return raw
-        }
-        let symbols = DateFormatter().shortMonthSymbols ?? []
-        return month <= symbols.count ? symbols[month - 1] : raw
-    }
-
-    private func statTile(value: String, label: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(value)
-                .font(.system(size: 22, weight: .bold))
-                .foregroundStyle(MarinerPalette.accent)
-                .monospacedDigit()
-            Text(label)
-                .font(.caption)
-                .foregroundStyle(MarinerPalette.textMuted)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(MarinerPalette.surfaceContainer)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .stroke(MarinerPalette.outlineVariant.opacity(0.35), lineWidth: 1)
-        )
-        .accessibilityElement(children: .combine)
-    }
-
     private var restrictionCard: some View {
         VStack(alignment: .leading, spacing: 10) {
             if let maxRating = user.profile.maxContentRating?.trimmedNonEmpty {
@@ -392,7 +287,7 @@ struct AccountView: View {
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(MarinerPalette.textFoam)
             }
-            if let pinNotice {
+            if let pinNotice = account.pinNotice {
                 Text(pinNotice)
                     .font(.footnote)
                     .foregroundStyle(MarinerPalette.accent)
@@ -400,7 +295,6 @@ struct AccountView: View {
             if user.profile.maxContentRating?.trimmedNonEmpty != nil {
                 Button {
                     pin = ""
-                    pinError = nil
                     showPinPrompt = true
                 } label: {
                     HStack(spacing: 8) {
@@ -409,7 +303,7 @@ struct AccountView: View {
                     }
                 }
                 .buttonStyle(SecondaryButtonStyle())
-                .disabled(isUnlockingPin)
+                .disabled(account.isUnlockingPin)
             }
         }
         .padding(14)
@@ -425,43 +319,27 @@ struct AccountView: View {
     }
 
     private func unlockPin() {
-        let code = pin.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !code.isEmpty, !isUnlockingPin else { return }
-        isUnlockingPin = true
-        pinError = nil
+        let code = pin
         Task {
-            do {
-                try await session.client.overridePin(code)
+            let unlocked = await account.unlockRestrictedContent(pin: code, client: session.client)
+            if unlocked {
                 pin = ""
-                pinNotice = strings.account.pinUnlocked
-            } catch MarinerError.unauthorized {
-                store.handleUnauthorized()
-            } catch let error as MarinerError {
-                if case .server(let status, _, _) = error, status == 401 || status == 422 {
-                    pinError = strings.account.pinError
-                    showPinPrompt = true
-                } else {
-                    pinError = error.localizedDescription
-                    showPinPrompt = true
-                }
-            } catch {
-                pinError = error.localizedDescription
+            } else if account.pinError != nil {
                 showPinPrompt = true
             }
-            isUnlockingPin = false
         }
     }
 
     private var editProfileCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(strings.account.editProfile)
-                .font(.system(size: 20, weight: .semibold))
+                .font(MarinerTypography.sectionTitle)
                 .foregroundStyle(MarinerPalette.textFoam)
             MarinerField(label: strings.account.displayName) {
                 TextField(strings.account.displayName, text: $displayName)
                     .autocorrectionDisabled()
             }
-            if let profileError {
+            if let profileError = account.profileError {
                 Text(profileError)
                     .font(.footnote)
                     .foregroundStyle(MarinerPalette.error)
@@ -472,14 +350,14 @@ struct AccountView: View {
                 Text(strings.account.save)
             }
             .buttonStyle(SecondaryButtonStyle())
-            .disabled(isSavingProfile || displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            .disabled(account.isSavingProfile || displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
     }
 
     private var changePasswordCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(strings.account.changePassword)
-                .font(.system(size: 20, weight: .semibold))
+                .font(MarinerTypography.sectionTitle)
                 .foregroundStyle(MarinerPalette.textFoam)
             MarinerField(label: strings.account.currentPassword) {
                 SecureField(strings.account.currentPassword, text: $currentPassword)
@@ -487,12 +365,12 @@ struct AccountView: View {
             MarinerField(label: strings.account.newPassword) {
                 SecureField(strings.account.newPassword, text: $newPassword)
             }
-            if let passwordError {
+            if let passwordError = account.passwordError {
                 Text(passwordError)
                     .font(.footnote)
                     .foregroundStyle(MarinerPalette.error)
             }
-            if let passwordNotice {
+            if let passwordNotice = account.passwordNotice {
                 Text(passwordNotice)
                     .font(.footnote)
                     .foregroundStyle(MarinerPalette.accent)
@@ -503,51 +381,35 @@ struct AccountView: View {
                 Text(strings.account.changePassword)
             }
             .buttonStyle(SecondaryButtonStyle())
-            .disabled(isChangingPassword || currentPassword.isEmpty || newPassword.isEmpty)
+            .disabled(account.isChangingPassword || currentPassword.isEmpty || newPassword.isEmpty)
         }
     }
 
     private func saveProfile() {
-        let name = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty, !isSavingProfile else { return }
-        isSavingProfile = true
-        profileError = nil
+        let name = displayName
         Task {
-            do {
-                let updated = try await session.client.updateProfile(
-                    displayName: name,
-                    avatarKey: user.profile.avatarKey
-                )
+            if let updated = await account.saveProfile(
+                displayName: name,
+                avatarKey: user.profile.avatarKey,
+                client: session.client
+            ) {
                 store.updateProfile(updated)
-            } catch MarinerError.unauthorized {
-                store.handleUnauthorized()
-            } catch {
-                profileError = error.localizedDescription
             }
-            isSavingProfile = false
         }
     }
 
     private func changePassword() {
-        guard !isChangingPassword, !currentPassword.isEmpty, !newPassword.isEmpty else { return }
-        isChangingPassword = true
-        passwordError = nil
-        passwordNotice = nil
+        let current = currentPassword
+        let next = newPassword
         Task {
-            do {
-                try await session.client.changePassword(
-                    currentPassword: currentPassword,
-                    newPassword: newPassword
-                )
-                passwordNotice = strings.account.passwordChanged
+            if await account.changePassword(
+                currentPassword: current,
+                newPassword: next,
+                client: session.client
+            ) {
                 currentPassword = ""
                 newPassword = ""
-            } catch MarinerError.unauthorized {
-                store.handleUnauthorized()
-            } catch {
-                passwordError = error.localizedDescription
             }
-            isChangingPassword = false
         }
     }
 
@@ -584,83 +446,4 @@ struct AccountView: View {
         }
     }
 
-    private var profileCard: some View {
-        HStack(spacing: 16) {
-            Button {
-                showAvatarPicker = true
-            } label: {
-                Group {
-                    if let key = user.profile.avatarKey?.trimmedNonEmpty {
-                        RemoteImage(path: "/avatars/\(key).webp", client: session.client)
-                            .frame(width: 64, height: 64)
-                            .clipShape(Circle())
-                    } else {
-                        Text(initials)
-                            .font(.system(size: 22, weight: .bold))
-                            .foregroundStyle(MarinerPalette.onPrimary)
-                            .frame(width: 64, height: 64)
-                            .background(Circle().fill(MarinerPalette.accent))
-                    }
-                }
-                .overlay(
-                    Circle().stroke(MarinerPalette.outlineVariant.opacity(0.5), lineWidth: 1)
-                )
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(strings.account.avatarTitle)
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text(user.effectiveDisplayName)
-                    .font(.system(size: 20, weight: .semibold))
-                    .foregroundStyle(MarinerPalette.textFoam)
-                    .lineLimit(1)
-                Text("@\(user.username)")
-                    .font(.subheadline)
-                    .foregroundStyle(MarinerPalette.textMuted)
-                    .lineLimit(1)
-                if user.isAdmin {
-                    Text(strings.account.adminBadge)
-                        .font(.caption2.weight(.semibold))
-                        .tracking(0.8)
-                        .foregroundStyle(MarinerPalette.accent)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(
-                            Capsule().fill(MarinerPalette.accent.opacity(0.14))
-                        )
-                        .padding(.top, 2)
-                }
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(16)
-        .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(MarinerPalette.surfaceContainer)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(MarinerPalette.outlineVariant.opacity(0.35), lineWidth: 1)
-        )
-    }
-
-    private func infoRow(label: String, value: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Text(label)
-                .font(.subheadline)
-                .foregroundStyle(MarinerPalette.textMuted)
-            Spacer(minLength: 12)
-            Text(value)
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(MarinerPalette.textFoam)
-                .multilineTextAlignment(.trailing)
-                .textSelection(.enabled)
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 14)
-    }
-
-    private var initials: String {
-        MediaFormatting.initials(for: user.effectiveDisplayName)
-    }
 }

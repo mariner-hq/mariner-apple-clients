@@ -101,7 +101,7 @@ struct SearchView: View {
             } else {
                 if !results.people.isEmpty {
                     Text(strings.search.people)
-                        .font(.system(size: 20, weight: .semibold))
+                        .font(MarinerTypography.sectionTitle)
                         .foregroundStyle(MarinerPalette.textFoam)
                     LazyVStack(spacing: 8) {
                         ForEach(results.people) { person in

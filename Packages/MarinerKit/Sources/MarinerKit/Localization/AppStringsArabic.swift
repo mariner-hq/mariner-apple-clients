@@ -402,7 +402,9 @@ extension AppStrings {
             transportConnect: "تعذّر الاتصال بالخادم. تحقق من العنوان وأن مارينر يعمل.",
             tlsHint: "ردّ الخادم دون TLS. إذا كان يعمل عبر HTTP محلي فاستخدم http:// بدلاً من https://.",
             cancelled: "تم إلغاء الطلب.",
-            requestFailedFormat: "فشل الطلب (الحالة %d)."
+            requestFailedFormat: "فشل الطلب (الحالة %d).",
+            sessionNotSaved: "تم تسجيل الدخول، لكن هذا الجهاز لم يتمكن من تذكر جلستك.",
+            keychainSaveFormat: "تعذّر حفظ جلستك بأمان (خطأ Keychain %d)."
         )
     )
 }

@@ -8,6 +8,7 @@ struct PlayerView: View {
     let client: MarinerClient
     @Environment(\.dismiss) private var dismiss
     @Environment(SessionStore.self) private var session
+    @Environment(DownloadsStore.self) private var downloads
     @State private var model = PlayerModel()
     @State private var pip = PictureInPictureController()
 
@@ -56,8 +57,11 @@ struct PlayerView: View {
         .toolbar(.hidden, for: .tabBar)
         .statusBarHidden(true)
         .task(id: itemId) {
-            if let localURL = OfflineDownloads.localFileURL(forItemId: itemId) {
-                let title = OfflineDownloads.localTitle(forItemId: itemId)
+            if let localURL = downloads.localURL(for: itemId) {
+                let title = OfflineDownloads.localTitle(
+                    forItemId: itemId,
+                    in: downloads.directory
+                )
                 let offlineItem = MediaItem(
                     id: itemId,
                     libraryId: "downloads",
@@ -89,7 +93,7 @@ struct PlayerView: View {
     private var subtitleOverlay: some View {
         if let text = model.activeSubtitleText {
             Text(text)
-                .font(.system(size: 18, weight: .semibold))
+                .font(MarinerTypography.bodySemibold)
                 .foregroundStyle(MarinerPalette.onMedia)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 12)
@@ -124,7 +128,7 @@ struct PlayerView: View {
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(MarinerPalette.onMedia)
                         .padding(.horizontal, 14)
-                        .frame(minHeight: 40)
+                        .frame(minHeight: 44)
                         .background(
                             Capsule().fill(MarinerPalette.overlayScrim.opacity(0.85))
                         )
@@ -166,7 +170,7 @@ struct PlayerView: View {
                 .font(.headline)
                 .foregroundStyle(MarinerPalette.textFoam)
             Text(MediaFormatting.clockText(seconds: position))
-                .font(.system(size: 26, weight: .bold, design: .rounded))
+                .font(MarinerTypography.clock)
                 .foregroundStyle(MarinerPalette.accent)
                 .monospacedDigit()
             HStack(spacing: 12) {
@@ -219,7 +223,7 @@ struct PlayerView: View {
     private func errorOverlay(message: String) -> some View {
         VStack(spacing: 14) {
             Image(systemName: "exclamationmark.triangle.fill")
-                .font(.system(size: 28))
+                .font(MarinerTypography.iconHero)
                 .foregroundStyle(MarinerPalette.warning)
             Text(strings.player.couldNotPlay)
                 .font(.headline)

@@ -304,83 +304,6 @@ public struct MarinerClient: Sendable {
         }
     }
 
-    /// `GET /api/v1/me/stats` -- viewer watch statistics summary.
-    public func userStats() async throws -> UserStats {
-        let request = try makeRequest(path: "api/v1/me/stats")
-        return try await send(request, as: UserStats.self).value
-    }
-
-    /// `GET /api/v1/activity-feed` -- paginated viewer activity entries.
-    public func activityFeed(page: Int = 0, perPage: Int = 50) async throws -> ActivityFeedResponse {
-        let request = try makeRequest(
-            path: "api/v1/activity-feed",
-            queryItems: [
-                URLQueryItem(name: "page", value: String(page)),
-                URLQueryItem(name: "per_page", value: String(perPage)),
-            ]
-        )
-        return try await send(request, as: ActivityFeedResponse.self).value
-    }
-
-    /// `GET /api/v1/collections` -- viewer's collections with member counts.
-    public func collections(containsItemId: String? = nil, containsShowId: String? = nil) async throws -> [CollectionSummary] {
-        var query: [URLQueryItem] = []
-        if let containsItemId = containsItemId?.trimmedNonEmpty {
-            query.append(URLQueryItem(name: "contains_item_id", value: containsItemId))
-        }
-        if let containsShowId = containsShowId?.trimmedNonEmpty {
-            query.append(URLQueryItem(name: "contains_show_id", value: containsShowId))
-        }
-        let request = try makeRequest(path: "api/v1/collections", queryItems: query)
-        return try await send(request, as: [CollectionSummary].self).value
-    }
-
-    public func createCollection(name: String) async throws -> CollectionSummary {
-        let body = try encodeBody(CollectionNameRequest(name: name))
-        let request = try makeRequest(path: "api/v1/collections", method: "POST", body: body)
-        return try await send(request, as: CollectionSummary.self).value
-    }
-
-    public func renameCollection(id: String, name: String) async throws -> CollectionSummary {
-        let body = try encodeBody(CollectionNameRequest(name: name))
-        let request = try makeRequest(path: "api/v1/collections/\(pathComponent(id))", method: "PUT", body: body)
-        return try await send(request, as: CollectionSummary.self).value
-    }
-
-    public func deleteCollection(id: String) async throws {
-        let request = try makeRequest(path: "api/v1/collections/\(pathComponent(id))", method: "DELETE")
-        _ = try await perform(request)
-    }
-
-    public func addCollectionItem(collectionId: String, itemId: String) async throws {
-        let body = try encodeBody(CollectionItemRequest(mediaItemId: itemId))
-        let request = try makeRequest(
-            path: "api/v1/collections/\(pathComponent(collectionId))/items",
-            method: "POST",
-            body: body
-        )
-        _ = try await perform(request)
-    }
-
-    /// `POST /api/v1/collections/{id}/items` with a TV show target.
-    public func addCollectionShow(collectionId: String, showId: String) async throws {
-        let body = try encodeBody(CollectionItemRequest(showId: showId))
-        let request = try makeRequest(
-            path: "api/v1/collections/\(pathComponent(collectionId))/items",
-            method: "POST",
-            body: body
-        )
-        _ = try await perform(request)
-    }
-
-    public func removeCollectionItem(collectionId: String, itemId: String) async throws {
-        let request = try makeRequest(
-            path: "api/v1/collections/\(pathComponent(collectionId))/items/\(pathComponent(itemId))",
-            method: "DELETE"
-        )
-        _ = try await perform(request)
-    }
-
     /// `GET /api/v1/search` -- ranked titles plus capped people matches.
     public func search(
         query: String,
@@ -620,7 +543,25 @@ public struct MarinerClient: Sendable {
     }
 
     private func shouldAuthenticate(_ url: URL) -> Bool {
-        url.host == baseURL.host
+        guard let scheme = url.scheme?.lowercased(),
+              let baseScheme = baseURL.scheme?.lowercased(),
+              scheme == baseScheme,
+              url.host?.lowercased() == baseURL.host?.lowercased(),
+              Self.effectivePort(of: url) == Self.effectivePort(of: baseURL)
+        else { return false }
+        let basePath = baseURL.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        guard !basePath.isEmpty else { return true }
+        let urlPath = url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        return urlPath == basePath || urlPath.hasPrefix(basePath + "/")
+    }
+
+    static func effectivePort(of url: URL) -> Int? {
+        if let port = url.port { return port }
+        switch url.scheme?.lowercased() {
+        case "https": return 443
+        case "http": return 80
+        default: return nil
+        }
     }
 
     func send<T: Decodable>(
@@ -720,26 +661,25 @@ public struct MarinerClient: Sendable {
 
     /// Extracts the `mariner_device` value from the login response cookies.
     private static func deviceToken(from response: HTTPURLResponse) -> String? {
-        var headers: [String] = []
+        var cookieHeaders: [String] = []
         for (key, value) in response.allHeaderFields {
             guard let key = key as? String,
                   key.caseInsensitiveCompare("Set-Cookie") == .orderedSame
             else { continue }
-            headers.append(String(describing: value))
+            cookieHeaders.append(String(describing: value))
         }
         if let combined = response.value(forHTTPHeaderField: "Set-Cookie") {
-            headers.append(combined)
+            cookieHeaders.append(combined)
         }
-
-        let prefix = "mariner_device="
-        for header in headers {
-            for cookie in header.split(separator: ",") {
-                for segment in cookie.split(separator: ";") {
-                    let trimmed = segment.trimmingCharacters(in: .whitespaces)
-                    guard trimmed.hasPrefix(prefix) else { continue }
-                    let value = String(trimmed.dropFirst(prefix.count))
-                    if !value.isEmpty { return value }
-                }
+        guard let url = response.url, !cookieHeaders.isEmpty else { return nil }
+        for header in cookieHeaders {
+            let cookies = HTTPCookie.cookies(
+                withResponseHeaderFields: ["Set-Cookie": header],
+                for: url
+            )
+            if let value = cookies.first(where: { $0.name == "mariner_device" })?.value,
+               !value.isEmpty {
+                return value
             }
         }
         return nil
@@ -763,6 +703,38 @@ extension URLSession {
         configuration.requestCachePolicy = .useProtocolCachePolicy
         configuration.timeoutIntervalForRequest = 30
         configuration.timeoutIntervalForResource = 120
-        return URLSession(configuration: configuration)
+        return URLSession(
+            configuration: configuration,
+            delegate: MarinerRedirectPolicy(),
+            delegateQueue: nil
+        )
+    }
+}
+
+/// Keeps bearer and device credentials from being forwarded across redirects.
+final class MarinerRedirectPolicy: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping (URLRequest?) -> Void
+    ) {
+        completionHandler(Self.strippingCredentials(from: request, originURL: task.originalRequest?.url))
+    }
+
+    static func strippingCredentials(from request: URLRequest, originURL: URL?) -> URLRequest {
+        guard let originURL, let destinationURL = request.url else { return request }
+        if sameOrigin(originURL, destinationURL) { return request }
+        var cleaned = request
+        cleaned.setValue(nil, forHTTPHeaderField: "Authorization")
+        cleaned.setValue(nil, forHTTPHeaderField: "X-Mariner-Device")
+        return cleaned
+    }
+
+    private static func sameOrigin(_ lhs: URL, _ rhs: URL) -> Bool {
+        lhs.scheme?.lowercased() == rhs.scheme?.lowercased()
+            && lhs.host?.lowercased() == rhs.host?.lowercased()
+            && MarinerClient.effectivePort(of: lhs) == MarinerClient.effectivePort(of: rhs)
     }
 }

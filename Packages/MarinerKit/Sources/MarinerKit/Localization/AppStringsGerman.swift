@@ -402,7 +402,9 @@ extension AppStrings {
             transportConnect: "Keine Verbindung zum Server. Prüfe die Adresse und ob Mariner läuft.",
             tlsHint: "Der Server hat ohne TLS geantwortet. Läuft er über lokales HTTP, verwende http:// statt https://.",
             cancelled: "Die Anfrage wurde abgebrochen.",
-            requestFailedFormat: "Anfrage fehlgeschlagen (Status %d)."
+            requestFailedFormat: "Anfrage fehlgeschlagen (Status %d).",
+            sessionNotSaved: "Angemeldet, aber dieses Gerät konnte deine Sitzung nicht speichern.",
+            keychainSaveFormat: "Deine Sitzung konnte nicht sicher gespeichert werden (Keychain-Fehler %d)."
         )
     )
 }

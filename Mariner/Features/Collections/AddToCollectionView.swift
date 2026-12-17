@@ -9,7 +9,6 @@ struct AddToCollectionView: View {
     @Environment(SessionStore.self) private var session
     @State private var store = CollectionsStore()
     @State private var newName = ""
-    @State private var isMutating = false
 
     var body: some View {
         NavigationStack {
@@ -28,7 +27,9 @@ struct AddToCollectionView: View {
                             createAndAdd()
                         }
                         .buttonStyle(SecondaryButtonStyle())
-                        .disabled(newName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isMutating)
+                        .disabled(
+                            newName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || store.isMutating
+                        )
                     }
 
                     if store.isLoading && store.collections.isEmpty {
@@ -75,7 +76,7 @@ struct AddToCollectionView: View {
                                     )
                                 }
                                 .buttonStyle(.plain)
-                                .disabled(isMutating)
+                                .disabled(store.isMutating)
                             }
                         }
                     }
@@ -107,51 +108,18 @@ struct AddToCollectionView: View {
     }
 
     private func toggle(_ collection: CollectionSummary) {
-        guard !isMutating else { return }
-        isMutating = true
         Task {
-            do {
-                if collection.containsTarget == true {
-                    try await client.removeCollectionItem(collectionId: collection.id, itemId: target.id)
-                } else {
-                    switch target {
-                    case let .item(id):
-                        try await client.addCollectionItem(collectionId: collection.id, itemId: id)
-                    case let .show(id):
-                        try await client.addCollectionShow(collectionId: collection.id, showId: id)
-                    }
-                }
-            } catch MarinerError.unauthorized {
-                session.handleUnauthorized()
-            } catch {
-                // Keep the list usable; reload reflects server state.
-            }
-            isMutating = false
+            _ = await store.toggle(target: target, collection: collection, client: client)
             await reload()
         }
     }
 
     private func createAndAdd() {
-        let name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty, !isMutating else { return }
-        isMutating = true
+        let name = newName
         Task {
-            if let created = await store.create(name: name, client: client) {
-                do {
-                    switch target {
-                    case let .item(id):
-                        try await client.addCollectionItem(collectionId: created.id, itemId: id)
-                    case let .show(id):
-                        try await client.addCollectionShow(collectionId: created.id, showId: id)
-                    }
-                    newName = ""
-                } catch MarinerError.unauthorized {
-                    session.handleUnauthorized()
-                } catch {
-                    // Reload shows the created collection even if adding failed.
-                }
+            if await store.createAndAdd(name: name, target: target, client: client) != nil {
+                newName = ""
             }
-            isMutating = false
             await reload()
         }
     }

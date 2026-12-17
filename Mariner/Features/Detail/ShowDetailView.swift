@@ -73,7 +73,7 @@ private struct ShowDetailContent: View {
             ) {
                 Button(action: onAddToCollection) {
                     Image(systemName: "rectangle.stack.badge.plus")
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(MarinerTypography.bodySemibold)
                         .foregroundStyle(MarinerPalette.textFoam)
                         .frame(width: 44, height: 44)
                         .background(

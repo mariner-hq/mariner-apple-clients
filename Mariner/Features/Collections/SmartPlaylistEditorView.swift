@@ -15,8 +15,7 @@ struct SmartPlaylistEditorView: View {
     @State private var filter: BrowseFilter
     @State private var initialFilter: BrowseFilter
     @State private var showFilters = false
-    @State private var isSaving = false
-    @State private var errorMessage: String?
+    @State private var store = SmartPlaylistsStore()
 
     init(playlist: SmartPlaylist?, client: MarinerClient, onSaved: @escaping () -> Void) {
         self.playlist = playlist
@@ -80,7 +79,7 @@ struct SmartPlaylistEditorView: View {
                         .buttonStyle(SecondaryButtonStyle())
                     }
 
-                    if let errorMessage {
+                    if let errorMessage = store.mutationError {
                         Text(errorMessage)
                             .font(.footnote)
                             .foregroundStyle(MarinerPalette.error)
@@ -90,14 +89,17 @@ struct SmartPlaylistEditorView: View {
                         save()
                     } label: {
                         HStack(spacing: 8) {
-                            if isSaving {
+                            if store.isMutating {
                                 ProgressView().tint(MarinerPalette.onPrimary)
                             }
                             Text(strings.smartPlaylists.save)
                         }
                     }
                     .buttonStyle(PrimaryButtonStyle())
-                    .disabled(isSaving || name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .disabled(
+                        store.isMutating
+                            || name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    )
                 }
                 .padding(20)
             }
@@ -114,6 +116,12 @@ struct SmartPlaylistEditorView: View {
         .sheet(isPresented: $showFilters) {
             BrowseFilterSheet(filter: filter) { updated in
                 filter = updated
+            }
+        }
+        .onChange(of: store.authExpired) { _, expired in
+            if expired {
+                session.handleUnauthorized()
+                dismiss()
             }
         }
     }
@@ -145,9 +153,7 @@ struct SmartPlaylistEditorView: View {
 
     private func save() {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, !isSaving else { return }
-        isSaving = true
-        errorMessage = nil
+        guard !trimmed.isEmpty, !store.isMutating else { return }
 
         let rules: JSONValue?
         if let playlist, filter == initialFilter {
@@ -158,27 +164,15 @@ struct SmartPlaylistEditorView: View {
         let sorts: [String]? = selectedSort.map { [$0.rawValue] } ?? []
 
         Task {
-            do {
-                if let playlist {
-                    _ = try await client.updateSmartPlaylist(
-                        id: playlist.id,
-                        name: trimmed,
-                        rules: rules,
-                        sorts: sorts
-                    )
-                } else {
-                    _ = try await client.createSmartPlaylist(name: trimmed, rules: rules, sorts: sorts)
-                }
-                isSaving = false
+            if await store.save(
+                editing: playlist,
+                name: trimmed,
+                rules: rules,
+                sorts: sorts,
+                client: client
+            ) != nil {
                 onSaved()
                 dismiss()
-            } catch MarinerError.unauthorized {
-                isSaving = false
-                session.handleUnauthorized()
-                dismiss()
-            } catch {
-                isSaving = false
-                errorMessage = error.localizedDescription
             }
         }
     }

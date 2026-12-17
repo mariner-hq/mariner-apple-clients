@@ -34,7 +34,7 @@ struct PlayerControlsView: View {
                         model.togglePlayback()
                     } label: {
                         Image(systemName: "play.fill")
-                            .font(.system(size: 30, weight: .semibold))
+                            .font(MarinerTypography.iconTitle)
                             .foregroundStyle(MarinerPalette.onMedia)
                             .frame(width: 76, height: 76)
                             .background(Circle().fill(MarinerPalette.overlayScrim))
@@ -59,7 +59,7 @@ struct PlayerControlsView: View {
         HStack(alignment: .center, spacing: 12) {
             Button(action: onClose) {
                 Image(systemName: "xmark")
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(MarinerTypography.bodySemibold)
                     .frame(width: 44, height: 44)
                     .background(Circle().fill(MarinerPalette.overlayScrim.opacity(0.7)))
             }
@@ -143,7 +143,7 @@ struct PlayerControlsView: View {
                     model.togglePlayback()
                 } label: {
                     Image(systemName: model.isPlaying ? "pause.fill" : "play.fill")
-                        .font(.system(size: 24, weight: .semibold))
+                        .font(MarinerTypography.itemTitleSemibold)
                         .frame(width: 56, height: 56)
                         .background(Circle().fill(MarinerPalette.overlayScrim.opacity(0.8)))
                 }
@@ -160,7 +160,7 @@ struct PlayerControlsView: View {
                 if let onTogglePiP {
                     Button(action: onTogglePiP) {
                         Image(systemName: isPiPActive ? "pip.exit" : "pip.enter")
-                            .font(.system(size: 20, weight: .medium))
+                            .font(MarinerTypography.iconBody)
                             .foregroundStyle(MarinerPalette.onMedia)
                             .frame(width: 44, height: 44)
                     }
@@ -200,7 +200,7 @@ struct PlayerControlsView: View {
             }
         } label: {
             Image(systemName: "captions.bubble")
-                .font(.system(size: 20, weight: .medium))
+                .font(MarinerTypography.iconBody)
                 .foregroundStyle(MarinerPalette.onMedia)
                 .frame(width: 44, height: 44)
         }
@@ -214,7 +214,7 @@ struct PlayerControlsView: View {
     ) -> some View {
         Button(action: action) {
             Image(systemName: systemName)
-                .font(.system(size: 20, weight: .medium))
+                .font(MarinerTypography.iconBody)
                 .frame(width: 44, height: 44)
         }
         .accessibilityLabel(label)

@@ -874,6 +874,60 @@ struct NetworkTests {
             }
         }
 
+        @Test("credentials stay scoped to scheme, host, port and base path")
+        func credentialScope() async throws {
+            let log = RequestLog()
+            MockURLProtocol.setHandler { request in
+                log.append(request)
+                return .init(status: 200, headers: ["Content-Type": "image/jpeg"], body: Data([0xFF]))
+            }
+            defer { MockURLProtocol.setHandler(nil) }
+
+            let client = MarinerClient(
+                baseURL: URL(string: "http://mariner.test:7797")!,
+                token: "secret",
+                deviceToken: "device",
+                session: makeStubURLSession()
+            )
+            _ = try await client.fetchImageData(path: "http://mariner.test:7999/image.jpg")
+            _ = try await client.fetchImageData(path: "https://mariner.test:7797/image.jpg")
+            _ = try await client.fetchImageData(path: "http://mariner.test:7797/api/v1/image.jpg")
+
+            let requests = log.requests
+            #expect(requests.count == 3)
+            #expect(requests[0].value(forHTTPHeaderField: "Authorization") == nil)
+            #expect(requests[1].value(forHTTPHeaderField: "Authorization") == nil)
+            #expect(requests[2].value(forHTTPHeaderField: "Authorization") == "Bearer secret")
+
+            let prefixedClient = MarinerClient(
+                baseURL: URL(string: "http://mariner.test:7797/mariner")!,
+                token: "secret",
+                session: makeStubURLSession()
+            )
+            _ = try await prefixedClient.fetchImageData(path: "http://mariner.test:7797/other/image.jpg")
+            _ = try await prefixedClient.fetchImageData(path: "http://mariner.test:7797/mariner/image.jpg")
+            let prefixed = log.requests.suffix(2)
+            #expect(prefixed.first?.value(forHTTPHeaderField: "Authorization") == nil)
+            #expect(prefixed.last?.value(forHTTPHeaderField: "Authorization") == "Bearer secret")
+        }
+
+        @Test("redirect policy strips credentials on cross-origin redirects")
+        func redirectPolicy() throws {
+            var request = URLRequest(url: URL(string: "https://cdn.example.com/image.jpg")!)
+            request.setValue("Bearer secret", forHTTPHeaderField: "Authorization")
+            request.setValue("device", forHTTPHeaderField: "X-Mariner-Device")
+            let origin = URL(string: "https://mariner.example.com/api/v1/image")!
+
+            let crossOrigin = MarinerRedirectPolicy.strippingCredentials(from: request, originURL: origin)
+            #expect(crossOrigin.value(forHTTPHeaderField: "Authorization") == nil)
+            #expect(crossOrigin.value(forHTTPHeaderField: "X-Mariner-Device") == nil)
+
+            var sameOriginRequest = URLRequest(url: URL(string: "https://mariner.example.com/api/v1/other")!)
+            sameOriginRequest.setValue("Bearer secret", forHTTPHeaderField: "Authorization")
+            let sameOrigin = MarinerRedirectPolicy.strippingCredentials(from: sameOriginRequest, originURL: origin)
+            #expect(sameOrigin.value(forHTTPHeaderField: "Authorization") == "Bearer secret")
+        }
+
         @Test("does not leak credentials to an absolute third-party image URL")
         func externalImageOmitsAuth() async throws {
             let box = RequestBox()
@@ -1204,6 +1258,10 @@ struct NetworkTests {
             #expect(store.localURL(for: "m1") == nil)
             let delete = try #require(log.requests.first(where: { $0.httpMethod == "DELETE" }))
             #expect(delete.url?.path == "/api/v1/downloads/d1")
+
+            store.clearLocalCopies()
+            #expect(store.items.isEmpty)
+            #expect(!FileManager.default.fileExists(atPath: directory.path))
         }
 
         @Test("PartiesStore creates, joins, starts and leaves a lobby")
@@ -1229,6 +1287,190 @@ struct NetworkTests {
             #expect(store.detail?.transport?.session?.sessionId == "hs1")
             await store.leave(id: "p1", client: client())
             #expect(store.detail == nil)
+        }
+
+        @Test("HomeStore loads, keeps the previous feed on refresh failure and flags auth expiry")
+        func homeStore() async throws {
+            let log = RequestLog()
+            let homeJSON = #"{"libraries":[],"featured":[],"continue_watching":[],"up_next":[],"favorites":[],"recently_added":[]}"#
+            MockURLProtocol.setHandler { request in
+                log.append(request)
+                if request.url?.path == "/api/v1/home" {
+                    return .init(json: homeJSON)
+                }
+                return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+            }
+            defer { MockURLProtocol.setHandler(nil) }
+
+            let store = HomeStore()
+            await store.load(client: client())
+            if case .loaded = store.state {
+                #expect(store.authExpired == false)
+            } else {
+                Issue.record("expected loaded home feed")
+            }
+
+            MockURLProtocol.setHandler { _ in throw URLError(.notConnectedToInternet) }
+            await store.refresh(client: client())
+            if case .loaded = store.state {
+                #expect(store.authExpired == false)
+            } else {
+                Issue.record("expected cached feed to survive a transient refresh failure")
+            }
+
+            MockURLProtocol.setHandler { _ in
+                .init(status: 401, json: #"{"code":"unauthorized","message":"expired"}"#)
+            }
+            await store.refresh(client: client())
+            #expect(store.authExpired)
+        }
+
+        @Test("AccountStore handles profile, password, PIN and stats flows")
+        func accountStore() async throws {
+            let profileJSON = #"{"id":"p1","display_name":"Nour Updated","kind":"standard"}"#
+            MockURLProtocol.setHandler { request in
+                let path = request.url?.path ?? ""
+                if path == "/api/v1/me/stats" {
+                    return .init(json: #"{"total_watched_seconds":60,"total_completed_items":1,"total_plays":2,"monthly":[]}"#)
+                }
+                if path == "/api/v1/me/profile" { return .init(json: profileJSON) }
+                if path == "/api/v1/me/password" { return .init(json: #"{"status":"password_changed"}"#) }
+                if path == "/api/v1/auth/pin-override" {
+                    let body = (try? JSONSerialization.jsonObject(with: requestBodyData(request))) as? [String: Any]
+                    if body?["pin"] as? String == "1234" {
+                        return .init(status: 200, headers: [:], body: Data())
+                    }
+                    return .init(status: 401, json: #"{"code":"unauthorized","message":"incorrect PIN"}"#)
+                }
+                return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+            }
+            defer { MockURLProtocol.setHandler(nil) }
+
+            let store = AccountStore()
+            await store.loadStats(client: client())
+            #expect(store.stats?.totalPlays == 2)
+
+            let profile = await store.saveProfile(displayName: " Nour Updated ", avatarKey: "38", client: client())
+            #expect(profile?.displayName == "Nour Updated")
+            #expect(store.profileError == nil)
+
+            let changed = await store.changePassword(currentPassword: "old", newPassword: "new-password", client: client())
+            #expect(changed)
+            #expect(store.passwordNotice == AppStrings.english.account.passwordChanged)
+
+            let wrong = await store.unlockRestrictedContent(pin: "9999", client: client())
+            #expect(!wrong)
+            #expect(store.pinError == AppStrings.english.account.pinError)
+            #expect(!store.authExpired)
+
+            let unlocked = await store.unlockRestrictedContent(pin: "1234", client: client())
+            #expect(unlocked)
+            #expect(store.pinNotice == AppStrings.english.account.pinUnlocked)
+        }
+
+        @Test("CollectionsStore handles membership toggles, creation and deletion")
+        func collectionsStoreMutations() async throws {
+            let collectionJSON = #"{"id":"c1","name":"Comfort","item_count":1,"contains_target":false,"created_at":1,"updated_at":2}"#
+            let createdJSON = #"{"id":"c2","name":"New","item_count":0,"created_at":1,"updated_at":2}"#
+            MockURLProtocol.setHandler { request in
+                let path = request.url?.path ?? ""
+                if path == "/api/v1/collections" && request.httpMethod == "POST" {
+                    return .init(status: 201, json: createdJSON)
+                }
+                if path == "/api/v1/collections/c1/items" || path.hasPrefix("/api/v1/collections/c2/items") {
+                    return .init(status: 204, headers: [:], body: Data())
+                }
+                if path.hasPrefix("/api/v1/collections/c1/items/") {
+                    return .init(status: 204, headers: [:], body: Data())
+                }
+                if path == "/api/v1/collections/c1" && request.httpMethod == "DELETE" {
+                    return .init(status: 204, headers: [:], body: Data())
+                }
+                return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+            }
+            defer { MockURLProtocol.setHandler(nil) }
+
+            let store = CollectionsStore()
+            let collection = CollectionSummary(id: "c1", name: "Comfort", itemCount: 1, containsTarget: false)
+            let added = await store.toggle(target: .item("m1"), collection: collection, client: client())
+            #expect(added)
+            #expect(store.errorMessage == nil)
+            let removed = await store.toggle(
+                target: .show("s1"),
+                collection: CollectionSummary(id: "c1", name: "Comfort", itemCount: 1, containsTarget: true),
+                client: client()
+            )
+            #expect(removed)
+            let created = await store.createAndAdd(name: "New", target: .show("s1"), client: client())
+            #expect(created?.id == "c2")
+            let deleted = await store.delete(id: "c1", client: client())
+            #expect(deleted)
+        }
+
+        @Test("Smart playlist stores list, save, page and delete")
+        func smartPlaylistStores() async throws {
+            let log = RequestLog()
+            MockURLProtocol.setHandler { request in
+                log.append(request)
+                let path = request.url?.path ?? ""
+                if path == "/api/v1/smart-playlists" {
+                    if request.httpMethod == "POST" {
+                        return .init(status: 201, json: #"{"id":"sp1","name":"Recent","rules":null,"sorts":null,"created_at":1,"updated_at":2}"#)
+                    }
+                    return .init(json: #"[{"id":"sp1","name":"Recent","rules":null,"sorts":null,"created_at":1,"updated_at":2}]"#)
+                }
+                if path == "/api/v1/smart-playlists/sp1" {
+                    if request.httpMethod == "DELETE" {
+                        return .init(status: 204, headers: [:], body: Data())
+                    }
+                    return .init(json: #"{"id":"sp1","name":"Renamed","rules":null,"sorts":null,"created_at":1,"updated_at":2}"#)
+                }
+                if path == "/api/v1/smart-playlists/sp1/items" {
+                    let query = URLComponents(url: try #require(request.url), resolvingAgainstBaseURL: false)?.queryItems ?? []
+                    let offset = Int(query.first(where: { $0.name == "offset" })?.value ?? "0") ?? 0
+                    if offset == 0 {
+                        return .init(json: #"{"items":[{"kind":"movie","item":{"id":"m1","library_id":"lib","title":"One","favorited":false}}],"total":2,"offset":0,"limit":1,"next_cursor":null}"#)
+                    }
+                    return .init(json: #"{"items":[{"kind":"movie","item":{"id":"m2","library_id":"lib","title":"Two","favorited":false}}],"total":2,"offset":1,"limit":1,"next_cursor":null}"#)
+                }
+                return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+            }
+            defer { MockURLProtocol.setHandler(nil) }
+
+            let listStore = SmartPlaylistsStore()
+            await listStore.load(client: client())
+            #expect(listStore.playlists.map(\.id) == ["sp1"])
+            let created = await listStore.save(
+                editing: nil,
+                name: "Recent",
+                rules: nil,
+                sorts: ["added_desc"],
+                client: client()
+            )
+            #expect(created?.id == "sp1")
+            let renamed = await listStore.save(
+                editing: SmartPlaylist(id: "sp1", name: "Recent", rules: .null, sorts: nil),
+                name: "Renamed",
+                rules: .null,
+                sorts: [],
+                client: client()
+            )
+            #expect(renamed?.name == "Renamed")
+
+            let detail = SmartPlaylistDetailStore(playlistId: "sp1")
+            await detail.load(client: client())
+            #expect(detail.items.map(\.id) == ["m1"])
+            #expect(detail.playlist?.name == "Recent")
+            #expect(detail.hasMore)
+            await detail.loadMore(client: client())
+            #expect(detail.items.map(\.id) == ["m1", "m2"])
+            #expect(!detail.hasMore)
+
+            let deleted = await listStore.delete(id: "sp1", client: client())
+            #expect(deleted)
+            #expect(listStore.playlists.isEmpty)
+            let detailDeleted = await detail.delete(client: client())
+            #expect(detailDeleted)
         }
 
     }

@@ -178,9 +178,8 @@ final class PartyLivePlayerModel {
             let seconds = time.seconds
             Task { @MainActor [weak self] in
                 guard let self, !self.tornDown, seconds.isFinite else { return }
-                let media = self.windowStart + seconds
-                let clamped = self.duration > 0 ? min(max(0, media), self.duration) : max(0, media)
-                self.position = clamped
+                let timebase = PlaybackTimebase(windowStart: self.windowStart, contentDuration: self.duration)
+                self.position = timebase.contentTime(fromPlayerSeconds: seconds)
                 if self.isBuffering { self.isBuffering = false }
                 self.updateNowPlaying()
             }
@@ -242,16 +241,42 @@ final class PartyLivePlayerModel {
     private func startStream() {
         streamTask?.cancel()
         streamTask = Task { [weak self] in
-            guard let self else { return }
-            do {
-                for try await event in self.client.partyEventStream(id: self.partyId) {
-                    guard !Task.isCancelled else { return }
-                    self.apply(event)
+            var backoff: UInt64 = 1
+            while !Task.isCancelled {
+                guard let self, !self.tornDown, self.phase != .ended else { return }
+                do {
+                    for try await event in self.client.partyEventStream(id: self.partyId) {
+                        guard !Task.isCancelled, !self.tornDown else { return }
+                        backoff = 1
+                        self.apply(event)
+                        if self.phase == .ended { return }
+                    }
+                } catch MarinerError.unauthorized {
+                    self.authExpired = true
+                    return
+                } catch {
+                    if Task.isCancelled || self.tornDown { return }
+                    MarinerLog.party.info("Party player stream dropped; reconnecting")
                 }
-            } catch MarinerError.unauthorized {
-                self.authExpired = true
-            } catch {
-                // Transient SSE failures end the sync loop; phase stays usable.
+                guard !Task.isCancelled, !self.tornDown, self.phase != .ended else { return }
+                do {
+                    try await Task.sleep(for: .seconds(backoff))
+                } catch {
+                    return
+                }
+                backoff = min(backoff * 2, 10)
+                if let fresh = try? await self.client.party(id: self.partyId),
+                   !Task.isCancelled,
+                   !self.tornDown {
+                    self.detail = fresh
+                    if let transport = fresh.transport {
+                        self.sync(transport)
+                    } else if fresh.state == "live" {
+                        // A live room without a transport snapshot cannot be
+                        // steered; wait for the next event or resync.
+                        continue
+                    }
+                }
             }
         }
     }
@@ -289,16 +314,23 @@ final class PartyLivePlayerModel {
         guard let session = transport.session else { return }
         if session.sessionId != currentSessionId {
             Task { [weak self] in
-                try? await self?.attach(session: session, transport: transport)
+                do {
+                    try await self?.attach(session: session, transport: transport)
+                } catch {
+                    MarinerLog.playback.error("Party stream re-attach failed")
+                }
             }
             return
         }
         position = transport.positionSeconds
         shouldPlay = transport.playing
         guard phase == .ready, player.currentItem != nil else { return }
-        let mediaPosition = windowStart + player.currentTime().seconds
-        if abs(mediaPosition - transport.positionSeconds) > 2.5 {
-            let target = max(0, transport.positionSeconds - windowStart)
+        let timebase = PlaybackTimebase(windowStart: windowStart, contentDuration: duration)
+        if timebase.needsResync(
+            playerSeconds: player.currentTime().seconds,
+            authoritativeSeconds: transport.positionSeconds
+        ) {
+            let target = timebase.playerTime(forContentSeconds: transport.positionSeconds)
             Task { [weak self] in
                 await self?.player.seek(
                     to: CMTime(seconds: target, preferredTimescale: 600),

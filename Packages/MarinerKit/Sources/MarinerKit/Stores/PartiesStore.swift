@@ -17,32 +17,58 @@ public final class PartiesStore {
     public private(set) var endedReason: String?
 
     @ObservationIgnored private var streamTask: Task<Void, Never>?
+    @ObservationIgnored private var streamPartyId: String?
 
     public init() {}
 
+    /// Opens the room SSE for `id`, reconnecting with jittered backoff and
+    /// resyncing the detail snapshot after a dropped connection.
     public func startStream(id: String, client: MarinerClient) {
-        guard !isStreaming else { return }
+        guard streamPartyId != id || streamTask == nil else { return }
+        stopStream()
         isStreaming = true
         endedReason = nil
-        streamTask?.cancel()
+        streamPartyId = id
         streamTask = Task { [weak self] in
-            do {
-                for try await event in client.partyEventStream(id: id) {
-                    guard !Task.isCancelled else { return }
-                    self?.apply(event)
+            var backoff: UInt64 = 1
+            while !Task.isCancelled {
+                do {
+                    for try await event in client.partyEventStream(id: id) {
+                        guard !Task.isCancelled else { return }
+                        backoff = 1
+                        self?.apply(event)
+                        if self?.endedReason != nil { return }
+                    }
+                } catch MarinerError.unauthorized {
+                    self?.markStreamError(auth: true)
+                    break
+                } catch {
+                    if Task.isCancelled { return }
+                    MarinerLog.party.info("Party event stream dropped; reconnecting")
                 }
-            } catch MarinerError.unauthorized {
-                self?.markStreamError(auth: true)
-            } catch {
-                self?.markStreamError(auth: false)
+                guard !Task.isCancelled, self?.streamPartyId == id, self?.endedReason == nil else {
+                    return
+                }
+                do {
+                    try await Task.sleep(for: .seconds(backoff))
+                } catch {
+                    return
+                }
+                backoff = min(backoff * 2, 10)
+                if let fresh = try? await client.party(id: id),
+                   !Task.isCancelled,
+                   self?.streamPartyId == id {
+                    self?.detail = fresh
+                }
             }
-            self?.streamDidFinish()
+            self?.streamDidFinish(id: id)
         }
     }
 
     public func stopStream() {
         streamTask?.cancel()
         streamTask = nil
+        streamPartyId = nil
         isStreaming = false
     }
 
@@ -74,9 +100,11 @@ public final class PartiesStore {
         if auth { authExpired = true }
     }
 
-    private func streamDidFinish() {
+    private func streamDidFinish(id: String) {
+        guard streamPartyId == id else { return }
         isStreaming = false
         streamTask = nil
+        streamPartyId = nil
     }
 
     public func load(client: MarinerClient) async {
@@ -112,13 +140,16 @@ public final class PartiesStore {
     }
 
     public func refreshDetail(id: String, client: MarinerClient) async {
-        guard !isActing else { return }
-        if let fresh = try? await client.party(id: id) {
-            detail = fresh
+        guard !isActing, endedReason == nil else { return }
+        if isStreaming { return }
+        do {
+            detail = try await client.party(id: id)
             actionError = nil
-        } else {
-            // Keep the last snapshot on transient failures; a poll failure
-            // must not blank the room.
+        } catch MarinerError.unauthorized {
+            authExpired = true
+        } catch {
+            // Keep the last snapshot on transient failures.
+            MarinerLog.party.info("Party detail refresh failed transiently")
         }
     }
 

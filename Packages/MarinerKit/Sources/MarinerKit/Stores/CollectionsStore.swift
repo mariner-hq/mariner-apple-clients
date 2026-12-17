@@ -8,6 +8,7 @@ public final class CollectionsStore {
     public private(set) var isLoading = false
     public private(set) var errorMessage: String?
     public private(set) var authExpired = false
+    public private(set) var isMutating = false
 
     public init() {}
 
@@ -66,13 +67,105 @@ public final class CollectionsStore {
     }
 
     public func delete(_ collection: CollectionSummary, client: MarinerClient) async {
+        _ = await delete(id: collection.id, client: client)
+    }
+
+    @discardableResult
+    public func delete(id: String, client: MarinerClient) async -> Bool {
+        errorMessage = nil
         do {
-            try await client.deleteCollection(id: collection.id)
-            collections.removeAll { $0.id == collection.id }
+            try await client.deleteCollection(id: id)
+            collections.removeAll { $0.id == id }
+            authExpired = false
+            return true
         } catch MarinerError.unauthorized {
             authExpired = true
         } catch {
             errorMessage = error.localizedDescription
         }
+        return false
+    }
+
+    /// Adds or removes a media item or show from a collection.
+    @discardableResult
+    public func toggle(
+        target: CollectionTarget,
+        collection: CollectionSummary,
+        client: MarinerClient
+    ) async -> Bool {
+        guard !isMutating else { return false }
+        isMutating = true
+        errorMessage = nil
+        defer { isMutating = false }
+        do {
+            if collection.containsTarget == true {
+                try await client.removeCollectionItem(collectionId: collection.id, itemId: target.id)
+            } else {
+                switch target {
+                case let .item(id):
+                    try await client.addCollectionItem(collectionId: collection.id, itemId: id)
+                case let .show(id):
+                    try await client.addCollectionShow(collectionId: collection.id, showId: id)
+                }
+            }
+            authExpired = false
+            return true
+        } catch MarinerError.unauthorized {
+            authExpired = true
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+        return false
+    }
+
+    /// Creates a collection and adds the target to it in one flow.
+    @discardableResult
+    public func createAndAdd(
+        name: String,
+        target: CollectionTarget,
+        client: MarinerClient
+    ) async -> CollectionSummary? {
+        guard !isMutating else { return nil }
+        isMutating = true
+        errorMessage = nil
+        defer { isMutating = false }
+        guard let created = await create(name: name, client: client) else { return nil }
+        do {
+            switch target {
+            case let .item(id):
+                try await client.addCollectionItem(collectionId: created.id, itemId: id)
+            case let .show(id):
+                try await client.addCollectionShow(collectionId: created.id, showId: id)
+            }
+            authExpired = false
+            return created
+        } catch MarinerError.unauthorized {
+            authExpired = true
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+        return nil
+    }
+
+    @discardableResult
+    public func removeItem(
+        collectionId: String,
+        itemId: String,
+        client: MarinerClient
+    ) async -> Bool {
+        guard !isMutating else { return false }
+        isMutating = true
+        errorMessage = nil
+        defer { isMutating = false }
+        do {
+            try await client.removeCollectionItem(collectionId: collectionId, itemId: itemId)
+            authExpired = false
+            return true
+        } catch MarinerError.unauthorized {
+            authExpired = true
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+        return false
     }
 }

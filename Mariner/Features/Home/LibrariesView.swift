@@ -29,7 +29,7 @@ struct LibrariesView: View {
     private var content: some View {
         VStack(alignment: .leading, spacing: 20) {
             Text(strings.libraries.title)
-                .font(.system(size: 28, weight: .bold))
+                .font(MarinerTypography.screenTitle)
                 .foregroundStyle(MarinerPalette.textFoam)
                 .padding(.top, 4)
 
@@ -82,7 +82,7 @@ private struct LibraryRow: View {
     var body: some View {
         HStack(spacing: 14) {
             Image(systemName: iconName)
-                .font(.system(size: 17, weight: .semibold))
+                .font(MarinerTypography.heading)
                 .foregroundStyle(MarinerPalette.accent)
                 .frame(width: 42, height: 42)
                 .background(
@@ -93,7 +93,7 @@ private struct LibraryRow: View {
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(library.name)
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(MarinerTypography.bodySemibold)
                     .foregroundStyle(MarinerPalette.textFoam)
                     .lineLimit(1)
                 Text(subtitle)

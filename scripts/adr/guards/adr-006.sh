@@ -25,6 +25,10 @@ banned='(\btry!|\bas!|fatalError\(|unsafeBitCast\(|\bunsafeFlags\b|(^|[^[:alnum:
 hits="$(swift_grep "$banned" Mariner Packages/MarinerKit/Sources || true)"
 [ -z "$hits" ] || fail "banned unsafe/debug call in production code: $hits"
 
+unwrap_hits="$(swift_grep '(\)|\]|[A-Za-z0-9_])![^=]' Mariner Packages/MarinerKit/Sources \
+  | grep -v '/Localization/' | grep -vE '"[^"]*![^"]*"' || true)"
+[ -z "$unwrap_hits" ] || fail "force unwrap in production code: $unwrap_hits"
+
 # Production file-size budget (~800 lines) with an explicit review allowlist.
 while IFS= read -r file; do
   [ -n "$file" ] || continue

@@ -9,6 +9,7 @@ struct PartyLivePlayerView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(SessionStore.self) private var session
     @State private var model: PartyLivePlayerModel
+    @State private var pip = PictureInPictureController()
     @State private var showChat = false
 
     init(partyId: String, client: MarinerClient) {
@@ -21,8 +22,10 @@ struct PartyLivePlayerView: View {
         ZStack {
             MarinerPalette.surfaceContainerLowest
                 .ignoresSafeArea()
-            PlayerSurfaceView(player: model.avPlayer) { _ in }
-                .ignoresSafeArea()
+            PlayerSurfaceView(player: model.avPlayer) { layer in
+                pip.attach(layer: layer)
+            }
+            .ignoresSafeArea()
 
             switch model.phase {
             case .loading:
@@ -48,6 +51,7 @@ struct PartyLivePlayerView: View {
             await model.load()
         }
         .onDisappear {
+            pip.stop()
             Task { await model.leaveAndTearDown() }
         }
         .onChange(of: model.authExpired) { _, expired in
@@ -93,7 +97,7 @@ struct PartyLivePlayerView: View {
         }()
         return VStack(spacing: 12) {
             Image(systemName: "pause.circle.fill")
-                .font(.system(size: 34))
+                .font(MarinerTypography.iconHero)
                 .foregroundStyle(MarinerPalette.onMedia)
             Text(title)
                 .font(.headline)
@@ -165,7 +169,7 @@ struct PartyLivePlayerView: View {
             HStack(spacing: 10) {
                 Button(action: close) {
                     Image(systemName: "xmark")
-                        .font(.system(size: 17, weight: .semibold))
+                        .font(MarinerTypography.heading)
                         .foregroundStyle(MarinerPalette.onMedia)
                         .frame(width: 44, height: 44)
                         .background(Circle().fill(MarinerPalette.overlayScrim))
@@ -182,11 +186,26 @@ struct PartyLivePlayerView: View {
                         .lineLimit(1)
                 }
                 Spacer(minLength: 8)
+                if pip.isSupported {
+                    Button {
+                        pip.toggle()
+                    } label: {
+                        Image(systemName: pip.isActive ? "pip.exit" : "pip.enter")
+                            .font(MarinerTypography.bodySemibold)
+                            .foregroundStyle(MarinerPalette.onMedia)
+                            .frame(width: 44, height: 44)
+                            .background(Circle().fill(MarinerPalette.overlayScrim))
+                    }
+                    .accessibilityLabel(strings.player.pictureInPicture)
+                }
+                AirPlayRouteButton()
+                    .frame(width: 44, height: 44)
+                    .accessibilityLabel(strings.player.airPlay)
                 Button {
                     showChat = true
                 } label: {
                     Image(systemName: "bubble.left.and.bubble.right.fill")
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(MarinerTypography.bodySemibold)
                         .foregroundStyle(MarinerPalette.onMedia)
                         .frame(width: 44, height: 44)
                         .background(Circle().fill(MarinerPalette.overlayScrim))
@@ -215,7 +234,7 @@ struct PartyLivePlayerView: View {
                     Task { await model.skip(by: -10) }
                 } label: {
                     Image(systemName: "gobackward.10")
-                        .font(.system(size: 22, weight: .semibold))
+                        .font(MarinerTypography.iconTitle2)
                         .foregroundStyle(MarinerPalette.onMedia)
                         .frame(width: 44, height: 44)
                 }
@@ -225,7 +244,7 @@ struct PartyLivePlayerView: View {
                     Task { await model.togglePlayback() }
                 } label: {
                     Image(systemName: model.isPlaying ? "pause.fill" : "play.fill")
-                        .font(.system(size: 26, weight: .semibold))
+                        .font(MarinerTypography.iconTitle)
                         .foregroundStyle(MarinerPalette.onMedia)
                         .frame(width: 64, height: 64)
                         .background(Circle().fill(MarinerPalette.overlayScrim))
@@ -236,7 +255,7 @@ struct PartyLivePlayerView: View {
                     Task { await model.skip(by: 10) }
                 } label: {
                     Image(systemName: "goforward.10")
-                        .font(.system(size: 22, weight: .semibold))
+                        .font(MarinerTypography.iconTitle2)
                         .foregroundStyle(MarinerPalette.onMedia)
                         .frame(width: 44, height: 44)
                 }
@@ -268,6 +287,7 @@ private struct PartyChatView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var draft = ""
     @State private var isSending = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private let reactions = ["❤️", "🔥", "😂", "👍", "😮", "😢", "😍", "🙏", "🎉", "😅"]
     private let columns = [GridItem(.adaptive(minimum: 44), spacing: 8)]
@@ -287,7 +307,9 @@ private struct PartyChatView: View {
                     }
                     .onChange(of: model.detail?.recentChat.last?.id) { _, id in
                         if let id {
-                            withAnimation { proxy.scrollTo(id, anchor: .bottom) }
+                            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
+                                proxy.scrollTo(id, anchor: .bottom)
+                            }
                         }
                     }
                 }

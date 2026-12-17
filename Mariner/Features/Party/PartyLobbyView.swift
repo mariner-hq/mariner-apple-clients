@@ -39,7 +39,9 @@ struct PartyLobbyView: View {
                 } catch {
                     return
                 }
-                await store.refreshDetail(id: partyId, client: client)
+                if !store.isStreaming {
+                    await store.refreshDetail(id: partyId, client: client)
+                }
             }
         }
         .onChange(of: isMember) { _, member in
@@ -110,7 +112,7 @@ struct PartyLobbyView: View {
                     )
                 VStack(alignment: .leading, spacing: 6) {
                     Text(detail.itemTitle)
-                        .font(.system(size: 20, weight: .bold))
+                        .font(MarinerTypography.sectionTitle)
                         .foregroundStyle(MarinerPalette.textFoam)
                         .fixedSize(horizontal: false, vertical: true)
                     Text(strings.partyStartedBy(detail.createdBy.displayName))
@@ -211,7 +213,7 @@ struct PartyLobbyView: View {
                             Image(systemName: "play.fill")
                             Text(strings.party.backToWatching)
                         }
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(MarinerTypography.bodySemibold)
                         .foregroundStyle(MarinerPalette.onPrimary)
                         .frame(maxWidth: .infinity, minHeight: 50)
                         .background(

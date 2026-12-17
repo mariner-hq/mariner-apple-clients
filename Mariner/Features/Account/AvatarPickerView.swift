@@ -9,8 +9,7 @@ struct AvatarPickerView: View {
     let onSelect: (String?) -> Void
     @Environment(\.dismiss) private var dismiss
     @Environment(SessionStore.self) private var session
-    @State private var isSaving = false
-    @State private var errorMessage: String?
+    @State private var account = AccountStore()
 
     private static let portraits = ["38", "39"]
     private static let crew: [String] = {
@@ -33,7 +32,7 @@ struct AvatarPickerView: View {
                     Text(strings.account.avatarHint)
                         .font(.subheadline)
                         .foregroundStyle(MarinerPalette.textMuted)
-                    if let errorMessage {
+                    if let errorMessage = account.profileError {
                         Text(errorMessage)
                             .font(.footnote)
                             .foregroundStyle(MarinerPalette.error)
@@ -43,7 +42,7 @@ struct AvatarPickerView: View {
                             select(nil)
                         } label: {
                             Text(initials)
-                                .font(.system(size: 20, weight: .bold))
+                                .font(MarinerTypography.sectionTitle)
                                 .foregroundStyle(MarinerPalette.onPrimary)
                                 .frame(width: 64, height: 64)
                                 .background(Circle().fill(MarinerPalette.accent))
@@ -55,7 +54,7 @@ struct AvatarPickerView: View {
                                 )
                         }
                         .buttonStyle(.plain)
-                        .disabled(isSaving)
+                        .disabled(account.isSavingProfile)
                         .accessibilityLabel(strings.account.avatarInitials)
                         .accessibilityAddTraits(currentKey == nil ? .isSelected : [])
 
@@ -74,7 +73,7 @@ struct AvatarPickerView: View {
                                     )
                             }
                             .buttonStyle(.plain)
-                            .disabled(isSaving)
+                            .disabled(account.isSavingProfile)
                             .accessibilityLabel(strings.account.avatarTitle)
                             .accessibilityAddTraits(currentKey == key ? .isSelected : [])
                         }
@@ -92,6 +91,9 @@ struct AvatarPickerView: View {
                 }
             }
         }
+        .onChange(of: account.authExpired) { _, expired in
+            if expired { session.handleUnauthorized() }
+        }
     }
 
     private var initials: String {
@@ -101,24 +103,16 @@ struct AvatarPickerView: View {
     }
 
     private func select(_ key: String?) {
-        guard !isSaving else { return }
-        isSaving = true
-        errorMessage = nil
         Task {
-            do {
-                let updated = try await client.updateProfile(
-                    displayName: displayName,
-                    avatarKey: key
-                )
+            if let updated = await account.saveProfile(
+                displayName: displayName,
+                avatarKey: key,
+                client: client
+            ) {
                 session.updateProfile(updated)
                 onSelect(key)
                 dismiss()
-            } catch MarinerError.unauthorized {
-                session.handleUnauthorized()
-            } catch {
-                errorMessage = error.localizedDescription
             }
-            isSaving = false
         }
     }
 }

@@ -450,6 +450,8 @@ public struct AppStrings: Sendable {
         public let tlsHint: String
         public let cancelled: String
         public let requestFailedFormat: String
+        public let sessionNotSaved: String
+        public let keychainSaveFormat: String
     }
 
     public let common: Common
@@ -515,6 +517,10 @@ public struct AppStrings: Sendable {
 
     public func requestFailed(status: Int) -> String {
         String(format: errors.requestFailedFormat, status)
+    }
+
+    public func keychainSave(status: Int32) -> String {
+        String(format: errors.keychainSaveFormat, Int(status))
     }
 
     public func version(_ version: String) -> String {

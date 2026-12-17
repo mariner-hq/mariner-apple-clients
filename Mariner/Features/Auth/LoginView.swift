@@ -53,7 +53,7 @@ struct LoginView: View {
                 .frame(width: 88, height: 88)
                 .accessibilityHidden(true)
             Text("Mariner")
-                .font(.system(size: 38, weight: .bold))
+                .font(MarinerTypography.hero)
                 .foregroundStyle(MarinerPalette.textFoam)
             Text(strings.login.tagline)
                 .font(.subheadline)

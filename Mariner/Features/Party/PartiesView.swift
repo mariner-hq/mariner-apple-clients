@@ -54,7 +54,7 @@ struct PartiesView: View {
                                 )
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(summary.itemTitle)
-                                    .font(.system(size: 16, weight: .semibold))
+                                    .font(MarinerTypography.bodySemibold)
                                     .foregroundStyle(MarinerPalette.textFoam)
                                     .lineLimit(2)
                                 Text(strings.partyStartedBy(summary.createdByName))

@@ -25,10 +25,11 @@ enforced_by:
 3. **Naming.** Swift type/file names are PascalCase matching their primary
    type (`HomeView.swift`, `MarinerClient.swift`); extension/helper files are
    same-prefix. Never name a module or file `Utils`, `Helpers`, or `Common`.
-4. **Swift safety.** No `try!`, `as!`, `fatalError(`, `unsafeBitCast`, or
-   `print(` in production code (tests are exempt for test assertions). Use
-   typed throws/catching, `#require` in tests, and structured errors. No
-   `AnyView` erasure unless an API forces it; prefer concrete generics.
+4. **Swift safety.** No `try!`, `as!`, force unwraps (`!`), `fatalError(`,
+   `unsafeBitCast`, or `print(` in production code (tests are exempt for test
+   assertions). Use typed throws/catching, `#require` in tests, and structured
+   errors. No `AnyView` erasure unless an API forces it; prefer concrete
+   generics.
 5. **Small modules.** Production Swift files stay under ~800 lines; files
    approaching that budget split along responsibility boundaries before
    growing. Preview code stays minimal and never becomes production data.
@@ -40,8 +41,8 @@ enforced_by:
 ## Enforcement
 
 - `scripts/adr/guards/adr-006.sh` -- checks PascalCase source filenames,
-  forbids banned helper names and unsafe calls, and enforces the 800-line file
-  budget with an allowlist for intentional exceptions.
+  forbids banned helper names, unsafe calls and force unwraps, and enforces
+  the 800-line file budget with an allowlist for intentional exceptions.
 
 ## Consequences
 

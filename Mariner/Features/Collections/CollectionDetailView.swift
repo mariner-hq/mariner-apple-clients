@@ -14,11 +14,11 @@ struct CollectionDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(SessionStore.self) private var session
     @State private var showDeleteConfirm = false
-    @State private var errorMessage: String?
+    @State private var store = CollectionsStore()
 
     var body: some View {
         VStack(spacing: 0) {
-            if let errorMessage {
+            if let errorMessage = store.errorMessage {
                 Text(errorMessage)
                     .font(.footnote)
                     .foregroundStyle(MarinerPalette.error)
@@ -31,18 +31,19 @@ struct CollectionDetailView: View {
                 initialSort: .titleAsc,
                 client: client,
                 onRemoveEntry: { entry in
-                    do {
-                        try await client.removeCollectionItem(collectionId: collectionId, itemId: entry.id)
-                        errorMessage = nil
+                    if await store.removeItem(
+                        collectionId: collectionId,
+                        itemId: entry.id,
+                        client: client
+                    ) {
                         NotificationCenter.default.post(name: .collectionsDidChange, object: nil)
-                    } catch MarinerError.unauthorized {
-                        session.handleUnauthorized()
-                    } catch {
-                        errorMessage = error.localizedDescription
                     }
                 },
                 onDelete: { showDeleteConfirm = true }
             )
+        }
+        .onChange(of: store.authExpired) { _, expired in
+            if expired { session.handleUnauthorized() }
         }
         .confirmationDialog(
             strings.collections.deleteConfirm,
@@ -57,14 +58,9 @@ struct CollectionDetailView: View {
     }
 
     private func deleteCollection() async {
-        do {
-            try await client.deleteCollection(id: collectionId)
+        if await store.delete(id: collectionId, client: client) {
             NotificationCenter.default.post(name: .collectionsDidChange, object: nil)
             dismiss()
-        } catch MarinerError.unauthorized {
-            session.handleUnauthorized()
-        } catch {
-            errorMessage = error.localizedDescription
         }
     }
 }

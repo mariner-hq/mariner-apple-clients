@@ -27,7 +27,7 @@ Point the [Mariner server](https://github.com/mariner-hq/mariner) at the folders
 
 **One product, every screen.** The app shares its core with future Mac and Apple TV clients, so your server, account and library work the same wherever you watch.
 
-**Share one film, not the keys to your server.** The Mariner server supports expiring guest links so a friend can watch one title without an account. The iOS app is being built to join in.
+**Share one film, not the keys to your server.** The Mariner server supports expiring guest links so a friend can watch one title without an account. Guest links and OIDC sign-in are deferred from this first client release; the app stays an authenticated viewer for your own account.
 
 ## Run Mariner
 
@@ -42,7 +42,7 @@ This repository is the iOS app, and it needs a Mariner server to talk to.
 
 Open `Mariner.xcodeproj` in Xcode 27 or newer and press **Run** (⌘R). On first launch, enter your server address (for example `http://localhost:7797` on the simulator), your username, and your password. Your server address and session stay on your device; your password is never stored.
 
-**What works today:** sign-in and encrypted Keychain session restore, the server-ordered Home feed (Continue Watching spotlight, Up Next, Featured, Favorites, per-library Recently Added), authenticated artwork, the Libraries list with paginated browse grids and sorting, item/show/season detail pages with credits, genres and favorite toggling, basic video playback (AVPlayer direct play with adaptive HLS fallback, play/pause, seek, +/-10s and resume-position saving), server palette themes with an Appearance picker in Account, six interface locales (English, French, German, Arabic with RTL layout, Spanish, Portuguese) with a Language picker, and sign-out. Subtitles (WebVTT overlay with track picker), trickplay scrub previews, skip intro/credits markers, next-up overrides, background audio with lock-screen controls, AirPlay routing, Picture in Picture, and the mini-player, music playback, watch-together rooms and downloads are next. Discovery now includes Search (titles, people and fuzzy suggestions), Genres, People with credits, a dedicated Favorites page and a More tab gathering them. Item, show and season pages also list trailers and item pages show the probed playback mode and technical summary. Collections support create, rename, delete, browse, per-entry remove/delete from collection detail, and add/remove from item and show detail. Smart playlists support create, edit, delete and results viewing with the shared filter chips and sort picker. Activity feed shows recent library, playback and account events. Meta pages cover About & Credits, Roadmap and Donate, and Easy Reading scales text through Dynamic Type. Account supports editing display name and avatar, changing password, watch stats, device listing with rename/merge/revoke, full playback/subtitle/discovery/accessibility preferences, theme and language pickers. Playback honours default volume, subtitle preferences, resume/restart behaviour, next-up delay and autoplay next. Library browse has grid/list toggle, sort and filter chips (kind, watched, added-within, minimum rating and decade) encoded as the server filter tree. Downloads support options (quality/codec), background preparation polling, cancel/retry/delete and offline playback from the local copy when available. Watch parties support listing, creation from item detail, join/leave, ready/start gating, SSE room events, live party playback synced to the server timeline with transport controls and room chat/reactions. Theme/persona navigation sets switch between full tabs and a simpler Home/Libraries/Favorites/Account tab bar for kid and simple themes, and restricted profiles can unlock content for the session with a parental PIN.
+**What works today:** sign-in with encrypted Keychain session restore; server-ordered Home with Continue Watching spotlight, Up Next, Featured, Favorites and per-library Recently Added; authenticated artwork; Libraries with paginated browse grids, sorting, grid/list toggle and filter chips; item, show, season, person and genre pages with credits, trailers, technical info, favorite and collection actions; direct play and adaptive HLS playback with resume prompt, subtitles, markers, trickplay previews, next-up, background audio, lock-screen controls, AirPlay and Picture in Picture; downloads with quality/codec options, preparation polling and account-scoped offline playback; watch parties with lobbies, SSE room sync, live party playback, chat and reactions; collections and smart playlist CRUD; search, genres, people, favorites and activity discovery; account avatar, profile editing, password change, stats, device rename/merge/revoke, parental PIN unlock, themes, six locales (English, French, German, Arabic RTL, Spanish, Portuguese) and Easy Reading. Admin tools, music playback, guest links and OIDC are intentionally outside this first client release.
 
 <details>
 <summary><strong>Explore the rest of Mariner</strong></summary>
@@ -55,16 +55,15 @@ Open `Mariner.xcodeproj` in Xcode 27 or newer and press **Run** (⌘R). On first
 
 ## What happens when you press Play?
 
-When playback lands in the app, Mariner will check what the device can handle before asking your server to do extra work.
+The client probes the media first and asks the server to do only the work the device needs.
 
 | Playback mode | When Mariner uses it |
 | :--- | :--- |
-| **Direct play** | The device can play the original file. Mariner sends just the bytes the player requests. |
-| **Remux** | The device supports the audio and video but needs a different container. Mariner repackages the tracks without re-encoding them. |
-| **Transcode** | The tracks need conversion. FFmpeg produces an adaptive HLS stream, using hardware acceleration when available. |
+| **Direct play** | AVPlayer-native MP4/MOV/M4V with H.264/HEVC and supported audio stream from `/stream`. |
+| **Adaptive stream** | Everything else uses the server's HLS transcode session, starting at the resume position and polling until the playlist is ready. |
+| **Offline copy** | Account-scoped downloads play locally from protected, backup-excluded storage. |
 
 See the [playback guide](https://github.com/mariner-hq/mariner-docs/blob/main/docs/features/playback.md) for how the server decides.
-
 ## Behind the lighthouse
 
 I started building Mariner because my girlfriend and I wanted to have movie nights together. We're in a long-distance relationship, and even when we can't share a couch, we still want to laugh at the same moment.

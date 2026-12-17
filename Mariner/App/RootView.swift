@@ -31,6 +31,14 @@ struct MainTabView: View {
     @Environment(LanguageStore.self) private var language
     @State private var home = HomeStore()
     @State private var onboarding = OnboardingStore()
+    @State private var downloads: DownloadsStore
+
+    init(session: SessionStore.Session) {
+        self.session = session
+        _downloads = State(
+            initialValue: DownloadsStore(serverURL: session.serverURL, userID: session.user.id)
+        )
+    }
 
     private var navSet: String {
         if theme.resolvedTheme != nil {
@@ -66,8 +74,15 @@ struct MainTabView: View {
                 .tabItem { Label(strings.tabs.account, systemImage: "person.crop.circle.fill") }
         }
         .tint(MarinerPalette.accent)
+        .environment(downloads)
         .task {
             await home.load(client: session.client)
+        }
+        .task {
+            downloads.startMonitoring(client: session.client)
+        }
+        .onDisappear {
+            downloads.stopMonitoring()
         }
         .task {
             await theme.load(client: session.client)

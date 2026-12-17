@@ -198,7 +198,7 @@ struct SpotlightCardView: View {
                     .tracking(1.2)
                     .foregroundStyle(MarinerPalette.accent)
                 Text(title)
-                    .font(.system(size: 28, weight: .bold))
+                    .font(MarinerTypography.screenTitle)
                     .foregroundStyle(MarinerPalette.textFoam)
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
@@ -242,7 +242,7 @@ struct MediaRowView<Item: Identifiable, Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(title)
-                .font(.system(size: 20, weight: .semibold))
+                .font(MarinerTypography.sectionTitle)
                 .foregroundStyle(MarinerPalette.textFoam)
                 .padding(.horizontal, 20)
             ScrollView(.horizontal, showsIndicators: false) {

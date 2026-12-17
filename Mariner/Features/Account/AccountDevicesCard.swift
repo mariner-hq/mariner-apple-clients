@@ -6,8 +6,8 @@ import SwiftUI
 struct AccountDevicesCard: View {
     let client: MarinerClient
     let onUnauthorized: () -> Void
-    @State private var devices: [UserDevice] = []
-    @State private var errorMessage: String?
+    @State private var store = DevicesStore()
+    @State private var didLoad = false
     @State private var renamingDevice: UserDevice?
     @State private var renameDeviceName = ""
     @State private var mergePair: MergePair?
@@ -21,19 +21,19 @@ struct AccountDevicesCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(strings.account.devicesTitle)
-                .font(.system(size: 20, weight: .semibold))
+                .font(MarinerTypography.sectionTitle)
                 .foregroundStyle(MarinerPalette.textFoam)
-            if let errorMessage {
+            if let errorMessage = store.errorMessage {
                 Text(errorMessage)
                     .font(.footnote)
                     .foregroundStyle(MarinerPalette.error)
             }
-            if devices.isEmpty, errorMessage == nil {
+            if store.devices.isEmpty, !didLoad || store.isLoading {
                 ProgressView()
                     .tint(MarinerPalette.accent)
             } else {
                 VStack(spacing: 0) {
-                    ForEach(Array(devices.enumerated()), id: \.element.id) { index, device in
+                    ForEach(Array(store.devices.enumerated()), id: \.element.id) { index, device in
                         if index > 0 {
                             Divider().overlay(MarinerPalette.outlineVariant.opacity(0.35))
                         }
@@ -50,7 +50,13 @@ struct AccountDevicesCard: View {
                 )
             }
         }
-        .task { await loadDevices() }
+        .task {
+            await store.load(client: client)
+            didLoad = true
+        }
+        .onChange(of: store.authExpired) { _, expired in
+            if expired { onUnauthorized() }
+        }
         .alert(
             strings.account.renameDevice,
             isPresented: Binding(
@@ -104,7 +110,7 @@ struct AccountDevicesCard: View {
                 } label: {
                     Label(strings.account.renameDevice, systemImage: "pencil")
                 }
-                let others = devices.filter { $0.id != device.id }
+                let others = store.devices.filter { $0.id != device.id }
                 if !others.isEmpty {
                     Menu {
                         ForEach(others) { target in
@@ -127,7 +133,7 @@ struct AccountDevicesCard: View {
                 }
             } label: {
                 Image(systemName: "ellipsis")
-                    .frame(width: 36, height: 44)
+                    .frame(width: 44, height: 44)
                     .foregroundStyle(MarinerPalette.textMuted)
             }
             .accessibilityLabel(device.displayName)
@@ -136,55 +142,18 @@ struct AccountDevicesCard: View {
         .padding(.vertical, 10)
     }
 
-    private func loadDevices() async {
-        do {
-            devices = try await client.devices()
-            errorMessage = nil
-        } catch MarinerError.unauthorized {
-            onUnauthorized()
-        } catch {
-            errorMessage = error.localizedDescription
-        }
-    }
-
     private func saveRename() {
         guard let target = renamingDevice else { return }
         let name = renameDeviceName.trimmingCharacters(in: .whitespacesAndNewlines)
         renamingDevice = nil
-        errorMessage = nil
-        Task {
-            do {
-                try await client.renameDevice(id: target.id, name: name.isEmpty ? nil : name)
-                await loadDevices()
-            } catch MarinerError.unauthorized {
-                onUnauthorized()
-            } catch {
-                errorMessage = error.localizedDescription
-            }
-        }
+        Task { _ = await store.rename(id: target.id, name: name.isEmpty ? nil : name, client: client) }
     }
 
     private func merge(_ source: UserDevice, into target: UserDevice) async {
-        errorMessage = nil
-        do {
-            try await client.mergeDevice(id: source.id, targetId: target.id)
-            await loadDevices()
-        } catch MarinerError.unauthorized {
-            onUnauthorized()
-        } catch {
-            errorMessage = error.localizedDescription
-        }
+        _ = await store.merge(id: source.id, into: target.id, client: client)
     }
 
     private func revoke(_ device: UserDevice) async {
-        errorMessage = nil
-        do {
-            try await client.revokeDevice(id: device.id)
-            await loadDevices()
-        } catch MarinerError.unauthorized {
-            onUnauthorized()
-        } catch {
-            errorMessage = error.localizedDescription
-        }
+        _ = await store.revoke(id: device.id, client: client)
     }
 }

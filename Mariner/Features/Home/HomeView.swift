@@ -53,7 +53,7 @@ private struct HomeLoadingView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {
             Text(strings.welcome(displayName))
-                .font(.system(size: 28, weight: .bold))
+                .font(MarinerTypography.screenTitle)
                 .foregroundStyle(MarinerPalette.textFoam)
                 .padding(.horizontal, 20)
 
@@ -104,7 +104,7 @@ private struct HomeFeedView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 28) {
             Text(strings.welcome(displayName))
-                .font(.system(size: 28, weight: .bold))
+                .font(MarinerTypography.screenTitle)
                 .foregroundStyle(MarinerPalette.textFoam)
                 .padding(.horizontal, 20)
                 .padding(.top, 4)

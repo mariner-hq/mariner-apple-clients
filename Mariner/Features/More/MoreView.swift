@@ -35,7 +35,7 @@ struct MoreView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     Text(strings.tabs.more)
-                        .font(.system(size: 28, weight: .bold))
+                        .font(MarinerTypography.screenTitle)
                         .foregroundStyle(MarinerPalette.textFoam)
                         .padding(.top, 4)
 
@@ -44,7 +44,7 @@ struct MoreView: View {
                             NavigationLink(value: destination.route) {
                                 HStack(spacing: 14) {
                                     Image(systemName: destination.systemImage)
-                                        .font(.system(size: 17, weight: .semibold))
+                                        .font(MarinerTypography.heading)
                                         .foregroundStyle(MarinerPalette.accent)
                                         .frame(width: 42, height: 42)
                                         .background(
@@ -53,7 +53,7 @@ struct MoreView: View {
                                         )
                                         .accessibilityHidden(true)
                                     Text(destination.title)
-                                        .font(.system(size: 16, weight: .semibold))
+                                        .font(MarinerTypography.bodySemibold)
                                         .foregroundStyle(MarinerPalette.textFoam)
                                     Spacer(minLength: 0)
                                     Image(systemName: "chevron.right")

@@ -352,7 +352,7 @@ final class PlayerModel {
             if clamped < windowStart - 0.25 {
                 await restartHls(at: clamped, client: client)
             } else {
-                let mediaTarget = max(0, clamped - windowStart)
+                let mediaTarget = PlaybackTimebase(windowStart: windowStart).playerTime(forContentSeconds: clamped)
                 await player.seek(
                     to: CMTime(seconds: mediaTarget, preferredTimescale: 600),
                     toleranceBefore: .zero,
@@ -566,8 +566,8 @@ final class PlayerModel {
 
     private func timeDidMove(to playerSeconds: Double) {
         guard !tornDown, playerSeconds.isFinite else { return }
-        let content = windowStart + playerSeconds
-        position = max(0, contentDuration > 0 ? min(content, contentDuration) : content)
+        let timebase = PlaybackTimebase(windowStart: windowStart, contentDuration: contentDuration)
+        position = timebase.contentTime(fromPlayerSeconds: playerSeconds)
         updateActiveSubtitle()
         updateSystemNowPlaying()
         if isBuffering { isBuffering = false }

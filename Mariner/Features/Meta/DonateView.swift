@@ -2,6 +2,8 @@ import MarinerKit
 import SwiftUI
 
 struct DonateView: View {
+    private static let sponsorsURL = URL(string: "https://github.com/sponsors/mariner-hq")
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
@@ -9,12 +11,11 @@ struct DonateView: View {
                     .font(.body)
                     .foregroundStyle(MarinerPalette.onSurfaceVariant)
                     .fixedSize(horizontal: false, vertical: true)
-                Link(
-                    "github.com/sponsors/mariner-hq",
-                    destination: URL(string: "https://github.com/sponsors/mariner-hq")!
-                )
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(MarinerPalette.accent)
+                if let url = Self.sponsorsURL {
+                    Link("github.com/sponsors/mariner-hq", destination: url)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(MarinerPalette.accent)
+                }
             }
             .padding(20)
             .frame(maxWidth: .infinity, alignment: .leading)

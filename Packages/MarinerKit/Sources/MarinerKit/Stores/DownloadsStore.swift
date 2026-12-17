@@ -13,14 +13,53 @@ public final class DownloadsStore {
     public private(set) var downloadingIds: Set<String> = []
     public private(set) var localFiles: [String: URL] = [:]
 
+    @ObservationIgnored private var monitorTask: Task<Void, Never>?
+
     public let directory: URL
 
-    public init(directory: URL = OfflineDownloads.directory()) {
+    public init(directory: URL) {
         self.directory = directory
+    }
+
+    public convenience init(serverURL: URL, userID: String) {
+        self.init(directory: OfflineDownloads.accountDirectory(serverURL: serverURL, userID: userID))
     }
 
     public var hasActiveDownloads: Bool {
         items.contains(where: \.isActive)
+    }
+
+    /// Polls the server while a preparation or local copy is in flight. The
+    /// store is app-owned, so polling survives individual screen changes.
+    public func startMonitoring(client: MarinerClient) {
+        guard monitorTask == nil else { return }
+        monitorTask = Task { [weak self] in
+            while !Task.isCancelled {
+                do {
+                    try await Task.sleep(for: .seconds(2))
+                } catch {
+                    return
+                }
+                guard let self else { return }
+                if self.hasActiveDownloads || !self.downloadingIds.isEmpty {
+                    await self.refresh(client: client)
+                }
+            }
+        }
+    }
+
+    public func stopMonitoring() {
+        monitorTask?.cancel()
+        monitorTask = nil
+    }
+
+    /// Removes all local offline copies for this account (used on sign-out).
+    public func clearLocalCopies() {
+        stopMonitoring()
+        OfflineDownloads.removeDirectory(directory)
+        localFiles.removeAll()
+        downloadingIds.removeAll()
+        items.removeAll()
     }
 
     public func localURL(for itemId: String) -> URL? {
@@ -60,6 +99,7 @@ public final class DownloadsStore {
             authExpired = true
             return
         } catch {
+            MarinerLog.downloads.info("Download refresh failed transiently")
             return
         }
         await materializeReadyDownloads(client: client)
@@ -166,8 +206,10 @@ public final class DownloadsStore {
     private func materialize(_ download: DownloadItem, client: MarinerClient) async {
         guard !downloadingIds.contains(download.id) else { return }
         let itemDirectory = OfflineDownloads.itemDirectory(for: download.mediaItemId, in: directory)
+        OfflineDownloads.secureDirectory(itemDirectory)
         let destination = itemDirectory.appendingPathComponent(localFileName(for: download), isDirectory: false)
         if FileManager.default.fileExists(atPath: destination.path) {
+            OfflineDownloads.secureFile(destination)
             localFiles[download.mediaItemId] = destination
             return
         }
@@ -175,6 +217,7 @@ public final class DownloadsStore {
         defer { downloadingIds.remove(download.id) }
         do {
             try await client.downloadFile(downloadId: download.id, to: destination)
+            OfflineDownloads.secureFile(destination)
             OfflineDownloads.writeTitle(download.title, forItemId: download.mediaItemId, in: directory)
             localFiles[download.mediaItemId] = destination
             authExpired = false
@@ -182,6 +225,7 @@ public final class DownloadsStore {
             authExpired = true
         } catch {
             errorMessage = error.localizedDescription
+            MarinerLog.downloads.error("Saving an offline copy failed")
         }
     }
 

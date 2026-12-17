@@ -28,7 +28,7 @@ public struct KeychainError: Error, LocalizedError, Sendable {
     public let status: Int32
 
     public var errorDescription: String? {
-        "Could not save your session securely (Keychain error \(status))."
+        AppLanguage.strings.keychainSave(status: status)
     }
 }
 
@@ -54,7 +54,15 @@ public struct KeychainSessionPersistence: SessionPersistence {
         var item: CFTypeRef?
         let status = SecItemCopyMatching(query as CFDictionary, &item)
         guard status == errSecSuccess, let data = item as? Data else { return nil }
-        return try? JSONDecoder().decode(PersistedSession.self, from: data)
+        do {
+            return try JSONDecoder().decode(PersistedSession.self, from: data)
+        } catch {
+            // A corrupt historical record must not loop forever; drop it so
+            // the next sign-in can store a clean session.
+            SecItemDelete(baseQuery as CFDictionary)
+            MarinerLog.session.error("Dropped unreadable keychain session record")
+            return nil
+        }
     }
 
     public func save(_ session: PersistedSession) throws {
@@ -79,7 +87,10 @@ public struct KeychainSessionPersistence: SessionPersistence {
     }
 
     public func clear() {
-        SecItemDelete(baseQuery as CFDictionary)
+        let status = SecItemDelete(baseQuery as CFDictionary)
+        if status != errSecSuccess && status != errSecItemNotFound {
+            MarinerLog.session.error("Keychain session clear failed with status \(status, privacy: .public)")
+        }
     }
 
     private var baseQuery: [String: Any] {

@@ -104,7 +104,7 @@ struct CollectionsView: View {
                                     .accessibilityHidden(true)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(collection.name)
-                                        .font(.system(size: 16, weight: .semibold))
+                                        .font(MarinerTypography.bodySemibold)
                                         .foregroundStyle(MarinerPalette.textFoam)
                                         .lineLimit(1)
                                     Text(strings.itemCount(collection.itemCount))
@@ -140,7 +140,7 @@ struct CollectionsView: View {
                             }
                         } label: {
                             Image(systemName: "ellipsis")
-                                .frame(width: 36, height: 44)
+                                .frame(width: 44, height: 44)
                                 .foregroundStyle(MarinerPalette.textMuted)
                         }
                         .accessibilityLabel(collection.name)

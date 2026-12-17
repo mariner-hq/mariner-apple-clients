@@ -6,7 +6,7 @@ struct PersonDetailView: View {
     let name: String
     let client: MarinerClient
     @Environment(SessionStore.self) private var session
-    @State private var person: Person?
+    @State private var personStore = PersonDetailStore()
     @State private var credits: BrowseStore
 
     init(personId: String, name: String, client: MarinerClient) {
@@ -30,8 +30,12 @@ struct PersonDetailView: View {
         .marinerScreenBackground()
         .marinerDetailChrome(title: name)
         .task {
-            await loadPerson()
-            await credits.load(client: client)
+            async let personTask = personStore.load(personId: personId, client: client)
+            async let creditsTask = credits.load(client: client)
+            _ = await (personTask, creditsTask)
+        }
+        .onChange(of: personStore.authExpired) { _, expired in
+            if expired { session.handleUnauthorized() }
         }
         .onChange(of: credits.authExpired) { _, expired in
             if expired { session.handleUnauthorized() }
@@ -41,7 +45,7 @@ struct PersonDetailView: View {
     private var header: some View {
         HStack(alignment: .center, spacing: 16) {
             RemoteImage(
-                path: person?.headshotUrl,
+                path: personStore.person?.headshotUrl,
                 client: client,
                 placeholder: .initials(MediaFormatting.initials(for: name))
             )
@@ -49,11 +53,11 @@ struct PersonDetailView: View {
             .clipShape(Circle())
             .overlay(Circle().stroke(MarinerPalette.outlineVariant.opacity(0.4), lineWidth: 1))
             VStack(alignment: .leading, spacing: 4) {
-                Text(person?.name ?? name)
-                    .font(.system(size: 24, weight: .bold))
+                Text(personStore.person?.name ?? name)
+                    .font(MarinerTypography.itemTitle)
                     .foregroundStyle(MarinerPalette.textFoam)
                     .fixedSize(horizontal: false, vertical: true)
-                if let person {
+                if let person = personStore.person {
                     Text(strings.creditCount(person.creditCount))
                         .font(.subheadline)
                         .foregroundStyle(MarinerPalette.textMuted)
@@ -66,7 +70,7 @@ struct PersonDetailView: View {
     @ViewBuilder
     private var creditsContent: some View {
         Text(strings.people.creditsTitle)
-            .font(.system(size: 20, weight: .semibold))
+            .font(MarinerTypography.sectionTitle)
             .foregroundStyle(MarinerPalette.textFoam)
 
         if credits.isLoading && credits.items.isEmpty {
@@ -111,13 +115,4 @@ struct PersonDetailView: View {
         }
     }
 
-    private func loadPerson() async {
-        do {
-            person = try await client.person(id: personId)
-        } catch MarinerError.unauthorized {
-            session.handleUnauthorized()
-        } catch {
-            person = nil
-        }
-    }
 }

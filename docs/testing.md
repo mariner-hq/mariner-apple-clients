@@ -98,6 +98,10 @@ reviewed, not machine-enforced.
   - AppStrings completeness test -- every field of all six locale catalogues is non-empty and interpolation methods produce output.
   - Preferences network test -- list, set and delete `interface.language` through `/api/v1/me/preferences`.
   - `PreferencesTests` -- typed preference values with bounds, derived `PlaybackPreferences`.
+  - `PlaybackTimebaseTests` -- HLS/party timebase mapping, unknown-duration clamping and drift tolerance.
+  - Locale placeholder parity test -- `%@`/`%d` placeholder sequences match English in all six catalogues.
+  - `HomeStore`/`AccountStore`/`SmartPlaylistsStore` tests -- caching, refresh failure, profile/password/PIN flows, list CRUD and detail paging.
+  - Artwork loading is off-main-actor with downsampling and cost-bounded cache (visual/manual smoke).
   - `CollectionsAndActivityTests` -- collection summaries with membership probe and activity feed decoding.
   - `CollectionTargetTests` -- item/show collection targets and snake_case request encoding.
   - `DownloadsTests` -- download records/progress, options tiers/codecs/original, offline folder mapping.

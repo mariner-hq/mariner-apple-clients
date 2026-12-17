@@ -89,7 +89,7 @@ struct BrowseFilterSheet: View {
     ) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(title)
-                .font(.system(size: 17, weight: .semibold))
+                .font(MarinerTypography.heading)
                 .foregroundStyle(MarinerPalette.textFoam)
             FlowLayout(spacing: 8) {
                 content()
@@ -103,7 +103,7 @@ struct BrowseFilterSheet: View {
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(selected ? MarinerPalette.onPrimary : MarinerPalette.textFoam)
                 .padding(.horizontal, 12)
-                .frame(minHeight: 36)
+                .frame(minHeight: 44)
                 .background(
                     Capsule().fill(selected ? MarinerPalette.accent : MarinerPalette.surfaceContainer)
                 )

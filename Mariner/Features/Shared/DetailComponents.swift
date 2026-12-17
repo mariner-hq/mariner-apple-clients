@@ -72,7 +72,7 @@ struct DetailHeroView<Actions: View>: View {
                                 .foregroundStyle(MarinerPalette.accent)
                         }
                         Text(title)
-                            .font(.system(size: 26, weight: .bold))
+                            .font(MarinerTypography.screenTitle)
                             .foregroundStyle(MarinerPalette.textFoam)
                             .lineLimit(3)
                             .fixedSize(horizontal: false, vertical: true)
@@ -136,7 +136,7 @@ struct DetailSectionView<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(title)
-                .font(.system(size: 20, weight: .semibold))
+                .font(MarinerTypography.sectionTitle)
                 .foregroundStyle(MarinerPalette.textFoam)
             content()
         }
@@ -266,7 +266,7 @@ struct CastCrewSectionView: View {
                 if !cast.isEmpty {
                     VStack(alignment: .leading, spacing: 12) {
                         Text(strings.detail.cast)
-                            .font(.system(size: 20, weight: .semibold))
+                            .font(MarinerTypography.sectionTitle)
                             .foregroundStyle(MarinerPalette.textFoam)
                             .padding(.horizontal, 20)
                         ScrollView(.horizontal, showsIndicators: false) {
@@ -402,7 +402,7 @@ struct EpisodeRowView: View {
             }
             Spacer(minLength: 0)
             Image(systemName: "play.circle.fill")
-                .font(.system(size: 22))
+                .font(MarinerTypography.iconTitle2Regular)
                 .foregroundStyle(MarinerPalette.accent)
                 .accessibilityHidden(true)
         }
@@ -441,7 +441,7 @@ struct SeasonRowView: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(season.displayTitle)
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(MarinerTypography.bodySemibold)
                     .foregroundStyle(MarinerPalette.textFoam)
                     .lineLimit(2)
                 if let year = season.year {
@@ -483,7 +483,7 @@ struct AccentActionLabel: View {
 
     var body: some View {
         Label(title, systemImage: systemImage)
-            .font(.system(size: 15, weight: .semibold))
+            .font(MarinerTypography.subheadlineSemibold)
             .foregroundStyle(MarinerPalette.onPrimary)
             .padding(.horizontal, 16)
             .frame(minHeight: 44)
@@ -509,10 +509,10 @@ struct FavoriteButton: View {
                         .tint(isFavorite ? MarinerPalette.onPrimary : MarinerPalette.textFoam)
                 } else {
                     Image(systemName: isFavorite ? "heart.fill" : "heart")
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(MarinerTypography.footnoteSemibold)
                 }
                 Text(isFavorite ? strings.common.favorited : strings.common.favorite)
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(MarinerTypography.subheadlineSemibold)
             }
             .foregroundStyle(isFavorite ? MarinerPalette.onPrimary : MarinerPalette.textFoam)
             .padding(.horizontal, 16)

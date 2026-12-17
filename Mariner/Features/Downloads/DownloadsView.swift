@@ -6,7 +6,7 @@ import SwiftUI
 struct DownloadsView: View {
     let client: MarinerClient
     @Environment(SessionStore.self) private var session
-    @State private var store = DownloadsStore()
+    @Environment(DownloadsStore.self) private var store
 
     var body: some View {
         ScrollView {
@@ -20,16 +20,6 @@ struct DownloadsView: View {
         .marinerDetailChrome(title: strings.downloads.title)
         .task {
             await store.load(client: client)
-            while !Task.isCancelled {
-                do {
-                    try await Task.sleep(for: .seconds(2))
-                } catch {
-                    return
-                }
-                if store.hasActiveDownloads || !store.downloadingIds.isEmpty {
-                    await store.refresh(client: client)
-                }
-            }
         }
         .onChange(of: store.authExpired) { _, expired in
             if expired { session.handleUnauthorized() }
@@ -79,7 +69,7 @@ struct DownloadsView: View {
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(download.title)
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(MarinerTypography.bodySemibold)
                         .foregroundStyle(MarinerPalette.textFoam)
                         .lineLimit(2)
                     Text("\(strings.downloadStatus(download.status)) · \(download.tierName.uppercased()) · \(download.byteCountText)")
@@ -125,7 +115,7 @@ struct DownloadsView: View {
                             .font(.footnote.weight(.semibold))
                             .foregroundStyle(MarinerPalette.accent)
                             .padding(.horizontal, 12)
-                            .frame(minHeight: 36)
+                            .frame(minHeight: 44)
                             .background(
                                 RoundedRectangle(cornerRadius: 10, style: .continuous)
                                     .fill(MarinerPalette.accent.opacity(0.12))
@@ -145,7 +135,7 @@ struct DownloadsView: View {
                     }
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(MarinerPalette.textFoam)
-                    .frame(minHeight: 36)
+                    .frame(minHeight: 44)
                 }
                 if download.isFailed {
                     Button(strings.downloads.retry) {
@@ -153,14 +143,14 @@ struct DownloadsView: View {
                     }
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(MarinerPalette.accent)
-                    .frame(minHeight: 36)
+                    .frame(minHeight: 44)
                 }
                 Button(strings.downloads.delete) {
                     Task { await store.delete(download, client: client) }
                 }
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(MarinerPalette.error)
-                .frame(minHeight: 36)
+                .frame(minHeight: 44)
             }
         }
         .padding(14)

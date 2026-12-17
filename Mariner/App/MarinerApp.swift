@@ -22,7 +22,7 @@ struct MarinerApp: App {
                     \.locale,
                     Locale(identifier: language.current.locale.rawValue)
                 )
-                .dynamicTypeSize(easyReading ? .xxLarge : .large)
+                .modifier(EasyReadingModifier(enabled: easyReading))
                 .preferredColorScheme(theme.current.colorScheme == "light" ? .light : .dark)
                 .tint(MarinerPalette.accent)
                 .id("\(theme.current.id)-\(language.current.locale.rawValue)")

@@ -35,17 +35,11 @@ struct TrickplayPreviewView: View {
     }
 
     private func loadSprite() async {
-        if let cached = ImageMemoryCache.shared.image(for: manifest.spriteUrl) {
-            sprite = cached
-            return
+        let key = "sprite|\(client.baseURL.absoluteString)|\(manifest.spriteUrl)"
+        let loaded = await ArtworkImageLoader.shared.fullResolutionImage(cacheKey: key) {
+            try await client.trickplaySpriteData(path: manifest.spriteUrl)
         }
-        do {
-            let data = try await client.trickplaySpriteData(path: manifest.spriteUrl)
-            guard !Task.isCancelled, let image = UIImage(data: data) else { return }
-            ImageMemoryCache.shared.store(image, for: manifest.spriteUrl)
-            sprite = image
-        } catch {
-            // Keep the neutral placeholder tile.
-        }
+        guard !Task.isCancelled else { return }
+        if let loaded { sprite = loaded }
     }
 }

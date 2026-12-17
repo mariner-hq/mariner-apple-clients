@@ -4,6 +4,7 @@ import SwiftUI
 /// Sea-glass primary action in Mariner's dark palette.
 struct PrimaryButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var buttonBackground: Color {
         guard isEnabled else { return MarinerPalette.surfaceContainerHigh }
@@ -12,15 +13,15 @@ struct PrimaryButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 16, weight: .semibold))
+            .font(MarinerTypography.bodySemibold)
             .foregroundStyle(isEnabled ? MarinerPalette.onPrimary : MarinerPalette.textMuted)
             .frame(maxWidth: .infinity, minHeight: 50)
             .background(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .fill(buttonBackground)
             )
-            .scaleEffect(configuration.isPressed && isEnabled ? 0.985 : 1)
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+            .scaleEffect(configuration.isPressed && isEnabled && !reduceMotion ? 0.985 : 1)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: configuration.isPressed)
     }
 }
 
@@ -28,7 +29,7 @@ struct PrimaryButtonStyle: ButtonStyle {
 struct SecondaryButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 15, weight: .semibold))
+            .font(MarinerTypography.subheadlineSemibold)
             .foregroundStyle(MarinerPalette.textFoam)
             .padding(.horizontal, 18)
             .frame(minHeight: 44)
@@ -56,7 +57,7 @@ struct MarinerField<Content: View>: View {
                 .textCase(.uppercase)
                 .foregroundStyle(MarinerPalette.textMuted)
             content()
-                .font(.system(size: 16))
+                .font(MarinerTypography.body)
                 .foregroundStyle(MarinerPalette.textFoam)
                 .tint(MarinerPalette.accent)
                 .padding(.horizontal, 14)
@@ -198,7 +199,9 @@ struct InitialsAvatarView: View {
             ZStack {
                 Circle().fill(MarinerPalette.surfaceContainerHigh)
                 Text(initials)
-                    .font(.system(size: side * 0.34, weight: .semibold))
+                    .font(MarinerTypography.heading)
+                    .minimumScaleFactor(0.45)
+                    .lineLimit(1)
                     .foregroundStyle(MarinerPalette.textMuted)
             }
             .frame(width: side, height: side)

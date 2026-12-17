@@ -4,17 +4,24 @@
 
 ```
 Mariner (iOS app, SwiftUI)
-  App/          MarinerApp, RootView, MainTabView
-  Features/     Auth, Home, Libraries, Account, Shared UI
-  Design/       App-level chrome built from MarinerKit tokens
+  App/          MarinerApp, RootView, MainTabView, AppRoute
+  Features/     Auth, Home, Libraries, Browse, Detail, Search, Collections,
+                Downloads, Party, Player, Account, Activity, More, Meta,
+                Onboarding, Shared UI
+  Design/       MarinerComponents, MarinerTypography, EasyReadingModifier
         │
         ▼
 MarinerKit (shared Swift package -- iOS / macOS / tvOS)
-  API/          MarinerClient (URLSession, async/await), MarinerError, ServerAddress
-  Models/       Account + Home DTOs mirroring the server OpenAPI shapes
+  API/          MarinerClient extensions per resource + redirect policy,
+                MarinerError, ServerAddress
+  Models/       DTOs mirroring the server OpenAPI shapes + pure derivation rules
   Session/      SessionStore (@Observable @MainActor), KeychainSessionPersistence
-  Stores/       BrowseStore, Item/Show/Season detail stores (@Observable @MainActor)
-  Design/       MarinerPalette (semantic tokens)
+  Stores/       HomeStore, BrowseStore, detail stores, PreferencesStore,
+                CollectionsStore, SmartPlaylistsStore, DownloadsStore,
+                PartiesStore, ThemeStore, LanguageStore, AccountStore and more
+  Design/       MarinerPalette + MarinerTypography semantic tokens
+  Localization/ Complete typed catalogues for six locales + locale resolver
+  Diagnostics/  Category os.Logger instances (no secrets)
 ```
 
 Decisions behind this layout are recorded in `.agents/decisions/` (read the
@@ -28,9 +35,13 @@ Decisions behind this layout are recorded in `.agents/decisions/` (read the
   device-only Keychain; optimistic restore validated once; contextual 401s.
 - **ADR-005** -- `MarinerPalette` semantic tokens are the only colour source.
 - **ADR-006** -- feature folders, views coordinate, `@Observable @MainActor`
-  stores own async state, Swift safety rules.
+  stores own async state, Swift safety rules (including no force unwraps).
 - **ADR-008** -- change-scoped verification via `scripts/verify.sh`; see
   [testing.md](testing.md).
+- **ADR-011** -- Dynamic Type typography tokens, 44pt targets and reduce-motion
+  handling.
+- **ADR-012** -- offline copies are account-scoped, path-safe, protected and
+  purged on sign-out.
 
 - **Pages/views coordinate.** `HomeView`, `LibrariesView`, the detail pages
   and `AccountView` render from shared stores; cards (`PosterCardView`,
@@ -38,13 +49,15 @@ Decisions behind this layout are recorded in `.agents/decisions/` (read the
   `CastCrewSectionView`, `EpisodeRowView` and `SeasonRowView` are reusable
   presentational views. Navigation is value-based through `AppRoute` and one
   `.marinerDestinations(client:)` registration per tab stack.
-- **Server state lives in a store.** `HomeStore` owns the single
-  `GET /api/v1/home` request; Home and Libraries read from it, avoiding
-  per-card network fan-out. Server ordering is never re-ranked client-side.
-  Detail and browse state lives in shared `@MainActor @Observable` stores in
-  `MarinerKit/Stores` (`BrowseStore`, `ItemDetailStore`, `ShowDetailStore`,
-  `SeasonDetailStore`) so pagination, sort resets, favorite rollback and
-  session-expiry handling are tested without UI and reusable on macOS/tvOS.
+- **Server state lives in a store.** `HomeStore` (in `MarinerKit/Stores`) owns
+  the single `GET /api/v1/home` request; Home and Libraries read from it,
+  avoiding per-card network fan-out. Server ordering is never re-ranked
+  client-side. Detail, browse, collections, smart playlists, downloads,
+  parties, account and preferences state lives in shared
+  `@MainActor @Observable` stores in `MarinerKit/Stores` so pagination, stale
+  response guards, rollback, account isolation and session-expiry handling are
+  tested without UI and reusable on macOS/tvOS. Screens send intents to stores
+  and render state; feature views avoid direct client mutations.
 - **Session state lives at the session boundary.** `SessionStore` owns
   token/device/user, validates once per launch, and exposes
   `handleUnauthorized()` for 401s from authenticated requests.
@@ -88,17 +101,23 @@ Decisions behind this layout are recorded in `.agents/decisions/` (read the
 | `POST /api/v1/auth/pin-override` | session-scoped parental PIN unlock; wrong PIN mapped as credential error, never session expiry |
 | theme `layout.navSet` / profile kind | full tabs for standard profiles, simplified Home/Libraries/Favorites/Account tabs for kid/simple navigation |
 | `GET /api/v1/me/stats` | viewer watch stats summary (completed titles, plays, watch time, monthly bars) |
+| `GET /api/v1/me/preferences` | profile preferences; `PlaybackPreferences` feeds player defaults |
 | `GET/PUT/DELETE /api/v1/me/preferences` | registry-driven preferences screen; `PlaybackPreferences` feeds player defaults |
 | `/api/v1/items/{id}/download` + `/downloads` + `/{id}/cancel|retry|file` | download options, preparation polling, local offline copies and offline playback |
 | `/api/v1/parties` + `/{id}` + `join|leave|ready|start|control|chat|events` | watch-party list/lobby, SSE room events, synced live party playback and room chat |
 | `/api/v1/smart-playlists` + `/{id}` + `/{id}/items` | smart playlist CRUD with shared filter chips/sort and paginated results |
 | `onboarding.tour_completed` preference | account-scoped first-run welcome tour state |
-| `GET /api/v1/me/devices` + `POST /api/v1/me/devices/{id}/revoke` | device list and per-device session revocation |
+| `GET /api/v1/me/devices` + `PATCH /{id}` + `POST /{id}/merge` + `POST /{id}/revoke` | device list, rename, merge and per-device session revocation |
 | `GET /api/v1/.../images/{kind}` | authenticated artwork bytes; relative paths resolved against the server base URL |
 | `GET /api/v1/theme/boot.js` | resolved server theme package for the viewer (parsed from the boot script into `ResolvedTheme`) |
 | `GET /api/v1/themes` + `PUT /api/v1/me/theme` | authenticated theme catalog and profile theme override |
 | `GET /api/v1/locale/boot.js` | server default, device `Accept-Language`, profile language override for locale resolution |
 | `GET /api/v1/me/preferences` + `PUT`/`DELETE /api/v1/me/preferences/{key}` | profile preferences (interface language read/write/reset) |
+
+`MarinerTypography` is the semantic Dynamic Type ramp used by all views
+(ADR-011). `EasyReadingModifier` may raise the Dynamic Type floor but never
+clamps a larger system size. `ArtworkImageLoader` decodes artwork off the main
+actor with downsampling, cost-bounded caching and in-flight deduplication.
 
 `MediaItem` exposes `progressFraction` / `remainingSeconds` only for finite,
 positive durations (invalid positions never render a misleading resume bar).
@@ -143,10 +162,18 @@ category with AirPlay/Bluetooth output, handles interruptions, publishes Now
 Playing metadata and elapsed/rate to `MPNowPlayingInfoCenter`, and wires
 lock-screen/remote play, pause, toggle and seek commands. The player surface
 reports its `AVPlayerLayer` to `PictureInPictureController` for PiP start/stop,
-and the controls host `AVRoutePickerView` for AirPlay routing. Background audio
-is enabled by `UIBackgroundModes = audio` in `Info.plist`; PiP/AirPlay/remote
-behavior is verified on physical devices and the simulator build only proves
-compilation.
+and the controls host `AVRoutePickerView` for AirPlay routing. Party live
+playback uses the same system integration plus PiP/AirPlay and reconnects its
+room SSE stream with backoff and snapshot resync. Shared `PlaybackTimebase`
+maps AVPlayer time to content time for HLS windows and party sessions.
+Background audio is enabled by `UIBackgroundModes = audio` in `Info.plist`;
+PiP/AirPlay/remote behavior is verified on physical devices and the simulator
+build only proves compilation.
+
+Downloads are owned by one app-level `DownloadsStore` injected into the signed
+in shell. Local copies live under a server-and-user-scoped directory, use safe
+path components, exclude iCloud backup, apply file protection where supported,
+and are purged on explicit sign-out; monitor polling survives screen changes.
 
 
 ## Localization

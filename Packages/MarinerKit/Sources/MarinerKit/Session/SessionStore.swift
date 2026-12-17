@@ -120,6 +120,7 @@ public final class SessionStore {
             client: client
         )
 
+        notice = nil
         do {
             try persistence.save(
                 PersistedSession(
@@ -130,10 +131,8 @@ public final class SessionStore {
                 )
             )
         } catch {
-            notice = "Signed in, but this device could not remember your session."
-        }
-        if notice?.hasPrefix("Signed in") != true {
-            notice = nil
+            notice = AppLanguage.strings.errors.sessionNotSaved
+            MarinerLog.session.error("Saving the signed-in session failed")
         }
         state = .signedIn(active)
         return result.auth.user
@@ -157,19 +156,23 @@ public final class SessionStore {
                 client: current.client
             )
             state = .signedIn(refreshed)
-            try? persistence.save(
-                PersistedSession(
-                    serverURL: refreshed.serverURL,
-                    token: refreshed.token,
-                    deviceToken: refreshed.deviceToken,
-                    user: user
+            do {
+                try persistence.save(
+                    PersistedSession(
+                        serverURL: refreshed.serverURL,
+                        token: refreshed.token,
+                        deviceToken: refreshed.deviceToken,
+                        user: user
+                    )
                 )
-            )
+            } catch {
+                MarinerLog.session.error("Saving the validated session failed")
+            }
         } catch MarinerError.unauthorized {
             guard case let .signedIn(current) = state, current.token == active.token else { return }
             expireSession()
         } catch {
-            // Offline or server unreachable: keep the cached session.
+            MarinerLog.session.info("Session validation deferred: server unreachable or offline")
         }
     }
 
@@ -210,14 +213,19 @@ public final class SessionStore {
             client: active.client
         )
         state = .signedIn(updated)
-        try? persistence.save(
-            PersistedSession(
-                serverURL: updated.serverURL,
-                token: updated.token,
-                deviceToken: updated.deviceToken,
-                user: user
+        do {
+            try persistence.save(
+                PersistedSession(
+                    serverURL: updated.serverURL,
+                    token: updated.token,
+                    deviceToken: updated.deviceToken,
+                    user: user
+                )
             )
-        )
+        } catch {
+            notice = AppLanguage.strings.errors.sessionNotSaved
+            MarinerLog.session.error("Updating the persisted profile failed")
+        }
     }
 
     public func clearNotice() {

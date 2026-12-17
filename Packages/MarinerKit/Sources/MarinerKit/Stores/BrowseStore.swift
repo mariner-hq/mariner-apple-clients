@@ -20,6 +20,7 @@ public final class BrowseStore {
     public private(set) var authExpired = false
 
     private let pageSize: Int
+    @ObservationIgnored private var loadGeneration = 0
 
     public init(
         scope: BrowseScope,
@@ -43,46 +44,49 @@ public final class BrowseStore {
     }
 
     public func load(client: MarinerClient) async {
-        guard !isLoading else { return }
+        loadGeneration += 1
+        let generation = loadGeneration
         isLoading = true
         errorMessage = nil
         loadMoreError = nil
-        // A first page replaces the current listing; a failed sort/load must
-        // never leave the previous sort's rows under the new sort label.
-        items = []
-        total = 0
-        nextCursor = nil
-
-        defer { isLoading = false }
+        defer {
+            if loadGeneration == generation {
+                isLoading = false
+            }
+        }
         do {
             let page = try await client.browse(
                 BrowseRequest(scope: scope, sorts: [sort], limit: pageSize, filter: filter.node)
             )
+            guard loadGeneration == generation else { return }
             items = page.items
             total = page.total
             nextCursor = page.nextCursor
             authExpired = false
         } catch MarinerError.unauthorized {
+            guard loadGeneration == generation else { return }
             authExpired = true
             errorMessage = (MarinerError.unauthorized as Error).localizedDescription
         } catch {
+            guard loadGeneration == generation else { return }
             errorMessage = error.localizedDescription
         }
     }
 
     public func setSort(_ newSort: BrowseSort, client: MarinerClient) async {
-        guard newSort != sort, !isLoading else { return }
+        guard newSort != sort else { return }
         sort = newSort
         await load(client: client)
     }
 
     public func setFilter(_ newFilter: BrowseFilter, client: MarinerClient) async {
-        guard newFilter != filter, !isLoading else { return }
+        guard newFilter != filter else { return }
         filter = newFilter
         await load(client: client)
     }
 
     public func loadMore(client: MarinerClient) async {
+        let generation = loadGeneration
         guard hasMore, !isLoading, !isLoadingMore else { return }
         isLoadingMore = true
         loadMoreError = nil
@@ -98,6 +102,7 @@ public final class BrowseStore {
         )
         do {
             let page = try await client.browse(request)
+            guard generation == loadGeneration else { return }
             append(page.items)
             total = page.total
             if page.items.isEmpty {
@@ -108,8 +113,10 @@ public final class BrowseStore {
             }
             authExpired = false
         } catch MarinerError.unauthorized {
+            guard generation == loadGeneration else { return }
             authExpired = true
         } catch {
+            guard generation == loadGeneration else { return }
             loadMoreError = error.localizedDescription
         }
     }

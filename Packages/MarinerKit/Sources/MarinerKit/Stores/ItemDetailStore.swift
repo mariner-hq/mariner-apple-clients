@@ -24,18 +24,16 @@ public final class ItemDetailStore {
         state = .loading
         technicalInfo = nil
         do {
-            let item = try await client.item(id: itemId)
+            async let itemTask = client.item(id: itemId)
+            async let technicalTask = Self.loadTechnicalInfo(itemId: itemId, client: client)
+            let item = try await itemTask
             state = .loaded(item)
             isFavorite = item.favorited
             favoriteError = nil
             authExpired = false
-            do {
-                technicalInfo = try await client.technicalInfo(itemId: itemId)
-            } catch MarinerError.unauthorized {
-                authExpired = true
-            } catch {
-                technicalInfo = nil
-            }
+            let technical = await technicalTask
+            technicalInfo = technical.info
+            if technical.unauthorized { authExpired = true }
         } catch MarinerError.unauthorized {
             authExpired = true
             state = .failed((MarinerError.unauthorized as Error).localizedDescription)
@@ -66,5 +64,18 @@ public final class ItemDetailStore {
 
     public func clearFavoriteError() {
         favoriteError = nil
+    }
+
+    private static func loadTechnicalInfo(
+        itemId: String,
+        client: MarinerClient
+    ) async -> (info: TechnicalInfo?, unauthorized: Bool) {
+        do {
+            return (try await client.technicalInfo(itemId: itemId), false)
+        } catch MarinerError.unauthorized {
+            return (nil, true)
+        } catch {
+            return (nil, false)
+        }
     }
 }

@@ -2,6 +2,8 @@ import MarinerKit
 import SwiftUI
 
 struct RoadmapView: View {
+    private static let roadmapURL = URL(string: "https://github.com/mariner-hq/mariner-docs/blob/main/docs/roadmap.md")
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
@@ -9,12 +11,11 @@ struct RoadmapView: View {
                     .font(.body)
                     .foregroundStyle(MarinerPalette.onSurfaceVariant)
                     .fixedSize(horizontal: false, vertical: true)
-                Link(
-                    "mariner-docs / roadmap",
-                    destination: URL(string: "https://github.com/mariner-hq/mariner-docs/blob/main/docs/roadmap.md")!
-                )
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(MarinerPalette.accent)
+                if let url = Self.roadmapURL {
+                    Link("mariner-docs / roadmap", destination: url)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(MarinerPalette.accent)
+                }
             }
             .padding(20)
             .frame(maxWidth: .infinity, alignment: .leading)

@@ -154,7 +154,7 @@ struct BrowseGridView: View {
                                     .font(.footnote.weight(.semibold))
                                     .foregroundStyle(MarinerPalette.textFoam)
                                     .padding(.horizontal, 12)
-                                    .frame(minHeight: 34)
+                                    .frame(minHeight: 44)
                                     .background(
                                         Capsule().fill(MarinerPalette.accent.opacity(0.18))
                                     )
@@ -231,10 +231,10 @@ struct BrowseGridView: View {
             }
         } label: {
             Image(systemName: "minus.circle.fill")
-                .font(.system(size: 22))
+                .font(MarinerTypography.iconTitle2Regular)
                 .foregroundStyle(MarinerPalette.error)
                 .background(Circle().fill(MarinerPalette.background).padding(2))
-                .frame(width: 36, height: 36)
+                .frame(width: 44, height: 44)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(strings.collections.remove)

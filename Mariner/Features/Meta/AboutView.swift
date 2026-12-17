@@ -2,6 +2,8 @@ import MarinerKit
 import SwiftUI
 
 struct AboutView: View {
+    private static let repositoryURL = URL(string: "https://github.com/mariner-hq/mariner")
+
     var body: some View {
         ScrollView {
             VStack(spacing: 18) {
@@ -10,7 +12,7 @@ struct AboutView: View {
                     .scaledToFit()
                     .frame(width: 84, height: 84)
                 Text("Mariner")
-                    .font(.system(size: 30, weight: .bold))
+                    .font(MarinerTypography.screenTitle)
                     .foregroundStyle(MarinerPalette.textFoam)
                 Text(strings.login.tagline)
                     .font(.subheadline)
@@ -25,12 +27,11 @@ struct AboutView: View {
                             .font(.subheadline)
                             .foregroundStyle(MarinerPalette.onSurfaceVariant)
                             .fixedSize(horizontal: false, vertical: true)
-                        Link(
-                            "github.com/mariner-hq/mariner",
-                            destination: URL(string: "https://github.com/mariner-hq/mariner")!
-                        )
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(MarinerPalette.accent)
+                        if let url = Self.repositoryURL {
+                            Link("github.com/mariner-hq/mariner", destination: url)
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(MarinerPalette.accent)
+                        }
                     }
                 }
                 Text(strings.version(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.1.0"))

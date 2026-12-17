@@ -86,6 +86,58 @@ struct LocaleTests {
         }
     }
 
+
+    @Test("format placeholders match English across every locale")
+    func placeholderParity() {
+        func collect(_ value: Any, path: String = "") -> [String: String] {
+            var results: [String: String] = [:]
+            for child in Mirror(reflecting: value).children {
+                let name = path + "." + (child.label ?? "?")
+                if let text = child.value as? String {
+                    results[name] = text
+                } else if type(of: child.value) != String.self {
+                    results.merge(collect(child.value, path: name)) { _, new in new }
+                }
+            }
+            return results
+        }
+        func placeholders(_ text: String) -> [String] {
+            var result: [String] = []
+            let chars = Array(text)
+            var index = 0
+            while index + 1 < chars.count {
+                if chars[index] == "%" {
+                    let next = chars[index + 1]
+                    if next == "%" {
+                        index += 2
+                        continue
+                    }
+                    if next == "@" || next == "d" || next == "f" || next == "s" {
+                        result.append("%\(next)")
+                        index += 2
+                        continue
+                    }
+                }
+                index += 1
+            }
+            return result
+        }
+        let english = collect(AppStrings.english)
+        for locale in AppLocale.allCases where locale != .en {
+            let catalog = collect(AppStrings.forLocale(locale))
+            for (path, englishValue) in english {
+                guard let localized = catalog[path] else {
+                    Issue.record("missing \(locale.rawValue)\(path)")
+                    continue
+                }
+                #expect(
+                    placeholders(localized) == placeholders(englishValue),
+                    "\(locale.rawValue)\(path) placeholders differ"
+                )
+            }
+        }
+    }
+
     @Test("parses the locale boot script and rejects malformed scripts")
     func bootScript() throws {
         let script = #"window.__MARINER_LOCALE__={"serverDefault":"de","acceptLanguage":"fr-CA,fr;q=0.9","profileLanguage":"es"};"#

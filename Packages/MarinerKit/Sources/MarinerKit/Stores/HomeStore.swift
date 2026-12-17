@@ -1,24 +1,25 @@
 import Foundation
-import MarinerKit
 import Observation
 
 /// Loads and holds the server-ordered home feed for the signed-in viewer.
 /// One request (`GET /api/v1/home`) feeds Home and the Libraries tab.
 @MainActor
 @Observable
-final class HomeStore {
-    enum State {
+public final class HomeStore {
+    public enum State: Sendable {
         case idle
         case loading
         case loaded(HomeResponse)
         case failed(String)
     }
 
-    private(set) var state: State = .idle
+    public private(set) var state: State = .idle
     /// Set when a request returns 401 so the shell can return to sign-in.
-    private(set) var authExpired = false
+    public private(set) var authExpired = false
 
-    func load(client: MarinerClient, force: Bool = false) async {
+    public init() {}
+
+    public func load(client: MarinerClient, force: Bool = false) async {
         if !force, case .loaded = state { return }
         if case .loading = state { return }
 
@@ -48,7 +49,7 @@ final class HomeStore {
         }
     }
 
-    func refresh(client: MarinerClient) async {
+    public func refresh(client: MarinerClient) async {
         await load(client: client, force: true)
     }
 }

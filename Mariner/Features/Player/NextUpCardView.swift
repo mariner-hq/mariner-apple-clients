@@ -39,7 +39,7 @@ struct NextUpCardView: View {
                             .font(.footnote.weight(.semibold))
                             .foregroundStyle(MarinerPalette.onPrimary)
                             .padding(.horizontal, 12)
-                            .frame(minHeight: 36)
+                            .frame(minHeight: 44)
                             .background(
                                 RoundedRectangle(cornerRadius: 8, style: .continuous)
                                     .fill(MarinerPalette.accent)
@@ -53,7 +53,7 @@ struct NextUpCardView: View {
                             .font(.footnote.weight(.semibold))
                             .foregroundStyle(MarinerPalette.textFoam)
                             .padding(.horizontal, 12)
-                            .frame(minHeight: 36)
+                            .frame(minHeight: 44)
                             .background(
                                 RoundedRectangle(cornerRadius: 8, style: .continuous)
                                     .fill(MarinerPalette.surfaceContainerHigh)
