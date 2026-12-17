@@ -105,7 +105,7 @@ extension AppStrings {
             trailers: "Trailers",
             playback: "Reprodução"
         ),
-        more: More(search: "Buscar", genres: "Gêneros", people: "Pessoas", favorites: "Favoritos", collections: "Coleções"),
+        more: More(search: "Buscar", genres: "Gêneros", people: "Pessoas", favorites: "Favoritos", collections: "Coleções", activity: "Atividade"),
         search: Search(
             title: "Buscar",
             placeholder: "Buscar títulos e pessoas",
@@ -157,6 +157,12 @@ extension AppStrings {
             rename: "Renomear",
             save: "Salvar",
             cancel: "Cancelar"
+        ),
+        activity: Activity(
+            title: "Atividade",
+            couldNotLoad: "Não foi possível carregar a atividade",
+            emptyTitle: "Ainda sem atividade",
+            emptyMessage: "Eventos de biblioteca, reprodução e conta aparecerão aqui."
         ),
         account: Account(
             title: "Conta",

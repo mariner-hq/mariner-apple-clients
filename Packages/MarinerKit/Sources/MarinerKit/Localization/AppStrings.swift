@@ -36,6 +36,14 @@ public struct AppStrings: Sendable {
         public let people: String
         public let favorites: String
         public let collections: String
+        public let activity: String
+    }
+
+    public struct Activity: Sendable {
+        public let title: String
+        public let couldNotLoad: String
+        public let emptyTitle: String
+        public let emptyMessage: String
     }
 
     public struct Collections: Sendable {
@@ -266,6 +274,7 @@ public struct AppStrings: Sendable {
     public let people: People
     public let favorites: Favorites
     public let collections: Collections
+    public let activity: Activity
     public let account: Account
     public let player: Player
     public let errors: Errors
@@ -446,7 +455,7 @@ public struct AppStrings: Sendable {
             trailers: "Trailers",
             playback: "Playback"
         ),
-        more: More(search: "Search", genres: "Genres", people: "People", favorites: "Favorites", collections: "Collections"),
+        more: More(search: "Search", genres: "Genres", people: "People", favorites: "Favorites", collections: "Collections", activity: "Activity"),
         search: Search(
             title: "Search",
             placeholder: "Search titles and people",
@@ -498,6 +507,12 @@ public struct AppStrings: Sendable {
             rename: "Rename",
             save: "Save",
             cancel: "Cancel"
+        ),
+        activity: Activity(
+            title: "Activity",
+            couldNotLoad: "Could not load activity",
+            emptyTitle: "No activity yet",
+            emptyMessage: "Library, playback and account events will appear here."
         ),
         account: Account(
             title: "Account",

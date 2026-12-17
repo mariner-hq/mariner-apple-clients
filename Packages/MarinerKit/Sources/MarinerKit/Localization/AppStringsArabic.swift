@@ -105,7 +105,7 @@ extension AppStrings {
             trailers: "الإعلانات",
             playback: "التشغيل"
         ),
-        more: More(search: "بحث", genres: "الأنواع", people: "الأشخاص", favorites: "المفضلة", collections: "المجموعات"),
+        more: More(search: "بحث", genres: "الأنواع", people: "الأشخاص", favorites: "المفضلة", collections: "المجموعات", activity: "النشاط"),
         search: Search(
             title: "بحث",
             placeholder: "ابحث عن العناوين والأشخاص",
@@ -157,6 +157,12 @@ extension AppStrings {
             rename: "إعادة تسمية",
             save: "حفظ",
             cancel: "إلغاء"
+        ),
+        activity: Activity(
+            title: "النشاط",
+            couldNotLoad: "تعذّر تحميل النشاط",
+            emptyTitle: "لا يوجد نشاط بعد",
+            emptyMessage: "ستظهر هنا أحداث المكتبة والتشغيل والحساب."
         ),
         account: Account(
             title: "الحساب",

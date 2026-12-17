@@ -43,6 +43,7 @@
 		F1BD35AB8993BE0A1F3405F3 /* RemoteImage.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA3C35BCDCA344775FA60C5C /* RemoteImage.swift */; };
 		F2C25F39D707D1A83570F349 /* MarinerKit in Frameworks */ = {isa = PBXBuildFile; productRef = E20738DD04B6B8738E28F5A2 /* MarinerKit */; };
 		F4F072B6159436CAC2A42E06 /* PeopleView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A2ECC38E14E325C58122581 /* PeopleView.swift */; };
+		F5554E724934237E3E68CAC8 /* ActivityView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B909E079000D37B0995DD5EB /* ActivityView.swift */; };
 		F5C1FC8470111E31AEF3D298 /* LoginView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 831285ECA27FFF0C41C68036 /* LoginView.swift */; };
 		FDD448011F88518E6CA35019 /* AppRoute.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000F0B3166D0D97DCAEECA62 /* AppRoute.swift */; };
 /* End PBXBuildFile section */
@@ -75,6 +76,7 @@
 		A7F88F8EC610C9640AD64845 /* PersonDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersonDetailView.swift; sourceTree = "<group>"; };
 		AFB024D8576CF4CA6BD241A8 /* AirPlayRouteButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AirPlayRouteButton.swift; sourceTree = "<group>"; };
 		B62CA300D67536BE2FA849F7 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		B909E079000D37B0995DD5EB /* ActivityView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActivityView.swift; sourceTree = "<group>"; };
 		BE15E3804F647CC38F09AAB6 /* PlayerSurfaceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerSurfaceView.swift; sourceTree = "<group>"; };
 		C1D9B0196EF6B2C4A9010624 /* CollectionsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CollectionsView.swift; sourceTree = "<group>"; };
 		D2F9F94E19D0A2906F659576 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
@@ -145,6 +147,14 @@
 				A9D00F9A321B5BC1B9E1DB73 /* Packages */,
 				BBBE8ECF34D2918784CF2D9E /* Products */,
 			);
+			sourceTree = "<group>";
+		};
+		62188098C63FD71627B041A8 /* Activity */ = {
+			isa = PBXGroup;
+			children = (
+				B909E079000D37B0995DD5EB /* ActivityView.swift */,
+			);
+			path = Activity;
 			sourceTree = "<group>";
 		};
 		6F6181D06DE5B1156D3FD9BF /* Shared */ = {
@@ -218,6 +228,7 @@
 			isa = PBXGroup;
 			children = (
 				0CA86C4D043C2DAEC8B80E0F /* Account */,
+				62188098C63FD71627B041A8 /* Activity */,
 				22473B9FF99D2340726FCC68 /* Auth */,
 				719EF2C402AE7D87A7544392 /* Browse */,
 				EB99123FE787F1A9BCD7640D /* Collections */,
@@ -369,6 +380,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				C51A1424CA8D63DD3E0EA029 /* AccountView.swift in Sources */,
+				F5554E724934237E3E68CAC8 /* ActivityView.swift in Sources */,
 				71B28DC22931CDDB60DBC8A2 /* AddToCollectionView.swift in Sources */,
 				C387C4022045FDA0D49F2AC5 /* AirPlayRouteButton.swift in Sources */,
 				FDD448011F88518E6CA35019 /* AppRoute.swift in Sources */,

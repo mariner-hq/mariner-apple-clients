@@ -270,6 +270,18 @@ public struct MarinerClient: Sendable {
         return try await send(request, as: UserProfile.self).value
     }
 
+    /// `GET /api/v1/activity-feed` -- paginated viewer activity entries.
+    public func activityFeed(page: Int = 0, perPage: Int = 50) async throws -> ActivityFeedResponse {
+        let request = try makeRequest(
+            path: "api/v1/activity-feed",
+            queryItems: [
+                URLQueryItem(name: "page", value: String(page)),
+                URLQueryItem(name: "per_page", value: String(perPage)),
+            ]
+        )
+        return try await send(request, as: ActivityFeedResponse.self).value
+    }
+
     /// `GET /api/v1/collections` -- viewer's collections with member counts.
     public func collections(containsItemId: String? = nil, containsShowId: String? = nil) async throws -> [CollectionSummary] {
         var query: [URLQueryItem] = []

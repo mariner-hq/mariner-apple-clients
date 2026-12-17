@@ -45,6 +45,8 @@ struct AppRouteView: View {
                 initialSort: .titleAsc,
                 client: client
             )
+        case .activity:
+            ActivityView(client: client)
         }
     }
 }
