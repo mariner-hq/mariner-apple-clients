@@ -5,6 +5,47 @@ import Testing
 @Suite("Party room stream")
 @MainActor
 struct PartyRoomStreamTests {
+    @Test("lobby handles a 401 during reconnect resync and stops")
+    func unauthorizedResync() async {
+        let source = FakePartyEventSource()
+        source.streams = [
+            { fakePartyStream(events: []) },
+            { fakePartyStream(events: [.ended(reason: "unexpected reconnect")]) },
+        ]
+        source.fetchResults = [.failure(MarinerError.unauthorized)]
+        let store = PartiesStore()
+        await store.startStream(
+            id: "p1", source: source, policy: PartyReconnectPolicy(initialDelay: 0)
+        )?.value
+        #expect(store.authExpired)
+        #expect(!store.isStreaming)
+        #expect(source.streamIds == ["p1"])
+        #expect(source.fetchIds == ["p1"])
+    }
+
+    @Test("a stopped resync cannot expire a new lobby stream even with the same room id")
+    func staleResync() async {
+        let gate = PlaybackSuspension()
+        let source = FakePartyEventSource()
+        source.fetchSuspension = gate
+        source.fetchResults = [.failure(MarinerError.unauthorized)]
+        let store = PartiesStore()
+        let old = store.startStream(
+            id: "p1", source: source, policy: PartyReconnectPolicy(initialDelay: 0)
+        )
+        await gate.waitUntilSuspended()
+        store.stopStream()
+        let next = FakePartyEventSource()
+        next.streams = [{ fakePartyStream(events: [.ended(reason: "done")]) }]
+        let current = store.startStream(id: "p1", source: next)
+        gate.resume()
+        await old?.value
+        await current?.value
+        #expect(!store.authExpired)
+        #expect(store.endedReason == "done")
+        #expect(!store.isStreaming)
+    }
+
     @Test("reconnects with exponential backoff and resyncs the room")
     func reconnectsAndResyncs() async {
         let source = FakePartyEventSource()

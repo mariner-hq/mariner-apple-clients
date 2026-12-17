@@ -29,6 +29,7 @@ public final class PlayerExtrasPoller {
                     onMarkers(response)
                     if !response.isAnalysisPending { return }
                 } catch MarinerError.unauthorized {
+                    guard !Task.isCancelled else { return }
                     onUnauthorized()
                     return
                 } catch {
@@ -60,6 +61,7 @@ public final class PlayerExtrasPoller {
                         return
                     }
                 } catch MarinerError.unauthorized {
+                    guard !Task.isCancelled else { return }
                     onUnauthorized()
                     return
                 } catch {

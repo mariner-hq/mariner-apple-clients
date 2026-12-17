@@ -2,6 +2,30 @@ import Foundation
 import Testing
 @testable import MarinerKit
 
+/// One deterministic suspension point. Even cancellation cannot finish the
+/// operation until the test explicitly returns the late result.
+@MainActor
+final class PlaybackSuspension {
+    private let entered = AsyncStream<Void>.makeStream()
+    private var continuation: CheckedContinuation<Void, Never>?
+
+    func suspend() async {
+        await withCheckedContinuation { continuation in
+            self.continuation = continuation
+            entered.continuation.finish()
+        }
+    }
+
+    func waitUntilSuspended() async {
+        for await _ in entered.stream {}
+    }
+
+    func resume() {
+        continuation?.resume()
+        continuation = nil
+    }
+}
+
 @MainActor
 final class FakePlaybackPlayer: PlaybackPlayer {
     var eventHandler: (@MainActor (PlaybackPlayerEvent) -> Void)?
@@ -10,6 +34,8 @@ final class FakePlaybackPlayer: PlaybackPlayer {
     var hasItem = false
     var isExternalPlaybackAllowed = false
     var assetDuration: Double?
+    var seekSuspension: PlaybackSuspension?
+    var durationSuspension: PlaybackSuspension?
     var installed: [(url: URL, headers: [String: String])] = []
     var playCalls = 0
     var pauseCalls = 0
@@ -40,6 +66,7 @@ final class FakePlaybackPlayer: PlaybackPlayer {
     func seek(toSeconds seconds: Double) async {
         seekCalls.append(seconds)
         currentTimeSeconds = seconds
+        await seekSuspension?.suspend()
     }
 
     func seekNow(toSeconds seconds: Double) {
@@ -53,6 +80,7 @@ final class FakePlaybackPlayer: PlaybackPlayer {
 
     func assetDurationSeconds(for url: URL) async -> Double? {
         assetDurationRequests.append(url)
+        await durationSuspension?.suspend()
         return assetDuration
     }
 }
@@ -62,6 +90,10 @@ final class FakePlaybackService: PlaybackService {
     var streamURLResult: URL?
     var headers: [String: String] = [:]
     var startResults: [Result<HlsSession, Error>] = []
+    var startSuspension: PlaybackSuspension?
+    var playlistSuspension: PlaybackSuspension?
+    var endSuspension: PlaybackSuspension?
+    var saveSuspension: PlaybackSuspension?
     var startCalls: [(itemId: String, startSeconds: Double, clientSessionId: String)] = []
     var waitPaths: [String] = []
     var waitError: Error?
@@ -83,11 +115,14 @@ final class FakePlaybackService: PlaybackService {
     ) async throws -> HlsSession {
         startCalls.append((itemId, startSeconds, clientSessionId))
         guard !startResults.isEmpty else { throw MarinerError.invalidResponse }
-        return try startResults.removeFirst().get()
+        let result = startResults.removeFirst()
+        await startSuspension?.suspend()
+        return try result.get()
     }
 
     func waitForPlaylist(path: String) async throws {
         waitPaths.append(path)
+        await playlistSuspension?.suspend()
         if let waitError { throw waitError }
     }
 
@@ -103,6 +138,7 @@ final class FakePlaybackService: PlaybackService {
 
     func endHlsSession(sessionId: String, clientSessionId: String) async throws {
         endCalls.append((sessionId, clientSessionId))
+        await endSuspension?.suspend()
         if let endError { throw endError }
     }
 
@@ -112,6 +148,7 @@ final class FakePlaybackService: PlaybackService {
         duration: Double
     ) async throws {
         savedStates.append((itemId, position, duration))
+        await saveSuspension?.suspend()
         if let saveError { throw saveError }
     }
 }
@@ -121,10 +158,12 @@ final class FakePartyEventSource: PartyEventSource {
     var fetchResults: [Result<PartyDetail, Error>] = []
     var streams: [() -> AsyncThrowingStream<PartyRoomEvent, Error>] = []
     var fetchIds: [String] = []
+    var fetchSuspension: PlaybackSuspension?
     var streamIds: [String] = []
 
     func fetchParty(id: String) async throws -> PartyDetail {
         fetchIds.append(id)
+        await fetchSuspension?.suspend()
         guard !fetchResults.isEmpty else { throw MarinerError.invalidResponse }
         return try fetchResults.removeFirst().get()
     }

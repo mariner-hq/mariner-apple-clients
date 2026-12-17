@@ -4,14 +4,29 @@ import Foundation
 /// ticks, persists final positions on end/close, and never stacks requests.
 @MainActor
 public final class PlaybackProgressRecorder {
-    private var lastSavedPosition: Double = -1
-    private var isSaving = false
+    // The throttle belongs to the item; the serial writer spans item changes.
+    private final class Item {
+        var savedPosition: Double = -1
+        var savedFinal = false
+    }
+
+    private struct Write {
+        let item: Item
+        let position: Double
+        let final: Bool
+        let save: @MainActor () async throws -> Void
+        let onUnauthorized: @MainActor () -> Void
+    }
+
+    private var item = Item()
+    private var pending: [Write] = []
+    private var drain: Task<Void, Never>?
 
     public init() {}
 
     public func reset() {
-        lastSavedPosition = -1
-        isSaving = false
+        item = Item()
+        pending.removeAll { !$0.final }
     }
 
     @discardableResult
@@ -66,10 +81,11 @@ public final class PlaybackProgressRecorder {
         save: @escaping @MainActor () async throws -> Void,
         onUnauthorized: @escaping @MainActor () -> Void
     ) -> Task<Void, Never>? {
-        guard !isSaving, duration > 0, position > 0 else { return nil }
-        guard abs(position - lastSavedPosition) >= 5 else { return nil }
+        guard duration > 0, position > 0 else { return nil }
+        guard drain != nil || abs(position - item.savedPosition) >= 5 else { return nil }
         return record(
             position: position,
+            final: false,
             save: save,
             onUnauthorized: onUnauthorized
         )
@@ -86,6 +102,7 @@ public final class PlaybackProgressRecorder {
         guard duration > 0 else { return nil }
         return record(
             position: position,
+            final: true,
             save: save,
             onUnauthorized: onUnauthorized
         )
@@ -94,20 +111,41 @@ public final class PlaybackProgressRecorder {
     @discardableResult
     private func record(
         position: Double,
+        final: Bool,
         save: @escaping @MainActor () async throws -> Void,
         onUnauthorized: @escaping @MainActor () -> Void
     ) -> Task<Void, Never> {
-        lastSavedPosition = position
-        isSaving = true
-        return Task { [weak self] in
-            defer { self?.isSaving = false }
-            do {
-                try await save()
-            } catch MarinerError.unauthorized {
-                onUnauthorized()
-            } catch {
-                MarinerLog.playback.info("Playback progress save failed transiently")
-            }
+        // Only the latest unsent tick matters. A final write is a barrier,
+        // including across reset when autoplay advances to another item.
+        if let last = pending.last, !last.final {
+            pending.removeLast()
         }
+        pending.append(Write(
+            item: item, position: position, final: final,
+            save: save, onUnauthorized: onUnauthorized
+        ))
+        if let drain { return drain }
+        let task = Task {
+            while !pending.isEmpty {
+                let write = pending.removeFirst()
+                let item = write.item
+                guard write.final || abs(write.position - item.savedPosition) >= 5 else { continue }
+                // End and close often report the same position. Only skip
+                // the second attempt after the first one actually succeeded.
+                if write.final, item.savedFinal, write.position == item.savedPosition { continue }
+                do {
+                    try await write.save()
+                    item.savedPosition = write.position
+                    item.savedFinal = write.final
+                } catch MarinerError.unauthorized {
+                    if self.item === item { write.onUnauthorized() }
+                } catch {
+                    MarinerLog.playback.info("Playback progress save failed transiently")
+                }
+            }
+            drain = nil
+        }
+        drain = task
+        return task
     }
 }

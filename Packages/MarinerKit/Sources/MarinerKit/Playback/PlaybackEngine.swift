@@ -24,11 +24,15 @@ public final class PlaybackEngine {
     @ObservationIgnored private let player: any PlaybackPlayer
     @ObservationIgnored private var service: (any PlaybackService)?
     @ObservationIgnored private let recordsProgress: Bool
-    @ObservationIgnored private let clientSessionId: String
+    @ObservationIgnored private var clientSessionId: String
     @ObservationIgnored private let progressRecorder = PlaybackProgressRecorder()
     @ObservationIgnored private var machine = PlaybackStateMachine()
     @ObservationIgnored private var source: PlaybackSource?
-    @ObservationIgnored private var ownedHLSSessionId: String?
+    @ObservationIgnored private var reader: PlaybackHLSReader?
+    @ObservationIgnored private var sourceGeneration = 0
+    @ObservationIgnored private var interrupted = false
+    @ObservationIgnored private var didReachEnd = false
+    @ObservationIgnored private var initialSeekInFlight = false
     @ObservationIgnored private var itemId = ""
     @ObservationIgnored private var pendingSeekContentSeconds: Double = 0
     @ObservationIgnored private var pendingSeekThreshold: Double = 0
@@ -46,11 +50,6 @@ public final class PlaybackEngine {
         self.service = service
         self.recordsProgress = recordsProgress
         self.clientSessionId = clientSessionId
-        player.eventHandler = { [weak self] event in
-            Task { @MainActor [weak self] in
-                await self?.handle(event)
-            }
-        }
     }
 
     public var sourceKind: PlaybackSourceKind? { source?.kind }
@@ -70,59 +69,45 @@ public final class PlaybackEngine {
     /// Ends any prior owned session, clears the player and resets to a new
     /// loading state for `itemId`.
     public func prepareForLoad(itemId: String) async {
-        await cleanup(endSession: true)
+        guard !Task.isCancelled else { return }
+        if !tornDown, source != nil, position > 0 {
+            _ = recordProgress(final: true)
+        }
+        let release = detach()
         resetForLoad(itemId: itemId)
+        await release?.value
     }
 
     public func cleanup(endSession: Bool) async {
+        await detach(endSession: endSession)?.value
+    }
+
+    /// Invalidate before any suspension. A previous DELETE or seek can then
+    /// finish without clearing the replacement's state.
+    private func detach(endSession: Bool = true) -> Task<Void, Never>? {
+        sourceGeneration += 1
+        initialSeekInFlight = false
+        player.eventHandler = nil
         player.clearItem()
-        if endSession {
-            await endOwnedSession()
-        } else {
-            ownedHLSSessionId = nil
-        }
+        isPlaying = false
+        isBuffering = false
         source = nil
         currentSessionId = nil
+        defer { reader = nil }
+        return endSession ? reader?.release() : nil
     }
 
     @discardableResult
     public func tearDown() -> Task<Void, Never>? {
         guard !tornDown else { return nil }
         tornDown = true
-        let finalPosition = position
-        let finalDuration = duration
-        let finalItemId = itemId
-        let finalSessionId = ownedHLSSessionId
-        let sessionClientId = clientSessionId
-        let activeService = service
-        let shouldRecordFinal = recordsProgress
-            && finalDuration > 0
-            && finalPosition > 0
-            && !finalItemId.isEmpty
-        ownedHLSSessionId = nil
-        currentSessionId = nil
-        source = nil
-        player.clearItem()
-        if shouldRecordFinal, let activeService {
-            progressRecorder.recordFinal(
-                position: finalPosition,
-                duration: finalDuration,
-                save: {
-                    try await activeService.savePlaybackState(
-                        itemId: finalItemId,
-                        position: finalPosition,
-                        duration: finalDuration
-                    )
-                },
-                onUnauthorized: { [weak self] in self?.markAuthExpired() }
-            )
-        }
-        guard let finalSessionId, let activeService else { return nil }
-        return Task { @MainActor in
-            try? await activeService.endHlsSession(
-                sessionId: finalSessionId,
-                clientSessionId: sessionClientId
-            )
+        interrupted = false
+        let final = position > 0 ? recordProgress(final: true) : nil
+        let release = detach()
+        guard let final else { return release }
+        return Task {
+            await final.value
+            await release?.value
         }
     }
 
@@ -134,10 +119,11 @@ public final class PlaybackEngine {
 
     private func resetForLoad(itemId: String) {
         tornDown = false
+        interrupted = false
+        didReachEnd = false
         progressRecorder.reset()
         self.itemId = itemId
         source = nil
-        ownedHLSSessionId = nil
         currentSessionId = nil
         position = 0
         duration = 0
@@ -152,6 +138,18 @@ public final class PlaybackEngine {
     }
 
     // MARK: - Starting sources
+
+    private func beginSource() -> Int {
+        _ = detach()
+        didReachEnd = false
+        isBuffering = true
+        transition(.loading)
+        return sourceGeneration
+    }
+
+    private func isCurrent(_ generation: Int) -> Bool {
+        generation == sourceGeneration && !tornDown && !Task.isCancelled
+    }
 
     public func start(
         plan: PlaybackPlan,
@@ -187,7 +185,8 @@ public final class PlaybackEngine {
         guard let url = service?.streamURL(itemId: itemId) else {
             throw MarinerError.invalidServerAddress
         }
-        guard !tornDown, !Task.isCancelled else { return }
+        guard !tornDown, !Task.isCancelled, self.itemId == itemId else { return }
+        _ = beginSource()
         let total = max(knownDuration, 0)
         duration = total
         position = clampedPosition(resume)
@@ -198,8 +197,7 @@ public final class PlaybackEngine {
             source: source,
             volume: volume,
             pendingSeekContent: position,
-            pendingSeekThreshold: 0,
-            shouldPlay: true
+            pendingSeekThreshold: 0
         )
     }
 
@@ -212,25 +210,36 @@ public final class PlaybackEngine {
         guard let service else {
             throw MarinerError.invalidServerAddress
         }
-        let session = try await service.startHlsSession(
-            itemId: itemId,
-            startSeconds: resume,
-            clientSessionId: clientSessionId
-        )
-        ownedHLSSessionId = session.sessionId
-        currentSessionId = session.sessionId
-        let total = max(
-            session.durationSeconds > 0 ? session.durationSeconds : knownDuration,
-            0
-        )
-        duration = total
-        position = clampedPosition(resume)
-        windowStart = session.startSeconds
-        guard !tornDown, !Task.isCancelled else { return }
-        try await service.waitForPlaylist(path: session.masterPlaylistUrl)
-        guard !tornDown, !Task.isCancelled else { return }
-        guard let url = service.resolvedURL(forPath: session.masterPlaylistUrl) else {
-            throw MarinerError.invalidServerAddress
+        guard !tornDown, !Task.isCancelled, self.itemId == itemId else { return }
+        let generation = beginSource()
+        // A shared session may be returned again before the previous reader's
+        // DELETE completes. Never reuse that registration for its replacement.
+        let reader = PlaybackHLSReader(service: service, clientId: clientSessionId)
+        clientSessionId = UUID().uuidString
+        self.reader = reader
+        let session: HlsSession
+        let url: URL
+        do {
+            session = try await reader.start(itemId: itemId, resume: resume)
+            guard isCurrent(generation) else { throw CancellationError() }
+            currentSessionId = session.sessionId
+            duration = max(session.durationSeconds > 0 ? session.durationSeconds : knownDuration, 0)
+            position = clampedPosition(resume)
+            windowStart = session.startSeconds
+            try await service.waitForPlaylist(path: session.masterPlaylistUrl)
+            guard isCurrent(generation) else { throw CancellationError() }
+            guard let resolved = service.resolvedURL(forPath: session.masterPlaylistUrl) else {
+                throw MarinerError.invalidServerAddress
+            }
+            url = resolved
+        } catch {
+            if sourceGeneration == generation {
+                self.reader = nil
+                currentSessionId = nil
+            }
+            await reader.release()?.value
+            guard isCurrent(generation) else { return }
+            throw error
         }
         let source = PlaybackSource.hls(
             url: url,
@@ -241,15 +250,15 @@ public final class PlaybackEngine {
             source: source,
             volume: volume,
             pendingSeekContent: nil,
-            pendingSeekThreshold: 0,
-            shouldPlay: true
+            pendingSeekThreshold: 0
         )
     }
 
     public func startOffline(url: URL, volume: Float?) async {
         guard !tornDown, !Task.isCancelled else { return }
+        let generation = beginSource()
         let loadedDuration = await player.assetDurationSeconds(for: url)
-        guard !tornDown, !Task.isCancelled else { return }
+        guard isCurrent(generation) else { return }
         if let loadedDuration, loadedDuration.isFinite, loadedDuration > 0 {
             duration = loadedDuration
         }
@@ -261,8 +270,7 @@ public final class PlaybackEngine {
             source: source,
             volume: volume,
             pendingSeekContent: nil,
-            pendingSeekThreshold: 0,
-            shouldPlay: true
+            pendingSeekThreshold: 0
         )
     }
 
@@ -275,6 +283,8 @@ public final class PlaybackEngine {
         guard let service else {
             throw MarinerError.invalidServerAddress
         }
+        guard !tornDown, !Task.isCancelled, phase != .ended else { return }
+        let generation = beginSource()
         currentSessionId = session.sessionId
         windowStart = session.sessionStartSeconds
         self.duration = max(duration, 0)
@@ -283,8 +293,14 @@ public final class PlaybackEngine {
         pendingSeekThreshold = 0.25
         shouldPlayWhenReady = transport.playing
         let path = "/api/v1/hls/\(session.sessionId)/master.m3u8"
-        try await service.waitForPlaylist(path: path)
-        guard !tornDown, !Task.isCancelled else { return }
+        do {
+            try await service.waitForPlaylist(path: path)
+        } catch {
+            guard isCurrent(generation) else { return }
+            currentSessionId = nil
+            throw error
+        }
+        guard isCurrent(generation) else { return }
         guard let url = service.resolvedURL(forPath: path) else {
             throw MarinerError.invalidServerAddress
         }
@@ -297,8 +313,7 @@ public final class PlaybackEngine {
             source: source,
             volume: volume,
             pendingSeekContent: pendingSeekContentSeconds,
-            pendingSeekThreshold: 0.25,
-            shouldPlay: shouldPlayWhenReady
+            pendingSeekThreshold: 0.25
         )
     }
 
@@ -306,21 +321,16 @@ public final class PlaybackEngine {
         source: PlaybackSource,
         volume: Float?,
         pendingSeekContent: Double?,
-        pendingSeekThreshold: Double,
-        shouldPlay: Bool
+        pendingSeekThreshold: Double
     ) {
         self.source = source
         windowStart = source.windowStart
         duration = max(source.contentDuration, 0)
-        if source.ownsServerSession, let sessionId = source.sessionId {
-            ownedHLSSessionId = sessionId
-        }
         if let sessionId = source.sessionId {
             currentSessionId = sessionId
         }
         pendingSeekContentSeconds = pendingSeekContent ?? 0
         self.pendingSeekThreshold = pendingSeekThreshold
-        shouldPlayWhenReady = shouldPlay
         if let volume {
             currentVolume = volume
             player.setVolume(volume)
@@ -328,13 +338,20 @@ public final class PlaybackEngine {
         let request = source.kind == .offline ? nil : service?.mediaRequest(for: source.url)
         isBuffering = true
         transition(.loading)
+        let generation = sourceGeneration
+        player.eventHandler = { [weak self] event in
+            Task { @MainActor [weak self] in
+                guard let self, self.isCurrent(generation) else { return }
+                await self.handle(event)
+            }
+        }
         player.install(url: request?.url ?? source.url, headers: request?.headers ?? [:])
     }
 
     // MARK: - Player events
 
     public func handle(_ event: PlaybackPlayerEvent) async {
-        guard !tornDown else { return }
+        guard !tornDown, !didReachEnd, source != nil, phase == .loading || phase == .ready else { return }
         switch event {
         case let .itemStatus(status, message):
             switch status {
@@ -357,21 +374,28 @@ public final class PlaybackEngine {
     }
 
     private func itemBecameReady() async {
-        guard !tornDown else { return }
+        guard !initialSeekInFlight else { return }
+        let generation = sourceGeneration
         if duration <= 0 {
             let seconds = player.itemDurationSeconds
             if seconds.isFinite, seconds > 0 {
                 duration = seconds
             }
         }
-        let pending = pendingSeekContentSeconds
-        pendingSeekContentSeconds = 0
-        let target = timebase.playerTime(forContentSeconds: pending)
+        let target = timebase.playerTime(forContentSeconds: pendingSeekContentSeconds)
         if target > pendingSeekThreshold {
+            initialSeekInFlight = true
             await player.seek(toSeconds: target)
-            guard !tornDown else { return }
+            guard isCurrent(generation), phase.failureMessage == nil, !didReachEnd else { return }
+            initialSeekInFlight = false
+            // A newer room snapshot may have arrived while AVPlayer sought.
+            let latest = timebase.playerTime(forContentSeconds: pendingSeekContentSeconds)
+            if abs(latest - target) > pendingSeekThreshold {
+                player.seekNow(toSeconds: latest)
+            }
         }
-        if shouldPlayWhenReady {
+        pendingSeekContentSeconds = 0
+        if shouldPlayWhenReady && !interrupted {
             player.play()
         }
         isBuffering = false
@@ -380,6 +404,7 @@ public final class PlaybackEngine {
     }
 
     private func applyTimeControl(_ status: PlaybackPlayerTimeControlStatus) {
+        guard !interrupted || status == .paused else { return }
         switch status {
         case .playing:
             isPlaying = true
@@ -396,12 +421,13 @@ public final class PlaybackEngine {
     }
 
     private func timeDidMove(to playerSeconds: Double) async {
-        guard !tornDown, playerSeconds.isFinite else { return }
+        guard !tornDown, !initialSeekInFlight, pendingSeekContentSeconds == 0,
+              playerSeconds.isFinite else { return }
         position = timebase.contentTime(fromPlayerSeconds: playerSeconds)
         if isBuffering { isBuffering = false }
         transition(.itemReady)
         onPresentationChanged?()
-        await maybeSaveProgress()
+        await recordProgress(final: false)?.value
     }
 
     private func failPlayback(message: String?) {
@@ -412,15 +438,14 @@ public final class PlaybackEngine {
 
     private func playbackEnded() async {
         guard !tornDown else { return }
+        didReachEnd = true
+        shouldPlayWhenReady = false
         isPlaying = false
         isBuffering = false
         if duration > 0 {
             position = duration
         }
-        let progressTask = recordFinalProgress(
-            position: position,
-            duration: duration
-        )
+        let progressTask = recordProgress(final: true)
         onPresentationChanged?()
         onPlaybackEnded?()
         if let progressTask {
@@ -433,9 +458,17 @@ public final class PlaybackEngine {
     public func togglePlayback() {
         guard phase == .ready else { return }
         if isPlaying {
-            player.pause()
+            pause()
             return
         }
+        play()
+    }
+
+    public func play() {
+        guard !tornDown, phase == .ready || phase == .loading else { return }
+        didReachEnd = false
+        shouldPlayWhenReady = true
+        guard phase == .ready, !interrupted else { return }
         if duration > 0, position >= duration - 0.5 {
             player.seekNow(toSeconds: 0)
             position = 0
@@ -445,11 +478,38 @@ public final class PlaybackEngine {
     }
 
     public func pause() {
+        shouldPlayWhenReady = false
         player.pause()
     }
 
+    /// Audio interruptions suspend the local renderer only. User commands
+    /// and room snapshots can still change the desired state while suspended.
+    public func beginInterruption() {
+        guard !tornDown, !interrupted else { return }
+        interrupted = true
+        player.pause()
+        isPlaying = false
+        onPresentationChanged?()
+    }
+
+    public func endInterruption(shouldResume: Bool) {
+        guard interrupted else { return }
+        interrupted = false
+        guard shouldResume else {
+            shouldPlayWhenReady = false
+            return
+        }
+        if shouldPlayWhenReady, phase == .ready, player.hasItem {
+            player.play()
+        }
+    }
+
     public func setLocalPlayback(_ play: Bool) {
+        guard !tornDown, phase == .ready || phase == .loading else { return }
+        shouldPlayWhenReady = play
+        guard !interrupted, phase == .ready else { return }
         if play {
+            didReachEnd = false
             player.play()
             isPlaying = true
         } else {
@@ -460,8 +520,11 @@ public final class PlaybackEngine {
     }
 
     public func setAuthoritativePosition(_ seconds: Double, playing: Bool? = nil) {
-        guard seconds.isFinite else { return }
+        guard !tornDown, phase != .ended, seconds.isFinite else { return }
         position = max(0, seconds)
+        if phase == .loading {
+            pendingSeekContentSeconds = position
+        }
         if let playing {
             shouldPlayWhenReady = playing
         }
@@ -469,13 +532,20 @@ public final class PlaybackEngine {
     }
 
     public func seekPlayer(toPlayerSeconds seconds: Double) async {
-        guard !tornDown, seconds.isFinite else { return }
+        guard !tornDown, !Task.isCancelled, player.hasItem, seconds.isFinite else { return }
         await player.seek(toSeconds: seconds)
     }
 
     public func seek(toContentSeconds target: Double) async {
-        guard target.isFinite, player.hasItem, !tornDown else { return }
+        guard target.isFinite, player.hasItem, !tornDown, !Task.isCancelled else { return }
+        didReachEnd = false
         let clamped = max(0, min(duration > 0 ? duration : target, target))
+        if initialSeekInFlight {
+            pendingSeekContentSeconds = clamped
+            position = clamped
+            onPresentationChanged?()
+            return
+        }
         position = clamped
         onPresentationChanged?()
         switch source?.kind {
@@ -498,45 +568,20 @@ public final class PlaybackEngine {
     }
 
     private func restartHls(at contentPosition: Double) async {
-        guard let source, source.kind == .hls, let service else { return }
-        let item = itemId
-        let knownDuration = duration
-        await cleanup(endSession: true)
+        guard source?.kind == .hls else { return }
+        let release = detach()
+        let generation = sourceGeneration
         isBuffering = true
         transition(.loading)
-        position = contentPosition
+        await release?.value
+        guard isCurrent(generation) else { return }
         do {
-            let session = try await service.startHlsSession(
-                itemId: item,
-                startSeconds: contentPosition,
-                clientSessionId: clientSessionId
+            try await startHls(
+                itemId: itemId,
+                resume: contentPosition,
+                knownDuration: duration,
+                volume: currentVolume
             )
-            ownedHLSSessionId = session.sessionId
-            currentSessionId = session.sessionId
-            guard !tornDown, !Task.isCancelled else { return }
-            windowStart = session.startSeconds
-            if session.durationSeconds > 0 {
-                duration = session.durationSeconds
-            }
-            try await service.waitForPlaylist(path: session.masterPlaylistUrl)
-            guard !tornDown, !Task.isCancelled else { return }
-            guard let url = service.resolvedURL(forPath: session.masterPlaylistUrl) else {
-                throw MarinerError.invalidServerAddress
-            }
-            let newSource = PlaybackSource.hls(
-                url: url,
-                session: session,
-                knownDuration: knownDuration
-            )
-            install(
-                source: newSource,
-                volume: currentVolume,
-                pendingSeekContent: nil,
-                pendingSeekThreshold: 0,
-                shouldPlay: true
-            )
-            position = contentPosition
-            onPresentationChanged?()
         } catch is CancellationError {
             // The view went away mid-restart.
         } catch {
@@ -573,60 +618,30 @@ public final class PlaybackEngine {
     }
 
     public func endRoom() {
+        _ = detach()
+        shouldPlayWhenReady = false
         transition(.end)
     }
 
     // MARK: - Progress
 
-    private func maybeSaveProgress() async {
-        guard recordsProgress,
-              !tornDown,
-              duration > 0,
-              position > 0,
-              !itemId.isEmpty,
-              let service
-        else { return }
-        let savedPosition = position
-        let savedDuration = duration
-        let savedItemId = itemId
-        let task = progressRecorder.recordIfNeeded(
-            position: savedPosition,
-            duration: savedDuration,
-            save: {
-                try await service.savePlaybackState(
-                    itemId: savedItemId,
-                    position: savedPosition,
-                    duration: savedDuration
-                )
-            },
-            onUnauthorized: { [weak self] in self?.markAuthExpired() }
-        )
-        if let task {
-            await task.value
-        }
-    }
-
-    private func recordFinalProgress(
-        position: Double,
-        duration: Double
-    ) -> Task<Void, Never>? {
+    private func recordProgress(final: Bool) -> Task<Void, Never>? {
         guard recordsProgress,
               duration > 0,
               !itemId.isEmpty,
               let service
         else { return nil }
-        let savedItemId = itemId
-        return progressRecorder.recordFinal(
-            position: position,
-            duration: duration,
-            save: {
-                try await service.savePlaybackState(
-                    itemId: savedItemId,
-                    position: position,
-                    duration: duration
-                )
-            },
-            onUnauthorized: { [weak self] in self?.markAuthExpired() }
+        let save: @MainActor () async throws -> Void = { [itemId, position, duration] in
+            try await service.savePlaybackState(itemId: itemId, position: position, duration: duration)
+        }
+        let unauthorized: @MainActor () -> Void = { [weak self] in self?.markAuthExpired() }
+        if final {
+            return progressRecorder.recordFinal(
+                position: position, duration: duration, save: save, onUnauthorized: unauthorized
+            )
+        }
+        return progressRecorder.recordIfNeeded(
+            position: position, duration: duration, save: save, onUnauthorized: unauthorized
         )
     }
 
@@ -636,16 +651,6 @@ public final class PlaybackEngine {
         let nonnegative = max(0, target.isFinite ? target : 0)
         guard duration > 0 else { return nonnegative }
         return min(nonnegative, duration)
-    }
-
-    private func endOwnedSession() async {
-        guard let sessionId = ownedHLSSessionId else { return }
-        ownedHLSSessionId = nil
-        guard let service else { return }
-        try? await service.endHlsSession(
-            sessionId: sessionId,
-            clientSessionId: clientSessionId
-        )
     }
 
     private func transition(_ event: PlaybackPhaseEvent) {

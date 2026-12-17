@@ -76,9 +76,12 @@ public final class AVPlaybackPlayer: PlaybackPlayer {
         let asset = PlaybackAssetFactory.makeAsset(url: url, headers: headers)
         let item = AVPlayerItem(asset: asset)
         player.replaceCurrentItem(with: item)
+        // Queued observer callbacks must retain this installation's handler,
+        // never look up the replacement item's handler when they run.
+        let emit = eventHandler
         bridge.observeItem(
             item,
-            onStatus: { [weak self] status, message in
+            onStatus: { status, message in
                 let mapped: PlaybackPlayerItemStatus
                 switch status {
                 case .unknown:
@@ -90,18 +93,18 @@ public final class AVPlaybackPlayer: PlaybackPlayer {
                 @unknown default:
                     mapped = .unknown
                 }
-                self?.eventHandler?(.itemStatus(mapped, message: message))
+                emit?(.itemStatus(mapped, message: message))
             },
-            onEnd: { [weak self] in
-                self?.eventHandler?(.reachedEnd)
+            onEnd: {
+                emit?(.reachedEnd)
             },
-            onFailure: { [weak self] message in
-                self?.eventHandler?(.playbackFailed(message: message))
+            onFailure: { message in
+                emit?(.playbackFailed(message: message))
             }
         )
         bridge.observePlayer(
             player,
-            onTimeControl: { [weak self] status in
+            onTimeControl: { status in
                 let mapped: PlaybackPlayerTimeControlStatus
                 switch status {
                 case .paused:
@@ -113,10 +116,10 @@ public final class AVPlaybackPlayer: PlaybackPlayer {
                 @unknown default:
                     mapped = .paused
                 }
-                self?.eventHandler?(.timeControl(mapped))
+                emit?(.timeControl(mapped))
             },
-            onTime: { [weak self] seconds in
-                self?.eventHandler?(.timeMoved(seconds))
+            onTime: { seconds in
+                emit?(.timeMoved(seconds))
             }
         )
     }

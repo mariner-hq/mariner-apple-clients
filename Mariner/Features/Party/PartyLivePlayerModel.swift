@@ -27,6 +27,9 @@ final class PartyLivePlayerModel {
     @ObservationIgnored private let playbackPlayer: AVPlaybackPlayer
     @ObservationIgnored private var roomStream: PartyRoomStream?
     @ObservationIgnored private var streamTask: Task<Void, Never>?
+    @ObservationIgnored private var attachmentTask: Task<Void, Never>?
+    @ObservationIgnored private var seekTask: Task<Void, Never>?
+    @ObservationIgnored private var generation = 0
     @ObservationIgnored private var leftParty = false
     @ObservationIgnored private let systemIntegration = PlayerSystemIntegration()
 
@@ -67,10 +70,15 @@ final class PartyLivePlayerModel {
     var avPlayer: AVPlayer { playbackPlayer.avPlayer }
 
     func load() async {
+        guard !Task.isCancelled, !leftParty else { return }
+        stopStream()
+        systemIntegration.stop()
+        let generation = generation
         await engine.prepareForLoad(itemId: "")
+        guard isCurrent(generation) else { return }
         do {
             let fetched = try await client.party(id: partyId)
-            guard !Task.isCancelled, !engine.isTornDown else { return }
+            guard isCurrent(generation) else { return }
             detail = fetched
             configureSystemIntegration()
             guard let transport = fetched.transport,
@@ -79,56 +87,43 @@ final class PartyLivePlayerModel {
                 engine.fail(message: strings.party.endedNote)
                 return
             }
-            try await attach(session: session, transport: transport, duration: fetched.durationSeconds)
+            // Room snapshots must stay authoritative while the initial
+            // playlist is still warming up.
             startStream()
+            try await attach(session: session, transport: transport, duration: fetched.durationSeconds)
         } catch is CancellationError {
             // The view went away mid-load; teardown owns cleanup.
         } catch {
-            guard !engine.isTornDown, !Task.isCancelled else { return }
+            guard isCurrent(generation) else { return }
             engine.fail(error)
         }
     }
 
     func togglePlayback() async {
-        let target = !isPlaying
-        engine.setLocalPlayback(target)
-        await sendControl(target ? .play : .pause)
+        await sendControl(detail?.transport?.playing == true ? .pause : .play)
     }
 
     func skip(by seconds: Double) async {
         let target = max(0, min(duration > 0 ? duration : position + seconds, position + seconds))
-        engine.setAuthoritativePosition(target)
         await sendControl(.seek(position: target))
     }
 
     func sendChat(_ text: String) async {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        do {
+        await perform {
             try await client.sendPartyChat(id: partyId, kind: .text, body: trimmed)
-            actionError = nil
-        } catch MarinerError.unauthorized {
-            engine.markAuthExpired()
-        } catch {
-            actionError = error.localizedDescription
         }
     }
 
     func sendReaction(_ emoji: String) async {
-        do {
+        await perform {
             try await client.sendPartyChat(id: partyId, kind: .reaction, body: emoji)
-            actionError = nil
-        } catch MarinerError.unauthorized {
-            engine.markAuthExpired()
-        } catch {
-            actionError = error.localizedDescription
         }
     }
 
     func leaveAndTearDown() async {
-        stopStream()
-        _ = engine.tearDown()
-        systemIntegration.stop()
+        tearDown()
         guard !leftParty else { return }
         leftParty = true
         try? await client.leaveParty(id: partyId)
@@ -155,7 +150,16 @@ final class PartyLivePlayerModel {
         )
     }
 
+    private func isCurrent(_ generation: Int) -> Bool {
+        self.generation == generation && !Task.isCancelled && !engine.isTornDown
+    }
+
     private func stopStream() {
+        generation += 1
+        attachmentTask?.cancel()
+        attachmentTask = nil
+        seekTask?.cancel()
+        seekTask = nil
         streamTask?.cancel()
         streamTask = nil
         roomStream?.stop()
@@ -165,7 +169,6 @@ final class PartyLivePlayerModel {
     // MARK: - Room events and transport sync
 
     private func startStream() {
-        stopStream()
         let stream = PartyRoomStream(
             partyId: partyId,
             source: ClientPartyEventSource(client: client),
@@ -177,6 +180,7 @@ final class PartyLivePlayerModel {
             },
             onUnauthorized: { [weak self] in
                 self?.engine.markAuthExpired()
+                self?.tearDown()
             }
         )
         roomStream = stream
@@ -221,13 +225,14 @@ final class PartyLivePlayerModel {
                 self.detail = detail.appendingChat(message)
             }
         case .ended:
+            stopStream()
             engine.endRoom()
-            roomStream?.stop()
-            streamTask?.cancel()
+            systemIntegration.stop()
         }
     }
 
     private func sync(_ transport: PartyTransport) {
+        seekTask?.cancel()
         let directive = PartyTransportSyncPlanner.directive(
             transport: transport,
             attachedSessionId: engine.currentSessionId,
@@ -242,8 +247,10 @@ final class PartyLivePlayerModel {
             return
         case let .attach(session, transport):
             let duration = engine.duration
-            Task { [weak self] in
-                guard let self else { return }
+            attachmentTask?.cancel()
+            attachmentTask = Task { [weak self] in
+                guard let self, !Task.isCancelled,
+                      self.detail?.transport?.session?.sessionId == session.sessionId else { return }
                 do {
                     try await self.attach(
                         session: session,
@@ -251,7 +258,8 @@ final class PartyLivePlayerModel {
                         duration: duration
                     )
                 } catch {
-                    MarinerLog.playback.error("Party stream re-attach failed")
+                    guard !Task.isCancelled else { return }
+                    self.engine.fail(error)
                 }
             }
         case let .update(update):
@@ -260,7 +268,7 @@ final class PartyLivePlayerModel {
                 playing: update.playing
             )
             if let target = update.seekPlayerSeconds {
-                Task { [weak self] in
+                seekTask = Task { [weak self] in
                     await self?.engine.seekPlayer(toPlayerSeconds: target)
                 }
             }
@@ -271,12 +279,23 @@ final class PartyLivePlayerModel {
     }
 
     private func sendControl(_ action: PartyControlAction) async {
-        do {
+        await perform {
             try await client.controlParty(id: partyId, action: action)
+        }
+    }
+
+    private func perform(_ action: () async throws -> Void) async {
+        let generation = generation
+        guard isCurrent(generation), engine.phase != .ended else { return }
+        do {
+            try await action()
+            guard isCurrent(generation) else { return }
             actionError = nil
         } catch MarinerError.unauthorized {
+            guard isCurrent(generation) else { return }
             engine.markAuthExpired()
         } catch {
+            guard isCurrent(generation) else { return }
             actionError = error.localizedDescription
         }
     }
@@ -284,15 +303,11 @@ final class PartyLivePlayerModel {
     private func configureSystemIntegration() {
         systemIntegration.start(
             player: avPlayer,
-            onPlay: { [weak self] in
-                Task { @MainActor [weak self] in await self?.sendControl(.play) }
-            },
-            onPause: { [weak self] in
-                Task { @MainActor [weak self] in await self?.sendControl(.pause) }
-            },
-            onSeek: { [weak self] target in
-                Task { @MainActor [weak self] in await self?.sendControl(.seek(position: target)) }
-            }
+            engine: engine,
+            onPlay: { [weak self] in await self?.sendControl(.play) },
+            onPause: { [weak self] in await self?.sendControl(.pause) },
+            onToggle: { [weak self] in await self?.togglePlayback() },
+            onSeek: { [weak self] target in await self?.sendControl(.seek(position: target)) }
         )
     }
 

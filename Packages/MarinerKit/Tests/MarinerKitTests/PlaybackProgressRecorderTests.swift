@@ -4,6 +4,60 @@ import Testing
 @Suite("Playback progress recorder with injected save")
 @MainActor
 struct PlaybackProgressRecorderTests {
+    @Test("busy recorder coalesces ticks and preserves final writes across reset")
+    func coalesces() async throws {
+        let recorder = PlaybackProgressRecorder()
+        let gate = PlaybackSuspension()
+        var calls: [Int] = []
+        let firstTask = recorder.recordIfNeeded(position: 10, duration: 100, save: {
+            calls.append(10)
+            await gate.suspend()
+        }, onUnauthorized: {})
+        let first = try #require(firstTask)
+        await gate.waitUntilSuspended()
+        for value in [20, 30, 40] {
+            recorder.recordIfNeeded(position: Double(value), duration: 100, save: {
+                calls.append(value)
+            }, onUnauthorized: {})
+        }
+        gate.resume()
+        await first.value
+        #expect(calls == [10, 40])
+
+        let second = PlaybackSuspension()
+        recorder.recordIfNeeded(position: 50, duration: 100, save: {
+            calls.append(50)
+            await second.suspend()
+            throw MarinerError.unauthorized
+        }, onUnauthorized: { Issue.record("stale authorization callback") })
+        await second.waitUntilSuspended()
+        recorder.recordIfNeeded(position: 55, duration: 100, save: { calls.append(55) }, onUnauthorized: {})
+        recorder.recordFinal(position: 56, duration: 100, save: { calls.append(56) }, onUnauthorized: {})
+        recorder.reset()
+        let lastTask = recorder.recordIfNeeded(
+            position: 56, duration: 100, save: { calls.append(156) }, onUnauthorized: {}
+        )
+        let last = try #require(lastTask)
+        second.resume()
+        await last.value
+        #expect(calls == [10, 40, 50, 56, 156])
+    }
+
+    @Test("failed progress does not advance the throttle")
+    func retries() async throws {
+        let recorder = PlaybackProgressRecorder()
+        var attempts = 0
+        for _ in 0..<2 {
+            let attempt = recorder.recordIfNeeded(position: 10, duration: 100, save: {
+                attempts += 1
+                if attempts == 1 { throw MarinerError.transport("offline") }
+            }, onUnauthorized: {})
+            let task = try #require(attempt)
+            await task.value
+        }
+        #expect(attempts == 2)
+    }
+
     @Test("throttles periodic saves and always persists final progress")
     func throttlesAndPersistsFinal() async {
         let recorder = PlaybackProgressRecorder()

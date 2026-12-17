@@ -5,17 +5,11 @@ extension PlayerModel {
     func configureSystemIntegration() {
         systemIntegration.start(
             player: avPlayer,
-            onPlay: { [weak self] in
-                self?.togglePlayback()
-            },
-            onPause: { [weak self] in
-                self?.engine.pause()
-            },
-            onSeek: { [weak self] target in
-                Task { @MainActor [weak self] in
-                    await self?.seek(to: target)
-                }
-            }
+            engine: engine,
+            onPlay: { [weak self] in self?.engine.play() },
+            onPause: { [weak self] in self?.engine.pause() },
+            onToggle: { [weak self] in self?.togglePlayback() },
+            onSeek: { [weak self] target in await self?.seek(to: target) }
         )
         updateSystemNowPlaying()
     }

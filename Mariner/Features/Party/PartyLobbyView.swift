@@ -30,6 +30,7 @@ struct PartyLobbyView: View {
         .marinerDetailChrome(title: strings.party.title)
         .task(id: partyId) {
             await store.loadDetail(id: partyId, client: client)
+            guard !Task.isCancelled else { return }
             if store.detail?.seat(for: myUserId) != nil {
                 store.startStream(id: partyId, client: client)
             }

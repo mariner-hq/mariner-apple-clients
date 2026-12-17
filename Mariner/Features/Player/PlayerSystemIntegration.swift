@@ -1,27 +1,34 @@
 import AVFoundation
 import Foundation
 import MediaPlayer
+import MarinerKit
 
 /// Owns AVFoundation system integration for playback: audio session category
 /// and interruptions, lock-screen remote commands and Now Playing metadata.
 @MainActor
 final class PlayerSystemIntegration {
-    private weak var player: AVPlayer?
+    private weak var engine: PlaybackEngine?
+    private var generation = 0
     private var interruptionObserver: NSObjectProtocol?
     private var remoteCommandTargets: [(MPRemoteCommand, Any)] = []
-    private var onPlay: () -> Void = {}
-    private var onPause: () -> Void = {}
-    private var onSeek: (Double) -> Void = { _ in }
+    private var onPlay: () async -> Void = {}
+    private var onPause: () async -> Void = {}
+    private var onToggle: () async -> Void = {}
+    private var onSeek: (Double) async -> Void = { _ in }
 
     func start(
         player: AVPlayer,
-        onPlay: @escaping () -> Void,
-        onPause: @escaping () -> Void,
-        onSeek: @escaping (Double) -> Void
+        engine: PlaybackEngine,
+        onPlay: @escaping () async -> Void,
+        onPause: @escaping () async -> Void,
+        onToggle: @escaping () async -> Void,
+        onSeek: @escaping (Double) async -> Void
     ) {
-        self.player = player
+        generation += 1
+        self.engine = engine
         self.onPlay = onPlay
         self.onPause = onPause
+        self.onToggle = onToggle
         self.onSeek = onSeek
 
         let session = AVAudioSession.sharedInstance()
@@ -41,6 +48,9 @@ final class PlayerSystemIntegration {
     }
 
     func stop() {
+        guard engine != nil else { return }
+        generation += 1
+        engine = nil
         removeRemoteCommands()
         if let interruptionObserver {
             NotificationCenter.default.removeObserver(interruptionObserver)
@@ -73,6 +83,7 @@ final class PlayerSystemIntegration {
     }
 
     private func observeInterruptions() {
+        let generation = generation
         if let interruptionObserver {
             NotificationCenter.default.removeObserver(interruptionObserver)
         }
@@ -84,6 +95,7 @@ final class PlayerSystemIntegration {
             let rawType = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
             let rawOptions = notification.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
             Task { @MainActor [weak self] in
+                guard self?.generation == generation else { return }
                 self?.handleInterruption(rawType: rawType, rawOptions: rawOptions)
             }
         }
@@ -95,12 +107,10 @@ final class PlayerSystemIntegration {
         }
         switch type {
         case .began:
-            player?.pause()
+            engine?.beginInterruption()
         case .ended:
             let options = AVAudioSession.InterruptionOptions(rawValue: rawOptions)
-            if options.contains(.shouldResume) {
-                player?.play()
-            }
+            engine?.endInterruption(shouldResume: options.contains(.shouldResume))
         @unknown default:
             break
         }
@@ -108,22 +118,26 @@ final class PlayerSystemIntegration {
 
     private func configureRemoteCommands() {
         removeRemoteCommands()
+        let generation = generation
         let center = MPRemoteCommandCenter.shared()
         let playToken = center.playCommand.addTarget { [weak self] _ in
             Task { @MainActor [weak self] in
-                self?.onPlay()
+                guard self?.generation == generation else { return }
+                await self?.onPlay()
             }
             return .success
         }
         let pauseToken = center.pauseCommand.addTarget { [weak self] _ in
             Task { @MainActor [weak self] in
-                self?.onPause()
+                guard self?.generation == generation else { return }
+                await self?.onPause()
             }
             return .success
         }
         let toggleToken = center.togglePlayPauseCommand.addTarget { [weak self] _ in
             Task { @MainActor [weak self] in
-                self?.onPlay()
+                guard self?.generation == generation else { return }
+                await self?.onToggle()
             }
             return .success
         }
@@ -133,7 +147,8 @@ final class PlayerSystemIntegration {
             }
             let target = positionEvent.positionTime
             Task { @MainActor [weak self] in
-                self?.onSeek(target)
+                guard self?.generation == generation else { return }
+                await self?.onSeek(target)
             }
             return .success
         }

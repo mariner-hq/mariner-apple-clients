@@ -79,6 +79,8 @@ public final class PartyRoomStream {
                     guard !stopped else { return }
                 }
             } catch MarinerError.unauthorized {
+                guard !Task.isCancelled, !stopped else { return }
+                stopped = true
                 onUnauthorized()
                 return
             } catch {
@@ -92,10 +94,18 @@ public final class PartyRoomStream {
                 return
             }
             backoff = policy.nextDelay(after: backoff)
-            if let fresh = try? await source.fetchParty(id: partyId),
-               !Task.isCancelled,
-               !stopped {
+            guard !Task.isCancelled, !stopped else { return }
+            do {
+                let fresh = try await source.fetchParty(id: partyId)
+                guard !Task.isCancelled, !stopped else { return }
                 onResync(fresh)
+            } catch MarinerError.unauthorized {
+                guard !Task.isCancelled, !stopped else { return }
+                stopped = true
+                onUnauthorized()
+                return
+            } catch {
+                MarinerLog.party.info("Party snapshot resync failed")
             }
         }
     }

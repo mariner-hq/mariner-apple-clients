@@ -32,6 +32,8 @@ final class PlayerModel {
     @ObservationIgnored private let playbackPlayer: AVPlaybackPlayer
     @ObservationIgnored var client: MarinerClient?
     @ObservationIgnored private var itemId = ""
+    @ObservationIgnored private var loadGeneration = 0
+    @ObservationIgnored private var subtitleGeneration = 0
     @ObservationIgnored private var subtitleCues: [VttCue] = []
     @ObservationIgnored private var extrasTask: Task<Void, Never>?
     @ObservationIgnored let systemIntegration = PlayerSystemIntegration()
@@ -84,12 +86,7 @@ final class PlayerModel {
     // MARK: - Lifecycle
 
     func load(itemId: String, client: MarinerClient) async {
-        cancelExtras()
-        resetPresentationForLoad()
-        await engine.prepareForLoad(itemId: itemId)
-        engine.configure(service: ClientPlaybackService(client: client))
-        self.client = client
-        self.itemId = itemId
+        guard let generation = await prepare(itemId: itemId, client: client) else { return }
 
         do {
             async let itemTask = client.item(id: itemId)
@@ -100,11 +97,10 @@ final class PlayerModel {
             let technical = try await techTask
             let savedState = try await stateTask
             let preferencesResponse = await preferencesTask
+            guard isCurrent(generation) else { return }
             settings = PlaybackPreferences(
                 response: preferencesResponse ?? PreferencesResponse(preferences: [])
             )
-            guard !Task.isCancelled, !engine.isTornDown else { return }
-
             item = loadedItem
             configureSystemIntegration()
             let plan = PlaybackPlanner.plan(for: technical)
@@ -133,16 +129,27 @@ final class PlayerModel {
                 knownDuration: knownDuration,
                 volume: Float(settings.defaultVolume) / 100
             )
+            guard isCurrent(generation) else { return }
             startExtras(itemId: itemId, client: client)
         } catch is CancellationError {
             // The view went away mid-load; teardown owns cleanup.
         } catch {
-            guard !engine.isTornDown, !Task.isCancelled else { return }
+            guard isCurrent(generation) else { return }
             engine.fail(error)
         }
     }
 
-    private func resetPresentationForLoad() {
+    private func isCurrent(_ generation: Int) -> Bool {
+        generation == loadGeneration && !engine.isTornDown && !Task.isCancelled
+    }
+
+    private func prepare(itemId: String, client: MarinerClient) async -> Int? {
+        guard !Task.isCancelled else { return nil }
+        loadGeneration += 1
+        subtitleGeneration += 1
+        let generation = loadGeneration
+        cancelExtras()
+        systemIntegration.stop()
         item = nil
         plan = nil
         subtitleTracks = []
@@ -160,6 +167,12 @@ final class PlayerModel {
         pendingStartDuration = 0
         offlineItem = nil
         offlineURL = nil
+        await engine.prepareForLoad(itemId: itemId)
+        guard isCurrent(generation) else { return nil }
+        engine.configure(service: ClientPlaybackService(client: client))
+        self.client = client
+        self.itemId = itemId
+        return generation
     }
 
     func resumeFromPrompt() async {
@@ -171,6 +184,7 @@ final class PlayerModel {
     }
 
     private func startPending(resume: Double) async {
+        let generation = loadGeneration
         guard let plan = pendingStartPlan, let client = pendingStartClient, !engine.isTornDown else { return }
         let knownDuration = pendingStartDuration
         resumePromptPosition = nil
@@ -185,16 +199,18 @@ final class PlayerModel {
                 knownDuration: knownDuration,
                 volume: Float(settings.defaultVolume) / 100
             )
+            guard isCurrent(generation) else { return }
             startExtras(itemId: itemId, client: client)
         } catch is CancellationError {
             // View went away while starting.
         } catch {
-            guard !Task.isCancelled else { return }
+            guard isCurrent(generation) else { return }
             engine.fail(error)
         }
     }
 
     func retry(client: MarinerClient) async {
+        guard !engine.isTornDown else { return }
         if let offlineItem, let offlineURL {
             await loadOffline(item: offlineItem, localURL: offlineURL, client: client)
         } else {
@@ -204,12 +220,7 @@ final class PlayerModel {
 
     /// Plays a locally saved copy without touching the network.
     func loadOffline(item: MediaItem, localURL: URL, client: MarinerClient) async {
-        cancelExtras()
-        resetPresentationForLoad()
-        await engine.prepareForLoad(itemId: item.id)
-        engine.configure(service: ClientPlaybackService(client: client))
-        self.client = client
-        itemId = item.id
+        guard await prepare(itemId: item.id, client: client) != nil else { return }
         offlineItem = item
         offlineURL = localURL
         self.item = item
@@ -224,6 +235,7 @@ final class PlayerModel {
     /// any server HLS session. Safe to call from `onDisappear`.
     func tearDown() {
         guard !engine.isTornDown else { return }
+        loadGeneration += 1
         cancelExtras()
         _ = engine.tearDown()
         systemIntegration.stop()
@@ -249,12 +261,14 @@ final class PlayerModel {
     }
 
     func playNext(client: MarinerClient) async {
-        guard let next = nextUp else { return }
+        guard !engine.isTornDown, let next = nextUp else { return }
         await load(itemId: next.id, client: client)
     }
 
     func selectSubtitle(_ id: String?, client: MarinerClient) async {
-        guard id != selectedSubtitleId else { return }
+        guard id != selectedSubtitleId, !Task.isCancelled, !engine.isTornDown else { return }
+        subtitleGeneration += 1
+        let request = subtitleGeneration
         selectedSubtitleId = id
         activeSubtitleText = nil
         subtitleCues = []
@@ -263,11 +277,12 @@ final class PlayerModel {
         }
         do {
             let vtt = try await client.subtitleVTT(itemId: itemId, trackId: id)
-            guard selectedSubtitleId == id, !engine.isTornDown else { return }
+            guard subtitleGeneration == request, !engine.isTornDown, !Task.isCancelled else { return }
             subtitleCues = WebVTT.parse(vtt)
             updateActiveSubtitle()
         } catch {
-            guard selectedSubtitleId == id else { return }
+            guard subtitleGeneration == request, !engine.isTornDown, !Task.isCancelled else { return }
+            if (error as? MarinerError)?.isUnauthorized == true { engine.markAuthExpired() }
             subtitleCues = []
             activeSubtitleText = nil
         }
@@ -282,8 +297,10 @@ final class PlayerModel {
     private func playbackEnded() {
         didFinish = true
         if settings.autoplayNext, let next = nextUp, let activeClient = client {
+            let generation = loadGeneration
             Task { [weak self] in
-                await self?.load(itemId: next.id, client: activeClient)
+                guard let self, self.isCurrent(generation) else { return }
+                await self.load(itemId: next.id, client: activeClient)
             }
         }
     }
@@ -309,6 +326,7 @@ final class PlayerModel {
     }
 
     private func loadExtras(itemId: String, client: MarinerClient) async {
+        guard !Task.isCancelled else { return }
         do {
             let tracks = try await client.subtitles(itemId: itemId)
             guard !engine.isTornDown, !Task.isCancelled else { return }
@@ -317,11 +335,14 @@ final class PlayerModel {
                 await selectSubtitle(defaultTrack.id, client: client)
             }
         } catch MarinerError.unauthorized {
+            guard !Task.isCancelled else { return }
             engine.markAuthExpired()
+            return
         } catch {
             // Subtitles are optional.
         }
 
+        guard !Task.isCancelled else { return }
         do {
             let response = try await client.markers(itemId: itemId)
             guard !engine.isTornDown, !Task.isCancelled else { return }
@@ -338,14 +359,17 @@ final class PlayerModel {
                 )
             }
         } catch MarinerError.unauthorized {
+            guard !Task.isCancelled else { return }
             engine.markAuthExpired()
+            return
         } catch {
             // Markers are optional (503 when not configured).
         }
 
+        guard !Task.isCancelled else { return }
         do {
             if let manifest = try await client.trickplayManifest(itemId: itemId) {
-                guard !engine.isTornDown else { return }
+                guard !Task.isCancelled else { return }
                 trickplay = manifest
             } else if !Task.isCancelled {
                 extrasPoller.startTrickplayPolling(
@@ -358,15 +382,23 @@ final class PlayerModel {
                     onUnauthorized: { [weak self] in self?.engine.markAuthExpired() }
                 )
             }
+        } catch MarinerError.unauthorized {
+            guard !Task.isCancelled else { return }
+            engine.markAuthExpired()
+            return
         } catch {
             // Trickplay is optional.
         }
 
+        guard !Task.isCancelled else { return }
         do {
             if let next = try await client.nextUp(itemId: itemId) {
-                guard !engine.isTornDown else { return }
+                guard !Task.isCancelled else { return }
                 nextUp = next
             }
+        } catch MarinerError.unauthorized {
+            guard !Task.isCancelled else { return }
+            engine.markAuthExpired()
         } catch {
             // Next-up is optional.
         }

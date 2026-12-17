@@ -20,7 +20,7 @@ public final class PlayerObservationBridge {
         onFailure: @escaping @MainActor (String?) -> Void
     ) {
         statusObservation?.invalidate()
-        statusObservation = item.observe(\.status, options: [.new]) { playerItem, _ in
+        statusObservation = item.observe(\.status, options: [.initial, .new]) { playerItem, _ in
             let status = playerItem.status
             let message = playerItem.error?.localizedDescription
             Task { @MainActor in

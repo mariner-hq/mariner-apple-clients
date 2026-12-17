@@ -2,7 +2,7 @@ import Foundation
 import Observation
 
 /// Watch-party list and lobby state. Lobby actions update the detail snapshot;
-/// the view polls while in the lobby so seats and ready state stay fresh.
+/// members follow the same room stream as the live player.
 @MainActor
 @Observable
 public final class PartiesStore {
@@ -20,59 +20,45 @@ public final class PartiesStore {
 
     @ObservationIgnored private var streamTask: Task<Void, Never>?
     @ObservationIgnored private var streamPartyId: String?
+    @ObservationIgnored private var roomStream: PartyRoomStream?
 
     public init() {}
 
-    /// Opens the room SSE for `id`, reconnecting with jittered backoff and
-    /// resyncing the detail snapshot after a dropped connection.
     public func startStream(id: String, client: MarinerClient) {
-        guard streamPartyId != id || streamTask == nil else { return }
+        startStream(id: id, source: ClientPartyEventSource(client: client))
+    }
+
+    @discardableResult
+    func startStream(
+        id: String,
+        source: any PartyEventSource,
+        policy: PartyReconnectPolicy = PartyReconnectPolicy()
+    ) -> Task<Void, Never>? {
+        guard streamPartyId != id || streamTask == nil else { return streamTask }
         stopStream()
         isStreaming = true
         endedReason = nil
         streamPartyId = id
+        let stream = PartyRoomStream(
+            partyId: id,
+            source: source,
+            policy: policy,
+            onEvent: { [weak self] in self?.apply($0) },
+            onResync: { [weak self] in self?.detail = $0 },
+            onUnauthorized: { [weak self] in self?.loadState.authExpired = true }
+        )
+        roomStream = stream
         streamTask = Task { [weak self] in
-            var backoff: UInt64 = 1
-            while !Task.isCancelled {
-                do {
-                    for try await event in client.partyEventStream(id: id) {
-                        guard !Task.isCancelled else { return }
-                        backoff = 1
-                        self?.apply(event)
-                        if self?.endedReason != nil { return }
-                    }
-                } catch MarinerError.unauthorized {
-                    self?.markStreamError(auth: true)
-                    break
-                } catch {
-                    if Task.isCancelled { return }
-                    MarinerLog.party.info("Party event stream dropped; reconnecting")
-                }
-                guard !Task.isCancelled, self?.streamPartyId == id, self?.endedReason == nil else {
-                    return
-                }
-                do {
-                    try await Task.sleep(for: .seconds(backoff))
-                } catch {
-                    return
-                }
-                backoff = min(backoff * 2, 10)
-                let resync = await StoreOperation.run { try await client.party(id: id) }
-                if let fresh = resync.value,
-                   !Task.isCancelled,
-                   self?.streamPartyId == id {
-                    self?.detail = fresh
-                } else if case .failure = resync {
-                    MarinerLog.party.info("Party snapshot resync failed")
-                } else if resync.isUnauthorized {
-                    MarinerLog.party.info("Party snapshot resync saw an expired session")
-                }
-            }
-            self?.streamDidFinish(id: id)
+            await stream.run()
+            guard self?.roomStream === stream else { return }
+            self?.stopStream()
         }
+        return streamTask
     }
 
     public func stopStream() {
+        roomStream?.stop()
+        roomStream = nil
         streamTask?.cancel()
         streamTask = nil
         streamPartyId = nil
@@ -103,17 +89,6 @@ public final class PartiesStore {
         }
     }
 
-    private func markStreamError(auth: Bool) {
-        if auth { loadState.authExpired = true }
-    }
-
-    private func streamDidFinish(id: String) {
-        guard streamPartyId == id else { return }
-        isStreaming = false
-        streamTask = nil
-        streamPartyId = nil
-    }
-
     public func load(client: MarinerClient) async {
         guard !loadState.isLoading else { return }
         loadState.beginLoad()
@@ -129,6 +104,7 @@ public final class PartiesStore {
         loadState.beginLoad()
         defer { loadState.finishLoad() }
         let outcome = await StoreOperation.run { try await client.party(id: id) }
+        guard !Task.isCancelled else { return }
         if let value = outcome.applyPrimary(to: &loadState) {
             detail = value
         }
@@ -138,6 +114,7 @@ public final class PartiesStore {
         guard !isActing, endedReason == nil else { return }
         if isStreaming { return }
         let outcome = await StoreOperation.run { try await client.party(id: id) }
+        guard !Task.isCancelled, !isStreaming, endedReason == nil else { return }
         switch outcome {
         case let .success(fresh):
             detail = fresh
