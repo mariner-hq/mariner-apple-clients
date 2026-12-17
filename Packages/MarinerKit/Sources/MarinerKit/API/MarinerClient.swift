@@ -1,0 +1,319 @@
+import Foundation
+
+/// Thin async/await client for the Mariner REST API.
+///
+/// Native clients authenticate with `Authorization: Bearer <token>` (the
+/// preferred credential in the server's OpenAPI description) and group their
+/// sessions under one device with the `X-Mariner-Device` header. The server
+/// token set is small and focused on the app's milestone; new endpoints are
+/// added here as typed methods with models mirroring `openapi/spec.json`.
+public struct MarinerClient: Sendable {
+    public let baseURL: URL
+    public let token: String?
+    public let deviceToken: String?
+    public let userAgent: String
+    private let session: URLSession
+
+    /// A 401 means different things depending on the endpoint: rejected
+    /// credentials on login, an expired/invalid session everywhere else.
+    private enum UnauthorizedContext {
+        case credentials
+        case session
+    }
+
+    public static var defaultUserAgent: String {
+        let os = ProcessInfo.processInfo.operatingSystemVersionString
+        #if os(iOS)
+        return "Mariner-iOS/0.1 (iPhone; iOS \(os))"
+        #elseif os(tvOS)
+        return "Mariner-tvOS/0.1 (Apple TV; tvOS \(os))"
+        #elseif os(macOS)
+        return "Mariner-macOS/0.1 (Macintosh; macOS \(os))"
+        #else
+        return "Mariner/0.1"
+        #endif
+    }
+
+    public init(
+        baseURL: URL,
+        token: String? = nil,
+        deviceToken: String? = nil,
+        session: URLSession = .mariner(),
+        userAgent: String = MarinerClient.defaultUserAgent
+    ) {
+        self.baseURL = baseURL
+        self.token = token
+        self.deviceToken = deviceToken
+        self.session = session
+        self.userAgent = userAgent
+    }
+
+    /// A copy of this client carrying freshly issued credentials.
+    public func authenticated(token: String, deviceToken: String?) -> MarinerClient {
+        MarinerClient(
+            baseURL: baseURL,
+            token: token,
+            deviceToken: deviceToken,
+            session: session,
+            userAgent: userAgent
+        )
+    }
+
+    // MARK: - Endpoints
+
+    /// `POST /api/v1/auth/login` — returns the session token, user, and the
+    /// server-issued device token when the response set one.
+    public func login(username: String, password: String) async throws -> LoginResult {
+        struct Body: Encodable {
+            let username: String
+            let password: String
+        }
+        let body = try JSONEncoder().encode(Body(username: username, password: password))
+        let request = try makeRequest(path: "api/v1/auth/login", method: "POST", body: body)
+        let (auth, response) = try await send(
+            request,
+            as: AuthResponse.self,
+            unauthorizedContext: .credentials
+        )
+        return LoginResult(auth: auth, deviceToken: Self.deviceToken(from: response))
+    }
+
+    /// `GET /api/v1/auth/me` — the signed-in account and its profile.
+    public func me() async throws -> User {
+        let request = try makeRequest(path: "api/v1/auth/me")
+        return try await send(request, as: User.self).value
+    }
+
+    /// `GET /api/v1/home` — the complete home feed in one request. Ordering is
+    /// server-owned (ADR-082); the client preserves it.
+    public func home() async throws -> HomeResponse {
+        let request = try makeRequest(path: "api/v1/home")
+        return try await send(request, as: HomeResponse.self).value
+    }
+
+    /// `POST /api/v1/auth/logout` — destroys the current session.
+    public func logout() async throws {
+        let request = try makeRequest(path: "api/v1/auth/logout", method: "POST")
+        _ = try await perform(request)
+    }
+
+    /// Fetches an authenticated artwork or image byte payload. Relative paths
+    /// (the DTOs rewrite artwork URLs to local `/api/v1/...` routes) resolve
+    /// against the server base URL. Absolute URLs on another host are fetched
+    /// without credentials so the session token never leaves the server.
+    public func fetchImageData(path: String) async throws -> Data {
+        let request = try makeImageRequest(path: path)
+        return try await perform(request).data
+    }
+
+    // MARK: - Transport
+
+    private func makeRequest(
+        path: String,
+        method: String = "GET",
+        queryItems: [URLQueryItem] = [],
+        body: Data? = nil
+    ) throws -> URLRequest {
+        guard let url = resolvedURL(path: path, queryItems: queryItems) else {
+            throw MarinerError.invalidServerAddress
+        }
+        var request = URLRequest(url: url)
+        request.httpMethod = method
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        if shouldAuthenticate(url) {
+            if let token = token?.trimmedNonEmpty {
+                request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            }
+            if let deviceToken = deviceToken?.trimmedNonEmpty {
+                request.setValue(deviceToken, forHTTPHeaderField: "X-Mariner-Device")
+            }
+        }
+        if let body {
+            request.httpBody = body
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+        return request
+    }
+
+    private func makeImageRequest(path: String) throws -> URLRequest {
+        guard let url = resolvedURL(path: path) else {
+            throw MarinerError.invalidServerAddress
+        }
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.setValue("*/*", forHTTPHeaderField: "Accept")
+        request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        if shouldAuthenticate(url), let token = token?.trimmedNonEmpty {
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        }
+        return request
+    }
+
+    private func resolvedURL(path: String, queryItems: [URLQueryItem] = []) -> URL? {
+        // Absolute URL from the server (for example a hotlinked headshot).
+        if let absolute = URL(string: path),
+           let scheme = absolute.scheme?.lowercased(),
+           (scheme == "http" || scheme == "https"),
+           absolute.host != nil {
+            return absolute
+        }
+
+        let base = baseURL.absoluteString.hasSuffix("/")
+            ? baseURL
+            : URL(string: baseURL.absoluteString + "/") ?? baseURL
+        let relative = path.hasPrefix("/") ? String(path.dropFirst()) : path
+        guard let url = URL(string: relative, relativeTo: base)?.absoluteURL else {
+            return nil
+        }
+        guard !queryItems.isEmpty,
+              var components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        else { return url }
+        components.queryItems = queryItems
+        return components.url
+    }
+
+    private func shouldAuthenticate(_ url: URL) -> Bool {
+        url.host == baseURL.host
+    }
+
+    private func send<T: Decodable>(
+        _ request: URLRequest,
+        as type: T.Type,
+        unauthorizedContext: UnauthorizedContext = .session
+    ) async throws -> (value: T, response: HTTPURLResponse) {
+        let (data, response) = try await perform(request, unauthorizedContext: unauthorizedContext)
+        let value = try Self.decode(type, from: data)
+        return (value, response)
+    }
+
+    private func perform(
+        _ request: URLRequest,
+        unauthorizedContext: UnauthorizedContext = .session
+    ) async throws -> (data: Data, response: HTTPURLResponse) {
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await session.data(for: request)
+        } catch let error as URLError {
+            throw MarinerError.transport(Self.message(for: error))
+        } catch {
+            throw MarinerError.transport(error.localizedDescription)
+        }
+
+        guard let http = response as? HTTPURLResponse else {
+            throw MarinerError.invalidResponse
+        }
+        guard (200..<300).contains(http.statusCode) else {
+            throw Self.mapError(
+                data: data,
+                response: http,
+                unauthorizedContext: unauthorizedContext
+            )
+        }
+        return (data, http)
+    }
+
+    private static func decode<T: Decodable>(_ type: T.Type, from data: Data) throws -> T {
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        do {
+            return try decoder.decode(type, from: data)
+        } catch {
+            throw MarinerError.decoding(String(describing: error))
+        }
+    }
+
+    private static func mapError(
+        data: Data,
+        response: HTTPURLResponse,
+        unauthorizedContext: UnauthorizedContext
+    ) -> MarinerError {
+        let status = response.statusCode
+        if status == 401 {
+            switch unauthorizedContext {
+            case .session:
+                return .unauthorized
+            case .credentials:
+                let body = try? JSONDecoder().decode(APIErrorBody.self, from: data)
+                return .server(
+                    status: status,
+                    code: body?.code,
+                    message: body?.message.trimmedNonEmpty ?? "Invalid username or password."
+                )
+            }
+        }
+        if status == 429 {
+            let retryAfter = response.value(forHTTPHeaderField: "Retry-After").flatMap(Int.init)
+            return .rateLimited(retryAfterSeconds: retryAfter)
+        }
+        let body = try? JSONDecoder().decode(APIErrorBody.self, from: data)
+        let message = body?.message.trimmedNonEmpty ?? "Request failed with status \(status)."
+        return .server(status: status, code: body?.code, message: message)
+    }
+
+    private static func message(for error: URLError) -> String {
+        switch error.code {
+        case .notConnectedToInternet, .networkConnectionLost:
+            "Could not reach the server. Check your connection and try again."
+        case .timedOut:
+            "The server took too long to respond."
+        case .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed:
+            "Could not connect to the server. Check the address and that Mariner is running."
+        case .secureConnectionFailed:
+            "The server answered without TLS. If it runs on local HTTP, use http:// instead of https://."
+        case .cancelled:
+            "The request was cancelled."
+        default:
+            error.localizedDescription
+        }
+    }
+
+    /// Extracts the `mariner_device` value from the login response cookies.
+    private static func deviceToken(from response: HTTPURLResponse) -> String? {
+        var headers: [String] = []
+        for (key, value) in response.allHeaderFields {
+            guard let key = key as? String,
+                  key.caseInsensitiveCompare("Set-Cookie") == .orderedSame
+            else { continue }
+            headers.append(String(describing: value))
+        }
+        if let combined = response.value(forHTTPHeaderField: "Set-Cookie") {
+            headers.append(combined)
+        }
+
+        let prefix = "mariner_device="
+        for header in headers {
+            for cookie in header.split(separator: ",") {
+                for segment in cookie.split(separator: ";") {
+                    let trimmed = segment.trimmingCharacters(in: .whitespaces)
+                    guard trimmed.hasPrefix(prefix) else { continue }
+                    let value = String(trimmed.dropFirst(prefix.count))
+                    if !value.isEmpty { return value }
+                }
+            }
+        }
+        return nil
+    }
+}
+
+extension URLSession {
+    /// Session configuration for Mariner: ephemeral cookies (the app sends
+    /// bearer tokens instead of relying on cookie storage), a shared URLCache
+    /// for artwork, and a 30-second request timeout.
+    public static func mariner() -> URLSession {
+        let configuration = URLSessionConfiguration.default
+        configuration.httpCookieStorage = nil
+        configuration.httpShouldSetCookies = false
+        configuration.httpCookieAcceptPolicy = .never
+        configuration.urlCache = URLCache(
+            memoryCapacity: 64 * 1024 * 1024,
+            diskCapacity: 256 * 1024 * 1024,
+            directory: nil
+        )
+        configuration.requestCachePolicy = .useProtocolCachePolicy
+        configuration.timeoutIntervalForRequest = 30
+        configuration.timeoutIntervalForResource = 120
+        return URLSession(configuration: configuration)
+    }
+}

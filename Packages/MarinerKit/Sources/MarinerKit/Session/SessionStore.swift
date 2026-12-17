@@ -1,0 +1,203 @@
+import Foundation
+import Observation
+
+/// Owns the signed-in session: restores it from Keychain, signs in against a
+/// Mariner server, validates it on launch, and clears it on sign-out or expiry.
+///
+/// Shared across platforms so iOS, macOS, and tvOS apps use one auth flow.
+@MainActor
+@Observable
+public final class SessionStore {
+    public struct Session: Sendable {
+        public let serverURL: URL
+        public let token: String
+        public let deviceToken: String?
+        public let user: User
+        public let client: MarinerClient
+
+        public init(
+            serverURL: URL,
+            token: String,
+            deviceToken: String?,
+            user: User,
+            client: MarinerClient
+        ) {
+            self.serverURL = serverURL
+            self.token = token
+            self.deviceToken = deviceToken
+            self.user = user
+            self.client = client
+        }
+    }
+
+    public enum SignOutReason: Sendable {
+        case userInitiated
+        case expired
+    }
+
+    public enum State: Sendable {
+        case signedOut
+        case signedIn(Session)
+    }
+
+    public private(set) var state: State
+    /// A one-line message for the login screen (expired session, sign-in
+    /// notices). Cleared on the next successful sign-in.
+    public private(set) var notice: String?
+
+    private let persistence: any SessionPersistence
+    private let urlSession: URLSession
+    private let userAgent: String
+    private var didValidateRestoredSession = false
+
+    public init(
+        persistence: any SessionPersistence = KeychainSessionPersistence(),
+        session: URLSession = .mariner(),
+        userAgent: String = MarinerClient.defaultUserAgent
+    ) {
+        self.persistence = persistence
+        self.urlSession = session
+        self.userAgent = userAgent
+
+        if let saved = persistence.load() {
+            let client = MarinerClient(
+                baseURL: saved.serverURL,
+                token: saved.token,
+                deviceToken: saved.deviceToken,
+                session: session,
+                userAgent: userAgent
+            )
+            self.state = .signedIn(
+                Session(
+                    serverURL: saved.serverURL,
+                    token: saved.token,
+                    deviceToken: saved.deviceToken,
+                    user: saved.user,
+                    client: client
+                )
+            )
+        } else {
+            self.state = .signedOut
+        }
+    }
+
+    public var currentSession: Session? {
+        if case let .signedIn(session) = state { return session }
+        return nil
+    }
+
+    /// Signs in against `serverAddress`. The token and device token are stored
+    /// through Keychain; the returned user is also cached for offline launch.
+    @discardableResult
+    public func signIn(serverAddress: String, username: String, password: String) async throws -> User {
+        guard let serverURL = ServerAddress.normalize(serverAddress) else {
+            throw MarinerError.invalidServerAddress
+        }
+        let trimmedUsername = username.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedUsername.isEmpty, !password.isEmpty else {
+            throw MarinerError.server(
+                status: 400,
+                code: "invalid_input",
+                message: "Enter your username and password."
+            )
+        }
+
+        let anonymous = MarinerClient(
+            baseURL: serverURL,
+            session: urlSession,
+            userAgent: userAgent
+        )
+        let result = try await anonymous.login(username: trimmedUsername, password: password)
+        let client = anonymous.authenticated(
+            token: result.auth.token,
+            deviceToken: result.deviceToken
+        )
+        let active = Session(
+            serverURL: serverURL,
+            token: result.auth.token,
+            deviceToken: result.deviceToken,
+            user: result.auth.user,
+            client: client
+        )
+
+        do {
+            try persistence.save(
+                PersistedSession(
+                    serverURL: serverURL,
+                    token: result.auth.token,
+                    deviceToken: result.deviceToken,
+                    user: result.auth.user
+                )
+            )
+        } catch {
+            notice = "Signed in, but this device could not remember your session."
+        }
+        if notice?.hasPrefix("Signed in") != true {
+            notice = nil
+        }
+        state = .signedIn(active)
+        return result.auth.user
+    }
+
+    /// Validates a restored session once per launch. A 401 signs the user out;
+    /// network failures keep the cached session usable offline.
+    public func validateRestoredSession() async {
+        guard !didValidateRestoredSession else { return }
+        didValidateRestoredSession = true
+        guard case let .signedIn(active) = state else { return }
+
+        do {
+            let user = try await active.client.me()
+            guard case let .signedIn(current) = state, current.token == active.token else { return }
+            let refreshed = Session(
+                serverURL: current.serverURL,
+                token: current.token,
+                deviceToken: current.deviceToken,
+                user: user,
+                client: current.client
+            )
+            state = .signedIn(refreshed)
+            try? persistence.save(
+                PersistedSession(
+                    serverURL: refreshed.serverURL,
+                    token: refreshed.token,
+                    deviceToken: refreshed.deviceToken,
+                    user: user
+                )
+            )
+        } catch MarinerError.unauthorized {
+            guard case let .signedIn(current) = state, current.token == active.token else { return }
+            expireSession()
+        } catch {
+            // Offline or server unreachable: keep the cached session.
+        }
+    }
+
+    /// Signs out and clears persisted credentials. The server logout call is
+    /// best-effort so sign-out works offline and never blocks the UI.
+    public func signOut() {
+        if case let .signedIn(active) = state {
+            let client = active.client
+            Task { try? await client.logout() }
+        }
+        persistence.clear()
+        notice = nil
+        state = .signedOut
+    }
+
+    /// Called when any API request returns 401.
+    public func handleUnauthorized() {
+        guard case .signedIn = state else { return }
+        expireSession()
+    }
+
+    public func clearNotice() {
+        notice = nil
+    }
+
+    private func expireSession() {
+        persistence.clear()
+        state = .signedOut
+        notice = "Your session expired. Sign in again."
+    }
+}

@@ -1,0 +1,56 @@
+name: Mariner
+options:
+  bundleIdPrefix: com.marinerhq
+  deploymentTarget:
+    iOS: "18.0"
+  createIntermediateGroups: true
+  developmentLanguage: en
+  xcodeVersion: "27.0"
+
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+
+packages:
+  MarinerKit:
+    path: Packages/MarinerKit
+
+targets:
+  Mariner:
+    type: application
+    platform: iOS
+    deploymentTarget: "18.0"
+    sources:
+      - path: Mariner
+    dependencies:
+      - package: MarinerKit
+        product: MarinerKit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.marinerhq.mariner
+        PRODUCT_NAME: Mariner
+        INFOPLIST_FILE: Mariner/Resources/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SUPPORTS_MACCATALYST: NO
+        ENABLE_PREVIEWS: YES
+        CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: ""
+        SWIFT_EMIT_LOC_STRINGS: YES
+
+schemes:
+  Mariner:
+    build:
+      targets:
+        Mariner: all
+    run:
+      config: Debug
+    test:
+      config: Debug
+    archive:
+      config: Release

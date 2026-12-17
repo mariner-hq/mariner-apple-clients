@@ -1,0 +1,259 @@
+import MarinerKit
+import SwiftUI
+
+/// View model for a portrait (or square music) card. Derived from API models,
+/// never stored in server state.
+struct PosterCardData: Identifiable, Hashable {
+    let id: String
+    let title: String
+    let subtitle: String?
+    let artPath: String?
+    let aspect: CGFloat
+    let progress: Double?
+}
+
+extension MediaItem {
+    var posterCardData: PosterCardData {
+        PosterCardData(
+            id: id,
+            title: displayTitle,
+            subtitle: contextLabel,
+            artPath: posterUrl,
+            aspect: 2.0 / 3.0,
+            progress: progressFraction
+        )
+    }
+}
+
+extension LibraryEntry {
+    var posterCardData: PosterCardData {
+        switch self {
+        case let .movie(item):
+            PosterCardData(
+                id: item.id,
+                title: item.displayTitle,
+                subtitle: item.year.map(String.init),
+                artPath: item.posterUrl,
+                aspect: 2.0 / 3.0,
+                progress: nil
+            )
+        case let .music(item):
+            PosterCardData(
+                id: item.id,
+                title: item.displayTitle,
+                subtitle: item.year.map(String.init) ?? "Music",
+                artPath: item.posterUrl,
+                aspect: 1,
+                progress: nil
+            )
+        case let .tv(show):
+            PosterCardData(
+                id: show.id,
+                title: show.displayTitle,
+                subtitle: ["TV", show.year.map(String.init)].compactMap { $0 }.joined(separator: " · "),
+                artPath: show.posterUrl,
+                aspect: 2.0 / 3.0,
+                progress: nil
+            )
+        }
+    }
+}
+
+/// Poster-shaped card used in horizontal rails.
+struct PosterCardView: View {
+    let data: PosterCardData
+    let client: MarinerClient
+    var width: CGFloat = 132
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ZStack(alignment: .bottom) {
+                RemoteImage(path: data.artPath, client: client)
+                    .aspectRatio(data.aspect, contentMode: .fit)
+                if let progress = data.progress {
+                    ProgressLine(value: progress)
+                        .padding(.horizontal, 6)
+                        .padding(.bottom, 6)
+                }
+            }
+            .frame(width: width, height: width / data.aspect)
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(MarinerPalette.surfaceContainer)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .stroke(MarinerPalette.outlineVariant.opacity(0.35), lineWidth: 1)
+            )
+
+            Text(data.title)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(MarinerPalette.textFoam)
+                .lineLimit(2)
+                .multilineTextAlignment(.leading)
+            if let subtitle = data.subtitle {
+                Text(subtitle)
+                    .font(.caption2)
+                    .foregroundStyle(MarinerPalette.textMuted)
+                    .lineLimit(1)
+            }
+        }
+        .frame(width: width, alignment: .leading)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(accessibilityLabel)
+    }
+
+    private var accessibilityLabel: String {
+        [data.title, data.subtitle].compactMap { $0 }.joined(separator: ", ")
+    }
+}
+
+/// Landscape 16:9 card for in-progress and up-next items.
+struct WideCardView: View {
+    let item: MediaItem
+    let client: MarinerClient
+    var width: CGFloat = 236
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ZStack(alignment: .bottomLeading) {
+                RemoteImage(
+                    path: item.backdropUrl ?? item.posterUrl,
+                    client: client
+                )
+                .frame(width: width, height: width * 9.0 / 16.0)
+                .clipped()
+
+                LinearGradient(
+                    colors: [.clear, MarinerPalette.surfaceContainerLowest.opacity(0.9)],
+                    startPoint: .center,
+                    endPoint: .bottom
+                )
+
+                Text(item.displayTitle)
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(MarinerPalette.textFoam)
+                    .lineLimit(2)
+                    .padding(10)
+            }
+            .frame(width: width, height: width * 9.0 / 16.0)
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(MarinerPalette.surfaceContainer)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .stroke(MarinerPalette.outlineVariant.opacity(0.35), lineWidth: 1)
+            )
+
+            if let progress = item.progressFraction {
+                ProgressLine(value: progress)
+                    .frame(width: width)
+            }
+            if let subtitle = item.contextLabel {
+                Text(subtitle)
+                    .font(.caption2)
+                    .foregroundStyle(MarinerPalette.textMuted)
+                    .lineLimit(1)
+            }
+        }
+        .frame(width: width, alignment: .leading)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel([item.displayTitle, item.contextLabel].compactMap { $0 }.joined(separator: ", "))
+    }
+}
+
+/// Full-width Hearth spotlight card. The lead artwork sits behind a scrim so
+/// overlays stay readable in every palette.
+struct SpotlightCardView: View {
+    let label: String
+    let title: String
+    let subtitle: String?
+    let overview: String?
+    let artPath: String?
+    let progress: Double?
+    let client: MarinerClient
+
+    var body: some View {
+        ZStack(alignment: .bottomLeading) {
+            RemoteImage(path: artPath, client: client, contentMode: .fill)
+                .frame(height: 340)
+                .frame(maxWidth: .infinity)
+                .clipped()
+
+            LinearGradient(
+                colors: [
+                    .clear,
+                    MarinerPalette.background.opacity(0.45),
+                    MarinerPalette.background.opacity(0.96),
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+
+            VStack(alignment: .leading, spacing: 8) {
+                Text(label.uppercased())
+                    .font(.caption.weight(.semibold))
+                    .tracking(1.2)
+                    .foregroundStyle(MarinerPalette.accent)
+                Text(title)
+                    .font(.system(size: 28, weight: .bold))
+                    .foregroundStyle(MarinerPalette.textFoam)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let subtitle {
+                    Text(subtitle)
+                        .font(.subheadline)
+                        .foregroundStyle(MarinerPalette.onSurfaceVariant)
+                }
+                if let overview = overview?.trimmedNonEmpty {
+                    Text(overview)
+                        .font(.footnote)
+                        .foregroundStyle(MarinerPalette.textMuted)
+                        .lineLimit(3)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if let progress {
+                    ProgressLine(value: progress)
+                        .padding(.top, 6)
+                }
+            }
+            .padding(20)
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: 340)
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(MarinerPalette.outlineVariant.opacity(0.45), lineWidth: 1)
+        )
+        .padding(.horizontal, 20)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Horizontal rail with a title. Ordering is preserved from the server feed.
+struct MediaRowView<Item: Identifiable, Content: View>: View {
+    let title: String
+    let items: [Item]
+    @ViewBuilder let content: (Item) -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(title)
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundStyle(MarinerPalette.textFoam)
+                .padding(.horizontal, 20)
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(alignment: .top, spacing: 12) {
+                    ForEach(items) { item in
+                        content(item)
+                    }
+                }
+                .padding(.horizontal, 20)
+            }
+        }
+    }
+}
