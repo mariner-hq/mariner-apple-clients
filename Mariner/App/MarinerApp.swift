@@ -13,10 +13,12 @@ struct MarinerApp: App {
         let session = SessionStore()
         let theme = ThemeStore()
         let language = LanguageStore()
+        theme.bind(to: session.currentSession?.client)
+        language.bind(to: session.currentSession?.client)
         ArtworkImageLoader.shared.setSession(session.currentSession?.id)
         session.onSessionChange = { _, next in
-            theme.reset()
-            language.resetToDevice()
+            theme.bind(to: next?.client)
+            language.bind(to: next?.client)
             ArtworkImageLoader.shared.setSession(next?.id)
         }
         _session = State(initialValue: session)

@@ -4,6 +4,7 @@ import SwiftUI
 /// Chooses the signed-out or signed-in surface and validates a restored
 /// session once per launch.
 struct RootView: View {
+    @MarinerStrings private var strings
     @Environment(SessionStore.self) private var session
     @Environment(ThemeStore.self) private var theme
 
@@ -55,17 +56,14 @@ struct MainTabView: View {
     @Environment(SessionStore.self) private var store
     @Environment(ThemeStore.self) private var theme
     @Environment(LanguageStore.self) private var language
-    @Environment(\.marinerLayout) private var layout
+    @MarinerStrings private var strings
     @State private var home = HomeStore()
     @State private var onboarding = OnboardingStore()
     let downloads: DownloadsStore
     @AppStorage("mariner.selectedTab") private var selectedTab = 0
 
     private var navSet: MarinerNavSet {
-        if theme.resolvedTheme != nil {
-            return layout.navSet
-        }
-        return session.user.profile.kind == "kid" ? .kid : .full
+        theme.navigationSet(profileKind: session.user.profile.kind)
     }
 
     var body: some View {

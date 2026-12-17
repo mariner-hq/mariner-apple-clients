@@ -151,14 +151,16 @@ decided by pure, tested logic in `PlaybackPlanner`:
   streams `/api/v1/items/{id}/stream` with HTTP Range.
 - **Adaptive HLS** for every other source or when the probe is unavailable.
   The client mints `/api/v1/items/{id}/hls` at the resume position with a
-  per-player `client_session_id`, polls the master playlist until the
+  distinct `client_session_id` for each replacement reader, polls the master playlist until the
   server's lazy transcode answers, plays the playlist, maps content time as
   `player time + session.start_seconds`, and ends the session on close or
   when seeking before the session window.
 
-Media requests carry the bearer token through AVFoundation's
-`AVURLAssetHTTPHeaderFieldsKey`; API calls keep using `MarinerClient`.
-Resume position is read once before playback and saved every 5 seconds while
+`MarinerClient` scopes the initial media request to the server mount.
+AVFoundation controls downstream redirects and subrequests; propagation via
+the undocumented `AVURLAssetHTTPHeaderFieldsKey` requires device validation.
+Source generations reject stale events and late HLS registrations are released.
+Resume writes are serialized, coalescing intermediate ticks every 5 seconds while
 playing plus on end/close (server enforces the ignore floor and 95% completion
 threshold). Player state is owned by `PlayerModel`; `PlayerControlsView` and
 `PlayerSurfaceView` are thin presentation layers. Extras load after the
@@ -184,13 +186,15 @@ room SSE stream with backoff and snapshot resync. `MarinerKit/Playback` owns the
 `PlayerExtrasPoller` and `PlayerStreamWaiter`. `PlayerModel` and
 `PartyLivePlayerModel` are thin app-side facades over that engine.
 Background audio is enabled by `UIBackgroundModes = audio` in `Info.plist`;
-PiP/AirPlay/remote behavior is verified on physical devices and the simulator
-build only proves compilation.
+PiP/AirPlay/remote behavior requires physical-device checks.
 
-Downloads are owned by one app-level `DownloadsStore` injected into the signed
-in shell. Local copies live under a server-and-user-scoped directory, use safe
-path components, exclude iCloud backup, apply file protection where supported,
-and are purged on explicit sign-out; monitor polling survives screen changes.
+`SessionStore` owns one `DownloadsStore` per login, shared across windows.
+`OfflineRepository` restores local copies before network refresh and publishes
+validated staged files under account-scoped paths. Files use backup exclusion
+and, on iOS, protection until first authentication. Expiry invalidates work;
+explicit sign-out also purges copies and offers retry if removal fails.
+UI callbacks identify the originating client so an earlier login cannot
+expire the current session. A pending Keychain deletion blocks stale restore.
 
 
 ## Localization
@@ -203,8 +207,8 @@ for all six typed catalogues; `scripts/localization/generate.py` generates the
 profile override, then weighted device `Accept-Language`, then server default,
 then English (`en`, `fr`, `de`, `ar` RTL, `es`, `pt`). `AppStrings` is the
 compile-checked catalogue shape with complete catalogues for all six locales;
-`AppLanguage` is the active snapshot read by every screen through the
-`strings` accessor. `LanguageStore` starts from the device locale, refreshes
+`@MarinerStrings` resolves from the view locale. `AppLanguage` remains a
+compatibility fallback outside views. `LanguageStore` starts from the device locale, refreshes
 from `/api/v1/locale/boot.js` after sign-in, and Account's Language picker
 writes or clears `interface.language` via the preferences endpoints. Changing
 the effective locale updates the root view tree with the locale's layout
@@ -218,14 +222,14 @@ the catalogue.
 The server rewrites artwork URLs to local `/api/v1/...` routes, so
 `<img>`-style unauthenticated loading is not sufficient. `RemoteImage` calls
 `MarinerClient.fetchImageData(path:)`, which carries the bearer token for
-same-host URLs and omits credentials for absolute third-party URLs, then caches
-decoded images in a main-actor cache (`ImageMemoryCache`) on top of
-URLSession's URLCache. Missing or failed art shows the Port Light placeholder.
+URLs inside the configured scheme, host, port and mount. Third-party artwork
+gets no credentials. The app disables the shared HTTP cache and retires
+decoded artwork and pending work when the login identity changes.
 
 ## Design system and themes
 
 `MarinerPalette` exposes semantic colour names that resolve through
-`ThemeRuntime` from the active `ThemeSnapshot`. The embedded baseline mirrors
+the view's `ThemeSnapshot`, with `ThemeRuntime` as fallback. The embedded baseline mirrors
 `themes/mariner-dark.json`: background `#131314`, card `#201F21`, elevated
 `#2A2A2B`, sea-glass accent `#14B8A6` with dark `onPrimary` `#2A3040`, text
 foam `#F8FAFC`, muted `#94A3B8`, error `#FFB4AB`, warning `#FBBF24`. Auth
@@ -236,8 +240,9 @@ At sign-in the app's `ThemeStore` fetches `/api/v1/theme/boot.js` and parses
 the embedded `ResolvedTheme` JSON (`ResolvedTheme.parseBootScript`), including
 `extends`-resolved palette tokens, colour scheme, layout roles and
 capabilities. `ThemeSnapshot` resolves `var(--theme-*)` references and parses
-hex/rgb/rgba values; applying it updates the process-wide `ThemeRuntime` and
-the root view re-renders under the new theme id and colour scheme. Missing
+hex/rgb/rgba values. Theme and language stores bind to the active client
+on launch and session transitions. Appearance changes update environment
+values without replacing the shell, whose identity is the login ID. Missing
 tokens fall back to the embedded mariner-dark baseline, and a failed boot
 fetch never breaks the UI. Account shows an Appearance picker backed by
 `GET /api/v1/themes`; `PUT /api/v1/me/theme` saves the profile override (or
@@ -252,6 +257,10 @@ DTO fields from the server OpenAPI spec into
 `Packages/MarinerKit/Tests/MarinerKitTests/Fixtures/openapi-used.json`;
 `openapi-dto-fixtures.json` holds matching decoding fixtures. `ContractTests`
 fail if client endpoint samples or DTO fixtures drift from the manifest.
+The pinned schema checks run offline with mutation tests. The scheduled
+`upstream-contract.yml` job compares the manifest against server main.
+Smart playlist responses carry comma-separated sort keys; writes use arrays.
+Editing preserves unsupported rules and secondary sorts on unrelated changes.
 
 ## Privacy, localization and release
 
