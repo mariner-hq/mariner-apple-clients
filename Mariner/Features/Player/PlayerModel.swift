@@ -24,6 +24,13 @@ final class PlayerModel {
     private(set) var isPlaying = false
     private(set) var isBuffering = false
     private(set) var authExpired = false
+    private(set) var subtitleTracks: [SubtitleTrack] = []
+    private(set) var selectedSubtitleId: String?
+    private(set) var activeSubtitleText: String?
+    private(set) var markers: MarkersResponse?
+    private(set) var trickplay: TrickplayManifest?
+    private(set) var nextUp: MediaItem?
+    private(set) var nextUpDismissed = false
 
     @ObservationIgnored private let player = AVPlayer()
     @ObservationIgnored private let clientSessionId = UUID().uuidString
@@ -41,6 +48,10 @@ final class PlayerModel {
     @ObservationIgnored private var lastSavedPosition: Double = -1
     @ObservationIgnored private var isSaving = false
     @ObservationIgnored private var tornDown = false
+    @ObservationIgnored private var subtitleCues: [VttCue] = []
+    @ObservationIgnored private var extrasTask: Task<Void, Never>?
+    @ObservationIgnored private var markerPollTask: Task<Void, Never>?
+    @ObservationIgnored private var trickplayPollTask: Task<Void, Never>?
 
     /// AVFoundation's documented-in-practice options key for adding headers to
     /// media requests (HLS playlists/segments and direct streams).
@@ -56,9 +67,19 @@ final class PlayerModel {
         }
     }
 
+    var activeSkipMarker: MediaMarker? {
+        markers?.activeSkipMarker(at: position)
+    }
+
+    var showsNextUp: Bool {
+        guard nextUp != nil, !nextUpDismissed, case .ready = phase, duration > 0 else { return false }
+        return position >= max(duration - 20, 0)
+    }
+
     // MARK: - Lifecycle
 
     func load(itemId: String, client: MarinerClient) async {
+        cancelExtras()
         cleanup(endSession: true)
         tornDown = false
         self.client = client
@@ -76,6 +97,14 @@ final class PlayerModel {
         windowStart = 0
         contentDuration = 0
         pendingResume = 0
+        subtitleTracks = []
+        selectedSubtitleId = nil
+        activeSubtitleText = nil
+        subtitleCues = []
+        markers = nil
+        trickplay = nil
+        nextUp = nil
+        nextUpDismissed = false
 
         do {
             async let itemTask = client.item(id: itemId)
@@ -100,6 +129,10 @@ final class PlayerModel {
                 knownDuration: knownDuration,
                 client: client
             )
+            extrasTask?.cancel()
+            extrasTask = Task { [weak self] in
+                await self?.loadExtras(itemId: itemId, client: client)
+            }
         } catch MarinerError.unauthorized {
             guard !tornDown else { return }
             authExpired = true
@@ -123,6 +156,7 @@ final class PlayerModel {
     func tearDown() {
         guard !tornDown else { return }
         tornDown = true
+        cancelExtras()
         let finalPosition = position
         let finalDuration = contentDuration
         let id = itemId
@@ -168,10 +202,45 @@ final class PlayerModel {
         await seek(to: position + seconds, client: client)
     }
 
+    func skipMarker(_ marker: MediaMarker, client: MarinerClient) async {
+        guard let end = marker.endSeconds else { return }
+        await seek(to: end, client: client)
+    }
+
+    func dismissNextUp() {
+        nextUpDismissed = true
+    }
+
+    func playNext(client: MarinerClient) async {
+        guard let next = nextUp else { return }
+        await load(itemId: next.id, client: client)
+    }
+
+    func selectSubtitle(_ id: String?, client: MarinerClient) async {
+        guard id != selectedSubtitleId else { return }
+        selectedSubtitleId = id
+        activeSubtitleText = nil
+        subtitleCues = []
+        guard let id, subtitleTracks.contains(where: { $0.id == id && $0.servable }) else {
+            return
+        }
+        do {
+            let vtt = try await client.subtitleVTT(itemId: itemId, trackId: id)
+            guard selectedSubtitleId == id, !tornDown else { return }
+            subtitleCues = WebVTT.parse(vtt)
+            updateActiveSubtitle()
+        } catch {
+            guard selectedSubtitleId == id else { return }
+            subtitleCues = []
+            activeSubtitleText = nil
+        }
+    }
+
     func seek(to target: Double, client: MarinerClient) async {
         guard target.isFinite, player.currentItem != nil else { return }
         let clamped = max(0, min(contentDuration > 0 ? contentDuration : target, target))
         position = clamped
+        updateActiveSubtitle()
 
         switch plan?.mode {
         case .direct:
@@ -283,6 +352,7 @@ final class PlayerModel {
             pendingResume = 0
             installPlayerItem(url: url, client: client)
             position = contentPosition
+            updateActiveSubtitle()
         } catch MarinerError.unauthorized {
             guard !tornDown else { return }
             authExpired = true
@@ -412,6 +482,7 @@ final class PlayerModel {
         guard !tornDown, playerSeconds.isFinite else { return }
         let content = windowStart + playerSeconds
         position = max(0, contentDuration > 0 ? min(content, contentDuration) : content)
+        updateActiveSubtitle()
         if isBuffering { isBuffering = false }
         if case .ready = phase {} else { phase = .ready }
         maybeSaveProgress()
@@ -501,6 +572,121 @@ final class PlayerModel {
             } catch {
                 // Resume saves are best-effort and retried on the next tick.
             }
+        }
+    }
+
+    // MARK: - Extras
+
+    private func cancelExtras() {
+        extrasTask?.cancel()
+        extrasTask = nil
+        markerPollTask?.cancel()
+        markerPollTask = nil
+        trickplayPollTask?.cancel()
+        trickplayPollTask = nil
+    }
+
+    private func loadExtras(itemId: String, client: MarinerClient) async {
+        do {
+            let tracks = try await client.subtitles(itemId: itemId)
+            guard !tornDown, !Task.isCancelled else { return }
+            subtitleTracks = tracks
+            if let defaultTrack = tracks.first(where: { $0.servable && ($0.isDefault || $0.forced) }) {
+                await selectSubtitle(defaultTrack.id, client: client)
+            }
+        } catch MarinerError.unauthorized {
+            authExpired = true
+        } catch {
+            // Subtitles are optional.
+        }
+
+        do {
+            let response = try await client.markers(itemId: itemId)
+            guard !tornDown, !Task.isCancelled else { return }
+            markers = response
+            if response.isAnalysisPending {
+                startMarkerPolling(itemId: itemId, client: client)
+            }
+        } catch MarinerError.unauthorized {
+            authExpired = true
+        } catch {
+            // Markers are optional (503 when not configured).
+        }
+
+        do {
+            if let manifest = try await client.trickplayManifest(itemId: itemId) {
+                guard !tornDown else { return }
+                trickplay = manifest
+            } else if !Task.isCancelled {
+                startTrickplayPolling(itemId: itemId, client: client)
+            }
+        } catch {
+            // Trickplay is optional.
+        }
+
+        do {
+            if let next = try await client.nextUp(itemId: itemId) {
+                guard !tornDown else { return }
+                nextUp = next
+            }
+        } catch {
+            // Next-up is optional.
+        }
+    }
+
+    private func startMarkerPolling(itemId: String, client: MarinerClient) {
+        markerPollTask?.cancel()
+        markerPollTask = Task { [weak self] in
+            for _ in 0..<12 {
+                do {
+                    try await Task.sleep(for: .seconds(5))
+                } catch {
+                    return
+                }
+                guard !Task.isCancelled, let self, !self.tornDown else { return }
+                do {
+                    let response = try await client.markers(itemId: itemId)
+                    self.markers = response
+                    if !response.isAnalysisPending { return }
+                } catch MarinerError.unauthorized {
+                    self.authExpired = true
+                    return
+                } catch {
+                    return
+                }
+            }
+        }
+    }
+
+    private func startTrickplayPolling(itemId: String, client: MarinerClient) {
+        trickplayPollTask?.cancel()
+        trickplayPollTask = Task { [weak self] in
+            for _ in 0..<12 {
+                do {
+                    try await Task.sleep(for: .seconds(5))
+                } catch {
+                    return
+                }
+                guard !Task.isCancelled, let self, !self.tornDown else { return }
+                do {
+                    if let manifest = try await client.trickplayManifest(itemId: itemId) {
+                        self.trickplay = manifest
+                        return
+                    }
+                } catch MarinerError.unauthorized {
+                    self.authExpired = true
+                    return
+                } catch {
+                    return
+                }
+            }
+        }
+    }
+
+    private func updateActiveSubtitle() {
+        let text = WebVTT.activeText(in: subtitleCues, at: position)
+        if text != activeSubtitleText {
+            activeSubtitleText = text
         }
     }
 

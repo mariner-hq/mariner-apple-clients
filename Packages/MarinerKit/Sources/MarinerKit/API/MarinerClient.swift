@@ -270,6 +270,59 @@ public struct MarinerClient: Sendable {
         return try await send(request, as: UserProfile.self).value
     }
 
+    /// `GET /api/v1/items/{id}/subtitles` -- discoverable subtitle tracks.
+    public func subtitles(itemId: String) async throws -> [SubtitleTrack] {
+        let request = try makeRequest(path: "api/v1/items/\(pathComponent(itemId))/subtitles")
+        return try await send(request, as: [SubtitleTrack].self).value
+    }
+
+    /// `GET /api/v1/items/{id}/subtitles/{track_id}` -- WebVTT text for a
+    /// servable text subtitle track.
+    public func subtitleVTT(itemId: String, trackId: String) async throws -> String {
+        let data = try await fetchData(
+            path: "api/v1/items/\(pathComponent(itemId))/subtitles/\(pathComponent(trackId))"
+        )
+        guard let text = String(data: data, encoding: .utf8) else {
+            throw MarinerError.decoding("subtitle vtt encoding")
+        }
+        return text
+    }
+
+    /// `GET /api/v1/items/{id}/markers` -- chapters, intro and credits markers.
+    public func markers(itemId: String) async throws -> MarkersResponse {
+        let request = try makeRequest(path: "api/v1/items/\(pathComponent(itemId))/markers")
+        return try await send(request, as: MarkersResponse.self).value
+    }
+
+    /// `GET /api/v1/items/{id}/trickplay` -- nil when not generated (404) or
+    /// when trickplay is not configured (503).
+    public func trickplayManifest(itemId: String) async throws -> TrickplayManifest? {
+        let request = try makeRequest(path: "api/v1/items/\(pathComponent(itemId))/trickplay")
+        do {
+            return try await send(request, as: TrickplayManifest.self).value
+        } catch let error as MarinerError {
+            if case let .server(status, _, _) = error, status == 404 || status == 503 {
+                return nil
+            }
+            throw error
+        }
+    }
+
+    /// `GET /api/v1/items/{id}/next-up` -- nil when there is no next episode
+    /// (204) or the item is not an episode.
+    public func nextUp(itemId: String) async throws -> MediaItem? {
+        let request = try makeRequest(path: "api/v1/items/\(pathComponent(itemId))/next-up")
+        let (data, _) = try await perform(request)
+        guard !data.isEmpty else { return nil }
+        return try Self.decode(MediaItem.self, from: data)
+    }
+
+    /// Fetches the trickplay sprite sheet bytes through the authenticated
+    /// artwork path.
+    public func trickplaySpriteData(path: String) async throws -> Data {
+        try await fetchImageData(path: path)
+    }
+
     /// `GET /api/v1/locale/boot.js` -- server default, device
     /// `Accept-Language`, and profile language override for locale resolution.
     public func localeBoot() async throws -> LocaleBootPayload {

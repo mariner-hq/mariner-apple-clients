@@ -157,6 +157,13 @@ public struct AppStrings: Sendable {
         public let goForward10: String
         public let playbackFailed: String
         public let streamTimeout: String
+        public let subtitles: String
+        public let subtitlesOff: String
+        public let skipIntro: String
+        public let skipCredits: String
+        public let nextUp: String
+        public let playNext: String
+        public let stay: String
     }
 
     public struct Errors: Sendable {
@@ -387,7 +394,14 @@ public struct AppStrings: Sendable {
             goBack10: "Go back 10 seconds",
             goForward10: "Go forward 10 seconds",
             playbackFailed: "Playback failed.",
-            streamTimeout: "The server took too long to start the stream."
+            streamTimeout: "The server took too long to start the stream.",
+            subtitles: "Subtitles",
+            subtitlesOff: "Off",
+            skipIntro: "Skip intro",
+            skipCredits: "Skip credits",
+            nextUp: "Next up",
+            playNext: "Play next",
+            stay: "Stay"
         ),
         errors: Errors(
             invalidServerAddress: "Enter a valid server address, for example http://localhost:7797.",

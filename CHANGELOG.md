@@ -31,6 +31,9 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Portuguese: typed string catalogues, localized error messages/accessibility
   labels, device locale detection, server boot resolution and a Language
   picker in Account that saves or clears the profile preference.
+- Player extras: WebVTT subtitle overlay with a servable-track picker,
+  skip intro/credits pill from markers, trickplay scrub thumbnails, and a
+  next-up end-of-episode card.
 - Account tab (profile, server, role, sign-out).
 - Mariner dark palette tokens and Port Light app mark/icons.
 - Shared `MarinerKit` package supporting iOS 18, macOS 15 and tvOS 18.

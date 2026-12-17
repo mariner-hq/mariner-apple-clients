@@ -13,6 +13,7 @@
 		22D820256E7DE2AA26FA8039 /* PlayerSurfaceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE15E3804F647CC38F09AAB6 /* PlayerSurfaceView.swift */; };
 		257551F20A69E6BB79024F8B /* MarinerComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA99437562503DD70132C036 /* MarinerComponents.swift */; };
 		40DD029BF105242D5082DB40 /* HomeStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 49ED6E8BE67D4BB10F01007E /* HomeStore.swift */; };
+		507B2A2C104CF0046244DE13 /* NextUpCardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBDA10B62CF82D94E67C49BA /* NextUpCardView.swift */; };
 		5D56C2D22C48F867546D3BC3 /* PlayerModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3DC9C6C41B2FAE568E7CD9BF /* PlayerModel.swift */; };
 		6A2BD69A2D47BDA83D5EB0E8 /* PlayerControlsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81F02446CC717781B5CB72AA /* PlayerControlsView.swift */; };
 		6C1401101E10A7C6CBF00AD1 /* AppRouteView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D754DE66DEE9D5DE8F2B1660 /* AppRouteView.swift */; };
@@ -21,6 +22,7 @@
 		83C09A0B46985F14A22B2B16 /* BrowsePresentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5B400A8537563F96A82200D8 /* BrowsePresentation.swift */; };
 		99112B31CB30DF1DF204C6A1 /* ItemDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D7E469358398B2DE7EBB73C /* ItemDetailView.swift */; };
 		A7B3B8C79F3486BD442A697D /* SeasonDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D81C5F08817E7A109C59E12 /* SeasonDetailView.swift */; };
+		AC55717FFF72338E1255480B /* TrickplayPreviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = ECFD6A3E226719668518987C /* TrickplayPreviewView.swift */; };
 		BBFE88C796DCF8CC3A77B65A /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B62CA300D67536BE2FA849F7 /* Assets.xcassets */; };
 		C100638552C45C8FFB8752DF /* LibraryBrowseView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 45696C54CB492F2A62B4EE87 /* LibraryBrowseView.swift */; };
 		C35C4ADABDB6472CF1EE6E61 /* MarinerApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8850C91A5DA3E61A4E1E7432 /* MarinerApp.swift */; };
@@ -59,6 +61,8 @@
 		D754DE66DEE9D5DE8F2B1660 /* AppRouteView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppRouteView.swift; sourceTree = "<group>"; };
 		DA3C35BCDCA344775FA60C5C /* RemoteImage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteImage.swift; sourceTree = "<group>"; };
 		EA99437562503DD70132C036 /* MarinerComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarinerComponents.swift; sourceTree = "<group>"; };
+		EBDA10B62CF82D94E67C49BA /* NextUpCardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NextUpCardView.swift; sourceTree = "<group>"; };
+		ECFD6A3E226719668518987C /* TrickplayPreviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrickplayPreviewView.swift; sourceTree = "<group>"; };
 		F7DAD9FDCB0B9C935E59C72A /* LibrariesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibrariesView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -153,10 +157,12 @@
 		86F37413A4FEAD62A093BAE7 /* Player */ = {
 			isa = PBXGroup;
 			children = (
+				EBDA10B62CF82D94E67C49BA /* NextUpCardView.swift */,
 				81F02446CC717781B5CB72AA /* PlayerControlsView.swift */,
 				3DC9C6C41B2FAE568E7CD9BF /* PlayerModel.swift */,
 				BE15E3804F647CC38F09AAB6 /* PlayerSurfaceView.swift */,
 				7C8F592C43A6A883AAE22D49 /* PlayerView.swift */,
+				ECFD6A3E226719668518987C /* TrickplayPreviewView.swift */,
 			);
 			path = Player;
 			sourceTree = "<group>";
@@ -308,6 +314,7 @@
 				C35C4ADABDB6472CF1EE6E61 /* MarinerApp.swift in Sources */,
 				257551F20A69E6BB79024F8B /* MarinerComponents.swift in Sources */,
 				7D1F39A98C4BBE029590FD3A /* MediaCards.swift in Sources */,
+				507B2A2C104CF0046244DE13 /* NextUpCardView.swift in Sources */,
 				6A2BD69A2D47BDA83D5EB0E8 /* PlayerControlsView.swift in Sources */,
 				5D56C2D22C48F867546D3BC3 /* PlayerModel.swift in Sources */,
 				22D820256E7DE2AA26FA8039 /* PlayerSurfaceView.swift in Sources */,
@@ -316,6 +323,7 @@
 				18E58DB42579E277DED53DD3 /* RootView.swift in Sources */,
 				A7B3B8C79F3486BD442A697D /* SeasonDetailView.swift in Sources */,
 				DF33DD1BA7BA3EA2C06F7516 /* ShowDetailView.swift in Sources */,
+				AC55717FFF72338E1255480B /* TrickplayPreviewView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

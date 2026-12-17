@@ -137,7 +137,14 @@ extension AppStrings {
             goBack10: "Voltar 10 segundos",
             goForward10: "Avançar 10 segundos",
             playbackFailed: "A reprodução falhou.",
-            streamTimeout: "O servidor demorou muito para iniciar o fluxo."
+            streamTimeout: "O servidor demorou muito para iniciar o fluxo.",
+            subtitles: "Legendas",
+            subtitlesOff: "Desativadas",
+            skipIntro: "Pular introdução",
+            skipCredits: "Pular créditos",
+            nextUp: "A seguir",
+            playNext: "Reproduzir próximo",
+            stay: "Ficar"
         ),
         errors: Errors(
             invalidServerAddress: "Digite um endereço de servidor válido, por exemplo http://localhost:7797.",

@@ -72,6 +72,10 @@ Decisions behind this layout are recorded in `.agents/decisions/` (read the
 | `GET`/`PUT /api/v1/items/{id}/playback-state` | resume position read (404 = none) and throttled save; 204 below the 5% floor |
 | `GET /api/v1/items/{id}/stream` | direct-play source (HTTP Range) for natively supported containers/codecs |
 | `GET /api/v1/items/{id}/hls` + `DELETE /api/v1/hls/{session_id}` | adaptive transcode session start/poll/end for everything else |
+| `GET /api/v1/items/{id}/subtitles` + `/subtitles/{track_id}` | track discovery and WebVTT text for the custom subtitle overlay |
+| `GET /api/v1/items/{id}/markers` | chapters, intro/credits skip windows; polls while analysis is pending |
+| `GET /api/v1/items/{id}/trickplay` + sprite | seek preview manifest and sprite sheet (404 triggers generation polling) |
+| `GET /api/v1/items/{id}/next-up` | next episode suggestion (204 = none) |
 | `GET /api/v1/.../images/{kind}` | authenticated artwork bytes; relative paths resolved against the server base URL |
 | `GET /api/v1/theme/boot.js` | resolved server theme package for the viewer (parsed from the boot script into `ResolvedTheme`) |
 | `GET /api/v1/themes` + `PUT /api/v1/me/theme` | authenticated theme catalog and profile theme override |
@@ -108,7 +112,14 @@ Media requests carry the bearer token through AVFoundation's
 Resume position is read once before playback and saved every 5 seconds while
 playing plus on end/close (server enforces the ignore floor and 95% completion
 threshold). Player state is owned by `PlayerModel`; `PlayerControlsView` and
-`PlayerSurfaceView` are thin presentation layers.
+`PlayerSurfaceView` are thin presentation layers. Extras load after the
+primary stream begins so they never delay playback: a subtitle track list and
+WebVTT parser drive a custom overlay (servable tracks only, default/forced
+auto-selected), markers feed a skip pill and poll while analysis is pending,
+the trickplay manifest drives a cropped sprite preview above the scrubber
+(polling when generation is still pending), and next-up shows an optional
+end-of-episode card with Play next/Stay without forcing playback.
+
 
 ## Localization
 

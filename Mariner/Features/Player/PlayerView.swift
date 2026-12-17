@@ -24,10 +24,13 @@ struct PlayerView: View {
                 errorOverlay(message: message)
                 PlayerControlsView(model: model, client: client, onClose: close)
             case .ready:
+                subtitleOverlay
                 if model.isBuffering {
                     bufferingOverlay
                 }
                 PlayerControlsView(model: model, client: client, onClose: close)
+                skipMarkerOverlay
+                nextUpOverlay
             }
         }
         .toolbar(.hidden, for: .navigationBar)
@@ -43,6 +46,81 @@ struct PlayerView: View {
             if expired {
                 session.handleUnauthorized()
             }
+        }
+    }
+
+    @ViewBuilder
+    private var subtitleOverlay: some View {
+        if let text = model.activeSubtitleText {
+            Text(text)
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(MarinerPalette.onMedia)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(MarinerPalette.overlayScrim.opacity(0.75))
+                )
+                .frame(maxWidth: 560)
+                .padding(.horizontal, 24)
+                .padding(.bottom, 170)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                .allowsHitTesting(false)
+        }
+    }
+
+    @ViewBuilder
+    private var skipMarkerOverlay: some View {
+        if let marker = model.activeSkipMarker, let end = marker.endSeconds {
+            VStack {
+                Spacer()
+                HStack {
+                    Spacer()
+                    Button {
+                        Task { await model.skipMarker(marker, client: client) }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Text(marker.kind == "intro" ? strings.player.skipIntro : strings.player.skipCredits)
+                            Image(systemName: "forward.end.fill")
+                                .font(.caption)
+                        }
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(MarinerPalette.onMedia)
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 40)
+                        .background(
+                            Capsule().fill(MarinerPalette.overlayScrim.opacity(0.85))
+                        )
+                        .overlay(
+                            Capsule().stroke(MarinerPalette.onMedia.opacity(0.35), lineWidth: 1)
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(marker.kind == "intro" ? strings.player.skipIntro : strings.player.skipCredits)
+                }
+                .padding(.trailing, 16)
+                .padding(.bottom, 150)
+            }
+            .id(end)
+        }
+    }
+
+    @ViewBuilder
+    private var nextUpOverlay: some View {
+        if model.showsNextUp, let next = model.nextUp {
+            VStack {
+                Spacer()
+                NextUpCardView(
+                    item: next,
+                    client: client,
+                    onPlay: { Task { await model.playNext(client: client) } },
+                    onDismiss: { model.dismissNextUp() }
+                )
+                .padding(.horizontal, 20)
+                .padding(.bottom, 165)
+            }
+            .transition(.opacity)
         }
     }
 

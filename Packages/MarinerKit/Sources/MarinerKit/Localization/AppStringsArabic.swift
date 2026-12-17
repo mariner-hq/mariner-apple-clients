@@ -137,7 +137,14 @@ extension AppStrings {
             goBack10: "الرجوع 10 ثوانٍ",
             goForward10: "التقدّم 10 ثوانٍ",
             playbackFailed: "فشل التشغيل.",
-            streamTimeout: "استغرق الخادم وقتاً طويلاً لبدء البث."
+            streamTimeout: "استغرق الخادم وقتاً طويلاً لبدء البث.",
+            subtitles: "الترجمة",
+            subtitlesOff: "إيقاف",
+            skipIntro: "تخطي المقدمة",
+            skipCredits: "تخطي الشارة",
+            nextUp: "التالي",
+            playNext: "تشغيل التالي",
+            stay: "البقاء"
         ),
         errors: Errors(
             invalidServerAddress: "أدخل عنوان خادم صالحاً، مثل http://localhost:7797.",

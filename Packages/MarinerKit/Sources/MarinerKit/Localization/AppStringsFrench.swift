@@ -137,7 +137,14 @@ extension AppStrings {
             goBack10: "Reculer de 10 secondes",
             goForward10: "Avancer de 10 secondes",
             playbackFailed: "La lecture a échoué.",
-            streamTimeout: "Le serveur a mis trop de temps à démarrer le flux."
+            streamTimeout: "Le serveur a mis trop de temps à démarrer le flux.",
+            subtitles: "Sous-titres",
+            subtitlesOff: "Désactivés",
+            skipIntro: "Passer l'intro",
+            skipCredits: "Passer le générique",
+            nextUp: "À suivre",
+            playNext: "Lire la suite",
+            stay: "Rester"
         ),
         errors: Errors(
             invalidServerAddress: "Saisissez une adresse de serveur valide, par exemple http://localhost:7797.",

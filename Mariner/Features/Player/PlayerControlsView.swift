@@ -91,6 +91,16 @@ struct PlayerControlsView: View {
 
     private var bottomBar: some View {
         VStack(spacing: 10) {
+            if let manifest = model.trickplay, let scrubValue {
+                TrickplayPreviewView(manifest: manifest, client: client, seconds: scrubValue)
+                    .frame(width: 160, height: 90)
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .stroke(MarinerPalette.onMedia.opacity(0.3), lineWidth: 1)
+                    )
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
             Slider(
                 value: Binding(
                     get: { scrubValue ?? model.position },
@@ -142,11 +152,45 @@ struct PlayerControlsView: View {
                 ) {
                     Task { await model.skip(by: 10, client: client) }
                 }
+                if model.subtitleTracks.contains(where: \.servable) {
+                    subtitleMenu
+                }
             }
             .padding(.bottom, 12)
         }
         .padding(.horizontal, 20)
         .padding(.top, 24)
+    }
+
+    private var subtitleMenu: some View {
+        Menu {
+            Button {
+                Task { await model.selectSubtitle(nil, client: client) }
+            } label: {
+                if model.selectedSubtitleId == nil {
+                    Label(strings.player.subtitlesOff, systemImage: "checkmark")
+                } else {
+                    Text(strings.player.subtitlesOff)
+                }
+            }
+            ForEach(model.subtitleTracks.filter(\.servable)) { track in
+                Button {
+                    Task { await model.selectSubtitle(track.id, client: client) }
+                } label: {
+                    if model.selectedSubtitleId == track.id {
+                        Label(track.label, systemImage: "checkmark")
+                    } else {
+                        Text(track.label)
+                    }
+                }
+            }
+        } label: {
+            Image(systemName: "captions.bubble")
+                .font(.system(size: 22, weight: .medium))
+                .foregroundStyle(MarinerPalette.onMedia)
+                .frame(width: 48, height: 48)
+        }
+        .accessibilityLabel(strings.player.subtitles)
     }
 
     private func transportButton(

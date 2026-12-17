@@ -555,7 +555,59 @@ struct NetworkTests {
             #expect(delete.url?.path == "/api/v1/me/preferences/interface.language")
         }
 
-        @Test("locale boot fetches and parses the locale boot script")
+        @Test("player extras endpoints decode subtitles, markers, trickplay and next-up")
+        func playerExtrasEndpoints() async throws {
+            let box = RequestBox()
+            MockURLProtocol.setHandler { request in
+                box.set(request)
+                let path = request.url?.path ?? ""
+                if path == "/api/v1/items/m1/subtitles" {
+                    return .init(json: #"[{"id":"s1","media_item_id":"m1","format":"srt","source":"external","servable":true,"burnable":false,"forced":false,"is_default":true,"hearing_impaired":false,"language":"en","title":"English","created_at":1,"updated_at":2}]"#)
+                }
+                if path == "/api/v1/items/m1/subtitles/s1" {
+                    return .init(status: 200, headers: ["Content-Type": "text/vtt"], body: Data("WEBVTT\n\n00:00.000 --> 00:01.000\nHello".utf8))
+                }
+                if path == "/api/v1/items/m1/markers" {
+                    return .init(json: #"{"markers":[{"id":"i1","kind":"intro","start_seconds":1,"end_seconds":30,"source":"embedded"}],"analysis_status":"completed"}"#)
+                }
+                if path == "/api/v1/items/m1/trickplay" {
+                    return .init(json: #"{"sprite_url":"/api/v1/items/m1/trickplay/sprite.jpg","thumb_width":320,"thumb_height":180,"tile_columns":10,"tile_rows":1,"interval_seconds":10,"frame_count":1,"frames":[{"t":0,"x":0,"y":0}]}"#)
+                }
+                if path == "/api/v1/items/m1/next-up" {
+                    return .init(json: #"{"id":"e2","library_id":"lib","title":"Next Episode","favorited":false}"#)
+                }
+                if path == "/api/v1/items/m2/next-up" {
+                    return .init(status: 204, headers: [:], body: Data())
+                }
+                if path == "/api/v1/items/m3/trickplay" {
+                    return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+                }
+                return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+            }
+            defer { MockURLProtocol.setHandler(nil) }
+
+            let client = MarinerClient(baseURL: baseURL, token: "t", session: makeStubURLSession())
+            let tracks = try await client.subtitles(itemId: "m1")
+            #expect(tracks.count == 1)
+            #expect(tracks[0].label == "English")
+            let vtt = try await client.subtitleVTT(itemId: "m1", trackId: "s1")
+            #expect(vtt.contains("Hello"))
+
+            let markers = try await client.markers(itemId: "m1")
+            #expect(markers.activeSkipMarker(at: 10)?.id == "i1")
+
+            let manifest = try await client.trickplayManifest(itemId: "m1")
+            #expect(manifest?.frame(at: 0)?.x == 0)
+            let missing = try await client.trickplayManifest(itemId: "m3")
+            #expect(missing == nil)
+
+            let next = try await client.nextUp(itemId: "m1")
+            #expect(next?.displayTitle == "Next Episode")
+            let none = try await client.nextUp(itemId: "m2")
+            #expect(none == nil)
+        }
+
+        @Test("does not leak credentials to an absolute third-party image URL")
         func externalImageOmitsAuth() async throws {
             let box = RequestBox()
             MockURLProtocol.setHandler { request in
