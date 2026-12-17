@@ -1,6 +1,9 @@
 import Foundation
 
-/// Test URLProtocol that hands every request to a per-test stub.
+/// Test URLProtocol that hands every request to the handler registered for
+/// the session that issued it. Handlers are keyed by a per-session header, so
+/// independent tests and suites can run in parallel without overwriting a
+/// process-global handler.
 final class MockURLProtocol: URLProtocol {
     struct Stub: Sendable {
         let status: Int
@@ -20,15 +23,40 @@ final class MockURLProtocol: URLProtocol {
         }
     }
 
-    private static let lock = NSLock()
-    nonisolated(unsafe) private static var stubHandler: (@Sendable (URLRequest) throws -> Stub)?
+    typealias Handler = @Sendable (URLRequest) throws -> Stub
 
-    static func setHandler(_ handler: (@Sendable (URLRequest) throws -> Stub)?) {
-        lock.withLock { stubHandler = handler }
+    static let sessionHeader = "X-Mariner-Test-Stub"
+
+    private final class Registry: @unchecked Sendable {
+        private let lock = NSLock()
+        private var handlers: [String: Handler] = [:]
+
+        func register(_ handler: @escaping Handler, for token: String) {
+            lock.withLock { handlers[token] = handler }
+        }
+
+        func handler(for token: String?) -> Handler? {
+            guard let token else { return nil }
+            return lock.withLock { handlers[token] }
+        }
+
+        func unregister(_ token: String) {
+            lock.withLock { handlers[token] = nil }
+        }
     }
 
-    private static func currentHandler() -> (@Sendable (URLRequest) throws -> Stub)? {
-        lock.withLock { stubHandler }
+    private static let registry = Registry()
+
+    fileprivate static func register(_ handler: @escaping Handler, for token: String) {
+        registry.register(handler, for: token)
+    }
+
+    fileprivate static func unregister(_ token: String) {
+        registry.unregister(token)
+    }
+
+    private static func currentHandler(for request: URLRequest) -> Handler? {
+        registry.handler(for: request.value(forHTTPHeaderField: sessionHeader))
     }
 
     override class func canInit(with request: URLRequest) -> Bool { true }
@@ -36,12 +64,14 @@ final class MockURLProtocol: URLProtocol {
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
     override func startLoading() {
-        guard let handler = Self.currentHandler() else {
+        guard let handler = Self.currentHandler(for: request) else {
             client?.urlProtocol(self, didFailWithError: URLError(.unsupportedURL))
             return
         }
         do {
-            let stub = try handler(request)
+            var handlerRequest = request
+            handlerRequest.setValue(nil, forHTTPHeaderField: Self.sessionHeader)
+            let stub = try handler(handlerRequest)
             let response = HTTPURLResponse(
                 url: request.url ?? URL(string: "http://localhost")!,
                 statusCode: stub.status,
@@ -57,6 +87,48 @@ final class MockURLProtocol: URLProtocol {
     }
 
     override func stopLoading() {}
+}
+
+/// An isolated stub session: one `StubSession` owns one handler registration
+/// and the `URLSession` whose requests route to it. Call `invalidate()` when
+/// the test finishes, or let the instance deinit and unregister itself.
+final class StubSession: @unchecked Sendable {
+    let session: URLSession
+    let token: String
+
+    private static let defaultHandler: MockURLProtocol.Handler = { _ in
+        .init(status: 500, json: #"{"code":"unexpected_request","message":"no stub handler installed"}"#)
+    }
+
+    init(handler: @escaping MockURLProtocol.Handler = StubSession.defaultHandler) {
+        let token = UUID().uuidString
+        self.token = token
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockURLProtocol.self]
+        configuration.httpCookieStorage = nil
+        configuration.httpShouldSetCookies = false
+        configuration.httpAdditionalHeaders = [MockURLProtocol.sessionHeader: token]
+        session = URLSession(configuration: configuration)
+        MockURLProtocol.register(handler, for: token)
+    }
+
+    /// Replaces the handler for this session only, for multi-phase tests that
+    /// change the server's response without resetting shared state.
+    func setHandler(_ handler: @escaping MockURLProtocol.Handler) {
+        MockURLProtocol.register(handler, for: token)
+    }
+
+    /// Unregisters this session's handler. The session itself is left to
+    /// deallocate: fire-and-forget tasks such as `SessionStore.signOut` can
+    /// still call into it after a test returns, and invalidating a session
+    /// underneath such a task raises an Objective-C exception.
+    func invalidate() {
+        MockURLProtocol.unregister(token)
+    }
+
+    deinit {
+        MockURLProtocol.unregister(token)
+    }
 }
 
 /// Thread-safe box for inspecting the last request inside a stub handler.
@@ -103,12 +175,4 @@ func requestBodyData(_ request: URLRequest) -> Data {
         data.append(buffer, count: read)
     }
     return data
-}
-
-func makeStubURLSession() -> URLSession {
-    let configuration = URLSessionConfiguration.ephemeral
-    configuration.protocolClasses = [MockURLProtocol.self]
-    configuration.httpCookieStorage = nil
-    configuration.httpShouldSetCookies = false
-    return URLSession(configuration: configuration)
 }

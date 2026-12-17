@@ -1,0 +1,369 @@
+import Foundation
+import Testing
+@testable import MarinerKit
+
+@Suite("Feature stores")
+@MainActor
+struct FeatureStoreTests {
+    private let baseURL = URL(string: "http://mariner.test:7797")!
+
+    private func client(_ stub: StubSession) -> MarinerClient {
+        MarinerClient(baseURL: baseURL, token: "token", session: stub.session)
+    }
+
+    @Test("PartiesStore creates, joins, starts and leaves a lobby")
+    func partiesStore() async throws {
+        let lobby = #"{"id":"p1","item_id":"m1","item_title":"Arrival","poster_url":"/art.jpg","state":"lobby","created_by":{"user_id":"u1","display_name":"Nour","avatar_key":null},"seats":[{"user_id":"u1","display_name":"Nour","ready":true,"connected":true,"avatar_key":null}],"duration_seconds":6960,"recent_chat":[],"transport":null}"#
+        let live = #"{"id":"p1","item_id":"m1","item_title":"Arrival","poster_url":"/art.jpg","state":"live","created_by":{"user_id":"u1","display_name":"Nour","avatar_key":null},"seats":[{"user_id":"u1","display_name":"Nour","ready":true,"connected":true,"avatar_key":null}],"duration_seconds":6960,"recent_chat":[],"transport":{"playing":true,"position_seconds":0,"session":{"session_id":"hs1","session_start_seconds":0,"tier_names":["1080p"],"subtitle_track_id":null}}}"#
+        let stub = StubSession { request in
+            let path = request.url?.path ?? ""
+            if path.hasSuffix("/start") { return .init(json: live) }
+            if path == "/api/v1/parties/p1/leave" { return .init(status: 204, headers: [:], body: Data()) }
+            return .init(json: lobby)
+        }
+        defer { stub.invalidate() }
+
+        let store = PartiesStore()
+        let created = await store.create(itemId: "m1", client: client(stub))
+        #expect(created?.id == "p1")
+        #expect(store.summaries.first?.id == "p1")
+        await store.setReady(id: "p1", ready: true, client: client(stub))
+        #expect(store.detail?.seats.first?.ready == true)
+        await store.start(id: "p1", client: client(stub))
+        #expect(store.detail?.isLive == true)
+        #expect(store.detail?.transport?.session?.sessionId == "hs1")
+        await store.leave(id: "p1", client: client(stub))
+        #expect(store.detail == nil)
+    }
+
+    @Test("HomeStore loads, keeps the previous feed on refresh failure and flags auth expiry")
+    func homeStore() async throws {
+        let log = RequestLog()
+        let homeJSON = #"{"libraries":[],"featured":[],"continue_watching":[],"up_next":[],"favorites":[],"recently_added":[]}"#
+        let stub = StubSession { request in
+            log.append(request)
+            if request.url?.path == "/api/v1/home" {
+                return .init(json: homeJSON)
+            }
+            return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+        }
+        defer { stub.invalidate() }
+
+        let store = HomeStore()
+        await store.load(client: client(stub))
+        if case .loaded = store.state {
+            #expect(store.authExpired == false)
+        } else {
+            Issue.record("expected loaded home feed")
+        }
+
+        stub.setHandler { _ in throw URLError(.notConnectedToInternet) }
+        await store.refresh(client: client(stub))
+        if case .loaded = store.state {
+            #expect(store.authExpired == false)
+        } else {
+            Issue.record("expected cached feed to survive a transient refresh failure")
+        }
+
+        stub.setHandler { _ in
+            .init(status: 401, json: #"{"code":"unauthorized","message":"expired"}"#)
+        }
+        await store.refresh(client: client(stub))
+        #expect(store.authExpired)
+    }
+
+    @Test("AccountStore handles profile, password, PIN and stats flows")
+    func accountStore() async throws {
+        let profileJSON = #"{"id":"p1","display_name":"Nour Updated","kind":"standard"}"#
+        let stub = StubSession { request in
+            let path = request.url?.path ?? ""
+            if path == "/api/v1/me/stats" {
+                return .init(json: #"{"total_watched_seconds":60,"total_completed_items":1,"total_plays":2,"monthly":[]}"#)
+            }
+            if path == "/api/v1/me/profile" { return .init(json: profileJSON) }
+            if path == "/api/v1/me/password" { return .init(json: #"{"status":"password_changed"}"#) }
+            if path == "/api/v1/auth/pin-override" {
+                let body = (try? JSONSerialization.jsonObject(with: requestBodyData(request))) as? [String: Any]
+                if body?["pin"] as? String == "1234" {
+                    return .init(status: 200, headers: [:], body: Data())
+                }
+                return .init(status: 401, json: #"{"code":"unauthorized","message":"incorrect PIN"}"#)
+            }
+            return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+        }
+        defer { stub.invalidate() }
+
+        let store = AccountStore()
+        await store.loadStats(client: client(stub))
+        #expect(store.stats?.totalPlays == 2)
+
+        let profile = await store.saveProfile(displayName: " Nour Updated ", avatarKey: "38", client: client(stub))
+        #expect(profile?.displayName == "Nour Updated")
+        #expect(store.profileError == nil)
+
+        let changed = await store.changePassword(currentPassword: "old", newPassword: "new-password", client: client(stub))
+        #expect(changed)
+        #expect(store.passwordNotice == AppStrings.english.account.passwordChanged)
+
+        let wrong = await store.unlockRestrictedContent(pin: "9999", client: client(stub))
+        #expect(!wrong)
+        #expect(store.pinError == AppStrings.english.account.pinError)
+        #expect(!store.authExpired)
+
+        let unlocked = await store.unlockRestrictedContent(pin: "1234", client: client(stub))
+        #expect(unlocked)
+        #expect(store.pinNotice == AppStrings.english.account.pinUnlocked)
+    }
+
+    @Test("CollectionsStore handles membership toggles, creation and deletion")
+    func collectionsStoreMutations() async throws {
+        let createdJSON = #"{"id":"c2","name":"New","item_count":0,"created_at":1,"updated_at":2}"#
+        let stub = StubSession { request in
+            let path = request.url?.path ?? ""
+            if path == "/api/v1/collections" && request.httpMethod == "POST" {
+                return .init(status: 201, json: createdJSON)
+            }
+            if path == "/api/v1/collections/c1/items" || path.hasPrefix("/api/v1/collections/c2/items") {
+                return .init(status: 204, headers: [:], body: Data())
+            }
+            if path.hasPrefix("/api/v1/collections/c1/items/") {
+                return .init(status: 204, headers: [:], body: Data())
+            }
+            if path == "/api/v1/collections/c1" && request.httpMethod == "DELETE" {
+                return .init(status: 204, headers: [:], body: Data())
+            }
+            return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+        }
+        defer { stub.invalidate() }
+
+        let store = CollectionsStore()
+        let collection = CollectionSummary(id: "c1", name: "Comfort", itemCount: 1, containsTarget: false)
+        let added = await store.toggle(target: .item("m1"), collection: collection, client: client(stub))
+        #expect(added)
+        #expect(store.errorMessage == nil)
+        let removed = await store.toggle(
+            target: .show("s1"),
+            collection: CollectionSummary(id: "c1", name: "Comfort", itemCount: 1, containsTarget: true),
+            client: client(stub)
+        )
+        #expect(removed)
+        let created = await store.createAndAdd(name: "New", target: .show("s1"), client: client(stub))
+        #expect(created?.id == "c2")
+        let deleted = await store.delete(id: "c1", client: client(stub))
+        #expect(deleted)
+    }
+
+    @Test("Smart playlist stores list, save, page and delete")
+    func smartPlaylistStores() async throws {
+        let log = RequestLog()
+        let stub = StubSession { request in
+            log.append(request)
+            let path = request.url?.path ?? ""
+            if path == "/api/v1/smart-playlists" {
+                if request.httpMethod == "POST" {
+                    return .init(status: 201, json: #"{"id":"sp1","name":"Recent","rules":null,"sorts":null,"created_at":1,"updated_at":2}"#)
+                }
+                return .init(json: #"[{"id":"sp1","name":"Recent","rules":null,"sorts":null,"created_at":1,"updated_at":2}]"#)
+            }
+            if path == "/api/v1/smart-playlists/sp1" {
+                if request.httpMethod == "DELETE" {
+                    return .init(status: 204, headers: [:], body: Data())
+                }
+                return .init(json: #"{"id":"sp1","name":"Renamed","rules":null,"sorts":null,"created_at":1,"updated_at":2}"#)
+            }
+            if path == "/api/v1/smart-playlists/sp1/items" {
+                let query = URLComponents(url: try #require(request.url), resolvingAgainstBaseURL: false)?.queryItems ?? []
+                let offset = Int(query.first(where: { $0.name == "offset" })?.value ?? "0") ?? 0
+                if offset == 0 {
+                    return .init(json: #"{"items":[{"kind":"movie","item":{"id":"m1","library_id":"lib","title":"One","favorited":false}}],"total":2,"offset":0,"limit":1,"next_cursor":null}"#)
+                }
+                return .init(json: #"{"items":[{"kind":"movie","item":{"id":"m2","library_id":"lib","title":"Two","favorited":false}}],"total":2,"offset":1,"limit":1,"next_cursor":null}"#)
+            }
+            return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+        }
+        defer { stub.invalidate() }
+
+        let listStore = SmartPlaylistsStore()
+        await listStore.load(client: client(stub))
+        #expect(listStore.playlists.map(\.id) == ["sp1"])
+        let created = await listStore.save(
+            editing: nil,
+            name: "Recent",
+            rules: nil,
+            sorts: ["added_desc"],
+            client: client(stub)
+        )
+        #expect(created?.id == "sp1")
+        let renamed = await listStore.save(
+            editing: SmartPlaylist(id: "sp1", name: "Recent", rules: .null, sorts: nil),
+            name: "Renamed",
+            rules: .null,
+            sorts: [],
+            client: client(stub)
+        )
+        #expect(renamed?.name == "Renamed")
+
+        let detail = SmartPlaylistDetailStore(playlistId: "sp1")
+        await detail.load(client: client(stub))
+        #expect(detail.items.map(\.id) == ["m1"])
+        #expect(detail.playlist?.name == "Recent")
+        #expect(detail.hasMore)
+        await detail.loadMore(client: client(stub))
+        #expect(detail.items.map(\.id) == ["m1", "m2"])
+        #expect(!detail.hasMore)
+
+        let deleted = await listStore.delete(id: "sp1", client: client(stub))
+        #expect(deleted)
+        #expect(listStore.playlists.isEmpty)
+        let detailDeleted = await detail.delete(client: client(stub))
+        #expect(detailDeleted)
+    }
+
+    @Test("Supporting stores load read-only resources and device actions")
+    func supportingStores() async throws {
+        let devicesJSON = #"[{"id":"d1","kind":"web","name":"TV","platform":"iOS","active_session_count":1,"session_count":1,"last_seen_at":1700000000,"user_id":"u1"}]"#
+        let optionsJSON = #"{"tiers":[{"name":"720p","width":1280,"height":720,"video_bitrate_kbps":2500}],"codecs":[{"video_codec":"h264","container":"mp4","label":"H.264","hardware":true}],"original":null}"#
+        let stub = StubSession { request in
+            let path = request.url?.path ?? ""
+            if path == "/api/v1/me/devices" { return .init(json: devicesJSON) }
+            if path.hasPrefix("/api/v1/me/devices/d1") { return .init(status: 204, headers: [:], body: Data()) }
+            if path == "/api/v1/items/m1/download/options" { return .init(json: optionsJSON) }
+            if path == "/api/v1/genres" {
+                return .init(json: #"[{"id":"g1","name":"Drama","item_count":3}]"#)
+            }
+            if path == "/api/v1/people/p1" {
+                return .init(json: #"{"id":"p1","name":"Ada","credit_count":2}"#)
+            }
+            return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+        }
+        defer { stub.invalidate() }
+
+        let devices = DevicesStore()
+        await devices.load(client: client(stub))
+        #expect(devices.devices.first?.displayName == "TV")
+        let renamed = await devices.rename(id: "d1", name: "Living room", client: client(stub))
+        #expect(renamed)
+        let merged = await devices.merge(id: "d1", into: "d2", client: client(stub))
+        #expect(merged)
+        let revoked = await devices.revoke(id: "d1", client: client(stub))
+        #expect(revoked)
+
+        let options = DownloadOptionsStore()
+        await options.load(itemId: "m1", client: client(stub))
+        #expect(options.options?.tiers.first?.name == "720p")
+
+        let genres = GenresStore()
+        await genres.load(client: client(stub))
+        #expect(genres.genres.first?.name == "Drama")
+
+        let person = PersonDetailStore()
+        await person.load(personId: "p1", client: client(stub))
+        #expect(person.person?.name == "Ada")
+    }
+
+    @Test("Activity, onboarding and show detail stores handle their contracts")
+    func remainingStores() async throws {
+        let showJSON = """
+        {"show":{"id":"s1","library_id":"lib","title":"Harbor Lights","year":2023,"content_rating":"TV-14","status":"Returning Series","original_network":"Mariner TV","average_runtime":45},
+         "seasons":[],"cast":[],"crew":[],"trailers":[],"companies":[],"genres":[]}
+        """
+        let stub = StubSession { request in
+            let path = request.url?.path ?? ""
+            if path == "/api/v1/shows/s1" { return .init(json: showJSON) }
+            if path == "/api/v1/activity-feed" {
+                let query = URLComponents(url: try #require(request.url), resolvingAgainstBaseURL: false)?.queryItems ?? []
+                let page = query.first(where: { $0.name == "page" })?.value ?? "0"
+                if page == "1" {
+                    return .init(json: #"{"items":[{"id":"a2","event_name":"playback.finished","event_data":{},"created_at":1700000100}],"total":2}"#)
+                }
+                return .init(json: #"{"items":[{"id":"a1","event_name":"library.scanned","event_data":{},"created_at":1700000000}],"total":2}"#)
+            }
+            if path == "/api/v1/me/preferences" {
+                return .init(json: #"{"preferences":[{"key":"onboarding.tour_completed","value":false,"source":"default","kind":"bool","section":"onboarding","options":[],"hidden":true}]}"#)
+            }
+            if path == "/api/v1/me/preferences/onboarding.tour_completed" {
+                return .init(json: #"{"key":"onboarding.tour_completed","value":true,"source":"profile","applied":true}"#)
+            }
+            return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+        }
+        defer { stub.invalidate() }
+
+        let activity = ActivityStore(perPage: 1)
+        await activity.load(client: client(stub))
+        #expect(activity.entries.map(\.id) == ["a1"])
+        #expect(activity.hasMore)
+        await activity.loadMore(client: client(stub))
+        #expect(activity.entries.map(\.id) == ["a1", "a2"])
+        #expect(!activity.hasMore)
+
+        let onboarding = OnboardingStore()
+        await onboarding.load(client: client(stub))
+        #expect(onboarding.shouldShowTour)
+        await onboarding.complete(client: client(stub))
+        #expect(!onboarding.shouldShowTour)
+
+        let show = ShowDetailStore()
+        await show.load(showId: "s1", client: client(stub))
+        #expect(show.state.value?.show.displayTitle == "Harbor Lights")
+    }
+
+    @Test("PlaybackProgressRecorder throttles and persists final progress")
+    func progressRecorder() async throws {
+        let log = RequestLog()
+        let stub = StubSession { request in
+            log.append(request)
+            if request.url?.path == "/api/v1/items/m1/playback-state" {
+                return .init(status: 204, headers: [:], body: Data())
+            }
+            return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+        }
+        defer { stub.invalidate() }
+
+        let recorder = PlaybackProgressRecorder()
+        let first = recorder.recordIfNeeded(
+            client: client(stub),
+            itemId: "m1",
+            position: 10,
+            duration: 100,
+            onUnauthorized: {}
+        )
+        await first?.value
+        #expect(log.requests.count == 1)
+
+        let smallDelta = recorder.recordIfNeeded(
+            client: client(stub),
+            itemId: "m1",
+            position: 12,
+            duration: 100,
+            onUnauthorized: {}
+        )
+        #expect(smallDelta == nil)
+
+        let next = recorder.recordIfNeeded(
+            client: client(stub),
+            itemId: "m1",
+            position: 16,
+            duration: 100,
+            onUnauthorized: {}
+        )
+        await next?.value
+        #expect(log.requests.count == 2)
+
+        let final = recorder.recordFinal(
+            client: client(stub),
+            itemId: "m1",
+            position: 17,
+            duration: 100,
+            onUnauthorized: {}
+        )
+        await final?.value
+        #expect(log.requests.count == 3)
+        let finalRequest = try #require(log.requests.last)
+        let body = try #require(JSONSerialization.jsonObject(with: requestBodyData(finalRequest)) as? [String: Any])
+        #expect(body["position_seconds"] as? Double == 17)
+        #expect(body["duration_seconds"] as? Double == 100)
+
+        recorder.reset()
+        #expect(recorder.recordFinal(client: client(stub), itemId: "m1", position: 5, duration: 0, onUnauthorized: {}) == nil)
+    }
+}
