@@ -59,6 +59,8 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   with removable active chips, backed by the server filter tree.
 - Watch parties: list, create from item detail, lobby seats with online/ready
   state, join/leave, ready toggle and start gating with live-state polling.
+- Persona/theme navigation sets (kid/simple) and session-scoped parental PIN
+  unlock for restricted profiles.
 - Smart playlists read-only listing and paginated results view.
 - First-run welcome tour persisted per account via `onboarding.tour_completed`.
 - Browse grid/list view toggle with localized labels.

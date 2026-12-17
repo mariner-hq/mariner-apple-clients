@@ -85,6 +85,8 @@ Decisions behind this layout are recorded in `.agents/decisions/` (read the
 | `/api/v1/collections` + `/{id}` + `/{id}/items` | viewer collections CRUD and membership; collection items reuse browse scope |
 | `GET /api/v1/activity-feed` | paginated viewer activity entries |
 | `PUT /api/v1/me/profile` + `PUT /api/v1/me/password` | display-name update preserving avatar, and self-service password change |
+| `POST /api/v1/auth/pin-override` | session-scoped parental PIN unlock; wrong PIN mapped as credential error, never session expiry |
+| theme `layout.navSet` / profile kind | full tabs for standard profiles, simplified Home/Libraries/Favorites/Account tabs for kid/simple navigation |
 | `GET /api/v1/me/stats` | viewer watch stats summary (completed titles, plays, watch time, monthly bars) |
 | `GET/PUT/DELETE /api/v1/me/preferences` | registry-driven preferences screen; `PlaybackPreferences` feeds player defaults |
 | `/api/v1/items/{id}/download` + `/downloads` + `/{id}/cancel|retry|file` | download options, preparation polling, local offline copies and offline playback |

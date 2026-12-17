@@ -15,6 +15,19 @@ extension MarinerClient {
         let status: String
     }
 
+    private struct PinOverrideBody: Encodable {
+        let pin: String
+    }
+
+    /// `POST /api/v1/auth/pin-override` -- lifts the account's content
+    /// restriction for this session. A wrong PIN returns 401 and must not be
+    /// treated as session expiry, so it is mapped as a credentials error.
+    public func overridePin(_ pin: String) async throws {
+        let body = try encodeBody(PinOverrideBody(pin: pin))
+        let request = try makeRequest(path: "api/v1/auth/pin-override", method: "POST", body: body)
+        _ = try await perform(request, unauthorizedContext: .credentials)
+    }
+
     /// `PUT /api/v1/me/profile` -- updates the viewer's display name while
     /// preserving the current avatar key.
     public func updateProfile(displayName: String, avatarKey: String?) async throws -> UserProfile {

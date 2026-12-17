@@ -330,7 +330,13 @@ extension AppStrings {
             devicesTitle: "الأجهزة",
             devicesCouldNotLoad: "تعذّر تحميل الأجهزة",
             revokeDevice: "إلغاء الوصول",
-            sessionCountFormat: "%d نشطة"
+            sessionCountFormat: "%d نشطة",
+            restrictionLabel: "مقيّد بـ %@",
+            unlockPin: "فتح المحتوى المقيّد",
+            pinLabel: "رمز PIN الأبوي",
+            unlock: "فتح",
+            pinError: "رمز PIN غير صحيح. حاول مرة أخرى.",
+            pinUnlocked: "تم فتح المحتوى المقيّد لهذه الجلسة."
         ),
         player: Player(
             preparing: "جارٍ تجهيز التشغيل...",

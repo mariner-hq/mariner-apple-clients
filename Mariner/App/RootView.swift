@@ -32,6 +32,13 @@ struct MainTabView: View {
     @State private var home = HomeStore()
     @State private var onboarding = OnboardingStore()
 
+    private var navSet: String {
+        if theme.resolvedTheme != nil {
+            return theme.current.layout.navSet
+        }
+        return session.user.profile.kind == "kid" ? "kid" : "full"
+    }
+
     var body: some View {
         TabView {
             HomeView(
@@ -44,8 +51,16 @@ struct MainTabView: View {
             LibrariesView(store: home, client: session.client)
                 .tabItem { Label(strings.tabs.libraries, systemImage: "rectangle.stack.fill") }
 
-            MoreView(client: session.client)
-                .tabItem { Label(strings.tabs.more, systemImage: "square.grid.2x2.fill") }
+            if navSet == "full" {
+                MoreView(client: session.client)
+                    .tabItem { Label(strings.tabs.more, systemImage: "square.grid.2x2.fill") }
+            } else {
+                NavigationStack {
+                    FavoritesView(client: session.client)
+                        .marinerDestinations(client: session.client)
+                }
+                .tabItem { Label(strings.more.favorites, systemImage: "heart.fill") }
+            }
 
             AccountView(session: session)
                 .tabItem { Label(strings.tabs.account, systemImage: "person.crop.circle.fill") }

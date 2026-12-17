@@ -22,6 +22,11 @@ struct AccountView: View {
     @State private var devices: [UserDevice] = []
     @State private var devicesError: String?
     @AppStorage("mariner.easyReading") private var easyReading = false
+    @State private var showPinPrompt = false
+    @State private var pin = ""
+    @State private var pinError: String?
+    @State private var pinNotice: String?
+    @State private var isUnlockingPin = false
 
     private var user: User { session.user }
 
@@ -35,6 +40,10 @@ struct AccountView: View {
                         .padding(.top, 4)
 
                     profileCard
+
+                    if user.profile.maxContentRating?.trimmedNonEmpty != nil || pinNotice != nil {
+                        restrictionCard
+                    }
 
                     if let stats {
                         statsCard(stats)
@@ -136,7 +145,20 @@ struct AccountView: View {
             }
             .scrollIndicators(.hidden)
             .marinerScreenBackground()
-            .toolbar(.hidden, for: .navigationBar)
+                .toolbar(.hidden, for: .navigationBar)
+            .alert(strings.account.unlockPin, isPresented: $showPinPrompt) {
+                TextField(strings.account.pinLabel, text: $pin)
+                    .keyboardType(.numberPad)
+                Button(strings.account.unlock) { unlockPin() }
+                Button(strings.collections.cancel, role: .cancel) {
+                    pin = ""
+                    pinError = nil
+                }
+            } message: {
+                Text(pinError ?? (user.profile.maxContentRating.map {
+                    String(format: strings.account.restrictionLabel, $0)
+                } ?? strings.account.pinLabel))
+            }
             .task {
                 displayName = user.profile.displayName
                 await theme.loadCatalog(client: session.client)
@@ -428,6 +450,73 @@ struct AccountView: View {
             store.handleUnauthorized()
         } catch {
             devicesError = error.localizedDescription
+        }
+    }
+
+    private var restrictionCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if let maxRating = user.profile.maxContentRating?.trimmedNonEmpty {
+                Text(String(format: strings.account.restrictionLabel, maxRating))
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(MarinerPalette.textFoam)
+            }
+            if let pinNotice {
+                Text(pinNotice)
+                    .font(.footnote)
+                    .foregroundStyle(MarinerPalette.accent)
+            }
+            if user.profile.maxContentRating?.trimmedNonEmpty != nil {
+                Button {
+                    pin = ""
+                    pinError = nil
+                    showPinPrompt = true
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "lock.open.fill")
+                        Text(strings.account.unlockPin)
+                    }
+                }
+                .buttonStyle(SecondaryButtonStyle())
+                .disabled(isUnlockingPin)
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(MarinerPalette.surfaceContainer)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .stroke(MarinerPalette.outlineVariant.opacity(0.35), lineWidth: 1)
+        )
+    }
+
+    private func unlockPin() {
+        let code = pin.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !code.isEmpty, !isUnlockingPin else { return }
+        isUnlockingPin = true
+        pinError = nil
+        Task {
+            do {
+                try await session.client.overridePin(code)
+                pin = ""
+                pinNotice = strings.account.pinUnlocked
+            } catch MarinerError.unauthorized {
+                store.handleUnauthorized()
+            } catch let error as MarinerError {
+                if case .server(let status, _, _) = error, status == 401 || status == 422 {
+                    pinError = strings.account.pinError
+                    showPinPrompt = true
+                } else {
+                    pinError = error.localizedDescription
+                    showPinPrompt = true
+                }
+            } catch {
+                pinError = error.localizedDescription
+                showPinPrompt = true
+            }
+            isUnlockingPin = false
         }
     }
 

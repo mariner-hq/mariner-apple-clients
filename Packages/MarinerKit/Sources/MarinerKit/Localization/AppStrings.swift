@@ -376,6 +376,12 @@ public struct AppStrings: Sendable {
         public let devicesCouldNotLoad: String
         public let revokeDevice: String
         public let sessionCountFormat: String
+        public let restrictionLabel: String
+        public let unlockPin: String
+        public let pinLabel: String
+        public let unlock: String
+        public let pinError: String
+        public let pinUnlocked: String
     }
 
     public struct Player: Sendable {

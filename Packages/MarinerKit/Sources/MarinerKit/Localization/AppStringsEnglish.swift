@@ -330,7 +330,13 @@ extension AppStrings {
             devicesTitle: "Devices",
             devicesCouldNotLoad: "Could not load devices",
             revokeDevice: "Revoke",
-            sessionCountFormat: "%d active"
+            sessionCountFormat: "%d active",
+            restrictionLabel: "Restricted to %@",
+            unlockPin: "Unlock restricted content",
+            pinLabel: "Parental PIN",
+            unlock: "Unlock",
+            pinError: "That PIN didn't match. Try again.",
+            pinUnlocked: "Restricted content unlocked for this session."
         ),
         player: Player(
             preparing: "Preparing playback...",
