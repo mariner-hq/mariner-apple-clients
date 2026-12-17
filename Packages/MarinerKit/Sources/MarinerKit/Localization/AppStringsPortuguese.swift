@@ -168,6 +168,7 @@ extension AppStrings {
             couldNotLoad: "Não foi possível carregar as coleções",
             addToCollection: "Adicionar à coleção",
             remove: "Remover",
+            deleteConfirm: "Excluir esta coleção?",
             delete: "Excluir",
             rename: "Renomear",
             save: "Salvar",

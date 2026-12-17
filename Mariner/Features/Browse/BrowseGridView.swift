@@ -7,15 +7,26 @@ struct BrowseGridView: View {
     let scope: BrowseScope
     let title: String
     let client: MarinerClient
+    let onRemoveEntry: ((LibraryEntry) async -> Void)?
+    let onDelete: (() -> Void)?
     @Environment(SessionStore.self) private var session
     @State private var store: BrowseStore
     @State private var isListView = false
     @State private var showFilters = false
 
-    init(scope: BrowseScope, title: String, initialSort: BrowseSort, client: MarinerClient) {
+    init(
+        scope: BrowseScope,
+        title: String,
+        initialSort: BrowseSort,
+        client: MarinerClient,
+        onRemoveEntry: ((LibraryEntry) async -> Void)? = nil,
+        onDelete: (() -> Void)? = nil
+    ) {
         self.scope = scope
         self.title = title
         self.client = client
+        self.onRemoveEntry = onRemoveEntry
+        self.onDelete = onDelete
         _store = State(initialValue: BrowseStore(scope: scope, sort: initialSort))
     }
 
@@ -35,6 +46,13 @@ struct BrowseGridView: View {
         .marinerDetailChrome(title: title)
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
+                if let onDelete {
+                    Button(role: .destructive, action: onDelete) {
+                        Image(systemName: "trash")
+                            .frame(minWidth: 44, minHeight: 44)
+                    }
+                    .accessibilityLabel(strings.collections.delete)
+                }
                 Button {
                     showFilters = true
                 } label: {
@@ -161,19 +179,29 @@ struct BrowseGridView: View {
                 if isListView {
                     LazyVStack(spacing: 8) {
                         ForEach(store.items) { entry in
-                            NavigationLink(value: AppRoute(entry: entry)) {
-                                BrowseListRow(data: entry.posterCardData, client: client)
+                            ZStack(alignment: .topTrailing) {
+                                NavigationLink(value: AppRoute(entry: entry)) {
+                                    BrowseListRow(data: entry.posterCardData, client: client)
+                                }
+                                .buttonStyle(.plain)
+                                if onRemoveEntry != nil {
+                                    removeButton(entry)
+                                }
                             }
-                            .buttonStyle(.plain)
                         }
                     }
                 } else {
                     LazyVGrid(columns: columns, alignment: .leading, spacing: 18) {
                         ForEach(store.items) { entry in
-                            NavigationLink(value: AppRoute(entry: entry)) {
-                                PosterCardView(data: entry.posterCardData, client: client)
+                            ZStack(alignment: .topTrailing) {
+                                NavigationLink(value: AppRoute(entry: entry)) {
+                                    PosterCardView(data: entry.posterCardData, client: client)
+                                }
+                                .buttonStyle(.plain)
+                                if onRemoveEntry != nil {
+                                    removeButton(entry)
+                                }
                             }
-                            .buttonStyle(.plain)
                         }
                     }
                 }
@@ -193,6 +221,23 @@ struct BrowseGridView: View {
                 }
             }
         }
+    }
+
+    private func removeButton(_ entry: LibraryEntry) -> some View {
+        Button {
+            Task {
+                await onRemoveEntry?(entry)
+                await store.load(client: client)
+            }
+        } label: {
+            Image(systemName: "minus.circle.fill")
+                .font(.system(size: 22))
+                .foregroundStyle(MarinerPalette.error)
+                .background(Circle().fill(MarinerPalette.background).padding(2))
+                .frame(width: 36, height: 36)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(strings.collections.remove)
     }
 
     private enum FilterChipKind {

@@ -168,6 +168,7 @@ extension AppStrings {
             couldNotLoad: "تعذّر تحميل المجموعات",
             addToCollection: "إضافة إلى مجموعة",
             remove: "إزالة",
+            deleteConfirm: "حذف هذه المجموعة؟",
             delete: "حذف",
             rename: "إعادة تسمية",
             save: "حفظ",

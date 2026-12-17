@@ -39,12 +39,7 @@ struct AppRouteView: View {
         case .collections:
             CollectionsView(client: client)
         case let .collection(id, name):
-            BrowseGridView(
-                scope: .collection(id: id),
-                title: name,
-                initialSort: .titleAsc,
-                client: client
-            )
+            CollectionDetailView(collectionId: id, name: name, client: client)
         case .activity:
             ActivityView(client: client)
         case .smartPlaylists:

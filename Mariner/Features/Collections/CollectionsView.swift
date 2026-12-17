@@ -33,6 +33,9 @@ struct CollectionsView: View {
             }
         }
         .task { await store.load(client: client) }
+        .onReceive(NotificationCenter.default.publisher(for: .collectionsDidChange)) { _ in
+            Task { await store.load(client: client) }
+        }
         .onChange(of: store.authExpired) { _, expired in
             if expired { session.handleUnauthorized() }
         }

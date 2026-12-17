@@ -168,6 +168,7 @@ extension AppStrings {
             couldNotLoad: "Could not load collections",
             addToCollection: "Add to collection",
             remove: "Remove",
+            deleteConfirm: "Delete this collection?",
             delete: "Delete",
             rename: "Rename",
             save: "Save",

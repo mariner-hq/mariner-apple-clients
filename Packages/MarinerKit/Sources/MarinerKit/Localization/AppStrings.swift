@@ -202,6 +202,7 @@ public struct AppStrings: Sendable {
         public let couldNotLoad: String
         public let addToCollection: String
         public let remove: String
+        public let deleteConfirm: String
         public let delete: String
         public let rename: String
         public let save: String
