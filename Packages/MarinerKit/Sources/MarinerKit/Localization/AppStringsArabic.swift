@@ -107,7 +107,7 @@ extension AppStrings {
             trailers: "الإعلانات",
             playback: "التشغيل"
         ),
-        more: More(search: "بحث", genres: "الأنواع", people: "الأشخاص", favorites: "المفضلة", collections: "المجموعات", activity: "النشاط"),
+        more: More(search: "بحث", genres: "الأنواع", people: "الأشخاص", favorites: "المفضلة", collections: "المجموعات", activity: "النشاط", about: "حول والاعتمادات", roadmap: "خريطة الطريق", donate: "تبرع"),
         search: Search(
             title: "بحث",
             placeholder: "ابحث عن العناوين والأشخاص",
@@ -165,6 +165,16 @@ extension AppStrings {
             couldNotLoad: "تعذّر تحميل النشاط",
             emptyTitle: "لا يوجد نشاط بعد",
             emptyMessage: "ستظهر هنا أحداث المكتبة والتشغيل والحساب."
+        ),
+        meta: Meta(
+            aboutTitle: "حول والاعتمادات",
+            roadmapTitle: "خريطة الطريق",
+            donateTitle: "تبرع",
+            creditsTitle: "الاعتمادات",
+            creditsBody: "تأتي البيانات الوصفية والأعمال الفنية والترجمات من TMDb وTheTVDB وTVmaze وMusicBrainz وiTunes وWikipedia وOpenSubtitles وSubDL. مارينر غير مدعوم من هذه المزودات ولا تابع لها.",
+            roadmapBody: "يُبنى مارينر بشكل مفتوح. تابع الميزات والإصدارات القادمة في خريطة الطريق.",
+            donateBody: "مارينر مجاني وبتمويل المجتمع. التبرعات تدعم المشروع؛ ولا توجد ميزة خلف دفع.",
+            easyReading: "القراءة السهلة"
         ),
         account: Account(
             title: "الحساب",

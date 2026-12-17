@@ -47,6 +47,12 @@ struct AppRouteView: View {
             )
         case .activity:
             ActivityView(client: client)
+        case .about:
+            AboutView()
+        case .roadmap:
+            RoadmapView()
+        case .donate:
+            DonateView()
         }
     }
 }

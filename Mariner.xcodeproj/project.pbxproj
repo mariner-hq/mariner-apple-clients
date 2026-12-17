@@ -39,18 +39,23 @@
 		D6554A7D25FC0457791DEBF2 /* SearchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F03703B437D7852FFE5E266F /* SearchView.swift */; };
 		D9F9380210E2A60859B6B4D4 /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 86A2D7C9E59DE360597E17BC /* HomeView.swift */; };
 		DDEE999C5DE4B9931235DC6D /* PictureInPictureController.swift in Sources */ = {isa = PBXBuildFile; fileRef = E046439B7F95B9C492D9B90D /* PictureInPictureController.swift */; };
+		DEEFCFFC6EA82FF7691EE272 /* DonateView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 003447A63D96668192A164DC /* DonateView.swift */; };
 		DF33DD1BA7BA3EA2C06F7516 /* ShowDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9DD78C83A517E1A3FC24D8B7 /* ShowDetailView.swift */; };
+		E14FA014788B9DEF329D5E50 /* RoadmapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DB7A492952F0D48CD3223441 /* RoadmapView.swift */; };
 		F1BD35AB8993BE0A1F3405F3 /* RemoteImage.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA3C35BCDCA344775FA60C5C /* RemoteImage.swift */; };
 		F2C25F39D707D1A83570F349 /* MarinerKit in Frameworks */ = {isa = PBXBuildFile; productRef = E20738DD04B6B8738E28F5A2 /* MarinerKit */; };
 		F4F072B6159436CAC2A42E06 /* PeopleView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A2ECC38E14E325C58122581 /* PeopleView.swift */; };
 		F5554E724934237E3E68CAC8 /* ActivityView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B909E079000D37B0995DD5EB /* ActivityView.swift */; };
 		F5C1FC8470111E31AEF3D298 /* LoginView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 831285ECA27FFF0C41C68036 /* LoginView.swift */; };
+		F8FEC3105B1F404D282A7674 /* AboutView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 13D8BAB388B3E3B437EEDFEC /* AboutView.swift */; };
 		FDD448011F88518E6CA35019 /* AppRoute.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000F0B3166D0D97DCAEECA62 /* AppRoute.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
 		000F0B3166D0D97DCAEECA62 /* AppRoute.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppRoute.swift; sourceTree = "<group>"; };
+		003447A63D96668192A164DC /* DonateView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DonateView.swift; sourceTree = "<group>"; };
 		043B746A2AA6022571F8890B /* MediaCards.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaCards.swift; sourceTree = "<group>"; };
+		13D8BAB388B3E3B437EEDFEC /* AboutView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AboutView.swift; sourceTree = "<group>"; };
 		1D7E469358398B2DE7EBB73C /* ItemDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ItemDetailView.swift; sourceTree = "<group>"; };
 		29BB3A7C929663D1D2E1AAA5 /* DetailComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DetailComponents.swift; sourceTree = "<group>"; };
 		2D05A1E3C88A47609D6E4962 /* PlayerSystemIntegration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerSystemIntegration.swift; sourceTree = "<group>"; };
@@ -83,6 +88,7 @@
 		D754DE66DEE9D5DE8F2B1660 /* AppRouteView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppRouteView.swift; sourceTree = "<group>"; };
 		D7FCD1C6C35CCAFB9312FC05 /* AddToCollectionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddToCollectionView.swift; sourceTree = "<group>"; };
 		DA3C35BCDCA344775FA60C5C /* RemoteImage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteImage.swift; sourceTree = "<group>"; };
+		DB7A492952F0D48CD3223441 /* RoadmapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoadmapView.swift; sourceTree = "<group>"; };
 		E046439B7F95B9C492D9B90D /* PictureInPictureController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PictureInPictureController.swift; sourceTree = "<group>"; };
 		E8E1C14D4260CFA8D804AA63 /* MoreView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoreView.swift; sourceTree = "<group>"; };
 		EA99437562503DD70132C036 /* MarinerComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarinerComponents.swift; sourceTree = "<group>"; };
@@ -104,6 +110,16 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		0379DBC66EABBC0CA5CB5BE8 /* Meta */ = {
+			isa = PBXGroup;
+			children = (
+				13D8BAB388B3E3B437EEDFEC /* AboutView.swift */,
+				003447A63D96668192A164DC /* DonateView.swift */,
+				DB7A492952F0D48CD3223441 /* RoadmapView.swift */,
+			);
+			path = Meta;
+			sourceTree = "<group>";
+		};
 		0CA86C4D043C2DAEC8B80E0F /* Account */ = {
 			isa = PBXGroup;
 			children = (
@@ -235,6 +251,7 @@
 				197DD371A18CAC6DC5472C56 /* Detail */,
 				E476BEC9D0D1061EAE03F043 /* Favorites */,
 				38943391135777583F46D317 /* Home */,
+				0379DBC66EABBC0CA5CB5BE8 /* Meta */,
 				ED680E2164505B68D4B63372 /* More */,
 				86F37413A4FEAD62A093BAE7 /* Player */,
 				820EBAA64B316D1442FEBF12 /* Search */,
@@ -379,6 +396,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				F8FEC3105B1F404D282A7674 /* AboutView.swift in Sources */,
 				C51A1424CA8D63DD3E0EA029 /* AccountView.swift in Sources */,
 				F5554E724934237E3E68CAC8 /* ActivityView.swift in Sources */,
 				71B28DC22931CDDB60DBC8A2 /* AddToCollectionView.swift in Sources */,
@@ -389,6 +407,7 @@
 				83C09A0B46985F14A22B2B16 /* BrowsePresentation.swift in Sources */,
 				2CF44ADEFD5D492AC3C0BCD1 /* CollectionsView.swift in Sources */,
 				1FAC7240C6EFBC269BED8314 /* DetailComponents.swift in Sources */,
+				DEEFCFFC6EA82FF7691EE272 /* DonateView.swift in Sources */,
 				15C9D5C0A4159476809C85F8 /* FavoritesView.swift in Sources */,
 				96477A8FE37954CDD25818C0 /* GenresView.swift in Sources */,
 				40DD029BF105242D5082DB40 /* HomeStore.swift in Sources */,
@@ -411,6 +430,7 @@
 				775E48B2CE46863599EF47C1 /* PlayerSystemIntegration.swift in Sources */,
 				832B2F38FDCA3D0D1984469F /* PlayerView.swift in Sources */,
 				F1BD35AB8993BE0A1F3405F3 /* RemoteImage.swift in Sources */,
+				E14FA014788B9DEF329D5E50 /* RoadmapView.swift in Sources */,
 				18E58DB42579E277DED53DD3 /* RootView.swift in Sources */,
 				D6554A7D25FC0457791DEBF2 /* SearchView.swift in Sources */,
 				A7B3B8C79F3486BD442A697D /* SeasonDetailView.swift in Sources */,

@@ -107,7 +107,7 @@ extension AppStrings {
             trailers: "Trailer",
             playback: "Wiedergabe"
         ),
-        more: More(search: "Suche", genres: "Genres", people: "Personen", favorites: "Favoriten", collections: "Sammlungen", activity: "Aktivität"),
+        more: More(search: "Suche", genres: "Genres", people: "Personen", favorites: "Favoriten", collections: "Sammlungen", activity: "Aktivität", about: "Über & Credits", roadmap: "Roadmap", donate: "Spenden"),
         search: Search(
             title: "Suche",
             placeholder: "Titel und Personen suchen",
@@ -165,6 +165,16 @@ extension AppStrings {
             couldNotLoad: "Aktivität konnte nicht geladen werden",
             emptyTitle: "Noch keine Aktivität",
             emptyMessage: "Bibliotheks-, Wiedergabe- und Kontoereignisse erscheinen hier."
+        ),
+        meta: Meta(
+            aboutTitle: "Über & Credits",
+            roadmapTitle: "Roadmap",
+            donateTitle: "Spenden",
+            creditsTitle: "Credits",
+            creditsBody: "Metadaten, Artwork und Untertitel stammen von TMDb, TheTVDB, TVmaze, MusicBrainz, iTunes, Wikipedia, OpenSubtitles und SubDL. Mariner wird von diesen Anbietern weder unterstützt noch ist es mit ihnen verbunden.",
+            roadmapBody: "Mariner wird offen entwickelt. Folge kommenden Funktionen und Releases in der Roadmap.",
+            donateBody: "Mariner ist kostenlos und wird von der Community finanziert. Spenden halten das Projekt am Laufen; keine Funktion ist hinter einer Bezahlschranke.",
+            easyReading: "Leichtes Lesen"
         ),
         account: Account(
             title: "Konto",

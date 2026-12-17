@@ -21,6 +21,7 @@ struct AccountView: View {
     @State private var stats: UserStats?
     @State private var devices: [UserDevice] = []
     @State private var devicesError: String?
+    @AppStorage("mariner.easyReading") private var easyReading = false
 
     private var user: User { session.user }
 
@@ -42,6 +43,8 @@ struct AccountView: View {
                     editProfileCard
 
                     changePasswordCard
+
+                    easyReadingCard
 
                     appearanceCard
 
@@ -117,6 +120,24 @@ struct AccountView: View {
 
     private var appVersion: String {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.1.0"
+    }
+
+    private var easyReadingCard: some View {
+        Toggle(isOn: $easyReading) {
+            Text(strings.meta.easyReading)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(MarinerPalette.textFoam)
+        }
+        .tint(MarinerPalette.accent)
+        .padding(14)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(MarinerPalette.surfaceContainer)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .stroke(MarinerPalette.outlineVariant.opacity(0.35), lineWidth: 1)
+        )
     }
 
     private var appearanceCard: some View {

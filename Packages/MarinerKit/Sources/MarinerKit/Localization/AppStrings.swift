@@ -37,6 +37,20 @@ public struct AppStrings: Sendable {
         public let favorites: String
         public let collections: String
         public let activity: String
+        public let about: String
+        public let roadmap: String
+        public let donate: String
+    }
+
+    public struct Meta: Sendable {
+        public let aboutTitle: String
+        public let roadmapTitle: String
+        public let donateTitle: String
+        public let creditsTitle: String
+        public let creditsBody: String
+        public let roadmapBody: String
+        public let donateBody: String
+        public let easyReading: String
     }
 
     public struct Activity: Sendable {
@@ -292,6 +306,7 @@ public struct AppStrings: Sendable {
     public let favorites: Favorites
     public let collections: Collections
     public let activity: Activity
+    public let meta: Meta
     public let account: Account
     public let player: Player
     public let errors: Errors
@@ -474,7 +489,7 @@ public struct AppStrings: Sendable {
             trailers: "Trailers",
             playback: "Playback"
         ),
-        more: More(search: "Search", genres: "Genres", people: "People", favorites: "Favorites", collections: "Collections", activity: "Activity"),
+        more: More(search: "Search", genres: "Genres", people: "People", favorites: "Favorites", collections: "Collections", activity: "Activity", about: "About & Credits", roadmap: "Roadmap", donate: "Donate"),
         search: Search(
             title: "Search",
             placeholder: "Search titles and people",
@@ -532,6 +547,16 @@ public struct AppStrings: Sendable {
             couldNotLoad: "Could not load activity",
             emptyTitle: "No activity yet",
             emptyMessage: "Library, playback and account events will appear here."
+        ),
+        meta: Meta(
+            aboutTitle: "About & Credits",
+            roadmapTitle: "Roadmap",
+            donateTitle: "Donate",
+            creditsTitle: "Credits",
+            creditsBody: "Metadata, artwork and subtitles come from TMDb, TheTVDB, TVmaze, MusicBrainz, iTunes, Wikipedia, OpenSubtitles and SubDL. Mariner is not endorsed by or affiliated with these providers.",
+            roadmapBody: "Mariner is built in the open. Follow upcoming features and releases in the project roadmap.",
+            donateBody: "Mariner is free and community funded. Donations keep the lights on; no feature is ever behind a paywall.",
+            easyReading: "Easy Reading"
         ),
         account: Account(
             title: "Account",

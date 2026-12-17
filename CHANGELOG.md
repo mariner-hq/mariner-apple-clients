@@ -46,7 +46,8 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   sheet with membership toggle from item detail.
 - Activity feed page with paginated library, playback and account events.
 - Account editing: display-name update, self-service password change, a
-  watch-stats summary card and a device list with revoke.
+  watch-stats summary card, Easy Reading toggle and a device list with revoke.
+- Meta pages: About & Credits, Roadmap and Donate.
 - Browse grid/list view toggle with localized labels.
 - Account tab (profile, server, role, sign-out).
 - Mariner dark palette tokens and Port Light app mark/icons.

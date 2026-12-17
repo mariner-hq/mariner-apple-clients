@@ -1,0 +1,47 @@
+import MarinerKit
+import SwiftUI
+
+struct AboutView: View {
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 18) {
+                Image("PortLight")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 84, height: 84)
+                Text("Mariner")
+                    .font(.system(size: 30, weight: .bold))
+                    .foregroundStyle(MarinerPalette.textFoam)
+                Text(strings.login.tagline)
+                    .font(.subheadline)
+                    .foregroundStyle(MarinerPalette.textMuted)
+                    .multilineTextAlignment(.center)
+                DetailCardView {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text(strings.meta.creditsTitle)
+                            .font(.headline)
+                            .foregroundStyle(MarinerPalette.textFoam)
+                        Text(strings.meta.creditsBody)
+                            .font(.subheadline)
+                            .foregroundStyle(MarinerPalette.onSurfaceVariant)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Link(
+                            "github.com/mariner-hq/mariner",
+                            destination: URL(string: "https://github.com/mariner-hq/mariner")!
+                        )
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(MarinerPalette.accent)
+                    }
+                }
+                Text(strings.version(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.1.0"))
+                    .font(.caption)
+                    .foregroundStyle(MarinerPalette.textMuted)
+            }
+            .padding(20)
+            .frame(maxWidth: .infinity)
+        }
+        .scrollIndicators(.hidden)
+        .marinerScreenBackground()
+        .marinerDetailChrome(title: strings.meta.aboutTitle)
+    }
+}
