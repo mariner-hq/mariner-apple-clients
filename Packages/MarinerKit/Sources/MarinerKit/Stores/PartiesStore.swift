@@ -34,6 +34,10 @@ public final class PartiesStore {
 
     public init() {}
 
+    public func startStream(id: String, client: MarinerClient) {
+        startStream(id: id, viewerId: nil, client: client)
+    }
+
     public func startStream(id: String, viewerId: String?, client: MarinerClient) {
         startStream(id: id, viewerId: viewerId, source: ClientPartyEventSource(client: client))
     }
@@ -170,6 +174,7 @@ public final class PartiesStore {
         case .cancelled:
             return
         case let .fresh(fresh):
+            endedReason = nil
             loadState.authExpired = false
             loadState.errorMessage = nil
             detail = fresh

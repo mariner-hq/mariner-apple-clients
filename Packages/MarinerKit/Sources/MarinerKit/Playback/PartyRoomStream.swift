@@ -48,12 +48,6 @@ public final class PartyRoomStream {
         case transient
     }
 
-    private enum ResyncDecision {
-        case stop
-        case reconnect
-        case retryAfterBackoff
-    }
-
     private let partyId: String
     private let viewerId: String?
     private let source: any PartyEventSource
@@ -103,12 +97,13 @@ public final class PartyRoomStream {
         while !isStopped {
             let failure = await receiveEvents(resetting: &backoff)
             guard !isStopped else { return }
-            let rejected = failure?.partyNotFound == true
+            // A rejected stream needs immediate membership validation. Back
+            // off once per reconnect, after that check or before a normal resync.
+            let rejected = (failure as? MarinerError)?.isPartyNotFound == true
             if !rejected, !(await pause(&backoff)) { return }
-            let decision = await resolveResync(rejectedStream: rejected)
-            if decision == .stop || isStopped { return }
-            if rejected || decision == .retryAfterBackoff,
-               !(await pause(&backoff)) { return }
+            await resolveResync(rejectedStream: rejected)
+            guard !isStopped else { return }
+            if rejected, !(await pause(&backoff)) { return }
         }
     }
 
@@ -149,31 +144,26 @@ public final class PartyRoomStream {
         }
     }
 
-    private func resolveResync(rejectedStream: Bool) async -> ResyncDecision {
+    private func resolveResync(rejectedStream: Bool) async {
         let outcome = await fetchResync()
-        guard !isStopped else { return .stop }
+        guard !isStopped else { return }
         switch outcome {
         case .unauthorized:
             stopped = true
             onUnauthorized()
-            return .stop
         case .gone:
             stopped = true
             onRoomRemoved()
-            return .stop
         case .transient:
             MarinerLog.party.info("Party snapshot resync failed")
-            return rejectedStream ? .retryAfterBackoff : .reconnect
         case let .fresh(detail):
             let seatPresent = viewerId.map { detail.seat(for: $0) != nil } ?? true
             onResync(detail)
-            guard !isStopped else { return .stop }
+            guard !isStopped else { return }
             if !seatPresent || (rejectedStream && viewerId == nil) {
                 stopped = true
                 onAccessLost()
-                return .stop
             }
-            return rejectedStream ? .retryAfterBackoff : .reconnect
         }
     }
 
@@ -204,11 +194,5 @@ public final class PartyRoomStream {
         guard !isStopped else { return false }
         backoff = policy.nextDelay(after: backoff)
         return true
-    }
-}
-
-private extension Error {
-    var partyNotFound: Bool {
-        (self as? MarinerError)?.isPartyNotFound == true
     }
 }
