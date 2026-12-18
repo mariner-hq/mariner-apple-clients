@@ -14,12 +14,36 @@ actor OfflineRepository {
         let bytes: Int
     }
 
+    private struct TransactionPlan: Codable {
+        let destination: String
+        let record: String
+        let title: String
+        let replacedMedia: [String]?
+    }
+
+    private enum PlanState {
+        case missing
+        case invalid
+        case valid(TransactionPlan)
+    }
+
     private typealias Disk = OfflineDownloads
     private let directory: URL
     private let legacy: URL?
     private let userID: String?
     private let manager = FileManager.default
     private var closed = false
+
+    private static let transactionPrefix = ".txn-"
+    private static let stagePrefix = ".stage-"
+    private static let manifestName = "manifest.json"
+    private static let preparedMarker = "prepared"
+    private static let committedMarker = "committed"
+    private static let rolledBackMarker = "rolledback"
+    private static let mediaStagingName = "new-media"
+    private static let recordStagingName = "new-record"
+    private static let titleStagingName = "new-title"
+    private static let backupPrefix = "backup-"
 
     init(directory: URL, legacy: URL? = nil, userID: String? = nil) {
         self.directory = directory
@@ -89,9 +113,10 @@ actor OfflineRepository {
         var copies: [OfflineCopy] = []
         for folder in try children(directory) where Disk.isDirectory(folder) {
             try Task.checkCancellation()
+            try recoverTransactions(in: folder)
             let files = try children(folder)
             for url in files {
-                if url.lastPathComponent.hasPrefix(".stage-") {
+                if Self.isOwnedStageName(url.lastPathComponent), isRegularFile(url) {
                     try Disk.remove(url)
                     continue
                 }
@@ -100,14 +125,8 @@ actor OfflineRepository {
                 let record = url.deletingPathExtension().appendingPathExtension("json")
                 let item: DownloadItem
                 if try Disk.exists(record) {
-                    guard let count = Disk.fileSize(record), count < 1_048_576,
-                          let entry = try? JSONDecoder().decode(Record.self, from: Data(contentsOf: record)),
-                          entry.bytes == size else { continue }
-                    let decoded = entry.item
-                    guard decoded.isReady, userID == nil || decoded.userId == userID,
-                          Disk.storageName(decoded.mediaItemId) == folder.lastPathComponent,
-                          Self.fileName(decoded) == url.lastPathComponent,
-                          decoded.fileSize == nil || decoded.fileSize == size else { continue }
+                    guard let decoded = ownedItem(record: record, media: url, size: size, in: folder)
+                    else { continue }
                     item = decoded
                 } else {
                     guard let old = legacyItem(url, size: size) else { continue }
@@ -118,6 +137,18 @@ actor OfflineRepository {
             }
         }
         return copies.sorted { $0.item.createdAt > $1.item.createdAt }
+    }
+
+    private func ownedItem(record: URL, media: URL, size: Int, in folder: URL) -> DownloadItem? {
+        guard let count = Disk.fileSize(record), count < 1_048_576,
+              let entry = try? JSONDecoder().decode(Record.self, from: Data(contentsOf: record)),
+              entry.bytes == size else { return nil }
+        let decoded = entry.item
+        guard decoded.isReady, userID == nil || decoded.userId == userID,
+              Disk.storageName(decoded.mediaItemId) == folder.lastPathComponent,
+              Self.fileName(decoded) == media.lastPathComponent,
+              decoded.fileSize == nil || decoded.fileSize == size else { return nil }
+        return decoded
     }
 
     private func legacyItem(_ url: URL, size: Int) -> DownloadItem? {
@@ -155,35 +186,347 @@ actor OfflineRepository {
         try prepare()
         let folder = directory.appendingPathComponent(Disk.storageName(item.mediaItemId), isDirectory: true)
         try Disk.prepare(folder)
-        let destination = folder.appendingPathComponent(Self.fileName(item))
-        let temporary = folder.appendingPathComponent(".stage-" + UUID().uuidString)
-        defer { MarinerClient.removeTemporaryDownloadFile(at: temporary) }
-        try manager.moveItem(at: staged, to: temporary)
-        try Disk.protect(temporary)
-        guard Disk.fileSize(temporary) == size else { throw MarinerError.invalidResponse }
-        let record = destination.deletingPathExtension().appendingPathExtension("json")
-        let data = try JSONEncoder().encode(Record(item: item, bytes: size))
-        guard data.count < 1_048_576 else { throw MarinerError.invalidResponse }
-        try data.write(to: record, options: .atomic)
-        try Disk.protect(record)
-        let title = folder.appendingPathComponent("title.txt")
-        try item.title.write(to: title, atomically: true, encoding: .utf8)
-        try Disk.protect(title)
+        try recoverTransactions(in: folder)
+        try removeStageOrphans(in: folder)
+        let destination = Self.fileName(item)
+        let replaced = try children(folder).compactMap { entry -> String? in
+            let name = entry.lastPathComponent
+            guard name != destination,
+                  let parts = Self.digestParts(of: name),
+                  parts.digest == Disk.digest(item.id),
+                  isRegularFile(entry) else { return nil }
+            return name
+        }.sorted()
+        let plan = TransactionPlan(
+            destination: destination,
+            record: recordName(destination),
+            title: "title.txt",
+            replacedMedia: replaced.isEmpty ? nil : replaced
+        )
+        guard Self.isValid(plan: plan) else { throw MarinerError.invalidResponse }
+        let transaction = folder.appendingPathComponent(
+            Self.transactionPrefix + UUID().uuidString,
+            isDirectory: true
+        )
+        var committed = false
+        defer {
+            if !committed {
+                try? recoverTransaction(transaction, in: folder)
+            }
+        }
+        try Disk.prepare(transaction)
+        try writeProtected(JSONEncoder().encode(plan), to: transaction.appendingPathComponent(Self.manifestName))
+        let stagedMedia = transaction.appendingPathComponent(Self.mediaStagingName)
+        try manager.moveItem(at: staged, to: stagedMedia)
+        try Disk.protect(stagedMedia)
+        guard Disk.fileSize(stagedMedia) == size else { throw MarinerError.invalidResponse }
+        let record = try JSONEncoder().encode(Record(item: item, bytes: size))
+        guard record.count < 1_048_576 else { throw MarinerError.invalidResponse }
+        try writeProtected(record, to: transaction.appendingPathComponent(Self.recordStagingName))
+        let stagedTitle = transaction.appendingPathComponent(Self.titleStagingName)
+        try item.title.write(to: stagedTitle, atomically: true, encoding: .utf8)
+        try Disk.protect(stagedTitle)
         try Task.checkCancellation()
-        // Same directory, same volume. POSIX rename replaces even an empty,
-        // interrupted copy without an unlink interval or stale file attributes.
-        guard rename(temporary.path, destination.path) == 0 else { throw MarinerError.invalidResponse }
-        return OfflineCopy(item: item, url: destination)
+        try writeProtected(Data(), to: transaction.appendingPathComponent(Self.preparedMarker))
+        try publish(plan: plan, in: folder, transaction: transaction)
+        try Task.checkCancellation()
+        try writeProtectedMarker(at: transaction.appendingPathComponent(Self.committedMarker))
+        committed = true
+        do {
+            try finalizeCommitted(transaction: transaction)
+        } catch {
+            MarinerLog.downloads.error("Offline replacement cleanup incomplete")
+        }
+        return OfflineCopy(item: item, url: folder.appendingPathComponent(destination))
     }
 
     func delete(_ copy: OfflineCopy) throws {
         guard !closed, Disk.isDirectory(directory) else { throw CancellationError() }
         let folder = copy.url.deletingLastPathComponent()
         guard Disk.isDirectory(folder) else { throw MarinerError.invalidResponse }
+        try recoverTransactions(in: folder)
         try Disk.remove(copy.url)
         try Disk.remove(copy.url.deletingPathExtension().appendingPathExtension("json"))
         if try children(folder).allSatisfy({ $0.lastPathComponent == "title.txt" }) {
             try Disk.remove(folder)
         }
+    }
+
+    /// Replaces only the same download id in one folder transaction. The
+    /// previous files (including an older container extension) move inside the
+    /// transaction before the new files are published, so an interruption
+    /// before the commit marker rolls back to the exact previous copy.
+    private func publish(plan: TransactionPlan, in folder: URL, transaction: URL) throws {
+        let targets = (plan.replacedMedia ?? []) + [plan.destination, plan.record, plan.title]
+        for name in targets {
+            let url = folder.appendingPathComponent(name)
+            if try Disk.exists(url), !isRegularFile(url) { throw MarinerError.invalidResponse }
+        }
+        for name in targets {
+            let url = folder.appendingPathComponent(name)
+            if try Disk.exists(url) {
+                let backup = transaction.appendingPathComponent(Self.backupPrefix + name)
+                try move(url, to: backup)
+                guard isRegularFile(backup) else { throw MarinerError.invalidResponse }
+                try Disk.protect(backup)
+            }
+        }
+        let moves = [
+            (Self.mediaStagingName, plan.destination),
+            (Self.recordStagingName, plan.record),
+            (Self.titleStagingName, plan.title)
+        ]
+        for (staged, name) in moves {
+            let from = transaction.appendingPathComponent(staged)
+            guard isRegularFile(from) else { throw MarinerError.invalidResponse }
+            try move(from, to: folder.appendingPathComponent(name))
+            try Disk.protect(folder.appendingPathComponent(name))
+        }
+    }
+
+    private func finalizeCommitted(transaction: URL) throws {
+        try discardTransaction(transaction, keeping: Self.committedMarker)
+    }
+
+    private func recoverTransactions(in folder: URL) throws {
+        for entry in try children(folder) where isTransaction(entry) {
+            try recoverTransaction(entry, in: folder)
+        }
+    }
+
+    private func isTransaction(_ url: URL) -> Bool {
+        let name = url.lastPathComponent
+        guard name.hasPrefix(Self.transactionPrefix), Disk.isDirectory(url) else { return false }
+        return UUID(uuidString: String(name.dropFirst(Self.transactionPrefix.count))) != nil
+    }
+
+    private func recoverTransaction(_ transaction: URL, in folder: URL) throws {
+        guard Disk.isDirectory(transaction) else { return }
+        let entries = try children(transaction)
+        let names = entries.map(\.lastPathComponent)
+        let hasBackups = names.contains { $0.hasPrefix(Self.backupPrefix) }
+        let hasRollbackMarkers = names.contains { $0.hasPrefix("restore-") || $0.hasPrefix("discard-") }
+        if try Disk.exists(transaction.appendingPathComponent(Self.rolledBackMarker)) {
+            guard !hasBackups else { throw MarinerError.invalidResponse }
+            try discardTransaction(transaction, keeping: Self.rolledBackMarker)
+            return
+        }
+        let planState = try loadPlan(transaction)
+        if try Disk.exists(transaction.appendingPathComponent(Self.committedMarker)) {
+            switch planState {
+            case .valid(let plan):
+                // Cleanup can already have removed some backups. Never infer
+                // that a committed file is disposable from a failed read.
+                guard isValidPublishedCopy(plan: plan, in: folder) else {
+                    throw MarinerError.invalidResponse
+                }
+                try finalizeCommitted(transaction: transaction)
+            case .missing:
+                guard !hasBackups, !hasRollbackMarkers else { throw MarinerError.invalidResponse }
+                try discardTransaction(transaction, keeping: Self.committedMarker)
+            case .invalid:
+                throw MarinerError.invalidResponse
+            }
+            return
+        }
+        guard try Disk.exists(transaction.appendingPathComponent(Self.preparedMarker)) else {
+            if hasBackups || hasRollbackMarkers {
+                throw MarinerError.invalidResponse
+            }
+            if case .invalid = planState { throw MarinerError.invalidResponse }
+            try discardTransaction(transaction, keeping: "")
+            return
+        }
+        guard case .valid(let plan) = planState else { throw MarinerError.invalidResponse }
+        try rollBack(plan: plan, in: folder, transaction: transaction)
+        try writeProtected(Data(), to: transaction.appendingPathComponent(Self.rolledBackMarker))
+        try discardTransaction(transaction, keeping: Self.rolledBackMarker)
+    }
+
+    private func rollBack(plan: TransactionPlan, in folder: URL, transaction: URL) throws {
+        var items: [(name: String, stagedName: String?)] = (plan.replacedMedia ?? []).map { ($0, nil) }
+        items.append((plan.destination, Self.mediaStagingName))
+        items.append((plan.record, Self.recordStagingName))
+        items.append((plan.title, Self.titleStagingName))
+        let known = Set(items.map(\.name))
+        for entry in try children(transaction) {
+            let name = entry.lastPathComponent
+            guard name.hasPrefix(Self.backupPrefix) else { continue }
+            let original = String(name.dropFirst(Self.backupPrefix.count))
+            guard !known.contains(original) else { continue }
+            guard Self.isSameIDMediaName(original, as: plan.destination) else {
+                throw MarinerError.invalidResponse
+            }
+            items.append((original, nil))
+        }
+        for item in items {
+            try rollBackArtifact(item.name, stagedName: item.stagedName, in: folder, transaction: transaction)
+        }
+    }
+
+    private func rollBackArtifact(
+        _ name: String, stagedName: String?, in folder: URL, transaction: URL
+    ) throws {
+        let final = folder.appendingPathComponent(name)
+        let backup = transaction.appendingPathComponent(Self.backupPrefix + name)
+        let restoreMarker = transaction.appendingPathComponent("restore-" + name)
+        let discardMarker = transaction.appendingPathComponent("discard-" + name)
+        if try Disk.exists(restoreMarker) {
+            if try Disk.exists(backup) {
+                guard isRegularFile(backup) else { throw MarinerError.invalidResponse }
+                try move(backup, to: final)
+            }
+            if try Disk.exists(final), isRegularFile(final) { try Disk.protect(final) }
+            return
+        }
+        if try Disk.exists(discardMarker) {
+            guard stagedName != nil else { throw MarinerError.invalidResponse }
+            if try Disk.exists(final) {
+                guard isRegularFile(final) else { throw MarinerError.invalidResponse }
+                try Disk.remove(final)
+            }
+            return
+        }
+        if try Disk.exists(backup) {
+            guard isRegularFile(backup) else { throw MarinerError.invalidResponse }
+            try writeProtected(Data(), to: restoreMarker)
+            try move(backup, to: final)
+            try Disk.protect(final)
+            return
+        }
+        guard let stagedName else { return }
+        let staged = transaction.appendingPathComponent(stagedName)
+        if try Disk.exists(staged) { return }
+        // The new artifact was moved to its final path and no old artifact
+        // existed, so removing it restores the pre-commit state.
+        try writeProtected(Data(), to: discardMarker)
+        if try Disk.exists(final) {
+            guard isRegularFile(final) else { throw MarinerError.invalidResponse }
+            try Disk.remove(final)
+        }
+    }
+
+    private func discardTransaction(_ transaction: URL, keeping marker: String) throws {
+        let entries = try children(transaction)
+        let ordered = entries.sorted { lhs, rhs in
+            let left = lhs.lastPathComponent
+            let right = rhs.lastPathComponent
+            if (left == Self.manifestName) != (right == Self.manifestName) {
+                return right == Self.manifestName
+            }
+            return left < right
+        }
+        for entry in ordered where entry.lastPathComponent != marker {
+            try Disk.remove(entry)
+        }
+        if !marker.isEmpty {
+            let markerURL = transaction.appendingPathComponent(marker)
+            if try Disk.exists(markerURL) { try Disk.remove(markerURL) }
+        }
+        try Disk.remove(transaction)
+    }
+
+    private func removeStageOrphans(in folder: URL) throws {
+        for entry in try children(folder) {
+            if Self.isOwnedStageName(entry.lastPathComponent), isRegularFile(entry) {
+                try Disk.remove(entry)
+            }
+        }
+    }
+
+    private func loadPlan(_ transaction: URL) throws -> PlanState {
+        let manifest = transaction.appendingPathComponent(Self.manifestName)
+        guard try Disk.exists(manifest) else { return .missing }
+        guard let count = Disk.fileSize(manifest), count < 65536,
+              let data = try? Data(contentsOf: manifest),
+              let plan = try? JSONDecoder().decode(TransactionPlan.self, from: data),
+              Self.isValid(plan: plan) else { return .invalid }
+        return .valid(plan)
+    }
+
+    private func recordName(_ mediaName: String) -> String {
+        guard let parts = Self.digestParts(of: mediaName) else { return "" }
+        return "copy_\(parts.digest).json"
+    }
+
+    private nonisolated static func digestParts(of name: String) -> (digest: String, ext: String)? {
+        func safe(_ value: String) -> Bool {
+            !value.isEmpty && value != "." && value != ".." && !value.contains("/")
+                && URL(fileURLWithPath: value).lastPathComponent == value
+        }
+        guard safe(name), name.hasPrefix("copy_") else { return nil }
+        let rest = name.dropFirst("copy_".count)
+        guard let dot = rest.firstIndex(of: ".") else { return nil }
+        let digest = String(rest[..<dot])
+        let ext = String(rest[rest.index(after: dot)...])
+        guard digest.count == 64,
+              digest.unicodeScalars.allSatisfy({
+                  (48...57).contains($0.value) || (97...102).contains($0.value)
+              }),
+              !ext.isEmpty, !ext.contains("."), ext == ext.lowercased(),
+              DownloadItem.isMediaExtension(ext) else { return nil }
+        return (digest, ext)
+    }
+
+    private nonisolated static func isSameIDMediaName(_ name: String, as destination: String) -> Bool {
+        guard let reference = digestParts(of: destination),
+              let candidate = digestParts(of: name),
+              candidate.digest == reference.digest,
+              name != destination else { return false }
+        return true
+    }
+
+    private nonisolated static func isOwnedStageName(_ name: String) -> Bool {
+        guard name.hasPrefix(stagePrefix) else { return false }
+        let id = String(name.dropFirst(stagePrefix.count))
+        return UUID(uuidString: id) != nil
+    }
+
+    private nonisolated static func isValid(plan: TransactionPlan) -> Bool {
+        guard let parts = digestParts(of: plan.destination),
+              plan.record == "copy_\(parts.digest).json",
+              plan.title == "title.txt" else { return false }
+        var seen = Set<String>()
+        for name in plan.replacedMedia ?? [] {
+            guard let old = digestParts(of: name), old.digest == parts.digest,
+                  old.ext != parts.ext, seen.insert(name).inserted else { return false }
+        }
+        return true
+    }
+
+    private func isValidPublishedCopy(plan: TransactionPlan, in folder: URL) -> Bool {
+        let media = folder.appendingPathComponent(plan.destination)
+        let record = folder.appendingPathComponent(plan.record)
+        guard let size = Disk.fileSize(media),
+              ownedItem(record: record, media: media, size: size, in: folder) != nil else {
+            return false
+        }
+        return true
+    }
+
+    private func isRegularFile(_ url: URL) -> Bool {
+        let attributes = try? manager.attributesOfItem(atPath: url.path)
+        return attributes?[.type] as? FileAttributeType == .typeRegular
+    }
+
+    private func move(_ source: URL, to destination: URL) throws {
+        guard rename(source.path, destination.path) == 0 else { throw MarinerError.invalidResponse }
+    }
+
+    private func writeProtected(_ data: Data, to url: URL) throws {
+        try data.write(to: url, options: .atomic)
+        try Disk.protect(url)
+    }
+
+    /// Protect the marker before publishing its final name, so a protection
+    /// failure can never leave a committed marker behind for roll-forward.
+    private func writeProtectedMarker(at url: URL) throws {
+        let temporary = url.deletingLastPathComponent()
+            .appendingPathComponent(".marker-" + UUID().uuidString)
+        defer { try? Disk.remove(temporary) }
+        try Data().write(to: temporary, options: .atomic)
+        guard isRegularFile(temporary) else { throw MarinerError.invalidResponse }
+        try Disk.protect(temporary)
+        try move(temporary, to: url)
     }
 }
