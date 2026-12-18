@@ -19,7 +19,7 @@ struct AccountStatsCard: View {
             row {
                 statTile(value: "\(stats.totalCompletedItems)", label: strings.account.statsCompleted)
                 statTile(value: "\(stats.totalPlays)", label: strings.account.statsPlays)
-                statTile(value: stats.watchedHoursText, label: strings.account.statsWatchTime)
+                statTile(value: stats.watchedHoursText(locale: locale), label: strings.account.statsWatchTime)
             }
             if !stats.monthly.isEmpty {
                 monthlyChart(stats.monthly)

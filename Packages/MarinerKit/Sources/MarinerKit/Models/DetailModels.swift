@@ -130,20 +130,40 @@ public struct SeasonDetail: Decodable, Sendable, Hashable {
 
 /// Pure presentation helpers shared by every screen and testable without UI.
 public enum MediaFormatting {
-    /// "1h 42m", "45m", or "2h" for positive minute counts.
+    /// Localized compact runtime: "1h 42m", "45m", "1 h 42 min" for positive
+    /// minute counts. The legacy signature follows the selected app language.
     public static func runtimeText(minutes: Int?) -> String? {
+        runtimeText(minutes: minutes, locale: AppLanguage.locale.foundationLocale)
+    }
+
+    public static func runtimeText(minutes: Int?, locale: Locale) -> String? {
         guard let minutes, minutes > 0 else { return nil }
         let hours = minutes / 60
         let remaining = minutes % 60
-        if hours > 0 && remaining > 0 { return "\(hours)h \(remaining)m" }
-        if hours > 0 { return "\(hours)h" }
-        return "\(minutes)m"
+        var parts: [String] = []
+        if hours > 0 {
+            parts.append(durationComponent(hours, unit: .hours, locale: locale))
+        }
+        if remaining > 0 {
+            parts.append(durationComponent(remaining, unit: .minutes, locale: locale))
+        }
+        return parts.joined(separator: " ")
     }
 
-    /// "S1 E2" for a valid season/episode pair.
+    /// Localized episode code ("S1 E2", "T1 E2", "م1 ح2") for a valid pair.
+    /// The legacy signature follows the selected app language.
     public static func episodeCode(season: Int?, episode: Int?) -> String? {
+        episodeCode(season: season, episode: episode, locale: AppLanguage.locale.foundationLocale)
+    }
+
+    public static func episodeCode(season: Int?, episode: Int?, locale: Locale) -> String? {
         guard let season, let episode else { return nil }
-        return "S\(season) E\(episode)"
+        let appLocale = LocaleResolver.matchLocale(locale.identifier) ?? .en
+        return AppStrings.forLocale(appLocale).episodeCode(
+            season: season,
+            episode: episode,
+            locale: locale
+        )
     }
 
     /// Season name when the provider supplied one, else "Season N".
@@ -158,11 +178,43 @@ public enum MediaFormatting {
         contentRating: String?,
         runtimeMinutes: Int?
     ) -> [String] {
+        metadata(
+            year: year,
+            contentRating: contentRating,
+            runtimeMinutes: runtimeMinutes,
+            locale: AppLanguage.locale.foundationLocale
+        )
+    }
+
+    public static func metadata(
+        year: Int?,
+        contentRating: String?,
+        runtimeMinutes: Int?,
+        locale: Locale
+    ) -> [String] {
         var parts: [String] = []
-        if let year { parts.append(String(year)) }
+        if let year {
+            parts.append(year.formatted(.number.grouping(.never).locale(locale)))
+        }
         if let rating = contentRating?.trimmedNonEmpty { parts.append(rating) }
-        if let runtime = runtimeText(minutes: runtimeMinutes) { parts.append(runtime) }
+        if let runtime = runtimeText(minutes: runtimeMinutes, locale: locale) { parts.append(runtime) }
         return parts
+    }
+
+    private static func durationComponent(
+        _ value: Int,
+        unit: UnitDuration,
+        locale: Locale
+    ) -> String {
+        Measurement(value: Double(value), unit: unit)
+            .formatted(
+                .measurement(
+                    width: .narrow,
+                    usage: .asProvided,
+                    numberFormatStyle: .number.precision(.fractionLength(0))
+                )
+                .locale(locale)
+            )
     }
 
     /// Compact clock label: "12:34" under an hour, "1:02:03" otherwise.

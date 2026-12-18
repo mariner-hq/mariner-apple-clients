@@ -23,6 +23,10 @@ public enum AppLocale: String, CaseIterable, Sendable, Hashable {
     public var direction: LocaleDirection {
         self == .ar ? .rtl : .ltr
     }
+
+    public var foundationLocale: Locale {
+        Locale(identifier: rawValue)
+    }
 }
 
 public enum LocaleDirection: String, Sendable, Equatable {

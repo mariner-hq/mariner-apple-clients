@@ -7,6 +7,7 @@ struct FavoritesView: View {
     let client: MarinerClient
     @Environment(SessionStore.self) private var session
     @Environment(\.marinerLayout) private var layout
+    @Environment(\.locale) private var locale
     @State private var store = FavoritesStore()
 
     var body: some View {
@@ -77,7 +78,7 @@ struct FavoritesView: View {
             ) {
                 ForEach(store.items) { item in
                     ArtworkLink(value: AppRoute(item: item)) {
-                        PosterCardView(data: item.posterCardData, client: client)
+                        PosterCardView(data: item.posterCardData(locale: locale), client: client)
                     }
                     .buttonStyle(.plain)
                 }

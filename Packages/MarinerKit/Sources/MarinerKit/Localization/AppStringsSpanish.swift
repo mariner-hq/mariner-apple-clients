@@ -128,6 +128,7 @@ extension AppStrings {
             cast: "Reparto",
             crew: "Equipo",
             episodeNumberFormat: "E%d",
+            episodeCodeFormat: "T%@ E%@",
             trailers: "Tráilers",
             playback: "Reproducción"
         ),
