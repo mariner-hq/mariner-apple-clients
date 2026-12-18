@@ -412,6 +412,7 @@ final class SessionUITests: XCTestCase {
         let notNow = app.buttons["Not Now"]
         if notNow.waitForExistence(timeout: 5) {
             notNow.tap()
+            XCTAssertTrue(notNow.waitForNonExistence(timeout: 5))
         }
     }
 
@@ -429,6 +430,10 @@ final class SessionUITests: XCTestCase {
     }
 
     private func select(_ tab: XCUIElement) {
+        guard tab.wait(for: \.isHittable, toEqual: true, timeout: 5) else {
+            XCTFail("Tab did not become available: \(tab)")
+            return
+        }
         tab.tap()
         XCTAssertTrue(tab.wait(for: \.isSelected, toEqual: true, timeout: 5))
     }

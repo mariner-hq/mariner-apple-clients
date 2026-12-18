@@ -31,6 +31,7 @@ class Account:
                  *, activity=None, expected_activity_requests=None,
                  fail_item_requests=None, fail_activity_pages=None):
         self.username = username
+        self.home_requests = 0
         self.password = password
         self.login_name = login_name
         self.restored_name = restored_name
@@ -103,11 +104,13 @@ class Fixture(HTTPServer):
                            poster_url="/api/v1/images/1", backdrop_url="/api/v1/images/3",
                            overview="The crew leaves Earth for the outer relay.")
 
-    def verify(self):
+    def verify(self, only):
         exercised = [account for account in self.accounts.values()
                      if account.events or account.activity_requests]
         if not exercised:
             raise RuntimeError("No fixture account was exercised")
+        if not only and len(exercised) != len(self.accounts):
+            raise RuntimeError("Not every fixture account completed its journey")
         for account in exercised:
             if account.events != account.expected_events:
                 raise RuntimeError(
@@ -191,7 +194,10 @@ class Handler(BaseHTTPRequestHandler):
             account.events.append("restore")
             return self.reply(viewer(account.restored_name, account.username))
         if self.path == "/api/v1/home":
-            if "restore" in account.events:
+            # Optimistic session restoration loads Home concurrently with
+            # /auth/me. Only the viewer journey needs an initial empty feed.
+            account.home_requests += 1
+            if account.username != "viewer" or account.home_requests > 1:
                 movies = self.server.movies
                 library = dict(id="films", name="Cinema", type="movie", path="/films",
                                scan_status="idle", item_count=len(movies))
@@ -303,7 +309,7 @@ def run():
                     account.username: account.events
                     for account in server.accounts.values() if account.events
                 })
-            server.verify()
+            server.verify(only)
     finally:
         simctl("delete", udid)
 
