@@ -6176,6 +6176,12 @@
           "format": "int64",
           "type": "integer"
         },
+        "language": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "last_scan_at": {
           "format": "int64",
           "type": [

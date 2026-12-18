@@ -62,6 +62,55 @@ struct ModelDecodingTests {
         #expect(feed.hasItems)
     }
 
+    @Test("decodes library responses with and without the additive language field")
+    func decodesLibraryLanguageShapes() throws {
+        let legacyJSON = """
+        {
+          "id": "lib-1",
+          "name": "Films",
+          "type": "movie",
+          "path": "/media/films",
+          "scan_status": "idle",
+          "item_count": 4,
+          "last_scan_at": 1700000000
+        }
+        """
+        let languageJSON = """
+        {
+          "id": "lib-1",
+          "name": "Films",
+          "type": "movie",
+          "path": "/media/films",
+          "scan_status": "idle",
+          "item_count": 4,
+          "last_scan_at": 1700000000,
+          "language": "ar"
+        }
+        """
+        let nullLanguageJSON = """
+        {
+          "id": "lib-1",
+          "name": "Films",
+          "type": "movie",
+          "path": "/media/films",
+          "scan_status": "idle",
+          "item_count": 4,
+          "last_scan_at": 1700000000,
+          "language": null
+        }
+        """
+
+        let legacy = try decoder.decode(MediaLibrary.self, from: Data(legacyJSON.utf8))
+        let withLanguage = try decoder.decode(MediaLibrary.self, from: Data(languageJSON.utf8))
+        let withNullLanguage = try decoder.decode(MediaLibrary.self, from: Data(nullLanguageJSON.utf8))
+
+        #expect(legacy.name == "Films")
+        #expect(legacy.itemCount == 4)
+        #expect(legacy.lastScanAt == 1_700_000_000)
+        #expect(withLanguage == legacy)
+        #expect(withNullLanguage == legacy)
+    }
+
     @Test("invalid progress never produces a resume fraction")
     func invalidProgress() {
         let item = MediaItem(

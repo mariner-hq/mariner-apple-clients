@@ -1,3 +1,4 @@
+import CoreText
 import MarinerKit
 import SwiftUI
 import Testing
@@ -6,6 +7,20 @@ import Testing
 @Suite("View rendering smoke")
 @MainActor
 struct ViewRenderingTests {
+    @Test("Arabic hours appear to the right of minutes even after a Latin rating")
+    func mixedDirectionRuntime() throws {
+        let text = MediaFormatting.metadataLine(["2024", "PG-13", "12س 49د"], locale: AppLocale.ar.foundationLocale)
+        let line = CTLineCreateWithAttributedString(NSAttributedString(string: text))
+        func digitPosition(_ pair: String) throws -> CGFloat {
+            let range = try #require(text.range(of: pair))
+            let start = range.lowerBound.utf16Offset(in: text)
+            return CTLineGetOffsetForStringIndex(line, start + 1, nil)
+        }
+        let hours = try digitPosition("12")
+        let minutes = try digitPosition("49")
+        #expect(hours > minutes)
+    }
+
     @Test("login screen renders with the Port Light and server fields")
     func loginRenders() {
         let session = SessionStore(persistence: InMemorySessionPersistence())
@@ -269,5 +284,209 @@ struct ViewRenderingTests {
                 creditsPopulated: true
             ) == .content(person)
         )
+    }
+}
+
+@Suite("Responsive auth and onboarding rendering")
+@MainActor
+struct ResponsiveAuthRenderingTests {
+    private static let viewportSizes: [CGSize] = [
+        CGSize(width: 390, height: 844),
+        CGSize(width: 844, height: 390),
+        CGSize(width: 667, height: 375),
+        CGSize(width: 568, height: 320),
+        CGSize(width: 320, height: 568),
+        CGSize(width: 390, height: 300),
+        CGSize(width: 1194, height: 834),
+        CGSize(width: 678, height: 890),
+    ]
+
+    private func login(size: CGSize) -> some View {
+        LoginContent()
+            .environment(SessionStore(persistence: InMemorySessionPersistence()))
+            .environment(\.marinerViewportSize, size)
+            .background(MarinerPalette.background)
+    }
+
+    private func tour(size: CGSize) -> some View {
+        WelcomeTourContent(onFinish: {})
+            .environment(\.marinerViewportSize, size)
+            .background(MarinerPalette.background)
+    }
+
+    private func fittedHeight<V: View>(_ view: V, width: CGFloat) -> CGFloat {
+        RenderHarness.fittedHeight(view, width: width)
+    }
+
+    @Test("viewport environment defaults to unmeasured")
+    func viewportEnvironmentDefault() {
+        #expect(EnvironmentValues().marinerViewportSize == .zero)
+    }
+
+    @Test("login composes across portrait, landscape, keyboard-height and iPad sizes")
+    func loginAdaptsToViewport() throws {
+        for size in Self.viewportSizes {
+            let snapshot = try #require(
+                RenderHarness.renderLocalized(
+                    login(size: size),
+                    locale: .en,
+                    width: size.width,
+                    height: size.height
+                )
+            )
+            #expect(snapshot.pixelSize == size)
+            #expect(snapshot.hasVisibleContent)
+        }
+    }
+
+    @Test("horizontal landscape login is materially shorter than stacked portrait")
+    func loginLandscapeIsShorter() {
+        let horizontal = fittedHeight(
+            login(size: CGSize(width: 844, height: 390)).dynamicTypeSize(.large),
+            width: 844
+        )
+        let stacked = fittedHeight(
+            login(size: CGSize(width: 844, height: 844)).dynamicTypeSize(.large),
+            width: 844
+        )
+        #expect(horizontal > 0)
+        #expect(stacked > 0)
+        #expect(horizontal < stacked)
+    }
+
+    @Test("landscape login mirrors Arabic RTL and keeps identical bounds")
+    func loginLandscapeRTL() throws {
+        let size = CGSize(width: 844, height: 390)
+        let english = try #require(
+            RenderHarness.renderLocalized(login(size: size), locale: .en, width: size.width, height: size.height)
+        )
+        let arabic = try #require(
+            RenderHarness.renderLocalized(login(size: size), locale: .ar, width: size.width, height: size.height)
+        )
+        #expect(english.pixelSize == size)
+        #expect(arabic.pixelSize == english.pixelSize)
+        #expect(english.hasVisibleContent)
+        #expect(arabic.hasVisibleContent)
+        #expect(english.sha256 != arabic.sha256)
+    }
+
+    @Test("Easy Reading raises the landscape login floor without clamping larger text")
+    func loginEasyReadingFloor() {
+        let size = CGSize(width: 844, height: 390)
+        func height(textSize: DynamicTypeSize, easyReading: Bool) -> CGFloat {
+            fittedHeight(
+                login(size: size)
+                    .modifier(EasyReadingModifier(enabled: easyReading))
+                    .dynamicTypeSize(textSize),
+                width: size.width
+            )
+        }
+        let largePlain = height(textSize: .large, easyReading: false)
+        let largeEasy = height(textSize: .large, easyReading: true)
+        let xxLargePlain = height(textSize: .xxLarge, easyReading: false)
+        let accessibilityPlain = height(textSize: .accessibility3, easyReading: false)
+        let accessibilityEasy = height(textSize: .accessibility3, easyReading: true)
+        #expect(largePlain > 0)
+        #expect(abs(largeEasy - xxLargePlain) < 0.5)
+        #expect(largeEasy > largePlain)
+        #expect(abs(accessibilityEasy - accessibilityPlain) < 0.5)
+    }
+
+    @Test("large Dynamic Type renders both auth surfaces on landscape and keyboard-height viewports")
+    func largeTextRendering() throws {
+        let sizes = [CGSize(width: 844, height: 390), CGSize(width: 390, height: 300)]
+        for size in sizes {
+            for locale in [AppLocale.en, .ar] {
+                let snapshot = try #require(
+                    RenderHarness.renderLocalized(
+                        login(size: size).dynamicTypeSize(.accessibility5),
+                        locale: locale,
+                        width: size.width,
+                        height: size.height
+                    )
+                )
+                #expect(snapshot.pixelSize == size)
+                #expect(snapshot.hasVisibleContent)
+            }
+            let tourSnapshot = try #require(
+                RenderHarness.render(
+                    tour(size: size).dynamicTypeSize(.accessibility5),
+                    width: size.width,
+                    height: size.height
+                )
+            )
+            #expect(tourSnapshot.pixelSize == size)
+            #expect(tourSnapshot.hasVisibleContent)
+        }
+    }
+
+    @Test("onboarding tour composes across portrait, landscape and resized iPad sizes")
+    func tourAdaptsToViewport() throws {
+        for size in Self.viewportSizes {
+            let snapshot = try #require(
+                RenderHarness.renderLocalized(
+                    tour(size: size),
+                    locale: .en,
+                    width: size.width,
+                    height: size.height
+                )
+            )
+            #expect(snapshot.pixelSize == size)
+            #expect(snapshot.hasVisibleContent)
+        }
+
+        let arabicSize = CGSize(width: 844, height: 390)
+        let arabic = try #require(
+            RenderHarness.renderLocalized(
+                tour(size: arabicSize),
+                locale: .ar,
+                width: arabicSize.width,
+                height: arabicSize.height
+            )
+        )
+        #expect(arabic.pixelSize == arabicSize)
+        #expect(arabic.hasVisibleContent)
+    }
+
+    @Test("landscape onboarding is shorter than its stacked composition")
+    func tourLandscapeIsShorter() {
+        let horizontal = fittedHeight(
+            tour(size: CGSize(width: 844, height: 390)).dynamicTypeSize(.large),
+            width: 844
+        )
+        let stacked = fittedHeight(
+            tour(size: CGSize(width: 844, height: 844)).dynamicTypeSize(.large),
+            width: 844
+        )
+        #expect(horizontal > 0)
+        #expect(stacked > 0)
+        #expect(horizontal < stacked)
+    }
+
+    @Test("viewport container wrappers render at landscape phone dimensions")
+    func wrappersRenderInLandscape() throws {
+        let size = CGSize(width: 844, height: 390)
+        let session = SessionStore(persistence: InMemorySessionPersistence())
+        let loginSnapshot = try #require(
+            RenderHarness.render(
+                LoginView()
+                    .environment(session)
+                    .frame(width: size.width, height: size.height),
+                width: size.width,
+                height: size.height
+            )
+        )
+        let tourSnapshot = try #require(
+            RenderHarness.render(
+                WelcomeTourView(onFinish: {})
+                    .frame(width: size.width, height: size.height),
+                width: size.width,
+                height: size.height
+            )
+        )
+        #expect(loginSnapshot.pixelSize == size)
+        #expect(tourSnapshot.pixelSize == size)
+        #expect(loginSnapshot.hasVisibleContent)
+        #expect(tourSnapshot.hasVisibleContent)
     }
 }

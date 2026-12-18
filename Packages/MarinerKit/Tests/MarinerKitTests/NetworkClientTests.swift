@@ -52,6 +52,47 @@ struct ClientTests {
         #expect(body == ["username": "nour", "password": "secret"])
     }
 
+    @Test("user agent keeps the default while accepting an explicit app version")
+    func userAgentVersioning() {
+        #if os(iOS)
+        #expect(MarinerClient.defaultUserAgent.hasPrefix("Mariner-iOS/0.1 (iPhone; iOS "))
+        #expect(MarinerClient.userAgent(version: "0.1.0").hasPrefix("Mariner-iOS/0.1.0 (iPhone; iOS "))
+        #expect(MarinerClient.userAgent(version: "  ").hasPrefix("Mariner-iOS/0.1 (iPhone; iOS "))
+        #elseif os(tvOS)
+        #expect(MarinerClient.defaultUserAgent.hasPrefix("Mariner-tvOS/0.1 (Apple TV; tvOS "))
+        #expect(MarinerClient.userAgent(version: "0.1.0").hasPrefix("Mariner-tvOS/0.1.0 (Apple TV; tvOS "))
+        #expect(MarinerClient.userAgent(version: "  ").hasPrefix("Mariner-tvOS/0.1 (Apple TV; tvOS "))
+        #elseif os(macOS)
+        #expect(MarinerClient.defaultUserAgent.hasPrefix("Mariner-macOS/0.1 (Macintosh; macOS "))
+        #expect(MarinerClient.userAgent(version: "0.1.0").hasPrefix("Mariner-macOS/0.1.0 (Macintosh; macOS "))
+        #expect(MarinerClient.userAgent(version: "  ").hasPrefix("Mariner-macOS/0.1 (Macintosh; macOS "))
+        #else
+        #expect(MarinerClient.defaultUserAgent == "Mariner/0.1")
+        #expect(MarinerClient.userAgent(version: "0.1.0") == "Mariner/0.1.0")
+        #expect(MarinerClient.userAgent(version: "  ") == "Mariner/0.1")
+        #endif
+    }
+
+    @Test("requests send the configured user agent")
+    func sendsConfiguredUserAgent() async throws {
+        let box = RequestBox()
+        let stub = StubSession { request in
+            box.set(request)
+            return .init(status: 200, headers: ["Content-Type": "image/jpeg"], body: Data([0xFF]))
+        }
+        defer { stub.invalidate() }
+
+        let userAgent = MarinerClient.userAgent(version: "1.2.3")
+        let client = MarinerClient(
+            baseURL: baseURL,
+            session: stub.session,
+            userAgent: userAgent
+        )
+        _ = try await client.fetchImageData(path: "/api/v1/items/item-1/images/poster")
+
+        #expect(box.request?.value(forHTTPHeaderField: "User-Agent") == userAgent)
+    }
+
     @Test("authenticated requests send bearer and device headers")
     func homeSendsAuthHeaders() async throws {
         let box = RequestBox()

@@ -76,7 +76,10 @@ Decisions behind this layout are recorded in `.agents/decisions/` (read the
   session expiry, so the same client checks `GET /api/v1/auth/me` without
   resending passwords. Success preserves the credential rejection; a second
   401 indicates expiry. Other validation errors propagate without signing out.
-  A TLS failure against a plain-HTTP server suggests `http://`.
+  A TLS failure against a plain-HTTP server suggests `http://`. The app target
+  injects its bundle `CFBundleShortVersionString` through
+  `MarinerClient.userAgent(version:)` when creating `SessionStore`, so request
+  headers follow app releases while the shared package default stays `0.1`.
 
 ## Server contract used by the scaffold
 
@@ -121,6 +124,21 @@ Decisions behind this layout are recorded in `.agents/decisions/` (read the
 | `GET /api/v1/theme/boot.js` | resolved server theme package for the viewer (parsed from the boot script into `ResolvedTheme`) |
 | `GET /api/v1/themes` + `PUT /api/v1/me/theme` | authenticated theme catalog and profile theme override |
 | `GET /api/v1/locale/boot.js` | server default, device `Accept-Language`, profile language override for locale resolution |
+
+`MarinerResponsiveLayout` in `MarinerKit/Design` is the pure
+platform-neutral metric model for adaptive auth and first-run layouts. The app
+side `MarinerViewportContainer` in `Mariner/Design` measures the real proposed
+size outside the screen's scroll view and injects `marinerViewportSize`
+without subtracting safe areas again; `MarinerAdaptiveComposition` combines
+that size with the active theme density and Dynamic Type size. Short landscape
+viewports compose a brand column and a content column horizontally only when
+the width can give both usable columns (at least 540 points total and a
+300-point content column); keyboard-reduced portrait heights, narrow split
+windows and accessibility text sizes stay in one bounded column. Wide iPad
+widths keep a centered reading column, the Port Light mark scales with the
+measured surface, and vertical/horizontal switching uses `AnyLayout` so form
+fields, focus and the current tour step keep the same view identity while
+resizing or rotating without clipping scrolling content.
 
 `MarinerTypography`, `MarinerSpacing` and `MarinerRadius` are the semantic
 typography, spacing and corner design tokens used by shared components and
@@ -174,7 +192,16 @@ WebVTT parser drive a custom overlay (servable tracks only, default/forced
 auto-selected), markers feed a skip pill and poll while analysis is pending,
 the trickplay manifest drives a cropped sprite preview above the scrubber
 (polling when generation is still pending), and next-up shows an optional
-end-of-episode card with Play next/Stay without forcing playback.
+end-of-episode card with Play next/Stay without forcing playback. The native
+player settings sheet lists embedded chapters in start order with the current
+chapter highlighted, localized numbered fallback titles and accessible
+selection that seeks through the engine's content timeline (including HLS
+window restarts); point-like or invalid chapter ends are never inferred. Solo
+playback exposes real AVPlayer speed choices (0.5x to 2x) stored on
+`PlaybackEngine`, preserved across pause, seek, resume, HLS window restarts,
+reloads and offline playback, and reported accurately through Now Playing
+(zero while paused). Party playback stays at normal speed and offline speed
+changes never touch server progress or media requests.
 
 System integration: `PlayerModel` activates an `AVAudioSession` playback
 category with AirPlay/Bluetooth output, handles interruptions, publishes Now
@@ -284,6 +311,33 @@ The pinned schema checks run offline with mutation tests. The scheduled
 `upstream-contract.yml` job compares the manifest against server main.
 Smart playlist responses carry comma-separated sort keys; writes use arrays.
 Editing preserves unsupported rules and secondary sorts on unrelated changes.
+
+On 2026-12-18 the manifest was refreshed after reviewing upstream main
+`c3954dcf` (`openapi/spec.json` sha256 `c8bb9cb9...`) against local server
+`11ed9b72` (sha256 `ebfafa9e...`); both report spec version `0.3.0`. The wire
+drift is the optional nullable `LibraryResponse.language` field (also added
+to the unused admin `CreateLibraryRequest` and `UpdateLibraryRequest` schemas)
+and a prose-only change in `PendingEnrichmentRowResponse`. `MediaLibrary`
+leaves `language` unread: old responses without the key and additive
+responses with a string or `null` decode identically, and the manifest pins
+the schema field while omitting it from client DTO fields.
+
+### Server authentication capability evidence
+
+Authentication support is verified from server source at actual release tags
+and main, never from the OpenAPI `info.version`. As checked on 2026-12-18,
+release tags `v0.1.0` (`7993c9df`), `v0.1.1` (`11fc7261`), `v0.2.0`
+(`b8eff183`), `v0.2.1` (`6ec13940`) and `v0.3.0` (`cee4dc57`) only read
+`mariner_session` from the `Cookie` header in
+`crates/api/src/middleware/auth.rs`; none accepts `Authorization: Bearer`.
+Bearer support merged to main after `v0.3.0` in `b4da1edd` (MAR-265) and is
+present at server `11ed9b72` and upstream main `c3954dcf`. Release tag
+`v0.3.0`, server `11ed9b72` and upstream main `c3954dcf` all report OpenAPI
+`info.version` `0.3.0`; the `v0.3.0` spec also lacks the Bearer description
+and security schemes that main has. The version string therefore cannot
+establish auth support: the client's bearer-only transport requires a server
+build containing the bearer middleware, tagged releases up to `v0.3.0` are
+not compatible, and no capability endpoint is assumed.
 
 ## Privacy, localization and release
 

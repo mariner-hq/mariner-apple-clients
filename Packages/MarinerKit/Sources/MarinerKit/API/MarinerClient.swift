@@ -19,15 +19,24 @@ public struct MarinerClient: Sendable {
     let session: URLSession
 
     public static var defaultUserAgent: String {
+        userAgent(version: "0.1")
+    }
+
+    /// Builds the platform user-agent string with an explicit client version.
+    /// App targets pass the bundle's marketing version so the header follows
+    /// releases while the package default stays stable for previews and tests.
+    public static func userAgent(version: String) -> String {
+        let trimmed = version.trimmingCharacters(in: .whitespacesAndNewlines)
+        let resolved = trimmed.isEmpty ? "0.1" : trimmed
         let os = ProcessInfo.processInfo.operatingSystemVersionString
         #if os(iOS)
-        return "Mariner-iOS/0.1 (iPhone; iOS \(os))"
+        return "Mariner-iOS/\(resolved) (iPhone; iOS \(os))"
         #elseif os(tvOS)
-        return "Mariner-tvOS/0.1 (Apple TV; tvOS \(os))"
+        return "Mariner-tvOS/\(resolved) (Apple TV; tvOS \(os))"
         #elseif os(macOS)
-        return "Mariner-macOS/0.1 (Macintosh; macOS \(os))"
+        return "Mariner-macOS/\(resolved) (Macintosh; macOS \(os))"
         #else
-        return "Mariner/0.1"
+        return "Mariner/\(resolved)"
         #endif
     }
 

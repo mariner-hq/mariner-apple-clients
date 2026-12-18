@@ -65,8 +65,27 @@ final class PlayerSystemIntegration {
         subtitle: String?,
         position: Double,
         duration: Double,
-        isPlaying: Bool
+        isPlaying: Bool,
+        playbackRate: Double = 1.0
     ) {
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = Self.nowPlayingInfo(
+            title: title,
+            subtitle: subtitle,
+            position: position,
+            duration: duration,
+            isPlaying: isPlaying,
+            playbackRate: playbackRate
+        )
+    }
+
+    static func nowPlayingInfo(
+        title: String?,
+        subtitle: String?,
+        position: Double,
+        duration: Double,
+        isPlaying: Bool,
+        playbackRate: Double
+    ) -> [String: Any] {
         var info: [String: Any] = [:]
         if let title {
             info[MPMediaItemPropertyTitle] = title
@@ -77,9 +96,11 @@ final class PlayerSystemIntegration {
         if duration > 0 {
             info[MPMediaItemPropertyPlaybackDuration] = duration
         }
+        let rate = PlaybackSpeed.isValid(playbackRate) ? playbackRate : 1.0
         info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = position
-        info[MPNowPlayingInfoPropertyPlaybackRate] = isPlaying ? 1.0 : 0.0
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+        info[MPNowPlayingInfoPropertyPlaybackRate] = isPlaying ? rate : 0.0
+        info[MPNowPlayingInfoPropertyDefaultPlaybackRate] = rate
+        return info
     }
 
     private func observeInterruptions() {
