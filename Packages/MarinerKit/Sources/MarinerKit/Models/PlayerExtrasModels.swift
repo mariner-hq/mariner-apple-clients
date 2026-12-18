@@ -110,20 +110,10 @@ public struct MarkersResponse: Decodable, Sendable, Hashable {
     }
 
     private static func orderedChapters(from markers: [MediaMarker]) -> [MediaMarker] {
-        markers
-            .enumerated()
-            .filter { _, marker in
-                marker.kind == "chapter" &&
-                    marker.startSeconds.isFinite &&
-                    marker.startSeconds >= 0
-            }
-            .sorted { lhs, rhs in
-                if lhs.element.startSeconds != rhs.element.startSeconds {
-                    return lhs.element.startSeconds < rhs.element.startSeconds
-                }
-                return lhs.offset < rhs.offset
-            }
-            .map(\.element)
+        // Swift's stable sort preserves server order for coincident starts.
+        markers.filter {
+            $0.kind == "chapter" && (0...Double(Int32.max)).contains($0.startSeconds)
+        }.sorted { $0.startSeconds < $1.startSeconds }
     }
 
     /// Embedded chapter markers in start order. Point-like chapters keep a nil

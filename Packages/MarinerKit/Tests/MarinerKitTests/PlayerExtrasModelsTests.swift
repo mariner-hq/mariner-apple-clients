@@ -97,7 +97,10 @@ struct PlayerExtrasModelsTests {
         #expect(MarkersResponse(markers: []).activeChapterIndex(at: 0) == -1)
 
         let nonFinite = MarkersResponse(
-            markers: [MediaMarker(id: "nan", kind: "chapter", startSeconds: .nan)],
+            markers: [
+                MediaMarker(id: "nan", kind: "chapter", startSeconds: .nan),
+                MediaMarker(id: "overflow", kind: "chapter", startSeconds: .greatestFiniteMagnitude)
+            ],
             analysisStatus: "completed"
         )
         #expect(nonFinite.chapters.isEmpty)

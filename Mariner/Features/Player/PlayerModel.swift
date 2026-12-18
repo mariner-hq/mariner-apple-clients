@@ -76,7 +76,6 @@ final class PlayerModel {
     var isBuffering: Bool { engine.isBuffering }
     var authExpired: Bool { engine.authExpired }
     var chapters: [MediaMarker] { markers?.chapters ?? [] }
-    var activeChapterIndex: Int { markers?.activeChapterIndex(at: position) ?? -1 }
     var chapterState: ChapterState {
         ChapterState(
             itemID: itemId,
@@ -290,18 +289,10 @@ final class PlayerModel {
     /// ends are never used or inferred for seeking. A selection captured for
     /// an earlier item or load generation (for example after autoplay advances)
     /// is ignored instead of seeking the replacement item.
-    func selectChapter(_ chapter: MediaMarker, state: ChapterState? = nil) async {
-        let snapshot = state ?? chapterState
-        let current = chapterState
-        guard chapter.startSeconds.isFinite,
-              chapter.startSeconds >= 0,
-              !Task.isCancelled,
-              !engine.isTornDown,
-              snapshot.itemID == itemId,
-              snapshot.generation == loadGeneration,
-              current.itemID == snapshot.itemID,
-              current.generation == snapshot.generation,
-              current.chapters.contains(chapter)
+    func selectChapter(_ chapter: MediaMarker, state: ChapterState) async {
+        guard isCurrent(state.generation),
+              state.itemID == itemId,
+              chapters.contains(chapter)
         else { return }
         await seek(to: chapter.startSeconds)
     }
