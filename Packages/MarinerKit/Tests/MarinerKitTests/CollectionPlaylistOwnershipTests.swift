@@ -669,4 +669,263 @@ struct CollectionPlaylistOwnershipTests {
         #expect(store.playlists.map(\.id) == ["sp1", "sp2"])
         #expect(!store.isLoading && !store.isMutating)
     }
+
+    @Test("a collections mutation 401 during an older listing survives its success")
+    func collectionsMutation401SurvivesListingSuccess() async {
+        let barrier = ResponseBarrier()
+        let existing = collectionJSON(id: "c1", name: "Comfort")
+        let stub = StubSession { request in
+            let method = request.httpMethod ?? ""
+            if method == "GET" {
+                return barrier.hold(.init(json: collectionList([existing])))
+            }
+            if method == "POST" {
+                return .init(status: 401, json: unauthorizedJSON)
+            }
+            return .init(status: 404, json: missingCollectionJSON)
+        }
+        defer { stub.invalidate() }
+        let mariner = client(stub)
+        let store = CollectionsStore()
+        let load = Task { await store.load(client: mariner) }
+        await barrier.waitForRequest()
+        let created = await store.create(name: "New", client: mariner)
+        #expect(created == nil && store.authExpired)
+        barrier.release()
+        await load.value
+        #expect(store.authExpired)
+        #expect(store.collections.map(\.id) == ["c1"])
+        stub.setHandler { _ in .init(json: collectionList([existing])) }
+        await store.load(client: mariner)
+        #expect(!store.authExpired)
+        #expect(store.errorMessage == nil)
+    }
+
+    @Test("a collections listing 401 during an older mutation survives its success")
+    func collectionsListing401SurvivesMutationSuccess() async {
+        let barrier = ResponseBarrier()
+        let created = collectionJSON(id: "c2", name: "New")
+        let stub = StubSession { request in
+            let method = request.httpMethod ?? ""
+            if method == "POST" {
+                return barrier.hold(.init(status: 201, json: created))
+            }
+            if method == "GET" {
+                return .init(status: 401, json: unauthorizedJSON)
+            }
+            return .init(status: 404, json: missingCollectionJSON)
+        }
+        defer { stub.invalidate() }
+        let mariner = client(stub)
+        let store = CollectionsStore()
+        let mutation = Task { await store.create(name: "New", client: mariner) }
+        await barrier.waitForRequest()
+        await store.load(client: mariner)
+        #expect(store.authExpired)
+        barrier.release()
+        let result = await mutation.value
+        #expect(result?.id == "c2")
+        #expect(store.authExpired)
+        #expect(store.collections.map(\.id) == ["c2"])
+        stub.setHandler { _ in .init(json: collectionList([created])) }
+        await store.load(client: mariner)
+        #expect(!store.authExpired)
+        #expect(store.errorMessage == nil)
+    }
+
+    @Test("a collections load replays two overlapping mutations in order")
+    func collectionsLoadReplaysTwoMutations() async throws {
+        let barrier = ResponseBarrier()
+        let existing = collectionJSON(id: "c1", name: "Existing")
+        let created = collectionJSON(id: "c2", name: "New")
+        let renamed = collectionJSON(id: "c2", name: "Renamed")
+        let stub = StubSession { request in
+            let path = request.url?.path ?? ""
+            let method = request.httpMethod ?? ""
+            if path == "/api/v1/collections" && method == "GET" {
+                return barrier.hold(.init(json: collectionList([existing])))
+            }
+            if path == "/api/v1/collections" && method == "POST" {
+                return .init(status: 201, json: created)
+            }
+            if path == "/api/v1/collections/c2" && method == "PUT" {
+                return .init(json: renamed)
+            }
+            return .init(status: 404, json: missingCollectionJSON)
+        }
+        defer { stub.invalidate() }
+        let mariner = client(stub)
+        let store = CollectionsStore()
+        let load = Task { await store.load(client: mariner) }
+        await barrier.waitForRequest()
+        let createdResult = await store.create(name: "New", client: mariner)
+        let summary = try #require(createdResult)
+        await store.rename(summary, name: "Renamed", client: mariner)
+        #expect(store.collections.map(\.name) == ["Renamed"])
+        barrier.release()
+        await load.value
+        #expect(store.collections.map(\.id) == ["c1", "c2"])
+        #expect(store.collections.map(\.name) == ["Existing", "Renamed"])
+        #expect(store.errorMessage == nil && !store.authExpired)
+    }
+
+    @Test("a late collection rename cannot overwrite a newer rename")
+    func collectionsLateRenameOrder() async throws {
+        let original = collectionJSON(id: "c1", name: "Original")
+        let first = collectionJSON(id: "c1", name: "First")
+        let second = collectionJSON(id: "c1", name: "Second")
+        let stub = StubSession { _ in .init(json: collectionList([original])) }
+        defer { stub.invalidate() }
+        let mariner = client(stub)
+        let store = CollectionsStore()
+        await store.load(client: mariner)
+        let existing = try #require(store.collections.first)
+
+        let barrier = ResponseBarrier()
+        stub.setHandler { request in
+            if request.httpMethod == "PUT" {
+                return barrier.hold(.init(json: first))
+            }
+            return .init(status: 404, json: missingCollectionJSON)
+        }
+        let late = Task { await store.rename(existing, name: "First", client: mariner) }
+        await barrier.waitForRequest()
+        stub.setHandler { request in
+            if request.httpMethod == "PUT" {
+                return .init(json: second)
+            }
+            return .init(status: 404, json: missingCollectionJSON)
+        }
+        await store.rename(existing, name: "Second", client: mariner)
+        #expect(store.collections.first?.name == "Second")
+        barrier.release()
+        await late.value
+        #expect(store.collections.first?.name == "Second")
+        #expect(store.errorMessage == nil && !store.authExpired)
+    }
+
+    @Test("a playlists mutation 401 during an older listing survives its success")
+    func playlistsMutation401SurvivesListingSuccess() async {
+        let barrier = ResponseBarrier()
+        let existing = playlistJSON(id: "sp1", name: "Comfort")
+        let stub = StubSession { request in
+            let method = request.httpMethod ?? ""
+            if method == "GET" {
+                return barrier.hold(.init(json: playlistList([existing])))
+            }
+            if method == "POST" {
+                return .init(status: 401, json: unauthorizedJSON)
+            }
+            return .init(status: 404, json: missingCollectionJSON)
+        }
+        defer { stub.invalidate() }
+        let mariner = client(stub)
+        let store = SmartPlaylistsStore()
+        let load = Task { await store.load(client: mariner) }
+        await barrier.waitForRequest()
+        let saved = await store.save(
+            editing: nil,
+            name: "New",
+            rules: nil,
+            sorts: nil,
+            client: mariner
+        )
+        #expect(saved == nil && store.authExpired)
+        barrier.release()
+        await load.value
+        #expect(store.authExpired)
+        #expect(store.playlists.map(\.id) == ["sp1"])
+        stub.setHandler { _ in .init(json: playlistList([existing])) }
+        await store.load(client: mariner)
+        #expect(!store.authExpired)
+        #expect(store.errorMessage == nil && store.mutationError == nil)
+    }
+
+    @Test("a playlists listing 401 during an older mutation survives its success")
+    func playlistsListing401SurvivesMutationSuccess() async {
+        let barrier = ResponseBarrier()
+        let created = playlistJSON(id: "sp2", name: "New")
+        let stub = StubSession { request in
+            let method = request.httpMethod ?? ""
+            if method == "POST" {
+                return barrier.hold(.init(status: 201, json: created))
+            }
+            if method == "GET" {
+                return .init(status: 401, json: unauthorizedJSON)
+            }
+            return .init(status: 404, json: missingCollectionJSON)
+        }
+        defer { stub.invalidate() }
+        let mariner = client(stub)
+        let store = SmartPlaylistsStore()
+        let mutation = Task {
+            await store.save(
+                editing: nil,
+                name: "New",
+                rules: nil,
+                sorts: nil,
+                client: mariner
+            )
+        }
+        await barrier.waitForRequest()
+        await store.load(client: mariner)
+        #expect(store.authExpired)
+        barrier.release()
+        let saved = await mutation.value
+        #expect(saved?.id == "sp2")
+        #expect(store.authExpired)
+        #expect(store.playlists.map(\.id) == ["sp2"])
+        stub.setHandler { _ in .init(json: playlistList([created])) }
+        await store.load(client: mariner)
+        #expect(!store.authExpired)
+        #expect(store.errorMessage == nil && store.mutationError == nil)
+    }
+
+    @Test("a playlists load replays two overlapping mutations in order")
+    func playlistsLoadReplaysTwoMutations() async throws {
+        let barrier = ResponseBarrier()
+        let existing = playlistJSON(id: "sp1", name: "Existing")
+        let created = playlistJSON(id: "sp2", name: "New")
+        let renamed = playlistJSON(id: "sp2", name: "Renamed")
+        let stub = StubSession { request in
+            let path = request.url?.path ?? ""
+            let method = request.httpMethod ?? ""
+            if path == "/api/v1/smart-playlists" && method == "GET" {
+                return barrier.hold(.init(json: playlistList([existing])))
+            }
+            if path == "/api/v1/smart-playlists" && method == "POST" {
+                return .init(status: 201, json: created)
+            }
+            if path == "/api/v1/smart-playlists/sp2" && method == "PUT" {
+                return .init(json: renamed)
+            }
+            return .init(status: 404, json: missingCollectionJSON)
+        }
+        defer { stub.invalidate() }
+        let mariner = client(stub)
+        let store = SmartPlaylistsStore()
+        let load = Task { await store.load(client: mariner) }
+        await barrier.waitForRequest()
+        let saved = await store.save(
+            editing: nil,
+            name: "New",
+            rules: nil,
+            sorts: nil,
+            client: mariner
+        )
+        let summary = try #require(saved)
+        _ = await store.save(
+            editing: summary,
+            name: "Renamed",
+            rules: nil,
+            sorts: nil,
+            client: mariner
+        )
+        #expect(store.playlists.map(\.name) == ["Renamed"])
+        barrier.release()
+        await load.value
+        #expect(store.playlists.map(\.id) == ["sp1", "sp2"])
+        #expect(store.playlists.map(\.name) == ["Existing", "Renamed"])
+        #expect(store.errorMessage == nil && store.mutationError == nil && !store.authExpired)
+    }
 }
