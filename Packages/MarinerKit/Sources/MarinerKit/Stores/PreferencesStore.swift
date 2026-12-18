@@ -7,8 +7,13 @@ import Observation
 @MainActor
 @Observable
 public final class PreferencesStore {
+    private enum Mutation {
+        case update(key: String, value: JSONValue, source: String)
+    }
+
     public private(set) var preferences: [PreferenceValue] = []
     private var loadState = StoreLoadState()
+    @ObservationIgnored private var pendingLoadMutations: [Mutation] = []
     public var isLoading: Bool { loadState.isLoading }
     public var errorMessage: String? { loadState.errorMessage }
     public var authExpired: Bool { loadState.authExpired }
@@ -25,12 +30,20 @@ public final class PreferencesStore {
     }
 
     public func load(client: MarinerClient) async {
-        guard !loadState.isLoading else { return }
-        loadState.beginLoad()
-        defer { loadState.finishLoad() }
-        let outcome = await StoreOperation.run { try await client.preferences() }
-        if let response = outcome.applyPrimary(to: &loadState) {
-            preferences = response.preferences
+        guard let id = loadState.startRequest() else { return }
+        pendingLoadMutations.removeAll()
+        let revision = loadState.authRevision
+        let outcome = await StoreOperation.cancellable { try await client.preferences() }
+        guard loadState.finishRequest(id) else { return }
+        let mutations = pendingLoadMutations
+        pendingLoadMutations.removeAll()
+        guard let outcome else { return }
+        if let response = outcome.applyPrimary(to: &loadState, since: revision) {
+            var merged = response.preferences
+            for mutation in mutations {
+                apply(mutation, to: &merged)
+            }
+            preferences = merged
         }
     }
 
@@ -39,12 +52,13 @@ public final class PreferencesStore {
         savingKeys.insert(pref.key)
         loadState.errorMessage = nil
         defer { savingKeys.remove(pref.key) }
-        let outcome = await StoreOperation.run {
+        let revision = loadState.authRevision
+        let outcome = await StoreOperation.cancellable {
             try await client.setPreference(key: pref.key, value: value)
         }
-        if let applied = outcome.applyMutation(to: &loadState) {
-            update(key: pref.key, value: applied.value, source: applied.source)
-        }
+        guard let outcome else { return }
+        guard let applied = outcome.applyMutation(to: &loadState, since: revision) else { return }
+        record(.update(key: pref.key, value: applied.value, source: applied.source))
     }
 
     public func reset(_ pref: PreferenceValue, client: MarinerClient) async {
@@ -52,25 +66,27 @@ public final class PreferencesStore {
         savingKeys.insert(pref.key)
         loadState.errorMessage = nil
         defer { savingKeys.remove(pref.key) }
-        let outcome = await StoreOperation.run {
+        let revision = loadState.authRevision
+        let outcome = await StoreOperation.cancellable {
             try await client.deletePreference(key: pref.key)
         }
-        guard outcome.applyMutation(to: &loadState) != nil else { return }
-        let refresh = await StoreOperation.run { try await client.preferences() }
-        switch refresh {
-        case let .success(response):
-            preferences = response.preferences
-        case .unauthorized:
-            MarinerLog.store.info("Preferences refresh after reset saw an expired session")
-        case .failure:
-            MarinerLog.store.info("Preferences refresh after reset failed")
-        }
+        guard let outcome else { return }
+        guard outcome.applyMutation(to: &loadState, since: revision) != nil else { return }
+        await load(client: client)
     }
 
-    private func update(key: String, value: JSONValue, source: String) {
-        guard let index = preferences.firstIndex(where: { $0.key == key }) else { return }
-        let old = preferences[index]
-        preferences[index] = PreferenceValue(
+    private func record(_ mutation: Mutation) {
+        if loadState.isLoading {
+            pendingLoadMutations.append(mutation)
+        }
+        apply(mutation, to: &preferences)
+    }
+
+    private func apply(_ mutation: Mutation, to list: inout [PreferenceValue]) {
+        guard case let .update(key, value, source) = mutation,
+              let index = list.firstIndex(where: { $0.key == key }) else { return }
+        let old = list[index]
+        list[index] = PreferenceValue(
             key: old.key,
             value: value,
             source: source,

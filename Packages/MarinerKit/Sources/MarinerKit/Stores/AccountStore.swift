@@ -6,6 +6,12 @@ import Observation
 @MainActor
 @Observable
 public final class AccountStore {
+    private enum PinAttempt: Sendable {
+        case unlocked
+        case unauthorized
+        case rejected(String)
+    }
+
     public private(set) var stats: UserStats?
     public private(set) var profileError: String?
     public private(set) var isSavingProfile = false
@@ -15,18 +21,20 @@ public final class AccountStore {
     public private(set) var pinError: String?
     public private(set) var pinNotice: String?
     public private(set) var isUnlockingPin = false
-    public private(set) var authExpired = false
+    private var loadState = StoreLoadState()
+    public var authExpired: Bool { loadState.authExpired }
 
     public init() {}
 
     public func loadStats(client: MarinerClient) async {
-        let outcome = await StoreOperation.run { try await client.userStats() }
-        switch outcome {
-        case let .success(value):
+        guard let id = loadState.startRequest() else { return }
+        let revision = loadState.authRevision
+        let outcome = await StoreOperation.cancellable { try await client.userStats() }
+        guard loadState.finishRequest(id) else { return }
+        guard let outcome else { return }
+        if let value = outcome.applyPrimary(to: &loadState, since: revision) {
             stats = value
-        case .unauthorized:
-            authExpired = true
-        case .failure:
+        } else if !outcome.isUnauthorized {
             MarinerLog.network.info("Watch stats could not be loaded")
         }
     }
@@ -43,15 +51,17 @@ public final class AccountStore {
         isSavingProfile = true
         profileError = nil
         defer { isSavingProfile = false }
-        let outcome = await StoreOperation.run {
+        let revision = loadState.authRevision
+        let outcome = await StoreOperation.cancellable {
             try await client.updateProfile(displayName: trimmed, avatarKey: avatarKey)
         }
+        guard let outcome else { return nil }
         switch outcome {
         case let .success(updated):
-            authExpired = false
+            loadState.recordSuccess(since: revision)
             return updated
         case .unauthorized:
-            authExpired = true
+            loadState.recordExpiry()
         case let .failure(message):
             profileError = message
         }
@@ -68,19 +78,21 @@ public final class AccountStore {
         passwordError = nil
         passwordNotice = nil
         defer { isChangingPassword = false }
-        let outcome = await StoreOperation.run {
+        let revision = loadState.authRevision
+        let outcome = await StoreOperation.cancellable {
             try await client.changePassword(
                 currentPassword: currentPassword,
                 newPassword: newPassword
             )
         }
+        guard let outcome else { return false }
         switch outcome {
         case .success:
+            loadState.recordSuccess(since: revision)
             passwordNotice = AppLanguage.strings.account.passwordChanged
-            authExpired = false
             return true
         case .unauthorized:
-            authExpired = true
+            loadState.recordExpiry()
         case let .failure(message):
             passwordError = message
         }
@@ -95,21 +107,36 @@ public final class AccountStore {
         isUnlockingPin = true
         pinError = nil
         defer { isUnlockingPin = false }
-        do {
-            try await client.overridePin(code)
-            pinNotice = AppLanguage.strings.account.pinUnlocked
-            authExpired = false
-            return true
-        } catch MarinerError.unauthorized {
-            authExpired = true
-        } catch let error as MarinerError {
-            if case let .server(status, _, _) = error, status == 401 || status == 422 {
-                pinError = AppLanguage.strings.account.pinError
-            } else {
-                pinError = error.localizedDescription
+        let revision = loadState.authRevision
+        let outcome = await StoreOperation.cancellable {
+            do {
+                try await client.overridePin(code)
+                return PinAttempt.unlocked
+            } catch MarinerError.unauthorized {
+                return .unauthorized
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch let error as URLError where error.code == .cancelled {
+                throw error
+            } catch let error as MarinerError {
+                if case let .server(status, _, _) = error, status == 401 || status == 422 {
+                    return .rejected(AppLanguage.strings.account.pinError)
+                }
+                return .rejected(error.localizedDescription)
+            } catch {
+                return .rejected(error.localizedDescription)
             }
-        } catch {
-            pinError = error.localizedDescription
+        }
+        guard let attempt = outcome?.value else { return false }
+        switch attempt {
+        case .unlocked:
+            loadState.recordSuccess(since: revision)
+            pinNotice = AppLanguage.strings.account.pinUnlocked
+            return true
+        case .unauthorized:
+            loadState.recordExpiry()
+        case let .rejected(message):
+            pinError = message
         }
         return false
     }
