@@ -107,6 +107,7 @@ struct MainTabView: View {
         }
         .tint(MarinerPalette.accent)
         .environment(\.viewerNavigation, navSet)
+        .environment(home)
         .environment(downloads)
         .task {
             await home.load(client: session.client)

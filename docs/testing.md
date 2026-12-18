@@ -156,10 +156,15 @@ Arabic Home, sign-out and a final cold launch. The fixture verifies the
 ordered authentication requests independently of the UI assertions. Theme boot
 uses the app's embedded fallback and the fixture profile has completed onboarding.
 
-The test saves Home, Movie and Arabic Home screenshots as XCTest attachments.
+The test saves sign-in, Home, Movie, Libraries, More, Search, Show, Season,
+Account and Arabic Home screenshots as XCTest attachments. It opens a recent
+title directly from Libraries and navigates from a real search query to
+the episode list. The login rendering test snapshots the content inside
+the scroll view; XCUITest exercises the system text fields and keyboard.
 By default artwork requests exercise the missing-art fallback. For a local
 visual review set `MARINER_UI_ART` to a directory of JPEGs: `0.jpg` (backdrop)
 and `6.jpg`, `7.jpg`, `8.jpg`, `10.jpg`, `11.jpg` (posters in fixture order).
+`1.jpg` and `3.jpg` illustrate the test series and `12.jpg` is a cast portrait.
 The loopback fixture serves only those files to the authenticated simulator.
 `MARINER_UI_MODEL` selects an exact installed simulator device type by name.
 

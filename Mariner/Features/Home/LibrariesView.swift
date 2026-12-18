@@ -6,6 +6,7 @@ struct LibrariesView: View {
     @MarinerStrings private var strings
     let store: HomeStore
     let client: MarinerClient
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.marinerLayout) private var layout
 
     var body: some View {
@@ -59,10 +60,31 @@ struct LibrariesView: View {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: layout.density.gridSpacing)],
                               spacing: layout.density.gridSpacing) {
                         ForEach(feed.libraries) { library in
-                            NavigationLink(value: AppRoute(library: library)) {
+                            ArtworkLink(value: AppRoute(library: library)) {
                                 LibraryCover(library: library, artwork: cover(for: library, in: feed), client: client)
                             }
                             .buttonStyle(.plain)
+                        }
+                    }
+                    ForEach(feed.recentlyAdded) { row in
+                        if !row.recentlyAdded.isEmpty {
+                            if feed.libraries.count == 1 {
+                                Text(strings.browse.recentlyAdded)
+                                    .font(MarinerTypography.itemTitle)
+                                    .foregroundStyle(MarinerPalette.textFoam)
+                                    .accessibilityAddTraits(.isHeader)
+                                LazyVGrid(columns: layout.posterColumns(at: typeSize), spacing: layout.density.gridSpacing) {
+                                    ForEach(row.recentlyAdded) { entry in
+                                        recentLink(entry)
+                                    }
+                                }
+                            } else {
+                                MediaRowView(title: "\(row.library.name) · \(strings.browse.recentlyAdded)",
+                                             items: row.recentlyAdded) { entry in
+                                    recentLink(entry, inRail: true).frame(width: layout.cards.railCardWidth)
+                                }
+                                .padding(.horizontal, -layout.density.screenMargin)
+                            }
                         }
                     }
                 }
@@ -70,9 +92,17 @@ struct LibrariesView: View {
         }
     }
 
+    private func recentLink(_ entry: LibraryEntry, inRail: Bool = false) -> some View {
+        ArtworkLink(value: AppRoute(entry: entry)) {
+            PosterCardView(data: entry.posterCardData(in: strings), client: client, inRail: inRail)
+        }
+        .buttonStyle(.plain)
+    }
+
     private func cover(for library: MediaLibrary, in feed: HomeResponse) -> String? {
         let entries = feed.recentlyAdded.first { $0.id == library.id }?.recentlyAdded ?? []
         return entries.lazy.compactMap { $0.backdropUrl?.trimmedNonEmpty }.first
+            ?? entries.lazy.compactMap { $0.posterUrl?.trimmedNonEmpty }.first
     }
 }
 
@@ -100,10 +130,10 @@ private struct LibraryCover: View {
                 .padding(MarinerSpacing.ten)
                 .background(hasCover ? MarinerPalette.overlayScrim : MarinerPalette.surfaceContainerHigh, in: Circle())
                 .accessibilityHidden(true)
-            Spacer(minLength: hasCover ? 38 : 8)
+            Spacer(minLength: hasCover ? 60 : 8)
             HStack {
                 Text(library.name)
-                    .font(MarinerTypography.itemTitle)
+                    .font(MarinerTypography.screenTitle)
                     .multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.forward")
@@ -117,8 +147,11 @@ private struct LibraryCover: View {
         .background {
             if hasCover {
                 RemoteImage(path: artwork, client: client)
-                    .overlay(LinearGradient(colors: [.clear, MarinerPalette.overlayScrim, MarinerPalette.overlayScrim],
-                                            startPoint: .top, endPoint: .bottom))
+                    .overlay(LinearGradient(stops: [
+                        .init(color: .clear, location: 0.18),
+                        .init(color: MarinerPalette.overlayScrim, location: 0.7),
+                        .init(color: MarinerPalette.overlayScrim, location: 1)
+                    ], startPoint: .top, endPoint: .bottom))
             }
         }
         .modifier(ArtworkFrame())

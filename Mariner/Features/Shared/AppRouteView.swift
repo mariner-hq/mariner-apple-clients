@@ -67,8 +67,41 @@ struct AppRouteView: View {
 extension View {
     /// Registers every in-app destination on this navigation stack.
     func marinerDestinations(client: MarinerClient) -> some View {
-        navigationDestination(for: AppRoute.self) { route in
-            AppRouteView(route: route, client: client)
+        self
+            .navigationDestination(for: AppRoute.self) { route in
+                AppRouteView(route: route, client: client)
+            }
+            .navigationDestination(for: ArtworkDestination.self) { destination in
+                AppRouteView(route: destination.route, client: client)
+                    .navigationTransition(.zoom(sourceID: destination.route, in: destination.source))
+            }
+    }
+}
+
+/// A title may appear in several rails. Give each visible link its own
+/// source so interactive dismissal returns to the exact card that was tapped.
+struct ArtworkDestination: Hashable {
+    let route: AppRoute
+    let source: Namespace.ID
+}
+
+struct ArtworkLink<Label: View>: View {
+    let value: AppRoute
+    var enclosingSource: Namespace.ID?
+    @ViewBuilder let label: () -> Label
+    @Namespace private var source
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.marinerLayout) private var layout
+
+    var body: some View {
+        if reduceMotion || !layout.motion.allowsMotion {
+            NavigationLink(value: value, label: label)
+        } else if let enclosingSource {
+            NavigationLink(value: ArtworkDestination(route: value, source: enclosingSource), label: label)
+        } else {
+            NavigationLink(value: ArtworkDestination(route: value, source: source)) {
+                label().matchedTransitionSource(id: value, in: source)
+            }
         }
     }
 }

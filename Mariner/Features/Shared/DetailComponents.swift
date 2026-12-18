@@ -51,6 +51,7 @@ struct DetailHeroView<Actions: View>: View {
                     .lineSpacing(3)
                     .foregroundStyle(MarinerPalette.onSurfaceVariant)
                     .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: 680, alignment: .leading)
                     .padding(.horizontal, layout.density.screenMargin)
             }
 
@@ -73,20 +74,18 @@ struct DetailHeroView<Actions: View>: View {
 
     private var flatHeader: some View {
         identity
-        .padding(layout.density.screenMargin)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: MarinerRadius.large, style: .continuous)
-                .fill(MarinerPalette.surfaceContainer)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: MarinerRadius.large, style: .continuous)
-                .stroke(
-                    MarinerPalette.outlineVariant.opacity(layout.chrome.usesSolidChrome ? 0.65 : 0.4),
-                    lineWidth: layout.focus.borderWidth
-                )
-        )
-        .padding(.horizontal, layout.density.screenMargin)
+            .padding(layout.density.screenMargin)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background {
+                if layout.chrome.showsBackdropArtwork, layout.hero == .cinema, let posterPath {
+                    RemoteImage(path: posterPath, client: client)
+                        .blur(radius: 28, opaque: true)
+                        .opacity(0.19)
+                        .accessibilityHidden(true)
+                }
+            }
+            .modifier(ArtworkFrame())
+            .padding(.horizontal, layout.density.screenMargin)
     }
 
     private var posterImage: some View {
@@ -281,6 +280,7 @@ struct CastCrewSectionView: View {
     let cast: [CastSummary]
     let crew: [CrewSummary]
     let client: MarinerClient
+    @Environment(\.viewerNavigation) private var navigation
     @Environment(\.marinerLayout) private var layout
 
     var body: some View {
@@ -289,18 +289,14 @@ struct CastCrewSectionView: View {
         } else {
             VStack(alignment: .leading, spacing: layout.density.detailSpacing - 2) {
                 if !cast.isEmpty {
-                    VStack(alignment: .leading, spacing: layout.density.rowSpacing) {
-                        Text(strings.detail.cast)
-                            .font(MarinerTypography.sectionTitle)
-                            .foregroundStyle(MarinerPalette.textFoam)
-                            .padding(.horizontal, layout.density.screenMargin)
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            LazyHStack(alignment: .top, spacing: layout.density.rowSpacing) {
-                                ForEach(Array(cast.prefix(16))) { member in
-                                    CastCardView(member: member, client: client)
-                                }
+                    MediaRowView(title: strings.detail.cast, items: Array(cast.prefix(16))) { member in
+                        if navigation == .full, let id = member.personId.trimmedNonEmpty {
+                            ArtworkLink(value: .person(id: id, name: member.name)) {
+                                CastCardView(member: member, client: client)
                             }
-                            .padding(.horizontal, layout.density.screenMargin)
+                            .buttonStyle(.plain)
+                        } else {
+                            CastCardView(member: member, client: client)
                         }
                     }
                 }
@@ -345,24 +341,24 @@ private struct CastCardView: View {
                 client: client,
                 placeholder: .initials(MediaFormatting.initials(for: member.name))
             )
-            .frame(width: 64, height: 64)
+            .frame(width: 82, height: 82)
             .clipShape(Circle())
             .overlay(Circle().stroke(MarinerPalette.outlineVariant.opacity(0.4), lineWidth: 1))
 
             Text(member.name)
-                .font(.caption.weight(.medium))
+                .font(MarinerTypography.footnoteSemibold)
                 .foregroundStyle(MarinerPalette.textFoam)
                 .lineLimit(2)
                 .multilineTextAlignment(.center)
             if let character = member.characterName?.trimmedNonEmpty {
                 Text(character)
-                    .font(.caption2)
+                .font(.caption)
                     .foregroundStyle(MarinerPalette.textMuted)
                     .lineLimit(2)
                     .multilineTextAlignment(.center)
             }
         }
-        .frame(width: 92)
+        .frame(width: 108)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(accessibilityLabel)
     }
@@ -463,18 +459,22 @@ struct SeasonRowView: View {
     let season: Season
     let client: MarinerClient
     @Environment(\.marinerLayout) private var layout
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        HStack(spacing: 12) {
+        let stack = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: MarinerSpacing.md))
+            : AnyLayout(HStackLayout(spacing: MarinerSpacing.md))
+        stack {
             RemoteImage(path: season.posterUrl ?? season.backdropUrl, client: client)
-                .frame(width: 84, height: 126)
+                .frame(width: 76, height: 114)
                 .modifier(ArtworkFrame())
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(season.displayTitle)
                     .font(MarinerTypography.bodySemibold)
                     .foregroundStyle(MarinerPalette.textFoam)
-                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
                 if let year = season.year {
                     Text(String(year))
                         .font(.caption)
@@ -484,17 +484,28 @@ struct SeasonRowView: View {
                     Text(overview)
                         .font(.caption)
                         .foregroundStyle(MarinerPalette.textMuted)
-                        .lineLimit(2)
+                        .lineLimit(typeSize.isAccessibilitySize ? nil : 3)
+                        .multilineTextAlignment(.leading)
                 }
             }
-            Spacer(minLength: 0)
-            Image(systemName: "chevron.forward")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(MarinerPalette.textMuted)
-                .accessibilityHidden(true)
+            if !typeSize.isAccessibilitySize {
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.forward")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(MarinerPalette.textMuted)
+                    .accessibilityHidden(true)
+            }
         }
-        .padding(.vertical, MarinerSpacing.xs)
+        .padding(layout.density.cardPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .background {
+            if layout.chrome.showsBackdropArtwork, let path = season.backdropUrl {
+                RemoteImage(path: path, client: client)
+                    .opacity(0.14)
+                    .accessibilityHidden(true)
+            }
+        }
+        .modifier(ArtworkFrame())
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }

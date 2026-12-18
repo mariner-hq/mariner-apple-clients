@@ -16,6 +16,7 @@ final class SessionUITests: XCTestCase {
         requireElement(connect)
         XCTAssertFalse(connect.isEnabled)
         XCTAssertGreaterThanOrEqual(connect.frame.height, 44)
+        capture("Sign in")
         // Single-line UIKit fields report potential clipping even with room
         // for the placeholder. Measure actual Dynamic Type growth on relaunch.
         try app.performAccessibilityAudit(for: [.sufficientElementDescription, .trait])
@@ -63,9 +64,36 @@ final class SessionUITests: XCTestCase {
         XCTAssertLessThan(tabs["Home"].firstMatch.frame.midX, tabs["Account"].firstMatch.frame.midX)
         select(tabs["Libraries"].firstMatch)
         requireElement(app.buttons.containing(NSPredicate(format: "label CONTAINS 'Cinema'")).firstMatch)
+        capture("Libraries")
         try audit(app)
+        let dune = app.buttons.containing(NSPredicate(format: "label CONTAINS 'Dune: Part Two'")).firstMatch
+        requireElement(dune)
+        dune.tap()
+        requireElement(app.buttons["Play Dune: Part Two"])
+        app.navigationBars.buttons.firstMatch.tap()
+        requireElement(dune)
+        select(tabs["More"].firstMatch)
+        requireElement(app.buttons["Downloads"])
+        capture("More")
+        app.buttons["Search"].tap()
+        requireElement(app.searchFields.firstMatch)
+        requireElement(dune)
+        capture("Search")
+        let query = app.searchFields.firstMatch
+        query.tap()
+        query.typeText("orbit\n")
+        let show = app.buttons.containing(NSPredicate(format: "label CONTAINS 'Far Orbit'")).firstMatch
+        requireElement(show)
+        show.tap()
+        let season = app.buttons.containing(NSPredicate(format: "label CONTAINS 'Season 1'")).firstMatch
+        requireElement(season)
+        capture("Show")
+        season.tap()
+        requireElement(app.buttons["Play First Light"])
+        capture("Season")
         select(tabs["Account"].firstMatch)
         requireElement(app.staticTexts["Restored Viewer"])
+        capture("Account")
 
         app.terminate()
         app.launchArguments = ["-AppleLanguages", "(ar)", "-AppleLocale", "ar_SA"]

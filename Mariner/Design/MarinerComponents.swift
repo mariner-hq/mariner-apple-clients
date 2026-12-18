@@ -60,6 +60,7 @@ struct SecondaryButtonStyle: ButtonStyle {
 /// Labelled field with the dark recessed surface and sea-glass focus ring.
 struct MarinerField<Content: View>: View {
     let label: String
+    var symbol: String?
     @ViewBuilder let content: () -> Content
     @Environment(\.marinerLayout) private var layout
     @FocusState private var isFocused: Bool
@@ -71,11 +72,18 @@ struct MarinerField<Content: View>: View {
                 .tracking(0.6)
                 .textCase(.uppercase)
                 .foregroundStyle(MarinerPalette.textMuted)
-            content()
+            HStack(spacing: MarinerSpacing.md) {
+                if let symbol {
+                    Image(systemName: symbol)
+                        .frame(width: 22)
+                        .foregroundStyle(isFocused ? MarinerPalette.accent : MarinerPalette.textMuted)
+                        .accessibilityHidden(true)
+                }
+                content().focused($isFocused)
+            }
                 .font(MarinerTypography.body)
                 .foregroundStyle(MarinerPalette.textFoam)
                 .tint(MarinerPalette.accent)
-                .focused($isFocused)
                 .padding(.horizontal, layout.density.cardPadding)
                 .frame(minHeight: max(50, layout.targets.minimumTargetHeight))
                 .background(
@@ -123,10 +131,9 @@ struct MarinerMessageView: View {
 
     var body: some View {
         VStack(spacing: layout.density.rowSpacing + 4) {
-            Image("PortLight")
-                .resizable()
-                .scaledToFit()
-                .frame(width: 72, height: 72)
+            PortLightHorizon(markSize: 64)
+                .padding(.horizontal, -32)
+                .padding(.vertical, -24)
             Text(title)
                 .font(.title3.weight(.semibold))
                 .foregroundStyle(MarinerPalette.textFoam)

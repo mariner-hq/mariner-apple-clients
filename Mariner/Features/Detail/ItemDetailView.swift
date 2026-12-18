@@ -156,7 +156,8 @@ private struct ItemDetailContent: View {
             ) {
                 VStack(spacing: MarinerSpacing.md) {
                     if let progress = item.progressFraction {
-                        ProgressLine(value: progress)
+                        WatchTimeline(fraction: progress, duration: item.durationSeconds,
+                                      label: strings.home.continueWatching)
                     }
                     NavigationLink(value: AppRoute.player(item.id)) {
                         MediaActionLabel(title: strings.common.play, symbol: "play.fill")

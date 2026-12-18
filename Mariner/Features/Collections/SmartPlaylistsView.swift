@@ -251,7 +251,7 @@ struct SmartPlaylistDetailView: View {
                 spacing: 18
             ) {
                 ForEach(store.items) { entry in
-                    NavigationLink(value: AppRoute(entry: entry)) {
+                    ArtworkLink(value: AppRoute(entry: entry)) {
                         PosterCardView(data: entry.posterCardData(in: strings), client: client)
                     }
                     .buttonStyle(.plain)

@@ -8,6 +8,7 @@ struct AccountProfileCard: View {
     let serverURL: URL
     let client: MarinerClient
     let onAvatarTap: () -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private var initials: String {
         MediaFormatting.initials(for: user.effectiveDisplayName)
@@ -15,31 +16,40 @@ struct AccountProfileCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 16) {
+            let identity = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: MarinerSpacing.md))
+                : AnyLayout(HStackLayout(spacing: MarinerSpacing.lg))
+            identity {
                 Button(action: onAvatarTap) {
                     Group {
                         if let key = user.profile.avatarKey?.trimmedNonEmpty {
                             RemoteImage(path: "/avatars/\(key).webp", client: client)
-                                .frame(width: 64, height: 64)
+                                .frame(width: 76, height: 76)
                                 .clipShape(Circle())
                         } else {
                             Text(initials)
-                                .font(MarinerTypography.sectionTitle)
+                                .font(MarinerTypography.itemTitle)
                                 .foregroundStyle(MarinerPalette.onPrimary)
-                                .frame(width: 64, height: 64)
-                                .background(Circle().fill(MarinerPalette.accent))
+                                .padding(MarinerSpacing.sm)
+                                .frame(minWidth: 76, minHeight: 76)
+                                .background(Circle().fill(MarinerPalette.accent.gradient))
                         }
                     }
-                    .overlay(
-                        Circle().stroke(MarinerPalette.outlineVariant.opacity(0.5), lineWidth: 1)
-                    )
+                    .overlay(alignment: .bottomTrailing) {
+                        Image(systemName: "pencil")
+                            .font(MarinerTypography.captionSemibold)
+                            .foregroundStyle(MarinerPalette.textFoam)
+                            .frame(minWidth: 26, minHeight: 26)
+                            .background(MarinerPalette.surfaceContainerHigh, in: Circle())
+                            .overlay(Circle().strokeBorder(MarinerPalette.surfaceContainer, lineWidth: 2))
+                    }
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(strings.account.avatarTitle)
 
                 VStack(alignment: .leading, spacing: 4) {
                     Text(user.effectiveDisplayName)
-                        .font(MarinerTypography.sectionTitle)
+                        .font(MarinerTypography.itemTitle)
                         .foregroundStyle(MarinerPalette.textFoam)
                         .fixedSize(horizontal: false, vertical: true)
                     Text("@\(user.username)")
@@ -59,25 +69,25 @@ struct AccountProfileCard: View {
                             .padding(.top, 2)
                     }
                 }
-                Spacer(minLength: 0)
             }
-            .padding(MarinerSpacing.lg)
-            .background(LinearGradient(colors: [MarinerPalette.accent.opacity(0.16), .clear],
+            .padding(MarinerSpacing.xl)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(LinearGradient(colors: [MarinerPalette.accent.opacity(0.25), .clear],
                                        startPoint: .topLeading, endPoint: .bottomTrailing))
 
             VStack(spacing: 0) {
                 infoRow(label: strings.account.server, value: serverURL.absoluteString)
-                Divider().overlay(MarinerPalette.outlineVariant.opacity(0.4))
                 infoRow(
                     label: strings.account.profile,
                     value: strings.profileKind(user.profile.kind)
                 )
-                Divider().overlay(MarinerPalette.outlineVariant.opacity(0.4))
                 infoRow(
                     label: strings.account.role,
                     value: user.isAdmin ? strings.account.administrator : strings.account.viewer
                 )
             }
+            .padding(.top, MarinerSpacing.sm)
+            .padding(.bottom, MarinerSpacing.md)
         }
         .modifier(ArtworkFrame())
     }
@@ -93,7 +103,7 @@ struct AccountProfileCard: View {
                 .foregroundStyle(MarinerPalette.textFoam)
                 .multilineTextAlignment(.trailing)
         }
-        .padding(.horizontal, MarinerSpacing.compact)
-        .padding(.vertical, MarinerSpacing.md)
+        .padding(.horizontal, MarinerSpacing.xl)
+        .padding(.vertical, MarinerSpacing.xs)
     }
 }

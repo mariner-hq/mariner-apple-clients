@@ -11,6 +11,7 @@ struct BrowseGridView: View {
     let onRemoveEntry: ((LibraryEntry) async -> Void)?
     let onDelete: (() -> Void)?
     @Environment(SessionStore.self) private var session
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.marinerLayout) private var layout
     @State private var store: BrowseStore
     @State private var isListView = false
@@ -33,7 +34,7 @@ struct BrowseGridView: View {
     }
 
     private var columns: [GridItem] {
-        layout.posterColumns
+        layout.posterColumns(at: typeSize)
     }
 
     var body: some View {
@@ -186,7 +187,7 @@ struct BrowseGridView: View {
                     LazyVStack(spacing: layout.density.rowSpacing) {
                         ForEach(store.items) { entry in
                             ZStack(alignment: .topTrailing) {
-                                NavigationLink(value: AppRoute(entry: entry)) {
+                                ArtworkLink(value: AppRoute(entry: entry)) {
                                     BrowseListRow(data: entry.posterCardData(in: strings), client: client)
                                 }
                                 .buttonStyle(.plain)
@@ -200,7 +201,7 @@ struct BrowseGridView: View {
                     LazyVGrid(columns: columns, alignment: .leading, spacing: layout.density.gridSpacing) {
                         ForEach(store.items) { entry in
                             ZStack(alignment: .topTrailing) {
-                                NavigationLink(value: AppRoute(entry: entry)) {
+                                ArtworkLink(value: AppRoute(entry: entry)) {
                                     PosterCardView(data: entry.posterCardData(in: strings), client: client)
                                 }
                                 .buttonStyle(.plain)

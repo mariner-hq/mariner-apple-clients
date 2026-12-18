@@ -23,7 +23,7 @@
 
 Point the [Mariner server](https://github.com/mariner-hq/mariner) at the folders you already have. It reads the files where they are, matches titles to artwork and metadata, and keeps your library on your own hardware. This app brings that library to your iPhone: you keep the originals and decide who gets to watch.
 
-**Pick up where you left off.** Play a video directly from the Home spotlight using your resume preferences, or open Details to download it, start a watch party or add it to a collection. Browse new arrivals through illustrated library covers.
+**Pick up where you left off.** Play a video directly from the Home spotlight using your resume preferences, or open Details to download it, start a watch party or add it to a collection. Open recent arrivals directly from Libraries, browse featured titles before typing in Search, or tap a cast portrait to explore more of an actor's work.
 
 **One product, every screen.** The app shares its core with future Mac and Apple TV clients, so your server, account and library work the same wherever you watch.
 

@@ -25,7 +25,9 @@ struct DestinationRow: View {
         .padding(.vertical, MarinerSpacing.sm)
         .frame(minHeight: max(54, layout.targets.minimumTargetHeight))
         .overlay(alignment: .bottom) {
-            Divider().padding(.leading, 44)
+            Rectangle().fill(MarinerPalette.outlineVariant.opacity(0.42))
+                .frame(height: 0.5)
+                .padding(.leading, 44)
         }
         .contentShape(Rectangle())
     }

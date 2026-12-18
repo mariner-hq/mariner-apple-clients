@@ -2,8 +2,12 @@ import MarinerKit
 import SwiftUI
 
 extension MarinerThemeLayout {
-    var posterColumns: [GridItem] {
-        let width: CGFloat = cards.usesLandscapeAspect || density == .spacious ? cards.gridMinimumWidth : 100
+    func posterColumns(at size: DynamicTypeSize) -> [GridItem] {
+        if size.isAccessibilitySize {
+            return [GridItem(.flexible(), alignment: .top)]
+        }
+        let wide = cards.usesLandscapeAspect || density == .spacious
+        let width: CGFloat = wide ? cards.gridMinimumWidth : (size > .large ? 144 : 100)
         return [GridItem(.adaptive(minimum: width), spacing: density.rowSpacing, alignment: .top)]
     }
 }
@@ -72,6 +76,7 @@ extension LibraryEntry {
 struct PosterCardView: View {
     let data: PosterCardData
     let client: MarinerClient
+    var inRail = false
     @Environment(\.marinerLayout) private var layout
 
     var body: some View {
@@ -87,29 +92,33 @@ struct PosterCardView: View {
                 }
             }
             .modifier(ArtworkFrame())
+            .accessibilityHidden(true)
 
             // Lazy rails measure their first cell. Reserve two lines so
             // later, longer titles keep their year on the same baseline.
-            Text(data.title)
-                .font(MarinerTypography.subheadlineSemibold)
-                .foregroundStyle(MarinerPalette.textFoam)
-                .lineLimit(2, reservesSpace: true)
-                .fixedSize(horizontal: false, vertical: true)
-                .multilineTextAlignment(.leading)
+            Group {
+                if inRail {
+                    Text(data.title).lineLimit(2, reservesSpace: true)
+                } else {
+                    Text(data.title)
+                }
+            }
+            .font(MarinerTypography.subheadlineSemibold)
+            .foregroundStyle(MarinerPalette.textFoam)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .multilineTextAlignment(.leading)
+            .padding(.top, 2)
             if let subtitle = data.subtitle {
                 Text(subtitle)
                     .font(.caption)
                     .foregroundStyle(MarinerPalette.textMuted)
-                    .lineLimit(1)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(accessibilityLabel)
-    }
-
-    private var accessibilityLabel: String {
-        [data.title, data.subtitle].compactMap { $0 }.joined(separator: ", ")
     }
 }
 
@@ -164,18 +173,26 @@ struct SpotlightCardView: View {
     let client: MarinerClient
     let destination: AppRoute
     let playableID: String?
+    var duration: Double?
+    @Namespace private var stage
     @Environment(\.marinerLayout) private var layout
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        switch layout.hero {
-        case .none:
-            EmptyView()
-        case .simple:
-            simpleCard
-        case .cinema:
-            CinemaStage(path: artPath, client: client) { spotlightText }
+        Group {
+            switch layout.hero {
+            case .none:
+                EmptyView()
+            case .cinema where layout.chrome.showsBackdropArtwork:
+                CinemaStage(path: artPath, client: client,
+                            spotlight: ArtworkDestination(route: destination, source: stage)) {
+                    spotlightText
+                }
+            case .simple, .cinema:
+                simpleCard
+            }
         }
+        .matchedTransitionSource(id: destination, in: stage)
     }
 
     private var simpleCard: some View {
@@ -197,16 +214,20 @@ struct SpotlightCardView: View {
     }
 
     private var spotlightText: some View {
-        VStack(alignment: .leading, spacing: layout.density.textSpacing + 2) {
-            Label(label.uppercased(), systemImage: progress == nil ? "film" : "play.circle.fill")
-                .font(.caption.weight(.semibold))
-                .tracking(1.2)
-                .foregroundStyle(MarinerPalette.accent)
-            NavigationLink(value: destination) {
+        VStack(spacing: layout.density.textSpacing + 2) {
+            HStack(spacing: MarinerSpacing.ten) {
+                Capsule().frame(width: 20, height: 1).accessibilityHidden(true)
+                Text(label.uppercased())
+                    .font(.caption.weight(.bold))
+                    .tracking(1.35)
+                Capsule().frame(width: 20, height: 1).accessibilityHidden(true)
+            }
+            .foregroundStyle(MarinerPalette.accent)
+            ArtworkLink(value: destination, enclosingSource: stage) {
                 Text(title)
-                    .font(MarinerTypography.hero)
+                    .font(MarinerTypography.hero.weight(.heavy))
+                    .fontWidth(.expanded)
                     .foregroundStyle(MarinerPalette.textFoam)
-                    .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(minHeight: 44)
             }
@@ -214,7 +235,7 @@ struct SpotlightCardView: View {
             .accessibilityAddTraits(.isHeader)
             if let subtitle {
                 Text(subtitle)
-                    .font(.subheadline)
+                    .font(MarinerTypography.subheadlineSemibold)
                     .foregroundStyle(MarinerPalette.onSurfaceVariant)
             }
             if progress == nil, let overview = overview?.trimmedNonEmpty {
@@ -225,12 +246,9 @@ struct SpotlightCardView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let progress {
-                ProgressLine(value: progress)
+                WatchTimeline(fraction: progress, duration: duration, label: label)
                     .frame(maxWidth: 460)
-                    .accessibilityHidden(false)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(label)
-                    .accessibilityValue(progress.formatted(.percent.precision(.fractionLength(0))))
+                    .padding(.top, MarinerSpacing.xs)
             }
             let actions = typeSize.isAccessibilitySize
                 ? AnyLayout(VStackLayout(spacing: MarinerSpacing.sm))
@@ -242,7 +260,7 @@ struct SpotlightCardView: View {
                     }
                     .accessibilityLabel(strings.playNamed(title))
                 }
-                NavigationLink(value: destination) {
+                ArtworkLink(value: destination, enclosingSource: stage) {
                     MediaActionLabel(title: strings.detail.details, symbol: "info.circle", primary: playableID == nil)
                 }
             }
@@ -250,6 +268,7 @@ struct SpotlightCardView: View {
             .frame(maxWidth: 460)
             .padding(.top, MarinerSpacing.sm)
         }
+        .multilineTextAlignment(.center)
     }
 }
 

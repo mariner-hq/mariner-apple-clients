@@ -6,6 +6,7 @@ import subprocess
 import threading
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from urllib.parse import parse_qs, urlsplit
 
 
 def viewer(name):
@@ -23,7 +24,7 @@ class Fixture(HTTPServer):
         self.art = {}
         if folder := os.getenv("MARINER_UI_ART"):
             self.art = {f"/api/v1/images/{n}": (Path(folder) / f"{n}.jpg").read_bytes()
-                        for n in (0, 6, 7, 8, 10, 11)}
+                        for n in (0, 1, 3, 6, 7, 8, 10, 11, 12) if (Path(folder) / f"{n}.jpg").is_file()}
         self.movies = [
             dict(id=str(n), library_id="films", title=title, year=year, favorited=False,
                  poster_url=f"/api/v1/images/{n}")
@@ -33,7 +34,16 @@ class Fixture(HTTPServer):
         ]
         self.movies[0].update(backdrop_url="/api/v1/images/0", runtime=169, content_rating="PG-13",
                               duration_seconds=10140, position_seconds=4080,
+                              genres=[dict(id="sf", name="Science fiction"), dict(id="drama", name="Drama")],
+                              cast=[dict(id="cast1", person_id="actor1", name="Matthew McConaughey",
+                                         character_name="Cooper", billing_order=0, headshot_url="/api/v1/images/12")],
                               overview="A pilot leaves his family behind to cross a wormhole in search of a new home for humanity.")
+        self.show = dict(id="orbit", library_id="series", title="Far Orbit", year=2025,
+                         backdrop_url="/api/v1/images/3", poster_url="/api/v1/images/1", average_runtime=48,
+                         overview="An orbital survey crew receives a message from a station that went dark ten years ago.")
+        self.season = dict(id="orbit1", show_id="orbit", season_number=1, year=2025,
+                           poster_url="/api/v1/images/1", backdrop_url="/api/v1/images/3",
+                           overview="The crew leaves Earth for the outer relay.")
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -102,13 +112,34 @@ class Handler(BaseHTTPRequestHandler):
         for movie in self.server.movies:
             if self.path == "/api/v1/items/" + movie["id"]:
                 return self.reply(movie)
+        url = urlsplit(self.path)
+        if url.path == "/api/v1/search":
+            query = parse_qs(url.query).get("q", [""])[0].lower()
+            results = [dict(kind="tv", show=self.server.show, seasons=[])] if query == "orbit" else []
+            return self.reply(dict(items=results, total=len(results), offset=0, limit=20, people=[]))
+        if url.path == "/api/v1/shows/orbit":
+            return self.reply(dict(show=self.server.show, seasons=[self.server.season], cast=[], crew=[],
+                                   companies=[], trailers=[], genres=[]))
+        if url.path == "/api/v1/seasons/orbit1":
+            return self.reply(dict(show=self.server.show, season=self.server.season,
+                                   cast=[], crew=[], trailers=[], genres=[]))
+        if url.path == "/api/v1/seasons/orbit1/items":
+            episodes = [dict(id=f"episode{n}", title=title, episode_number=n, season_number=1, runtime=48,
+                             show_title="Far Orbit", season_id="orbit1", library_id="series", favorited=False,
+                             backdrop_url=f"/api/v1/images/{art}", duration_seconds=2880,
+                             position_seconds=920 if n == 1 else 0)
+                        for n, (title, art) in enumerate([("First Light", 1), ("The Relay", 3), ("Tides", 0)], 1)]
+            return self.reply(dict(items=episodes, total=len(episodes), offset=0, limit=20))
         if self.path == "/api/v1/me/preferences":
             return self.reply(dict(preferences=[dict(key="onboarding.tour_completed", value=True,
                 source="profile", kind="bool", section="onboarding", options=[], hidden=True)]))
         if self.path in ("/api/v1/downloads", "/api/v1/me/devices", "/api/v1/themes"):
             return self.reply([])
         if self.path == "/api/v1/me/stats":
-            return self.reply(dict(total_watched_seconds=0, total_completed_items=0, total_plays=0, monthly=[]))
+            months = [dict(month=f"2026-{n:02d}", watched_seconds=hours * 3600)
+                      for n, hours in enumerate([8, 14, 11, 23, 16, 20], 1)]
+            return self.reply(dict(total_watched_seconds=92 * 3600, total_completed_items=43,
+                                   total_plays=65, monthly=months))
         if self.path == "/api/v1/locale/boot.js":
             payload = dict(serverDefault="en", acceptLanguage=self.headers.get("Accept-Language", ""),
                            profileLanguage="")

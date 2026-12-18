@@ -2,6 +2,7 @@ import MarinerKit
 import SwiftUI
 
 struct PersonDetailView: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     @MarinerStrings private var strings
     let personId: String
     let name: String
@@ -92,12 +93,12 @@ struct PersonDetailView: View {
             )
         } else {
             LazyVGrid(
-                columns: layout.posterColumns,
+                    columns: layout.posterColumns(at: typeSize),
                 alignment: .leading,
                 spacing: layout.density.gridSpacing
             ) {
                 ForEach(credits.items) { entry in
-                    NavigationLink(value: AppRoute(entry: entry)) {
+                    ArtworkLink(value: AppRoute(entry: entry)) {
                         PosterCardView(data: entry.posterCardData(in: strings), client: client)
                     }
                     .buttonStyle(.plain)

@@ -2,6 +2,7 @@ import MarinerKit
 import SwiftUI
 
 struct FavoritesView: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     @MarinerStrings private var strings
     let client: MarinerClient
     @Environment(SessionStore.self) private var session
@@ -70,12 +71,12 @@ struct FavoritesView: View {
             )
         } else {
             LazyVGrid(
-                columns: layout.posterColumns,
+                columns: layout.posterColumns(at: typeSize),
                 alignment: .leading,
                 spacing: layout.density.gridSpacing
             ) {
                 ForEach(store.items) { item in
-                    NavigationLink(value: AppRoute(item: item)) {
+                    ArtworkLink(value: AppRoute(item: item)) {
                         PosterCardView(data: item.posterCardData, client: client)
                     }
                     .buttonStyle(.plain)

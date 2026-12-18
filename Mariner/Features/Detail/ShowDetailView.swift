@@ -91,9 +91,10 @@ private struct ShowDetailContent: View {
 
             if !detail.seasons.isEmpty {
                 DetailSectionView(title: strings.detail.seasons) {
-                    LazyVStack(spacing: 10) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 310), spacing: layout.density.rowSpacing)],
+                              spacing: layout.density.rowSpacing) {
                         ForEach(detail.seasons) { season in
-                            NavigationLink(value: AppRoute(season: season)) {
+                            ArtworkLink(value: AppRoute(season: season)) {
                                 SeasonRowView(season: season, client: client)
                             }
                             .buttonStyle(.plain)

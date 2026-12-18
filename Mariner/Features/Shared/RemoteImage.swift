@@ -149,6 +149,9 @@ struct RemoteImage: View {
     var rendition: ArtworkRendition = .card
 
     @State private var artwork: LoadedArtwork?
+    @State private var unavailable: ArtworkKey?
+    @Environment(\.marinerLayout) private var layout
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         GeometryReader { proxy in
@@ -159,6 +162,7 @@ struct RemoteImage: View {
                         .aspectRatio(contentMode: contentMode)
                         .frame(width: proxy.size.width, height: proxy.size.height)
                         .clipped()
+                        .transition(.opacity)
                 } else {
                     placeholderView
                 }
@@ -178,7 +182,17 @@ struct RemoteImage: View {
     private var placeholderView: some View {
         switch placeholder {
         case .artwork:
-            MissingArtworkView()
+            if rendition == .backdrop {
+                ZStack {
+                    MarinerPalette.maritimeGradient
+                    if path?.trimmedNonEmpty == nil || unavailable == cacheTaskKey {
+                        PortLightHorizon(markSize: 84)
+                    }
+                }
+                .clipped()
+            } else {
+                MissingArtworkView()
+            }
         case let .initials(initials):
             InitialsAvatarView(initials: initials)
         }
@@ -186,12 +200,16 @@ struct RemoteImage: View {
 
     private func load(path rawPath: String?) async {
         artwork = nil
+        unavailable = nil
         guard let path = rawPath?.trimmedNonEmpty else { return }
         let key = cacheTaskKey
         let loaded = await ArtworkImageLoader.shared.image(for: key) {
             try await client.fetchImageData(path: path)
         }
         guard !Task.isCancelled else { return }
-        artwork = loaded.map { LoadedArtwork(key: key, image: $0) }
+        withAnimation(layout.motion.animation(.easeOut(duration: 0.22), reduceMotion: reduceMotion)) {
+            artwork = loaded.map { LoadedArtwork(key: key, image: $0) }
+            if loaded == nil { unavailable = key }
+        }
     }
 }

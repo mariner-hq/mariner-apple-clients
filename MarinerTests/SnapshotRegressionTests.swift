@@ -84,26 +84,22 @@ struct SnapshotRegressionTests {
     @Test("English and Arabic RTL login screens render with stable dimensions")
     func loginScreensLocalized() throws {
         let session = SessionStore(persistence: InMemorySessionPersistence())
-        let login = LoginView()
+        // ImageRenderer skips scroll view contents. Snapshot the actual
+        // content, while XCUITest exercises scrolling and UIKit input.
+        let login = LoginContent()
             .environment(session)
             .background(MarinerPalette.background)
 
-        let english = try RenderHarness.withLocale(.en) {
-            try expectStableSnapshot(
-                RenderHarness.localized(login, locale: .en),
-                width: 390,
-                height: 844,
-                label: "English login"
+        func snapshot(_ locale: AppLocale) throws -> RenderSnapshot {
+            let first = try expectStableSnapshot(
+                RenderHarness.localized(login, locale: locale),
+                width: 390, height: 844, label: "Login \(locale.rawValue)"
             )
+            Attachment.record(first.pngData, named: "login-\(locale.rawValue).png")
+            return first
         }
-        let arabic = try RenderHarness.withLocale(.ar) {
-            try expectStableSnapshot(
-                RenderHarness.localized(login, locale: .ar),
-                width: 390,
-                height: 844,
-                label: "Arabic login"
-            )
-        }
+        let english = try snapshot(.en)
+        let arabic = try snapshot(.ar)
         #expect(english.pixelSize == arabic.pixelSize)
         #expect(english.hasVisibleContent)
         #expect(arabic.hasVisibleContent)

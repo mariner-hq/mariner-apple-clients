@@ -5,6 +5,8 @@ struct SearchView: View {
     @MarinerStrings private var strings
     let client: MarinerClient
     @Environment(SessionStore.self) private var session
+    @Environment(HomeStore.self) private var home
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.marinerLayout) private var layout
     @State private var store = SearchStore()
     @State private var query = ""
@@ -66,6 +68,24 @@ struct SearchView: View {
                 discoveryLink(strings.more.genres, icon: "film.stack", route: .genres)
                 discoveryLink(strings.more.people, icon: "person.2", route: .people)
                 discoveryLink(strings.more.collections, icon: "rectangle.stack", route: .collections)
+                if case let .loaded(feed) = home.state {
+                    let entries = feed.featured.filter { entry in
+                        switch entry {
+                        case .movie: filter == "all" || filter == "movie"
+                        case .tv: filter == "all" || filter == "tv"
+                        case .music: filter == "all"
+                        }
+                    }
+                    if !entries.isEmpty {
+                        Text(strings.home.featured)
+                            .font(MarinerTypography.itemTitle)
+                            .foregroundStyle(MarinerPalette.textFoam)
+                            .accessibilityAddTraits(.isHeader)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.top, MarinerSpacing.lg)
+                        resultGrid(entries)
+                    }
+                }
             }
         } else if store.isLoading {
             LoadingStateView(label: strings.common.loading)
@@ -116,19 +136,7 @@ struct SearchView: View {
                     }
                 }
                 if !results.items.isEmpty {
-                    LazyVGrid(
-                        columns: layout.posterColumns,
-                        alignment: .leading,
-                        spacing: layout.density.gridSpacing
-                    ) {
-                        ForEach(results.items) { entry in
-                            NavigationLink(value: AppRoute(entry: entry)) {
-                                PosterCardView(data: entry.posterCardData(in: strings), client: client)
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                    .padding(.top, MarinerSpacing.sm)
+                    resultGrid(results.items).padding(.top, MarinerSpacing.sm)
                 }
                 if let loadMoreError = store.loadMoreError {
                     Text(loadMoreError)
@@ -147,6 +155,17 @@ struct SearchView: View {
                     .frame(maxWidth: .infinity)
                     .padding(.top, 6)
                 }
+            }
+        }
+    }
+
+    private func resultGrid(_ entries: [LibraryEntry]) -> some View {
+        LazyVGrid(columns: layout.posterColumns(at: typeSize), alignment: .leading, spacing: layout.density.gridSpacing) {
+            ForEach(entries) { entry in
+                ArtworkLink(value: AppRoute(entry: entry)) {
+                    PosterCardView(data: entry.posterCardData(in: strings), client: client)
+                }
+                .buttonStyle(.plain)
             }
         }
     }

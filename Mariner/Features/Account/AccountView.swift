@@ -7,6 +7,7 @@ struct AccountView: View {
     @Environment(SessionStore.self) private var store
     @Environment(ThemeStore.self) private var theme
     @Environment(LanguageStore.self) private var language
+    @Environment(\.marinerLayout) private var layout
     @State private var themeError: String?
     @State private var isSelectingTheme = false
     @State private var languageError: String?
@@ -25,7 +26,7 @@ struct AccountView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 24) {
+                VStack(alignment: .leading, spacing: layout.density.detailSpacing) {
                     Text(strings.account.title)
                         .font(MarinerTypography.hero)
                         .accessibilityAddTraits(.isHeader)
@@ -48,35 +49,17 @@ struct AccountView: View {
                         AccountStatsCard(stats: stats)
                     }
 
-                    NavigationLink {
-                        PreferencesView(client: session.client)
-                    } label: {
-                        HStack(spacing: 12) {
-                            Image(systemName: "slider.horizontal.3")
-                                .foregroundStyle(MarinerPalette.accent)
-                            Text(strings.preferences.title)
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(MarinerPalette.textFoam)
-                            Spacer(minLength: 8)
-                            Image(systemName: "chevron.right")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(MarinerPalette.textMuted)
+                    VStack(spacing: 0) {
+                        NavigationLink {
+                            PreferencesView(client: session.client)
+                        } label: {
+                            DestinationRow(title: strings.preferences.title, icon: "slider.horizontal.3")
                         }
-                        .padding(MarinerSpacing.compact)
-                        .frame(minHeight: 52)
-                        .background(
-                            RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
-                                .fill(MarinerPalette.surfaceContainer)
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
-                                .stroke(MarinerPalette.outlineVariant.opacity(0.35), lineWidth: 1)
-                        )
+                        .buttonStyle(.plain)
+                        easyReadingCard
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityElement(children: .combine)
-
-                    easyReadingCard
+                    .padding(.horizontal, layout.density.cardPadding)
+                    .modifier(ArtworkFrame())
 
                     appearanceCard
 
@@ -117,8 +100,10 @@ struct AccountView: View {
                         .frame(maxWidth: .infinity, alignment: .center)
                         .padding(.top, MarinerSpacing.sm)
                 }
-                .padding(.horizontal, MarinerSpacing.xl)
+                .padding(.horizontal, layout.density.screenMargin)
                 .padding(.bottom, 32)
+                .frame(maxWidth: 680)
+                .frame(maxWidth: .infinity)
             }
             .scrollIndicators(.hidden)
             .marinerScreenBackground()
@@ -158,20 +143,18 @@ struct AccountView: View {
 
     private var easyReadingCard: some View {
         Toggle(isOn: $easyReading) {
-            Text(strings.meta.easyReading)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(MarinerPalette.textFoam)
+            HStack(spacing: MarinerSpacing.md) {
+                Image(systemName: "textformat.size")
+                    .frame(width: 32)
+                    .foregroundStyle(MarinerPalette.accent)
+                    .accessibilityHidden(true)
+                Text(strings.meta.easyReading)
+                    .font(MarinerTypography.bodyMedium)
+                    .foregroundStyle(MarinerPalette.textFoam)
+            }
         }
         .tint(MarinerPalette.accent)
-        .padding(MarinerSpacing.compact)
-        .background(
-            RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
-                .fill(MarinerPalette.surfaceContainer)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
-                .stroke(MarinerPalette.outlineVariant.opacity(0.35), lineWidth: 1)
-        )
+        .frame(minHeight: max(54, layout.targets.minimumTargetHeight))
     }
 
     private var appearanceCard: some View {

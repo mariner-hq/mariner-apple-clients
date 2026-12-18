@@ -2,7 +2,23 @@ import MarinerKit
 import SwiftUI
 
 struct LoginView: View {
+    var body: some View {
+        ScrollView {
+            LoginContent()
+        }
+        .defaultScrollAnchor(.center, for: .alignment)
+        .scrollDismissesKeyboard(.interactively)
+        .background {
+            LinearGradient(colors: [MarinerPalette.maritimeOuter, MarinerPalette.background, MarinerPalette.background],
+                           startPoint: .top, endPoint: .bottom)
+                .ignoresSafeArea()
+        }
+    }
+}
+
+struct LoginContent: View {
     @MarinerStrings private var strings
+    @Environment(\.horizontalSizeClass) private var sizeClass
     private enum Field: Hashable {
         case server, username, password
     }
@@ -27,50 +43,31 @@ struct LoginView: View {
     }
 
     var body: some View {
-        ZStack {
-            MarinerPalette.maritimeGradient
-                .ignoresSafeArea()
-            RadialGradient(colors: [MarinerPalette.accent.opacity(0.19), .clear],
-                           center: UnitPoint(x: 0.5, y: 0.15), startRadius: 4, endRadius: 310)
-                .ignoresSafeArea()
-                .allowsHitTesting(false)
-
-            ScrollView {
-                VStack(spacing: 28) {
-                    header
-                    form
-                        .padding(MarinerSpacing.xl)
-                        .background(MarinerPalette.surfaceContainer.opacity(0.72),
-                                    in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-                        .overlay {
-                            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                                .strokeBorder(MarinerPalette.textFoam.opacity(0.09))
-                        }
-                }
-                .padding(.horizontal, MarinerSpacing.lg)
-                .padding(.top, 40)
-                .padding(.bottom, 40)
+        VStack(spacing: MarinerSpacing.xxl) {
+            header
+            form
+                .padding(.horizontal, MarinerSpacing.xxl)
                 .frame(maxWidth: 480)
-                .frame(maxWidth: .infinity)
-            }
-            .scrollDismissesKeyboard(.interactively)
         }
+        .padding(.bottom, 40)
+        .frame(maxWidth: .infinity)
     }
 
     private var header: some View {
-        VStack(spacing: 12) {
-            Image("PortLight")
-                .resizable()
-                .scaledToFit()
-                .frame(width: 88, height: 88)
-                .accessibilityHidden(true)
+        VStack(spacing: MarinerSpacing.sm) {
+            PortLightHorizon(markSize: sizeClass == .regular ? 126 : 88)
+                .padding(.top, -42)
+                .padding(.bottom, sizeClass == .regular ? -46 : -28)
             Text("Mariner")
                 .font(MarinerTypography.hero)
+                .fontWidth(.expanded)
+                .accessibilityAddTraits(.isHeader)
                 .foregroundStyle(MarinerPalette.textFoam)
             Text(strings.login.tagline)
                 .font(.subheadline)
-                .foregroundStyle(MarinerPalette.textMuted)
+                .foregroundStyle(MarinerPalette.onSurfaceVariant)
                 .multilineTextAlignment(.center)
+                .padding(.horizontal, MarinerSpacing.lg)
         }
     }
 
@@ -95,7 +92,7 @@ struct LoginView: View {
                 .transition(.opacity)
             }
 
-            MarinerField(label: strings.login.server) {
+            MarinerField(label: strings.login.server, symbol: "server.rack") {
                 TextField("http://localhost:7797", text: $serverAddress)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
@@ -125,7 +122,7 @@ struct LoginView: View {
                 )
             }
 
-            MarinerField(label: strings.login.username) {
+            MarinerField(label: strings.login.username, symbol: "person") {
                 TextField(strings.login.usernamePlaceholder, text: $username)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
@@ -136,7 +133,7 @@ struct LoginView: View {
                     .onChange(of: username) { _, _ in errorMessage = nil }
             }
 
-            MarinerField(label: strings.login.password) {
+            MarinerField(label: strings.login.password, symbol: "lock") {
                 SecureField(strings.login.passwordPlaceholder, text: $password)
                     .textContentType(.password)
                     .submitLabel(.go)
@@ -153,6 +150,9 @@ struct LoginView: View {
                             .controlSize(.small)
                     }
                     Text(isSubmitting ? strings.login.connecting : strings.login.connect)
+                    if !isSubmitting {
+                        Image(systemName: "arrow.forward").accessibilityHidden(true)
+                    }
                 }
             }
             .buttonStyle(PrimaryButtonStyle())
@@ -163,6 +163,8 @@ struct LoginView: View {
             Text(strings.login.selfHostedNote)
                 .font(.caption)
                 .foregroundStyle(MarinerPalette.textMuted)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, MarinerSpacing.xs)
         }

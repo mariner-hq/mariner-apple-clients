@@ -228,6 +228,11 @@ from Home. Spotlight playback uses the player route and the same resume
 preferences as playback from detail.
 The image cache separates 800-pixel cards, 1920-pixel cinematic backdrops and
 original-size trickplay sheets, even when they share an artwork path.
+Cinema stages reuse their backdrop for a masked band of diffuse color.
+The signed-in shell supplies its existing Home store to Search and More
+for discovery artwork. Artwork links scope their native zoom source to
+each card, including repeated titles across rails. Reduced motion uses a
+standard navigation push and suppresses image fades and pull effects.
 
 The server rewrites artwork URLs to local `/api/v1/...` routes, so
 `<img>`-style unauthenticated loading is not sufficient. `RemoteImage` calls

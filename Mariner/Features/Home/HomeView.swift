@@ -98,8 +98,13 @@ private struct HomeFeedView: View {
     let client: MarinerClient
     let displayName: String
     @Environment(\.viewerNavigation) private var navigation
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.marinerLayout) private var layout
     @Environment(\.marinerShowsRatingText) private var showsRating
+
+    private var railWidth: CGFloat {
+        sizeClass == .regular && !layout.cards.usesLandscapeAspect ? 156 : layout.cards.railCardWidth
+    }
 
     private var hasRows: Bool {
         !feed.continueWatching.isEmpty
@@ -111,7 +116,7 @@ private struct HomeFeedView: View {
 
     var body: some View {
         let lead = layout.hero.showsSpotlight && feed.hasLibraries && feed.hasItems ? spotlight : nil
-        let cinematic = lead != nil && layout.hero == .cinema
+        let cinematic = lead != nil && layout.hero == .cinema && layout.chrome.showsBackdropArtwork
         VStack(alignment: .leading, spacing: layout.density.sectionSpacing) {
             if !cinematic {
                 masthead(overArt: false)
@@ -138,7 +143,7 @@ private struct HomeFeedView: View {
                         label: lead.label, title: lead.title, subtitle: lead.subtitle,
                         overview: lead.overview, artPath: lead.artPath,
                         progress: lead.progress, client: client,
-                        destination: lead.route, playableID: lead.playableID
+                        destination: lead.route, playableID: lead.playableID, duration: lead.duration
                     )
                     .overlay(alignment: .top) {
                         if cinematic { masthead(overArt: true) }
@@ -157,8 +162,9 @@ private struct HomeFeedView: View {
                 .accessibilityHidden(true)
             if overArt {
                 Text("Mariner")
-                    .font(MarinerTypography.itemTitle)
+                    .font(MarinerTypography.sectionTitle)
                     .foregroundStyle(MarinerPalette.onMedia)
+                    .shadow(color: MarinerPalette.overlayScrim, radius: 5)
             } else {
                 Text(strings.welcome(displayName))
                     .font(MarinerTypography.itemTitle)
@@ -195,7 +201,8 @@ private struct HomeFeedView: View {
                 artPath: item.backdropUrl ?? item.posterUrl,
                 progress: item.progressFraction,
                 route: AppRoute(item: item),
-                playableID: item.missingSince == nil && item.albumId == nil ? item.id : nil
+                playableID: item.missingSince == nil && item.albumId == nil ? item.id : nil,
+                duration: item.durationSeconds
             )
         }
         if let show = feed.spotlightShow {
@@ -231,7 +238,7 @@ private struct HomeFeedView: View {
         let continueWatching = feed.continueWatching.filter { $0.id != promotedID }
         if !continueWatching.isEmpty {
             MediaRowView(title: strings.home.continueWatching, items: continueWatching) { item in
-                NavigationLink(value: AppRoute(item: item)) {
+                ArtworkLink(value: AppRoute(item: item)) {
                     WideCardView(item: item, client: client)
                 }
                 .buttonStyle(.plain)
@@ -241,7 +248,7 @@ private struct HomeFeedView: View {
         let upNext = feed.upNext
         if !upNext.isEmpty {
             MediaRowView(title: strings.home.upNext, items: upNext) { item in
-                NavigationLink(value: AppRoute(item: item)) {
+                ArtworkLink(value: AppRoute(item: item)) {
                     WideCardView(item: item, client: client)
                 }
                 .buttonStyle(.plain)
@@ -252,9 +259,9 @@ private struct HomeFeedView: View {
         let featured = feed.featured.filter { $0.id != featuredID }
         if !featured.isEmpty {
             MediaRowView(title: strings.home.featured, items: featured) { entry in
-                NavigationLink(value: AppRoute(entry: entry)) {
-                    PosterCardView(data: entry.posterCardData(in: strings), client: client)
-                        .frame(width: layout.cards.railCardWidth, alignment: .leading)
+                ArtworkLink(value: AppRoute(entry: entry)) {
+                    PosterCardView(data: entry.posterCardData(in: strings), client: client, inRail: true)
+                        .frame(width: railWidth, alignment: .leading)
                 }
                 .buttonStyle(.plain)
             }
@@ -262,9 +269,9 @@ private struct HomeFeedView: View {
 
         if !feed.favorites.isEmpty {
             MediaRowView(title: strings.home.myFavorites, items: feed.favorites) { item in
-                NavigationLink(value: AppRoute(item: item)) {
-                    PosterCardView(data: item.posterCardData, client: client)
-                        .frame(width: layout.cards.railCardWidth, alignment: .leading)
+                ArtworkLink(value: AppRoute(item: item)) {
+                    PosterCardView(data: item.posterCardData, client: client, inRail: true)
+                        .frame(width: railWidth, alignment: .leading)
                 }
                 .buttonStyle(.plain)
             }
@@ -273,9 +280,9 @@ private struct HomeFeedView: View {
         ForEach(feed.recentlyAdded) { row in
             if !row.recentlyAdded.isEmpty {
                 MediaRowView(title: row.library.name, items: row.recentlyAdded) { entry in
-                    NavigationLink(value: AppRoute(entry: entry)) {
-                        PosterCardView(data: entry.posterCardData(in: strings), client: client)
-                            .frame(width: layout.cards.railCardWidth, alignment: .leading)
+                    ArtworkLink(value: AppRoute(entry: entry)) {
+                        PosterCardView(data: entry.posterCardData(in: strings), client: client, inRail: true)
+                            .frame(width: railWidth, alignment: .leading)
                     }
                     .buttonStyle(.plain)
                 }
@@ -293,4 +300,5 @@ private struct SpotlightData {
     let progress: Double?
     let route: AppRoute
     var playableID: String?
+    var duration: Double?
 }
