@@ -377,16 +377,24 @@ final class SessionUITests: XCTestCase {
     ) {
         XCUIDevice.shared.orientation = orientation
         let landscape = orientation == .landscapeLeft || orientation == .landscapeRight
-        let deadline = Date().addingTimeInterval(10)
-        while true {
+        // The simulator reports the destination bounds before its window
+        // rotation finishes. Require a stable layout before checking controls
+        // or capturing the rendered screen.
+        let deadline = ContinuousClock.now + .seconds(10)
+        var previous = CGRect.zero
+        var stableSince = ContinuousClock.now
+        while ContinuousClock.now < deadline {
             let frame = app.windows.firstMatch.frame
-            if landscape ? frame.width > frame.height : frame.height > frame.width { return }
-            if Date() >= deadline {
-                XCTFail("Window did not rotate to \(orientation.rawValue)", file: file, line: line)
+            let matches = landscape ? frame.width > frame.height : frame.height > frame.width
+            if !matches || frame != previous {
+                previous = frame
+                stableSince = .now
+            } else if stableSince.duration(to: .now) >= .milliseconds(800) {
                 return
             }
-            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
         }
+        XCTFail("Window did not settle at \(orientation.rawValue)", file: file, line: line)
     }
 
     private func reveal(_ element: XCUIElement, in app: XCUIApplication, maxSwipes: Int = 12) {
