@@ -6,7 +6,20 @@ import Observation
 @Observable
 public final class SmartPlaylistsStore {
     public private(set) var playlists: [SmartPlaylist] = []
+
+    private enum Mutation {
+        case save(SmartPlaylist)
+        case delete(String)
+    }
+
+    private struct LoggedMutation {
+        let sequence: UInt64
+        let mutation: Mutation
+    }
+
     private var loadState = StoreLoadState()
+    @ObservationIgnored private var pendingLoadMutations: [LoggedMutation] = []
+    @ObservationIgnored private var mutationSequence: UInt64 = 0
     public var isLoading: Bool { loadState.isLoading }
     public var errorMessage: String? { loadState.errorMessage }
     public private(set) var mutationError: String?
@@ -16,12 +29,19 @@ public final class SmartPlaylistsStore {
     public init() {}
 
     public func load(client: MarinerClient) async {
-        guard !loadState.isLoading else { return }
-        loadState.beginLoad()
-        defer { loadState.finishLoad() }
-        let outcome = await StoreOperation.run { try await client.smartPlaylists() }
+        guard let id = loadState.startRequest() else { return }
+        let startSequence = mutationSequence
+        let outcome = await StoreOperation.cancellable { try await client.smartPlaylists() }
+        guard loadState.finishRequest(id) else { return }
+        let overlays = pendingLoadMutations
+        pendingLoadMutations.removeAll()
+        guard let outcome else { return }
         if let value = outcome.applyPrimary(to: &loadState) {
-            playlists = value
+            var merged = value
+            for entry in overlays where entry.sequence > startSequence {
+                apply(entry.mutation, to: &merged)
+            }
+            playlists = merged
         }
     }
 
@@ -37,7 +57,7 @@ public final class SmartPlaylistsStore {
         loadState.isMutating = true
         mutationError = nil
         defer { loadState.isMutating = false }
-        let outcome = await StoreOperation.run {
+        let outcome = await StoreOperation.cancellable {
             if let editing {
                 return try await client.updateSmartPlaylist(
                     id: editing.id,
@@ -52,13 +72,10 @@ public final class SmartPlaylistsStore {
                 sorts: sorts
             )
         }
+        guard let outcome else { return nil }
         switch outcome {
         case let .success(saved):
-            if let index = playlists.firstIndex(where: { $0.id == saved.id }) {
-                playlists[index] = saved
-            } else {
-                playlists.append(saved)
-            }
+            record(.save(saved))
             loadState.authExpired = false
             return saved
         case .unauthorized:
@@ -75,12 +92,13 @@ public final class SmartPlaylistsStore {
         loadState.isMutating = true
         mutationError = nil
         defer { loadState.isMutating = false }
-        let outcome = await StoreOperation.run {
+        let outcome = await StoreOperation.cancellable {
             try await client.deleteSmartPlaylist(id: id)
         }
+        guard let outcome else { return false }
         switch outcome {
         case .success:
-            playlists.removeAll { $0.id == id }
+            record(.delete(id))
             loadState.authExpired = false
             return true
         case .unauthorized:
@@ -94,5 +112,26 @@ public final class SmartPlaylistsStore {
     @discardableResult
     public func delete(_ playlist: SmartPlaylist, client: MarinerClient) async -> Bool {
         await delete(id: playlist.id, client: client)
+    }
+
+    private func record(_ mutation: Mutation) {
+        mutationSequence &+= 1
+        if loadState.isLoading {
+            pendingLoadMutations.append(LoggedMutation(sequence: mutationSequence, mutation: mutation))
+        }
+        apply(mutation, to: &playlists)
+    }
+
+    private func apply(_ mutation: Mutation, to list: inout [SmartPlaylist]) {
+        switch mutation {
+        case let .save(saved):
+            if let index = list.firstIndex(where: { $0.id == saved.id }) {
+                list[index] = saved
+            } else {
+                list.append(saved)
+            }
+        case let .delete(id):
+            list.removeAll { $0.id == id }
+        }
     }
 }
