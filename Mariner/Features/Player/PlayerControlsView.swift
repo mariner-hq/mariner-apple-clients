@@ -19,6 +19,7 @@ struct PlayerControlsView: View {
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.locale) private var locale
 
     private var canFade: Bool {
         model.phase == .ready && model.isPlaying && !model.isBuffering &&
@@ -90,7 +91,7 @@ struct PlayerControlsView: View {
                 Text(model.item?.displayTitle ?? "")
                     .font(.subheadline.weight(.semibold))
                     .lineLimit(1)
-                if let context = model.item?.contextLabel {
+                if let context = model.item?.contextLabel(locale: locale) {
                     Text(context)
                         .font(.caption)
                         .foregroundStyle(MarinerPalette.onMedia.opacity(0.75))

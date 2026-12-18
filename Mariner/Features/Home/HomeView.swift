@@ -101,6 +101,7 @@ private struct HomeFeedView: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.marinerLayout) private var layout
     @Environment(\.marinerShowsRatingText) private var showsRating
+    @Environment(\.locale) private var locale
 
     private var railWidth: CGFloat {
         sizeClass == .regular && !layout.cards.usesLandscapeAspect ? 156 : layout.cards.railCardWidth
@@ -187,8 +188,10 @@ private struct HomeFeedView: View {
     }
 
     private func metadata(_ item: MediaItem) -> String? {
-        if item.episodeNumber != nil { return item.contextLabel }
-        return item.detailMetadata(showingRating: showsRating).joined(separator: " · ").trimmedNonEmpty
+        if item.episodeNumber != nil { return item.contextLabel(locale: locale) }
+        return item.detailMetadata(showingRating: showsRating, locale: locale)
+            .joined(separator: " · ")
+            .trimmedNonEmpty
     }
 
     private var spotlight: SpotlightData? {
@@ -270,7 +273,7 @@ private struct HomeFeedView: View {
         if !feed.favorites.isEmpty {
             MediaRowView(title: strings.home.myFavorites, items: feed.favorites) { item in
                 ArtworkLink(value: AppRoute(item: item)) {
-                    PosterCardView(data: item.posterCardData, client: client, inRail: true)
+                    PosterCardView(data: item.posterCardData(locale: locale), client: client, inRail: true)
                         .frame(width: railWidth, alignment: .leading)
                 }
                 .buttonStyle(.plain)

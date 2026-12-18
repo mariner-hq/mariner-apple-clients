@@ -34,6 +34,127 @@ struct FeatureStoreTests {
         #expect(store.detail?.transport?.session?.sessionId == "hs1")
         await store.leave(id: "p1", client: client(stub))
         #expect(store.detail == nil)
+        #expect(store.endedReason == nil)
+    }
+
+    @Test("Denied lobby access does not prove a party ended")
+    func partyAccessDenied() async {
+        let stub = StubSession { _ in
+            .init(status: 403, json: #"{"code":"forbidden","message":"Access denied"}"#)
+        }
+        defer { stub.invalidate() }
+        let store = PartiesStore()
+        await store.loadDetail(id: "p1", client: client(stub))
+        #expect(store.endedReason == nil)
+        #expect(store.detail == nil)
+        #expect(store.errorMessage == "Access denied")
+        #expect(!store.isLoading && !store.authExpired)
+    }
+
+    @Test("PartiesStore keeps transient detail failures retryable")
+    func partyDetailRetry() async {
+        let lobby = #"{"id":"p1","item_id":"m1","item_title":"Arrival","poster_url":"/art.jpg","state":"lobby","created_by":{"user_id":"u1","display_name":"Nour","avatar_key":null},"seats":[{"user_id":"u1","display_name":"Nour","ready":false,"connected":true,"avatar_key":null}],"duration_seconds":6960,"recent_chat":[],"transport":null}"#
+        let stub = StubSession { _ in
+            .init(status: 503, json: #"{"code":"unavailable","message":"temporarily unavailable"}"#)
+        }
+        defer { stub.invalidate() }
+        let store = PartiesStore()
+        await store.loadDetail(id: "p1", client: client(stub))
+        #expect(store.endedReason == nil)
+        #expect(store.detail == nil)
+        #expect(store.errorMessage == "temporarily unavailable")
+
+        stub.setHandler { _ in .init(json: lobby) }
+        await store.loadDetail(id: "p1", client: client(stub))
+        #expect(store.endedReason == nil)
+        #expect(store.detail?.id == "p1")
+        #expect(store.errorMessage == nil)
+    }
+
+    @Test("PartiesStore refresh keeps its snapshot on transient errors")
+    func partyRefreshSemantics() async {
+        let lobby = #"{"id":"p1","item_id":"m1","item_title":"Arrival","poster_url":"/art.jpg","state":"lobby","created_by":{"user_id":"u1","display_name":"Nour","avatar_key":null},"seats":[{"user_id":"u1","display_name":"Nour","ready":false,"connected":true,"avatar_key":null}],"duration_seconds":6960,"recent_chat":[],"transport":null}"#
+        let stub = StubSession { _ in .init(json: lobby) }
+        defer { stub.invalidate() }
+        let store = PartiesStore()
+        let mariner = client(stub)
+        await store.loadDetail(id: "p1", client: mariner)
+        #expect(store.detail?.id == "p1")
+
+        stub.setHandler { _ in
+            .init(status: 503, json: #"{"code":"unavailable","message":"temporarily unavailable"}"#)
+        }
+        await store.refreshDetail(id: "p1", client: mariner)
+        #expect(store.detail?.id == "p1")
+        #expect(store.endedReason == nil)
+        #expect(store.errorMessage == nil)
+
+    }
+
+    @Test("ActivityStore keeps entries and retries pagination failures inline")
+    func activityPaginationRetry() async {
+        let page0 = #"{"items":[{"id":"a1","event_name":"library.scan_completed","event_data":{},"created_at":1700000000}],"total":2}"#
+        let page1 = #"{"items":[{"id":"a2","event_name":"playback.finished","event_data":{},"created_at":1700000100}],"total":2}"#
+        let log = RequestLog()
+        let stub = StubSession { request in
+            log.append(request)
+            let query = URLComponents(url: try #require(request.url), resolvingAgainstBaseURL: false)?.queryItems ?? []
+            let page = query.first(where: { $0.name == "page" })?.value ?? "0"
+            return .init(json: page == "0" ? page0 : page1)
+        }
+        defer { stub.invalidate() }
+        let store = ActivityStore(perPage: 1)
+        #expect(!store.hasLoaded)
+        #expect(store.loadMoreError == nil)
+        await store.load(client: client(stub))
+        #expect(store.hasLoaded)
+        #expect(store.entries.map(\.id) == ["a1"])
+        #expect(store.hasMore && store.loadMoreError == nil)
+
+        stub.setHandler { request in
+            log.append(request)
+            return .init(status: 422, json: #"{"code":"invalid","message":"pagination failed"}"#)
+        }
+        await store.loadMore(client: client(stub))
+        #expect(store.entries.map(\.id) == ["a1"])
+        #expect(store.hasMore)
+        #expect(store.loadMoreError == "pagination failed")
+        #expect(!store.isLoadingMore && !store.isLoading)
+
+        stub.setHandler { request in
+            log.append(request)
+            return .init(json: page1)
+        }
+        await store.loadMore(client: client(stub))
+        #expect(store.entries.map(\.id) == ["a1", "a2"])
+        #expect(store.loadMoreError == nil)
+        #expect(store.errorMessage == nil)
+        #expect(!store.hasMore)
+        #expect(log.requests.count == 3)
+    }
+
+    @Test("ActivityStore separates idle, failure, retry and empty load results")
+    func activityLoadStates() async {
+        let stub = StubSession { _ in
+            .init(status: 503, json: #"{"code":"unavailable","message":"server busy"}"#)
+        }
+        defer { stub.invalidate() }
+        let store = ActivityStore()
+        #expect(!store.hasLoaded)
+        #expect(store.errorMessage == nil && store.loadMoreError == nil)
+
+        await store.load(client: client(stub))
+        #expect(!store.hasLoaded)
+        #expect(store.entries.isEmpty)
+        #expect(store.errorMessage == "server busy")
+        #expect(store.loadMoreError == nil)
+
+        stub.setHandler { _ in .init(json: #"{"items":[],"total":0}"#) }
+        await store.load(client: client(stub))
+        #expect(store.hasLoaded)
+        #expect(store.entries.isEmpty)
+        #expect(store.errorMessage == nil)
+        #expect(!store.hasMore)
     }
 
     @Test("PartiesStore clears stale detail and stops polling after a removed room")
@@ -191,6 +312,61 @@ struct FeatureStoreTests {
         let unlocked = await store.unlockRestrictedContent(pin: "1234", client: client(stub))
         #expect(unlocked)
         #expect(store.pinNotice == AppStrings.english.account.pinUnlocked)
+    }
+
+    @Test("AccountStore rejects a wrong current password without expiring the session")
+    func accountPasswordFailures() async throws {
+        let meJSON = #"{"id":"u1","username":"nour","is_admin":false,"created_at":1,"updated_at":2,"profile":{"id":"p1","display_name":"Nour","kind":"standard","created_at":1,"updated_at":2}}"#
+        let stub = StubSession { request in
+            switch request.url?.path {
+            case "/api/v1/me/password":
+                return .init(status: 401, json: #"{"code":"unauthorized","message":"invalid username or password"}"#)
+            case "/api/v1/auth/me":
+                return .init(json: meJSON)
+            default:
+                return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+            }
+        }
+        defer { stub.invalidate() }
+
+        let store = AccountStore()
+        let rejected = await store.changePassword(
+            currentPassword: "wrong",
+            newPassword: "new-password",
+            client: client(stub)
+        )
+        #expect(!rejected)
+        #expect(store.passwordError == "invalid username or password")
+        #expect(store.passwordNotice == nil)
+        #expect(!store.authExpired)
+
+        stub.setHandler { request in
+            if request.url?.path == "/api/v1/me/password" {
+                return .init(status: 422, json: #"{"code":"unprocessable_entity","message":"new password too short"}"#)
+            }
+            return .init(status: 500, json: #"{"code":"internal_server_error","message":"unexpected validation"}"#)
+        }
+        let tooShort = await store.changePassword(
+            currentPassword: "old",
+            newPassword: "short",
+            client: client(stub)
+        )
+        #expect(!tooShort)
+        #expect(store.passwordError == "new password too short")
+        #expect(!store.authExpired)
+
+        stub.setHandler { _ in
+            .init(status: 401, json: #"{"code":"unauthorized","message":"authentication required"}"#)
+        }
+        let expired = await store.changePassword(
+            currentPassword: "old",
+            newPassword: "new-password",
+            client: client(stub)
+        )
+        #expect(!expired)
+        #expect(store.authExpired)
+        #expect(store.passwordError == nil)
+        #expect(store.passwordNotice == nil)
     }
 
     @Test("CollectionsStore handles membership toggles, creation and deletion")

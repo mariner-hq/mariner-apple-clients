@@ -379,6 +379,7 @@ struct EpisodeRowView: View {
     var showsRating: Bool?
     @Environment(\.marinerShowsRatingText) private var showsRatingByDefault
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.locale) private var locale
 
     var body: some View {
         let stack = typeSize.isAccessibilitySize
@@ -408,7 +409,7 @@ struct EpisodeRowView: View {
             VStack(alignment: .leading, spacing: 3) {
                 VStack(alignment: .leading, spacing: 4) {
                     if let episode = item.episodeNumber {
-                        Text(strings.episodeNumber(episode))
+                        Text(strings.episodeNumber(episode, locale: locale))
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(MarinerPalette.accent)
                     }
@@ -440,7 +441,7 @@ struct EpisodeRowView: View {
 
     private var metadataLine: String? {
         var parts: [String] = []
-        if let runtime = MediaFormatting.runtimeText(minutes: item.runtime) { parts.append(runtime) }
+        if let runtime = MediaFormatting.runtimeText(minutes: item.runtime, locale: locale) { parts.append(runtime) }
         if showsRating ?? showsRatingByDefault, let rating = item.contentRating?.trimmedNonEmpty {
             parts.append(rating)
         }
@@ -448,7 +449,7 @@ struct EpisodeRowView: View {
     }
 
     private var accessibilityLabel: String {
-        var parts = [item.contextLabel, item.displayTitle].compactMap { $0 }
+        var parts = [item.contextLabel(locale: locale), item.displayTitle].compactMap { $0 }
         if let metadataLine { parts.append(metadataLine) }
         return parts.joined(separator: ", ")
     }

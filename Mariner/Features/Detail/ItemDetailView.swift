@@ -137,6 +137,7 @@ private struct ItemDetailContent: View {
     @Environment(\.marinerLayout) private var layout
     @Environment(\.viewerNavigation) private var navigation
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.locale) private var locale
 
     private var actionColumns: [GridItem] {
         let count = typeSize.isAccessibilitySize ? 1 : (navigation == .full && typeSize <= .large ? 4 : 2)
@@ -148,7 +149,7 @@ private struct ItemDetailContent: View {
             DetailHeroView(
                 title: item.displayTitle,
                 eyebrow: item.showTitle,
-                metadata: item.detailMetadata(showingRating: showsRating),
+                metadata: item.detailMetadata(showingRating: showsRating, locale: locale),
                 overview: item.overview,
                 backdropPath: item.backdropUrl,
                 posterPath: item.posterUrl,
@@ -221,7 +222,8 @@ private struct ItemDetailContent: View {
         }
         if let code = MediaFormatting.episodeCode(
             season: item.seasonNumber,
-            episode: item.episodeNumber
+            episode: item.episodeNumber,
+            locale: locale
         ) {
             rows.append((strings.detail.episode, code))
         }
@@ -235,6 +237,7 @@ private struct ItemDetailContent: View {
 private struct PlaybackInfoSectionView: View {
     @MarinerStrings private var strings
     let technicalInfo: TechnicalInfo
+    @Environment(\.locale) private var locale
 
     var body: some View {
         let plan = PlaybackPlanner.plan(for: technicalInfo)
@@ -263,7 +266,7 @@ private struct PlaybackInfoSectionView: View {
             parts.append("\(width)x\(height)")
         }
         if let duration = summary.durationSeconds, duration > 0 {
-            if let runtime = MediaFormatting.runtimeText(minutes: Int(duration / 60)) {
+            if let runtime = MediaFormatting.runtimeText(minutes: Int(duration / 60), locale: locale) {
                 parts.append(runtime)
             }
         }

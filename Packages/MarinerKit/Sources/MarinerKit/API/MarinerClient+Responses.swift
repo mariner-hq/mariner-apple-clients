@@ -2,7 +2,7 @@ import Foundation
 
 extension MarinerClient {
     /// A 401 means different things depending on the endpoint: rejected
-    /// credentials on login, an expired/invalid session everywhere else.
+    /// rejected credentials or an expired/invalid session.
     enum UnauthorizedContext {
         case credentials
         case session

@@ -25,10 +25,14 @@ struct PosterCardData: Identifiable, Hashable {
 
 extension MediaItem {
     var posterCardData: PosterCardData {
+        posterCardData(locale: AppLanguage.locale.foundationLocale)
+    }
+
+    func posterCardData(locale: Locale) -> PosterCardData {
         PosterCardData(
             id: id,
             title: displayTitle,
-            subtitle: contextLabel,
+            subtitle: contextLabel(locale: locale),
             artPath: posterUrl,
             aspect: 2.0 / 3.0,
             progress: progressFraction
@@ -128,6 +132,7 @@ struct WideCardView: View {
     let client: MarinerClient
     var width: CGFloat = 212
     @Environment(\.marinerLayout) private var layout
+    @Environment(\.locale) private var locale
 
     var body: some View {
         VStack(alignment: .leading, spacing: layout.density.textSpacing) {
@@ -147,7 +152,7 @@ struct WideCardView: View {
                 .foregroundStyle(MarinerPalette.textFoam)
                 .multilineTextAlignment(.leading)
                 .lineLimit(2)
-            if let subtitle = item.contextLabel {
+            if let subtitle = item.contextLabel(locale: locale) {
                 Text(subtitle)
                     .font(.caption)
                     .foregroundStyle(MarinerPalette.textMuted)
@@ -156,7 +161,7 @@ struct WideCardView: View {
         }
         .frame(width: width, alignment: .leading)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel([item.displayTitle, item.contextLabel].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityLabel([item.displayTitle, item.contextLabel(locale: locale)].compactMap { $0 }.joined(separator: ", "))
     }
 }
 

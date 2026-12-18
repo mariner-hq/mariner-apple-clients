@@ -67,13 +67,14 @@ private struct ShowDetailContent: View {
     let showsRating: Bool
     let onAddToCollection: () -> Void
     @Environment(\.marinerLayout) private var layout
+    @Environment(\.locale) private var locale
 
     var body: some View {
         VStack(alignment: .leading, spacing: layout.density.detailSpacing) {
             DetailHeroView(
                 title: detail.show.displayTitle,
                 eyebrow: strings.detail.tvShow,
-                metadata: detail.show.detailMetadata(showingRating: showsRating),
+                metadata: detail.show.detailMetadata(showingRating: showsRating, locale: locale),
                 overview: detail.show.overview,
                 backdropPath: detail.show.backdropUrl,
                 posterPath: detail.show.posterUrl,

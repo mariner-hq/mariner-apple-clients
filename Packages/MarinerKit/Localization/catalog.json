@@ -510,6 +510,10 @@
                 "episodeNumberFormat",
                 "E%d"
               ],
+                [
+                  "episodeCodeFormat",
+                  "S%@ E%@"
+                ],
               [
                 "trailers",
                 "Trailers"
@@ -2229,6 +2233,10 @@
                 "episodeNumberFormat",
                 "E%d"
               ],
+                [
+                  "episodeCodeFormat",
+                  "S%@ E%@"
+                ],
               [
                 "trailers",
                 "Bandes-annonces"
@@ -3948,6 +3956,10 @@
                 "episodeNumberFormat",
                 "E%d"
               ],
+                [
+                  "episodeCodeFormat",
+                  "S%@ E%@"
+                ],
               [
                 "trailers",
                 "Trailer"
@@ -5667,6 +5679,10 @@
                 "episodeNumberFormat",
                 "ح%d"
               ],
+                [
+                  "episodeCodeFormat",
+                  "م%@ ح%@"
+                ],
               [
                 "trailers",
                 "الإعلانات"
@@ -7386,6 +7402,10 @@
                 "episodeNumberFormat",
                 "E%d"
               ],
+                [
+                  "episodeCodeFormat",
+                  "T%@ E%@"
+                ],
               [
                 "trailers",
                 "Tráilers"
@@ -9105,6 +9125,10 @@
                 "episodeNumberFormat",
                 "E%d"
               ],
+                [
+                  "episodeCodeFormat",
+                  "T%@ E%@"
+                ],
               [
                 "trailers",
                 "Trailers"

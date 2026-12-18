@@ -356,6 +356,7 @@ public struct AppStrings: Sendable {
         public let cast: String
         public let crew: String
         public let episodeNumberFormat: String
+        public let episodeCodeFormat: String
         public let trailers: String
         public let playback: String
     }
@@ -506,6 +507,23 @@ public struct AppStrings: Sendable {
 
     public func episodeNumber(_ number: Int) -> String {
         String(format: detail.episodeNumberFormat, number)
+    }
+
+    public func episodeNumber(_ number: Int, locale: Locale) -> String {
+        let localized = localizedInteger(number, locale: locale)
+        return detail.episodeNumberFormat.replacingOccurrences(of: "%d", with: localized)
+    }
+
+    public func episodeCode(season: Int, episode: Int, locale: Locale) -> String {
+        String(
+            format: detail.episodeCodeFormat,
+            localizedInteger(season, locale: locale),
+            localizedInteger(episode, locale: locale)
+        )
+    }
+
+    private func localizedInteger(_ value: Int, locale: Locale) -> String {
+        value.formatted(.number.grouping(.never).locale(locale))
     }
 
     public func playbackMode(_ label: String) -> String {

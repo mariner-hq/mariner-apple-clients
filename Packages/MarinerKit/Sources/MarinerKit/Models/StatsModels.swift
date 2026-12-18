@@ -25,9 +25,23 @@ public struct UserStats: Decodable, Sendable, Hashable {
         self.monthly = monthly
     }
 
+    /// Localized watched-hours summary ("1.5h", "1,5h", "10 h").
+    /// The legacy property follows the selected app language.
     public var watchedHoursText: String {
+        watchedHoursText(locale: AppLanguage.locale.foundationLocale)
+    }
+
+    public func watchedHoursText(locale: Locale) -> String {
         let hours = Double(totalWatchedSeconds) / 3600
-        if hours >= 10 { return String(format: "%.0fh", hours) }
-        return String(format: "%.1fh", hours)
+        let fractionDigits = hours >= 10 ? 0 : 1
+        return Measurement(value: hours, unit: UnitDuration.hours)
+            .formatted(
+                .measurement(
+                    width: .narrow,
+                    usage: .asProvided,
+                    numberFormatStyle: .number.precision(.fractionLength(fractionDigits))
+                )
+                .locale(locale)
+            )
     }
 }

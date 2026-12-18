@@ -8,6 +8,7 @@ struct NextUpCardView: View {
     let client: MarinerClient
     let onPlay: () -> Void
     let onDismiss: () -> Void
+    @Environment(\.locale) private var locale
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -28,7 +29,7 @@ struct NextUpCardView: View {
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(MarinerPalette.textFoam)
                     .lineLimit(2)
-                if let context = item.contextLabel {
+                if let context = item.contextLabel(locale: locale) {
                     Text(context)
                         .font(.caption)
                         .foregroundStyle(MarinerPalette.textMuted)

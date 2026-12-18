@@ -37,12 +37,32 @@ extension MarinerClient {
     }
 
     /// `PUT /api/v1/me/password` -- changes the account password.
+    ///
+    /// The server answers 401 with the generic `unauthorized` code both for a
+    /// wrong current password and for an expired bearer session, so an
+    /// ambiguous 401 is resolved by validating the existing session with
+    /// `GET /api/v1/auth/me`. Only a confirmed expired session maps to
+    /// `.unauthorized`; a valid session keeps the credential rejection so the
+    /// account screen reports the wrong password without signing out.
     public func changePassword(currentPassword: String, newPassword: String) async throws {
         let body = try encodeBody(
             ChangePasswordBody(currentPassword: currentPassword, newPassword: newPassword)
         )
         let request = try makeRequest(endpoint: .changePassword, body: body)
-        _ = try await send(request, as: ChangePasswordResponse.self).value
+        do {
+            _ = try await send(
+                request,
+                as: ChangePasswordResponse.self,
+                unauthorizedContext: .credentials
+            ).value
+        } catch let rejection as MarinerError {
+            guard case let .server(status, _, _) = rejection, status == 401 else {
+                throw rejection
+            }
+            // Propagate expiry, cancellation and inconclusive validation errors.
+            _ = try await me()
+            throw rejection
+        }
     }
 
     /// `GET /api/v1/me/devices` -- the viewer's grouped client installations.

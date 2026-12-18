@@ -1,6 +1,32 @@
 import MarinerKit
 import SwiftUI
 
+/// Content presentation for the party lobby. Only a confirmed end shows the
+/// ended state; failures without a snapshot stay retryable.
+enum PartyLobbyPresentation: Equatable {
+    case loading
+    case ended
+    case failed(String)
+    case lobby
+
+    init(endedReason: String?, hasDetail: Bool, errorMessage: String?) {
+        if endedReason != nil {
+            self = .ended
+        } else if hasDetail {
+            self = .lobby
+        } else if let errorMessage {
+            self = .failed(errorMessage)
+        } else {
+            self = .loading
+        }
+    }
+
+    var isStandaloneState: Bool {
+        if case .lobby = self { return false }
+        return true
+    }
+}
+
 /// Watch-party lobby: seat stack, ready gate, start/join/leave actions and a
 /// light poll so seat presence and the live transition stay fresh.
 struct PartyLobbyView: View {
@@ -8,8 +34,17 @@ struct PartyLobbyView: View {
     let partyId: String
     let client: MarinerClient
     @Environment(SessionStore.self) private var session
+    @Environment(\.dismiss) private var dismiss
     @State private var store = PartiesStore()
     @State private var showJoinLiveConfirm = false
+
+    private var presentation: PartyLobbyPresentation {
+        PartyLobbyPresentation(
+            endedReason: store.endedReason,
+            hasDetail: store.detail != nil,
+            errorMessage: store.errorMessage
+        )
+    }
 
     private var myUserId: String {
         session.currentSession?.user.id ?? ""
@@ -20,13 +55,12 @@ struct PartyLobbyView: View {
     }
 
     var body: some View {
-        ScrollView {
+        MarinerStateScrollView(isStandaloneState: presentation.isStandaloneState) {
             content
                 .padding(.horizontal, MarinerSpacing.xl)
                 .padding(.top, MarinerSpacing.sm)
                 .padding(.bottom, 32)
         }
-        .scrollIndicators(.hidden)
         .marinerScreenBackground()
         .marinerDetailChrome(title: strings.party.title)
         .task(id: partyId) {
@@ -35,13 +69,14 @@ struct PartyLobbyView: View {
             if store.detail?.seat(for: myUserId) != nil {
                 store.startStream(id: partyId, client: client)
             }
-            while !Task.isCancelled {
+            while !Task.isCancelled && store.endedReason == nil {
                 do {
                     try await Task.sleep(for: .seconds(2))
                 } catch {
                     return
                 }
-                if !store.isStreaming {
+                guard !Task.isCancelled, store.endedReason == nil else { return }
+                if store.detail != nil && !store.isStreaming && !store.isLoading {
                     await store.refreshDetail(id: partyId, client: client)
                 }
             }
@@ -75,22 +110,35 @@ struct PartyLobbyView: View {
 
     @ViewBuilder
     private var content: some View {
-        if store.endedReason != nil {
+        switch presentation {
+        case .ended:
             MarinerMessageView(
                 title: strings.party.partyEnded,
                 message: strings.party.endedNote
             )
-        } else if let detail = store.detail {
-            lobby(detail)
-        } else if store.isLoading {
-            LoadingStateView(label: strings.common.loading)
-        } else {
+        case let .failed(message):
             MarinerMessageView(
-                title: strings.party.partyEnded,
-                message: strings.party.endedNote,
+                title: strings.party.couldNotLoad,
+                message: message,
                 actionTitle: strings.common.tryAgain,
                 action: { Task { await store.loadDetail(id: partyId, client: client) } }
             )
+        case .loading:
+            LoadingStateView(label: strings.common.loading)
+        case .lobby:
+            if let detail = store.detail {
+                lobby(detail)
+            }
+        }
+    }
+
+    private func leaveParty() {
+        Task {
+            await store.leave(id: partyId, client: client)
+            if store.detail == nil && !store.authExpired && store.endedReason == nil {
+                store.stopStream()
+                dismiss()
+            }
         }
     }
 
@@ -200,8 +248,7 @@ struct PartyLobbyView: View {
                     }
 
                     Button(strings.party.leave) {
-                        store.stopStream()
-                        Task { await store.leave(id: partyId, client: client) }
+                        leaveParty()
                     }
                     .buttonStyle(SecondaryButtonStyle())
                     .disabled(store.isActing)
@@ -225,8 +272,7 @@ struct PartyLobbyView: View {
                     }
                     .buttonStyle(.plain)
                     Button(strings.party.leave) {
-                        store.stopStream()
-                        Task { await store.leave(id: partyId, client: client) }
+                        leaveParty()
                     }
                     .buttonStyle(SecondaryButtonStyle())
                     .disabled(store.isActing)
