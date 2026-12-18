@@ -11,6 +11,18 @@ struct StoreLoadState: Sendable, Equatable {
     var errorMessage: String?
     var loadMoreError: String?
     var authExpired = false
+    private(set) var authRevision: UInt64 = 0
+
+    mutating func recordExpiry() {
+        authRevision &+= 1
+        authExpired = true
+    }
+
+    /// A success may clear only an expiry already known at request start.
+    /// A late success must neither erase a newer 401 nor revive a resolved one.
+    mutating func recordSuccess(since revision: UInt64?) {
+        if revision == nil || revision == authRevision { authExpired = false }
+    }
     private var requestID: UUID?
 
     /// A replacement owns both channels. A page may only start while idle.
@@ -94,13 +106,13 @@ enum StoreOutcome<Value: Sendable>: Sendable {
     /// Applies the outcome to the primary load channel; returns the value on
     /// success and updates auth expiry or error text otherwise.
     @discardableResult
-    func applyPrimary(to state: inout StoreLoadState) -> Value? {
+    func applyPrimary(to state: inout StoreLoadState, since revision: UInt64? = nil) -> Value? {
         switch self {
         case let .success(value):
-            state.authExpired = false
+            state.recordSuccess(since: revision)
             return value
         case .unauthorized:
-            state.authExpired = true
+            state.recordExpiry()
             state.errorMessage = Self.unauthorizedMessage
             return nil
         case let .failure(message):
@@ -131,14 +143,15 @@ enum StoreOutcome<Value: Sendable>: Sendable {
     @discardableResult
     func applyMutation(
         to state: inout StoreLoadState,
+        since revision: UInt64? = nil,
         errorKeyPath: WritableKeyPath<StoreLoadState, String?> = \.errorMessage
     ) -> Value? {
         switch self {
         case let .success(value):
-            state.authExpired = false
+            state.recordSuccess(since: revision)
             return value
         case .unauthorized:
-            state.authExpired = true
+            state.recordExpiry()
             return nil
         case let .failure(message):
             state[keyPath: errorKeyPath] = message

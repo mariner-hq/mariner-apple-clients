@@ -14,7 +14,6 @@ public final class CollectionsStore {
 
     private var loadState = StoreLoadState()
     @ObservationIgnored private var pendingLoadMutations: [Mutation] = []
-    @ObservationIgnored private var authEpoch: UInt64 = 0
     @ObservationIgnored private var renameSequence: UInt64 = 0
     @ObservationIgnored private var lastAppliedRename: [String: UInt64] = [:]
     public var isLoading: Bool { loadState.isLoading }
@@ -31,7 +30,7 @@ public final class CollectionsStore {
     ) async {
         guard let id = loadState.startRequest() else { return }
         pendingLoadMutations.removeAll()
-        let startAuthEpoch = authEpoch
+        let revision = loadState.authRevision
         let outcome = await StoreOperation.cancellable {
             try await client.collections(
                 containsItemId: containsItemId,
@@ -42,9 +41,7 @@ public final class CollectionsStore {
         let overlays = pendingLoadMutations
         pendingLoadMutations.removeAll()
         guard let outcome else { return }
-        if outcome.isUnauthorized { authEpoch &+= 1 }
-        if let value = outcome.applyPrimary(to: &loadState) {
-            loadState.authExpired = authEpoch != startAuthEpoch
+        if let value = outcome.applyPrimary(to: &loadState, since: revision) {
             var merged = value
             for mutation in overlays {
                 apply(mutation, to: &merged)
@@ -57,14 +54,11 @@ public final class CollectionsStore {
     public func create(name: String, client: MarinerClient) async -> CollectionSummary? {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
-        let startAuthEpoch = authEpoch
+        let revision = loadState.authRevision
         let outcome = await StoreOperation.cancellable {
             try await client.createCollection(name: trimmed)
         }
-        guard let outcome else { return nil }
-        if outcome.isUnauthorized { authEpoch &+= 1 }
-        guard let created = outcome.applyMutation(to: &loadState) else { return nil }
-        loadState.authExpired = authEpoch != startAuthEpoch
+        guard let created = outcome?.applyMutation(to: &loadState, since: revision) else { return nil }
         record(.create(created))
         return created
     }
@@ -74,18 +68,13 @@ public final class CollectionsStore {
         guard !trimmed.isEmpty else { return }
         renameSequence &+= 1
         let order = renameSequence
-        let startAuthEpoch = authEpoch
+        let revision = loadState.authRevision
         let outcome = await StoreOperation.cancellable {
             try await client.renameCollection(id: collection.id, name: trimmed)
         }
         guard let outcome else { return }
-        if outcome.isUnauthorized {
-            authEpoch &+= 1
-            loadState.authExpired = true
-        }
-        guard order >= (lastAppliedRename[collection.id] ?? 0) else { return }
-        guard let updated = outcome.applyMutation(to: &loadState) else { return }
-        loadState.authExpired = authEpoch != startAuthEpoch
+        guard outcome.isUnauthorized || order >= (lastAppliedRename[collection.id] ?? 0) else { return }
+        guard let updated = outcome.applyMutation(to: &loadState, since: revision) else { return }
         // The latest-started rename for an id owns its local result, so a late
         // older response cannot replace a newer name.
         lastAppliedRename[collection.id] = order
@@ -99,14 +88,12 @@ public final class CollectionsStore {
     @discardableResult
     public func delete(id: String, client: MarinerClient) async -> Bool {
         loadState.errorMessage = nil
-        let startAuthEpoch = authEpoch
+        let revision = loadState.authRevision
         let outcome = await StoreOperation.cancellable {
             try await client.deleteCollection(id: id)
         }
-        guard let outcome else { return false }
-        if outcome.isUnauthorized { authEpoch &+= 1 }
-        guard outcome.applyMutation(to: &loadState) != nil else { return false }
-        loadState.authExpired = authEpoch != startAuthEpoch
+        guard outcome?.applyMutation(to: &loadState, since: revision) != nil else { return false }
+        lastAppliedRename[id] = nil
         record(.delete(id))
         return true
     }
@@ -121,7 +108,7 @@ public final class CollectionsStore {
         guard !loadState.isMutating else { return false }
         loadState.beginMutation()
         defer { loadState.finishMutation() }
-        let startAuthEpoch = authEpoch
+        let revision = loadState.authRevision
         let outcome = await StoreOperation.cancellable {
             if collection.containsTarget == true {
                 try await client.removeCollectionItem(collectionId: collection.id, itemId: target.id)
@@ -134,11 +121,7 @@ public final class CollectionsStore {
                 }
             }
         }
-        guard let outcome else { return false }
-        if outcome.isUnauthorized { authEpoch &+= 1 }
-        guard outcome.applyMutation(to: &loadState) != nil else { return false }
-        loadState.authExpired = authEpoch != startAuthEpoch
-        return true
+        return outcome?.applyMutation(to: &loadState, since: revision) != nil
     }
 
     /// Creates a collection and adds the target to it in one flow.
@@ -151,8 +134,8 @@ public final class CollectionsStore {
         guard !loadState.isMutating else { return nil }
         loadState.beginMutation()
         defer { loadState.finishMutation() }
-        guard let created = await create(name: name, client: client) else { return nil }
-        let startAuthEpoch = authEpoch
+        let revision = loadState.authRevision
+        guard let created = await create(name: name, client: client), !authExpired else { return nil }
         let outcome = await StoreOperation.cancellable {
             switch target {
             case let .item(id):
@@ -161,10 +144,7 @@ public final class CollectionsStore {
                 try await client.addCollectionShow(collectionId: created.id, showId: id)
             }
         }
-        guard let outcome else { return nil }
-        if outcome.isUnauthorized { authEpoch &+= 1 }
-        guard outcome.applyMutation(to: &loadState) != nil else { return nil }
-        loadState.authExpired = authEpoch != startAuthEpoch
+        guard outcome?.applyMutation(to: &loadState, since: revision) != nil else { return nil }
         return created
     }
 
@@ -177,15 +157,11 @@ public final class CollectionsStore {
         guard !loadState.isMutating else { return false }
         loadState.beginMutation()
         defer { loadState.finishMutation() }
-        let startAuthEpoch = authEpoch
+        let revision = loadState.authRevision
         let outcome = await StoreOperation.cancellable {
             try await client.removeCollectionItem(collectionId: collectionId, itemId: itemId)
         }
-        guard let outcome else { return false }
-        if outcome.isUnauthorized { authEpoch &+= 1 }
-        guard outcome.applyMutation(to: &loadState) != nil else { return false }
-        loadState.authExpired = authEpoch != startAuthEpoch
-        return true
+        return outcome?.applyMutation(to: &loadState, since: revision) != nil
     }
 
     private func record(_ mutation: Mutation) {

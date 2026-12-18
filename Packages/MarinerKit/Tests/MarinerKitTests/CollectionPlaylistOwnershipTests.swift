@@ -733,6 +733,32 @@ struct CollectionPlaylistOwnershipTests {
         #expect(store.errorMessage == nil)
     }
 
+    @Test("a late write cannot revive a session expiry cleared by a later successful refresh")
+    func lateWriteAfterRecovery() async {
+        let barrier = ResponseBarrier()
+        let created = collectionJSON(id: "c2", name: "New")
+        let stub = StubSession { request in
+            if request.httpMethod == "POST" {
+                return barrier.hold(.init(status: 201, json: created))
+            }
+            return .init(status: 401, json: unauthorizedJSON)
+        }
+        defer { stub.invalidate() }
+        let mariner = client(stub)
+        let store = CollectionsStore()
+        let mutation = Task { await store.create(name: "New", client: mariner) }
+        await barrier.waitForRequest()
+        await store.load(client: mariner)
+        #expect(store.authExpired)
+        stub.setHandler { _ in .init(json: collectionList([created])) }
+        await store.load(client: mariner)
+        #expect(!store.authExpired)
+        barrier.release()
+        _ = await mutation.value
+        #expect(!store.authExpired)
+        #expect(store.collections.map(\.id) == ["c2"])
+    }
+
     @Test("a collections load replays two overlapping mutations in order")
     func collectionsLoadReplaysTwoMutations() async throws {
         let barrier = ResponseBarrier()

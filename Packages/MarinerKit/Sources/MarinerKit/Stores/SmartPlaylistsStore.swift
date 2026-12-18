@@ -14,7 +14,6 @@ public final class SmartPlaylistsStore {
 
     private var loadState = StoreLoadState()
     @ObservationIgnored private var pendingLoadMutations: [Mutation] = []
-    @ObservationIgnored private var authEpoch: UInt64 = 0
     public var isLoading: Bool { loadState.isLoading }
     public var errorMessage: String? { loadState.errorMessage }
     public private(set) var mutationError: String?
@@ -26,15 +25,13 @@ public final class SmartPlaylistsStore {
     public func load(client: MarinerClient) async {
         guard let id = loadState.startRequest() else { return }
         pendingLoadMutations.removeAll()
-        let startAuthEpoch = authEpoch
+        let revision = loadState.authRevision
         let outcome = await StoreOperation.cancellable { try await client.smartPlaylists() }
         guard loadState.finishRequest(id) else { return }
         let overlays = pendingLoadMutations
         pendingLoadMutations.removeAll()
         guard let outcome else { return }
-        if outcome.isUnauthorized { authEpoch &+= 1 }
-        if let value = outcome.applyPrimary(to: &loadState) {
-            loadState.authExpired = authEpoch != startAuthEpoch
+        if let value = outcome.applyPrimary(to: &loadState, since: revision) {
             var merged = value
             for mutation in overlays {
                 apply(mutation, to: &merged)
@@ -55,7 +52,7 @@ public final class SmartPlaylistsStore {
         loadState.isMutating = true
         mutationError = nil
         defer { loadState.isMutating = false }
-        let startAuthEpoch = authEpoch
+        let revision = loadState.authRevision
         let outcome = await StoreOperation.cancellable {
             if let editing {
                 return try await client.updateSmartPlaylist(
@@ -74,12 +71,11 @@ public final class SmartPlaylistsStore {
         guard let outcome else { return nil }
         switch outcome {
         case let .success(saved):
-            loadState.authExpired = authEpoch != startAuthEpoch
+            loadState.recordSuccess(since: revision)
             record(.save(saved))
             return saved
         case .unauthorized:
-            authEpoch &+= 1
-            loadState.authExpired = true
+            loadState.recordExpiry()
         case let .failure(message):
             mutationError = message
         }
@@ -92,19 +88,18 @@ public final class SmartPlaylistsStore {
         loadState.isMutating = true
         mutationError = nil
         defer { loadState.isMutating = false }
-        let startAuthEpoch = authEpoch
+        let revision = loadState.authRevision
         let outcome = await StoreOperation.cancellable {
             try await client.deleteSmartPlaylist(id: id)
         }
         guard let outcome else { return false }
         switch outcome {
         case .success:
-            loadState.authExpired = authEpoch != startAuthEpoch
+            loadState.recordSuccess(since: revision)
             record(.delete(id))
             return true
         case .unauthorized:
-            authEpoch &+= 1
-            loadState.authExpired = true
+            loadState.recordExpiry()
         case let .failure(message):
             mutationError = message
         }
