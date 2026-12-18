@@ -153,6 +153,43 @@ struct ContractTests {
         #expect(!serverRequired.contains("language"))
     }
 
+    @Test("Home spotlight availability fields stay pinned in the contract manifest")
+    func homeSpotlightAvailabilityFields() throws {
+        let manifest = try #require(try loadFixture("openapi-used.json") as? [String: Any])
+        let schemas = try #require(manifest["schemas"] as? [String: Any])
+
+        let item = try #require(schemas["ItemResponse"] as? [String: Any])
+        let itemProperties = try #require(item["properties"] as? [String: Any])
+        let missing = try #require(itemProperties["missing_since"] as? [String: Any])
+        let missingTypes = try #require(missing["type"] as? [String])
+        #expect(Set(missingTypes) == ["integer", "null"])
+        let libraryID = try #require(itemProperties["library_id"] as? [String: Any])
+        #expect(libraryID["type"] as? String == "string")
+
+        let library = try #require(schemas["LibraryResponse"] as? [String: Any])
+        let libraryProperties = try #require(library["properties"] as? [String: Any])
+        let libraryType = try #require(libraryProperties["type"] as? [String: Any])
+        #expect(libraryType["type"] as? String == "string")
+        let libraryRequired = try #require(library["required"] as? [String])
+        #expect(libraryRequired.contains("type"))
+
+        let home = try #require(schemas["HomeResponse"] as? [String: Any])
+        let homeRequired = try #require(home["required"] as? [String])
+        #expect(Set(homeRequired).isSuperset(of: [
+            "libraries", "featured", "continue_watching", "up_next", "favorites", "recently_added",
+        ]))
+
+        let dtos = try #require(manifest["dtos"] as? [String: [String: Any]])
+        let mediaItem = try #require(dtos["MediaItem"])
+        let mediaItemFields = try #require(mediaItem["fields"] as? [String])
+        #expect(Set(mediaItemFields).isSuperset(of: [
+            "album_id", "duration_seconds", "library_id", "missing_since", "position_seconds",
+        ]))
+        let mediaLibrary = try #require(dtos["MediaLibrary"])
+        let mediaLibraryFields = try #require(mediaLibrary["fields"] as? [String])
+        #expect(mediaLibraryFields.contains("type"))
+    }
+
     @Test("representative fixtures decode expected values")
     func representativeFixtureValues() throws {
         let fixtures = try #require(try loadFixture("openapi-dto-fixtures.json") as? [String: Any])

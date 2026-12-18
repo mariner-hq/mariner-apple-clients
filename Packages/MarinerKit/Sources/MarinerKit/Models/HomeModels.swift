@@ -487,6 +487,11 @@ public struct HomeLibraryRow: Decodable, Sendable, Hashable, Identifiable {
     public let library: MediaLibrary
     public let recentlyAdded: [LibraryEntry]
 
+    public init(library: MediaLibrary, recentlyAdded: [LibraryEntry]) {
+        self.library = library
+        self.recentlyAdded = recentlyAdded
+    }
+
     public var id: String { library.id }
 }
 
@@ -518,24 +523,22 @@ public struct HomeResponse: Decodable, Sendable, Hashable {
     public var hasLibraries: Bool { !libraries.isEmpty }
     public var hasItems: Bool { libraries.contains { $0.itemCount > 0 } }
 
-    /// First in-progress video with a usable position.
+    /// First playable in-progress video with a usable position.
     public var spotlightItem: MediaItem? {
-        continueWatching.first { $0.progressFraction != nil }
+        spotlight(at: Date()).resume
     }
 
+    /// The selected featured show for the current UTC day, when one is shown.
     public var spotlightShow: Show? {
-        guard spotlightItem == nil else { return nil }
-        return featured.lazy.compactMap { entry -> Show? in
-            if case let .tv(show, _) = entry { return show }
-            return nil
-        }.first
+        guard let featured = spotlight(at: Date()).featured,
+              case let .tv(show, _) = featured else { return nil }
+        return show
     }
 
+    /// The selected featured movie for the current UTC day, when one is shown.
     public var spotlightFeaturedItem: MediaItem? {
-        guard spotlightItem == nil, spotlightShow == nil else { return nil }
-        for entry in featured {
-            if case let .movie(item) = entry { return item }
-        }
-        return nil
+        guard let featured = spotlight(at: Date()).featured,
+              case let .movie(item) = featured else { return nil }
+        return item
     }
 }
