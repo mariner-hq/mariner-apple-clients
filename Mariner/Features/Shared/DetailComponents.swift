@@ -298,6 +298,49 @@ struct GenreChipRow: View {
     }
 }
 
+/// Related titles rail for detail pages. The row hides when empty and keeps a
+/// failed load retryable inline without blocking primary content.
+struct RelatedTitlesSectionView: View {
+    @MarinerStrings private var strings
+    let store: RelatedTitlesStore
+    let client: MarinerClient
+    let onRetry: () -> Void
+    @Environment(\.marinerLayout) private var layout
+
+    var body: some View {
+        if store.items.isEmpty {
+            if let error = store.errorMessage {
+                VStack(alignment: .leading, spacing: layout.density.rowSpacing) {
+                    Text(strings.detail.related)
+                        .font(MarinerTypography.itemTitle)
+                        .accessibilityAddTraits(.isHeader)
+                        .foregroundStyle(MarinerPalette.textFoam)
+                    MarinerInlineErrorView(message: error, retry: onRetry)
+                }
+                .padding(.horizontal, layout.density.screenMargin)
+            }
+        } else {
+            VStack(alignment: .leading, spacing: layout.density.rowSpacing) {
+                if let error = store.errorMessage {
+                    MarinerInlineErrorView(message: error, retry: onRetry)
+                        .padding(.horizontal, layout.density.screenMargin)
+                }
+                MediaRowView(title: strings.detail.related, items: store.items) { title in
+                    ArtworkLink(value: AppRoute(related: title)) {
+                        PosterCardView(
+                            data: title.posterCardData(in: strings),
+                            client: client,
+                            inRail: true
+                        )
+                        .frame(width: layout.cards.railCardWidth, alignment: .leading)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+}
+
 /// Aggregated cast and crew sections, reusable across item, show and season detail.
 struct CastCrewSectionView: View {
     @MarinerStrings private var strings

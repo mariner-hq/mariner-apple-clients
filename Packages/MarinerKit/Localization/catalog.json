@@ -521,6 +521,10 @@
               [
                 "playback",
                 "Playback"
+              ],
+              [
+                "related",
+                "More like this"
               ]
             ]
           }
@@ -2304,6 +2308,10 @@
               [
                 "playback",
                 "Lecture"
+              ],
+              [
+                "related",
+                "Dans le même esprit"
               ]
             ]
           }
@@ -4087,6 +4095,10 @@
               [
                 "playback",
                 "Wiedergabe"
+              ],
+              [
+                "related",
+                "Ähnliches"
               ]
             ]
           }
@@ -5870,6 +5882,10 @@
               [
                 "playback",
                 "التشغيل"
+              ],
+              [
+                "related",
+                "المزيد مثل هذا"
               ]
             ]
           }
@@ -7653,6 +7669,10 @@
               [
                 "playback",
                 "Reproducción"
+              ],
+              [
+                "related",
+                "Más como esto"
               ]
             ]
           }
@@ -9436,6 +9456,10 @@
               [
                 "playback",
                 "Reprodução"
+              ],
+              [
+                "related",
+                "Mais como isto"
               ]
             ]
           }

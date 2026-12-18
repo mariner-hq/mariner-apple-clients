@@ -74,6 +74,30 @@ extension LibraryEntry {
     }
 }
 
+extension RelatedTitle {
+    func posterCardData(in strings: AppStrings) -> PosterCardData {
+        let subtitle: String?
+        switch kind {
+        case .movie:
+            subtitle = year.map(String.init)
+        case .music:
+            subtitle = year.map(String.init) ?? strings.common.music
+        case .show:
+            subtitle = [strings.common.tv, year.map(String.init)]
+                .compactMap { $0 }
+                .joined(separator: " · ")
+        }
+        return PosterCardData(
+            id: id,
+            title: title,
+            subtitle: subtitle,
+            artPath: posterUrl,
+            aspect: kind == .music ? 1 : 2.0 / 3.0,
+            progress: nil
+        )
+    }
+}
+
 /// Poster-shaped card sized by its container: rails constrain width, grids
 /// let columns decide. Aspect ratios come from the entry kind unless the
 /// theme's `cards` role forces landscape art.

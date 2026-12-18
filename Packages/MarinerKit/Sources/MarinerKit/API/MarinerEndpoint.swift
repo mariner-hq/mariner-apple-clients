@@ -10,6 +10,7 @@ enum MarinerEndpoint: Sendable, Equatable {
     case logout
     case browse
     case item(id: String)
+    case shows
     case show(id: String)
     case season(id: String)
     case seasonItems(id: String)
@@ -109,6 +110,7 @@ enum MarinerEndpoint: Sendable, Equatable {
         case .logout: return "/api/v1/auth/logout"
         case .browse: return "/api/v1/browse"
         case .item: return "/api/v1/items/{id}"
+        case .shows: return "/api/v1/shows"
         case .show: return "/api/v1/shows/{id}"
         case .season: return "/api/v1/seasons/{id}"
         case .seasonItems: return "/api/v1/seasons/{id}/items"
@@ -181,6 +183,7 @@ enum MarinerEndpoint: Sendable, Equatable {
         case .logout: return "api/v1/auth/logout"
         case .browse: return "api/v1/browse"
         case let .item(id): return "api/v1/items/\(Self.component(id))"
+        case .shows: return "api/v1/shows"
         case let .show(id): return "api/v1/shows/\(Self.component(id))"
         case let .season(id): return "api/v1/seasons/\(Self.component(id))"
         case let .seasonItems(id): return "api/v1/seasons/\(Self.component(id))/items"
@@ -261,8 +264,8 @@ enum MarinerEndpoint: Sendable, Equatable {
     /// One representative case per client endpoint, used by contract tests to
     /// prove every request path and method exists in the checked-in manifest.
     static let contractSamples: [MarinerEndpoint] = [
-        .login, .me, .home, .logout, .browse, .item(id: "sample"), .show(id: "sample"),
-        .season(id: "sample"), .seasonItems(id: "sample"),
+        .login, .me, .home, .logout, .browse, .item(id: "sample"), .shows,
+        .show(id: "sample"), .season(id: "sample"), .seasonItems(id: "sample"),
         .setFavorite(itemId: "sample", isFavorite: true),
         .setFavorite(itemId: "sample", isFavorite: false),
         .technicalInfo(itemId: "sample"), .playbackState(itemId: "sample"),

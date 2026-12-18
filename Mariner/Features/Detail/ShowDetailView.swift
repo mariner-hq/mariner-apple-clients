@@ -9,6 +9,7 @@ struct ShowDetailView: View {
     @Environment(SessionStore.self) private var session
     @Environment(\.marinerShowsRatingText) private var showsRating
     @State private var store = ShowDetailStore()
+    @State private var relatedStore = RelatedTitlesStore()
     @State private var showCollectionsSheet = false
 
     private var isStandaloneState: Bool {
@@ -27,10 +28,17 @@ struct ShowDetailView: View {
         .task(id: showId) {
             await store.load(showId: showId, client: client)
         }
+        .task(id: store.state.value?.show.id) {
+            guard let show = store.state.value?.show else { return }
+            await relatedStore.load(show: show, client: client)
+        }
         .onChange(of: store.authExpired) { _, expired in
             if expired {
                 session.handleUnauthorized(for: client)
             }
+        }
+        .onChange(of: relatedStore.authExpired) { _, expired in
+            if expired { session.handleUnauthorized(for: client) }
         }
         .sheet(isPresented: $showCollectionsSheet) {
             AddToCollectionView(target: .show(showId), client: client)
@@ -55,10 +63,17 @@ struct ShowDetailView: View {
             ShowDetailContent(
                 detail: detail,
                 refreshError: store.errorMessage,
+                relatedStore: relatedStore,
                 client: client,
                 showsRating: showsRating,
                 onRetryRefresh: {
                     Task { await store.load(showId: showId, client: client, force: true) }
+                },
+                onRetryRelated: {
+                    Task {
+                        guard let show = store.state.value?.show else { return }
+                        await relatedStore.load(show: show, client: client, force: true)
+                    }
                 },
                 onAddToCollection: { showCollectionsSheet = true }
             )
@@ -70,9 +85,11 @@ private struct ShowDetailContent: View {
     @MarinerStrings private var strings
     let detail: ShowDetail
     let refreshError: String?
+    let relatedStore: RelatedTitlesStore
     let client: MarinerClient
     let showsRating: Bool
     let onRetryRefresh: () -> Void
+    let onRetryRelated: () -> Void
     let onAddToCollection: () -> Void
     @Environment(\.marinerLayout) private var layout
     @Environment(\.locale) private var locale
@@ -138,6 +155,12 @@ private struct ShowDetailContent: View {
             }
 
             CastCrewSectionView(cast: detail.cast, crew: detail.crew, client: client)
+
+            RelatedTitlesSectionView(
+                store: relatedStore,
+                client: client,
+                onRetry: onRetryRelated
+            )
         }
     }
 }

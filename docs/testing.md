@@ -93,6 +93,7 @@ reviewed, not machine-enforced.
   - Session/network store suites -- sign-in/persist/sign-out, invalid address rejection, restore, validation refresh, expiry clearing, offline retention, store load/outcome behavior.
   - `MarinerPaletteTests` -- hex parity of every baseline token with `themes/mariner-dark.json`.
   - `BrowseAndDetailModelTests` -- browse pages, TV entry subtrees, item/show/season detail decoding, browse request encoding, formatting helpers.
+  - `NetworkClientCatalogTests` -- shows list query scoping (`library_id`, `limit`), show/season routes and related endpoint request shapes.
   - Store suites -- `BrowseStore` cursor/offset pagination/dedupe/filters, `ItemDetailStore` favorite rollback/auth expiry, `SeasonDetailStore`, preferences, downloads, parties, account, devices and supporting stores.
   - `PlaybackPlannerTests` -- direct-play container/codec/high-bit-depth rules, probe fallback, resume-position rules.
   - `AVPlaybackPlayerTests` -- generated silent WAV and corrupt local media exercise AVFoundation readiness, seeks, playback-rate pause/seek/resume behavior, native quality preference application/reset, time events, failures, observation replacement and teardown.
@@ -118,6 +119,7 @@ reviewed, not machine-enforced.
   - `HomeSpotlightTests` -- playable resume ordering, up-next priority, UTC-day featured rotation and calendar boundaries, unplayable/music filtering, `videoFeed` row filtering and legacy accessors. `ContractTests` checks the availability fields.
   - `PartySSEParserTests` -- split UTF-8, line endings, multiline data, incomplete frames and recovery after malformed or oversized payloads.
   - `ActivityStore`/`OnboardingStore`/`ShowDetailStore` and supporting store tests -- pagination, tour persistence, show detail, devices, download options, genres, person detail.
+  - `RelatedTitlesStoreTests` -- movie/music genre filters and 24-fetch/20-row limits, current-title/containing-show exclusions, library show-list requests (limit 21), retry/auth/cancellation handling and stale-response fencing across item, show and season details.
   - `ServerAddressTests` and `RetryPolicy` tests -- cleartext warning classification, credential scoping and GET-only retries.
   - Artwork loading is off-main-actor with downsampling, cost-bounded cache and in-flight deduplication.
   - `PlaybackTimebaseTests` and `PlaybackProgressRecorder`/poller extraction keep playback helpers independent of SwiftUI views.

@@ -60,7 +60,14 @@ Decisions behind this layout are recorded in `.agents/decisions/` (read the
   client-side. `HomeResponse.spotlight(day:)` is the pure spotlight selection
   mirroring the server WebUI: playable continue watching, then playable up
   next, then an eligible featured entry rotated by UTC day, with music
-  surfaces filtered from the Home feed. Detail, browse, collections, smart playlists, downloads,
+  surfaces filtered from the Home feed. `RelatedTitlesStore` loads the optional
+  related rail independently of primary detail content: movies and music use
+  the genre browse scope filtered to the same kind and capped at 20 after
+  excluding the current title, while episodes, shows and seasons use the
+  library-scoped show list (limit 21 before excluding the containing show).
+  Related titles load after the detail model resolves, never fan out per row
+  item, fence stale responses by request ownership, hide empty results and
+  surface retryable failures with session-expiry routing. Detail, browse, collections, smart playlists, downloads,
   parties, account and preferences state lives in shared
   `@MainActor @Observable` stores in `MarinerKit/Stores` so pagination, stale
   response guards, rollback, account isolation and session-expiry handling are
@@ -94,6 +101,7 @@ Decisions behind this layout are recorded in `.agents/decisions/` (read the
 | `POST /api/v1/auth/logout` | destroy the session (best-effort on sign-out) |
 | `POST /api/v1/browse` | one page of structured `LibraryEntry` rows (`scope`, `sorts`, `cursor`/`offset`, `limit`), preserving server keyset pagination |
 | `GET /api/v1/items/{id}` | item detail with effective metadata, credits, genres, companies and trailers |
+| `GET /api/v1/shows` | library-scoped show list ordered by title, used by the related-titles row |
 | `GET /api/v1/shows/{id}` | show detail with seasons and aggregated cast/crew/genres/companies |
 | `GET /api/v1/seasons/{id}` + `/seasons/{id}/items` | season detail plus offset-paginated episodes |
 | `PUT`/`DELETE /api/v1/favorites/{itemId}` | idempotent watchlist toggle from item detail |

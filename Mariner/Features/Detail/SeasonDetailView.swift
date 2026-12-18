@@ -8,6 +8,7 @@ struct SeasonDetailView: View {
     let client: MarinerClient
     @Environment(SessionStore.self) private var session
     @State private var store = SeasonDetailStore()
+    @State private var relatedStore = RelatedTitlesStore()
 
     private var isStandaloneState: Bool {
         store.state.value == nil
@@ -25,10 +26,17 @@ struct SeasonDetailView: View {
         .task(id: seasonId) {
             await store.load(seasonId: seasonId, client: client)
         }
+        .task(id: store.state.value?.season.id) {
+            guard let season = store.state.value else { return }
+            await relatedStore.load(season: season, client: client)
+        }
         .onChange(of: store.authExpired) { _, expired in
             if expired {
                 session.handleUnauthorized(for: client)
             }
+        }
+        .onChange(of: relatedStore.authExpired) { _, expired in
+            if expired { session.handleUnauthorized(for: client) }
         }
     }
 
@@ -56,9 +64,16 @@ struct SeasonDetailView: View {
                 episodesError: store.episodesError,
                 loadMoreError: store.loadMoreError,
                 refreshError: store.errorMessage,
+                relatedStore: relatedStore,
                 client: client,
                 onRetryRefresh: {
                     Task { await store.load(seasonId: seasonId, client: client, force: true) }
+                },
+                onRetryRelated: {
+                    Task {
+                        guard let season = store.state.value else { return }
+                        await relatedStore.load(season: season, client: client, force: true)
+                    }
                 },
                 onRetryEpisodes: {
                     Task { await store.retryEpisodes(client: client) }
@@ -81,8 +96,10 @@ private struct SeasonDetailContent: View {
     let episodesError: String?
     let loadMoreError: String?
     let refreshError: String?
+    let relatedStore: RelatedTitlesStore
     let client: MarinerClient
     let onRetryRefresh: () -> Void
+    let onRetryRelated: () -> Void
     let onRetryEpisodes: () -> Void
     let onLoadMore: () -> Void
     @Environment(\.marinerLayout) private var layout
@@ -146,6 +163,12 @@ private struct SeasonDetailContent: View {
             TrailersSectionView(trailers: detail.trailers)
 
             CastCrewSectionView(cast: detail.cast, crew: detail.crew, client: client)
+
+            RelatedTitlesSectionView(
+                store: relatedStore,
+                client: client,
+                onRetry: onRetryRelated
+            )
         }
     }
 }

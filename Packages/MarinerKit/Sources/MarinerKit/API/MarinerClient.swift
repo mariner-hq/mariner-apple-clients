@@ -121,6 +121,20 @@ public struct MarinerClient: Sendable {
         return try await send(request, as: MediaItem.self).value
     }
 
+    /// `GET /api/v1/shows` -- shows ordered by title, optionally scoped to one
+    /// library and capped server-side.
+    public func shows(libraryId: String? = nil, limit: Int? = nil) async throws -> [Show] {
+        var queryItems: [URLQueryItem] = []
+        if let libraryId = libraryId?.trimmedNonEmpty {
+            queryItems.append(URLQueryItem(name: "library_id", value: libraryId))
+        }
+        if let limit {
+            queryItems.append(URLQueryItem(name: "limit", value: String(limit)))
+        }
+        let request = try makeRequest(endpoint: .shows, queryItems: queryItems)
+        return try await send(request, as: [Show].self).value
+    }
+
     /// `GET /api/v1/shows/{id}` -- a show with seasons and aggregated credits.
     public func show(id: String) async throws -> ShowDetail {
         let request = try makeRequest(endpoint: .show(id: id))

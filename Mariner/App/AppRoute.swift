@@ -54,4 +54,13 @@ extension AppRoute {
             self = .show(show.id)
         }
     }
+
+    init(related title: RelatedTitle) {
+        switch title.kind {
+        case .movie, .music:
+            self = .item(title.id)
+        case .show:
+            self = .show(title.id)
+        }
+    }
 }

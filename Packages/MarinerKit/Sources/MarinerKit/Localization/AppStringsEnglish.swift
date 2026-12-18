@@ -130,7 +130,8 @@ extension AppStrings {
             episodeNumberFormat: "E%d",
             episodeCodeFormat: "S%@ E%@",
             trailers: "Trailers",
-            playback: "Playback"
+            playback: "Playback",
+            related: "More like this"
         ),
         more: More(
             search: "Search",

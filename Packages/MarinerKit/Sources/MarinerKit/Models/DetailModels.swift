@@ -128,6 +128,35 @@ public struct SeasonDetail: Decodable, Sendable, Hashable {
     }
 }
 
+/// One entry in a detail screen's related-titles row.
+public struct RelatedTitle: Sendable, Hashable, Identifiable {
+    public enum Kind: String, Sendable, Hashable {
+        case movie
+        case music
+        case show
+    }
+
+    public let id: String
+    public let kind: Kind
+    public let title: String
+    public let year: Int?
+    public let posterUrl: String?
+
+    public init(
+        id: String,
+        kind: Kind,
+        title: String,
+        year: Int? = nil,
+        posterUrl: String? = nil
+    ) {
+        self.id = id
+        self.kind = kind
+        self.title = title
+        self.year = year
+        self.posterUrl = posterUrl
+    }
+}
+
 /// Pure presentation helpers shared by every screen and testable without UI.
 public enum MediaFormatting {
     /// Localized compact runtime: "1h 42m", "45m", "1 h 42 min" for positive
