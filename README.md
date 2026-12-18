@@ -42,7 +42,16 @@ This repository is the iOS app, and it needs a Mariner server to talk to.
 
 Open `Mariner.xcodeproj` in Xcode 27 or newer and press **Run** (⌘R). On first launch, enter your server address (for example `http://localhost:7797` on the simulator), your username, and your password. Your server address and session stay on your device; your password is never stored.
 
-**What works today:** sign-in with encrypted Keychain session restore; server-ordered Home with Continue Watching spotlight, Up Next, Featured, Favorites and per-library Recently Added; authenticated artwork; Libraries with paginated browse grids, sorting, grid/list toggle and filter chips; item, show, season, person and genre pages with credits, trailers, technical info, favorite and collection actions; direct play and adaptive HLS playback with resume prompt, solo adaptive quality preferences (automatic or preferred resolution and bitrate limits when multiple verified tiers are available), subtitles, markers, trickplay previews, next-up, background audio, lock-screen controls, AirPlay and Picture in Picture; downloads with quality/codec options, preparation polling and account-scoped offline playback; watch parties with lobbies, SSE room sync, live party playback, chat and reactions; collections and smart playlist CRUD; search, genres, people, favorites and activity discovery; account avatar, profile editing, password change, stats, device rename/merge/revoke, parental PIN unlock, themes, six locales (English, French, German, Arabic RTL, Spanish, Portuguese) and Easy Reading. Admin tools, music playback, guest links and OIDC are intentionally outside this first client release.
+**What works today:**
+
+- Sign-in with Keychain session restore. Home spotlights a playable Continue Watching title, then Up Next, then a daily Featured pick. Favorites and per-library Recently Added appear alongside authenticated artwork.
+- Libraries with paginated grids, sorting, grid/list toggle and filters. Item, show, season, person and genre pages include credits, trailers, technical info, favorite and collection actions where available.
+- Direct play and adaptive HLS with resume, chapters, solo speed controls, subtitles, markers, trickplay previews, next-up, background audio, lock-screen controls, AirPlay and Picture in Picture. Multi-tier solo HLS offers automatic quality or preferred resolution and bitrate limits.
+- Downloads with quality and codec options, preparation polling and account-scoped offline playback. Replacing a download preserves other saved versions of the same title.
+- Watch parties with lobbies, live playback, room sync, chat and reactions. Collections, smart playlists, search, genres, people, favorites and activity.
+- Account avatar, profile editing, password change, stats, device rename/merge/revoke, parental PIN unlock, themes, six locales (English, French, German, Arabic RTL, Spanish, Portuguese) and Easy Reading.
+
+Admin tools, music playback, guest links and OIDC are intentionally outside this first client release.
 
 <details>
 <summary><strong>Explore the rest of Mariner</strong></summary>

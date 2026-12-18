@@ -232,7 +232,11 @@ lock-screen/remote play, pause, toggle and seek commands. The player surface
 reports its `AVPlayerLayer` to `PictureInPictureController` for PiP start/stop,
 and the controls host `AVRoutePickerView` for AirPlay routing. Party live
 playback uses the same system integration plus PiP/AirPlay and reconnects its
-room SSE stream with backoff and snapshot resync. `MarinerKit/Playback` owns the shared solo/offline/party engine:
+room SSE stream with backoff and snapshot resync. The client frames SSE bytes
+at blank lines, discarding malformed or oversized frames (64 KiB per line,
+256 KiB per payload). If the consumer falls behind by more than 64 queued
+events, the stream ends with an error so the room can refresh its snapshot.
+`MarinerKit/Playback` owns the shared solo/offline/party engine:
 `PlaybackEngine`, explicit `PlaybackStateMachine`, injectable
 `PlaybackPlayer`/`PlaybackService` boundaries, source/resume planners,
 `PartyTransportSync`, `PartyRoomStream`, `PlaybackTimebase`,
