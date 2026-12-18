@@ -107,13 +107,8 @@ private struct HomeFeedView: View {
         sizeClass == .regular && !layout.cards.usesLandscapeAspect ? 156 : layout.cards.railCardWidth
     }
 
-    private var visibleFeed: HomeResponse {
-        feed.videoFeed
-    }
-
-    private var hasRows: Bool {
-        let feed = visibleFeed
-        return !feed.continueWatching.isEmpty
+    private func hasRows(in feed: HomeResponse) -> Bool {
+        !feed.continueWatching.isEmpty
             || !feed.upNext.isEmpty
             || !feed.featured.isEmpty
             || !feed.favorites.isEmpty
@@ -121,11 +116,12 @@ private struct HomeFeedView: View {
     }
 
     var body: some View {
-        let feed = visibleFeed
+        let feed = feed.videoFeed
         let selection = feed.spotlight(at: Date())
         let lead = layout.hero.showsSpotlight && feed.hasLibraries && feed.hasItems
             ? spotlight(selection)
             : nil
+        let showsRows = hasRows(in: feed)
         let cinematic = lead != nil && layout.hero == .cinema && layout.chrome.showsBackdropArtwork
         VStack(alignment: .leading, spacing: layout.density.sectionSpacing) {
             if !cinematic {
@@ -142,7 +138,7 @@ private struct HomeFeedView: View {
                     title: strings.home.gettingReadyTitle,
                     message: strings.home.gettingReadyMessage
                 )
-            } else if lead == nil && !hasRows {
+            } else if lead == nil && !showsRows {
                 MarinerMessageView(
                     title: strings.home.nothingTitle,
                     message: strings.home.nothingMessage
@@ -160,7 +156,7 @@ private struct HomeFeedView: View {
                     }
                 }
 
-                rows(selection)
+                rows(feed, selection)
             }
         }
     }
@@ -203,7 +199,8 @@ private struct HomeFeedView: View {
     }
 
     private func spotlight(_ selection: HomeSpotlight) -> SpotlightData? {
-        if let item = selection.resume {
+        switch selection {
+        case let .resume(item):
             return SpotlightData(
                 label: strings.home.continueWatching,
                 title: item.displayTitle,
@@ -215,8 +212,7 @@ private struct HomeFeedView: View {
                 playableID: item.missingSince == nil && item.albumId == nil ? item.id : nil,
                 duration: item.durationSeconds
             )
-        }
-        if let item = selection.next {
+        case let .next(item):
             return SpotlightData(
                 label: strings.home.upNext,
                 title: item.displayTitle,
@@ -227,14 +223,17 @@ private struct HomeFeedView: View {
                 route: AppRoute(item: item),
                 playableID: item.missingSince == nil && item.albumId == nil ? item.id : nil
             )
-        }
-        if let featured = selection.featured {
+        case let .featured(featured):
             switch featured {
             case let .tv(show, _):
+                let fields = [
+                    strings.common.tv,
+                    show.year.map { $0.formatted(.number.grouping(.never).locale(locale)) },
+                ].compactMap { $0 }
                 return SpotlightData(
                     label: strings.home.featured,
                     title: show.displayTitle,
-                    subtitle: [strings.common.tv, show.year.map(String.init)].compactMap { $0 }.joined(separator: " · "),
+                    subtitle: MediaFormatting.metadataLine(fields, locale: locale).trimmedNonEmpty,
                     overview: show.overview,
                     artPath: show.backdropUrl ?? show.posterUrl,
                     progress: nil,
@@ -254,16 +253,30 @@ private struct HomeFeedView: View {
             case .music:
                 return nil
             }
+        case .empty:
+            return nil
         }
-        return nil
+    }
+
+    private func promotedResumeID(_ selection: HomeSpotlight) -> String? {
+        guard layout.hero.showsSpotlight, case let .resume(item) = selection else { return nil }
+        return item.id
+    }
+
+    private func promotedNextID(_ selection: HomeSpotlight) -> String? {
+        guard layout.hero.showsSpotlight, case let .next(item) = selection else { return nil }
+        return item.id
+    }
+
+    private func promotedFeaturedID(_ selection: HomeSpotlight) -> String? {
+        guard layout.hero.showsSpotlight, case let .featured(entry) = selection else { return nil }
+        return entry.id
     }
 
     @ViewBuilder
-    private func rows(_ selection: HomeSpotlight) -> some View {
-        let feed = visibleFeed
-        let promotedResumeID = layout.hero.showsSpotlight ? selection.resume?.id : nil
-
-        let continueWatching = feed.continueWatching.filter { $0.id != promotedResumeID }
+    private func rows(_ feed: HomeResponse, _ selection: HomeSpotlight) -> some View {
+        let resumeID = promotedResumeID(selection)
+        let continueWatching = feed.continueWatching.filter { $0.id != resumeID }
         if !continueWatching.isEmpty {
             MediaRowView(title: strings.home.continueWatching, items: continueWatching) { item in
                 ArtworkLink(value: AppRoute(item: item)) {
@@ -273,8 +286,8 @@ private struct HomeFeedView: View {
             }
         }
 
-        let promotedNextID = layout.hero.showsSpotlight ? selection.next?.id : nil
-        let upNext = feed.upNext.filter { $0.id != promotedNextID }
+        let nextID = promotedNextID(selection)
+        let upNext = feed.upNext.filter { $0.id != nextID }
         if !upNext.isEmpty {
             MediaRowView(title: strings.home.upNext, items: upNext) { item in
                 ArtworkLink(value: AppRoute(item: item)) {
@@ -284,7 +297,7 @@ private struct HomeFeedView: View {
             }
         }
 
-        let featuredID = layout.hero.showsSpotlight ? selection.featured?.id : nil
+        let featuredID = promotedFeaturedID(selection)
         let featured = feed.featured.filter { $0.id != featuredID }
         if !featured.isEmpty {
             MediaRowView(title: strings.home.featured, items: featured) { entry in

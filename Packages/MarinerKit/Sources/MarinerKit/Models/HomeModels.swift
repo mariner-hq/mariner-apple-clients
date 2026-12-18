@@ -523,22 +523,24 @@ public struct HomeResponse: Decodable, Sendable, Hashable {
     public var hasLibraries: Bool { !libraries.isEmpty }
     public var hasItems: Bool { libraries.contains { $0.itemCount > 0 } }
 
-    /// First playable in-progress video with a usable position.
+    /// First in-progress item with a usable position.
     public var spotlightItem: MediaItem? {
-        spotlight(at: Date()).resume
+        continueWatching.first { $0.progressFraction != nil }
     }
 
-    /// The selected featured show for the current UTC day, when one is shown.
     public var spotlightShow: Show? {
-        guard let featured = spotlight(at: Date()).featured,
-              case let .tv(show, _) = featured else { return nil }
-        return show
+        guard spotlightItem == nil else { return nil }
+        return featured.lazy.compactMap { entry -> Show? in
+            if case let .tv(show, _) = entry { return show }
+            return nil
+        }.first
     }
 
-    /// The selected featured movie for the current UTC day, when one is shown.
     public var spotlightFeaturedItem: MediaItem? {
-        guard let featured = spotlight(at: Date()).featured,
-              case let .movie(item) = featured else { return nil }
-        return item
+        guard spotlightItem == nil, spotlightShow == nil else { return nil }
+        for entry in featured {
+            if case let .movie(item) = entry { return item }
+        }
+        return nil
     }
 }

@@ -63,6 +63,23 @@ private func feed(
     )
 }
 
+private extension HomeSpotlight {
+    var resumeID: String? {
+        guard case let .resume(item) = self else { return nil }
+        return item.id
+    }
+
+    var nextID: String? {
+        guard case let .next(item) = self else { return nil }
+        return item.id
+    }
+
+    var featuredID: String? {
+        guard case let .featured(entry) = self else { return nil }
+        return entry.id
+    }
+}
+
 @Suite("Home spotlight selection")
 struct HomeSpotlightTests {
     @Test("rotates the default featured pick at UTC midnight")
@@ -73,18 +90,18 @@ struct HomeSpotlightTests {
 
         #expect(HomeResponse.spotlightDay(for: beforeMidnight) == 0)
         #expect(HomeResponse.spotlightDay(for: midnight) == 1)
-        #expect(pool.spotlight(at: beforeMidnight).featured?.id == "one")
-        #expect(pool.spotlight(at: midnight).featured?.id == "two")
+        #expect(pool.spotlight(at: beforeMidnight).featuredID == "one")
+        #expect(pool.spotlight(at: midnight).featuredID == "two")
     }
 
     @Test("uses one daily pick across the combined featured pool")
     func rotatesCombinedFeaturedPool() {
         let pool = feed(featured: [movieEntry("one"), tvEntry("show"), movieEntry("two")])
-        #expect(pool.spotlight(day: 0).featured?.id == "one")
-        #expect(pool.spotlight(day: 1).featured?.id == "show")
-        #expect(pool.spotlight(day: 2).featured?.id == "two")
-        #expect(pool.spotlight(day: 3).featured?.id == "one")
-        #expect(pool.spotlight(day: -1).featured?.id == "two")
+        #expect(pool.spotlight(day: 0).featuredID == "one")
+        #expect(pool.spotlight(day: 1).featuredID == "show")
+        #expect(pool.spotlight(day: 2).featuredID == "two")
+        #expect(pool.spotlight(day: 3).featuredID == "one")
+        #expect(pool.spotlight(day: -1).featuredID == "two")
     }
 
     @Test("keeps the UTC day index stable across year and time zone boundaries")
@@ -96,6 +113,12 @@ struct HomeSpotlightTests {
         #expect(HomeResponse.spotlightDay(for: newYear.addingTimeInterval(86_400)) == 20_090)
         #expect(HomeResponse.spotlightDay(for: Date(timeIntervalSince1970: -0.001)) == -1)
         #expect(HomeResponse.spotlightDay(for: Date(timeIntervalSince1970: .infinity)) == 0)
+        #expect(HomeResponse.spotlightDay(for: Date(timeIntervalSince1970: 1e300)) == Int64.max)
+        #expect(HomeResponse.spotlightDay(for: Date(timeIntervalSince1970: -1e300)) == Int64.min)
+
+        let pool = feed(featured: [movieEntry("one"), movieEntry("two")])
+        #expect(pool.spotlight(day: .max).featuredID == "two")
+        #expect(pool.spotlight(day: .min).featuredID == "one")
     }
 
     @Test("separates music from video and preserves the server resume order")
@@ -112,9 +135,9 @@ struct HomeSpotlightTests {
         )
 
         let selection = pool.spotlight(day: 0)
-        #expect(selection.resume?.id == "first")
-        #expect(selection.next == nil)
-        #expect(selection.featured == nil)
+        #expect(selection.resumeID == "first")
+        #expect(selection.nextID == nil)
+        #expect(selection.featuredID == nil)
     }
 
     @Test("uses playable up next before discovery and skips completed resume positions")
@@ -130,9 +153,9 @@ struct HomeSpotlightTests {
         )
 
         let selection = pool.spotlight(day: 0)
-        #expect(selection.resume == nil)
-        #expect(selection.next?.id == "next")
-        #expect(selection.featured == nil)
+        #expect(selection.resumeID == nil)
+        #expect(selection.nextID == "next")
+        #expect(selection.featuredID == nil)
         #expect(selection.item?.id == "next")
     }
 
@@ -148,14 +171,14 @@ struct HomeSpotlightTests {
 
         for day: Int64 in [0, 1, 2, 3, 4, -1] {
             let selection = pool.spotlight(day: day)
-            #expect(selection.featured?.id == "show")
+            #expect(selection.featuredID == "show")
         }
     }
 
     @Test("returns an empty selection for empty and unplayable feeds")
     func emptyAndUnplayableFeeds() {
         let empty = feed(libraries: [])
-        #expect(empty.spotlight(day: 0).isEmpty)
+        #expect(empty.spotlight(day: 0) == .empty)
         #expect(empty.videoFeed.libraries.isEmpty)
 
         let unplayable = feed(
@@ -166,16 +189,17 @@ struct HomeSpotlightTests {
             favorites: [item("missing-favorite", missing: 1)]
         )
         let selection = unplayable.spotlight(day: 0)
-        #expect(selection.resume == nil)
-        #expect(selection.next == nil)
-        #expect(selection.featured == nil)
+        #expect(selection == .empty)
+        #expect(selection.resumeID == nil)
+        #expect(selection.nextID == nil)
+        #expect(selection.featuredID == nil)
 
         let musicOnly = feed(
             libraries: [musicLibrary],
             featured: [musicEntry("song")],
             continueWatching: [item("song", library: "music", position: 10, duration: 100)]
         )
-        #expect(musicOnly.spotlight(day: 0).isEmpty)
+        #expect(musicOnly.spotlight(day: 0) == .empty)
         #expect(musicOnly.videoFeed.libraries.isEmpty)
         #expect(musicOnly.videoFeed.featured.isEmpty)
         #expect(musicOnly.videoFeed.continueWatching.isEmpty)
@@ -189,21 +213,48 @@ struct HomeSpotlightTests {
             upNext: [item("next", library: "tv")]
         )
         let selection = pool.spotlight(day: 0)
-        #expect(selection.resume?.id == "resume")
-        #expect(selection.next == nil)
-        #expect(selection.featured == nil)
+        #expect(selection.resumeID == "resume")
+        #expect(selection.nextID == nil)
+        #expect(selection.featuredID == nil)
     }
 
-    @Test("videoFeed removes music surfaces while preserving video row order")
+    @Test("requires strict finite positive progress bounds")
+    func progressBounds() {
+        let invalid = [
+            item("zero", position: 0, duration: 100),
+            item("negative", position: -5, duration: 100),
+            item("nanPosition", position: .nan, duration: 100),
+            item("infinitePosition", position: .infinity, duration: 100),
+            item("completed", position: 100, duration: 100),
+            item("overDuration", position: 101, duration: 100),
+            item("nanDuration", position: 10, duration: .nan),
+            item("infiniteDuration", position: 10, duration: .infinity),
+            item("zeroDuration", position: 10, duration: 0),
+            item("missingDuration", position: 10),
+            item("missingPosition", duration: 100),
+        ]
+        for candidate in invalid {
+            #expect(candidate.progressFraction == nil, "\(candidate.id)")
+            #expect(candidate.remainingSeconds == nil, "\(candidate.id)")
+        }
+        let valid = item("valid", position: 25, duration: 100)
+        #expect(valid.progressFraction == 0.25)
+        #expect(valid.remainingSeconds == 75)
+    }
+
+    @Test("videoFeed removes music surfaces including up next and mixed recent rows")
     func videoFeedExcludesMusic() {
-        let movieRow = HomeLibraryRow(library: movieLibrary, recentlyAdded: [movieEntry("movie")])
+        let mixedRow = HomeLibraryRow(
+            library: movieLibrary,
+            recentlyAdded: [movieEntry("movie"), musicEntry("song-in-movie-library"), movieEntry("second")]
+        )
         let musicRow = HomeLibraryRow(library: musicLibrary, recentlyAdded: [musicEntry("song")])
         let pool = feed(
             featured: [musicEntry("song"), movieEntry("movie")],
             continueWatching: [item("resume", position: 10, duration: 100), item("song", library: "music", position: 5, duration: 60)],
-            upNext: [item("next", library: "tv")],
+            upNext: [item("next", library: "tv"), item("song", library: "music")],
             favorites: [item("song", library: "music"), item("favorite")],
-            recentlyAdded: [musicRow, movieRow]
+            recentlyAdded: [musicRow, mixedRow]
         )
 
         let video = pool.videoFeed
@@ -213,20 +264,29 @@ struct HomeSpotlightTests {
         #expect(video.upNext.map(\.id) == ["next"])
         #expect(video.favorites.map(\.id) == ["favorite"])
         #expect(video.recentlyAdded.map(\.id) == ["movies"])
+        #expect(video.recentlyAdded.first?.recentlyAdded.map(\.id) == ["movie", "second"])
         #expect(pool.libraries.count == 3)
     }
 
-    @Test("legacy spotlight properties delegate to the shared selection")
+    @Test("legacy spotlight properties keep their original behavior")
     func legacySpotlightProperties() {
-        let resumePool = feed(
-            featured: [tvEntry("show")],
-            continueWatching: [item("resume", position: 10, duration: 100)]
+        let legacyPool = feed(
+            featured: [movieEntry("movie"), tvEntry("show")],
+            continueWatching: [
+                item("song", library: "music", position: 10, duration: 100),
+                item("resume", position: 10, duration: 100),
+            ]
         )
-        #expect(resumePool.spotlightItem?.id == "resume")
-        #expect(resumePool.spotlightShow == nil)
-        #expect(resumePool.spotlightFeaturedItem == nil)
+        #expect(legacyPool.spotlightItem?.id == "song")
+        #expect(legacyPool.spotlightShow == nil)
+        #expect(legacyPool.spotlightFeaturedItem == nil)
+        #expect(legacyPool.spotlight(day: 0).resumeID == "resume")
 
-        let showPool = feed(featured: [tvEntry("show")])
+        let missingPool = feed(continueWatching: [item("missing", position: 10, duration: 100, missing: 1)])
+        #expect(missingPool.spotlightItem?.id == "missing")
+
+        let showPool = feed(featured: [movieEntry("movie"), tvEntry("show")])
+        #expect(showPool.spotlightItem == nil)
         #expect(showPool.spotlightShow?.id == "show")
         #expect(showPool.spotlightFeaturedItem == nil)
 
@@ -267,9 +327,9 @@ struct HomeSpotlightTests {
         let selection = decoded.spotlight(day: 0)
         let fraction = try #require(decoded.continueWatching.first?.progressFraction)
         #expect(abs(fraction - 1.0 / 3.0) < 0.000_001)
-        #expect(selection.resume == nil)
-        #expect(selection.next?.id == "episode-2")
-        #expect(selection.featured == nil)
+        #expect(selection.resumeID == nil)
+        #expect(selection.nextID == "episode-2")
+        #expect(selection.featuredID == nil)
         #expect(decoded.featured[1].id == "missing-film")
         #expect(decoded.videoFeed.libraries.map(\.id) == ["films", "series"])
     }

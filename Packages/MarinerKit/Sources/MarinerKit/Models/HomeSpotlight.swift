@@ -3,28 +3,25 @@ import Foundation
 /// One video spotlight selected from the home feed. Mirrors the server WebUI
 /// `selectHomeSpotlight` priority: playable continue watching, then playable
 /// up next, then an eligible featured entry rotated by UTC day.
-public struct HomeSpotlight: Sendable, Equatable {
-    public let resume: MediaItem?
-    public let next: MediaItem?
-    public let featured: LibraryEntry?
-
-    public init(
-        resume: MediaItem? = nil,
-        next: MediaItem? = nil,
-        featured: LibraryEntry? = nil
-    ) {
-        self.resume = resume
-        self.next = next
-        self.featured = featured
-    }
+public enum HomeSpotlight: Sendable, Equatable {
+    case resume(MediaItem)
+    case next(MediaItem)
+    case featured(LibraryEntry)
+    case empty
 
     public var isEmpty: Bool {
-        resume == nil && next == nil && featured == nil
+        if case .empty = self { return true }
+        return false
     }
 
     /// The item shown with resume progress or as the next episode to play.
     public var item: MediaItem? {
-        resume ?? next
+        switch self {
+        case let .resume(item), let .next(item):
+            return item
+        case .featured, .empty:
+            return nil
+        }
     }
 }
 
@@ -37,26 +34,35 @@ public extension HomeResponse {
     static func spotlightDay(for date: Date) -> Int64 {
         let seconds = date.timeIntervalSince1970
         guard seconds.isFinite else { return 0 }
-        return Int64(floor(seconds / spotlightDayLength))
+        let day = floor(seconds / spotlightDayLength)
+        return Int64(exactly: day) ?? (day < 0 ? Int64.min : Int64.max)
     }
 
-    /// Home feed with music surfaces removed, mirroring WebUI `videoFeed` when
-    /// the music surface is disabled. Video row order is preserved.
+    /// Home feed with music surfaces removed. Video row order is preserved,
+    /// and mixed recently-added rows keep only their video entries.
     var videoFeed: HomeResponse {
         let musicLibraries = Set(libraries.filter { $0.type == "music" }.map(\.id))
-        func isVideo(_ item: MediaItem) -> Bool {
+        func isVideoItem(_ item: MediaItem) -> Bool {
             !musicLibraries.contains(item.libraryId)
+        }
+        func isVideoEntry(_ entry: LibraryEntry) -> Bool {
+            if case .music = entry { return false }
+            return true
+        }
+        let recentRows = recentlyAdded.compactMap { row -> HomeLibraryRow? in
+            guard row.library.type != "music" else { return nil }
+            return HomeLibraryRow(
+                library: row.library,
+                recentlyAdded: row.recentlyAdded.filter(isVideoEntry)
+            )
         }
         return HomeResponse(
             libraries: libraries.filter { $0.type != "music" },
-            featured: featured.filter { entry in
-                if case .music = entry { return false }
-                return true
-            },
-            continueWatching: continueWatching.filter(isVideo),
-            upNext: upNext,
-            favorites: favorites.filter(isVideo),
-            recentlyAdded: recentlyAdded.filter { $0.library.type != "music" }
+            featured: featured.filter(isVideoEntry),
+            continueWatching: continueWatching.filter(isVideoItem),
+            upNext: upNext.filter(isVideoItem),
+            favorites: favorites.filter(isVideoItem),
+            recentlyAdded: recentRows
         )
     }
 
@@ -72,31 +78,25 @@ public extension HomeResponse {
             return type == "movie" || type == "tv"
         }
 
-        let resume = continueWatching.first { isVideo($0) && $0.progressFraction != nil }
-        let next = resume == nil ? upNext.first(where: isVideo) : nil
-        let eligibleFeatured: [LibraryEntry]
-        if resume == nil, next == nil {
-            eligibleFeatured = featured.filter { entry in
-                switch entry {
-                case .tv:
-                    return true
-                case let .movie(item):
-                    return isVideo(item)
-                case .music:
-                    return false
-                }
+        if let resume = continueWatching.first(where: { isVideo($0) && $0.progressFraction != nil }) {
+            return .resume(resume)
+        }
+        if let next = upNext.first(where: isVideo) {
+            return .next(next)
+        }
+        let eligibleFeatured = featured.filter { entry in
+            switch entry {
+            case .tv:
+                return true
+            case let .movie(item):
+                return isVideo(item)
+            case .music:
+                return false
             }
-        } else {
-            eligibleFeatured = []
         }
-        let selectedFeatured: LibraryEntry?
-        if eligibleFeatured.isEmpty {
-            selectedFeatured = nil
-        } else {
-            let index = Self.rotationIndex(day: day, count: eligibleFeatured.count)
-            selectedFeatured = eligibleFeatured[index]
-        }
-        return HomeSpotlight(resume: resume, next: next, featured: selectedFeatured)
+        guard !eligibleFeatured.isEmpty else { return .empty }
+        let index = Self.rotationIndex(day: day, count: eligibleFeatured.count)
+        return .featured(eligibleFeatured[index])
     }
 
     /// Selects the spotlight for an instant using its UTC day.
