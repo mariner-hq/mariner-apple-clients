@@ -18,6 +18,7 @@ struct ShowDetailView: View {
                 .padding(.bottom, 32)
         }
         .scrollIndicators(.hidden)
+        .cinemaScrollSurface()
         .marinerScreenBackground()
         .marinerDetailChrome()
         .task(id: showId) {
@@ -79,18 +80,8 @@ private struct ShowDetailContent: View {
                 client: client
             ) {
                 Button(action: onAddToCollection) {
-                    Image(systemName: "rectangle.stack.badge.plus")
-                        .font(MarinerTypography.bodySemibold)
-                        .foregroundStyle(MarinerPalette.textFoam)
-                        .frame(width: 44, height: 44)
-                        .background(
-                            RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
-                                .fill(MarinerPalette.surfaceContainer)
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
-                                .stroke(MarinerPalette.outlineVariant.opacity(0.8), lineWidth: 1)
-                        )
+                    MediaActionLabel(title: strings.collections.addToCollection, symbol: "rectangle.stack.badge.plus")
+                        .frame(maxWidth: 460)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(strings.collections.addToCollection)

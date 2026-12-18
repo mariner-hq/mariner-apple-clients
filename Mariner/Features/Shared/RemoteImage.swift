@@ -15,19 +15,31 @@ private struct DecodedArtwork: Sendable {
     let cost: Int
 }
 
+enum ArtworkRendition: String, Sendable, CaseIterable {
+    case card, backdrop, sprite
+
+    var maxPixel: Int? {
+        switch self {
+        case .card: 800
+        case .backdrop: 1920
+        case .sprite: nil // Trickplay coordinates refer to the original sheet.
+        }
+    }
+}
+
 struct ArtworkKey: Hashable, Sendable {
     let namespace: UUID
-    let isSprite: Bool
+    let rendition: ArtworkRendition
     private let digest: String
 
-    init(namespace: UUID, path: String, isSprite: Bool = false) {
+    init(namespace: UUID, path: String, rendition: ArtworkRendition = .card) {
         self.namespace = namespace
-        self.isSprite = isSprite
+        self.rendition = rendition
         digest = Data(SHA256.hash(data: Data(path.utf8))).base64EncodedString()
     }
 
     fileprivate var storageKey: NSString {
-        "\(namespace)|\(isSprite)|\(digest)" as NSString
+        "\(namespace)|\(rendition.rawValue)|\(digest)" as NSString
     }
 }
 
@@ -74,7 +86,7 @@ final class ArtworkImageLoader {
                 do {
                     try Task.checkCancellation()
                     let data = try await loader()
-                    return await decoder.decode(data, maxPixel: key.isSprite ? nil : 800)
+                    return await decoder.decode(data, maxPixel: key.rendition.maxPixel)
                 } catch {
                     return nil
                 }
@@ -134,6 +146,7 @@ struct RemoteImage: View {
     let client: MarinerClient
     var contentMode: ContentMode = .fill
     var placeholder: RemoteImagePlaceholder = .artwork
+    var rendition: ArtworkRendition = .card
 
     @State private var artwork: LoadedArtwork?
 
@@ -158,7 +171,7 @@ struct RemoteImage: View {
     }
 
     private var cacheTaskKey: ArtworkKey {
-        ArtworkKey(namespace: client.cacheNamespace, path: path?.trimmedNonEmpty ?? "")
+        ArtworkKey(namespace: client.cacheNamespace, path: path?.trimmedNonEmpty ?? "", rendition: rendition)
     }
 
     @ViewBuilder

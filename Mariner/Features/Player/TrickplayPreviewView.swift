@@ -12,7 +12,7 @@ struct TrickplayPreviewView: View {
     @State private var sprite: LoadedArtwork?
 
     private var key: ArtworkKey {
-        ArtworkKey(namespace: client.cacheNamespace, path: manifest.spriteUrl, isSprite: true)
+        ArtworkKey(namespace: client.cacheNamespace, path: manifest.spriteUrl, rendition: .sprite)
     }
 
     var body: some View {

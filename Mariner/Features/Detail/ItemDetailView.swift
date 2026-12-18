@@ -23,6 +23,7 @@ struct ItemDetailView: View {
                 .padding(.bottom, 32)
         }
         .scrollIndicators(.hidden)
+        .cinemaScrollSurface()
         .marinerScreenBackground()
         .marinerDetailChrome()
         .task(id: itemId) {
@@ -32,6 +33,9 @@ struct ItemDetailView: View {
             if expired {
                 session.handleUnauthorized(for: client)
             }
+        }
+        .onChange(of: partyStore.authExpired) { _, expired in
+            if expired { session.handleUnauthorized(for: client) }
         }
         .sheet(isPresented: $showCollectionsSheet) {
             AddToCollectionView(target: .item(itemId), client: client)
@@ -88,6 +92,7 @@ struct ItemDetailView: View {
                 showsRating: showsRating,
                 isFavorite: store.isFavorite,
                 isUpdatingFavorite: store.isUpdatingFavorite,
+                isCreatingParty: partyStore.isActing,
                 client: client,
                 onAddToCollection: { showCollectionsSheet = true },
                 onDownload: { title in
@@ -123,12 +128,20 @@ private struct ItemDetailContent: View {
     let showsRating: Bool
     let isFavorite: Bool
     let isUpdatingFavorite: Bool
+    let isCreatingParty: Bool
     let client: MarinerClient
     let onAddToCollection: () -> Void
     let onDownload: (String) -> Void
     let onWatchTogether: () -> Void
     let onToggleFavorite: () -> Void
     @Environment(\.marinerLayout) private var layout
+    @Environment(\.viewerNavigation) private var navigation
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var actionColumns: [GridItem] {
+        let count = typeSize.isAccessibilitySize ? 1 : (navigation == .full && typeSize <= .large ? 4 : 2)
+        return Array(repeating: GridItem(.flexible(), spacing: 8, alignment: .top), count: count)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: layout.density.detailSpacing) {
@@ -141,42 +154,36 @@ private struct ItemDetailContent: View {
                 posterPath: item.posterUrl,
                 client: client
             ) {
-                HStack(spacing: 10) {
+                VStack(spacing: MarinerSpacing.md) {
+                    if let progress = item.progressFraction {
+                        ProgressLine(value: progress)
+                    }
                     NavigationLink(value: AppRoute.player(item.id)) {
-                        AccentActionLabel(title: strings.common.play, systemImage: "play.fill")
+                        MediaActionLabel(title: strings.common.play, symbol: "play.fill")
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(strings.playNamed(item.displayTitle))
-                    FavoriteButton(
-                        isFavorite: isFavorite,
-                        isUpdating: isUpdatingFavorite,
-                        action: onToggleFavorite
-                    )
-                    Button(action: onAddToCollection) {
-                        Image(systemName: "rectangle.stack.badge.plus")
-                            .font(MarinerTypography.bodySemibold)
-                            .foregroundStyle(MarinerPalette.textFoam)
-                            .frame(width: 44, height: 44)
-                            .background(
-                                RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
-                                    .fill(MarinerPalette.surfaceContainer)
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
-                                    .stroke(MarinerPalette.outlineVariant.opacity(0.8), lineWidth: 1)
-                            )
+                    LazyVGrid(columns: actionColumns, spacing: 12) {
+                        FavoriteButton(isFavorite: isFavorite, isUpdating: isUpdatingFavorite, action: onToggleFavorite)
+                        if navigation == .full {
+                            DetailActionButton(title: strings.downloads.download, icon: "arrow.down.circle") {
+                                onDownload(item.displayTitle)
+                            }
+                        }
+                        DetailActionButton(title: strings.collections.addToCollection, icon: "rectangle.stack.badge.plus",
+                                           perform: onAddToCollection)
+                        if navigation == .full {
+                            DetailActionButton(title: strings.party.start, icon: "person.2", busy: isCreatingParty,
+                                               perform: onWatchTogether)
+                        }
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(strings.collections.addToCollection)
                 }
+                .frame(maxWidth: 540)
             }
 
             GenreChipRow(genres: item.genres ?? [])
 
-            if let technicalInfo {
-                PlaybackInfoSectionView(technicalInfo: technicalInfo)
-            }
-
+            CastCrewSectionView(cast: item.cast ?? [], crew: item.crew ?? [], client: client)
             TrailersSectionView(trailers: item.trailers ?? [])
 
             if !detailRows.isEmpty {
@@ -194,7 +201,9 @@ private struct ItemDetailContent: View {
                 }
             }
 
-            CastCrewSectionView(cast: item.cast ?? [], crew: item.crew ?? [], client: client)
+            if let technicalInfo {
+                PlaybackInfoSectionView(technicalInfo: technicalInfo)
+            }
         }
     }
 

@@ -16,6 +16,7 @@ struct SeasonDetailView: View {
                 .padding(.bottom, 32)
         }
         .scrollIndicators(.hidden)
+        .cinemaScrollSurface()
         .marinerScreenBackground()
         .marinerDetailChrome()
         .task(id: seasonId) {
@@ -95,12 +96,8 @@ private struct SeasonDetailContent: View {
                     VStack(spacing: 10) {
                         ForEach(episodes) { episode in
                             NavigationLink(value: AppRoute.player(episode.id)) {
-                                DetailCardView {
-                                    EpisodeRowView(
-                                        item: episode,
-                                        client: client
-                                    )
-                                }
+                                EpisodeRowView(item: episode, client: client)
+                                    .padding(.vertical, MarinerSpacing.sm)
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel(strings.playNamed(episode.displayTitle))

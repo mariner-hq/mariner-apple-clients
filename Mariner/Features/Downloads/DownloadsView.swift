@@ -8,11 +8,14 @@ struct DownloadsView: View {
     let client: MarinerClient
     @Environment(SessionStore.self) private var session
     @Environment(DownloadsStore.self) private var store
+    @Environment(\.marinerLayout) private var layout
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         ScrollView {
             content
-                .padding(.horizontal, MarinerSpacing.xl)
+                .padding(.horizontal, layout.density.screenMargin)
+                .marinerContentWidth()
                 .padding(.top, MarinerSpacing.sm)
                 .padding(.bottom, 32)
         }
@@ -50,8 +53,11 @@ struct DownloadsView: View {
                         .font(.footnote)
                         .foregroundStyle(MarinerPalette.error)
                 }
-                ForEach(store.items) { download in
-                    downloadRow(download)
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 310), spacing: layout.density.rowSpacing)],
+                          spacing: layout.density.rowSpacing) {
+                    ForEach(store.items) { download in
+                        downloadRow(download)
+                    }
                 }
             }
         }
@@ -60,7 +66,8 @@ struct DownloadsView: View {
     private func downloadRow(_ download: DownloadItem) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 12) {
-                Image(systemName: iconName(download.status))
+                Image(systemName: store.isSaved(download) ? "checkmark.circle.fill" : iconName(download.status))
+                    .font(MarinerTypography.iconTitle2)
                     .foregroundStyle(download.isFailed ? MarinerPalette.error : MarinerPalette.accent)
                     .frame(width: 42, height: 42)
                     .background(
@@ -106,24 +113,16 @@ struct DownloadsView: View {
                 }
             }
 
-            HStack(spacing: 10) {
+            let actions = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(spacing: MarinerSpacing.sm))
+                : AnyLayout(HStackLayout(spacing: MarinerSpacing.md))
+            actions {
                 if download.isReady || store.isSaved(download) {
                     if store.isSaved(download) {
                         NavigationLink {
                             PlayerView(itemId: download.mediaItemId, client: client, downloadID: download.id)
                         } label: {
-                            HStack(spacing: 6) {
-                                Image(systemName: "play.fill")
-                                Text(strings.downloads.playOffline)
-                            }
-                            .font(.footnote.weight(.semibold))
-                            .foregroundStyle(MarinerPalette.accent)
-                            .padding(.horizontal, MarinerSpacing.md)
-                            .frame(minHeight: 44)
-                            .background(
-                                RoundedRectangle(cornerRadius: MarinerRadius.chip, style: .continuous)
-                                    .fill(MarinerPalette.accent.opacity(0.12))
-                            )
+                            MediaActionLabel(title: strings.downloads.playOffline, symbol: "play.fill")
                         }
                         .buttonStyle(.plain)
                     } else if !store.downloadingIds.contains(download.id) {
@@ -159,14 +158,9 @@ struct DownloadsView: View {
             }
         }
         .padding(MarinerSpacing.compact)
-        .background(
-            RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
-                .fill(MarinerPalette.surfaceContainer)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
-                .stroke(MarinerPalette.outlineVariant.opacity(0.35), lineWidth: 1)
-        )
+        .background(LinearGradient(colors: [MarinerPalette.accent.opacity(store.isSaved(download) ? 0.13 : 0), .clear],
+                                   startPoint: .topLeading, endPoint: .bottomTrailing))
+        .modifier(ArtworkFrame())
     }
 
     private func progressFraction(_ download: DownloadItem) -> Double? {

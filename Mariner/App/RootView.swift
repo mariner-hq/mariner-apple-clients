@@ -106,6 +106,7 @@ struct MainTabView: View {
                 .tag(3)
         }
         .tint(MarinerPalette.accent)
+        .environment(\.viewerNavigation, navSet)
         .environment(downloads)
         .task {
             await home.load(client: session.client)
@@ -146,4 +147,8 @@ struct MainTabView: View {
             if expired { store.handleUnauthorized(for: session.client) }
         }
     }
+}
+
+extension EnvironmentValues {
+    @Entry var viewerNavigation: MarinerNavSet = .full
 }

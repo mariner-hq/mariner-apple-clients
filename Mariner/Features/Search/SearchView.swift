@@ -62,10 +62,11 @@ struct SearchView: View {
         .padding(.bottom, MarinerSpacing.md)
 
         if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            MarinerMessageView(
-                title: strings.search.title,
-                message: strings.search.placeholder
-            )
+            VStack(spacing: layout.density.rowSpacing) {
+                discoveryLink(strings.more.genres, icon: "film.stack", route: .genres)
+                discoveryLink(strings.more.people, icon: "person.2", route: .people)
+                discoveryLink(strings.more.collections, icon: "rectangle.stack", route: .collections)
+            }
         } else if store.isLoading {
             LoadingStateView(label: strings.common.loading)
         } else if let error = store.errorMessage {
@@ -116,7 +117,7 @@ struct SearchView: View {
                 }
                 if !results.items.isEmpty {
                     LazyVGrid(
-                        columns: [GridItem(.adaptive(minimum: layout.cards.gridMinimumWidth), spacing: layout.density.gridSpacing, alignment: .top)],
+                        columns: layout.posterColumns,
                         alignment: .leading,
                         spacing: layout.density.gridSpacing
                     ) {
@@ -148,6 +149,13 @@ struct SearchView: View {
                 }
             }
         }
+    }
+
+    private func discoveryLink(_ title: String, icon: String, route: AppRoute) -> some View {
+        NavigationLink(value: route) {
+            DestinationRow(title: title, icon: icon)
+        }
+        .buttonStyle(.plain)
     }
 }
 

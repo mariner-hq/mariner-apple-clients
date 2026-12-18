@@ -12,10 +12,10 @@ struct HomeView: View {
             ScrollView {
                 content
                     .marinerContentWidth()
-                    .padding(.top, MarinerSpacing.sm)
                     .padding(.bottom, 32)
             }
             .scrollIndicators(.hidden)
+            .cinemaScrollSurface()
             .marinerScreenBackground()
             .toolbar(.hidden, for: .navigationBar)
             .marinerDestinations(client: client)
@@ -35,7 +35,7 @@ struct HomeView: View {
     private var content: some View {
         switch store.state {
         case .idle, .loading:
-            HomeLoadingView(displayName: displayName)
+            HomeLoadingView()
         case let .failed(message):
             MarinerMessageView(
                 title: strings.home.couldNotLoad,
@@ -54,21 +54,22 @@ struct HomeView: View {
 
 private struct HomeLoadingView: View {
     @MarinerStrings private var strings
-    let displayName: String
     @Environment(\.marinerLayout) private var layout
 
     var body: some View {
         VStack(alignment: .leading, spacing: layout.density.detailSpacing) {
-            Text(strings.welcome(displayName))
-                .font(MarinerTypography.screenTitle)
-                .foregroundStyle(MarinerPalette.textFoam)
+            if layout.hero.showsSpotlight {
+                LinearGradient(colors: [MarinerPalette.surfaceContainerHigh, MarinerPalette.background],
+                               startPoint: .top, endPoint: .bottom)
+                    .frame(height: layout.hero.spotlightHeight ?? 168)
+                    .overlay {
+                        ProgressView().tint(MarinerPalette.accent)
+                    }
+            }
+            Capsule()
+                .fill(MarinerPalette.surfaceContainerHigh)
+                .frame(width: 156, height: 22)
                 .padding(.horizontal, layout.density.screenMargin)
-
-            RoundedRectangle(cornerRadius: MarinerRadius.large, style: .continuous)
-                .fill(MarinerPalette.surfaceContainer.opacity(0.7))
-                .frame(height: layout.hero.spotlightHeight ?? 220)
-                .padding(.horizontal, layout.density.screenMargin)
-                .accessibilityHidden(true)
 
             HStack(spacing: layout.density.rowSpacing) {
                 ForEach(0..<3, id: \.self) { _ in
@@ -85,9 +86,6 @@ private struct HomeLoadingView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .clipped()
 
-            ProgressView()
-                .tint(MarinerPalette.accent)
-                .padding(.horizontal, layout.density.screenMargin)
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(strings.home.loadingAccessibility)
@@ -99,11 +97,9 @@ private struct HomeFeedView: View {
     let feed: HomeResponse
     let client: MarinerClient
     let displayName: String
+    @Environment(\.viewerNavigation) private var navigation
     @Environment(\.marinerLayout) private var layout
-
-    private var spotlightID: String? {
-        feed.spotlightItem?.id ?? feed.spotlightShow?.id ?? feed.spotlightFeaturedItem?.id
-    }
+    @Environment(\.marinerShowsRatingText) private var showsRating
 
     private var hasRows: Bool {
         !feed.continueWatching.isEmpty
@@ -114,12 +110,12 @@ private struct HomeFeedView: View {
     }
 
     var body: some View {
+        let lead = layout.hero.showsSpotlight && feed.hasLibraries && feed.hasItems ? spotlight : nil
+        let cinematic = lead != nil && layout.hero == .cinema
         VStack(alignment: .leading, spacing: layout.density.sectionSpacing) {
-            Text(strings.welcome(displayName))
-                .font(MarinerTypography.screenTitle)
-                .foregroundStyle(MarinerPalette.textFoam)
-                .padding(.horizontal, layout.density.screenMargin)
-                .padding(.top, MarinerSpacing.xs)
+            if !cinematic {
+                masthead(overArt: false)
+            }
 
             if !feed.hasLibraries {
                 MarinerMessageView(
@@ -137,19 +133,16 @@ private struct HomeFeedView: View {
                     message: strings.home.nothingMessage
                 )
             } else {
-                if layout.hero.showsSpotlight, let spotlight {
-                    NavigationLink(value: spotlight.route) {
-                        SpotlightCardView(
-                            label: spotlight.label,
-                            title: spotlight.title,
-                            subtitle: spotlight.subtitle,
-                            overview: spotlight.overview,
-                            artPath: spotlight.artPath,
-                            progress: spotlight.progress,
-                            client: client
-                        )
+                if let lead {
+                    SpotlightCardView(
+                        label: lead.label, title: lead.title, subtitle: lead.subtitle,
+                        overview: lead.overview, artPath: lead.artPath,
+                        progress: lead.progress, client: client,
+                        destination: lead.route, playableID: lead.playableID
+                    )
+                    .overlay(alignment: .top) {
+                        if cinematic { masthead(overArt: true) }
                     }
-                    .buttonStyle(.plain)
                 }
 
                 rows
@@ -157,16 +150,52 @@ private struct HomeFeedView: View {
         }
     }
 
+    private func masthead(overArt: Bool) -> some View {
+        HStack(spacing: MarinerSpacing.sm) {
+            Image("PortLight").resizable().scaledToFit()
+                .frame(width: 34, height: 34)
+                .accessibilityHidden(true)
+            if overArt {
+                Text("Mariner")
+                    .font(MarinerTypography.itemTitle)
+                    .foregroundStyle(MarinerPalette.onMedia)
+            } else {
+                Text(strings.welcome(displayName))
+                    .font(MarinerTypography.itemTitle)
+                    .foregroundStyle(MarinerPalette.textFoam)
+            }
+            Spacer(minLength: 0)
+            if navigation == .full {
+                NavigationLink(value: AppRoute.search) {
+                    Image(systemName: "magnifyingglass")
+                        .font(MarinerTypography.iconHeadline)
+                        .foregroundStyle(overArt ? MarinerPalette.onMedia : MarinerPalette.textFoam)
+                        .frame(width: 44, height: 44)
+                        .background(overArt ? MarinerPalette.overlayScrim : MarinerPalette.surfaceContainer, in: Circle())
+                }
+                .accessibilityLabel(strings.more.search)
+            }
+        }
+        .padding(.horizontal, layout.density.screenMargin)
+        .padding(.vertical, MarinerSpacing.sm)
+    }
+
+    private func metadata(_ item: MediaItem) -> String? {
+        if item.episodeNumber != nil { return item.contextLabel }
+        return item.detailMetadata(showingRating: showsRating).joined(separator: " · ").trimmedNonEmpty
+    }
+
     private var spotlight: SpotlightData? {
         if let item = feed.spotlightItem {
             return SpotlightData(
                 label: strings.home.continueWatching,
                 title: item.displayTitle,
-                subtitle: item.contextLabel,
+                subtitle: metadata(item),
                 overview: item.overview,
                 artPath: item.backdropUrl ?? item.posterUrl,
                 progress: item.progressFraction,
-                route: AppRoute(item: item)
+                route: AppRoute(item: item),
+                playableID: item.missingSince == nil && item.albumId == nil ? item.id : nil
             )
         }
         if let show = feed.spotlightShow {
@@ -184,11 +213,12 @@ private struct HomeFeedView: View {
             return SpotlightData(
                 label: strings.home.featured,
                 title: movie.displayTitle,
-                subtitle: movie.contextLabel,
+                subtitle: metadata(movie),
                 overview: movie.overview,
                 artPath: movie.backdropUrl ?? movie.posterUrl,
                 progress: nil,
-                route: AppRoute(item: movie)
+                route: AppRoute(item: movie),
+                playableID: movie.missingSince == nil ? movie.id : nil
             )
         }
         return nil
@@ -196,7 +226,7 @@ private struct HomeFeedView: View {
 
     @ViewBuilder
     private var rows: some View {
-        let promotedID = layout.hero.showsSpotlight ? spotlightID : nil
+        let promotedID = layout.hero.showsSpotlight ? feed.spotlightItem?.id : nil
 
         let continueWatching = feed.continueWatching.filter { $0.id != promotedID }
         if !continueWatching.isEmpty {
@@ -208,7 +238,7 @@ private struct HomeFeedView: View {
             }
         }
 
-        let upNext = feed.upNext.filter { $0.id != promotedID }
+        let upNext = feed.upNext
         if !upNext.isEmpty {
             MediaRowView(title: strings.home.upNext, items: upNext) { item in
                 NavigationLink(value: AppRoute(item: item)) {
@@ -218,7 +248,8 @@ private struct HomeFeedView: View {
             }
         }
 
-        let featured = feed.featured.filter { $0.id != promotedID }
+        let featuredID = layout.hero.showsSpotlight ? (feed.spotlightShow?.id ?? feed.spotlightFeaturedItem?.id) : nil
+        let featured = feed.featured.filter { $0.id != featuredID }
         if !featured.isEmpty {
             MediaRowView(title: strings.home.featured, items: featured) { entry in
                 NavigationLink(value: AppRoute(entry: entry)) {
@@ -261,4 +292,5 @@ private struct SpotlightData {
     let artPath: String?
     let progress: Double?
     let route: AppRoute
+    var playableID: String?
 }

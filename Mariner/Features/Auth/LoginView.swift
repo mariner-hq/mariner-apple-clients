@@ -30,14 +30,25 @@ struct LoginView: View {
         ZStack {
             MarinerPalette.maritimeGradient
                 .ignoresSafeArea()
+            RadialGradient(colors: [MarinerPalette.accent.opacity(0.19), .clear],
+                           center: UnitPoint(x: 0.5, y: 0.15), startRadius: 4, endRadius: 310)
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
 
             ScrollView {
                 VStack(spacing: 28) {
                     header
                     form
+                        .padding(MarinerSpacing.xl)
+                        .background(MarinerPalette.surfaceContainer.opacity(0.72),
+                                    in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                                .strokeBorder(MarinerPalette.textFoam.opacity(0.09))
+                        }
                 }
-                .padding(.horizontal, MarinerSpacing.xxl)
-                .padding(.top, 64)
+                .padding(.horizontal, MarinerSpacing.lg)
+                .padding(.top, 40)
                 .padding(.bottom, 40)
                 .frame(maxWidth: 480)
                 .frame(maxWidth: .infinity)

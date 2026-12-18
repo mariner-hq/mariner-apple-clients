@@ -14,7 +14,7 @@ struct AccountProfileCard: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 16) {
                 Button(action: onAvatarTap) {
                     Group {
@@ -41,7 +41,7 @@ struct AccountProfileCard: View {
                     Text(user.effectiveDisplayName)
                         .font(MarinerTypography.sectionTitle)
                         .foregroundStyle(MarinerPalette.textFoam)
-                        .lineLimit(1)
+                        .fixedSize(horizontal: false, vertical: true)
                     Text("@\(user.username)")
                         .font(.subheadline)
                         .foregroundStyle(MarinerPalette.textMuted)
@@ -62,14 +62,8 @@ struct AccountProfileCard: View {
                 Spacer(minLength: 0)
             }
             .padding(MarinerSpacing.lg)
-            .background(
-                RoundedRectangle(cornerRadius: MarinerRadius.large, style: .continuous)
-                    .fill(MarinerPalette.surfaceContainer)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: MarinerRadius.large, style: .continuous)
-                    .stroke(MarinerPalette.outlineVariant.opacity(0.35), lineWidth: 1)
-            )
+            .background(LinearGradient(colors: [MarinerPalette.accent.opacity(0.16), .clear],
+                                       startPoint: .topLeading, endPoint: .bottomTrailing))
 
             VStack(spacing: 0) {
                 infoRow(label: strings.account.server, value: serverURL.absoluteString)
@@ -84,15 +78,8 @@ struct AccountProfileCard: View {
                     value: user.isAdmin ? strings.account.administrator : strings.account.viewer
                 )
             }
-            .background(
-                RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
-                    .fill(MarinerPalette.surfaceContainer)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
-                    .stroke(MarinerPalette.outlineVariant.opacity(0.35), lineWidth: 1)
-            )
         }
+        .modifier(ArtworkFrame())
     }
 
     private func infoRow(label: String, value: String) -> some View {

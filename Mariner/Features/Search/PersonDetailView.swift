@@ -92,7 +92,7 @@ struct PersonDetailView: View {
             )
         } else {
             LazyVGrid(
-                columns: [GridItem(.adaptive(minimum: layout.cards.gridMinimumWidth), spacing: layout.density.gridSpacing, alignment: .top)],
+                columns: layout.posterColumns,
                 alignment: .leading,
                 spacing: layout.density.gridSpacing
             ) {

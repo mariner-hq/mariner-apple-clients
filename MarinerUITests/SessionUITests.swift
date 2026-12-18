@@ -42,33 +42,45 @@ final class SessionUITests: XCTestCase {
         password.tap()
         password.typeText("demo123\n")
 
-        let tabs = app.tabBars.buttons
         requireElement(app.staticTexts["No libraries yet"])
         requireElement(app.staticTexts["Welcome back, Fixture Viewer"])
         // Relaunch before navigation so the system Save Password sheet cannot
         // intercept tab gestures. Only authenticated /auth/me returns this name.
         app.terminate()
         app.launch()
-        requireElement(app.staticTexts["Welcome back, Restored Viewer"])
-        requireElement(app.staticTexts["No libraries yet"])
-        XCTAssertLessThan(tabs["Home"].frame.midX, tabs["Account"].frame.midX)
-        select(tabs["Libraries"])
-        requireElement(app.staticTexts["Add a library in the Mariner web app to get started."])
+        requireElement(app.buttons["Play Interstellar"])
+        // iPad exposes its floating tab items outside the phone's tab bar.
+        let tabs = app.tabBars.firstMatch.exists ? app.tabBars.buttons : app.descendants(matching: .any)
+        let details = app.buttons["Details"]
+        requireElement(details)
+        capture("Home")
+        details.tap()
+        requireElement(app.buttons["Watch together"])
+        requireElement(app.buttons["Download"])
+        capture("Movie")
+        app.navigationBars.buttons.firstMatch.tap()
+        requireElement(details)
+        XCTAssertLessThan(tabs["Home"].firstMatch.frame.midX, tabs["Account"].firstMatch.frame.midX)
+        select(tabs["Libraries"].firstMatch)
+        requireElement(app.buttons.containing(NSPredicate(format: "label CONTAINS 'Cinema'")).firstMatch)
         try audit(app)
-        select(tabs["Account"])
+        select(tabs["Account"].firstMatch)
         requireElement(app.staticTexts["Restored Viewer"])
 
         app.terminate()
         app.launchArguments = ["-AppleLanguages", "(ar)", "-AppleLocale", "ar_SA"]
         app.launch()
         requireElement(app.staticTexts["Restored Viewer"])
-        requireElement(tabs["الحساب"])
-        XCTAssertTrue(tabs["الحساب"].isSelected)
-        XCTAssertGreaterThan(tabs["الرئيسية"].frame.midX, tabs["الحساب"].frame.midX)
-        select(tabs["المكتبات"])
-        requireElement(app.staticTexts["لا توجد مكتبات بعد"])
+        requireElement(tabs["الحساب"].firstMatch)
+        XCTAssertTrue(tabs["الحساب"].firstMatch.isSelected)
+        XCTAssertGreaterThan(tabs["الرئيسية"].firstMatch.frame.midX, tabs["الحساب"].firstMatch.frame.midX)
+        select(tabs["الرئيسية"].firstMatch)
+        requireElement(app.buttons.containing(NSPredicate(format: "label CONTAINS 'Interstellar'")).firstMatch)
+        capture("Arabic Home")
+        select(tabs["المكتبات"].firstMatch)
+        requireElement(app.buttons.containing(NSPredicate(format: "label CONTAINS 'Cinema'")).firstMatch)
         try audit(app)
-        select(tabs["الحساب"])
+        select(tabs["الحساب"].firstMatch)
         let signOut = app.buttons["تسجيل الخروج"]
         for _ in 0..<10 {
             if signOut.isHittable { break }
@@ -88,6 +100,13 @@ final class SessionUITests: XCTestCase {
         XCTAssertGreaterThan(username.frame.height, standardHeight)
         XCTAssertFalse(app.tabBars.firstMatch.exists)
         XCTAssertEqual(server.value as? String, address)
+    }
+
+    private func capture(_ name: String) {
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
     }
 
     private func select(_ tab: XCUIElement) {

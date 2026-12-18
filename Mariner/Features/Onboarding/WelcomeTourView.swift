@@ -17,14 +17,27 @@ struct WelcomeTourView: View {
     }
 
     var body: some View {
-        VStack(spacing: 24) {
+        ScrollView {
+            tour
+                .frame(maxWidth: 480)
+                .padding(MarinerSpacing.xxl)
+                .frame(maxWidth: .infinity)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .background(MarinerPalette.maritimeGradient.ignoresSafeArea())
+    }
+
+    private var tour: some View {
+        VStack(spacing: MarinerSpacing.xxl) {
             Spacer(minLength: 12)
             Image("PortLight")
                 .resizable()
                 .scaledToFit()
-                .frame(width: 72, height: 72)
+                .frame(width: 96, height: 96)
+                .shadow(color: MarinerPalette.accent.opacity(0.3), radius: 32)
+                .accessibilityHidden(true)
             Text(strings.tour.title)
-                .font(MarinerTypography.screenTitle)
+                .font(MarinerTypography.hero)
                 .foregroundStyle(MarinerPalette.textFoam)
                 .multilineTextAlignment(.center)
 
@@ -33,6 +46,7 @@ struct WelcomeTourView: View {
                 .foregroundStyle(MarinerPalette.accent)
                 .frame(width: 76, height: 76)
                 .background(Circle().fill(MarinerPalette.accent.opacity(0.12)))
+                .accessibilityHidden(true)
 
             Text(steps[step].title)
                 .font(.title3.weight(.semibold))
@@ -48,9 +62,9 @@ struct WelcomeTourView: View {
 
             HStack(spacing: 8) {
                 ForEach(steps.indices, id: \.self) { index in
-                    Circle()
+                    Capsule()
                         .fill(index == step ? MarinerPalette.accent : MarinerPalette.outlineVariant)
-                        .frame(width: 8, height: 8)
+                        .frame(width: index == step ? 24 : 8, height: 8)
                 }
             }
 
@@ -65,15 +79,8 @@ struct WelcomeTourView: View {
                         step += 1
                     }
                 }
-                .buttonStyle(SecondaryButtonStyle())
-                .overlay(
-                    RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
-                        .stroke(MarinerPalette.accent.opacity(0.8), lineWidth: 1)
-                )
+                .buttonStyle(PrimaryButtonStyle())
             }
         }
-        .padding(MarinerSpacing.xxl)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(MarinerPalette.background.ignoresSafeArea())
     }
 }

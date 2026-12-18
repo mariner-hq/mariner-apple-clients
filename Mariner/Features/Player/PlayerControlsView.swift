@@ -2,8 +2,7 @@ import MarinerKit
 import SwiftUI
 
 /// Overlay controls for the video player: title bar, scrubber, skip and
-/// play/pause. All actions go through `PlayerModel`; the view holds only the
-/// short-lived drag value.
+/// play/pause. The player owns transport; chrome visibility is local to this view.
 struct PlayerControlsView: View {
     @MarinerStrings private var strings
     let model: PlayerModel
@@ -14,6 +13,17 @@ struct PlayerControlsView: View {
 
     @Environment(\.marinerLayout) private var layout
     @State private var scrubValue: Double?
+    @State private var hidden = false
+    @State private var interaction = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
+    @Environment(\.scenePhase) private var scenePhase
+
+    private var canFade: Bool {
+        model.phase == .ready && model.isPlaying && !model.isBuffering &&
+            scrubValue == nil && !voiceOver && !switchControl && scenePhase == .active
+    }
 
     private var displayedSeconds: Double {
         scrubValue ?? model.position
@@ -21,6 +31,12 @@ struct PlayerControlsView: View {
 
     var body: some View {
         ZStack {
+            if canFade {
+                Color.clear
+                    .contentShape(Rectangle())
+                    .onTapGesture { hidden.toggle() }
+                    .accessibilityHidden(true)
+            }
             VStack(spacing: 0) {
                 topBar
                     .background(chromeBarBackground(isTop: true))
@@ -41,8 +57,23 @@ struct PlayerControlsView: View {
                 bottomBar
                     .background(chromeBarBackground(isTop: false))
             }
+            .simultaneousGesture(TapGesture().onEnded { interaction += 1 })
+            .opacity(hidden && canFade ? 0 : 1)
+            .allowsHitTesting(!hidden || !canFade)
+            .accessibilityHidden(hidden && canFade)
         }
         .foregroundStyle(MarinerPalette.onMedia)
+        .animation(layout.motion.animation(.easeOut(duration: 0.2), reduceMotion: reduceMotion), value: hidden)
+        .onChange(of: canFade) { _, allowed in
+            if !allowed { hidden = false }
+        }
+        .task(id: canFade && !hidden ? interaction : nil) {
+            guard canFade, !hidden else { return }
+            do {
+                try await Task.sleep(for: .seconds(4))
+                hidden = true
+            } catch { return }
+        }
     }
 
     private var topBar: some View {
@@ -122,7 +153,7 @@ struct PlayerControlsView: View {
             }
             .foregroundStyle(MarinerPalette.onMedia.opacity(0.85))
 
-            HStack(spacing: 12) {
+            HStack(spacing: 4) {
                 transportButton(
                     systemName: "gobackward.10",
                     label: strings.player.goBack10

@@ -37,7 +37,7 @@ Mariner/                    iOS app target (SwiftUI, Swift 6 strict concurrency)
                             Activity, Favorites, More, Meta, Onboarding, Shared
   Resources/                Info.plist, Assets.xcassets (AppIcon, Port Light, colors)
 MarinerTests/               iOS app-level Swift Testing target (artwork pipeline, view smoke)
-MarinerUITests/             Native XCUITest journeys on disposable iPhone simulators
+MarinerUITests/             Native XCUITest journeys and populated screen captures on disposable simulators
 Packages/MarinerKit/        Shared Swift package for iOS / macOS / tvOS
   Sources/MarinerKit/
     API/                    MarinerClient (only networking boundary), ServerAddress, errors

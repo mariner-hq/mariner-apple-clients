@@ -36,60 +36,43 @@ struct DetailHeroView<Actions: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: layout.density.textSpacing + 8) {
-            if layout.chrome.showsBackdropArtwork {
-                cinemaHeader
+            if layout.chrome.showsBackdropArtwork, layout.hero == .cinema, let path = backdropPath?.trimmedNonEmpty {
+                CinemaStage(path: path, client: client) { identity }
             } else {
                 flatHeader
             }
 
+            actions()
+                .padding(.horizontal, layout.density.screenMargin)
+
             if let overview = overview?.trimmedNonEmpty {
                 Text(overview)
                     .font(.body)
+                    .lineSpacing(3)
                     .foregroundStyle(MarinerPalette.onSurfaceVariant)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, layout.density.screenMargin)
             }
 
-            actions()
-                .padding(.horizontal, layout.density.screenMargin)
         }
     }
 
-    private var cinemaHeader: some View {
-        ZStack(alignment: .bottomLeading) {
-            RemoteImage(path: backdropPath ?? posterPath, client: client, contentMode: .fill)
-                .frame(height: 280)
-                .frame(maxWidth: .infinity)
-                .clipped()
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
-            LinearGradient(
-                colors: [
-                    MarinerPalette.background.opacity(0.15),
-                    MarinerPalette.background.opacity(0.55),
-                    MarinerPalette.background,
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-
-            HStack(alignment: .bottom, spacing: 14) {
-                posterImage
-                titleBlock
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, layout.density.screenMargin)
-            .padding(.bottom, MarinerSpacing.xs)
+    private var identity: some View {
+        let stack = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: MarinerSpacing.md))
+            : AnyLayout(HStackLayout(alignment: .bottom, spacing: MarinerSpacing.lg))
+        return stack {
+            posterImage
+            titleBlock
         }
-        .frame(height: 280)
-        .clipped()
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var flatHeader: some View {
-        HStack(alignment: .bottom, spacing: 14) {
-            posterImage
-            titleBlock
-            Spacer(minLength: 0)
-        }
+        identity
         .padding(layout.density.screenMargin)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
@@ -107,17 +90,11 @@ struct DetailHeroView<Actions: View>: View {
     }
 
     private var posterImage: some View {
-        RemoteImage(path: posterPath ?? backdropPath, client: client)
-            .frame(width: 96, height: 144)
-            .clipShape(RoundedRectangle(cornerRadius: MarinerRadius.small, style: .continuous))
-            .background(
-                RoundedRectangle(cornerRadius: MarinerRadius.small, style: .continuous)
-                    .fill(MarinerPalette.surfaceContainer)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: MarinerRadius.small, style: .continuous)
-                    .stroke(MarinerPalette.outlineVariant.opacity(0.45), lineWidth: 1)
-            )
+        RemoteImage(path: posterPath, client: client)
+            .frame(width: sizeClass == .regular ? 136 : 96, height: sizeClass == .regular ? 204 : 144)
+            .modifier(ArtworkFrame())
+            .shadow(color: MarinerPalette.overlayScrim.opacity(0.35), radius: 10, y: 5)
+            .accessibilityHidden(true)
     }
 
     private var titleBlock: some View {
@@ -129,9 +106,9 @@ struct DetailHeroView<Actions: View>: View {
                     .foregroundStyle(MarinerPalette.accent)
             }
             Text(title)
-                .font(MarinerTypography.screenTitle)
+                .font(sizeClass == .regular ? MarinerTypography.hero : MarinerTypography.screenTitle)
                 .foregroundStyle(MarinerPalette.textFoam)
-                .lineLimit(3)
+                .accessibilityAddTraits(.isHeader)
                 .fixedSize(horizontal: false, vertical: true)
             if !metadata.isEmpty {
                 Text(metadata.joined(separator: " · "))
@@ -175,7 +152,8 @@ struct DetailSectionView<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: layout.density.rowSpacing) {
             Text(title)
-                .font(MarinerTypography.sectionTitle)
+                .font(MarinerTypography.itemTitle)
+                .accessibilityAddTraits(.isHeader)
                 .foregroundStyle(MarinerPalette.textFoam)
             content()
         }
@@ -397,35 +375,42 @@ private struct CastCardView: View {
     }
 }
 
-/// One episode row for season pages. Playback controls arrive with the player.
+/// A direct playback destination on season pages.
 struct EpisodeRowView: View {
     @MarinerStrings private var strings
     let item: MediaItem
     let client: MarinerClient
     var showsRating: Bool?
     @Environment(\.marinerShowsRatingText) private var showsRatingByDefault
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
+        let stack = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: MarinerSpacing.md))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: MarinerSpacing.md))
+        stack {
             ZStack(alignment: .bottom) {
-                RemoteImage(path: item.posterUrl ?? item.backdropUrl, client: client)
-                    .frame(width: 118, height: 66)
-                    .clipped()
+                RemoteImage(path: item.backdropUrl ?? item.posterUrl, client: client)
+                    .aspectRatio(16.0 / 9, contentMode: .fit)
+                    .overlay {
+                        Image(systemName: "play.fill")
+                            .font(MarinerTypography.iconBody)
+                            .foregroundStyle(MarinerPalette.onMedia)
+                            .padding(MarinerSpacing.ten)
+                            .background(MarinerPalette.overlayScrim, in: Circle())
+                            .accessibilityHidden(true)
+                    }
                 if let progress = item.progressFraction {
                     ProgressLine(value: progress)
                         .padding(.horizontal, MarinerSpacing.xs)
                         .padding(.bottom, MarinerSpacing.xs)
                 }
             }
-            .frame(width: 118, height: 66)
-            .clipShape(RoundedRectangle(cornerRadius: MarinerRadius.small, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: MarinerRadius.small, style: .continuous)
-                    .stroke(MarinerPalette.outlineVariant.opacity(0.4), lineWidth: 1)
-            )
+            .frame(maxWidth: typeSize.isAccessibilitySize ? .infinity : 146)
+            .modifier(ArtworkFrame())
 
             VStack(alignment: .leading, spacing: 3) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                VStack(alignment: .leading, spacing: 4) {
                     if let episode = item.episodeNumber {
                         Text(strings.episodeNumber(episode))
                             .font(.caption.weight(.semibold))
@@ -450,12 +435,9 @@ struct EpisodeRowView: View {
                         .multilineTextAlignment(.leading)
                 }
             }
-            Spacer(minLength: 0)
-            Image(systemName: "play.circle.fill")
-                .font(MarinerTypography.iconTitle2Regular)
-                .foregroundStyle(MarinerPalette.accent)
-                .accessibilityHidden(true)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityLabel(accessibilityLabel)
     }
@@ -485,12 +467,8 @@ struct SeasonRowView: View {
     var body: some View {
         HStack(spacing: 12) {
             RemoteImage(path: season.posterUrl ?? season.backdropUrl, client: client)
-                .frame(width: 64, height: 96)
-                .clipShape(RoundedRectangle(cornerRadius: MarinerRadius.small, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: MarinerRadius.small, style: .continuous)
-                        .stroke(MarinerPalette.outlineVariant.opacity(0.4), lineWidth: 1)
-                )
+                .frame(width: 84, height: 126)
+                .modifier(ArtworkFrame())
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(season.displayTitle)
@@ -510,86 +488,61 @@ struct SeasonRowView: View {
                 }
             }
             Spacer(minLength: 0)
-            Image(systemName: "chevron.right")
+            Image(systemName: "chevron.forward")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(MarinerPalette.textMuted)
                 .accessibilityHidden(true)
         }
-        .padding(layout.density.rowSpacing)
+        .padding(.vertical, MarinerSpacing.xs)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
-                .fill(MarinerPalette.surfaceContainer)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
-                .stroke(
-                    MarinerPalette.outlineVariant.opacity(layout.chrome.usesSolidChrome ? 0.65 : 0.35),
-                    lineWidth: 1
-                )
-        )
+        .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
 }
 
-/// Accent pill used for a primary navigation action (for example Play).
-struct AccentActionLabel: View {
+struct DetailActionButton: View {
     let title: String
-    let systemImage: String
+    let icon: String
+    var busy = false
+    let perform: () -> Void
     @Environment(\.marinerLayout) private var layout
 
     var body: some View {
-        Label(title, systemImage: systemImage)
-            .font(MarinerTypography.subheadlineSemibold)
-            .foregroundStyle(MarinerPalette.onPrimary)
-            .padding(.horizontal, layout.density.rowSpacing + 4)
-            .frame(minHeight: max(44, layout.targets.minimumTargetHeight))
-            .background(
-                RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
-                    .fill(MarinerPalette.accent)
-            )
+        Button(action: perform) {
+            VStack(spacing: MarinerSpacing.xs) {
+                Group {
+                    if busy { ProgressView() } else { Image(systemName: icon) }
+                }
+                .font(MarinerTypography.iconTitle2Regular)
+                .frame(minHeight: 32)
+                Text(title)
+                    .font(MarinerTypography.captionSemibold)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .foregroundStyle(MarinerPalette.textFoam)
+            .frame(maxWidth: .infinity, minHeight: max(52, layout.targets.minimumTargetHeight))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(busy)
+        .accessibilityLabel(title)
     }
 }
 
-/// Watchlist toggle with pending and error-safe behavior owned by the caller.
 struct FavoriteButton: View {
     @MarinerStrings private var strings
     let isFavorite: Bool
     let isUpdating: Bool
     let action: () -> Void
-    @Environment(\.marinerLayout) private var layout
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                if isUpdating {
-                    ProgressView()
-                        .controlSize(.small)
-                        .tint(isFavorite ? MarinerPalette.onPrimary : MarinerPalette.textFoam)
-                } else {
-                    Image(systemName: isFavorite ? "heart.fill" : "heart")
-                        .font(MarinerTypography.footnoteSemibold)
-                }
-                Text(isFavorite ? strings.common.favorited : strings.common.favorite)
-                    .font(MarinerTypography.subheadlineSemibold)
-            }
-            .foregroundStyle(isFavorite ? MarinerPalette.onPrimary : MarinerPalette.textFoam)
-            .padding(.horizontal, layout.density.rowSpacing + 4)
-            .frame(minHeight: max(44, layout.targets.minimumTargetHeight))
-            .background(
-                RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
-                    .fill(isFavorite ? MarinerPalette.accent : MarinerPalette.surfaceContainer)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
-                    .stroke(
-                        isFavorite ? MarinerPalette.accent.opacity(0) : MarinerPalette.outlineVariant.opacity(0.8),
-                        lineWidth: layout.focus.borderWidth
-                    )
-            )
-        }
-        .buttonStyle(.plain)
-        .disabled(isUpdating)
+        DetailActionButton(
+            title: isFavorite ? strings.common.favorited : strings.common.favorite,
+            icon: isFavorite ? "heart.fill" : "heart",
+            busy: isUpdating,
+            perform: action
+        )
         .accessibilityLabel(isFavorite ? strings.common.removeFavorite : strings.common.addFavorite)
     }
 }

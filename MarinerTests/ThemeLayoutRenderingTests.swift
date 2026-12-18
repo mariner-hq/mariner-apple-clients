@@ -1,6 +1,7 @@
 import MarinerKit
 import SwiftUI
 import Testing
+import UIKit
 @testable import Mariner
 
 @Suite("Theme layout rendering smoke")
@@ -87,7 +88,7 @@ struct ThemeLayoutRenderingTests {
     }
 
     @Test("spotlight renders for cinema and simple hero roles")
-    func spotlightRendersForHeroRoles() {
+    func spotlightRendersForHeroRoles() throws {
         let client = MarinerClient(baseURL: URL(fileURLWithPath: "/"))
         for hero in ["cinema", "simple"] {
             let theme = snapshot(layout: ThemeLayout(density: "spacious", hero: hero))
@@ -98,12 +99,25 @@ struct ThemeLayoutRenderingTests {
                 overview: "A calm maritime story.",
                 artPath: nil,
                 progress: 0.25,
-                client: client
+                client: client,
+                destination: .item("movie"),
+                playableID: "movie"
             )
             .marinerThemeContext(theme)
-            let size = renderedSize(view, width: 390, height: 420)
-            #expect(size != nil)
-            #expect((size?.width ?? 0) == 390)
+            func render(_ size: DynamicTypeSize) throws -> UIImage {
+                let content = view
+                    .environment(\.dynamicTypeSize, size)
+                    .frame(width: 375)
+                    .background(MarinerPalette.background)
+                return try #require(ImageRenderer(content: content).uiImage)
+            }
+            let standard = try render(.large)
+            let accessible = try render(.accessibility3)
+            #expect(standard.size.width == 375)
+            #expect(accessible.size.width == standard.size.width)
+            #expect(accessible.size.height > standard.size.height + 44)
+            let png = try #require(accessible.pngData())
+            Attachment.record(png, named: "\(hero)-accessible.png")
         }
     }
 

@@ -47,12 +47,8 @@ struct PartiesView: View {
                     NavigationLink(value: AppRoute.party(id: summary.id)) {
                         HStack(spacing: 12) {
                             RemoteImage(path: summary.posterUrl, client: client)
-                                .frame(width: 52, height: 76)
-                                .clipShape(RoundedRectangle(cornerRadius: MarinerRadius.small, style: .continuous))
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: MarinerRadius.small, style: .continuous)
-                                        .stroke(MarinerPalette.outlineVariant.opacity(0.35), lineWidth: 1)
-                                )
+                                .frame(width: 80, height: 120)
+                                .modifier(ArtworkFrame())
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(summary.itemTitle)
                                     .font(MarinerTypography.bodySemibold)
@@ -85,20 +81,13 @@ struct PartiesView: View {
                                 }
                             }
                             Spacer(minLength: 0)
-                            Image(systemName: "chevron.right")
+                            Image(systemName: "chevron.forward")
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(MarinerPalette.textMuted)
                                 .accessibilityHidden(true)
                         }
-                        .padding(MarinerSpacing.md)
-                        .background(
-                            RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
-                                .fill(MarinerPalette.surfaceContainer)
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
-                                .stroke(MarinerPalette.outlineVariant.opacity(0.35), lineWidth: 1)
-                        )
+                        .padding(.vertical, MarinerSpacing.sm)
+                        .contentShape(Rectangle())
                         .accessibilityElement(children: .combine)
                     }
                     .buttonStyle(.plain)

@@ -1,8 +1,7 @@
 import MarinerKit
 import SwiftUI
 
-/// Lists the libraries the signed-in viewer can access. Each row pushes the
-/// shared browse grid scoped to that library.
+/// Build library covers from the existing feed, without a browse call per tile.
 struct LibrariesView: View {
     @MarinerStrings private var strings
     let store: HomeStore
@@ -32,7 +31,8 @@ struct LibrariesView: View {
     private var content: some View {
         VStack(alignment: .leading, spacing: layout.density.detailSpacing) {
             Text(strings.libraries.title)
-                .font(MarinerTypography.screenTitle)
+                .font(MarinerTypography.hero)
+                .accessibilityAddTraits(.isHeader)
                 .foregroundStyle(MarinerPalette.textFoam)
                 .padding(.top, MarinerSpacing.xs)
 
@@ -56,10 +56,11 @@ struct LibrariesView: View {
                         message: strings.libraries.noLibrariesMessage
                     )
                 } else {
-                    LazyVStack(spacing: layout.density.rowSpacing) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: layout.density.gridSpacing)],
+                              spacing: layout.density.gridSpacing) {
                         ForEach(feed.libraries) { library in
                             NavigationLink(value: AppRoute(library: library)) {
-                                LibraryRow(library: library)
+                                LibraryCover(library: library, artwork: cover(for: library, in: feed), client: client)
                             }
                             .buttonStyle(.plain)
                         }
@@ -68,11 +69,18 @@ struct LibrariesView: View {
             }
         }
     }
+
+    private func cover(for library: MediaLibrary, in feed: HomeResponse) -> String? {
+        let entries = feed.recentlyAdded.first { $0.id == library.id }?.recentlyAdded ?? []
+        return entries.lazy.compactMap { $0.backdropUrl?.trimmedNonEmpty }.first
+    }
 }
 
-private struct LibraryRow: View {
+private struct LibraryCover: View {
     @MarinerStrings private var strings
     let library: MediaLibrary
+    let artwork: String?
+    let client: MarinerClient
     @Environment(\.marinerLayout) private var layout
 
     private var iconName: String {
@@ -85,44 +93,35 @@ private struct LibraryRow: View {
     }
 
     var body: some View {
-        HStack(spacing: 14) {
+        let hasCover = artwork != nil && layout.chrome.showsBackdropArtwork
+        VStack(alignment: .leading, spacing: MarinerSpacing.sm) {
             Image(systemName: iconName)
-                .font(MarinerTypography.heading)
-                .foregroundStyle(MarinerPalette.accent)
-                .frame(width: 42, height: 42)
-                .background(
-                    RoundedRectangle(cornerRadius: MarinerRadius.chip, style: .continuous)
-                        .fill(MarinerPalette.accent.opacity(0.12))
-                )
+                .font(MarinerTypography.iconHeadline)
+                .padding(MarinerSpacing.ten)
+                .background(hasCover ? MarinerPalette.overlayScrim : MarinerPalette.surfaceContainerHigh, in: Circle())
                 .accessibilityHidden(true)
-
-            VStack(alignment: .leading, spacing: 3) {
+            Spacer(minLength: hasCover ? 38 : 8)
+            HStack {
                 Text(library.name)
-                    .font(MarinerTypography.bodySemibold)
-                    .foregroundStyle(MarinerPalette.textFoam)
-                    .lineLimit(1)
-                Text(subtitle)
-                    .font(.footnote)
-                    .foregroundStyle(MarinerPalette.textMuted)
+                    .font(MarinerTypography.itemTitle)
+                    .multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.forward")
+                    .font(MarinerTypography.iconHeadline)
+                    .accessibilityHidden(true)
             }
-            Spacer(minLength: 0)
-            Image(systemName: "chevron.right")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(MarinerPalette.textMuted)
-                .accessibilityHidden(true)
+            Text(subtitle).font(MarinerTypography.subheadline)
         }
-        .padding(layout.density.cardPadding)
-        .background(
-            RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
-                .fill(MarinerPalette.surfaceContainer)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
-                .stroke(
-                    MarinerPalette.outlineVariant.opacity(layout.chrome.usesSolidChrome ? 0.65 : 0.35),
-                    lineWidth: layout.focus.borderWidth
-                )
-        )
+        .foregroundStyle(hasCover ? MarinerPalette.onMedia : MarinerPalette.textFoam)
+        .padding(layout.density.screenMargin)
+        .background {
+            if hasCover {
+                RemoteImage(path: artwork, client: client)
+                    .overlay(LinearGradient(colors: [.clear, MarinerPalette.overlayScrim, MarinerPalette.overlayScrim],
+                                            startPoint: .top, endPoint: .bottom))
+            }
+        }
+        .modifier(ArtworkFrame())
         .accessibilityElement(children: .combine)
     }
 

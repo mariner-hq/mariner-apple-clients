@@ -27,7 +27,8 @@ struct AccountView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
                     Text(strings.account.title)
-                        .font(MarinerTypography.screenTitle)
+                        .font(MarinerTypography.hero)
+                        .accessibilityAddTraits(.isHeader)
                         .foregroundStyle(MarinerPalette.textFoam)
                         .padding(.top, MarinerSpacing.xs)
 
@@ -46,10 +47,6 @@ struct AccountView: View {
                     if let stats = account.stats {
                         AccountStatsCard(stats: stats)
                     }
-
-                    editProfileCard
-
-                    changePasswordCard
 
                     NavigationLink {
                         PreferencesView(client: session.client)
@@ -84,6 +81,10 @@ struct AccountView: View {
                     appearanceCard
 
                     languageCard
+
+                    editProfileCard
+
+                    changePasswordCard
 
                     AccountDevicesCard(client: session.client) {
                         store.handleUnauthorized(for: session.client)

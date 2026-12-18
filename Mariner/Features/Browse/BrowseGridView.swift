@@ -33,7 +33,7 @@ struct BrowseGridView: View {
     }
 
     private var columns: [GridItem] {
-        [GridItem(.adaptive(minimum: layout.cards.gridMinimumWidth), spacing: layout.density.gridSpacing, alignment: .top)]
+        layout.posterColumns
     }
 
     var body: some View {
@@ -131,7 +131,7 @@ struct BrowseGridView: View {
         } else {
             VStack(alignment: .leading, spacing: layout.density.rowSpacing) {
                 HStack {
-                    Text(store.itemCountLabel)
+                    Text(strings.itemCount(store.total))
                         .font(.caption)
                         .foregroundStyle(MarinerPalette.textMuted)
                     Spacer()

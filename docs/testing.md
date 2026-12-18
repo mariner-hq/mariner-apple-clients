@@ -151,9 +151,17 @@ The test enters a loopback address in the real login form, checks rejected
 credentials and successful sign-in, relaunches, opens Libraries and Account, then
 relaunches in Arabic. Only authenticated `/auth/me` returns the refreshed
 display name. The test checks selected tab persistence, reversed tab positions,
-Arabic empty state, sign-out and a final cold launch. The fixture verifies the
+empty Home before restore, populated Home and movie actions after restore,
+Arabic Home, sign-out and a final cold launch. The fixture verifies the
 ordered authentication requests independently of the UI assertions. Theme boot
 uses the app's embedded fallback and the fixture profile has completed onboarding.
+
+The test saves Home, Movie and Arabic Home screenshots as XCTest attachments.
+By default artwork requests exercise the missing-art fallback. For a local
+visual review set `MARINER_UI_ART` to a directory of JPEGs: `0.jpg` (backdrop)
+and `6.jpg`, `7.jpg`, `8.jpg`, `10.jpg`, `11.jpg` (posters in fixture order).
+The loopback fixture serves only those files to the authenticated simulator.
+`MARINER_UI_MODEL` selects an exact installed simulator device type by name.
 
 `performAccessibilityAudit` checks descriptions and traits on login and both
 localized Libraries screens, plus clipped text on Libraries. The single-line

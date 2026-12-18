@@ -59,11 +59,11 @@ struct ArtworkPipelineTests {
     }
 
     @Test("Switching sessions cancels old artwork and sprites, even when the fetch ignores cancellation",
-          arguments: [false, true])
-    func switchesSession(isSprite: Bool) async throws {
+          arguments: ArtworkRendition.allCases)
+    func switchesSession(rendition: ArtworkRendition) async throws {
         let path = "/art?private=value"
-        let old = ArtworkKey(namespace: UUID(), path: path, isSprite: isSprite)
-        let new = ArtworkKey(namespace: UUID(), path: path, isSprite: isSprite)
+        let old = ArtworkKey(namespace: UUID(), path: path, rendition: rendition)
+        let new = ArtworkKey(namespace: UUID(), path: path, rendition: rendition)
         let loader = ArtworkImageLoader(namespace: old.namespace)
         let started = AsyncStream<CheckedContinuation<Void, Never>>.makeStream()
         let previous = Task {
@@ -91,9 +91,11 @@ struct ArtworkPipelineTests {
         #expect(late == nil)
         let fresh = await loader.image(for: new) { Self.tinyPNG }
         #expect(fresh != nil)
-        let otherSize = ArtworkKey(namespace: new.namespace, path: path, isSprite: !isSprite)
-        let other = await loader.image(for: otherSize) { Data() }
-        #expect(other == nil)
+        for size in ArtworkRendition.allCases where size != rendition {
+            let otherSize = ArtworkKey(namespace: new.namespace, path: path, rendition: size)
+            let other = await loader.image(for: otherSize) { Data() }
+            #expect(other == nil)
+        }
         loader.setSession(nil)
         loader.setSession(new.namespace)
         let evicted = await loader.image(for: new) { Data() }

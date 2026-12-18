@@ -372,7 +372,8 @@ private struct MarinerDetailChromeModifier: ViewModifier {
                     : AnyShapeStyle(.ultraThinMaterial),
                 for: .navigationBar
             )
-            .toolbarBackground(.visible, for: .navigationBar)
+            .toolbarBackground(title.isEmpty && !layout.chrome.usesSolidChrome ? .automatic : .visible,
+                               for: .navigationBar)
     }
 }
 

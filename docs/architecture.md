@@ -221,6 +221,14 @@ the catalogue.
 
 ## Artwork
 
+Home and media details share `CinemaStage`: the image fades into the active
+theme background, with a separate flowing text region for large type. Rails
+and grids share artwork framing. Library covers reuse recently added artwork
+from Home. Spotlight playback uses the player route and the same resume
+preferences as playback from detail.
+The image cache separates 800-pixel cards, 1920-pixel cinematic backdrops and
+original-size trickplay sheets, even when they share an artwork path.
+
 The server rewrites artwork URLs to local `/api/v1/...` routes, so
 `<img>`-style unauthenticated loading is not sufficient. `RemoteImage` calls
 `MarinerClient.fetchImageData(path:)`, which carries the bearer token for

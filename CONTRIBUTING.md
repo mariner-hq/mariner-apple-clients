@@ -206,7 +206,8 @@ The gates are separate scripts you can run alone:
 - `scripts/verify/kit-test.sh` -- Swift Testing suite for `MarinerKit`.
 - `scripts/verify/ios-build.sh` -- iOS simulator build; compiler warnings fail
   the gate.
-- `scripts/verify/ui-test.sh` -- isolated XCUITest journey and accessibility audits.
+- `scripts/verify/ui-test.sh` -- isolated XCUITest journey, populated screen captures
+  and accessibility audits. See `docs/testing.md` for local artwork and iPad runs.
 - `scripts/verify/project-drift.sh` -- regenerates `Mariner.xcodeproj` from
   `project.yml` and fails on drift.
 

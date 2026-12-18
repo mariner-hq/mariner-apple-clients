@@ -107,7 +107,7 @@ struct CollectionsView: View {
                                     Text(collection.name)
                                         .font(MarinerTypography.bodySemibold)
                                         .foregroundStyle(MarinerPalette.textFoam)
-                                        .lineLimit(1)
+                                        .multilineTextAlignment(.leading)
                                     Text(strings.itemCount(collection.itemCount))
                                         .font(.caption)
                                         .foregroundStyle(MarinerPalette.textMuted)
@@ -116,14 +116,8 @@ struct CollectionsView: View {
                             }
                             .padding(MarinerSpacing.md)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(
-                                RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
-                                    .fill(MarinerPalette.surfaceContainer)
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
-                                    .stroke(MarinerPalette.outlineVariant.opacity(0.35), lineWidth: 1)
-                            )
+                            .contentShape(Rectangle())
+                            .overlay(alignment: .bottom) { Divider().padding(.leading, 66) }
                         }
                         .buttonStyle(.plain)
 
