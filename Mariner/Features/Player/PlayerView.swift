@@ -110,37 +110,17 @@ struct PlayerView: View {
                 )
                 let maxWidth = CGFloat(geometry.maxTextWidth)
                 let maxHeight = CGFloat(geometry.availableTextHeight)
-                VStack(spacing: 0) {
-                    Spacer(minLength: 0)
-                    ViewThatFits(in: .vertical) {
-                        subtitleCueText(
-                            text,
-                            style: style,
-                            font: subtitleFont(style.size, step: 0),
-                            maxWidth: maxWidth,
-                            maxHeight: maxHeight
-                        )
-                        subtitleCueText(
-                            text,
-                            style: style,
-                            font: subtitleFont(style.size, step: 1),
-                            maxWidth: maxWidth,
-                            maxHeight: maxHeight
-                        )
-                        subtitleCueText(
-                            text,
-                            style: style,
-                            font: subtitleFont(style.size, step: 2),
-                            maxWidth: maxWidth,
-                            maxHeight: maxHeight
-                        )
-                    }
-                    .frame(maxHeight: maxHeight)
-                    .padding(.horizontal, layout.density.detailSpacing)
-                    .padding(.bottom, CGFloat(geometry.bottomInset))
+                // Measure each candidate at its natural height before applying
+                // the stage budget. Capping candidates makes every size "fit".
+                ViewThatFits(in: .vertical) {
+                    subtitleCueText(text, style: style, step: 0)
+                    subtitleCueText(text, style: style, step: 1)
+                    subtitleCueText(text, style: style, step: 2)
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .frame(maxWidth: maxWidth, maxHeight: maxHeight, alignment: .bottom)
                 .clipped()
+                .padding(.bottom, CGFloat(geometry.bottomInset))
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
             }
             .allowsHitTesting(false)
         }
@@ -149,16 +129,15 @@ struct PlayerView: View {
     private func subtitleCueText(
         _ text: String,
         style: SubtitleStyle,
-        font: Font,
-        maxWidth: CGFloat,
-        maxHeight: CGFloat
+        step: Int
     ) -> some View {
         let backing = style.background.backing(reduceTransparency: reduceTransparency)
         return Text(text)
-            .font(font)
+            .font(subtitleFont(style.size, step: step))
             .foregroundStyle(subtitleTextColor(style.color))
             .multilineTextAlignment(.center)
-            .fixedSize(horizontal: false, vertical: true)
+            .fixedSize(horizontal: false, vertical: step < 2)
+            .minimumScaleFactor(step == 2 ? 0.75 : 1)
             .padding(.horizontal, backing == nil ? 0 : layout.density.rowSpacing)
             .padding(.vertical, backing == nil ? 0 : 6)
             .background {
@@ -173,7 +152,6 @@ struct PlayerView: View {
                 x: 0,
                 y: 1
             )
-            .frame(maxWidth: maxWidth, maxHeight: maxHeight)
     }
 
     private func subtitleFont(_ size: SubtitleStyle.Size, step: Int) -> Font {

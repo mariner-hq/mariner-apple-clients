@@ -1098,6 +1098,38 @@ struct PlayerSubtitleSessionTests {
         #expect(session.activeSubtitleText == "New")
     }
 
+    @Test("A removed manual track falls back to the current profile preference")
+    func removedManualTrack() async {
+        let session = PlayerSubtitleSession()
+        let source = FakeSubtitleSource()
+        session.reset(itemID: "m1")
+        await session.selectSubtitle("removed", using: source)
+        source.subtitlesResult = .success([subtitleTrack(id: "en", isDefault: true)])
+        _ = await session.loadTracks(itemId: "m1", using: source, preference: .init())
+        #expect(session.selectedSubtitleId == "en")
+        #expect(source.vttRequests == ["en"])
+    }
+
+    @Test("Cancellation with a noncooperative source leaves discovery retryable")
+    func cancelledDiscovery() async {
+        let session = PlayerSubtitleSession()
+        let source = FakeSubtitleSource()
+        let discovery = PlaybackSuspension()
+        source.subtitlesSuspension = discovery
+        session.reset(itemID: "m1")
+        let task = Task {
+            await session.loadTracks(itemId: "m1", using: source, preference: .init())
+        }
+        await discovery.waitUntilSuspended()
+        task.cancel()
+        discovery.resume()
+        #expect(await task.value == .stale)
+        #expect(session.discoveryState == .failed)
+        source.subtitlesSuspension = nil
+        #expect(await session.retry(using: source, preference: .init()) == .loaded)
+        #expect(session.discoveryState == .loaded)
+    }
+
     @Test("manual track selection during discovery wins over automatic selection")
     func manualTrackSelectionDuringDiscovery() async {
         let session = PlayerSubtitleSession()

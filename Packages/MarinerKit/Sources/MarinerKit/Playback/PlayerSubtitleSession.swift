@@ -124,6 +124,11 @@ public final class PlayerSubtitleSession {
         let discoveryToken = discoveryGeneration
         selectionGeneration += 1
         discoveryState = .loading
+        defer {
+            if discoveryToken == discoveryGeneration, discoveryState == .loading {
+                discoveryState = .failed
+            }
+        }
         cueLoadState = .idle
         tracks = []
         cues = []
@@ -137,6 +142,9 @@ public final class PlayerSubtitleSession {
             ), !Task.isCancelled else { return .stale }
             tracks = loaded
             discoveryState = .loaded
+            if let selectedSubtitleId, !loaded.contains(where: { $0.id == selectedSubtitleId && $0.servable }) {
+                hasManualSelection = false
+            }
             if !hasManualSelection {
                 selectedSubtitleId = SubtitleSelection.selectTrack(
                     from: loaded,
@@ -198,7 +206,7 @@ public final class PlayerSubtitleSession {
         _ id: String?,
         using source: some SubtitleFetching
     ) async -> SubtitleLoadOutcome {
-        guard itemID != nil, !Task.isCancelled else { return .stale }
+        guard let itemID, !Task.isCancelled else { return .stale }
         if let id {
             let isKnownServable = tracks.contains { $0.id == id && $0.servable }
             if !isKnownServable {
@@ -217,7 +225,7 @@ public final class PlayerSubtitleSession {
         hasManualSelection = true
         selectedSubtitleId = id
         let outcome = await reloadCues(
-            itemId: itemID ?? "",
+            itemId: itemID,
             source: source,
             itemToken: itemGeneration,
             discoveryToken: discoveryGeneration
@@ -277,6 +285,11 @@ public final class PlayerSubtitleSession {
             return .loaded
         }
         cueLoadState = .loading
+        defer {
+            if selectionToken == selectionGeneration, cueLoadState == .loading {
+                cueLoadState = .failed
+            }
+        }
         do {
             let vtt = try await source.subtitleVTT(itemId: itemId, trackId: track.id)
             guard current(itemID: itemId, itemToken: itemToken), !Task.isCancelled else {
