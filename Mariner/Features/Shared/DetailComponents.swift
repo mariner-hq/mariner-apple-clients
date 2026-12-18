@@ -1,6 +1,17 @@
 import MarinerKit
 import SwiftUI
 
+extension MediaFormatting {
+    /// Keep a Latin rating or codec from changing the reading order of the
+    /// following Arabic duration. Each field resolves its own base direction.
+    static func metadataLine(_ fields: [String], locale: Locale) -> String {
+        guard locale.language.characterDirection == .rightToLeft, fields.count > 1 else {
+            return fields.joined(separator: " · ")
+        }
+        return "\u{200F}" + fields.map { "\u{2068}\($0)\u{2069}" }.joined(separator: " · ")
+    }
+}
+
 /// Shared detail header: backdrop with scrim, poster, title, metadata and
 /// overview. Actions are supplied by the owning screen; omitted when absent.
 struct DetailHeroView<Actions: View>: View {
@@ -12,6 +23,7 @@ struct DetailHeroView<Actions: View>: View {
     let posterPath: String?
     let client: MarinerClient
     let actions: () -> Actions
+    @Environment(\.locale) private var locale
     @Environment(\.marinerLayout) private var layout
 
     init(
@@ -110,7 +122,7 @@ struct DetailHeroView<Actions: View>: View {
                 .accessibilityAddTraits(.isHeader)
                 .fixedSize(horizontal: false, vertical: true)
             if !metadata.isEmpty {
-                Text(metadata.joined(separator: " · "))
+                Text(MediaFormatting.metadataLine(metadata, locale: locale))
                     .font(.subheadline)
                     .foregroundStyle(MarinerPalette.onSurfaceVariant)
                     .fixedSize(horizontal: false, vertical: true)
@@ -445,7 +457,7 @@ struct EpisodeRowView: View {
         if showsRating ?? showsRatingByDefault, let rating = item.contentRating?.trimmedNonEmpty {
             parts.append(rating)
         }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+        return parts.isEmpty ? nil : MediaFormatting.metadataLine(parts, locale: locale)
     }
 
     private var accessibilityLabel: String {

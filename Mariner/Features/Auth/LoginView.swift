@@ -65,6 +65,7 @@ struct LoginContent: View {
         let markSize = layout.brandMarkSize(preferred: 126)
         return VStack(spacing: MarinerSpacing.sm) {
             PortLightHorizon(markSize: markSize)
+                .padding(.horizontal, horizontal ? 0 : -layout.horizontalMargin)
                 .padding(.top, horizontal ? -MarinerSpacing.sm : -42)
                 .padding(.bottom, horizontal ? -MarinerSpacing.sm : -(markSize * 0.34))
             Text("Mariner")

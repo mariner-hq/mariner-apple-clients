@@ -270,6 +270,6 @@ private struct PlaybackInfoSectionView: View {
                 parts.append(runtime)
             }
         }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+        return parts.isEmpty ? nil : MediaFormatting.metadataLine(parts, locale: locale)
     }
 }

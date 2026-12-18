@@ -1,3 +1,4 @@
+import CoreText
 import MarinerKit
 import SwiftUI
 import Testing
@@ -6,6 +7,20 @@ import Testing
 @Suite("View rendering smoke")
 @MainActor
 struct ViewRenderingTests {
+    @Test("Arabic hours appear to the right of minutes even after a Latin rating")
+    func mixedDirectionRuntime() throws {
+        let text = MediaFormatting.metadataLine(["2024", "PG-13", "12س 49د"], locale: AppLocale.ar.foundationLocale)
+        let line = CTLineCreateWithAttributedString(NSAttributedString(string: text))
+        func digitPosition(_ pair: String) throws -> CGFloat {
+            let range = try #require(text.range(of: pair))
+            let start = range.lowerBound.utf16Offset(in: text)
+            return CTLineGetOffsetForStringIndex(line, start + 1, nil)
+        }
+        let hours = try digitPosition("12")
+        let minutes = try digitPosition("49")
+        #expect(hours > minutes)
+    }
+
     @Test("login screen renders with the Port Light and server fields")
     func loginRenders() {
         let session = SessionStore(persistence: InMemorySessionPersistence())
