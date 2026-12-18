@@ -371,6 +371,75 @@ struct PlaybackEngineTests {
         #expect(engine.position == 321)
     }
 
+    @Test("offline playback never sends progress or media requests and cannot invalidate the account")
+    func offlineNetworkIsolation() async throws {
+        let (engine, player, service) = makeEngine(recordsProgress: true)
+        service.saveError = MarinerError.unauthorized
+        let localURL = URL(fileURLWithPath: "/tmp/offline.m4v")
+        player.assetDuration = 321
+
+        await engine.prepareForLoad(itemId: "offline-1")
+        await engine.startOffline(url: localURL, volume: 0.4)
+        await engine.handle(.itemStatus(.readyToPlay, message: nil))
+        await engine.handle(.timeControl(.playing))
+        await engine.handle(.timeMoved(12))
+        await engine.handle(.timeMoved(40))
+        await engine.seek(toContentSeconds: 120)
+        await engine.handle(.timeMoved(125))
+        await engine.handle(.reachedEnd)
+
+        #expect(service.savedStates.isEmpty)
+        #expect(service.streamRequests.isEmpty)
+        #expect(service.mediaRequestURLs.isEmpty)
+        #expect(service.startCalls.isEmpty)
+        #expect(service.waitPaths.isEmpty)
+        #expect(service.endCalls.isEmpty)
+        #expect(!engine.authExpired)
+
+        await engine.prepareForLoad(itemId: "offline-2")
+        await engine.startOffline(url: localURL, volume: 0.4)
+        await engine.handle(.itemStatus(.readyToPlay, message: nil))
+        await engine.handle(.timeMoved(30))
+        let teardown = engine.tearDown()
+        await teardown?.value
+
+        #expect(service.savedStates.isEmpty)
+        #expect(!engine.authExpired)
+        #expect(player.installed.allSatisfy { $0.url == localURL && $0.headers.isEmpty })
+    }
+
+    @Test("leaving local playback never leaks its position and online progress still reports")
+    func offlineToOnlineProgress() async throws {
+        let (engine, _, service) = makeEngine(recordsProgress: true)
+        service.streamURLResult = directURL
+        let localURL = URL(fileURLWithPath: "/tmp/offline.m4v")
+
+        await engine.prepareForLoad(itemId: "offline-1")
+        await engine.startOffline(url: localURL, volume: nil)
+        await engine.handle(.itemStatus(.readyToPlay, message: nil))
+        await engine.handle(.timeMoved(50))
+        #expect(service.savedStates.isEmpty)
+
+        await engine.prepareForLoad(itemId: "online-1")
+        #expect(service.savedStates.isEmpty)
+        try await engine.startDirect(
+            itemId: "online-1",
+            resume: 0,
+            knownDuration: 100,
+            volume: nil
+        )
+        await engine.handle(.itemStatus(.readyToPlay, message: nil))
+        await engine.handle(.timeMoved(10))
+        await engine.handle(.timeMoved(16))
+        await engine.handle(.reachedEnd)
+        await engine.tearDown()?.value
+
+        #expect(service.savedStates.map(\.itemId) == ["online-1", "online-1", "online-1"])
+        #expect(service.savedStates.map(\.position) == [10, 16, 100])
+        #expect(service.streamRequests.contains("online-1"))
+        #expect(service.mediaRequestURLs == [directURL])
+    }
+
     @Test("party source attaches to shared HLS without ending it on cleanup")
     func partySourceAndOwnership() async throws {
         let (engine, player, service) = makeEngine(recordsProgress: false)

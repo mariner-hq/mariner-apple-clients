@@ -50,7 +50,7 @@ struct PartyLivePlayerView: View {
         .toolbar(.hidden, for: .tabBar)
         .statusBarHidden(true)
         .task {
-            await model.load()
+            await model.load(viewerId: session.currentSession?.user.id)
         }
         .onDisappear {
             pip.stop()

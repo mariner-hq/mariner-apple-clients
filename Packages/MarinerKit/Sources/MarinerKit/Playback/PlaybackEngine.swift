@@ -64,6 +64,11 @@ public final class PlaybackEngine {
         self.service = service
     }
 
+    /// Disconnect the previous account's service after preparing a local load.
+    public func clearService() {
+        service = nil
+    }
+
     // MARK: - Lifecycle
 
     /// Ends any prior owned session, clears the player and resets to a new
@@ -626,7 +631,10 @@ public final class PlaybackEngine {
     // MARK: - Progress
 
     private func recordProgress(final: Bool) -> Task<Void, Never>? {
+        // Local copies never report progress to the server, including ticks,
+        // ending, teardown and replacement. Online reporting is unchanged.
         guard recordsProgress,
+              source?.kind != .offline,
               duration > 0,
               !itemId.isEmpty,
               let service

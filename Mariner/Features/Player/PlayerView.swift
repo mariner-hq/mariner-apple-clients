@@ -71,7 +71,7 @@ struct PlayerView: View {
                     title: title,
                     favorited: false
                 )
-                await model.loadOffline(item: offlineItem, localURL: localURL, client: client)
+                await model.loadOffline(item: offlineItem, localURL: localURL)
             } else {
                 await model.load(itemId: itemId, client: client)
             }

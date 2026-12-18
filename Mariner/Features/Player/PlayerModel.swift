@@ -41,6 +41,7 @@ final class PlayerModel {
     @ObservationIgnored private(set) var settings = PlaybackPreferences()
     @ObservationIgnored private var offlineItem: MediaItem?
     @ObservationIgnored private var offlineURL: URL?
+    private var isOfflinePlayback: Bool { offlineURL != nil }
     @ObservationIgnored private var pendingStartPlan: PlaybackPlan?
     @ObservationIgnored private var pendingStartClient: MarinerClient?
     @ObservationIgnored private var pendingStartDuration: Double = 0
@@ -86,7 +87,9 @@ final class PlayerModel {
     // MARK: - Lifecycle
 
     func load(itemId: String, client: MarinerClient) async {
-        guard let generation = await prepare(itemId: itemId, client: client) else { return }
+        guard let generation = await prepare(itemId: itemId) else { return }
+        engine.configure(service: ClientPlaybackService(client: client))
+        self.client = client
 
         do {
             async let itemTask = client.item(id: itemId)
@@ -143,7 +146,7 @@ final class PlayerModel {
         generation == loadGeneration && !engine.isTornDown && !Task.isCancelled
     }
 
-    private func prepare(itemId: String, client: MarinerClient) async -> Int? {
+    private func prepare(itemId: String) async -> Int? {
         guard !Task.isCancelled else { return nil }
         loadGeneration += 1
         subtitleGeneration += 1
@@ -169,8 +172,11 @@ final class PlayerModel {
         offlineURL = nil
         await engine.prepareForLoad(itemId: itemId)
         guard isCurrent(generation) else { return nil }
-        engine.configure(service: ClientPlaybackService(client: client))
-        self.client = client
+        // Keep the previous service only long enough for prepareForLoad to
+        // persist an online session's final position. Each load installs the
+        // service it actually needs (none for local playback).
+        engine.clearService()
+        self.client = nil
         self.itemId = itemId
         return generation
     }
@@ -212,15 +218,17 @@ final class PlayerModel {
     func retry(client: MarinerClient) async {
         guard !engine.isTornDown else { return }
         if let offlineItem, let offlineURL {
-            await loadOffline(item: offlineItem, localURL: offlineURL, client: client)
+            await loadOffline(item: offlineItem, localURL: offlineURL)
         } else {
             await load(itemId: itemId, client: client)
         }
     }
 
-    /// Plays a locally saved copy without touching the network.
-    func loadOffline(item: MediaItem, localURL: URL, client: MarinerClient) async {
-        guard await prepare(itemId: item.id, client: client) != nil else { return }
+    /// Plays a locally saved copy without touching the network. The engine has
+    /// no service and no client is retained, so observers, ticks, dismissal and
+    /// retries stay on the local file.
+    func loadOffline(item: MediaItem, localURL: URL) async {
+        guard await prepare(itemId: item.id) != nil else { return }
         offlineItem = item
         offlineURL = localURL
         self.item = item
@@ -261,12 +269,14 @@ final class PlayerModel {
     }
 
     func playNext(client: MarinerClient) async {
-        guard !engine.isTornDown, let next = nextUp else { return }
+        guard !isOfflinePlayback, !engine.isTornDown, let next = nextUp else { return }
         await load(itemId: next.id, client: client)
     }
 
     func selectSubtitle(_ id: String?, client: MarinerClient) async {
-        guard id != selectedSubtitleId, !Task.isCancelled, !engine.isTornDown else { return }
+        guard !isOfflinePlayback, id != selectedSubtitleId, !Task.isCancelled, !engine.isTornDown else {
+            return
+        }
         subtitleGeneration += 1
         let request = subtitleGeneration
         selectedSubtitleId = id
@@ -296,7 +306,7 @@ final class PlayerModel {
 
     private func playbackEnded() {
         didFinish = true
-        if settings.autoplayNext, let next = nextUp, let activeClient = client {
+        if !isOfflinePlayback, settings.autoplayNext, let next = nextUp, let activeClient = client {
             let generation = loadGeneration
             Task { [weak self] in
                 guard let self, self.isCurrent(generation) else { return }

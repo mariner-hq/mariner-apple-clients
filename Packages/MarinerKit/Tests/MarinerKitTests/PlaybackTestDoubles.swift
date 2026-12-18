@@ -103,9 +103,17 @@ final class FakePlaybackService: PlaybackService {
     var endError: Error?
     var savedStates: [(itemId: String, position: Double, duration: Double)] = []
     var saveError: Error?
+    var streamRequests: [String] = []
+    var mediaRequestURLs: [URL] = []
 
     func streamURL(itemId: String) -> URL? {
-        streamURLResult
+        streamRequests.append(itemId)
+        return streamURLResult
+    }
+
+    func mediaRequest(for url: URL) -> PlaybackMediaRequest {
+        mediaRequestURLs.append(url)
+        return PlaybackMediaRequest(url: url, headers: headers)
     }
 
     func startHlsSession(
@@ -223,9 +231,25 @@ func fakePartyTransport(
     )
 }
 
+func fakePartySeat(
+    _ userId: String = "u1",
+    name: String = "Nour",
+    ready: Bool = true,
+    connected: Bool = true
+) -> PartySeat {
+    PartySeat(
+        userId: userId,
+        displayName: name,
+        ready: ready,
+        connected: connected,
+        avatarKey: nil
+    )
+}
+
 func fakePartyDetail(
     id: String = "p1",
-    transport: PartyTransport? = nil
+    transport: PartyTransport? = nil,
+    seats: [PartySeat] = []
 ) -> PartyDetail {
     PartyDetail(
         id: id,
@@ -234,7 +258,7 @@ func fakePartyDetail(
         posterUrl: "/poster.jpg",
         state: "live",
         createdBy: PartyMember(userId: "u1", displayName: "Nour", avatarKey: nil),
-        seats: [],
+        seats: seats,
         durationSeconds: 600,
         recentChat: [],
         transport: transport

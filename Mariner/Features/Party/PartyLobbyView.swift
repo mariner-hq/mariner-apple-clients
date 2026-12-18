@@ -67,7 +67,7 @@ struct PartyLobbyView: View {
             await store.loadDetail(id: partyId, client: client)
             guard !Task.isCancelled else { return }
             if store.detail?.seat(for: myUserId) != nil {
-                store.startStream(id: partyId, client: client)
+                store.startStream(id: partyId, viewerId: myUserId, client: client)
             }
             while !Task.isCancelled && store.endedReason == nil {
                 do {
@@ -83,7 +83,7 @@ struct PartyLobbyView: View {
         }
         .onChange(of: isMember) { _, member in
             if member {
-                store.startStream(id: partyId, client: client)
+                store.startStream(id: partyId, viewerId: myUserId, client: client)
             } else {
                 store.stopStream()
             }

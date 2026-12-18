@@ -204,7 +204,12 @@ room SSE stream with backoff and snapshot resync. `MarinerKit/Playback` owns the
 `PartyTransportSync`, `PartyRoomStream`, `PlaybackTimebase`,
 `PlaybackProgressRecorder`, `PlayerObservationBridge`, `PlaybackAssetFactory`,
 `PlayerExtrasPoller` and `PlayerStreamWaiter`. `PlayerModel` and
-`PartyLivePlayerModel` are thin app-side facades over that engine.
+`PartyLivePlayerModel` are thin app-side facades over that engine. Local
+playback runs without a configured playback service: lifecycle changes,
+dismissal, retries, periodic time ticks and end events never read or write
+server progress or issue media requests, and a local session cannot mark the
+account expired. Online playback keeps serialized throttled reporting and
+resume state.
 Background audio is enabled by `UIBackgroundModes = audio` in `Info.plist`;
 PiP/AirPlay/remote behavior requires physical-device checks.
 
