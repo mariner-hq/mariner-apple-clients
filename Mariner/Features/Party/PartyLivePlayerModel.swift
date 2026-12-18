@@ -377,7 +377,8 @@ final class PartyLivePlayerModel {
             subtitle: strings.party.live,
             position: position,
             duration: duration,
-            isPlaying: isPlaying
+            isPlaying: isPlaying,
+            playbackRate: engine.playbackRate
         )
     }
 }

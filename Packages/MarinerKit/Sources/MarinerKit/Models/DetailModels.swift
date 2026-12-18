@@ -172,6 +172,17 @@ public enum MediaFormatting {
         return AppLanguage.strings.seasonNumber(seasonNumber)
     }
 
+    /// Localized speed label such as "1.5×" (or "1,5×" in comma locales).
+    public static func playbackSpeedText(_ rate: Double, locale: Locale) -> String {
+        let appLocale = LocaleResolver.matchLocale(locale.identifier) ?? .en
+        let value = rate.formatted(
+            .number
+                .precision(.fractionLength(0...2))
+                .locale(locale)
+        )
+        return AppStrings.forLocale(appLocale).playbackSpeedValue(value)
+    }
+
     /// Ordered metadata chips for a detail hero, omitting unknown values.
     public static func metadata(
         year: Int?,

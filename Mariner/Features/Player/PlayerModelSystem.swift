@@ -20,7 +20,8 @@ extension PlayerModel {
             subtitle: item?.contextLabel,
             position: position,
             duration: duration,
-            isPlaying: isPlaying
+            isPlaying: isPlaying,
+            playbackRate: playbackRate
         )
     }
 }

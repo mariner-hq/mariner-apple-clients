@@ -1649,6 +1649,30 @@
               [
                 "startOver",
                 "Start over"
+              ],
+              [
+                "settings",
+                "Playback settings"
+              ],
+              [
+                "chapters",
+                "Chapters"
+              ],
+              [
+                "chapterNumberFormat",
+                "Chapter %d"
+              ],
+              [
+                "currentChapter",
+                "Current chapter"
+              ],
+              [
+                "playbackSpeed",
+                "Playback speed"
+              ],
+              [
+                "playbackSpeedFormat",
+                "%@×"
               ]
             ]
           }
@@ -3372,6 +3396,30 @@
               [
                 "startOver",
                 "Recommencer"
+              ],
+              [
+                "settings",
+                "Paramètres de lecture"
+              ],
+              [
+                "chapters",
+                "Chapitres"
+              ],
+              [
+                "chapterNumberFormat",
+                "Chapitre %d"
+              ],
+              [
+                "currentChapter",
+                "Chapitre actuel"
+              ],
+              [
+                "playbackSpeed",
+                "Vitesse de lecture"
+              ],
+              [
+                "playbackSpeedFormat",
+                "%@×"
               ]
             ]
           }
@@ -5095,6 +5143,30 @@
               [
                 "startOver",
                 "Neu starten"
+              ],
+              [
+                "settings",
+                "Wiedergabeeinstellungen"
+              ],
+              [
+                "chapters",
+                "Kapitel"
+              ],
+              [
+                "chapterNumberFormat",
+                "Kapitel %d"
+              ],
+              [
+                "currentChapter",
+                "Aktuelles Kapitel"
+              ],
+              [
+                "playbackSpeed",
+                "Wiedergabegeschwindigkeit"
+              ],
+              [
+                "playbackSpeedFormat",
+                "%@×"
               ]
             ]
           }
@@ -6818,6 +6890,30 @@
               [
                 "startOver",
                 "البدء من جديد"
+              ],
+              [
+                "settings",
+                "إعدادات التشغيل"
+              ],
+              [
+                "chapters",
+                "الفصول"
+              ],
+              [
+                "chapterNumberFormat",
+                "الفصل %d"
+              ],
+              [
+                "currentChapter",
+                "الفصل الحالي"
+              ],
+              [
+                "playbackSpeed",
+                "سرعة التشغيل"
+              ],
+              [
+                "playbackSpeedFormat",
+                "%@×"
               ]
             ]
           }
@@ -8541,6 +8637,30 @@
               [
                 "startOver",
                 "Empezar de nuevo"
+              ],
+              [
+                "settings",
+                "Ajustes de reproducción"
+              ],
+              [
+                "chapters",
+                "Capítulos"
+              ],
+              [
+                "chapterNumberFormat",
+                "Capítulo %d"
+              ],
+              [
+                "currentChapter",
+                "Capítulo actual"
+              ],
+              [
+                "playbackSpeed",
+                "Velocidad de reproducción"
+              ],
+              [
+                "playbackSpeedFormat",
+                "%@×"
               ]
             ]
           }
@@ -10264,6 +10384,30 @@
               [
                 "startOver",
                 "Começar de novo"
+              ],
+              [
+                "settings",
+                "Configurações de reprodução"
+              ],
+              [
+                "chapters",
+                "Capítulos"
+              ],
+              [
+                "chapterNumberFormat",
+                "Capítulo %d"
+              ],
+              [
+                "currentChapter",
+                "Capítulo atual"
+              ],
+              [
+                "playbackSpeed",
+                "Velocidade de reprodução"
+              ],
+              [
+                "playbackSpeedFormat",
+                "%@×"
               ]
             ]
           }

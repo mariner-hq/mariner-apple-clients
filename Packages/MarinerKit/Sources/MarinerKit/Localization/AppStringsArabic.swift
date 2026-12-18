@@ -412,7 +412,13 @@ extension AppStrings {
             airPlay: "AirPlay",
             pictureInPicture: "صورة داخل صورة",
             resume: "استئناف",
-            startOver: "البدء من جديد"
+            startOver: "البدء من جديد",
+            settings: "إعدادات التشغيل",
+            chapters: "الفصول",
+            chapterNumberFormat: "الفصل %d",
+            currentChapter: "الفصل الحالي",
+            playbackSpeed: "سرعة التشغيل",
+            playbackSpeedFormat: "%@×"
         ),
         errors: Errors(
             invalidServerAddress: "أدخل عنوان خادم صالحاً، مثل http://localhost:7797.",

@@ -174,7 +174,16 @@ WebVTT parser drive a custom overlay (servable tracks only, default/forced
 auto-selected), markers feed a skip pill and poll while analysis is pending,
 the trickplay manifest drives a cropped sprite preview above the scrubber
 (polling when generation is still pending), and next-up shows an optional
-end-of-episode card with Play next/Stay without forcing playback.
+end-of-episode card with Play next/Stay without forcing playback. The native
+player settings sheet lists embedded chapters in start order with the current
+chapter highlighted, localized numbered fallback titles and accessible
+selection that seeks through the engine's content timeline (including HLS
+window restarts); point-like or invalid chapter ends are never inferred. Solo
+playback exposes real AVPlayer speed choices (0.5x to 2x) stored on
+`PlaybackEngine`, preserved across pause, seek, resume, HLS window restarts,
+reloads and offline playback, and reported accurately through Now Playing
+(zero while paused). Party playback stays at normal speed and offline speed
+changes never touch server progress or media requests.
 
 System integration: `PlayerModel` activates an `AVAudioSession` playback
 category with AirPlay/Bluetooth output, handles interruptions, publishes Now

@@ -95,10 +95,37 @@ public struct MarkersResponse: Decodable, Sendable, Hashable {
         self.analysisStatus = analysisStatus
     }
 
+    /// Embedded chapter markers in start order. Point-like chapters keep a nil
+    /// end and invalid times are never used to infer one. Non-finite or
+    /// negative starts cannot be sought and are omitted; equal starts keep
+    /// their server order.
     public var chapters: [MediaMarker] {
         markers
-            .filter { $0.kind == "chapter" }
-            .sorted { $0.startSeconds < $1.startSeconds }
+            .enumerated()
+            .filter { _, marker in
+                marker.kind == "chapter" &&
+                    marker.startSeconds.isFinite &&
+                    marker.startSeconds >= 0
+            }
+            .sorted { lhs, rhs in
+                if lhs.element.startSeconds != rhs.element.startSeconds {
+                    return lhs.element.startSeconds < rhs.element.startSeconds
+                }
+                return lhs.offset < rhs.offset
+            }
+            .map(\.element)
+    }
+
+    /// Index of the chapter whose start is at or before `seconds`, or -1
+    /// before the first chapter. Mirrors the WebUI's start-based highlight:
+    /// chapter ends are never used to infer the active range.
+    public func activeChapterIndex(at seconds: Double) -> Int {
+        var active = -1
+        for (index, chapter) in chapters.enumerated() {
+            guard chapter.startSeconds <= seconds else { break }
+            active = index
+        }
+        return active
     }
 
     public func activeSkipMarker(at seconds: Double) -> MediaMarker? {

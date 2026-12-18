@@ -17,6 +17,7 @@ public final class PlaybackEngine {
     public private(set) var authExpired = false
     public private(set) var windowStart: Double = 0
     public private(set) var currentSessionId: String?
+    public private(set) var playbackRate: Double = 1
 
     public var onPresentationChanged: (() -> Void)?
     public var onPlaybackEnded: (() -> Void)?
@@ -54,6 +55,17 @@ public final class PlaybackEngine {
 
     public var sourceKind: PlaybackSourceKind? { source?.kind }
     public var isTornDown: Bool { tornDown }
+    /// Only solo on-demand sources expose AVPlayer speed choices; party
+    /// playback stays at normal speed to keep room transport sync intact.
+    public var supportsPlaybackRate: Bool {
+        guard !tornDown, phase == .loading || phase == .ready else { return false }
+        switch source?.kind {
+        case .direct, .hls, .offline:
+            return true
+        case .party, nil:
+            return false
+        }
+    }
     public var timebase: PlaybackTimebase {
         PlaybackTimebase(windowStart: windowStart, contentDuration: duration)
     }
@@ -336,6 +348,10 @@ public final class PlaybackEngine {
         }
         pendingSeekContentSeconds = pendingSeekContent ?? 0
         self.pendingSeekThreshold = pendingSeekThreshold
+        if source.kind == .party {
+            playbackRate = 1
+        }
+        player.setPlaybackRate(playbackRate)
         if let volume {
             currentVolume = volume
             player.setVolume(volume)
@@ -485,6 +501,19 @@ public final class PlaybackEngine {
     public func pause() {
         shouldPlayWhenReady = false
         player.pause()
+    }
+
+    /// Sets the solo AVPlayer rate. The rate survives pause, resume, seeks,
+    /// HLS window restarts and item reloads within this engine instance, but
+    /// party sync and unsupported values are rejected.
+    @discardableResult
+    public func setPlaybackRate(_ rate: Double) -> Bool {
+        guard supportsPlaybackRate, PlaybackSpeed.isValid(rate) else { return false }
+        guard playbackRate != rate else { return true }
+        playbackRate = rate
+        player.setPlaybackRate(rate)
+        onPresentationChanged?()
+        return true
     }
 
     /// Audio interruptions suspend the local renderer only. User commands

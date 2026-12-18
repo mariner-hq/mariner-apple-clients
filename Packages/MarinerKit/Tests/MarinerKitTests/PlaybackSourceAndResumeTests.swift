@@ -79,6 +79,17 @@ struct PlaybackSourceAndResumeTests {
         #expect(source.usesWindowMapping)
     }
 
+    @Test("playback speed choices reject invalid rates")
+    func playbackSpeedChoices() {
+        #expect(PlaybackSpeed.choices == [0.5, 0.75, 1, 1.25, 1.5, 2])
+        for choice in PlaybackSpeed.choices {
+            #expect(PlaybackSpeed.isValid(choice))
+        }
+        for invalid in [0, -1, 0.49, 2.01, .nan, .infinity, -.infinity] {
+            #expect(!PlaybackSpeed.isValid(invalid))
+        }
+    }
+
     @Test("resume preferences decide start position and prompt threshold")
     func resumeDecisions() {
         let saved = PlaybackState(

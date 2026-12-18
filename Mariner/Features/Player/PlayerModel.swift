@@ -66,6 +66,10 @@ final class PlayerModel {
     var isPlaying: Bool { engine.isPlaying }
     var isBuffering: Bool { engine.isBuffering }
     var authExpired: Bool { engine.authExpired }
+    var chapters: [MediaMarker] { markers?.chapters ?? [] }
+    var activeChapterIndex: Int { markers?.activeChapterIndex(at: position) ?? -1 }
+    var playbackRate: Double { engine.playbackRate }
+    var supportsPlaybackRate: Bool { engine.supportsPlaybackRate }
 
     init() {
         let player = AVPlaybackPlayer()
@@ -262,6 +266,19 @@ final class PlayerModel {
     func skipMarker(_ marker: MediaMarker) async {
         guard let end = marker.endSeconds else { return }
         await seek(to: end)
+    }
+
+    /// Jumps to a chapter's start through the engine's content timeline, so
+    /// HLS window restarts and rate preservation stay in one place. Chapter
+    /// ends are never used or inferred for seeking.
+    func selectChapter(_ chapter: MediaMarker) async {
+        guard chapter.startSeconds.isFinite, chapter.startSeconds >= 0 else { return }
+        await seek(to: chapter.startSeconds)
+    }
+
+    @discardableResult
+    func setPlaybackRate(_ rate: Double) -> Bool {
+        engine.setPlaybackRate(rate)
     }
 
     func dismissNextUp() {
