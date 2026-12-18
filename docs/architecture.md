@@ -57,7 +57,10 @@ Decisions behind this layout are recorded in `.agents/decisions/` (read the
 - **Server state lives in a store.** `HomeStore` (in `MarinerKit/Stores`) owns
   the single `GET /api/v1/home` request; Home and Libraries read from it,
   avoiding per-card network fan-out. Server ordering is never re-ranked
-  client-side. Detail, browse, collections, smart playlists, downloads,
+  client-side. `HomeResponse.spotlight(day:)` is the pure spotlight selection
+  mirroring the server WebUI: playable continue watching, then playable up
+  next, then an eligible featured entry rotated by UTC day, with music
+  surfaces filtered from the Home feed. Detail, browse, collections, smart playlists, downloads,
   parties, account and preferences state lives in shared
   `@MainActor @Observable` stores in `MarinerKit/Stores` so pagination, stale
   response guards, rollback, account isolation and session-expiry handling are

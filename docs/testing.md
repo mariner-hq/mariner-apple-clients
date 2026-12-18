@@ -114,6 +114,7 @@ reviewed, not machine-enforced.
   - `PlaybackTimebaseTests` -- HLS/party timebase mapping, unknown-duration clamping and drift tolerance.
   - Locale placeholder parity test -- `%@`/`%d` placeholder sequences match English in all six catalogues.
   - `HomeStore`/`AccountStore`/`SmartPlaylistsStore` tests -- caching, refresh failure, profile/password/PIN flows, list CRUD and detail paging.
+  - `HomeSpotlightTests` -- playable resume ordering, up-next priority, UTC-day featured rotation and calendar boundaries, unplayable/music filtering, `videoFeed` row filtering, OpenAPI home availability fields and legacy property delegation.
   - `ActivityStore`/`OnboardingStore`/`ShowDetailStore` and supporting store tests -- pagination, tour persistence, show detail, devices, download options, genres, person detail.
   - `ServerAddressTests` and `RetryPolicy` tests -- cleartext warning classification, credential scoping and GET-only retries.
   - Artwork loading is off-main-actor with downsampling, cost-bounded cache and in-flight deduplication.

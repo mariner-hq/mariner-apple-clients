@@ -487,6 +487,11 @@ public struct HomeLibraryRow: Decodable, Sendable, Hashable, Identifiable {
     public let library: MediaLibrary
     public let recentlyAdded: [LibraryEntry]
 
+    public init(library: MediaLibrary, recentlyAdded: [LibraryEntry]) {
+        self.library = library
+        self.recentlyAdded = recentlyAdded
+    }
+
     public var id: String { library.id }
 }
 
@@ -518,7 +523,7 @@ public struct HomeResponse: Decodable, Sendable, Hashable {
     public var hasLibraries: Bool { !libraries.isEmpty }
     public var hasItems: Bool { libraries.contains { $0.itemCount > 0 } }
 
-    /// First in-progress video with a usable position.
+    /// First in-progress item with a usable position.
     public var spotlightItem: MediaItem? {
         continueWatching.first { $0.progressFraction != nil }
     }
