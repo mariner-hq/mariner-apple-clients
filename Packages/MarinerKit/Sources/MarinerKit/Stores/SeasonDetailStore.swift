@@ -8,8 +8,11 @@ public final class SeasonDetailStore {
     public private(set) var state: LoadState<SeasonDetail> = .idle
     public private(set) var episodes: [MediaItem] = []
     public private(set) var total = 0
+    public private(set) var episodesError: String?
     private var loadState = StoreLoadState()
+    public var isLoading: Bool { loadState.isLoading }
     public var isLoadingMore: Bool { loadState.isLoadingMore }
+    public var errorMessage: String? { loadState.errorMessage }
     public var loadMoreError: String? { loadState.loadMoreError }
     public var authExpired: Bool { loadState.authExpired }
 
@@ -27,33 +30,53 @@ public final class SeasonDetailStore {
 
     public func load(seasonId: String, client: MarinerClient, force: Bool = false) async {
         if !force, loadedId == seasonId, case .loaded = state { return }
-        guard let id = loadState.startRequest() else { return }
+        guard let requestId = loadState.startRequest() else { return }
         if loadedId != seasonId {
+            loadedId = seasonId
             episodes = []
             total = 0
+            episodesError = nil
             pagination = StorePagination()
             state = .loading
         } else if state.value == nil {
             state = .loading
+        } else {
+            episodesError = nil
         }
-        loadedId = seasonId
-        let outcome = await StoreOperation.cancellable {
-            let detail = try await client.season(id: seasonId)
-            guard loadState.owns(id), !Task.isCancelled else { throw CancellationError() }
-            let page = try await client.seasonItems(id: seasonId, offset: 0, limit: pageSize)
-            return (detail, page)
+
+        let detailOutcome = await StoreOperation.cancellable { try await client.season(id: seasonId) }
+        guard loadState.owns(requestId) else { return }
+        guard let detailOutcome else {
+            guard loadState.finishRequest(requestId) else { return }
+            if state.value == nil { state = .idle }
+            return
         }
-        guard loadState.finishRequest(id) else { return }
-        guard let (detail, page) = outcome?.applyPrimary(to: &loadState) else {
+        if let detail = detailOutcome.applyPrimary(to: &loadState) {
+            let pageOutcome = await StoreOperation.cancellable {
+                try await client.seasonItems(id: seasonId, offset: 0, limit: pageSize)
+            }
+            guard loadState.finishRequest(requestId) else { return }
+            state = .loaded(detail)
+            applyPageOutcome(pageOutcome)
+        } else {
+            guard loadState.finishRequest(requestId) else { return }
             if state.value == nil {
                 state = loadState.errorMessage.map(LoadState.failed) ?? .idle
             }
-            return
         }
-        episodes = page.items
-        total = page.total
-        pagination.replace(count: episodes.count, total: total)
-        state = .loaded(detail)
+    }
+
+    /// Retries the first episode page for the loaded season without reloading
+    /// the season metadata.
+    public func retryEpisodes(client: MarinerClient) async {
+        guard !loadState.isLoading, case .loaded = state, let seasonId = loadedId else { return }
+        guard let requestId = loadState.startRequest() else { return }
+        episodesError = nil
+        let outcome = await StoreOperation.cancellable {
+            try await client.seasonItems(id: seasonId, offset: 0, limit: pageSize)
+        }
+        guard loadState.finishRequest(requestId) else { return }
+        applyPageOutcome(outcome)
     }
 
     public func loadMore(client: MarinerClient) async {
@@ -69,6 +92,23 @@ public final class SeasonDetailStore {
             StorePagination.appendUnique(page.items, to: &episodes) { $0.id }
             pagination.advance(count: page.items.count, total: page.total)
             total = page.items.isEmpty ? episodes.count : page.total
+        }
+    }
+
+    private func applyPageOutcome(_ outcome: StoreOutcome<PaginatedMediaItems>?) {
+        guard let outcome else { return }
+        switch outcome {
+        case let .success(page):
+            loadState.authExpired = false
+            episodes = page.items
+            total = page.total
+            pagination.replace(count: episodes.count, total: total)
+            episodesError = nil
+        case .unauthorized:
+            loadState.authExpired = true
+            episodesError = StoreOutcome<PaginatedMediaItems>.unauthorizedMessage
+        case let .failure(message):
+            episodesError = message
         }
     }
 }

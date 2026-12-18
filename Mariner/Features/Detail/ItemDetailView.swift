@@ -1,6 +1,31 @@
 import MarinerKit
 import SwiftUI
 
+/// Content presentation for an item detail screen. Populated content stays on
+/// screen through refresh and partial failures; only an empty screen is a
+/// standalone loading or error state.
+enum ItemDetailPresentation: Equatable {
+    case loading
+    case failed(String)
+    case loaded(MediaItem)
+
+    init(state: LoadState<MediaItem>) {
+        switch state {
+        case .idle, .loading:
+            self = .loading
+        case let .failed(message):
+            self = .failed(message)
+        case let .loaded(item):
+            self = .loaded(item)
+        }
+    }
+
+    var isStandaloneState: Bool {
+        if case .loaded = self { return false }
+        return true
+    }
+}
+
 /// Movie, episode or music-track detail screen.
 struct ItemDetailView: View {
     @MarinerStrings private var strings
@@ -16,13 +41,16 @@ struct ItemDetailView: View {
     @State private var createdParty: PartyDetail?
     @State private var partyError: String?
 
+    private var presentation: ItemDetailPresentation {
+        ItemDetailPresentation(state: store.state)
+    }
+
     var body: some View {
-        ScrollView {
+        MarinerStateScrollView(isStandaloneState: presentation.isStandaloneState) {
             content
                 .marinerContentWidth()
                 .padding(.bottom, 32)
         }
-        .scrollIndicators(.hidden)
         .cinemaScrollSurface()
         .marinerScreenBackground()
         .marinerDetailChrome()
@@ -72,8 +100,8 @@ struct ItemDetailView: View {
 
     @ViewBuilder
     private var content: some View {
-        switch store.state {
-        case .idle, .loading:
+        switch presentation {
+        case .loading:
             LoadingStateView(label: strings.detail.loadingDetails)
         case let .failed(message):
             MarinerMessageView(
@@ -84,16 +112,23 @@ struct ItemDetailView: View {
                     Task { await store.load(itemId: itemId, client: client, force: true) }
                 }
             )
-            .padding(.top, 32)
         case let .loaded(item):
             ItemDetailContent(
                 item: item,
                 technicalInfo: store.technicalInfo,
+                technicalError: store.technicalInfoError,
+                refreshError: store.errorMessage,
                 showsRating: showsRating,
                 isFavorite: store.isFavorite,
                 isUpdatingFavorite: store.isUpdatingFavorite,
                 isCreatingParty: partyStore.isActing,
                 client: client,
+                onRetryRefresh: {
+                    Task { await store.load(itemId: itemId, client: client, force: true) }
+                },
+                onRetryTechnicalInfo: {
+                    Task { await store.reloadTechnicalInfo(client: client) }
+                },
                 onAddToCollection: { showCollectionsSheet = true },
                 onDownload: { title in
                     downloadTitle = title
@@ -125,11 +160,15 @@ private struct ItemDetailContent: View {
     @MarinerStrings private var strings
     let item: MediaItem
     let technicalInfo: TechnicalInfo?
+    let technicalError: String?
+    let refreshError: String?
     let showsRating: Bool
     let isFavorite: Bool
     let isUpdatingFavorite: Bool
     let isCreatingParty: Bool
     let client: MarinerClient
+    let onRetryRefresh: () -> Void
+    let onRetryTechnicalInfo: () -> Void
     let onAddToCollection: () -> Void
     let onDownload: (String) -> Void
     let onWatchTogether: () -> Void
@@ -146,6 +185,11 @@ private struct ItemDetailContent: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: layout.density.detailSpacing) {
+            if let refreshError {
+                MarinerInlineErrorView(message: refreshError, retry: onRetryRefresh)
+                    .padding(.horizontal, layout.density.screenMargin)
+            }
+
             DetailHeroView(
                 title: item.displayTitle,
                 eyebrow: item.showTitle,
@@ -203,8 +247,12 @@ private struct ItemDetailContent: View {
                 }
             }
 
-            if let technicalInfo {
-                PlaybackInfoSectionView(technicalInfo: technicalInfo)
+            if technicalInfo != nil || technicalError != nil {
+                PlaybackInfoSectionView(
+                    technicalInfo: technicalInfo,
+                    errorMessage: technicalError,
+                    retry: onRetryTechnicalInfo
+                )
             }
         }
     }
@@ -236,22 +284,35 @@ private struct ItemDetailContent: View {
 
 private struct PlaybackInfoSectionView: View {
     @MarinerStrings private var strings
-    let technicalInfo: TechnicalInfo
+    let technicalInfo: TechnicalInfo?
+    let errorMessage: String?
+    let retry: () -> Void
     @Environment(\.locale) private var locale
 
     var body: some View {
-        let plan = PlaybackPlanner.plan(for: technicalInfo)
         DetailSectionView(title: strings.detail.playback) {
-            DetailCardView {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(plan.mode == .direct ? strings.player.directPlay : strings.player.adaptiveStream)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(MarinerPalette.accent)
-                    if let summary = technicalLine(technicalInfo.summary) {
-                        Text(summary)
-                            .font(.caption)
-                            .foregroundStyle(MarinerPalette.textMuted)
-                    }
+            VStack(alignment: .leading, spacing: MarinerSpacing.sm) {
+                if let technicalInfo {
+                    playbackCard(technicalInfo)
+                }
+                if let errorMessage {
+                    MarinerInlineErrorView(message: errorMessage, retry: retry)
+                }
+            }
+        }
+    }
+
+    private func playbackCard(_ technicalInfo: TechnicalInfo) -> some View {
+        let plan = PlaybackPlanner.plan(for: technicalInfo)
+        return DetailCardView {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(plan.mode == .direct ? strings.player.directPlay : strings.player.adaptiveStream)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(MarinerPalette.accent)
+                if let summary = technicalLine(technicalInfo.summary) {
+                    Text(summary)
+                        .font(.caption)
+                        .foregroundStyle(MarinerPalette.textMuted)
                 }
             }
         }

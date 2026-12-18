@@ -1,6 +1,31 @@
 import MarinerKit
 import SwiftUI
 
+/// Content presentation for a show detail screen. Populated content stays on
+/// screen through refresh failures; only an empty screen is a standalone
+/// loading or error state.
+enum ShowDetailPresentation: Equatable {
+    case loading
+    case failed(String)
+    case loaded(ShowDetail)
+
+    init(state: LoadState<ShowDetail>) {
+        switch state {
+        case .idle, .loading:
+            self = .loading
+        case let .failed(message):
+            self = .failed(message)
+        case let .loaded(detail):
+            self = .loaded(detail)
+        }
+    }
+
+    var isStandaloneState: Bool {
+        if case .loaded = self { return false }
+        return true
+    }
+}
+
 /// Show detail: header, genres, seasons list and aggregated credits.
 struct ShowDetailView: View {
     @MarinerStrings private var strings
@@ -11,13 +36,16 @@ struct ShowDetailView: View {
     @State private var store = ShowDetailStore()
     @State private var showCollectionsSheet = false
 
+    private var presentation: ShowDetailPresentation {
+        ShowDetailPresentation(state: store.state)
+    }
+
     var body: some View {
-        ScrollView {
+        MarinerStateScrollView(isStandaloneState: presentation.isStandaloneState) {
             content
                 .marinerContentWidth()
                 .padding(.bottom, 32)
         }
-        .scrollIndicators(.hidden)
         .cinemaScrollSurface()
         .marinerScreenBackground()
         .marinerDetailChrome()
@@ -36,8 +64,8 @@ struct ShowDetailView: View {
 
     @ViewBuilder
     private var content: some View {
-        switch store.state {
-        case .idle, .loading:
+        switch presentation {
+        case .loading:
             LoadingStateView(label: strings.detail.loadingShow)
         case let .failed(message):
             MarinerMessageView(
@@ -48,12 +76,15 @@ struct ShowDetailView: View {
                     Task { await store.load(showId: showId, client: client, force: true) }
                 }
             )
-            .padding(.top, 32)
         case let .loaded(detail):
             ShowDetailContent(
                 detail: detail,
+                refreshError: store.errorMessage,
                 client: client,
                 showsRating: showsRating,
+                onRetryRefresh: {
+                    Task { await store.load(showId: showId, client: client, force: true) }
+                },
                 onAddToCollection: { showCollectionsSheet = true }
             )
         }
@@ -63,14 +94,21 @@ struct ShowDetailView: View {
 private struct ShowDetailContent: View {
     @MarinerStrings private var strings
     let detail: ShowDetail
+    let refreshError: String?
     let client: MarinerClient
     let showsRating: Bool
+    let onRetryRefresh: () -> Void
     let onAddToCollection: () -> Void
     @Environment(\.marinerLayout) private var layout
     @Environment(\.locale) private var locale
 
     var body: some View {
         VStack(alignment: .leading, spacing: layout.density.detailSpacing) {
+            if let refreshError {
+                MarinerInlineErrorView(message: refreshError, retry: onRetryRefresh)
+                    .padding(.horizontal, layout.density.screenMargin)
+            }
+
             DetailHeroView(
                 title: detail.show.displayTitle,
                 eyebrow: strings.detail.tvShow,
