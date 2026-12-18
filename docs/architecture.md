@@ -188,8 +188,29 @@ playing plus on end/close (server enforces the ignore floor and 95% completion
 threshold). Player state is owned by `PlayerModel`; `PlayerControlsView` and
 `PlayerSurfaceView` are thin presentation layers. Extras load after the
 primary stream begins so they never delay playback: a subtitle track list and
-WebVTT parser drive a custom overlay (servable tracks only, default/forced
-auto-selected), markers feed a skip pill and poll while analysis is pending,
+WebVTT parser drive a custom overlay for servable text tracks (SRT/ASS/VTT).
+`PlayerSubtitleSession` mirrors the WebUI selection settings: `off` selects
+nothing automatically, `always` prefers an exact profile `preferred_language`
+match (a forced match when `prefer_forced` is on, otherwise the first match),
+then a forced track when `prefer_forced` is on, then the container default, and
+`foreign_audio` adds subtitles only when a non-empty preferred language differs
+from the primary technical audio language from `TechnicalInfo.audioTracks`
+(first track, lowercased, matching the WebUI's `audio_tracks[0]`). A forced
+text track remains visible when subtitles are off, matching the WebUI layer.
+Non-servable image-only tracks (PGS/DVD) are listed in player settings with an
+honest note that the native overlay cannot display them and this player does
+not burn them into the video; no burn-in request is made. The settings sheet
+offers session-only sync offset steps of 0.5 seconds clamped to +/-30 seconds
+(positive shows cues earlier) and WebUI style options for size, text colour,
+background and high/low position using semantic Dynamic Type and palette
+tokens. Sync and style are held only in memory for the open player session:
+sync resets for a new item, nothing is written to profile preferences or disk,
+and offline playback makes no subtitle requests. Subtitle fetches are scoped to
+an item generation and selection token so stale track lists or WebVTT responses
+cannot mutate a newer selection or replacement item, and only a current 401
+expires the session. Sidecar cues are resolved against content time, so offset
+and cue text stay aligned across HLS window restarts and seeks. Markers feed a
+skip pill and poll while analysis is pending,
 the trickplay manifest drives a cropped sprite preview above the scrubber
 (polling when generation is still pending), and next-up shows an optional
 end-of-episode card with Play next/Stay without forcing playback. The native
@@ -347,7 +368,9 @@ to the unused admin `CreateLibraryRequest` and `UpdateLibraryRequest` schemas)
 and a prose-only change in `PendingEnrichmentRowResponse`. `MediaLibrary`
 leaves `language` unread: old responses without the key and additive
 responses with a string or `null` decode identically, and the manifest pins
-the schema field while omitting it from client DTO fields.
+the schema field while omitting it from client DTO fields. `TechnicalInfo`
+reads the additive `audio_tracks` array as `AudioTrack` for `foreign_audio`
+subtitle selection; responses without that key decode to an empty array.
 
 ### Server authentication capability evidence
 

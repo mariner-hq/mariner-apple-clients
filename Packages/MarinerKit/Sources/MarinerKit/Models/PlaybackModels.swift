@@ -32,14 +32,64 @@ public struct TechnicalSummary: Decodable, Sendable, Hashable {
     }
 }
 
+/// One probed audio stream as exposed over the API.
+public struct AudioTrack: Decodable, Sendable, Hashable, Identifiable {
+    public let trackIndex: Int
+    public let codec: String?
+    public let language: String?
+    public let channels: Int?
+
+    public var id: Int { trackIndex }
+
+    public init(
+        trackIndex: Int,
+        codec: String? = nil,
+        language: String? = nil,
+        channels: Int? = nil
+    ) {
+        self.trackIndex = trackIndex
+        self.codec = codec
+        self.language = language
+        self.channels = channels
+    }
+}
+
 /// Technical probe verdict plus the summary when probing succeeded.
 public struct TechnicalInfo: Decodable, Sendable, Hashable {
     public let probeState: String
     public let summary: TechnicalSummary?
+    public let audioTracks: [AudioTrack]
 
-    public init(probeState: String = "pending", summary: TechnicalSummary? = nil) {
+    private enum CodingKeys: String, CodingKey {
+        case probeState
+        case summary
+        case audioTracks
+    }
+
+    public init(
+        probeState: String = "pending",
+        summary: TechnicalSummary? = nil,
+        audioTracks: [AudioTrack] = []
+    ) {
         self.probeState = probeState
         self.summary = summary
+        self.audioTracks = audioTracks
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        probeState = try container.decode(String.self, forKey: .probeState)
+        summary = try container.decodeIfPresent(TechnicalSummary.self, forKey: .summary)
+        // Older server responses did not include audio_tracks; treat the key
+        // as additive and default to an empty list.
+        audioTracks = try container.decodeIfPresent([AudioTrack].self, forKey: .audioTracks) ?? []
+    }
+
+    /// Lowercased language of the primary (first) technical audio stream, used
+    /// by `foreign_audio` subtitle selection, or nil when unknown.
+    public var primaryAudioLanguage: String? {
+        guard let language = audioTracks.first?.language?.trimmedNonEmpty else { return nil }
+        return language.lowercased()
     }
 }
 

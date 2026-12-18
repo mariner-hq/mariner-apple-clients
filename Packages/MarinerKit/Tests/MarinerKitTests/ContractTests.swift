@@ -178,6 +178,7 @@ struct ContractTests {
         let techData = try fixtureData("TechnicalInfo", from: fixtures)
         let technical = try snakeDecoder.decode(TechnicalInfo.self, from: techData)
         #expect(technical.probeState == "pending")
+        #expect(technical.primaryAudioLanguage == "eng")
 
         let themeData = try fixtureData("ResolvedTheme", from: fixtures)
         let theme = try plainDecoder.decode(ResolvedTheme.self, from: themeData)
@@ -207,6 +208,7 @@ struct ContractTests {
         switch name {
         case "APIErrorBody": _ = try snake.decode(APIErrorBody.self, from: data)
         case "ActivityEntry": _ = try snake.decode(ActivityEntry.self, from: data)
+        case "AudioTrack": _ = try snake.decode(AudioTrack.self, from: data)
         case "ActivityFeedResponse": _ = try snake.decode(ActivityFeedResponse.self, from: data)
         case "AuthResponse": _ = try snake.decode(AuthResponse.self, from: data)
         case "CastSummary": _ = try snake.decode(CastSummary.self, from: data)

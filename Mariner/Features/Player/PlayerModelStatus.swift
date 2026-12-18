@@ -25,16 +25,12 @@ extension PlayerModel {
     }
 
     func defaultSubtitleTrack(in tracks: [SubtitleTrack]) -> SubtitleTrack? {
-        let servable = tracks.filter(\.servable)
-        if !settings.preferredSubtitleLanguage.isEmpty,
-           let preferred = servable.first(where: {
-               ($0.language ?? "").lowercased().hasPrefix(settings.preferredSubtitleLanguage.lowercased())
-           }) {
-            return preferred
-        }
-        if settings.preferForced, let forced = servable.first(where: { $0.forced }) {
-            return forced
-        }
-        return servable.first(where: { $0.isDefault || $0.forced })
+        SubtitleSelection.selectTrack(
+            from: tracks,
+            preference: SubtitleSelectionPreference(
+                settings: settings,
+                audioLanguage: primaryAudioLanguage
+            )
+        )
     }
 }
