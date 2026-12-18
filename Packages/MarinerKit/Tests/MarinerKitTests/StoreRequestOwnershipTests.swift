@@ -342,4 +342,55 @@ struct StoreRequestOwnershipTests {
         #expect(!store.hasMore)
         #expect(store.entries.map(\.id) == ["a"])
     }
+
+    @Test("a late poll response cannot resurrect detail after leave")
+    func partyLatePollAfterLeave() async {
+        let lobby = #"{"id":"p1","item_id":"m1","item_title":"Arrival","poster_url":"/art.jpg","state":"lobby","created_by":{"user_id":"u1","display_name":"Nour","avatar_key":null},"seats":[{"user_id":"u1","display_name":"Nour","ready":false,"connected":true,"avatar_key":null}],"duration_seconds":6960,"recent_chat":[],"transport":null}"#
+        let stub = StubSession { _ in .init(json: lobby) }
+        defer { stub.invalidate() }
+        let client = client(stub)
+        let store = PartiesStore()
+        await store.loadDetail(id: "p1", client: client)
+        let old = ResponseBarrier()
+        stub.setHandler { request in
+            if request.url?.path.hasSuffix("/leave") == true {
+                return .init(status: 204)
+            }
+            return old.hold(.init(json: lobby))
+        }
+        let poll = Task { await store.refreshDetail(id: "p1", client: client) }
+        await old.waitForRequest()
+        await store.leave(id: "p1", client: client)
+        old.release()
+        await poll.value
+        #expect(store.detail == nil)
+        #expect(store.endedReason == nil)
+        #expect(!store.isActing && !store.isStreaming)
+    }
+
+    @Test("a late leave response cannot clear a newer detail load")
+    func partyLateLeaveAfterReload() async {
+        let lobby = #"{"id":"p1","item_id":"m1","item_title":"Arrival","poster_url":"/art.jpg","state":"lobby","created_by":{"user_id":"u1","display_name":"Nour","avatar_key":null},"seats":[{"user_id":"u1","display_name":"Nour","ready":false,"connected":true,"avatar_key":null}],"duration_seconds":6960,"recent_chat":[],"transport":null}"#
+        let fresh = #"{"id":"p1","item_id":"m1","item_title":"Fresh","poster_url":"/art.jpg","state":"lobby","created_by":{"user_id":"u1","display_name":"Nour","avatar_key":null},"seats":[{"user_id":"u1","display_name":"Nour","ready":false,"connected":true,"avatar_key":null}],"duration_seconds":6960,"recent_chat":[],"transport":null}"#
+        let stub = StubSession { _ in .init(json: lobby) }
+        defer { stub.invalidate() }
+        let client = client(stub)
+        let store = PartiesStore()
+        await store.loadDetail(id: "p1", client: client)
+        let old = ResponseBarrier()
+        stub.setHandler { request in
+            if request.url?.path.hasSuffix("/leave") == true {
+                return old.hold(.init(status: 204))
+            }
+            return .init(json: fresh)
+        }
+        let leave = Task { await store.leave(id: "p1", client: client) }
+        await old.waitForRequest()
+        await store.loadDetail(id: "p1", client: client)
+        old.release()
+        await leave.value
+        #expect(store.detail?.itemTitle == "Fresh")
+        #expect(store.endedReason == nil)
+        #expect(!store.isActing)
+    }
 }

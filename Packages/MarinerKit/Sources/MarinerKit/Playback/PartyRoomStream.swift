@@ -1,5 +1,15 @@
 import Foundation
 
+extension MarinerError {
+    /// The room detail and SSE OpenAPI contracts document 404 for a missing
+    /// room or unavailable item. A 403 does not prove the room ended, so only
+    /// 404 is treated as definitive and resolved through a detail resync.
+    var isPartyNotFound: Bool {
+        guard case let .server(status, _, _) = self else { return false }
+        return status == 404
+    }
+}
+
 /// Room event and snapshot source used by the party stream loop. Production
 /// wraps `MarinerClient`; tests inject a deterministic fake.
 @MainActor
@@ -31,33 +41,51 @@ public final class ClientPartyEventSource: PartyEventSource {
 public final class PartyRoomStream {
     public typealias Sleeper = @MainActor (Double) async throws -> Void
 
+    private enum ResyncOutcome {
+        case fresh(PartyDetail)
+        case unauthorized
+        case gone
+        case transient
+    }
+
     private let partyId: String
+    private let viewerId: String?
     private let source: any PartyEventSource
     private let policy: PartyReconnectPolicy
     private let sleep: Sleeper
     private let onEvent: @MainActor (PartyRoomEvent) -> Void
     private let onResync: @MainActor (PartyDetail) -> Void
     private let onUnauthorized: @MainActor () -> Void
+    private let onAccessLost: @MainActor () -> Void
+    private let onRoomRemoved: @MainActor () -> Void
     private var stopped = false
+
+    private var isStopped: Bool { stopped || Task.isCancelled }
 
     public init(
         partyId: String,
         source: any PartyEventSource,
+        viewerId: String? = nil,
         policy: PartyReconnectPolicy = PartyReconnectPolicy(),
         onEvent: @escaping @MainActor (PartyRoomEvent) -> Void,
         onResync: @escaping @MainActor (PartyDetail) -> Void,
         onUnauthorized: @escaping @MainActor () -> Void,
+        onAccessLost: @escaping @MainActor () -> Void = {},
+        onRoomRemoved: @escaping @MainActor () -> Void = {},
         sleep: @escaping Sleeper = { delay in
             try await Task.sleep(for: .seconds(delay))
         }
     ) {
         self.partyId = partyId
+        self.viewerId = viewerId
         self.source = source
         self.policy = policy
         self.sleep = sleep
         self.onEvent = onEvent
         self.onResync = onResync
         self.onUnauthorized = onUnauthorized
+        self.onAccessLost = onAccessLost
+        self.onRoomRemoved = onRoomRemoved
     }
 
     public func stop() {
@@ -66,47 +94,105 @@ public final class PartyRoomStream {
 
     public func run() async {
         var backoff = policy.initialDelay
-        while !Task.isCancelled && !stopped {
-            do {
-                for try await event in source.eventStream(id: partyId) {
-                    guard !Task.isCancelled, !stopped else { return }
-                    backoff = policy.initialDelay
-                    onEvent(event)
-                    if case .ended = event {
-                        stopped = true
-                        return
-                    }
-                    guard !stopped else { return }
+        while !isStopped {
+            let failure = await receiveEvents(resetting: &backoff)
+            guard !isStopped else { return }
+            // A rejected stream needs immediate membership validation. Back
+            // off once per reconnect, after that check or before a normal resync.
+            let rejected = (failure as? MarinerError)?.isPartyNotFound == true
+            if !rejected, !(await pause(&backoff)) { return }
+            await resolveResync(rejectedStream: rejected)
+            guard !isStopped else { return }
+            if rejected, !(await pause(&backoff)) { return }
+        }
+    }
+
+    private func receiveEvents(resetting backoff: inout Double) async -> Error? {
+        do {
+            for try await event in source.eventStream(id: partyId) {
+                guard !isStopped else { return nil }
+                backoff = policy.initialDelay
+                onEvent(event)
+                if case .ended = event {
+                    stopped = true
+                    return nil
                 }
-            } catch MarinerError.unauthorized {
-                guard !Task.isCancelled, !stopped else { return }
-                stopped = true
-                onUnauthorized()
-                return
-            } catch {
-                if Task.isCancelled || stopped { return }
+                guard !isStopped else { return nil }
+                if case let .updated(_, seats, _) = event,
+                   let viewerId,
+                   !seats.contains(where: { $0.userId == viewerId }) {
+                    stopped = true
+                    onAccessLost()
+                    return nil
+                }
+            }
+            return nil
+        } catch MarinerError.unauthorized {
+            guard !isStopped else { return nil }
+            stopped = true
+            onUnauthorized()
+            return nil
+        } catch {
+            if error is CancellationError { stopped = true }
+            guard !isStopped else { return nil }
+            if (error as? MarinerError)?.isPartyNotFound == true {
+                MarinerLog.party.info("Party room stream rejected; resyncing detail")
+            } else {
                 MarinerLog.party.info("Party player stream dropped; reconnecting")
             }
-            guard !Task.isCancelled, !stopped else { return }
-            do {
-                try await sleep(backoff)
-            } catch {
-                return
-            }
-            backoff = policy.nextDelay(after: backoff)
-            guard !Task.isCancelled, !stopped else { return }
-            do {
-                let fresh = try await source.fetchParty(id: partyId)
-                guard !Task.isCancelled, !stopped else { return }
-                onResync(fresh)
-            } catch MarinerError.unauthorized {
-                guard !Task.isCancelled, !stopped else { return }
+            return error
+        }
+    }
+
+    private func resolveResync(rejectedStream: Bool) async {
+        let outcome = await fetchResync()
+        guard !isStopped else { return }
+        switch outcome {
+        case .unauthorized:
+            stopped = true
+            onUnauthorized()
+        case .gone:
+            stopped = true
+            onRoomRemoved()
+        case .transient:
+            MarinerLog.party.info("Party snapshot resync failed")
+        case let .fresh(detail):
+            let seatPresent = viewerId.map { detail.seat(for: $0) != nil } ?? true
+            onResync(detail)
+            guard !isStopped else { return }
+            if !seatPresent || (rejectedStream && viewerId == nil) {
                 stopped = true
-                onUnauthorized()
-                return
-            } catch {
-                MarinerLog.party.info("Party snapshot resync failed")
+                onAccessLost()
             }
         }
+    }
+
+    private func fetchResync() async -> ResyncOutcome {
+        do {
+            return .fresh(try await source.fetchParty(id: partyId))
+        } catch MarinerError.unauthorized {
+            return .unauthorized
+        } catch {
+            if Task.isCancelled || error is CancellationError {
+                stopped = true
+                return .transient
+            }
+            if (error as? MarinerError)?.isPartyNotFound == true {
+                return .gone
+            }
+            return .transient
+        }
+    }
+
+    private func pause(_ backoff: inout Double) async -> Bool {
+        guard !isStopped else { return false }
+        do {
+            try await sleep(backoff)
+        } catch {
+            return false
+        }
+        guard !isStopped else { return false }
+        backoff = policy.nextDelay(after: backoff)
+        return true
     }
 }
