@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import Testing
 @testable import MarinerKit
 
@@ -45,13 +46,6 @@ struct DetailStateStoreTests {
             token: "token",
             session: stub.session
         )
-    }
-
-    private func yieldUntil(_ condition: () -> Bool) async {
-        for _ in 0..<1000 {
-            if condition() { return }
-            await Task.yield()
-        }
     }
 
     @Test("ItemDetailStore retries initial failure and supplemental technical info")
@@ -316,7 +310,15 @@ struct DetailStateStoreTests {
         let mariner = client(stub)
         let task = Task { await store.load(itemId: "m1", client: mariner) }
         await barrier.waitForRequest()
-        await yieldUntil { store.state.value != nil }
+        let changed = AsyncStream<Void>.makeStream()
+        let alreadyLoaded = withObservationTracking {
+            store.state.value != nil
+        } onChange: {
+            changed.continuation.finish()
+        }
+        if !alreadyLoaded {
+            for await _ in changed.stream {}
+        }
         #expect(store.state.value?.title == "Blue Hour")
         #expect(store.technicalInfo == nil)
         barrier.release()
@@ -410,8 +412,33 @@ struct DetailStateStoreTests {
         #expect(store.favoriteError == nil)
 
         await store.load(itemId: "m1", client: mariner, force: true)
-        #expect(store.isFavorite)
+        #expect(!store.isFavorite, "A later independent refresh reflects changes from another device")
         #expect(store.favoriteError == nil)
+    }
+
+    @Test("An older refresh cannot undo a favorite write that completed during the read")
+    func favoriteCompletesDuringRefresh() async {
+        let barrier = ResponseBarrier()
+        let stub = StubSession { request in
+            if request.url?.path.hasSuffix("/technical-info") == true { return .init(json: technicalJSON) }
+            return .init(json: itemJSON("m1"))
+        }
+        defer { stub.invalidate() }
+        let store = ItemDetailStore()
+        let mariner = client(stub)
+        await store.load(itemId: "m1", client: mariner)
+        stub.setHandler { request in
+            if request.url?.path.hasSuffix("/technical-info") == true { return .init(json: technicalJSON) }
+            if request.httpMethod == "PUT" { return .init(status: 204, headers: [:], body: Data()) }
+            return barrier.hold(.init(json: itemJSON("m1")))
+        }
+        let refresh = Task { await store.load(itemId: "m1", client: mariner, force: true) }
+        await barrier.waitForRequest()
+        await store.toggleFavorite(client: mariner)
+        barrier.release()
+        await refresh.value
+        #expect(store.isFavorite)
+        #expect(!store.isUpdatingFavorite)
     }
 
     @Test("ItemDetailStore same-item refresh preserves a failed favorite mutation and error")

@@ -20,22 +20,19 @@ public final class ItemDetailStore {
     private var loadedId: String?
     private var technicalToken: UUID?
     private var favoriteToken: UUID?
-    private var hasLocalFavoriteMutation = false
 
     public init() {}
 
     public func load(itemId: String, client: MarinerClient, force: Bool = false) async {
         if !force, loadedId == itemId, case .loaded = state { return }
         guard let requestId = loadState.startRequest() else { return }
-        let isNewItem = loadedId != itemId
-        if isNewItem {
+        if loadedId != itemId {
             loadedId = itemId
             state = .loading
             technicalInfo = nil
             technicalInfoError = nil
             technicalToken = nil
             favoriteToken = nil
-            hasLocalFavoriteMutation = false
             isFavorite = false
             isUpdatingFavorite = false
             favoriteError = nil
@@ -43,22 +40,24 @@ public final class ItemDetailStore {
             state = .loading
         }
 
+        let favoriteAtStart = favoriteToken
+        let mayRefreshFavorite = !isUpdatingFavorite
         let technicalRequest = UUID()
         technicalToken = technicalRequest
         async let technicalOutcome = StoreOperation.cancellable {
             try await client.technicalInfo(itemId: itemId)
         }
         let itemOutcome = await StoreOperation.cancellable { try await client.item(id: itemId) }
-        guard loadState.finishRequest(requestId) else {
-            _ = await technicalOutcome
-            return
-        }
+        guard loadState.finishRequest(requestId) else { return }
 
         let primarySucceeded: Bool
         if let itemOutcome {
             if let item = itemOutcome.applyPrimary(to: &loadState) {
                 state = .loaded(item)
-                applyFavoriteAfterLoad(item, isNewItem: isNewItem)
+                // Only a read that did not overlap a write is authoritative.
+                if mayRefreshFavorite && favoriteToken == favoriteAtStart {
+                    isFavorite = item.favorited
+                }
                 primarySucceeded = true
             } else {
                 if state.value == nil {
@@ -98,7 +97,6 @@ public final class ItemDetailStore {
         let target = !previous
         let token = UUID()
         favoriteToken = token
-        hasLocalFavoriteMutation = true
         isUpdatingFavorite = true
         favoriteError = nil
         isFavorite = target
@@ -122,15 +120,6 @@ public final class ItemDetailStore {
 
     public func clearFavoriteError() {
         favoriteError = nil
-    }
-
-    private func applyFavoriteAfterLoad(_ item: MediaItem, isNewItem: Bool) {
-        if isNewItem {
-            isFavorite = item.favorited
-            favoriteError = nil
-        } else if !hasLocalFavoriteMutation && !isUpdatingFavorite {
-            isFavorite = item.favorited
-        }
     }
 
     private func applyTechnicalOutcome(
