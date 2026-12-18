@@ -418,7 +418,16 @@ extension AppStrings {
             chapterNumberFormat: "الفصل %d",
             currentChapter: "الفصل الحالي",
             playbackSpeed: "سرعة التشغيل",
-            playbackSpeedFormat: "%@×"
+            playbackSpeedFormat: "%@×",
+            quality: "الجودة",
+            qualityDirectNote: "التشغيل المباشر يستخدم الملف الأصلي. لا تُطبَّق حدود الجودة.",
+            qualityAdaptiveNote: "يعدّل البث التكيفي الجودة حسب اتصالك. الحدود سقوف عليا وليست نسخة ثابتة.",
+            qualityOfflineNote: "تُشغَّل هذه النسخة المحمّلة بجودتها المحفوظة.",
+            qualityUnavailableNote: "لا يتوفر لهذا البث حدود جودة قابلة للضبط.",
+            qualityAutomatic: "تلقائي",
+            qualityAutomaticDescription: "الأفضل المتاح لاتصالك",
+            qualityUpToFormat: "حتى %@",
+            qualityMaxBitrateFormat: "الحد الأقصى %@ ميغابت/ث"
         ),
         errors: Errors(
             invalidServerAddress: "أدخل عنوان خادم صالحاً، مثل http://localhost:7797.",

@@ -25,6 +25,12 @@ final class PlayerModel {
         let activeIndex: Int
     }
 
+    enum QualityPresentation: Equatable {
+        case direct
+        case adaptive
+        case offline
+    }
+
     private(set) var item: MediaItem?
     private(set) var plan: PlaybackPlan?
     private(set) var subtitleTracks: [SubtitleTrack] = []
@@ -86,6 +92,14 @@ final class PlayerModel {
     }
     var playbackRate: Double { engine.playbackRate }
     var supportsPlaybackRate: Bool { engine.supportsPlaybackRate }
+    var availableQualityCaps: [PlaybackQualityCap] { engine.availableQualityCaps }
+    var selectedQualityCap: PlaybackQualityCap? { engine.selectedQualityCap }
+    var supportsQualityControls: Bool { engine.supportsQualityControls }
+    var qualityPresentation: QualityPresentation {
+        if isOfflinePlayback { return .offline }
+        if plan?.mode == .direct { return .direct }
+        return .adaptive
+    }
 
     init() {
         let player = AVPlaybackPlayer()
@@ -305,6 +319,11 @@ final class PlayerModel {
     @discardableResult
     func setPlaybackRate(_ rate: Double) -> Bool {
         engine.setPlaybackRate(rate)
+    }
+
+    @discardableResult
+    func setQualityCap(_ cap: PlaybackQualityCap?) -> Bool {
+        engine.setQualityCap(cap)
     }
 
     func dismissNextUp() {

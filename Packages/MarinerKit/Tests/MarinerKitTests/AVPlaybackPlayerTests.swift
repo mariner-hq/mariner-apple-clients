@@ -174,6 +174,40 @@ struct AVPlaybackPlayerTests {
         #expect(abs(player.avPlayer.rate - 1.5) < 0.01)
     }
 
+    @Test("Native quality constraints apply to the current item and never leak to a new item")
+    func qualityConstraints() async throws {
+        defer { try? FileManager.default.removeItem(at: url) }
+        try writeSilence()
+        let player = AVPlaybackPlayer()
+        defer { player.clearItem() }
+        let constraint = PlaybackQualityConstraint(
+            maxWidth: 1280,
+            maxHeight: 720,
+            peakBitRate: 3_300_000
+        )
+        #expect(player.supportsPlaybackQualityConstraint)
+        player.applyPlaybackQualityConstraint(constraint)
+
+        player.install(url: url, headers: [:])
+        let first = try #require(player.avPlayer.currentItem)
+        #expect(first.preferredMaximumResolution == .zero)
+        #expect(first.preferredPeakBitRate == 0)
+
+        player.applyPlaybackQualityConstraint(constraint)
+        #expect(first.preferredMaximumResolution == CGSize(width: 1280, height: 720))
+        #expect(first.preferredPeakBitRate == 3_300_000)
+
+        player.applyPlaybackQualityConstraint(nil)
+        #expect(first.preferredMaximumResolution == .zero)
+        #expect(first.preferredPeakBitRate == 0)
+
+        player.applyPlaybackQualityConstraint(constraint)
+        player.install(url: url, headers: [:])
+        let second = try #require(player.avPlayer.currentItem)
+        #expect(second.preferredMaximumResolution == .zero)
+        #expect(second.preferredPeakBitRate == 0)
+    }
+
     @Test("Unreadable local media has no duration and emits a failed status")
     func corruptMedia() async throws {
         defer { try? FileManager.default.removeItem(at: url) }

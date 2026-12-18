@@ -183,6 +183,24 @@ public enum MediaFormatting {
         return AppStrings.forLocale(appLocale).playbackSpeedValue(value)
     }
 
+    /// Localized adaptive quality cap title such as "Up to 720p".
+    public static func qualityCapTitle(_ cap: PlaybackQualityCap, locale: Locale) -> String {
+        let appLocale = LocaleResolver.matchLocale(locale.identifier) ?? .en
+        return AppStrings.forLocale(appLocale).qualityUpTo(cap.tierName)
+    }
+
+    /// Localized maximum bitrate for a quality cap, using the verified server
+    /// bandwidth in Mbps with one fractional digit.
+    public static func qualityCapDetail(_ cap: PlaybackQualityCap, locale: Locale) -> String {
+        let appLocale = LocaleResolver.matchLocale(locale.identifier) ?? .en
+        let value = (cap.peakBitRate / 1_000_000).formatted(
+            .number
+                .precision(.fractionLength(1))
+                .locale(locale)
+        )
+        return AppStrings.forLocale(appLocale).qualityMaxBitrate(value)
+    }
+
     /// Ordered metadata chips for a detail hero, omitting unknown values.
     public static func metadata(
         year: Int?,

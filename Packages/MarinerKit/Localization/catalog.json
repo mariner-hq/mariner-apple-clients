@@ -1673,6 +1673,42 @@
               [
                 "playbackSpeedFormat",
                 "%@×"
+              ],
+              [
+                "quality",
+                "Quality"
+              ],
+              [
+                "qualityDirectNote",
+                "Direct play uses the original file. Quality limits are not applied."
+              ],
+              [
+                "qualityAdaptiveNote",
+                "Adaptive streaming adjusts quality for your connection. Limits are upper bounds, not a fixed rendition."
+              ],
+              [
+                "qualityOfflineNote",
+                "This downloaded copy plays at its saved quality."
+              ],
+              [
+                "qualityUnavailableNote",
+                "This stream has no adjustable quality limits."
+              ],
+              [
+                "qualityAutomatic",
+                "Automatic"
+              ],
+              [
+                "qualityAutomaticDescription",
+                "Best available for your connection"
+              ],
+              [
+                "qualityUpToFormat",
+                "Up to %@"
+              ],
+              [
+                "qualityMaxBitrateFormat",
+                "Maximum %@ Mbps"
               ]
             ]
           }
@@ -3420,6 +3456,42 @@
               [
                 "playbackSpeedFormat",
                 "%@×"
+              ],
+              [
+                "quality",
+                "Qualité"
+              ],
+              [
+                "qualityDirectNote",
+                "La lecture directe utilise le fichier d'origine. Les limites de qualité ne s'appliquent pas."
+              ],
+              [
+                "qualityAdaptiveNote",
+                "Le streaming adaptatif ajuste la qualité à votre connexion. Les limites sont des plafonds, pas une version fixe."
+              ],
+              [
+                "qualityOfflineNote",
+                "Cette copie téléchargée est lue à sa qualité enregistrée."
+              ],
+              [
+                "qualityUnavailableNote",
+                "Ce flux n'offre aucune limite de qualité réglable."
+              ],
+              [
+                "qualityAutomatic",
+                "Automatique"
+              ],
+              [
+                "qualityAutomaticDescription",
+                "Le meilleur disponible pour votre connexion"
+              ],
+              [
+                "qualityUpToFormat",
+                "Jusqu'à %@"
+              ],
+              [
+                "qualityMaxBitrateFormat",
+                "Débit max %@ Mbps"
               ]
             ]
           }
@@ -5167,6 +5239,42 @@
               [
                 "playbackSpeedFormat",
                 "%@×"
+              ],
+              [
+                "quality",
+                "Qualität"
+              ],
+              [
+                "qualityDirectNote",
+                "Direktwiedergabe nutzt die Originaldatei. Qualitätslimits werden nicht angewendet."
+              ],
+              [
+                "qualityAdaptiveNote",
+                "Adaptives Streaming passt die Qualität an Ihre Verbindung an. Limits sind Obergrenzen, keine feste Fassung."
+              ],
+              [
+                "qualityOfflineNote",
+                "Diese heruntergeladene Kopie wird in ihrer gespeicherten Qualität wiedergegeben."
+              ],
+              [
+                "qualityUnavailableNote",
+                "Dieser Stream hat keine einstellbaren Qualitätslimits."
+              ],
+              [
+                "qualityAutomatic",
+                "Automatisch"
+              ],
+              [
+                "qualityAutomaticDescription",
+                "Bestes Verfügbares für Ihre Verbindung"
+              ],
+              [
+                "qualityUpToFormat",
+                "Bis zu %@"
+              ],
+              [
+                "qualityMaxBitrateFormat",
+                "Maximal %@ Mbps"
               ]
             ]
           }
@@ -6914,6 +7022,42 @@
               [
                 "playbackSpeedFormat",
                 "%@×"
+              ],
+              [
+                "quality",
+                "الجودة"
+              ],
+              [
+                "qualityDirectNote",
+                "التشغيل المباشر يستخدم الملف الأصلي. لا تُطبَّق حدود الجودة."
+              ],
+              [
+                "qualityAdaptiveNote",
+                "يعدّل البث التكيفي الجودة حسب اتصالك. الحدود سقوف عليا وليست نسخة ثابتة."
+              ],
+              [
+                "qualityOfflineNote",
+                "تُشغَّل هذه النسخة المحمّلة بجودتها المحفوظة."
+              ],
+              [
+                "qualityUnavailableNote",
+                "لا يتوفر لهذا البث حدود جودة قابلة للضبط."
+              ],
+              [
+                "qualityAutomatic",
+                "تلقائي"
+              ],
+              [
+                "qualityAutomaticDescription",
+                "الأفضل المتاح لاتصالك"
+              ],
+              [
+                "qualityUpToFormat",
+                "حتى %@"
+              ],
+              [
+                "qualityMaxBitrateFormat",
+                "الحد الأقصى %@ ميغابت/ث"
               ]
             ]
           }
@@ -8661,6 +8805,42 @@
               [
                 "playbackSpeedFormat",
                 "%@×"
+              ],
+              [
+                "quality",
+                "Calidad"
+              ],
+              [
+                "qualityDirectNote",
+                "La reproducción directa usa el archivo original. Los límites de calidad no se aplican."
+              ],
+              [
+                "qualityAdaptiveNote",
+                "El streaming adaptativo ajusta la calidad a tu conexión. Los límites son máximos, no una versión fija."
+              ],
+              [
+                "qualityOfflineNote",
+                "Esta copia descargada se reproduce con su calidad guardada."
+              ],
+              [
+                "qualityUnavailableNote",
+                "Esta transmisión no tiene límites de calidad ajustables."
+              ],
+              [
+                "qualityAutomatic",
+                "Automática"
+              ],
+              [
+                "qualityAutomaticDescription",
+                "Lo mejor disponible para tu conexión"
+              ],
+              [
+                "qualityUpToFormat",
+                "Hasta %@"
+              ],
+              [
+                "qualityMaxBitrateFormat",
+                "Máximo %@ Mbps"
               ]
             ]
           }
@@ -10408,6 +10588,42 @@
               [
                 "playbackSpeedFormat",
                 "%@×"
+              ],
+              [
+                "quality",
+                "Qualidade"
+              ],
+              [
+                "qualityDirectNote",
+                "A reprodução direta usa o arquivo original. Os limites de qualidade não são aplicados."
+              ],
+              [
+                "qualityAdaptiveNote",
+                "O streaming adaptativo ajusta a qualidade à sua conexão. Os limites são tetos, não uma versão fixa."
+              ],
+              [
+                "qualityOfflineNote",
+                "Esta cópia baixada é reproduzida na qualidade salva."
+              ],
+              [
+                "qualityUnavailableNote",
+                "Esta transmissão não tem limites de qualidade ajustáveis."
+              ],
+              [
+                "qualityAutomatic",
+                "Automático"
+              ],
+              [
+                "qualityAutomaticDescription",
+                "O melhor disponível para sua conexão"
+              ],
+              [
+                "qualityUpToFormat",
+                "Até %@"
+              ],
+              [
+                "qualityMaxBitrateFormat",
+                "Máximo %@ Mbps"
               ]
             ]
           }

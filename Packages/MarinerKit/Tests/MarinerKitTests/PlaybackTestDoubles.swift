@@ -34,6 +34,7 @@ final class FakePlaybackPlayer: PlaybackPlayer {
     var hasItem = false
     var isExternalPlaybackAllowed = false
     var supportsPlaybackRate = true
+    var supportsPlaybackQualityConstraint = true
     var assetDuration: Double?
     var seekSuspension: PlaybackSuspension?
     var durationSuspension: PlaybackSuspension?
@@ -47,6 +48,10 @@ final class FakePlaybackPlayer: PlaybackPlayer {
     var preferredRate: Double = 1
     var setRateCalls: [Double] = []
     var playedRates: [Double] = []
+    var qualityConstraints: [PlaybackQualityConstraint?] = []
+    var lastQualityConstraint: PlaybackQualityConstraint? {
+        qualityConstraints.last ?? nil
+    }
     var assetDurationRequests: [URL] = []
 
     func install(url: URL, headers: [String: String]) {
@@ -86,6 +91,10 @@ final class FakePlaybackPlayer: PlaybackPlayer {
     func setPlaybackRate(_ rate: Double) {
         preferredRate = rate
         setRateCalls.append(rate)
+    }
+
+    func applyPlaybackQualityConstraint(_ constraint: PlaybackQualityConstraint?) {
+        qualityConstraints.append(constraint)
     }
 
     func assetDurationSeconds(for url: URL) async -> Double? {
