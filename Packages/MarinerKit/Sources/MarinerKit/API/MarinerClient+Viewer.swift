@@ -59,17 +59,8 @@ extension MarinerClient {
             guard case let .server(status, _, _) = rejection, status == 401 else {
                 throw rejection
             }
-            do {
-                _ = try await me()
-            } catch MarinerError.unauthorized {
-                throw MarinerError.unauthorized
-            } catch is CancellationError {
-                throw CancellationError()
-            } catch {
-                // Validation could not prove expiry. Keep the session intact
-                // and surface the credential rejection; any real expiry still
-                // signs the viewer out on the next authenticated request.
-            }
+            // Propagate expiry, cancellation and inconclusive validation errors.
+            _ = try await me()
             throw rejection
         }
     }

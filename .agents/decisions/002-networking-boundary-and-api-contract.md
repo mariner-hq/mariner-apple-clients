@@ -30,7 +30,9 @@ enforced_by:
 4. **Errors are typed and honest.** Transport, decoding and HTTP failures map
    to `MarinerError`; message text is plain language. A 401 on login surfaces
    the server's invalid-credentials message (`MarinerError.server`), while a
-   401 on an authenticated request is `.unauthorized` (session expiry). No raw
+   session rejection is `.unauthorized` (session expiry). For ambiguous
+   password-change 401s, validate the bearer with `me()` before attributing
+   the error to the password. Never replay the password request. No raw
    status codes or debug strings reach the UI.
 5. **Server addresses are validated.** User input flows through
    `ServerAddress.normalize` (missing scheme defaults to `http://`, trailing

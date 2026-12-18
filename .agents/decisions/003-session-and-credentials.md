@@ -28,9 +28,10 @@ enforced_by:
 4. **Sign-out is local-first.** Clear persistence and leave the signed-in state
    immediately; the server `logout` call is best-effort so offline sign-out
    works.
-5. **401 handling is contextual.** Authenticated API 401s call
+5. **401 handling is contextual.** Confirmed session rejections call
    `handleUnauthorized()` (clear session + expiry notice); login 401s stay on
-   the login screen with invalid-credentials text.
+   the login screen with invalid-credentials text. Password-change 401s
+   require separate validation (ADR-002); inconclusive checks retain the session.
 
 ## Enforcement
 

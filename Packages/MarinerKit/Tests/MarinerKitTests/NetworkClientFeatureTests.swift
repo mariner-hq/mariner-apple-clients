@@ -309,7 +309,6 @@ struct FeatureClientTests {
         }
 
         #expect(log.requests.compactMap { $0.url?.path } == ["/api/v1/me/password", "/api/v1/auth/me"])
-        #expect(log.requests.filter { $0.url?.path == "/api/v1/me/password" }.count == 1)
         let validation = try #require(log.requests.last)
         #expect(validation.httpMethod == "GET")
         #expect(validation.value(forHTTPHeaderField: "Authorization") == "Bearer session-token")
@@ -341,7 +340,7 @@ struct FeatureClientTests {
         #expect(validation.value(forHTTPHeaderField: "Authorization") == "Bearer expired-token")
     }
 
-    @Test("ambiguous password 401 keeps the credential error when validation cannot confirm expiry")
+    @Test("offline validation reports connectivity rather than rejecting credentials or expiring the session")
     func passwordChangeValidationFailure() async throws {
         let log = RequestLog()
         let stub = StubSession { request in
@@ -358,12 +357,8 @@ struct FeatureClientTests {
         defer { stub.invalidate() }
 
         let client = MarinerClient(baseURL: baseURL, token: "session-token", session: stub.session)
-        do {
+        await #expect(throws: MarinerError.transport(AppLanguage.strings.errors.transportOffline)) {
             try await client.changePassword(currentPassword: "wrong", newPassword: "new-password")
-            Issue.record("expected wrong current password to throw")
-        } catch let error as MarinerError {
-            #expect(error == .server(status: 401, code: "unauthorized", message: "invalid username or password"))
-            #expect(!error.isUnauthorized)
         }
         #expect(log.requests.compactMap { $0.url?.path } == ["/api/v1/me/password", "/api/v1/auth/me"])
     }
