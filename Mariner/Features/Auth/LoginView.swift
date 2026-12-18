@@ -3,22 +3,25 @@ import SwiftUI
 
 struct LoginView: View {
     var body: some View {
-        ScrollView {
-            LoginContent()
-        }
-        .defaultScrollAnchor(.center, for: .alignment)
-        .scrollDismissesKeyboard(.interactively)
-        .background {
-            LinearGradient(colors: [MarinerPalette.maritimeOuter, MarinerPalette.background, MarinerPalette.background],
-                           startPoint: .top, endPoint: .bottom)
-                .ignoresSafeArea()
+        MarinerViewportContainer {
+            ScrollView {
+                LoginContent()
+            }
+            .defaultScrollAnchor(.center, for: .alignment)
+            .scrollDismissesKeyboard(.interactively)
+            .background {
+                LinearGradient(colors: [MarinerPalette.maritimeOuter, MarinerPalette.background, MarinerPalette.background],
+                               startPoint: .top, endPoint: .bottom)
+                    .ignoresSafeArea()
+            }
         }
     }
 }
 
 struct LoginContent: View {
     @MarinerStrings private var strings
-    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.marinerViewport) private var viewport
+    @Environment(\.marinerLayout) private var themeLayout
     private enum Field: Hashable {
         case server, username, password
     }
@@ -42,22 +45,39 @@ struct LoginContent: View {
             && !password.isEmpty
     }
 
+    private var responsiveLayout: MarinerResponsiveLayout {
+        MarinerResponsiveLayout(
+            viewport: viewport,
+            density: themeLayout.density,
+            targets: themeLayout.targets
+        )
+    }
+
     var body: some View {
-        VStack(spacing: MarinerSpacing.xxl) {
-            header
-            form
-                .padding(.horizontal, MarinerSpacing.xxl)
-                .frame(maxWidth: 480)
+        let layout = responsiveLayout
+        let composition = layout.isHorizontal
+            ? AnyLayout(HStackLayout(alignment: .center, spacing: layout.columnSpacing))
+            : AnyLayout(VStackLayout(alignment: .center, spacing: layout.sectionSpacing))
+        composition {
+            header(layout: layout)
+                .frame(width: viewport.isMeasured && layout.isHorizontal ? layout.brandColumnWidth : nil)
+            form(layout: layout)
+                .frame(width: viewport.isMeasured ? layout.contentColumnWidth : nil)
+                .frame(maxWidth: MarinerResponsiveLayout.contentMaxWidth)
         }
-        .padding(.bottom, 40)
+        .padding(.horizontal, layout.horizontalMargin)
+        .padding(.top, layout.isHorizontal ? MarinerSpacing.sm : 0)
+        .padding(.bottom, layout.isHorizontal ? MarinerSpacing.lg : 40)
         .frame(maxWidth: .infinity)
     }
 
-    private var header: some View {
-        VStack(spacing: MarinerSpacing.sm) {
-            PortLightHorizon(markSize: sizeClass == .regular ? 126 : 88)
-                .padding(.top, -42)
-                .padding(.bottom, sizeClass == .regular ? -46 : -28)
+    private func header(layout: MarinerResponsiveLayout) -> some View {
+        let horizontal = viewport.isMeasured && layout.isHorizontal
+        let markSize = layout.brandMarkSize(preferred: 126)
+        return VStack(spacing: MarinerSpacing.sm) {
+            PortLightHorizon(markSize: markSize)
+                .padding(.top, horizontal ? -MarinerSpacing.sm : -42)
+                .padding(.bottom, horizontal ? -MarinerSpacing.sm : -(markSize * 0.34))
             Text("Mariner")
                 .font(MarinerTypography.hero)
                 .fontWidth(.expanded)
@@ -71,8 +91,8 @@ struct LoginContent: View {
         }
     }
 
-    private var form: some View {
-        VStack(alignment: .leading, spacing: 16) {
+    private func form(layout: MarinerResponsiveLayout) -> some View {
+        VStack(alignment: .leading, spacing: layout.isHorizontal ? MarinerSpacing.md : 16) {
             if let displayedError {
                 HStack(alignment: .top, spacing: 10) {
                     Image(systemName: "exclamationmark.triangle.fill")

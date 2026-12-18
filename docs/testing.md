@@ -117,8 +117,10 @@ reviewed, not machine-enforced.
   - Artwork loading is off-main-actor with downsampling, cost-bounded cache and in-flight deduplication.
   - `PlaybackTimebaseTests` and `PlaybackProgressRecorder`/poller extraction keep playback helpers independent of SwiftUI views.
   - `MarinerTests` (simulator) -- off-main artwork decode/cache/dedupe/invalid-data tests, `ImageRenderer` snapshots for English/Arabic RTL, Dynamic Type/Easy Reading, GeometryReader/card components, accessibility labels and shared message states.
+  - Responsive auth and onboarding rendering tests -- portrait, short landscape phone and resized iPad snapshots for `LoginContent` and `WelcomeTourContent`, horizontal height reduction, Arabic RTL mirroring, Easy Reading floor and large Dynamic Type landscape renders plus container wrapper smoke checks.
   - `PlaybackEngineTests`, `PlaybackStateMachineTests`, `PlaybackSourceAndResumeTests`, `PlaybackProgressRecorderTests`, `PartyPlaybackSyncTests`, `PartyRoomStreamTests` -- fake-driven playback engine, source/resume planning, HLS ownership, progress recording, party drift/resync/reconnect/end and auth expiry.
   - `ThemeLayoutRolesTests` -- semantic resolution for every server theme layout role and capability; `ThemeLayoutRenderingTests` -- SwiftUI environment layout rendering.
+  - `ResponsiveLayoutTests` -- viewport geometry classification, safe-area reduction, bounded wide columns, horizontal fit across phone sizes, mark scaling and theme density/target metrics.
   - `ContractTests` -- checked-in OpenAPI manifest and DTO fixtures; `PerformanceTests` -- deterministic benchmark-style bounds and store state helpers.
   - `CollectionsAndActivityTests` -- collection summaries with membership probe and activity feed decoding.
   - `CollectionTargetTests` -- item/show collection targets and snake_case request encoding.
