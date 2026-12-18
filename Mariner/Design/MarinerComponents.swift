@@ -156,6 +156,56 @@ struct MarinerMessageView: View {
     }
 }
 
+/// Screen-level scroll surface for screens that switch between populated
+/// content and standalone loading, empty, error or ended states.
+///
+/// Short standalone states optically center in the available viewport using
+/// the iOS 18 alignment scroll anchor. States taller than the viewport and all
+/// populated content start at the top. Screens keep one scroll view, so this
+/// never nests scrolling or re-creates navigation.
+struct MarinerStateScrollView<Content: View>: View {
+    let isStandaloneState: Bool
+    @ViewBuilder let content: () -> Content
+
+    init(isStandaloneState: Bool, @ViewBuilder content: @escaping () -> Content) {
+        self.isStandaloneState = isStandaloneState
+        self.content = content
+    }
+
+    var body: some View {
+        ScrollView {
+            content()
+                .frame(maxWidth: .infinity)
+        }
+        .scrollIndicators(.hidden)
+        .marinerStandaloneStateAlignment(isStandaloneState)
+    }
+}
+
+/// Inline retryable error shared by paginated lists and actions.
+struct MarinerInlineErrorView: View {
+    @MarinerStrings private var strings
+    let message: String
+    let retry: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(message)
+                .font(.footnote)
+                .foregroundStyle(MarinerPalette.error)
+                .fixedSize(horizontal: false, vertical: true)
+            Button(strings.common.tryAgain, action: retry)
+                .buttonStyle(SecondaryButtonStyle())
+        }
+        .padding(MarinerSpacing.md)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
+                .fill(MarinerPalette.error.opacity(0.1))
+        )
+    }
+}
+
 /// Selectable settings row shared by theme and language pickers.
 struct SettingsChoiceRow: View {
     @MarinerStrings private var strings
@@ -361,6 +411,13 @@ extension View {
     /// boxed centers the screen content in a readable column.
     func marinerContentWidth() -> some View {
         modifier(MarinerContentWidthModifier())
+    }
+
+    /// Centers short standalone states in the available viewport through the
+    /// iOS 18 scroll alignment role while keeping tall states and populated
+    /// content top aligned. Apply to the screen's existing `ScrollView`.
+    func marinerStandaloneStateAlignment(_ isStandaloneState: Bool) -> some View {
+        defaultScrollAnchor(isStandaloneState ? .center : .top, for: .alignment)
     }
 }
 

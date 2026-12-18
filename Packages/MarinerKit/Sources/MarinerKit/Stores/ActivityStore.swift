@@ -6,11 +6,13 @@ import Observation
 public final class ActivityStore {
     public private(set) var entries: [ActivityEntry] = []
     public private(set) var total = 0
+    public private(set) var hasLoaded = false
 
     private var loadState = StoreLoadState()
     public var isLoading: Bool { loadState.isLoading }
     public var isLoadingMore: Bool { loadState.isLoadingMore }
     public var errorMessage: String? { loadState.errorMessage ?? loadState.loadMoreError }
+    public var loadMoreError: String? { loadState.loadMoreError }
     public var authExpired: Bool { loadState.authExpired }
 
     private let perPage: Int
@@ -34,6 +36,7 @@ public final class ActivityStore {
             page = 0
             entries = response.items
             total = response.total
+            hasLoaded = true
             pagination.replace(count: entries.count, total: total)
         }
     }
