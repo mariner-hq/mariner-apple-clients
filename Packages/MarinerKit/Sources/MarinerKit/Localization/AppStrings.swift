@@ -442,6 +442,15 @@ public struct AppStrings: Sendable {
         public let currentChapter: String
         public let playbackSpeed: String
         public let playbackSpeedFormat: String
+        public let quality: String
+        public let qualityDirectNote: String
+        public let qualityAdaptiveNote: String
+        public let qualityOfflineNote: String
+        public let qualityUnavailableNote: String
+        public let qualityAutomatic: String
+        public let qualityAutomaticDescription: String
+        public let qualityUpToFormat: String
+        public let qualityPreferredBitrateFormat: String
     }
 
     public struct Errors: Sendable {
@@ -547,6 +556,14 @@ public struct AppStrings: Sendable {
 
     public func playbackSpeedValue(_ value: String) -> String {
         String(format: player.playbackSpeedFormat, value)
+    }
+
+    public func qualityUpTo(_ label: String) -> String {
+        String(format: player.qualityUpToFormat, label)
+    }
+
+    public func qualityPreferredBitrate(_ value: String) -> String {
+        String(format: player.qualityPreferredBitrateFormat, value)
     }
 
     public func selected(_ name: String) -> String {

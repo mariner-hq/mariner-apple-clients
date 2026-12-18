@@ -43,6 +43,7 @@ public protocol PlaybackPlayer: AnyObject {
     var hasItem: Bool { get }
     var isExternalPlaybackAllowed: Bool { get set }
     var supportsPlaybackRate: Bool { get }
+    var supportsPlaybackQualityPreference: Bool { get }
 
     func install(url: URL, headers: [String: String])
     func clearItem()
@@ -52,6 +53,7 @@ public protocol PlaybackPlayer: AnyObject {
     func seekNow(toSeconds seconds: Double)
     func setVolume(_ volume: Float)
     func setPlaybackRate(_ rate: Double)
+    func applyPlaybackQualityPreference(_ cap: PlaybackQualityCap?)
     func assetDurationSeconds(for url: URL) async -> Double?
 }
 
@@ -60,6 +62,11 @@ public extension PlaybackPlayer {
     /// the speed controls through the no-op default.
     var supportsPlaybackRate: Bool { false }
     func setPlaybackRate(_ rate: Double) {}
+
+    /// Existing third-party conformers do not advertise quality preferences,
+    /// and the engine never calls the no-op setter when this is false.
+    var supportsPlaybackQualityPreference: Bool { false }
+    func applyPlaybackQualityPreference(_ cap: PlaybackQualityCap?) {}
 }
 
 /// Production `PlaybackPlayer` backed by AVFoundation and the shared
@@ -76,6 +83,7 @@ public final class AVPlaybackPlayer: PlaybackPlayer {
     public var avPlayer: AVPlayer { player }
     public var playbackRate: Double { preferredRate }
     public var supportsPlaybackRate: Bool { true }
+    public var supportsPlaybackQualityPreference: Bool { true }
 
     public var currentTimeSeconds: Double {
         player.currentTime().seconds
@@ -190,6 +198,20 @@ public final class AVPlaybackPlayer: PlaybackPlayer {
         player.defaultRate = Float(rate)
         if player.rate != 0 {
             player.rate = Float(rate)
+        }
+    }
+
+    public func applyPlaybackQualityPreference(_ cap: PlaybackQualityCap?) {
+        guard let item = player.currentItem else { return }
+        if let cap {
+            item.preferredMaximumResolution = CGSize(
+                width: cap.maxWidth,
+                height: cap.maxHeight
+            )
+            item.preferredPeakBitRate = cap.peakBitRate
+        } else {
+            item.preferredMaximumResolution = .zero
+            item.preferredPeakBitRate = 0
         }
     }
 

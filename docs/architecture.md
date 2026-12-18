@@ -201,7 +201,26 @@ playback exposes real AVPlayer speed choices (0.5x to 2x) stored on
 `PlaybackEngine`, preserved across pause, seek, resume, HLS window restarts,
 reloads and offline playback, and reported accurately through Now Playing
 (zero while paused). Party playback stays at normal speed and offline speed
-changes never touch server progress or media requests.
+changes never touch server progress or media requests. Solo adaptive HLS
+playback also offers automatic quality or preferred maximum resolution and
+bitrate limits in the player settings sheet. Options come only from verified
+server `active_tiers` names (1080p 1920x1080, 720p 1280x720, 480p 854x480;
+bitrate preferences use the server ladder's declared average bandwidths of
+5.8, 3.3 and 1.7 Mbps); unknown names and the unverified below-floor `source`
+tier expose no limits, and a session with only one verified tier hides the
+selector and explains that quality preferences are unavailable. A selected
+preference passes the verified `PlaybackQualityCap` directly to
+`AVPlayerItem` `preferredMaximumResolution` and `preferredPeakBitRate` values
+through the `PlaybackPlayer` boundary; AVPlayer treats both as preferences, so
+`preferredPeakBitRate` is not a guaranteed maximum transfer rate and the
+settings copy says "prefer up to" rather than promising a specific quality or
+reporting the current quality. Unsupported player conformers receive no quality callback at
+all. The preference is preserved across an HLS seek window restart for the
+same item and tier set, and resets to automatic for a new item, an unavailable
+tier, a single-tier session, or any direct, offline or party source. The
+settings sheet explains in the active locale why direct playback uses the
+original file while adaptive streaming follows quality preferences. No new
+endpoints, response fields or playlist URL changes are involved.
 
 System integration: `PlayerModel` activates an `AVAudioSession` playback
 category with AirPlay/Bluetooth output, handles interruptions, publishes Now

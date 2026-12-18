@@ -104,6 +104,50 @@ struct MediaFormattingLocalizationTests {
         #expect(MediaFormatting.playbackSpeedText(2, locale: AppLocale.pt.foundationLocale) == "2×")
     }
 
+    @Test("quality preference labels use plain-language preferred limits in six locales")
+    func qualityCapLabelsLocalized() throws {
+        let cap = try #require(
+            PlaybackQualityCap.verifiedCaps(forActiveTiers: ["720p"]).first
+        )
+        #expect(
+            MediaFormatting.qualityCapTitle(cap, locale: AppLocale.en.foundationLocale)
+                == "Prefer up to 720p"
+        )
+        #expect(
+            MediaFormatting.qualityCapDetail(cap, locale: AppLocale.en.foundationLocale)
+                == "Prefer up to 3.3 Mbps"
+        )
+        #expect(
+            MediaFormatting.qualityCapTitle(cap, locale: AppLocale.fr.foundationLocale)
+                == "Préférer jusqu'à 720p"
+        )
+        #expect(
+            MediaFormatting.qualityCapDetail(cap, locale: AppLocale.fr.foundationLocale)
+                == "Préférer jusqu'à 3,3 Mbps"
+        )
+        #expect(
+            !AppStrings.english.player.qualityPreferredBitrateFormat.localizedLowercase
+                .contains("maximum")
+        )
+        for locale in AppLocale.allCases {
+            let strings = AppStrings.forLocale(locale)
+            #expect(!strings.player.quality.isEmpty)
+            #expect(!strings.player.qualityDirectNote.isEmpty)
+            #expect(!strings.player.qualityAdaptiveNote.isEmpty)
+            #expect(!strings.player.qualityOfflineNote.isEmpty)
+            #expect(!strings.player.qualityUnavailableNote.isEmpty)
+            #expect(!strings.player.qualityAutomatic.isEmpty)
+            #expect(!strings.player.qualityAutomaticDescription.isEmpty)
+            #expect(
+                MediaFormatting.qualityCapTitle(cap, locale: locale.foundationLocale)
+                    .contains("720p")
+            )
+            #expect(
+                !MediaFormatting.qualityCapDetail(cap, locale: locale.foundationLocale).isEmpty
+            )
+        }
+    }
+
     @Test("watched hours localize decimals and hour units across six locales")
     func watchedHoursLocalized() throws {
         let cases = [0, 5400, 34200, 36000, 39600]

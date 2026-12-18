@@ -25,7 +25,8 @@ struct PlayerControlsView: View {
 
     private var compactHeight: Bool { verticalSizeClass == .compact }
     private var hasSettings: Bool {
-        model.phase == .ready && (model.supportsPlaybackRate || !model.chapters.isEmpty)
+        model.phase == .ready &&
+            (model.supportsPlaybackRate || !model.chapters.isEmpty || model.supportsQualityControls)
     }
 
     private var canFade: Bool {
@@ -320,6 +321,7 @@ struct PlayerSettingsSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: layout.density.detailSpacing) {
+                    qualitySection
                     if model.supportsPlaybackRate {
                         speedSection
                     }
@@ -343,6 +345,91 @@ struct PlayerSettingsSheet: View {
         }
         .presentationDetents(detents)
         .presentationDragIndicator(.visible)
+    }
+
+    private var qualityExplanation: String {
+        switch model.qualityPresentation {
+        case .direct:
+            strings.player.qualityDirectNote
+        case .adaptive:
+            strings.player.qualityAdaptiveNote
+        case .offline:
+            strings.player.qualityOfflineNote
+        }
+    }
+
+    private var qualitySection: some View {
+        VStack(alignment: .leading, spacing: MarinerSpacing.sm) {
+            Text(strings.player.quality)
+                .font(MarinerTypography.heading)
+                .foregroundStyle(MarinerPalette.textFoam)
+                .accessibilityAddTraits(.isHeader)
+            Text(qualityExplanation)
+                .font(MarinerTypography.footnote)
+                .foregroundStyle(MarinerPalette.textMuted)
+                .fixedSize(horizontal: false, vertical: true)
+            if model.supportsQualityControls {
+                LazyVStack(spacing: MarinerSpacing.xs + 2) {
+                    qualityOption(cap: nil)
+                    ForEach(model.availableQualityCaps) { cap in
+                        qualityOption(cap: cap)
+                    }
+                }
+            } else if model.qualityPresentation == .adaptive {
+                Text(strings.player.qualityUnavailableNote)
+                    .font(MarinerTypography.footnote)
+                    .foregroundStyle(MarinerPalette.textMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func qualityOption(cap: PlaybackQualityCap?) -> some View {
+        let selected = model.selectedQualityCap == cap
+        let title = cap.map { MediaFormatting.qualityCapTitle($0, locale: locale) }
+            ?? strings.player.qualityAutomatic
+        let detail = cap.map { MediaFormatting.qualityCapDetail($0, locale: locale) }
+            ?? strings.player.qualityAutomaticDescription
+        return Button {
+            _ = model.setQualityCap(cap)
+        } label: {
+            HStack(alignment: .center, spacing: MarinerSpacing.md) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(MarinerTypography.subheadlineSemibold)
+                        .foregroundStyle(selected ? MarinerPalette.onPrimary : MarinerPalette.textFoam)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(detail)
+                        .font(MarinerTypography.caption)
+                        .foregroundStyle(selected ? MarinerPalette.onPrimary : MarinerPalette.textMuted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if selected {
+                    Image(systemName: "checkmark")
+                        .font(MarinerTypography.captionSemibold)
+                        .foregroundStyle(MarinerPalette.onPrimary)
+                        .accessibilityHidden(true)
+                }
+            }
+            .padding(.horizontal, layout.density.cardPadding)
+            .padding(.vertical, MarinerSpacing.xs)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
+                    .fill(selected ? MarinerPalette.accent : MarinerPalette.surfaceContainer)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
+                    .stroke(
+                        selected ? MarinerPalette.accent : MarinerPalette.outlineVariant.opacity(0.7),
+                        lineWidth: layout.focus.borderWidth
+                    )
+            )
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(title), \(detail)")
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private var speedSection: some View {

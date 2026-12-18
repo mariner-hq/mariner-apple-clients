@@ -18,6 +18,8 @@ public final class PlaybackEngine {
     public private(set) var windowStart: Double = 0
     public private(set) var currentSessionId: String?
     public private(set) var playbackRate: Double = 1
+    public private(set) var availableQualityCaps: [PlaybackQualityCap] = []
+    public private(set) var selectedQualityCap: PlaybackQualityCap?
 
     public var onPresentationChanged: (() -> Void)?
     public var onPlaybackEnded: (() -> Void)?
@@ -69,6 +71,17 @@ public final class PlaybackEngine {
         case .party, nil:
             return false
         }
+    }
+    /// Solo adaptive HLS with more than one verified server tier (a meaningful
+    /// alternative to automatic) and a player that applies native AVPlayerItem
+    /// quality preferences.
+    public var supportsQualityControls: Bool {
+        guard player.supportsPlaybackQualityPreference,
+              !tornDown,
+              phase == .loading || phase == .ready,
+              source?.kind == .hls
+        else { return false }
+        return availableQualityCaps.count > 1
     }
     public var timebase: PlaybackTimebase {
         PlaybackTimebase(windowStart: windowStart, contentDuration: duration)
@@ -155,7 +168,26 @@ public final class PlaybackEngine {
         pendingSeekThreshold = 0
         shouldPlayWhenReady = true
         currentVolume = nil
+        resetQualityControls()
         transition(.beginLoading)
+    }
+
+    private func resetQualityControls() {
+        availableQualityCaps = []
+        selectedQualityCap = nil
+    }
+
+    private func updateQualityCaps(for session: HlsSession) {
+        let caps = PlaybackQualityCap.verifiedCaps(forActiveTiers: session.activeTiers)
+        availableQualityCaps = caps
+        if caps.count <= 1 || selectedQualityCap.map({ !caps.contains($0) }) == true {
+            selectedQualityCap = nil
+        }
+    }
+
+    private func applyQualityPreference() {
+        guard player.supportsPlaybackQualityPreference else { return }
+        player.applyPlaybackQualityPreference(source?.kind == .hls ? selectedQualityCap : nil)
     }
 
     // MARK: - Starting sources
@@ -208,6 +240,7 @@ public final class PlaybackEngine {
         }
         guard !tornDown, !Task.isCancelled, self.itemId == itemId else { return }
         _ = beginSource()
+        resetQualityControls()
         let total = max(knownDuration, 0)
         duration = total
         position = clampedPosition(resume)
@@ -233,6 +266,7 @@ public final class PlaybackEngine {
         }
         guard !tornDown, !Task.isCancelled, self.itemId == itemId else { return }
         let generation = beginSource()
+        availableQualityCaps = []
         // A shared session may be returned again before the previous reader's
         // DELETE completes. Never reuse that registration for its replacement.
         let reader = PlaybackHLSReader(service: service, clientId: clientSessionId)
@@ -243,6 +277,7 @@ public final class PlaybackEngine {
         do {
             session = try await reader.start(itemId: itemId, resume: resume)
             guard isCurrent(generation) else { throw CancellationError() }
+            updateQualityCaps(for: session)
             currentSessionId = session.sessionId
             duration = max(session.durationSeconds > 0 ? session.durationSeconds : knownDuration, 0)
             position = clampedPosition(resume)
@@ -257,6 +292,7 @@ public final class PlaybackEngine {
             if sourceGeneration == generation {
                 self.reader = nil
                 currentSessionId = nil
+                availableQualityCaps = []
             }
             await reader.release()?.value
             guard isCurrent(generation) else { return }
@@ -278,6 +314,7 @@ public final class PlaybackEngine {
     public func startOffline(url: URL, volume: Float?) async {
         guard !tornDown, !Task.isCancelled else { return }
         let generation = beginSource()
+        resetQualityControls()
         let loadedDuration = await player.assetDurationSeconds(for: url)
         guard isCurrent(generation) else { return }
         if let loadedDuration, loadedDuration.isFinite, loadedDuration > 0 {
@@ -306,6 +343,7 @@ public final class PlaybackEngine {
         }
         guard !tornDown, !Task.isCancelled, phase != .ended else { return }
         let generation = beginSource()
+        resetQualityControls()
         currentSessionId = session.sessionId
         windowStart = session.sessionStartSeconds
         self.duration = max(duration, 0)
@@ -370,6 +408,7 @@ public final class PlaybackEngine {
             }
         }
         player.install(url: request?.url ?? source.url, headers: request?.headers ?? [:])
+        applyQualityPreference()
         if player.supportsPlaybackRate {
             player.setPlaybackRate(playbackRate)
         }
@@ -518,6 +557,21 @@ public final class PlaybackEngine {
         guard playbackRate != rate else { return true }
         playbackRate = rate
         player.setPlaybackRate(rate)
+        onPresentationChanged?()
+        return true
+    }
+
+    /// Selects a preferred maximum resolution and bitrate for solo adaptive
+    /// HLS, or `nil` for automatic. It only accepts verified caps available in
+    /// the current session and never applies to party, offline or direct
+    /// playback.
+    @discardableResult
+    public func setQualityCap(_ cap: PlaybackQualityCap?) -> Bool {
+        guard supportsQualityControls, source?.kind == .hls else { return false }
+        if let cap, !availableQualityCaps.contains(cap) { return false }
+        guard selectedQualityCap != cap else { return true }
+        selectedQualityCap = cap
+        applyQualityPreference()
         onPresentationChanged?()
         return true
     }

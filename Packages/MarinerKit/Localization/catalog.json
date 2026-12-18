@@ -1673,6 +1673,42 @@
               [
                 "playbackSpeedFormat",
                 "%@×"
+              ],
+              [
+                "quality",
+                "Quality"
+              ],
+              [
+                "qualityDirectNote",
+                "Direct play uses the original file. Quality preferences do not apply."
+              ],
+              [
+                "qualityAdaptiveNote",
+                "Adaptive streaming chooses quality for your connection. Your preference guides the player, which can still adapt when needed."
+              ],
+              [
+                "qualityOfflineNote",
+                "This downloaded copy plays at its saved quality."
+              ],
+              [
+                "qualityUnavailableNote",
+                "Quality preferences are not available for this stream."
+              ],
+              [
+                "qualityAutomatic",
+                "Automatic"
+              ],
+              [
+                "qualityAutomaticDescription",
+                "Let the player adapt for your connection"
+              ],
+              [
+                "qualityUpToFormat",
+                "Prefer up to %@"
+              ],
+              [
+                "qualityPreferredBitrateFormat",
+                "Prefer up to %@ Mbps"
               ]
             ]
           }
@@ -3420,6 +3456,42 @@
               [
                 "playbackSpeedFormat",
                 "%@×"
+              ],
+              [
+                "quality",
+                "Qualité"
+              ],
+              [
+                "qualityDirectNote",
+                "La lecture directe utilise le fichier d'origine. Les préférences de qualité ne s'appliquent pas."
+              ],
+              [
+                "qualityAdaptiveNote",
+                "Le streaming adaptatif choisit la qualité pour votre connexion. Votre préférence guide le lecteur, qui peut encore s’adapter si nécessaire."
+              ],
+              [
+                "qualityOfflineNote",
+                "Cette copie téléchargée est lue à sa qualité enregistrée."
+              ],
+              [
+                "qualityUnavailableNote",
+                "Les préférences de qualité ne sont pas disponibles pour ce flux."
+              ],
+              [
+                "qualityAutomatic",
+                "Automatique"
+              ],
+              [
+                "qualityAutomaticDescription",
+                "Laisser le lecteur s'adapter à votre connexion"
+              ],
+              [
+                "qualityUpToFormat",
+                "Préférer jusqu'à %@"
+              ],
+              [
+                "qualityPreferredBitrateFormat",
+                "Préférer jusqu'à %@ Mbps"
               ]
             ]
           }
@@ -5167,6 +5239,42 @@
               [
                 "playbackSpeedFormat",
                 "%@×"
+              ],
+              [
+                "quality",
+                "Qualität"
+              ],
+              [
+                "qualityDirectNote",
+                "Direktwiedergabe nutzt die Originaldatei. Qualitätseinstellungen werden nicht angewendet."
+              ],
+              [
+                "qualityAdaptiveNote",
+                "Adaptives Streaming wählt die Qualität für Ihre Verbindung. Ihre Einstellung leitet den Player, der sich bei Bedarf weiter anpassen kann."
+              ],
+              [
+                "qualityOfflineNote",
+                "Diese heruntergeladene Kopie wird in ihrer gespeicherten Qualität wiedergegeben."
+              ],
+              [
+                "qualityUnavailableNote",
+                "Qualitätseinstellungen sind für diesen Stream nicht verfügbar."
+              ],
+              [
+                "qualityAutomatic",
+                "Automatisch"
+              ],
+              [
+                "qualityAutomaticDescription",
+                "Player für Ihre Verbindung anpassen lassen"
+              ],
+              [
+                "qualityUpToFormat",
+                "Bevorzugen bis %@"
+              ],
+              [
+                "qualityPreferredBitrateFormat",
+                "Bevorzugen bis %@ Mbps"
               ]
             ]
           }
@@ -6914,6 +7022,42 @@
               [
                 "playbackSpeedFormat",
                 "%@×"
+              ],
+              [
+                "quality",
+                "الجودة"
+              ],
+              [
+                "qualityDirectNote",
+                "التشغيل المباشر يستخدم الملف الأصلي. لا تُطبَّق تفضيلات الجودة."
+              ],
+              [
+                "qualityAdaptiveNote",
+                "يختار البث التكيفي الجودة لاتصالك. يوجّه تفضيلك المشغّل، الذي يمكنه التكيّف عند الحاجة."
+              ],
+              [
+                "qualityOfflineNote",
+                "تُشغَّل هذه النسخة المحمّلة بجودتها المحفوظة."
+              ],
+              [
+                "qualityUnavailableNote",
+                "تفضيلات الجودة غير متاحة لهذا البث."
+              ],
+              [
+                "qualityAutomatic",
+                "تلقائي"
+              ],
+              [
+                "qualityAutomaticDescription",
+                "دع المشغّل يتكيف مع اتصالك"
+              ],
+              [
+                "qualityUpToFormat",
+                "تفضيل حتى %@"
+              ],
+              [
+                "qualityPreferredBitrateFormat",
+                "تفضيل حتى %@ ميغابت/ث"
               ]
             ]
           }
@@ -8661,6 +8805,42 @@
               [
                 "playbackSpeedFormat",
                 "%@×"
+              ],
+              [
+                "quality",
+                "Calidad"
+              ],
+              [
+                "qualityDirectNote",
+                "La reproducción directa usa el archivo original. Las preferencias de calidad no se aplican."
+              ],
+              [
+                "qualityAdaptiveNote",
+                "El streaming adaptativo elige la calidad para tu conexión. Tu preferencia guía al reproductor, que aún puede adaptarse si es necesario."
+              ],
+              [
+                "qualityOfflineNote",
+                "Esta copia descargada se reproduce con su calidad guardada."
+              ],
+              [
+                "qualityUnavailableNote",
+                "Las preferencias de calidad no están disponibles para esta transmisión."
+              ],
+              [
+                "qualityAutomatic",
+                "Automática"
+              ],
+              [
+                "qualityAutomaticDescription",
+                "Dejar que el reproductor se adapte a tu conexión"
+              ],
+              [
+                "qualityUpToFormat",
+                "Preferir hasta %@"
+              ],
+              [
+                "qualityPreferredBitrateFormat",
+                "Preferir hasta %@ Mbps"
               ]
             ]
           }
@@ -10408,6 +10588,42 @@
               [
                 "playbackSpeedFormat",
                 "%@×"
+              ],
+              [
+                "quality",
+                "Qualidade"
+              ],
+              [
+                "qualityDirectNote",
+                "A reprodução direta usa o arquivo original. As preferências de qualidade não são aplicadas."
+              ],
+              [
+                "qualityAdaptiveNote",
+                "O streaming adaptativo escolhe a qualidade para a sua conexão. Sua preferência orienta o player, que ainda pode se adaptar quando necessário."
+              ],
+              [
+                "qualityOfflineNote",
+                "Esta cópia baixada é reproduzida na qualidade salva."
+              ],
+              [
+                "qualityUnavailableNote",
+                "As preferências de qualidade não estão disponíveis para esta transmissão."
+              ],
+              [
+                "qualityAutomatic",
+                "Automático"
+              ],
+              [
+                "qualityAutomaticDescription",
+                "Deixar o player se adaptar à sua conexão"
+              ],
+              [
+                "qualityUpToFormat",
+                "Preferir até %@"
+              ],
+              [
+                "qualityPreferredBitrateFormat",
+                "Preferir até %@ Mbps"
               ]
             ]
           }

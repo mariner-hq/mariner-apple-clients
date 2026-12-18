@@ -418,7 +418,16 @@ extension AppStrings {
             chapterNumberFormat: "Kapitel %d",
             currentChapter: "Aktuelles Kapitel",
             playbackSpeed: "Wiedergabegeschwindigkeit",
-            playbackSpeedFormat: "%@×"
+            playbackSpeedFormat: "%@×",
+            quality: "Qualität",
+            qualityDirectNote: "Direktwiedergabe nutzt die Originaldatei. Qualitätseinstellungen werden nicht angewendet.",
+            qualityAdaptiveNote: "Adaptives Streaming wählt die Qualität für Ihre Verbindung. Ihre Einstellung leitet den Player, der sich bei Bedarf weiter anpassen kann.",
+            qualityOfflineNote: "Diese heruntergeladene Kopie wird in ihrer gespeicherten Qualität wiedergegeben.",
+            qualityUnavailableNote: "Qualitätseinstellungen sind für diesen Stream nicht verfügbar.",
+            qualityAutomatic: "Automatisch",
+            qualityAutomaticDescription: "Player für Ihre Verbindung anpassen lassen",
+            qualityUpToFormat: "Bevorzugen bis %@",
+            qualityPreferredBitrateFormat: "Bevorzugen bis %@ Mbps"
         ),
         errors: Errors(
             invalidServerAddress: "Gib eine gültige Serveradresse ein, zum Beispiel http://localhost:7797.",

@@ -418,7 +418,16 @@ extension AppStrings {
             chapterNumberFormat: "Chapter %d",
             currentChapter: "Current chapter",
             playbackSpeed: "Playback speed",
-            playbackSpeedFormat: "%@×"
+            playbackSpeedFormat: "%@×",
+            quality: "Quality",
+            qualityDirectNote: "Direct play uses the original file. Quality preferences do not apply.",
+            qualityAdaptiveNote: "Adaptive streaming chooses quality for your connection. Your preference guides the player, which can still adapt when needed.",
+            qualityOfflineNote: "This downloaded copy plays at its saved quality.",
+            qualityUnavailableNote: "Quality preferences are not available for this stream.",
+            qualityAutomatic: "Automatic",
+            qualityAutomaticDescription: "Let the player adapt for your connection",
+            qualityUpToFormat: "Prefer up to %@",
+            qualityPreferredBitrateFormat: "Prefer up to %@ Mbps"
         ),
         errors: Errors(
             invalidServerAddress: "Enter a valid server address, for example http://localhost:7797.",
