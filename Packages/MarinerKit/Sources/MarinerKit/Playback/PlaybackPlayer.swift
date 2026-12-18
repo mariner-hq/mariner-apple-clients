@@ -43,7 +43,7 @@ public protocol PlaybackPlayer: AnyObject {
     var hasItem: Bool { get }
     var isExternalPlaybackAllowed: Bool { get set }
     var supportsPlaybackRate: Bool { get }
-    var supportsPlaybackQualityConstraint: Bool { get }
+    var supportsPlaybackQualityPreference: Bool { get }
 
     func install(url: URL, headers: [String: String])
     func clearItem()
@@ -53,7 +53,7 @@ public protocol PlaybackPlayer: AnyObject {
     func seekNow(toSeconds seconds: Double)
     func setVolume(_ volume: Float)
     func setPlaybackRate(_ rate: Double)
-    func applyPlaybackQualityConstraint(_ constraint: PlaybackQualityConstraint?)
+    func applyPlaybackQualityPreference(_ cap: PlaybackQualityCap?)
     func assetDurationSeconds(for url: URL) async -> Double?
 }
 
@@ -63,10 +63,10 @@ public extension PlaybackPlayer {
     var supportsPlaybackRate: Bool { false }
     func setPlaybackRate(_ rate: Double) {}
 
-    /// Existing third-party conformers do not advertise or apply quality
-    /// constraints through these no-op defaults.
-    var supportsPlaybackQualityConstraint: Bool { false }
-    func applyPlaybackQualityConstraint(_ constraint: PlaybackQualityConstraint?) {}
+    /// Existing third-party conformers do not advertise quality preferences,
+    /// and the engine never calls the no-op setter when this is false.
+    var supportsPlaybackQualityPreference: Bool { false }
+    func applyPlaybackQualityPreference(_ cap: PlaybackQualityCap?) {}
 }
 
 /// Production `PlaybackPlayer` backed by AVFoundation and the shared
@@ -83,7 +83,7 @@ public final class AVPlaybackPlayer: PlaybackPlayer {
     public var avPlayer: AVPlayer { player }
     public var playbackRate: Double { preferredRate }
     public var supportsPlaybackRate: Bool { true }
-    public var supportsPlaybackQualityConstraint: Bool { true }
+    public var supportsPlaybackQualityPreference: Bool { true }
 
     public var currentTimeSeconds: Double {
         player.currentTime().seconds
@@ -201,14 +201,14 @@ public final class AVPlaybackPlayer: PlaybackPlayer {
         }
     }
 
-    public func applyPlaybackQualityConstraint(_ constraint: PlaybackQualityConstraint?) {
+    public func applyPlaybackQualityPreference(_ cap: PlaybackQualityCap?) {
         guard let item = player.currentItem else { return }
-        if let constraint {
+        if let cap {
             item.preferredMaximumResolution = CGSize(
-                width: constraint.maxWidth,
-                height: constraint.maxHeight
+                width: cap.maxWidth,
+                height: cap.maxHeight
             )
-            item.preferredPeakBitRate = constraint.peakBitRate
+            item.preferredPeakBitRate = cap.peakBitRate
         } else {
             item.preferredMaximumResolution = .zero
             item.preferredPeakBitRate = 0

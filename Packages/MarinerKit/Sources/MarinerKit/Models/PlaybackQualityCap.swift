@@ -1,24 +1,13 @@
 import Foundation
 
-/// Native playback constraints for one selected adaptive quality cap.
-public struct PlaybackQualityConstraint: Sendable, Equatable {
-    public let maxWidth: Int
-    public let maxHeight: Int
-    public let peakBitRate: Double
-
-    public init(maxWidth: Int, maxHeight: Int, peakBitRate: Double) {
-        self.maxWidth = maxWidth
-        self.maxHeight = maxHeight
-        self.peakBitRate = peakBitRate
-    }
-}
-
-/// A maximum resolution and bitrate limit for solo adaptive HLS playback.
-/// Caps come only from verified server ladder tiers present in a session's
-/// `active_tiers`: the server's fixed ladder is 1080p, 720p and 480p, and
-/// below-floor `source` sessions have no verified tier metadata to expose.
-/// Selecting a cap is a preference passed to AVPlayerItem as constraints; it
-/// never claims a forced rendition or the currently playing quality.
+/// A preferred maximum resolution and bitrate for solo adaptive HLS playback.
+/// Options come only from verified server ladder tiers present in a session's
+/// `active_tiers`: the server ladder is 1080p, 720p and 480p, and below-floor
+/// `source` sessions have no verified tier metadata to expose. Selecting a
+/// preference passes these values to `AVPlayerItem` as
+/// `preferredMaximumResolution` and `preferredPeakBitRate`, which AVPlayer
+/// treats as preferences rather than guaranteed limits, and never claims a
+/// specific quality or the currently playing quality.
 public struct PlaybackQualityCap: Sendable, Hashable, Identifiable {
     public let tierName: String
     public let maxWidth: Int
@@ -27,19 +16,11 @@ public struct PlaybackQualityCap: Sendable, Hashable, Identifiable {
 
     public var id: String { tierName }
 
-    public init(tierName: String, maxWidth: Int, maxHeight: Int, peakBitRate: Double) {
+    private init(tierName: String, maxWidth: Int, maxHeight: Int, peakBitRate: Double) {
         self.tierName = tierName
         self.maxWidth = maxWidth
         self.maxHeight = maxHeight
         self.peakBitRate = peakBitRate
-    }
-
-    public var constraint: PlaybackQualityConstraint {
-        PlaybackQualityConstraint(
-            maxWidth: maxWidth,
-            maxHeight: maxHeight,
-            peakBitRate: peakBitRate
-        )
     }
 
     /// Verified server ladder metadata from `RENDITION_LADDER` in the server
@@ -66,8 +47,9 @@ public struct PlaybackQualityCap: Sendable, Hashable, Identifiable {
         ),
     ]
 
-    /// Maps verified server `active_tiers` names to known caps in server order,
-    /// ignoring unknown names, duplicates and the unverified `source` tier.
+    /// Maps verified server `active_tiers` names to known options in server
+    /// order, ignoring unknown names, duplicates and the unverified `source`
+    /// tier.
     public static func verifiedCaps(forActiveTiers activeTiers: [String]) -> [PlaybackQualityCap] {
         var seen = Set<String>()
         return activeTiers.compactMap { name in

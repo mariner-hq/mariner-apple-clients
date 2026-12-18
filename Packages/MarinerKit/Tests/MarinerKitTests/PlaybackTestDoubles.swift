@@ -34,7 +34,7 @@ final class FakePlaybackPlayer: PlaybackPlayer {
     var hasItem = false
     var isExternalPlaybackAllowed = false
     var supportsPlaybackRate = true
-    var supportsPlaybackQualityConstraint = true
+    var supportsPlaybackQualityPreference = true
     var assetDuration: Double?
     var seekSuspension: PlaybackSuspension?
     var durationSuspension: PlaybackSuspension?
@@ -48,9 +48,9 @@ final class FakePlaybackPlayer: PlaybackPlayer {
     var preferredRate: Double = 1
     var setRateCalls: [Double] = []
     var playedRates: [Double] = []
-    var qualityConstraints: [PlaybackQualityConstraint?] = []
-    var lastQualityConstraint: PlaybackQualityConstraint? {
-        qualityConstraints.last ?? nil
+    var qualityPreferences: [PlaybackQualityCap?] = []
+    var lastQualityPreference: PlaybackQualityCap? {
+        qualityPreferences.last ?? nil
     }
     var assetDurationRequests: [URL] = []
 
@@ -93,8 +93,8 @@ final class FakePlaybackPlayer: PlaybackPlayer {
         setRateCalls.append(rate)
     }
 
-    func applyPlaybackQualityConstraint(_ constraint: PlaybackQualityConstraint?) {
-        qualityConstraints.append(constraint)
+    func applyPlaybackQualityPreference(_ cap: PlaybackQualityCap?) {
+        qualityPreferences.append(cap)
     }
 
     func assetDurationSeconds(for url: URL) async -> Double? {

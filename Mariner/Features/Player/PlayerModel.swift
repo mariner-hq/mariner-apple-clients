@@ -96,9 +96,16 @@ final class PlayerModel {
     var selectedQualityCap: PlaybackQualityCap? { engine.selectedQualityCap }
     var supportsQualityControls: Bool { engine.supportsQualityControls }
     var qualityPresentation: QualityPresentation {
-        if isOfflinePlayback { return .offline }
-        if plan?.mode == .direct { return .direct }
-        return .adaptive
+        switch engine.sourceKind {
+        case .direct:
+            return .direct
+        case .offline:
+            return .offline
+        case .hls, .party:
+            return .adaptive
+        case nil:
+            return isOfflinePlayback ? .offline : .adaptive
+        }
     }
 
     init() {

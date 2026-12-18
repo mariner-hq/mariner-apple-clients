@@ -183,14 +183,15 @@ public enum MediaFormatting {
         return AppStrings.forLocale(appLocale).playbackSpeedValue(value)
     }
 
-    /// Localized adaptive quality cap title such as "Up to 720p".
+    /// Localized preferred resolution label such as "Prefer up to 720p".
     public static func qualityCapTitle(_ cap: PlaybackQualityCap, locale: Locale) -> String {
         let appLocale = LocaleResolver.matchLocale(locale.identifier) ?? .en
         return AppStrings.forLocale(appLocale).qualityUpTo(cap.tierName)
     }
 
-    /// Localized maximum bitrate for a quality cap, using the verified server
-    /// bandwidth in Mbps with one fractional digit.
+    /// Localized preferred bitrate for a quality cap, using the verified server
+    /// bandwidth in Mbps with one fractional digit. AVPlayer treats
+    /// `preferredPeakBitRate` as a preference, not a guaranteed transfer rate.
     public static func qualityCapDetail(_ cap: PlaybackQualityCap, locale: Locale) -> String {
         let appLocale = LocaleResolver.matchLocale(locale.identifier) ?? .en
         let value = (cap.peakBitRate / 1_000_000).formatted(
@@ -198,7 +199,7 @@ public enum MediaFormatting {
                 .precision(.fractionLength(1))
                 .locale(locale)
         )
-        return AppStrings.forLocale(appLocale).qualityMaxBitrate(value)
+        return AppStrings.forLocale(appLocale).qualityPreferredBitrate(value)
     }
 
     /// Ordered metadata chips for a detail hero, omitting unknown values.

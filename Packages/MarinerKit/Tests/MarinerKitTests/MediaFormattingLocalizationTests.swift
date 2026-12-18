@@ -104,26 +104,30 @@ struct MediaFormattingLocalizationTests {
         #expect(MediaFormatting.playbackSpeedText(2, locale: AppLocale.pt.foundationLocale) == "2×")
     }
 
-    @Test("quality cap labels localize resolution and bitrate limits across six locales")
+    @Test("quality preference labels use plain-language preferred limits in six locales")
     func qualityCapLabelsLocalized() throws {
         let cap = try #require(
             PlaybackQualityCap.verifiedCaps(forActiveTiers: ["720p"]).first
         )
         #expect(
             MediaFormatting.qualityCapTitle(cap, locale: AppLocale.en.foundationLocale)
-                == "Up to 720p"
+                == "Prefer up to 720p"
         )
         #expect(
             MediaFormatting.qualityCapDetail(cap, locale: AppLocale.en.foundationLocale)
-                == "Maximum 3.3 Mbps"
+                == "Prefer up to 3.3 Mbps"
         )
         #expect(
             MediaFormatting.qualityCapTitle(cap, locale: AppLocale.fr.foundationLocale)
-                == "Jusqu'à 720p"
+                == "Préférer jusqu'à 720p"
         )
         #expect(
             MediaFormatting.qualityCapDetail(cap, locale: AppLocale.fr.foundationLocale)
-                == "Débit max 3,3 Mbps"
+                == "Préférer jusqu'à 3,3 Mbps"
+        )
+        #expect(
+            !AppStrings.english.player.qualityPreferredBitrateFormat.localizedLowercase
+                .contains("maximum")
         )
         for locale in AppLocale.allCases {
             let strings = AppStrings.forLocale(locale)

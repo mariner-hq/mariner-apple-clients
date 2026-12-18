@@ -174,34 +174,32 @@ struct AVPlaybackPlayerTests {
         #expect(abs(player.avPlayer.rate - 1.5) < 0.01)
     }
 
-    @Test("Native quality constraints apply to the current item and never leak to a new item")
-    func qualityConstraints() async throws {
+    @Test("Native quality preferences apply to the current item and never leak to a new item")
+    func qualityPreferences() async throws {
         defer { try? FileManager.default.removeItem(at: url) }
         try writeSilence()
         let player = AVPlaybackPlayer()
         defer { player.clearItem() }
-        let constraint = PlaybackQualityConstraint(
-            maxWidth: 1280,
-            maxHeight: 720,
-            peakBitRate: 3_300_000
+        let cap = try #require(
+            PlaybackQualityCap.verifiedCaps(forActiveTiers: ["720p"]).first
         )
-        #expect(player.supportsPlaybackQualityConstraint)
-        player.applyPlaybackQualityConstraint(constraint)
+        #expect(player.supportsPlaybackQualityPreference)
+        player.applyPlaybackQualityPreference(cap)
 
         player.install(url: url, headers: [:])
         let first = try #require(player.avPlayer.currentItem)
         #expect(first.preferredMaximumResolution == .zero)
         #expect(first.preferredPeakBitRate == 0)
 
-        player.applyPlaybackQualityConstraint(constraint)
+        player.applyPlaybackQualityPreference(cap)
         #expect(first.preferredMaximumResolution == CGSize(width: 1280, height: 720))
         #expect(first.preferredPeakBitRate == 3_300_000)
 
-        player.applyPlaybackQualityConstraint(nil)
+        player.applyPlaybackQualityPreference(nil)
         #expect(first.preferredMaximumResolution == .zero)
         #expect(first.preferredPeakBitRate == 0)
 
-        player.applyPlaybackQualityConstraint(constraint)
+        player.applyPlaybackQualityPreference(cap)
         player.install(url: url, headers: [:])
         let second = try #require(player.avPlayer.currentItem)
         #expect(second.preferredMaximumResolution == .zero)

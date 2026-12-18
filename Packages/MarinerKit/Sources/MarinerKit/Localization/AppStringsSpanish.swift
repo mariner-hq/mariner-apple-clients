@@ -420,14 +420,14 @@ extension AppStrings {
             playbackSpeed: "Velocidad de reproducción",
             playbackSpeedFormat: "%@×",
             quality: "Calidad",
-            qualityDirectNote: "La reproducción directa usa el archivo original. Los límites de calidad no se aplican.",
-            qualityAdaptiveNote: "El streaming adaptativo ajusta la calidad a tu conexión. Los límites son máximos, no una versión fija.",
+            qualityDirectNote: "La reproducción directa usa el archivo original. Las preferencias de calidad no se aplican.",
+            qualityAdaptiveNote: "El streaming adaptativo elige la calidad para tu conexión. Tu preferencia guía al reproductor, que aún puede adaptarse si es necesario.",
             qualityOfflineNote: "Esta copia descargada se reproduce con su calidad guardada.",
-            qualityUnavailableNote: "Esta transmisión no tiene límites de calidad ajustables.",
+            qualityUnavailableNote: "Las preferencias de calidad no están disponibles para esta transmisión.",
             qualityAutomatic: "Automática",
-            qualityAutomaticDescription: "Lo mejor disponible para tu conexión",
-            qualityUpToFormat: "Hasta %@",
-            qualityMaxBitrateFormat: "Máximo %@ Mbps"
+            qualityAutomaticDescription: "Dejar que el reproductor se adapte a tu conexión",
+            qualityUpToFormat: "Preferir hasta %@",
+            qualityPreferredBitrateFormat: "Preferir hasta %@ Mbps"
         ),
         errors: Errors(
             invalidServerAddress: "Introduce una dirección de servidor válida, por ejemplo http://localhost:7797.",

@@ -450,7 +450,7 @@ public struct AppStrings: Sendable {
         public let qualityAutomatic: String
         public let qualityAutomaticDescription: String
         public let qualityUpToFormat: String
-        public let qualityMaxBitrateFormat: String
+        public let qualityPreferredBitrateFormat: String
     }
 
     public struct Errors: Sendable {
@@ -562,8 +562,8 @@ public struct AppStrings: Sendable {
         String(format: player.qualityUpToFormat, label)
     }
 
-    public func qualityMaxBitrate(_ value: String) -> String {
-        String(format: player.qualityMaxBitrateFormat, value)
+    public func qualityPreferredBitrate(_ value: String) -> String {
+        String(format: player.qualityPreferredBitrateFormat, value)
     }
 
     public func selected(_ name: String) -> String {

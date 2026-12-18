@@ -72,15 +72,16 @@ public final class PlaybackEngine {
             return false
         }
     }
-    /// Solo adaptive HLS with at least one verified server tier and a player
-    /// that applies native AVPlayerItem constraints.
+    /// Solo adaptive HLS with more than one verified server tier (a meaningful
+    /// alternative to automatic) and a player that applies native AVPlayerItem
+    /// quality preferences.
     public var supportsQualityControls: Bool {
-        guard player.supportsPlaybackQualityConstraint,
+        guard player.supportsPlaybackQualityPreference,
               !tornDown,
               phase == .loading || phase == .ready,
               source?.kind == .hls
         else { return false }
-        return !availableQualityCaps.isEmpty
+        return availableQualityCaps.count > 1
     }
     public var timebase: PlaybackTimebase {
         PlaybackTimebase(windowStart: windowStart, contentDuration: duration)
@@ -179,14 +180,14 @@ public final class PlaybackEngine {
     private func updateQualityCaps(for session: HlsSession) {
         let caps = PlaybackQualityCap.verifiedCaps(forActiveTiers: session.activeTiers)
         availableQualityCaps = caps
-        if let selected = selectedQualityCap, !caps.contains(selected) {
+        if caps.count <= 1 || selectedQualityCap.map({ !caps.contains($0) }) == true {
             selectedQualityCap = nil
         }
     }
 
-    private func applyQualityConstraint() {
-        let constraint = source?.kind == .hls ? selectedQualityCap?.constraint : nil
-        player.applyPlaybackQualityConstraint(constraint)
+    private func applyQualityPreference() {
+        guard player.supportsPlaybackQualityPreference else { return }
+        player.applyPlaybackQualityPreference(source?.kind == .hls ? selectedQualityCap : nil)
     }
 
     // MARK: - Starting sources
@@ -407,7 +408,7 @@ public final class PlaybackEngine {
             }
         }
         player.install(url: request?.url ?? source.url, headers: request?.headers ?? [:])
-        applyQualityConstraint()
+        applyQualityPreference()
         if player.supportsPlaybackRate {
             player.setPlaybackRate(playbackRate)
         }
@@ -560,16 +561,17 @@ public final class PlaybackEngine {
         return true
     }
 
-    /// Selects a maximum resolution and bitrate cap for solo adaptive HLS, or
-    /// `nil` for automatic. It only accepts caps verified for the current
-    /// session and never applies to party, offline or direct playback.
+    /// Selects a preferred maximum resolution and bitrate for solo adaptive
+    /// HLS, or `nil` for automatic. It only accepts verified caps available in
+    /// the current session and never applies to party, offline or direct
+    /// playback.
     @discardableResult
     public func setQualityCap(_ cap: PlaybackQualityCap?) -> Bool {
         guard supportsQualityControls, source?.kind == .hls else { return false }
         if let cap, !availableQualityCaps.contains(cap) { return false }
         guard selectedQualityCap != cap else { return true }
         selectedQualityCap = cap
-        applyQualityConstraint()
+        applyQualityPreference()
         onPresentationChanged?()
         return true
     }

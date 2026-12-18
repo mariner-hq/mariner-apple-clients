@@ -95,12 +95,12 @@ reviewed, not machine-enforced.
   - `BrowseAndDetailModelTests` -- browse pages, TV entry subtrees, item/show/season detail decoding, browse request encoding, formatting helpers.
   - Store suites -- `BrowseStore` cursor/offset pagination/dedupe/filters, `ItemDetailStore` favorite rollback/auth expiry, `SeasonDetailStore`, preferences, downloads, parties, account, devices and supporting stores.
   - `PlaybackPlannerTests` -- direct-play container/codec/high-bit-depth rules, probe fallback, resume-position rules.
-  - `AVPlaybackPlayerTests` -- generated silent WAV and corrupt local media exercise AVFoundation readiness, seeks, playback-rate pause/seek/resume behavior, native quality constraint application/reset, time events, failures, observation replacement and teardown.
+  - `AVPlaybackPlayerTests` -- generated silent WAV and corrupt local media exercise AVFoundation readiness, seeks, playback-rate pause/seek/resume behavior, native quality preference application/reset, time events, failures, observation replacement and teardown.
   - `PlayerExtrasPollerTests` and `PlayerStreamWaiterTests` -- per-session stubs exercise retry limits, cancellation, auth expiry, HLS warmup, progress and reader release.
   - Playback network tests -- technical info, playback-state GET/PUT/404/204, HLS session start/playlist/end, stream URL and media headers.
   - `PlayerExtrasModelsTests` -- WebVTT cue parsing/entities, marker skip windows, chapter contract decoding, chapter active-start selection with point-like/invalid ends and invalid starts, trickplay frame lookup, subtitle labels.
   - `PlaybackRateTests` -- solo speed choices across direct, offline and HLS window restarts, rate preservation across pause/play/seek, party rate rejection/reset and offline network isolation.
-  - `PlaybackQualityTests` -- verified server tier metadata, solo HLS automatic/capped constraints, cap preservation across HLS window restarts, reset on new items or unavailable tiers, exclusion of party/offline/direct sources and unsupported players, and rejection of the unverified `source` tier.
+  - `PlaybackQualityTests` -- verified server tier metadata, solo HLS automatic and preferred quality limits passed directly to the player boundary, preference preservation across HLS window restarts, reset on new items, unavailable tiers or single-tier sessions, hiding the selector without a meaningful alternative, no callbacks to unsupported player conformers, exclusion of party/offline/direct sources, and rejection of the unverified `source` tier.
   - Player extras network test -- subtitles list/VTT, markers, trickplay manifest 200/404 and next-up 200/204.
   - `DiscoveryModelsTests` -- search responses with people/suggestion, genres and paginated people decoding.
   - Discovery network and store tests -- search/genres/people/person/browse-favorites endpoints and query encoding; `SearchStore` pagination/suggestion, `PeopleStore` loading and `FavoritesStore` loading.
@@ -214,7 +214,7 @@ contrast, large text and physical-device interaction still need review.
 
 `ios-build` proves compilation only. Before declaring a UI feature done, smoke
 test it. AVPlayer direct/HLS playback, actual ABR variant selection under a
-preferredMaximumResolution/preferredPeakBitRate cap, header propagation, background audio,
+preferredMaximumResolution/preferredPeakBitRate preference, header propagation, background audio,
 AirPlay, Picture in Picture and lock-screen commands need a physical device,
 a real Mariner server with playable media and (for AirPlay) a receiver, so
 they remain manual release checks until a test fixture is available:
