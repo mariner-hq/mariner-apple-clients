@@ -98,37 +98,14 @@ extension MarinerClient {
                     guard (200..<300).contains(http.statusCode) else {
                         throw Self.mapError(data: Data(), response: http, unauthorizedContext: .session)
                     }
-                    var dataLines: [String] = []
-
-                    func flush() {
-                        guard !dataLines.isEmpty else { return }
-                        let payload = dataLines.joined(separator: "\n")
-                        if let event = PartyRoomEvent.parse(Data(payload.utf8)) {
-                            continuation.yield(event)
-                            dataLines = []
-                        }
-                    }
-
-                    for try await line in bytes.lines {
+                    var parser = PartySSEParser()
+                    for try await byte in bytes {
                         try Task.checkCancellation()
-                        if line.isEmpty {
-                            flush()
-                            dataLines = []
-                            continue
-                        }
-                        if line.hasPrefix("event:") {
-                            flush()
-                            continue
-                        }
-                        if line.hasPrefix("data:") {
-                            let value = line.dropFirst(5)
-                            dataLines.append(value.hasPrefix(" ") ? String(value.dropFirst()) : String(value))
-                            // A complete JSON payload can be yielded immediately:
-                            // some line decoders skip the blank separator line.
-                            flush()
+                        if let event = parser.consume(byte) {
+                            continuation.yield(event)
                         }
                     }
-                    flush()
+                    parser.finish()
                     continuation.finish()
                 } catch {
                     continuation.finish(throwing: Self.transportError(error))
