@@ -114,9 +114,15 @@ struct ActivityView: View {
                 )
                 .accessibilityElement(children: .combine)
             }
-            if let loadMoreError = store.loadMoreError {
-                MarinerInlineErrorView(message: loadMoreError) {
-                    Task { await store.loadMore(client: client) }
+            if let error = store.errorMessage {
+                MarinerInlineErrorView(message: error) {
+                    Task {
+                        if store.loadMoreError != nil {
+                            await store.loadMore(client: client)
+                        } else {
+                            await store.load(client: client)
+                        }
+                    }
                 }
                 .padding(.top, 6)
             } else if store.hasMore {

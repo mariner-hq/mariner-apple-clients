@@ -37,17 +37,17 @@ struct FeatureStoreTests {
         #expect(store.endedReason == nil)
     }
 
-    @Test("PartiesStore confirms ended only on gone detail statuses", arguments: [403, 404])
-    func partyConfirmedGone(status: Int) async {
+    @Test("Denied lobby access does not prove a party ended")
+    func partyAccessDenied() async {
         let stub = StubSession { _ in
-            .init(status: status, json: #"{"code":"not_found","message":"party not found"}"#)
+            .init(status: 403, json: #"{"code":"forbidden","message":"Access denied"}"#)
         }
         defer { stub.invalidate() }
         let store = PartiesStore()
         await store.loadDetail(id: "p1", client: client(stub))
-        #expect(store.endedReason != nil)
+        #expect(store.endedReason == nil)
         #expect(store.detail == nil)
-        #expect(store.errorMessage == nil)
+        #expect(store.errorMessage == "Access denied")
         #expect(!store.isLoading && !store.authExpired)
     }
 
@@ -71,7 +71,7 @@ struct FeatureStoreTests {
         #expect(store.errorMessage == nil)
     }
 
-    @Test("PartiesStore refresh keeps its snapshot until the server confirms gone")
+    @Test("PartiesStore refresh keeps its snapshot on transient errors")
     func partyRefreshSemantics() async {
         let lobby = #"{"id":"p1","item_id":"m1","item_title":"Arrival","poster_url":"/art.jpg","state":"lobby","created_by":{"user_id":"u1","display_name":"Nour","avatar_key":null},"seats":[{"user_id":"u1","display_name":"Nour","ready":false,"connected":true,"avatar_key":null}],"duration_seconds":6960,"recent_chat":[],"transport":null}"#
         let stub = StubSession { _ in .init(json: lobby) }
@@ -89,13 +89,6 @@ struct FeatureStoreTests {
         #expect(store.endedReason == nil)
         #expect(store.errorMessage == nil)
 
-        stub.setHandler { _ in
-            .init(status: 404, json: #"{"code":"not_found","message":"party not found"}"#)
-        }
-        await store.refreshDetail(id: "p1", client: mariner)
-        #expect(store.endedReason != nil)
-        #expect(store.detail == nil)
-        #expect(store.errorMessage == nil)
     }
 
     @Test("ActivityStore keeps entries and retries pagination failures inline")

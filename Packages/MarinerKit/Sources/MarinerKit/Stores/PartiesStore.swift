@@ -84,20 +84,9 @@ public final class PartiesStore {
                 self.detail = detail.appendingChat(message)
             }
         case let .ended(reason):
-            markEnded(reason: reason)
+            endedReason = reason
+            stopStream()
         }
-    }
-
-    /// Only a confirmed room end (a `party.ended` event or a 404/403 detail
-    /// lookup) may surface the ended state. Transient failures stay retryable.
-    private func markEnded(reason: String) {
-        endedReason = reason
-        detail = nil
-        actionError = nil
-        loadState.authExpired = false
-        loadState.errorMessage = nil
-        loadState.loadMoreError = nil
-        stopStream()
     }
 
     public func load(client: MarinerClient) async {
@@ -114,36 +103,24 @@ public final class PartiesStore {
         guard !loadState.isLoading else { return }
         loadState.beginLoad()
         defer { loadState.finishLoad() }
-        let outcome = await fetchDetail(id: id, client: client)
+        let outcome = await StoreOperation.run { try await client.party(id: id) }
         guard !Task.isCancelled else { return }
-        switch outcome {
-        case let .success(value):
-            loadState.authExpired = false
+        if let value = outcome.applyPrimary(to: &loadState) {
             detail = value
-        case .unauthorized:
-            loadState.authExpired = true
-            loadState.errorMessage = StoreOutcome<PartyDetail>.unauthorizedMessage
-        case .gone:
-            markEnded(reason: "not_found")
-        case let .failure(message):
-            loadState.errorMessage = message
         }
     }
 
     public func refreshDetail(id: String, client: MarinerClient) async {
         guard !isActing, endedReason == nil else { return }
         if isStreaming { return }
-        let outcome = await fetchDetail(id: id, client: client)
+        let outcome = await StoreOperation.run { try await client.party(id: id) }
         guard !Task.isCancelled, !isStreaming, endedReason == nil else { return }
         switch outcome {
         case let .success(fresh):
             detail = fresh
-            loadState.errorMessage = nil
             actionError = nil
         case .unauthorized:
             loadState.authExpired = true
-        case .gone:
-            markEnded(reason: "not_found")
         case .failure:
             // Keep the last snapshot on transient failures.
             MarinerLog.party.info("Party detail refresh failed transiently")
@@ -237,31 +214,6 @@ public final class PartiesStore {
         case let .failure(message):
             actionError = message
         }
-    }
-
-    private enum DetailFetch {
-        case success(PartyDetail)
-        case unauthorized
-        case gone
-        case failure(String)
-    }
-
-    private func fetchDetail(id: String, client: MarinerClient) async -> DetailFetch {
-        do {
-            return .success(try await client.party(id: id))
-        } catch MarinerError.unauthorized {
-            return .unauthorized
-        } catch {
-            if Self.isConfirmedGone(error) { return .gone }
-            return .failure(error.localizedDescription)
-        }
-    }
-
-    private static func isConfirmedGone(_ error: Error) -> Bool {
-        guard let mariner = error as? MarinerError,
-              case let .server(status, code, _) = mariner else { return false }
-        if status == 403 || status == 404 || status == 410 { return true }
-        return code == "not_found" || code == "forbidden"
     }
 
     private func perform(client: MarinerClient, action: () async throws -> PartyDetail) async {

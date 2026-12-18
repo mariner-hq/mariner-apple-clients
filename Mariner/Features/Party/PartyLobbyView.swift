@@ -76,7 +76,7 @@ struct PartyLobbyView: View {
                     return
                 }
                 guard !Task.isCancelled, store.endedReason == nil else { return }
-                if !store.isStreaming {
+                if store.detail != nil && !store.isStreaming && !store.isLoading {
                     await store.refreshDetail(id: partyId, client: client)
                 }
             }
@@ -133,10 +133,10 @@ struct PartyLobbyView: View {
     }
 
     private func leaveParty() {
-        store.stopStream()
         Task {
             await store.leave(id: partyId, client: client)
-            if store.detail == nil && !store.authExpired {
+            if store.detail == nil && !store.authExpired && store.endedReason == nil {
+                store.stopStream()
                 dismiss()
             }
         }
