@@ -4,6 +4,24 @@ import SwiftUI
 /// Three-step first-run tour; completion is account-scoped through the
 /// `onboarding.tour_completed` preference.
 struct WelcomeTourView: View {
+    let onFinish: () -> Void
+
+    var body: some View {
+        MarinerViewportContainer {
+            ScrollView {
+                WelcomeTourContent(onFinish: onFinish)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .defaultScrollAnchor(.center, for: .alignment)
+            .background(MarinerPalette.maritimeGradient.ignoresSafeArea())
+        }
+    }
+}
+
+/// Tour composition shared by the sheet wrapper and rendering tests. The
+/// viewport selects a vertical or horizontal arrangement through `AnyLayout`
+/// so the current step stays attached to the same view identity on rotation.
+struct WelcomeTourContent: View {
     @MarinerStrings private var strings
     let onFinish: () -> Void
     @State private var step = 0
@@ -17,30 +35,39 @@ struct WelcomeTourView: View {
     }
 
     var body: some View {
-        ScrollView {
-            tour
-                .frame(maxWidth: 480)
-                .padding(MarinerSpacing.xxl)
-                .frame(maxWidth: .infinity)
-        }
-        .scrollBounceBehavior(.basedOnSize)
-        .background(MarinerPalette.maritimeGradient.ignoresSafeArea())
+        MarinerAdaptiveComposition(
+            verticalInsets: { layout in
+                let vertical = layout.isHorizontal ? MarinerSpacing.lg : MarinerSpacing.xxl
+                return (top: vertical, bottom: vertical)
+            },
+            brand: { layout in
+                brand(layout: layout)
+            },
+            content: { layout in
+                details(layout: layout)
+            }
+        )
     }
 
-    private var tour: some View {
-        VStack(spacing: MarinerSpacing.xxl) {
-            Spacer(minLength: 12)
+    private func brand(layout: MarinerResponsiveLayout) -> some View {
+        let markSize = layout.brandMarkSize(preferred: 96)
+        return VStack(spacing: MarinerSpacing.md) {
             Image("PortLight")
                 .resizable()
                 .scaledToFit()
-                .frame(width: 96, height: 96)
+                .frame(width: markSize, height: markSize)
                 .shadow(color: MarinerPalette.accent.opacity(0.3), radius: 32)
                 .accessibilityHidden(true)
             Text(strings.tour.title)
                 .font(MarinerTypography.hero)
                 .foregroundStyle(MarinerPalette.textFoam)
                 .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
 
+    private func details(layout: MarinerResponsiveLayout) -> some View {
+        VStack(spacing: layout.isHorizontal ? MarinerSpacing.md : MarinerSpacing.xxl) {
             Image(systemName: steps[step].icon)
                 .font(MarinerTypography.iconHero)
                 .foregroundStyle(MarinerPalette.accent)
@@ -52,13 +79,12 @@ struct WelcomeTourView: View {
                 .font(.title3.weight(.semibold))
                 .foregroundStyle(MarinerPalette.textFoam)
                 .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
             Text(steps[step].body)
                 .font(.subheadline)
                 .foregroundStyle(MarinerPalette.textMuted)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
-
-            Spacer(minLength: 12)
 
             HStack(spacing: 8) {
                 ForEach(steps.indices, id: \.self) { index in

@@ -89,16 +89,50 @@ public struct MediaMarker: Decodable, Sendable, Hashable, Identifiable {
 public struct MarkersResponse: Decodable, Sendable, Hashable {
     public let markers: [MediaMarker]
     public let analysisStatus: String
+    private let orderedChapters: [MediaMarker]
+
+    private enum CodingKeys: String, CodingKey {
+        case markers
+        case analysisStatus
+    }
 
     public init(markers: [MediaMarker], analysisStatus: String = "completed") {
         self.markers = markers
         self.analysisStatus = analysisStatus
+        self.orderedChapters = MarkersResponse.orderedChapters(from: markers)
     }
 
-    public var chapters: [MediaMarker] {
-        markers
-            .filter { $0.kind == "chapter" }
-            .sorted { $0.startSeconds < $1.startSeconds }
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let markers = try container.decode([MediaMarker].self, forKey: .markers)
+        let analysisStatus = try container.decode(String.self, forKey: .analysisStatus)
+        self.init(markers: markers, analysisStatus: analysisStatus)
+    }
+
+    private static func orderedChapters(from markers: [MediaMarker]) -> [MediaMarker] {
+        // Swift's stable sort preserves server order for coincident starts.
+        markers.filter {
+            $0.kind == "chapter" && (0...Double(Int32.max)).contains($0.startSeconds)
+        }.sorted { $0.startSeconds < $1.startSeconds }
+    }
+
+    /// Embedded chapter markers in start order. Point-like chapters keep a nil
+    /// end and invalid times are never used to infer one. Non-finite or
+    /// negative starts cannot be sought and are omitted; equal starts keep
+    /// their server order. The immutable order is cached per response so
+    /// position ticks never re-sort the wire list.
+    public var chapters: [MediaMarker] { orderedChapters }
+
+    /// Index of the chapter whose start is at or before `seconds`, or -1
+    /// before the first chapter. Mirrors the WebUI's start-based highlight:
+    /// chapter ends are never used to infer the active range.
+    public func activeChapterIndex(at seconds: Double) -> Int {
+        var active = -1
+        for (index, chapter) in orderedChapters.enumerated() {
+            guard chapter.startSeconds <= seconds else { break }
+            active = index
+        }
+        return active
     }
 
     public func activeSkipMarker(at seconds: Double) -> MediaMarker? {

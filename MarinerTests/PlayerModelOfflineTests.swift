@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import MediaPlayer
 import MarinerKit
 import Testing
 @testable import Mariner
@@ -60,6 +61,126 @@ struct PlayerModelOfflineTests {
 
         model.tearDown()
         #expect(model.engine.isTornDown)
+    }
+
+    @Test("offline speed controls stay local and preserve rate across pause, seek and retry")
+    func offlinePlaybackRate() async throws {
+        defer {
+            try? FileManager.default.removeItem(at: url)
+        }
+        try writeSilence()
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [UnexpectedPlaybackRequest.self]
+        let session = URLSession(configuration: configuration)
+        defer { session.invalidateAndCancel() }
+        let baseURL = try #require(URL(string: "https://mariner.test"))
+        let client = MarinerClient(baseURL: baseURL, token: "viewer", session: session)
+        let item = MediaItem(
+            id: "offline-rate-1",
+            libraryId: "downloads",
+            title: "Offline copy",
+            favorited: false
+        )
+        let model = PlayerModel()
+        defer { model.tearDown() }
+
+        await model.loadOffline(item: item, localURL: url)
+        #expect(model.supportsPlaybackRate)
+        #expect(model.setPlaybackRate(1.5))
+        #expect(model.playbackRate == 1.5)
+        #expect(model.avPlayer.defaultRate == 1.5)
+
+        await model.engine.handle(.itemStatus(.readyToPlay, message: nil))
+        await model.engine.handle(.timeControl(.playing))
+        #expect(model.isPlaying)
+        model.togglePlayback()
+        await model.engine.handle(.timeControl(.paused))
+        #expect(!model.isPlaying)
+        #expect(model.avPlayer.rate == 0)
+        #expect(model.avPlayer.defaultRate == 1.5)
+
+        model.togglePlayback()
+        #expect(model.avPlayer.defaultRate == 1.5)
+        model.updateMarkers(MarkersResponse(markers: [
+            MediaMarker(id: "c1", kind: "chapter", startSeconds: 2)
+        ]))
+        let chapterState = model.chapterState
+        await model.selectChapter(try #require(chapterState.chapters.first), state: chapterState)
+        #expect(model.position == 2)
+        #expect(model.playbackRate == 1.5)
+
+        await model.retry(client: client)
+        await model.engine.handle(.itemStatus(.readyToPlay, message: nil))
+        #expect(model.engine.sourceKind == .offline)
+        #expect(model.playbackRate == 1.5)
+        #expect(model.avPlayer.defaultRate == 1.5)
+        #expect(!model.authExpired)
+    }
+
+    @Test("stale chapter selection is ignored after the item changes")
+    func staleChapterSelectionAfterItemChange() async throws {
+        defer {
+            try? FileManager.default.removeItem(at: url)
+        }
+        try writeSilence()
+        let first = MediaItem(id: "offline-first", libraryId: "downloads", title: "First", favorited: false)
+        let second = MediaItem(id: "offline-second", libraryId: "downloads", title: "Second", favorited: false)
+        let model = PlayerModel()
+        defer { model.tearDown() }
+
+        await model.loadOffline(item: first, localURL: url)
+        let sharedChapter = MediaMarker(id: "c1", kind: "chapter", startSeconds: 2, title: "Shared")
+        model.updateMarkers(MarkersResponse(markers: [sharedChapter]))
+        let oldState = model.chapterState
+        let oldChapter = try #require(oldState.chapters.first)
+
+        await model.loadOffline(item: second, localURL: url)
+        model.updateMarkers(MarkersResponse(markers: [sharedChapter]))
+        await model.selectChapter(oldChapter, state: oldState)
+        #expect(model.position == 0)
+
+        let freshState = model.chapterState
+        await model.selectChapter(try #require(freshState.chapters.first), state: freshState)
+        #expect(model.position == 2)
+        #expect(!model.authExpired)
+    }
+
+    @Test("Now Playing reports the selected speed and zero while paused")
+    func nowPlayingRate() {
+        let playing = PlayerSystemIntegration.nowPlayingInfo(
+            title: "Film",
+            subtitle: "S1 E1",
+            position: 30,
+            duration: 600,
+            isPlaying: true,
+            playbackRate: 1.5
+        )
+        #expect(playing[MPNowPlayingInfoPropertyPlaybackRate] as? Double == 1.5)
+        #expect(playing[MPNowPlayingInfoPropertyDefaultPlaybackRate] as? Double == 1.5)
+        #expect(playing[MPNowPlayingInfoPropertyElapsedPlaybackTime] as? Double == 30)
+        #expect(playing[MPMediaItemPropertyTitle] as? String == "Film")
+
+        let paused = PlayerSystemIntegration.nowPlayingInfo(
+            title: "Film",
+            subtitle: nil,
+            position: 30,
+            duration: 600,
+            isPlaying: false,
+            playbackRate: 1.5
+        )
+        #expect(paused[MPNowPlayingInfoPropertyPlaybackRate] as? Double == 0)
+        #expect(paused[MPNowPlayingInfoPropertyDefaultPlaybackRate] as? Double == 1.5)
+
+        let invalid = PlayerSystemIntegration.nowPlayingInfo(
+            title: nil,
+            subtitle: nil,
+            position: 0,
+            duration: 0,
+            isPlaying: true,
+            playbackRate: 0
+        )
+        #expect(invalid[MPNowPlayingInfoPropertyPlaybackRate] as? Double == 1)
+        #expect(invalid[MPNowPlayingInfoPropertyDefaultPlaybackRate] as? Double == 1)
     }
 }
 

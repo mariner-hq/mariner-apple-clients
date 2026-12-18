@@ -436,6 +436,12 @@ public struct AppStrings: Sendable {
         public let pictureInPicture: String
         public let resume: String
         public let startOver: String
+        public let settings: String
+        public let chapters: String
+        public let chapterNumberFormat: String
+        public let currentChapter: String
+        public let playbackSpeed: String
+        public let playbackSpeedFormat: String
     }
 
     public struct Errors: Sendable {
@@ -528,6 +534,19 @@ public struct AppStrings: Sendable {
 
     public func playbackMode(_ label: String) -> String {
         String(format: player.playbackModeFormat, label)
+    }
+
+    public func chapterNumber(_ number: Int) -> String {
+        String(format: player.chapterNumberFormat, number)
+    }
+
+    public func chapterNumber(_ number: Int, locale: Locale) -> String {
+        let localized = localizedInteger(number, locale: locale)
+        return player.chapterNumberFormat.replacingOccurrences(of: "%d", with: localized)
+    }
+
+    public func playbackSpeedValue(_ value: String) -> String {
+        String(format: player.playbackSpeedFormat, value)
     }
 
     public func selected(_ name: String) -> String {

@@ -265,6 +265,7 @@
   "MediaLibrary": {
     "id": "sample",
     "item_count": 1,
+    "language": "ar",
     "last_scan_at": 1,
     "name": "sample",
     "path": "sample",

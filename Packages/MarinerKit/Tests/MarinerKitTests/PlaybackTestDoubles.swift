@@ -33,6 +33,7 @@ final class FakePlaybackPlayer: PlaybackPlayer {
     var itemDurationSeconds: Double = 0
     var hasItem = false
     var isExternalPlaybackAllowed = false
+    var supportsPlaybackRate = true
     var assetDuration: Double?
     var seekSuspension: PlaybackSuspension?
     var durationSuspension: PlaybackSuspension?
@@ -43,6 +44,9 @@ final class FakePlaybackPlayer: PlaybackPlayer {
     var seekCalls: [Double] = []
     var seekNowCalls: [Double] = []
     var volumeCalls: [Float] = []
+    var preferredRate: Double = 1
+    var setRateCalls: [Double] = []
+    var playedRates: [Double] = []
     var assetDurationRequests: [URL] = []
 
     func install(url: URL, headers: [String: String]) {
@@ -57,6 +61,7 @@ final class FakePlaybackPlayer: PlaybackPlayer {
 
     func play() {
         playCalls += 1
+        playedRates.append(preferredRate)
     }
 
     func pause() {
@@ -76,6 +81,11 @@ final class FakePlaybackPlayer: PlaybackPlayer {
 
     func setVolume(_ volume: Float) {
         volumeCalls.append(volume)
+    }
+
+    func setPlaybackRate(_ rate: Double) {
+        preferredRate = rate
+        setRateCalls.append(rate)
     }
 
     func assetDurationSeconds(for url: URL) async -> Double? {

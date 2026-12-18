@@ -189,9 +189,8 @@ private struct HomeFeedView: View {
 
     private func metadata(_ item: MediaItem) -> String? {
         if item.episodeNumber != nil { return item.contextLabel(locale: locale) }
-        return item.detailMetadata(showingRating: showsRating, locale: locale)
-            .joined(separator: " · ")
-            .trimmedNonEmpty
+        let fields = item.detailMetadata(showingRating: showsRating, locale: locale)
+        return MediaFormatting.metadataLine(fields, locale: locale).trimmedNonEmpty
     }
 
     private var spotlight: SpotlightData? {

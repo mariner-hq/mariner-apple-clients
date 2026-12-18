@@ -412,7 +412,13 @@ extension AppStrings {
             airPlay: "AirPlay",
             pictureInPicture: "Bild-in-Bild",
             resume: "Fortsetzen",
-            startOver: "Neu starten"
+            startOver: "Neu starten",
+            settings: "Wiedergabeeinstellungen",
+            chapters: "Kapitel",
+            chapterNumberFormat: "Kapitel %d",
+            currentChapter: "Aktuelles Kapitel",
+            playbackSpeed: "Wiedergabegeschwindigkeit",
+            playbackSpeedFormat: "%@×"
         ),
         errors: Errors(
             invalidServerAddress: "Gib eine gültige Serveradresse ein, zum Beispiel http://localhost:7797.",

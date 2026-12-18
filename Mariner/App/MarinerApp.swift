@@ -10,7 +10,8 @@ struct MarinerApp: App {
 
     init() {
         _ = ServerAddress.restoreLastAddress()
-        let session = SessionStore()
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+        let session = SessionStore(userAgent: MarinerClient.userAgent(version: version))
         let theme = ThemeStore()
         let language = LanguageStore()
         theme.bind(to: session.currentSession?.client)
