@@ -254,15 +254,23 @@ public struct MediaItem: Decodable, Sendable, Hashable, Identifiable {
 
     /// "S1 E4 · Show" for episodes, year for movies, nil when unknown.
     public var contextLabel: String? {
+        contextLabel(locale: AppLanguage.locale.foundationLocale)
+    }
+
+    public func contextLabel(locale: Locale) -> String? {
         var parts: [String] = []
-        if let code = MediaFormatting.episodeCode(season: seasonNumber, episode: episodeNumber) {
+        if let code = MediaFormatting.episodeCode(
+            season: seasonNumber,
+            episode: episodeNumber,
+            locale: locale
+        ) {
             parts.append(code)
         }
         if seasonNumber != nil || episodeNumber != nil,
            let showTitle = showTitle?.trimmedNonEmpty {
             parts.append(showTitle)
         } else if let year {
-            parts.append(String(year))
+            parts.append(year.formatted(.number.grouping(.never).locale(locale)))
         }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
@@ -288,10 +296,18 @@ public struct MediaItem: Decodable, Sendable, Hashable, Identifiable {
     }
 
     public func detailMetadata(showingRating: Bool) -> [String] {
+        detailMetadata(
+            showingRating: showingRating,
+            locale: AppLanguage.locale.foundationLocale
+        )
+    }
+
+    public func detailMetadata(showingRating: Bool, locale: Locale) -> [String] {
         MediaFormatting.metadata(
             year: year,
             contentRating: showingRating ? contentRating : nil,
-            runtimeMinutes: runtime
+            runtimeMinutes: runtime,
+            locale: locale
         )
     }
 }
@@ -367,11 +383,20 @@ public struct Show: Decodable, Sendable, Hashable, Identifiable {
     }
 
     public func detailMetadata(showingRating: Bool) -> [String] {
+        detailMetadata(
+            showingRating: showingRating,
+            locale: AppLanguage.locale.foundationLocale
+        )
+    }
+
+    public func detailMetadata(showingRating: Bool, locale: Locale) -> [String] {
         var parts: [String] = []
-        if let year { parts.append(String(year)) }
+        if let year {
+            parts.append(year.formatted(.number.grouping(.never).locale(locale)))
+        }
         if showingRating, let contentRating = contentRating?.trimmedNonEmpty { parts.append(contentRating) }
         if let status = status?.trimmedNonEmpty { parts.append(status) }
-        if let runtime = MediaFormatting.runtimeText(minutes: averageRuntime) {
+        if let runtime = MediaFormatting.runtimeText(minutes: averageRuntime, locale: locale) {
             parts.append(runtime)
         }
         if let network = originalNetwork?.trimmedNonEmpty { parts.append(network) }

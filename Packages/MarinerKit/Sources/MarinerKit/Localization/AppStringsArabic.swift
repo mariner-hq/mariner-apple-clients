@@ -128,6 +128,7 @@ extension AppStrings {
             cast: "طاقم التمثيل",
             crew: "طاقم العمل",
             episodeNumberFormat: "ح%d",
+            episodeCodeFormat: "م%@ ح%@",
             trailers: "الإعلانات",
             playback: "التشغيل"
         ),
