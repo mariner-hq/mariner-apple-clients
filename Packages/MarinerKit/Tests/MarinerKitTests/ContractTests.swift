@@ -131,6 +131,28 @@ struct ContractTests {
         }
     }
 
+    @Test("LibraryResponse language stays optional and unread by the client")
+    func libraryLanguageRemainsAdditive() throws {
+        let manifest = try #require(try loadFixture("openapi-used.json") as? [String: Any])
+        let schemas = try #require(manifest["schemas"] as? [String: Any])
+        let library = try #require(schemas["LibraryResponse"] as? [String: Any])
+        let properties = try #require(library["properties"] as? [String: Any])
+        let language = try #require(properties["language"] as? [String: Any])
+        let types = try #require(language["type"] as? [String])
+        #expect(types.count == 2)
+        #expect(types.contains("string"))
+        #expect(types.contains("null"))
+        let required = try #require(library["required"] as? [String])
+        #expect(!required.contains("language"))
+
+        let dtos = try #require(manifest["dtos"] as? [String: [String: Any]])
+        let mediaLibrary = try #require(dtos["MediaLibrary"])
+        let fields = try #require(mediaLibrary["fields"] as? [String])
+        #expect(!fields.contains("language"))
+        let serverRequired = try #require(mediaLibrary["server_required"] as? [String])
+        #expect(!serverRequired.contains("language"))
+    }
+
     @Test("representative fixtures decode expected values")
     func representativeFixtureValues() throws {
         let fixtures = try #require(try loadFixture("openapi-dto-fixtures.json") as? [String: Any])

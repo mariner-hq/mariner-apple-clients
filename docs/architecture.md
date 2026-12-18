@@ -76,7 +76,10 @@ Decisions behind this layout are recorded in `.agents/decisions/` (read the
   session expiry, so the same client checks `GET /api/v1/auth/me` without
   resending passwords. Success preserves the credential rejection; a second
   401 indicates expiry. Other validation errors propagate without signing out.
-  A TLS failure against a plain-HTTP server suggests `http://`.
+  A TLS failure against a plain-HTTP server suggests `http://`. The app target
+  injects its bundle `CFBundleShortVersionString` through
+  `MarinerClient.userAgent(version:)` when creating `SessionStore`, so request
+  headers follow app releases while the shared package default stays `0.1`.
 
 ## Server contract used by the scaffold
 
@@ -299,6 +302,33 @@ The pinned schema checks run offline with mutation tests. The scheduled
 `upstream-contract.yml` job compares the manifest against server main.
 Smart playlist responses carry comma-separated sort keys; writes use arrays.
 Editing preserves unsupported rules and secondary sorts on unrelated changes.
+
+On 2026-12-18 the manifest was refreshed after reviewing upstream main
+`c3954dcf` (`openapi/spec.json` sha256 `c8bb9cb9...`) against local server
+`11ed9b72` (sha256 `ebfafa9e...`); both report spec version `0.3.0`. The wire
+drift is the optional nullable `LibraryResponse.language` field (also added
+to the unused admin `CreateLibraryRequest` and `UpdateLibraryRequest` schemas)
+and a prose-only change in `PendingEnrichmentRowResponse`. `MediaLibrary`
+leaves `language` unread: old responses without the key and additive
+responses with a string or `null` decode identically, and the manifest pins
+the schema field while omitting it from client DTO fields.
+
+### Server authentication capability evidence
+
+Authentication support is verified from server source at actual release tags
+and main, never from the OpenAPI `info.version`. As checked on 2026-12-18,
+release tags `v0.1.0` (`7993c9df`), `v0.1.1` (`11fc7261`), `v0.2.0`
+(`b8eff183`), `v0.2.1` (`6ec13940`) and `v0.3.0` (`cee4dc57`) only read
+`mariner_session` from the `Cookie` header in
+`crates/api/src/middleware/auth.rs`; none accepts `Authorization: Bearer`.
+Bearer support merged to main after `v0.3.0` in `b4da1edd` (MAR-265) and is
+present at server `11ed9b72` and upstream main `c3954dcf`. Release tag
+`v0.3.0`, server `11ed9b72` and upstream main `c3954dcf` all report OpenAPI
+`info.version` `0.3.0`; the `v0.3.0` spec also lacks the Bearer description
+and security schemes that main has. The version string therefore cannot
+establish auth support: the client's bearer-only transport requires a server
+build containing the bearer middleware, tagged releases up to `v0.3.0` are
+not compatible, and no capability endpoint is assumed.
 
 ## Privacy, localization and release
 
