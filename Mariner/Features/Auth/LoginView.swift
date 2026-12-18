@@ -3,22 +3,23 @@ import SwiftUI
 
 struct LoginView: View {
     var body: some View {
-        ScrollView {
-            LoginContent()
-        }
-        .defaultScrollAnchor(.center, for: .alignment)
-        .scrollDismissesKeyboard(.interactively)
-        .background {
-            LinearGradient(colors: [MarinerPalette.maritimeOuter, MarinerPalette.background, MarinerPalette.background],
-                           startPoint: .top, endPoint: .bottom)
-                .ignoresSafeArea()
+        MarinerViewportContainer {
+            ScrollView {
+                LoginContent()
+            }
+            .defaultScrollAnchor(.center, for: .alignment)
+            .scrollDismissesKeyboard(.interactively)
+            .background {
+                LinearGradient(colors: [MarinerPalette.maritimeOuter, MarinerPalette.background, MarinerPalette.background],
+                               startPoint: .top, endPoint: .bottom)
+                    .ignoresSafeArea()
+            }
         }
     }
 }
 
 struct LoginContent: View {
     @MarinerStrings private var strings
-    @Environment(\.horizontalSizeClass) private var sizeClass
     private enum Field: Hashable {
         case server, username, password
     }
@@ -43,21 +44,29 @@ struct LoginContent: View {
     }
 
     var body: some View {
-        VStack(spacing: MarinerSpacing.xxl) {
-            header
-            form
-                .padding(.horizontal, MarinerSpacing.xxl)
-                .frame(maxWidth: 480)
-        }
-        .padding(.bottom, 40)
-        .frame(maxWidth: .infinity)
+        MarinerAdaptiveComposition(
+            verticalInsets: { layout in
+                (
+                    top: layout.isHorizontal ? MarinerSpacing.sm : 0,
+                    bottom: layout.isHorizontal ? MarinerSpacing.lg : 40
+                )
+            },
+            brand: { layout in
+                header(layout: layout)
+            },
+            content: { layout in
+                form(layout: layout)
+            }
+        )
     }
 
-    private var header: some View {
-        VStack(spacing: MarinerSpacing.sm) {
-            PortLightHorizon(markSize: sizeClass == .regular ? 126 : 88)
-                .padding(.top, -42)
-                .padding(.bottom, sizeClass == .regular ? -46 : -28)
+    private func header(layout: MarinerResponsiveLayout) -> some View {
+        let horizontal = layout.isMeasured && layout.isHorizontal
+        let markSize = layout.brandMarkSize(preferred: 126)
+        return VStack(spacing: MarinerSpacing.sm) {
+            PortLightHorizon(markSize: markSize)
+                .padding(.top, horizontal ? -MarinerSpacing.sm : -42)
+                .padding(.bottom, horizontal ? -MarinerSpacing.sm : -(markSize * 0.34))
             Text("Mariner")
                 .font(MarinerTypography.hero)
                 .fontWidth(.expanded)
@@ -71,8 +80,8 @@ struct LoginContent: View {
         }
     }
 
-    private var form: some View {
-        VStack(alignment: .leading, spacing: 16) {
+    private func form(layout: MarinerResponsiveLayout) -> some View {
+        VStack(alignment: .leading, spacing: layout.isHorizontal ? MarinerSpacing.md : 16) {
             if let displayedError {
                 HStack(alignment: .top, spacing: 10) {
                     Image(systemName: "exclamationmark.triangle.fill")
