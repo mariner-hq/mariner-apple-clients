@@ -68,6 +68,33 @@ public struct ResolvedTheme: Decodable, Sendable, Equatable {
     }
 }
 
+/// Client-only boot metadata: the resolved package plus the server's theming
+/// engine kill switch. `window.__MARINER_THEME_ENGINE__` is script metadata,
+/// not part of the server's `ResolvedTheme` schema, so it stays separate from
+/// the wire DTO.
+public struct ThemeBootPayload: Sendable, Equatable {
+    public let theme: ResolvedTheme
+    public let engineEnabled: Bool
+
+    public init(theme: ResolvedTheme, engineEnabled: Bool = true) {
+        self.theme = theme
+        self.engineEnabled = engineEnabled
+    }
+
+    /// Parses both the embedded theme JSON and the engine flag from the boot
+    /// script. An absent flag means enabled, matching the web client.
+    public static func parse(_ script: String) throws -> ThemeBootPayload {
+        let theme = try ResolvedTheme.parseBootScript(script)
+        let range = script.range(of: ";var r=").map { $0.upperBound..<script.endIndex }
+            ?? script.startIndex..<script.endIndex
+        guard let marker = script.range(of: "window.__MARINER_THEME_ENGINE__=", range: range) else {
+            return ThemeBootPayload(theme: theme, engineEnabled: true)
+        }
+        let value = script[marker.upperBound...].prefix { $0.isLetter }
+        return ThemeBootPayload(theme: theme, engineEnabled: value != "false")
+    }
+}
+
 public struct ThemeLayout: Decodable, Sendable, Equatable {
     public let nav: String
     public let navSet: String
@@ -170,6 +197,15 @@ public struct ThemeSummary: Decodable, Sendable, Hashable, Identifiable {
         self.source = source
         self.active = active
     }
+}
+
+/// The Account appearance picker's saved-choice selection. This is separate
+/// from the inherited effective theme in `ThemeStore.current`: a profile with
+/// no override (or a saved theme no longer in the catalog) selects Server
+/// default even when another theme paints the UI.
+public enum ThemeSelection: Equatable, Sendable {
+    case serverDefault
+    case profileOverride(id: String)
 }
 
 /// Request body for `PUT /api/v1/me/theme`; `themeId == nil` clears the
