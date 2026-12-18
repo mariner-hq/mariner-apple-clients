@@ -309,19 +309,21 @@ Image responses are streamed through a byte ceiling instead of being buffered
 unbounded first: 10 MiB for cards and backdrops (matching the server's origin
 image cap) and 32 MiB for generated trickplay sheets. Oversized success
 responses are cancelled without retry; oversized error bodies still map from
-their HTTP status. Redirects keep credentials only after the same scope check
-and restore headers stripped by URLSession only for in-scope destinations.
+their HTTP status.
 
-`ArtworkImageLoader` bounds in-flight work with a four-slot FIFO window and
-retires cancelled or superseded work without exceeding that window. Requests
-for the same namespace, rendition and path share one in-flight load; cancelling
-one consumer leaves the shared load alive until the last consumer cancels.
-Switching login identity synchronously fences old callbacks, cancels old work
-and clears the cache. The decoder serializes decode work, downsamples cards to
-800 pixels and backdrops to 1920 pixels, keeps trickplay sheets at their
-original dimensions for manifest coordinates, rejects source images above 64
-million pixels, caps payload bytes per rendition and uses a 64 MiB cost-bounded
-cache that skips individual entries larger than the total budget.
+`ArtworkImageLoader` bounds in-flight work with a four-slot FIFO window. A
+cancelled or superseded load releases its consumers immediately but keeps its
+slot until the underlying task exits, so non-cooperative old work cannot widen
+the window for the next account. Requests for the same namespace, rendition and
+path share one in-flight load; cancelling one consumer leaves the shared load
+alive until the last consumer cancels. Switching login identity synchronously
+fences old callbacks, resolves old waiters nil, cancels old tasks and clears the
+cache while running slots remain occupied until finish. The decoder serializes
+decode work, downsamples cards to 800 pixels and backdrops to 1920 pixels, keeps
+trickplay sheets at their original dimensions for manifest coordinates, rejects
+source images above 64 million pixels, caps payload bytes per rendition and uses
+a 64 MiB cost-bounded cache that skips individual entries larger than the total
+budget.
 
 ## Design system and themes
 

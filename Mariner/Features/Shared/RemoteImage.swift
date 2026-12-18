@@ -55,51 +55,27 @@ struct LoadedArtwork {
     let image: UIImage
 }
 
-private final class ArtworkWaiter: @unchecked Sendable {
-    private let lock = NSLock()
+private actor ArtworkWaiter {
     private var continuation: CheckedContinuation<UIImage?, Never>?
     private var finished = false
-    private var cancelNotified = false
     private var result: UIImage?
-    private let onCancel: @Sendable () -> Void
-
-    init(onCancel: @escaping @Sendable () -> Void) {
-        self.onCancel = onCancel
-    }
 
     func wait() async -> UIImage? {
-        await withTaskCancellationHandler {
-            await withCheckedContinuation { continuation in
-                lock.lock()
-                if finished {
-                    let image = result
-                    lock.unlock()
-                    continuation.resume(returning: image)
-                } else {
-                    self.continuation = continuation
-                    lock.unlock()
-                }
+        await withCheckedContinuation { continuation in
+            if finished {
+                continuation.resume(returning: result)
+            } else {
+                self.continuation = continuation
             }
-        } onCancel: {
-            let notify = lock.withLock {
-                guard !cancelNotified else { return false }
-                cancelNotified = true
-                return true
-            }
-            if notify { onCancel() }
         }
     }
 
     func resolve(_ image: UIImage?) {
-        let continuation: CheckedContinuation<UIImage?, Never>? = lock.withLock {
-            guard !finished else { return nil }
-            finished = true
-            result = image
-            let pending = self.continuation
-            self.continuation = nil
-            return pending
-        }
+        guard !finished else { return }
+        finished = true
+        result = image
         continuation?.resume(returning: image)
+        continuation = nil
     }
 }
 
@@ -131,6 +107,7 @@ final class ArtworkImageLoader {
     private let cache = NSCache<NSString, UIImage>()
     private let decoder: ArtworkDecoder
     private let maxConcurrentLoads: Int
+    private let onWaiterCountChange: (@MainActor @Sendable (ArtworkKey, Int) -> Void)?
     private var activeNamespace: UUID?
     private var pending: [ArtworkKey: ArtworkLoadJob] = [:]
     private var running: [UUID: ArtworkLoadJob] = [:]
@@ -139,30 +116,40 @@ final class ArtworkImageLoader {
     init(
         namespace: UUID? = nil,
         maxConcurrentLoads: Int = ArtworkImageLoader.defaultMaxConcurrentLoads,
-        maxDecodedPixels: Int = ArtworkImageLoader.defaultMaxDecodedPixels
+        maxDecodedPixels: Int = ArtworkImageLoader.defaultMaxDecodedPixels,
+        onWaiterCountChange: (@MainActor @Sendable (ArtworkKey, Int) -> Void)? = nil
     ) {
         activeNamespace = namespace
         self.maxConcurrentLoads = max(1, maxConcurrentLoads)
         decoder = ArtworkDecoder(maxSourcePixels: maxDecodedPixels)
+        self.onWaiterCountChange = onWaiterCountChange
         cache.countLimit = 300
         cache.totalCostLimit = Self.cacheCostLimit
     }
+
+    var activeLoadCount: Int { running.count }
+    var queuedLoadCount: Int { queue.count }
 
     func setSession(_ namespace: UUID?) {
         guard activeNamespace != namespace else { return }
         activeNamespace = namespace
         let pendingJobs = Array(pending.values)
-        let activeJobs = Array(running.values)
         pending.removeAll()
         queue.removeAll()
-        running.removeAll()
         cache.removeAllObjects()
         for job in pendingJobs {
             let waiters = Array(job.waiters.values)
             job.waiters.removeAll()
-            for waiter in waiters { waiter.resolve(nil) }
+            notifyWaiterCount(for: job.key)
+            for waiter in waiters {
+                Task { await waiter.resolve(nil) }
+            }
         }
-        for job in activeJobs { job.task?.cancel() }
+        // Running jobs keep their slot until their task actually exits, even
+        // after cancellation, so old non-cooperative loads cannot widen the
+        // window for the next account. Their waiters were already released and
+        // their pending entry is gone, which fences all late callbacks.
+        for job in running.values { job.task?.cancel() }
     }
 
     func image(
@@ -185,13 +172,16 @@ final class ArtworkImageLoader {
         }
         let waiterID = UUID()
         let jobID = job.id
-        let waiter = ArtworkWaiter { [weak self] in
+        let waiter = ArtworkWaiter()
+        job.waiters[waiterID] = waiter
+        notifyWaiterCount(for: key)
+        let result = await withTaskCancellationHandler {
+            await waiter.wait()
+        } onCancel: {
             Task { @MainActor [weak self] in
                 self?.waiterCancelled(jobID: jobID, waiterID: waiterID, key: key)
             }
         }
-        job.waiters[waiterID] = waiter
-        let result = await waiter.wait()
         guard activeNamespace == key.namespace, !Task.isCancelled else { return nil }
         return result
     }
@@ -227,7 +217,10 @@ final class ArtworkImageLoader {
             let image = outcome?.image
             let waiters = Array(job.waiters.values)
             job.waiters.removeAll()
-            for waiter in waiters { waiter.resolve(image) }
+            notifyWaiterCount(for: key)
+            for waiter in waiters {
+                Task { await waiter.resolve(image) }
+            }
         }
         pump()
     }
@@ -236,14 +229,20 @@ final class ArtworkImageLoader {
         guard let job = pending[key], job.id == jobID,
               let waiter = job.waiters.removeValue(forKey: waiterID)
         else { return }
-        waiter.resolve(nil)
-        guard job.waiters.isEmpty else { return }
-        pending[key] = nil
-        if job.started {
-            job.task?.cancel()
-        } else {
-            queue.removeAll { $0.id == jobID }
+        if job.waiters.isEmpty {
+            pending[key] = nil
+            if job.started {
+                job.task?.cancel()
+            } else {
+                queue.removeAll { $0.id == jobID }
+            }
         }
+        notifyWaiterCount(for: key)
+        Task { await waiter.resolve(nil) }
+    }
+
+    private func notifyWaiterCount(for key: ArtworkKey) {
+        onWaiterCountChange?(key, pending[key]?.waiters.count ?? 0)
     }
 
     private func pump() {

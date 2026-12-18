@@ -25,11 +25,7 @@ extension MarinerClient {
             let response: URLResponse
             do {
                 if let maxBytes {
-                    (data, response) = try await boundedResponse(
-                        for: request,
-                        maxBytes: maxBytes,
-                        unauthorizedContext: unauthorizedContext
-                    )
+                    (data, response) = try await boundedResponse(for: request, maxBytes: maxBytes)
                 } else {
                     (data, response) = try await session.data(
                         for: request, delegate: MarinerRedirectPolicy(scope: scope)
@@ -69,66 +65,243 @@ extension MarinerClient {
 
     private func boundedResponse(
         for request: URLRequest,
-        maxBytes: Int,
-        unauthorizedContext: UnauthorizedContext
+        maxBytes: Int
     ) async throws -> (data: Data, response: URLResponse) {
-        let (bytes, response) = try await session.bytes(
-            for: request,
-            delegate: MarinerRedirectPolicy(scope: scope)
-        )
-        let isSuccess = (response as? HTTPURLResponse)
-            .map { (200..<300).contains($0.statusCode) } ?? true
-        let allowed = isSuccess ? maxBytes : min(maxBytes, Self.maxErrorBodyBytes)
-        let (data, exceeded) = try await Self.readBounded(
-            bytes,
-            expectedLength: response.expectedContentLength,
-            maxBytes: allowed
-        )
-        if exceeded {
-            if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-                throw Self.mapError(
-                    data: Data(),
-                    response: http,
-                    unauthorizedContext: unauthorizedContext
-                )
+        let result = try await boundedTransport.fetch(request, maxBytes: maxBytes)
+        if result.exceeded {
+            if let http = result.response as? HTTPURLResponse,
+               !(200..<300).contains(http.statusCode) {
+                return (Data(), result.response)
             }
             throw MarinerError.invalidResponse
         }
-        return (data, response)
-    }
-
-    private static func readBounded(
-        _ bytes: URLSession.AsyncBytes,
-        expectedLength: Int64,
-        maxBytes: Int
-    ) async throws -> (data: Data, exceeded: Bool) {
-        let task = bytes.task
-        return try await withTaskCancellationHandler {
-            if expectedLength > Int64(maxBytes) {
-                task.cancel()
-                return (Data(), true)
-            }
-            var data = Data()
-            if expectedLength > 0 {
-                data.reserveCapacity(Int(min(expectedLength, Int64(maxBytes))))
-            }
-            var iterator = bytes.makeAsyncIterator()
-            while let byte = try await iterator.next() {
-                guard data.count < maxBytes else {
-                    task.cancel()
-                    return (data, true)
-                }
-                data.append(byte)
-            }
-            return (data, false)
-        } onCancel: {
-            task.cancel()
-        }
+        return (result.data, result.response)
     }
 
     func waitBeforeRetry(attempt: Int) async throws {
         try Task.checkCancellation()
         let delay = retryPolicy.delay(after: attempt)
         if delay > .zero { try await Task.sleep(for: delay) }
+    }
+}
+
+struct MarinerBoundedTransferResult: Sendable {
+    let data: Data
+    let response: URLResponse
+    let exceeded: Bool
+}
+
+/// A dedicated streaming session for bounded image bytes. Keeping per-task
+/// handlers on a session delegate lets URLSession deliver network-sized chunks
+/// instead of iterating every byte in Swift, while the same redirect policy and
+/// cache/cookie hardening still apply.
+final class MarinerBoundedTransport: @unchecked Sendable {
+    private let configuration: URLSessionConfiguration
+    private let delegate: MarinerBoundedSessionDelegate
+    private let lock = NSLock()
+    private var session: URLSession?
+
+    init(configuration: URLSessionConfiguration, scope: ServerScope?) {
+        let copy = configuration.copy() as? URLSessionConfiguration ?? configuration
+        copy.urlCredentialStorage = nil
+        copy.httpCookieStorage = nil
+        copy.httpShouldSetCookies = false
+        copy.httpCookieAcceptPolicy = .never
+        copy.urlCache = nil
+        copy.requestCachePolicy = .reloadIgnoringLocalCacheData
+        self.configuration = copy
+        delegate = MarinerBoundedSessionDelegate(scope: scope)
+    }
+
+    deinit {
+        session?.invalidateAndCancel()
+    }
+
+    func fetch(_ request: URLRequest, maxBytes: Int) async throws -> MarinerBoundedTransferResult {
+        let session = urlSession()
+        let task = session.dataTask(with: request)
+        let handler = MarinerBoundedTaskHandler(
+            maxSuccessBytes: maxBytes,
+            maxErrorBytes: min(maxBytes, MarinerClient.maxErrorBodyBytes)
+        )
+        delegate.register(handler, for: task.taskIdentifier)
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                guard !Task.isCancelled else {
+                    delegate.unregister(task.taskIdentifier)
+                    continuation.resume(throwing: CancellationError())
+                    return
+                }
+                handler.install(continuation)
+                task.resume()
+            }
+        } onCancel: {
+            task.cancel()
+        }
+    }
+
+    private func urlSession() -> URLSession {
+        lock.withLock {
+            if let session { return session }
+            let created = URLSession(
+                configuration: configuration,
+                delegate: delegate,
+                delegateQueue: nil
+            )
+            session = created
+            return created
+        }
+    }
+}
+
+final class MarinerBoundedSessionDelegate: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+    private let redirectPolicy: MarinerRedirectPolicy
+    private let lock = NSLock()
+    private var handlers: [Int: MarinerBoundedTaskHandler] = [:]
+
+    init(scope: ServerScope?) {
+        redirectPolicy = MarinerRedirectPolicy(scope: scope)
+        super.init()
+    }
+
+    func register(_ handler: MarinerBoundedTaskHandler, for identifier: Int) {
+        lock.withLock { handlers[identifier] = handler }
+    }
+
+    func unregister(_ identifier: Int) {
+        _ = lock.withLock { handlers.removeValue(forKey: identifier) }
+    }
+
+    private func handler(for task: URLSessionTask) -> MarinerBoundedTaskHandler? {
+        lock.withLock { handlers[task.taskIdentifier] }
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest
+    ) async -> URLRequest? {
+        redirectPolicy.redirect(request, from: response.url, original: task.originalRequest)
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        dataTask: URLSessionDataTask,
+        didReceive response: URLResponse,
+        completionHandler: @escaping (URLSession.ResponseDisposition) -> Void
+    ) {
+        guard let handler = handler(for: dataTask) else {
+            completionHandler(.allow)
+            return
+        }
+        handler.didReceive(response: response, completionHandler: completionHandler)
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        dataTask: URLSessionDataTask,
+        didReceive data: Data
+    ) {
+        handler(for: dataTask)?.didReceive(data: data, task: dataTask)
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        didCompleteWithError error: Error?
+    ) {
+        let handler = lock.withLock { handlers.removeValue(forKey: task.taskIdentifier) }
+        handler?.didComplete(error: error)
+    }
+}
+
+final class MarinerBoundedTaskHandler: @unchecked Sendable {
+    private let maxSuccessBytes: Int
+    private let maxErrorBytes: Int
+    private let lock = NSLock()
+    private var limit: Int
+    private var response: URLResponse?
+    private var data = Data()
+    private var exceeded = false
+    private var completed = false
+    private var continuation: CheckedContinuation<MarinerBoundedTransferResult, Error>?
+
+    init(maxSuccessBytes: Int, maxErrorBytes: Int) {
+        self.maxSuccessBytes = maxSuccessBytes
+        self.maxErrorBytes = maxErrorBytes
+        limit = maxSuccessBytes
+    }
+
+    func install(_ continuation: CheckedContinuation<MarinerBoundedTransferResult, Error>) {
+        lock.withLock { self.continuation = continuation }
+    }
+
+    func didReceive(
+        response: URLResponse,
+        completionHandler: @escaping (URLSession.ResponseDisposition) -> Void
+    ) {
+        let cancel: Bool = lock.withLock {
+            self.response = response
+            if let http = response as? HTTPURLResponse {
+                let success = (200..<300).contains(http.statusCode)
+                limit = success ? maxSuccessBytes : maxErrorBytes
+            } else {
+                limit = maxSuccessBytes
+            }
+            if response.expectedContentLength > Int64(limit) {
+                exceeded = true
+                return true
+            }
+            let expected = response.expectedContentLength
+            if expected > 0, expected <= Int64(limit) {
+                data.reserveCapacity(Int(expected))
+            }
+            return false
+        }
+        completionHandler(cancel ? .cancel : .allow)
+    }
+
+    func didReceive(data chunk: Data, task: URLSessionDataTask) {
+        let cancel: Bool = lock.withLock {
+            guard !exceeded, !chunk.isEmpty else { return false }
+            if chunk.count > limit - data.count {
+                exceeded = true
+                return true
+            }
+            data.append(chunk)
+            return false
+        }
+        if cancel { task.cancel() }
+    }
+
+    func didComplete(error: Error?) {
+        let continuation: CheckedContinuation<MarinerBoundedTransferResult, Error>?
+        let result: MarinerBoundedTransferResult?
+        let exceeded: Bool
+        lock.lock()
+        guard !completed else {
+            lock.unlock()
+            return
+        }
+        completed = true
+        continuation = self.continuation
+        self.continuation = nil
+        exceeded = self.exceeded
+        result = response.map {
+            MarinerBoundedTransferResult(data: data, response: $0, exceeded: exceeded)
+        }
+        lock.unlock()
+
+        guard let continuation else { return }
+        if exceeded, let result {
+            continuation.resume(returning: result)
+        } else if let error {
+            continuation.resume(throwing: error)
+        } else if let result {
+            continuation.resume(returning: result)
+        } else {
+            continuation.resume(throwing: MarinerError.invalidResponse)
+        }
     }
 }

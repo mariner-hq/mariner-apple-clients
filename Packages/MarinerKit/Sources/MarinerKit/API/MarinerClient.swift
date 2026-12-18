@@ -26,6 +26,7 @@ public struct MarinerClient: Sendable {
     public let userAgent: String
     public let retryPolicy: RetryPolicy
     let session: URLSession
+    let boundedTransport: MarinerBoundedTransport
 
     public static var defaultUserAgent: String {
         userAgent(version: "0.1")
@@ -57,13 +58,15 @@ public struct MarinerClient: Sendable {
         userAgent: String = MarinerClient.defaultUserAgent,
         retryPolicy: RetryPolicy = RetryPolicy()
     ) {
+        let scope = ServerScope(baseURL)
         self.baseURL = baseURL
-        self.scope = ServerScope(baseURL)
+        self.scope = scope
         self.token = token
         self.deviceToken = deviceToken
         self.session = session
         self.userAgent = userAgent
         self.retryPolicy = retryPolicy
+        boundedTransport = MarinerBoundedTransport(configuration: session.configuration, scope: scope)
     }
 
     /// A copy of this client carrying freshly issued credentials.
@@ -362,7 +365,7 @@ public struct MarinerClient: Sendable {
 
     /// Fetches image bytes with a streaming byte ceiling. A transfer that would
     /// exceed `maxBytes` is cancelled instead of being buffered without bound.
-    public func fetchImageData(path: String, maxBytes: Int) async throws -> Data {
+    func fetchImageData(path: String, maxBytes: Int) async throws -> Data {
         guard maxBytes > 0 else { throw MarinerError.invalidResponse }
         let request = try makeImageRequest(path: path)
         return try await perform(request, maxBytes: maxBytes).data

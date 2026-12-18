@@ -284,23 +284,6 @@ struct ClientTests {
         sameOriginRequest.setValue("Bearer secret", forHTTPHeaderField: "Authorization")
         let sameOrigin = try #require(policy.redirect(sameOriginRequest, from: origin, original: original))
         #expect(sameOrigin.value(forHTTPHeaderField: "Authorization") == "Bearer secret")
-
-        // URLSession strips sensitive headers from the proposed redirect
-        // before the delegate sees it; in-scope redirects must restore them.
-        var stripped = URLRequest(url: URL(string: "https://mariner.example.com/api/v1/next")!)
-        stripped.setValue(nil, forHTTPHeaderField: "Authorization")
-        var authenticatedOriginal = URLRequest(url: origin)
-        authenticatedOriginal.setValue("Bearer secret", forHTTPHeaderField: "Authorization")
-        authenticatedOriginal.setValue("device", forHTTPHeaderField: "X-Mariner-Device")
-        let restored = try #require(policy.redirect(stripped, from: origin, original: authenticatedOriginal))
-        #expect(restored.value(forHTTPHeaderField: "Authorization") == "Bearer secret")
-        #expect(restored.value(forHTTPHeaderField: "X-Mariner-Device") == "device")
-        let crossHost = URLRequest(url: URL(string: "https://cdn.example.com/image.jpg")!)
-        let strippedCrossHost = try #require(
-            policy.redirect(crossHost, from: origin, original: authenticatedOriginal)
-        )
-        #expect(strippedCrossHost.value(forHTTPHeaderField: "Authorization") == nil)
-        #expect(strippedCrossHost.value(forHTTPHeaderField: "X-Mariner-Device") == nil)
     }
 
     @Test("GET requests retry transient failures while POST does not")

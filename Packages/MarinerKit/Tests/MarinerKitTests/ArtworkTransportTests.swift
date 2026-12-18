@@ -40,7 +40,8 @@ struct ArtworkTransportTests {
             .init(
                 status: 200,
                 headers: ["Content-Type": "image/jpeg"],
-                body: Data(repeating: 0x2A, count: 4096)
+                body: Data(repeating: 0x2A, count: 4096),
+                chunkSize: 512
             )
         }
         defer { stub.invalidate() }
@@ -119,6 +120,47 @@ struct ArtworkTransportTests {
         let data = try await client.fetchImageData(path: "/art/poster", maxBytes: 1024)
         #expect(data == Data([1, 2, 3]))
         #expect(log.requests.count == 2)
+    }
+
+    @Test("oversized transient error bodies keep the status retry path")
+    func oversizedTransientRetry() async throws {
+        let log = RequestLog()
+        let stub = StubSession { request in
+            log.append(request)
+            return log.requests.count == 1
+                ? .init(
+                    status: 503,
+                    headers: ["Content-Type": "application/json"],
+                    body: Data(repeating: 0x20, count: 2048)
+                )
+                : .init(status: 200, headers: ["Content-Type": "image/jpeg"], body: Data([1, 2, 3]))
+        }
+        defer { stub.invalidate() }
+        let client = MarinerClient(
+            baseURL: baseURL,
+            session: stub.session,
+            retryPolicy: RetryPolicy(maxAttempts: 2, baseDelayMilliseconds: 0)
+        )
+        let data = try await client.fetchImageData(path: "/art/poster", maxBytes: 1024)
+        #expect(data == Data([1, 2, 3]))
+        #expect(log.requests.count == 2)
+    }
+
+    @Test("transfers a representative 1 MiB image in network-sized chunks")
+    func representativeChunkedTransfer() async throws {
+        let body = Data(repeating: 0x5A, count: 1024 * 1024)
+        let stub = StubSession { _ in
+            .init(
+                status: 200,
+                headers: ["Content-Type": "image/jpeg"],
+                body: body,
+                chunkSize: 64 * 1024
+            )
+        }
+        defer { stub.invalidate() }
+        let client = client(stub)
+        let data = try await client.fetchImageData(path: "/art/poster", maxBytes: body.count)
+        #expect(data == body)
     }
 
     @Test("cancelling a bounded image fetch throws cancellation")
