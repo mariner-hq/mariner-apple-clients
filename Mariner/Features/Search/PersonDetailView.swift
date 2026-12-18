@@ -39,8 +39,6 @@ struct PersonDetailView: View {
     @Environment(\.marinerLayout) private var layout
     @State private var personStore = PersonDetailStore()
     @State private var credits: BrowseStore
-    @State private var personRetryMessage: String?
-    @State private var isRetryingPerson = false
 
     init(personId: String, name: String, client: MarinerClient) {
         self.personId = personId
@@ -106,10 +104,13 @@ struct PersonDetailView: View {
         case .content:
             VStack(alignment: .leading, spacing: 20) {
                 header
-                if creditsPopulated, let error = personStore.errorMessage ?? personRetryMessage {
+                if let error = personStore.errorMessage {
                     MarinerInlineErrorView(message: error) {
-                        retryPerson()
+                        Task { await personStore.load(personId: personId, client: client) }
                     }
+                } else if personStore.isLoading {
+                    ProgressView(strings.common.loading)
+                        .tint(MarinerPalette.accent)
                 }
                 creditsContent
             }
@@ -196,17 +197,6 @@ struct PersonDetailView: View {
             }
             .frame(maxWidth: .infinity)
             .padding(.top, MarinerSpacing.xs)
-        }
-    }
-
-    private func retryPerson() {
-        guard !isRetryingPerson else { return }
-        personRetryMessage = personStore.errorMessage ?? strings.people.couldNotLoad
-        isRetryingPerson = true
-        Task {
-            await personStore.load(personId: personId, client: client)
-            personRetryMessage = nil
-            isRetryingPerson = false
         }
     }
 

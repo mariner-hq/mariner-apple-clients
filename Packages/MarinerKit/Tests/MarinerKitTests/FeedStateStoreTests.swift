@@ -2,28 +2,6 @@ import Foundation
 import Testing
 @testable import MarinerKit
 
-private struct StaleResponseBarrier: Sendable {
-    private let started = AsyncStream<Void>.makeStream()
-    private let released = AsyncStream<Void>.makeStream()
-
-    func hold(_ response: MockURLProtocol.Stub) -> MockURLProtocol.Stub {
-        var stub = response
-        stub.beforeDelivery = {
-            started.continuation.finish()
-            for await _ in released.stream {}
-        }
-        return stub
-    }
-
-    func waitForRequest() async {
-        for await _ in started.stream {}
-    }
-
-    func release() {
-        released.continuation.finish()
-    }
-}
-
 private func mediaJSON(_ id: String) -> String {
     #"{"id":"\#(id)","library_id":"lib","title":"Film","favorited":true}"#
 }
@@ -335,7 +313,7 @@ struct FeedStateStoreTests {
         await store.load(personId: "p1", client: mariner)
         #expect(store.person?.name == "Ada")
 
-        let barrier = StaleResponseBarrier()
+        let barrier = ResponseBarrier()
         stub.setHandler { _ in
             barrier.hold(.init(status: 503, json: #"{"code":"unavailable","message":"replacement failed"}"#))
         }
@@ -359,7 +337,7 @@ struct FeedStateStoreTests {
         let mariner = client(stub)
         let store = PersonDetailStore()
 
-        let oldSuccess = StaleResponseBarrier()
+        let oldSuccess = ResponseBarrier()
         stub.setHandler { _ in oldSuccess.hold(.init(json: ada)) }
         let oldLoad = Task { await store.load(personId: "p1", client: mariner) }
         await oldSuccess.waitForRequest()
@@ -374,7 +352,7 @@ struct FeedStateStoreTests {
         #expect(store.person == nil)
         #expect(store.errorMessage == "new failure")
 
-        let oldFailure = StaleResponseBarrier()
+        let oldFailure = ResponseBarrier()
         stub.setHandler { _ in
             oldFailure.hold(.init(status: 503, json: #"{"code":"unavailable","message":"old failure"}"#))
         }
