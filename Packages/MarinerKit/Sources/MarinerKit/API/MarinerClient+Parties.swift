@@ -84,7 +84,7 @@ extension MarinerClient {
     /// connection doubles as the seat's liveness signal, so the caller must be
     /// a member and should cancel the consuming task when leaving.
     public func partyEventStream(id: String) -> AsyncThrowingStream<PartyRoomEvent, Error> {
-        AsyncThrowingStream { continuation in
+        AsyncThrowingStream(bufferingPolicy: .bufferingOldest(64)) { continuation in
             let task = Task {
                 do {
                     try Task.checkCancellation()
@@ -98,37 +98,21 @@ extension MarinerClient {
                     guard (200..<300).contains(http.statusCode) else {
                         throw Self.mapError(data: Data(), response: http, unauthorizedContext: .session)
                     }
-                    var dataLines: [String] = []
-
-                    func flush() {
-                        guard !dataLines.isEmpty else { return }
-                        let payload = dataLines.joined(separator: "\n")
-                        if let event = PartyRoomEvent.parse(Data(payload.utf8)) {
-                            continuation.yield(event)
-                            dataLines = []
-                        }
-                    }
-
-                    for try await line in bytes.lines {
+                    var parser = PartySSEParser()
+                    for try await byte in bytes {
                         try Task.checkCancellation()
-                        if line.isEmpty {
-                            flush()
-                            dataLines = []
-                            continue
-                        }
-                        if line.hasPrefix("event:") {
-                            flush()
-                            continue
-                        }
-                        if line.hasPrefix("data:") {
-                            let value = line.dropFirst(5)
-                            dataLines.append(value.hasPrefix(" ") ? String(value.dropFirst()) : String(value))
-                            // A complete JSON payload can be yielded immediately:
-                            // some line decoders skip the blank separator line.
-                            flush()
+                        if let event = parser.consume(byte) {
+                            // Never continue from a gap in room state. Ending
+                            // the stream makes PartyRoomStream resync detail.
+                            switch continuation.yield(event) {
+                            case .enqueued: break
+                            case .terminated: return
+                            case .dropped: throw MarinerError.invalidResponse
+                            @unknown default: throw MarinerError.invalidResponse
+                            }
                         }
                     }
-                    flush()
+                    parser.finish()
                     continuation.finish()
                 } catch {
                     continuation.finish(throwing: Self.transportError(error))
