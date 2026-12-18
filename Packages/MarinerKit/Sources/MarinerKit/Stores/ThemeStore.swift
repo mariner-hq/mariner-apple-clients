@@ -1,6 +1,11 @@
 import Foundation
 import Observation
 
+/// A theme selection cannot run while the server's theming kill switch is off.
+public enum ThemeSelectionError: Error, Equatable, Sendable {
+    case engineDisabled
+}
+
 /// Loads the server-resolved theme boot payload for the signed-in profile,
 /// publishes the palette snapshot and refreshes the server theme catalog.
 @MainActor
@@ -13,16 +18,22 @@ public final class ThemeStore {
     public private(set) var catalogLoading = false
     public private(set) var errorMessage: String?
     public private(set) var catalogError: String?
+    /// Mirror of the boot script's engine flag. When false, the server pins
+    /// everyone to the built-in default and profile theme actions are hidden.
+    public private(set) var isEngineEnabled = true
     @ObservationIgnored private var session = AppearanceSession.standalone()
     @ObservationIgnored private var boot = AppearanceRequests()
     @ObservationIgnored private var listing = AppearanceRequests()
 
-    private let fetchTheme: @Sendable (MarinerClient) async throws -> ResolvedTheme
+    private let fetchBoot: @Sendable (MarinerClient) async throws -> ThemeBootPayload
     private let fetchCatalog: @Sendable (MarinerClient) async throws -> [ThemeSummary]
     private let publish: @Sendable (ThemeSnapshot) -> Void
 
     public convenience init() {
-        self.init(publish: ThemeRuntime.apply)
+        self.init(
+            fetchBoot: { try await $0.themeBootPayload() },
+            publish: ThemeRuntime.apply
+        )
     }
 
     init(
@@ -30,7 +41,19 @@ public final class ThemeStore {
         fetchCatalog: @escaping @Sendable (MarinerClient) async throws -> [ThemeSummary] = { try await $0.themes() },
         publish: @escaping @Sendable (ThemeSnapshot) -> Void
     ) {
-        self.fetchTheme = fetchTheme
+        self.fetchBoot = { client in
+            ThemeBootPayload(theme: try await fetchTheme(client))
+        }
+        self.fetchCatalog = fetchCatalog
+        self.publish = publish
+    }
+
+    init(
+        fetchBoot: @escaping @Sendable (MarinerClient) async throws -> ThemeBootPayload,
+        fetchCatalog: @escaping @Sendable (MarinerClient) async throws -> [ThemeSummary] = { try await $0.themes() },
+        publish: @escaping @Sendable (ThemeSnapshot) -> Void
+    ) {
+        self.fetchBoot = fetchBoot
         self.fetchCatalog = fetchCatalog
         self.publish = publish
     }
@@ -66,6 +89,21 @@ public final class ThemeStore {
         return (snapshot ?? current).capabilities.showRatingText
     }
 
+    /// The picker marks only the profile's saved override. Inherited effective
+    /// themes (`current.id`) never count as a saved selection, and a deleted
+    /// override falls back to Server default like the web picker.
+    public func selection(
+        profileThemeID: String?,
+        catalog: [ThemeSummary]
+    ) -> ThemeSelection {
+        guard let profileThemeID,
+              catalog.contains(where: { $0.id == profileThemeID })
+        else {
+            return .serverDefault
+        }
+        return .profileOverride(id: profileThemeID)
+    }
+
     public func load(client: MarinerClient) async {
         guard session.accept(client, onChange: reset), let id = boot.begin() else { return }
         defer { boot.finish(id) }
@@ -77,9 +115,9 @@ public final class ThemeStore {
         errorMessage = nil
         defer { if boot.owns(request) { isLoading = false } }
         do {
-            let theme = try await fetchTheme(client)
+            let payload = try await fetchBoot(client)
             guard boot.accepts(request) else { return }
-            apply(theme)
+            apply(payload.theme, engineEnabled: payload.engineEnabled)
         } catch {
             guard boot.accepts(request) else { return }
             // A missing boot script must never break the app: keep the current
@@ -89,7 +127,10 @@ public final class ThemeStore {
     }
 
     public func loadCatalog(client: MarinerClient) async {
-        guard session.accept(client, onChange: reset), let request = listing.begin() else { return }
+        guard isEngineEnabled,
+              session.accept(client, onChange: reset),
+              let request = listing.begin()
+        else { return }
         catalogLoading = true
         catalogError = nil
         defer {
@@ -98,17 +139,19 @@ public final class ThemeStore {
         }
         do {
             let result = try await fetchCatalog(client)
-            guard listing.accepts(request) else { return }
+            guard isEngineEnabled, listing.accepts(request) else { return }
             catalog = result
         } catch {
-            guard listing.accepts(request) else { return }
+            guard isEngineEnabled, listing.accepts(request) else { return }
             catalogError = error.localizedDescription
         }
     }
 
     /// Saves the profile theme override, reloads the boot payload and returns
-    /// the updated profile so the session cache stays current.
+    /// the updated profile so the session cache stays current. A disabled
+    /// engine ignores profile themes, so no request is issued.
     public func selectTheme(id: String?, client: MarinerClient) async throws -> UserProfile {
+        guard isEngineEnabled else { throw ThemeSelectionError.engineDisabled }
         guard session.accept(client, onChange: reset), let request = boot.begin(selection: true)
         else { throw CancellationError() }
         defer { boot.finish(request) }
@@ -135,14 +178,22 @@ public final class ThemeStore {
         catalogError = nil
         catalog = []
         resolvedTheme = nil
+        isEngineEnabled = true
         let snapshot = ThemeSnapshot.marinerDark
         publish(snapshot)
         current = snapshot
     }
 
-    private func apply(_ theme: ResolvedTheme) {
+    private func apply(_ theme: ResolvedTheme, engineEnabled: Bool) {
         let snapshot = ThemeSnapshot(resolvedTheme: theme)
         resolvedTheme = theme
+        isEngineEnabled = engineEnabled
+        if !engineEnabled {
+            catalog = []
+            catalogError = nil
+            listing = AppearanceRequests()
+            catalogLoading = false
+        }
         publish(snapshot)
         current = snapshot
     }

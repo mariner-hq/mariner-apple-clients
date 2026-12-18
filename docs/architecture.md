@@ -261,16 +261,25 @@ mark is the server's `logo.svg` in the asset catalog.
 
 At sign-in the app's `ThemeStore` fetches `/api/v1/theme/boot.js` and parses
 the embedded `ResolvedTheme` JSON (`ResolvedTheme.parseBootScript`), including
-`extends`-resolved palette tokens, colour scheme, layout roles and
-capabilities. `ThemeSnapshot` resolves `var(--theme-*)` references and parses
-hex/rgb/rgba values. Theme and language stores bind to the active client
-on launch and session transitions. Appearance changes update environment
-values without replacing the shell, whose identity is the login ID. Missing
-tokens fall back to the embedded mariner-dark baseline, and a failed boot
+`extends`-resolved palette tokens, colour scheme, layout roles, capabilities
+and the `__MARINER_THEME_ENGINE__` flag. `ThemeSnapshot` resolves
+`var(--theme-*)` references and parses hex/rgb/rgba values. Missing,
+malformed or cyclic tokens fall back to the embedded baseline for the declared
+scheme (`mariner-dark` or the server's `mariner-light` palette values), while
+valid explicit tokens, layout roles, capabilities and the theme id are
+preserved; missing or invalid `color-scheme` values default to dark like the
+server boot script. Theme and language stores bind to the active client on
+launch and session transitions. Appearance changes update environment values
+without replacing the shell, whose identity is the login ID. A failed boot
 fetch never breaks the UI. Account shows an Appearance picker backed by
-`GET /api/v1/themes`; `PUT /api/v1/me/theme` saves the profile override (or
-null for the server default), updates the cached session profile through
-`SessionStore.updateProfile`, and reloads the boot payload.
+`GET /api/v1/themes` when the engine is enabled; its checkmark reflects the
+profile's saved override (falling back to Server default when none is saved or
+the saved theme is no longer listed), not the inherited effective theme.
+`PUT /api/v1/me/theme` saves the profile override (or null for the server
+default), updates the cached session profile through
+`SessionStore.updateProfile`, and reloads the boot payload. When the server
+theming engine is disabled, Account hides theme actions and the store refuses
+selection requests.
 
 ## OpenAPI contract
 

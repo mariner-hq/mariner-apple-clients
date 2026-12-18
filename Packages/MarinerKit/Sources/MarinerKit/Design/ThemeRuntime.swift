@@ -68,17 +68,121 @@ public struct ThemeColor: Sendable, Equatable {
             guard parts.count == 3 || parts.count == 4,
                   let r = Double(parts[0]),
                   let g = Double(parts[1]),
-                  let b = Double(parts[2])
+                  let b = Double(parts[2]),
+                  r.isFinite, g.isFinite, b.isFinite,
+                  (0...255).contains(r), (0...255).contains(g), (0...255).contains(b)
             else { return nil }
-            let a = parts.count == 4 ? Double(parts[3]) ?? 1 : 1
-            return ThemeColor(red: r / 255, green: g / 255, blue: b / 255, alpha: a)
+            let alpha: Double
+            if parts.count == 4 {
+                guard let parsed = Double(parts[3]),
+                      parsed.isFinite,
+                      (0...1).contains(parsed)
+                else { return nil }
+                alpha = parsed
+            } else {
+                alpha = 1
+            }
+            return ThemeColor(red: r / 255, green: g / 255, blue: b / 255, alpha: alpha)
         }
         return nil
     }
 }
 
+/// Resolves the concrete palette tokens for a snapshot. Explicit, parseable
+/// tokens win; missing, malformed or cyclic tokens fall back to the embedded
+/// baseline for the declared colour scheme. Baseline values are the server's
+/// `mariner-dark` and `mariner-light` palette entries.
+private enum ThemeTokenResolver {
+    static func resolve(
+        scheme: String,
+        raw: [String: String],
+        baseline: [String: String]
+    ) -> [String: String] {
+        var resolved = baseline
+        resolved["color-scheme"] = scheme
+        var overrides = raw.filter { $0.key != "color-scheme" }
+        for key in cyclicKeys(in: overrides) {
+            overrides.removeValue(forKey: key)
+        }
+
+        var cache: [String: String] = [:]
+        var failed: Set<String> = []
+        var visiting: Set<String> = []
+
+        func concreteValue(_ value: String) -> String? {
+            let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let referenced = referencedToken(trimmed) {
+                return concrete(referenced)
+            }
+            return ThemeColor.parse(trimmed, tokens: [:]) != nil ? trimmed : nil
+        }
+
+        func concrete(_ key: String) -> String? {
+            if let cached = cache[key] { return cached }
+            if failed.contains(key) { return nil }
+            guard visiting.insert(key).inserted else { return nil }
+            defer { visiting.remove(key) }
+            if let rawValue = overrides[key], let value = concreteValue(rawValue) {
+                cache[key] = value
+                return value
+            }
+            if let baseValue = baseline[key], let value = concreteValue(baseValue) {
+                cache[key] = value
+                return value
+            }
+            failed.insert(key)
+            return nil
+        }
+
+        for key in overrides.keys {
+            if let value = concrete(key) {
+                resolved[key] = value
+            }
+        }
+        return resolved
+    }
+
+    private static func referencedToken(_ value: String) -> String? {
+        guard value.hasPrefix("var(--theme-"), value.hasSuffix(")") else { return nil }
+        return String(value.dropFirst("var(--theme-".count).dropLast())
+    }
+
+    private static func cyclicKeys(in raw: [String: String]) -> Set<String> {
+        var edges: [String: String] = [:]
+        for (key, value) in raw {
+            let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let referenced = referencedToken(trimmed), raw[referenced] != nil {
+                edges[key] = referenced
+            }
+        }
+        var state: [String: Int] = [:]
+        var stack: [String] = []
+        var cycles: Set<String> = []
+        func visit(_ key: String) {
+            state[key] = 1
+            stack.append(key)
+            if let next = edges[key] {
+                if state[next] == 1 {
+                    if let start = stack.firstIndex(of: next) {
+                        cycles.formUnion(stack[start...])
+                    }
+                } else if state[next] == nil {
+                    visit(next)
+                }
+            }
+            stack.removeLast()
+            state[key] = 2
+        }
+        for key in edges.keys where state[key] == nil {
+            visit(key)
+        }
+        return cycles
+    }
+}
+
 /// Immutable palette snapshot consumed by `MarinerPalette` at render time.
-/// Missing tokens fall back to the embedded mariner-dark baseline.
+/// Explicit valid tokens win; missing, malformed or cyclic tokens fall back to
+/// the embedded mariner-dark or mariner-light baseline for the active scheme.
 public struct ThemeSnapshot: Sendable, Equatable {
     public let id: String
     public let name: String
@@ -88,6 +192,7 @@ public struct ThemeSnapshot: Sendable, Equatable {
     public let tokens: [String: String]
     private let colors: [String: ThemeColor]
 
+    /// Embedded mariner-dark baseline used for dark schemes (ADR-005).
     public static let defaultTokens: [String: String] = [
         "accent-sea-glass": "#14b8a6",
         "background": "#131314",
@@ -114,6 +219,35 @@ public struct ThemeSnapshot: Sendable, Equatable {
         "warning": "#fbbf24",
     ]
 
+    /// Embedded mariner-light baseline for light schemes, mirrored from the
+    /// server's `themes/mariner-light.json` so incomplete light themes keep
+    /// readable ink and surfaces instead of inheriting dark text.
+    public static let lightTokens: [String: String] = [
+        "accent-sea-glass": "#115e59",
+        "background": "#f8fafc",
+        "color-scheme": "light",
+        "error": "#b91c1c",
+        "maritime-inner": "#e2e8f0",
+        "maritime-outer": "#f8fafc",
+        "on-media": "#f8fafc",
+        "on-primary": "#ffffff",
+        "on-surface": "#0f172a",
+        "on-surface-variant": "#475569",
+        "outline": "#64748b",
+        "outline-variant": "#cbd5e1",
+        "overlay-scrim": "rgba(15, 23, 42, 0.65)",
+        "primary-container": "#ccfbf1",
+        "surface-container": "#f1f5f9",
+        "surface-container-high": "#e2e8f0",
+        "surface-container-highest": "#cbd5e1",
+        "surface-container-low": "#f8fafc",
+        "surface-container-lowest": "#ffffff",
+        "surface-variant": "#e2e8f0",
+        "text-foam": "#0f172a",
+        "text-muted": "#475569",
+        "warning": "#b45309",
+    ]
+
     public static let marinerDark = ThemeSnapshot(
         id: "mariner-dark",
         name: "Mariner Dark",
@@ -133,17 +267,22 @@ public struct ThemeSnapshot: Sendable, Equatable {
     ) {
         self.id = id
         self.name = name
-        self.colorScheme = colorScheme
         self.layout = layout
         self.capabilities = capabilities
-        var merged = Self.defaultTokens
-        for (key, value) in tokens {
-            merged[key] = value
-        }
-        self.tokens = merged
+        let scheme = Self.normalizedScheme(tokens["color-scheme"])
+            ?? Self.normalizedScheme(colorScheme)
+            ?? "dark"
+        self.colorScheme = scheme
+        let baseline = scheme == "light" ? Self.lightTokens : Self.defaultTokens
+        let resolved = ThemeTokenResolver.resolve(
+            scheme: scheme,
+            raw: tokens,
+            baseline: baseline
+        )
+        self.tokens = resolved
         var parsed: [String: ThemeColor] = [:]
-        for (key, value) in merged {
-            if let color = ThemeColor.parse(value, tokens: merged) {
+        for (key, value) in resolved {
+            if let color = ThemeColor.parse(value, tokens: resolved) {
                 parsed[key] = color
             }
         }
@@ -159,6 +298,11 @@ public struct ThemeSnapshot: Sendable, Equatable {
             capabilities: resolvedTheme.capabilities,
             tokens: resolvedTheme.tokens
         )
+    }
+
+    private static func normalizedScheme(_ raw: String?) -> String? {
+        guard let raw, raw == "light" || raw == "dark" else { return nil }
+        return raw
     }
 
     public func color(named token: String) -> Color? {

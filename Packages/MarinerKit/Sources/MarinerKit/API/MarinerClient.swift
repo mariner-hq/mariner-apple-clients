@@ -229,11 +229,17 @@ public struct MarinerClient: Sendable {
     /// `GET /api/v1/theme/boot.js` -- server-resolved theme package for the
     /// current viewer, parsed from the render-blocking boot script.
     public func themeBoot() async throws -> ResolvedTheme {
+        try await themeBootPayload().theme
+    }
+
+    /// `GET /api/v1/theme/boot.js` -- resolved package plus the theming
+    /// engine flag carried by the boot script.
+    public func themeBootPayload() async throws -> ThemeBootPayload {
         let data = try await fetchData(path: MarinerEndpoint.themeBoot.path)
         guard let script = String(data: data, encoding: .utf8) else {
             throw MarinerError.decoding("theme boot script encoding")
         }
-        return try ResolvedTheme.parseBootScript(script)
+        return try ThemeBootPayload.parse(script)
     }
 
     /// `GET /api/v1/themes` -- the authenticated theme catalog.

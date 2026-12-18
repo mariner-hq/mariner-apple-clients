@@ -13,7 +13,7 @@ struct FeatureClientTests {
             log.append(request)
             let path = request.url?.path ?? ""
             if path == "/api/v1/theme/boot.js" {
-                let script = "(function(){var t={\"schema\":1,\"id\":\"mariner-light\",\"name\":\"Mariner Light\",\"tokens\":{\"background\":\"#f8fafc\",\"color-scheme\":\"light\"},\"layout\":{\"nav\":\"top\",\"navSet\":\"full\",\"targets\":\"standard\",\"density\":\"comfortable\",\"content\":\"wide\",\"hero\":\"cinema\",\"cards\":\"poster\",\"motion\":\"full\",\"chrome\":\"glass\",\"focus\":\"subtle\",\"typeScale\":\"standard\"},\"capabilities\":{\"showRatingText\":true}};var r=document.documentElement;})();"
+                let script = "(function(){var t={\"schema\":1,\"id\":\"mariner-light\",\"name\":\"Mariner Light\",\"tokens\":{\"background\":\"#f8fafc\",\"color-scheme\":\"light\"},\"layout\":{\"nav\":\"top\",\"navSet\":\"full\",\"targets\":\"standard\",\"density\":\"comfortable\",\"content\":\"wide\",\"hero\":\"cinema\",\"cards\":\"poster\",\"motion\":\"full\",\"chrome\":\"glass\",\"focus\":\"subtle\",\"typeScale\":\"standard\"},\"capabilities\":{\"showRatingText\":true}};var r=document.documentElement;window.__MARINER_THEME_ENGINE__=true;window.__MARINER_THEME__=t;})();"
                 return .init(status: 200, headers: ["Content-Type": "application/javascript"], body: Data(script.utf8))
             }
             if path == "/api/v1/themes" {
@@ -30,6 +30,9 @@ struct FeatureClientTests {
         let boot = try await client.themeBoot()
         #expect(boot.id == "mariner-light")
         #expect(boot.tokens["color-scheme"] == "light")
+        let payload = try await client.themeBootPayload()
+        #expect(payload.theme.id == "mariner-light")
+        #expect(payload.engineEnabled)
         let bootRequest = try #require(log.requests.first)
         #expect(bootRequest.url?.path == "/api/v1/theme/boot.js")
         #expect(bootRequest.value(forHTTPHeaderField: "Authorization") == "Bearer t")

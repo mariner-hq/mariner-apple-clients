@@ -61,7 +61,9 @@ struct AccountView: View {
                     .padding(.horizontal, layout.density.cardPadding)
                     .modifier(ArtworkFrame())
 
-                    appearanceCard
+                    if theme.isEngineEnabled {
+                        appearanceCard
+                    }
 
                     languageCard
 
@@ -128,7 +130,9 @@ struct AccountView: View {
             .task {
                 guard store.isCurrent(session.client) else { return }
                 displayName = user.profile.displayName
-                await theme.loadCatalog(client: session.client)
+                if theme.isEngineEnabled {
+                    await theme.loadCatalog(client: session.client)
+                }
                 await account.loadStats(client: session.client)
             }
             .onChange(of: account.authExpired) { _, expired in
@@ -158,7 +162,11 @@ struct AccountView: View {
     }
 
     private var appearanceCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        let selection = theme.selection(
+            profileThemeID: session.user.profile.themeId,
+            catalog: theme.catalog
+        )
+        return VStack(alignment: .leading, spacing: 12) {
             Text(strings.account.appearance)
                 .font(MarinerTypography.sectionTitle)
                 .foregroundStyle(MarinerPalette.textFoam)
@@ -180,7 +188,7 @@ struct AccountView: View {
                     SettingsChoiceRow(
                         title: strings.account.serverDefaultTheme,
                         description: strings.account.serverDefaultThemeDescription,
-                        isSelected: session.user.profile.themeId == nil,
+                        isSelected: selection == .serverDefault,
                         isBusy: isSelectingTheme,
                         action: { selectTheme(nil) }
                     )
@@ -189,7 +197,7 @@ struct AccountView: View {
                         SettingsChoiceRow(
                             title: summary.name,
                             description: summary.description,
-                            isSelected: theme.current.id == summary.id,
+                            isSelected: selection == .profileOverride(id: summary.id),
                             isBusy: isSelectingTheme,
                             action: { selectTheme(summary.id) }
                         )
@@ -399,7 +407,7 @@ struct AccountView: View {
     }
 
     private func selectTheme(_ id: String?) {
-        guard !isSelectingTheme else { return }
+        guard theme.isEngineEnabled, !isSelectingTheme else { return }
         isSelectingTheme = true
         themeError = nil
         Task {
@@ -409,6 +417,8 @@ struct AccountView: View {
                 store.updateProfile(profile, for: session.client)
             } catch is CancellationError {
                 // Superseded by another selection or a session change.
+            } catch ThemeSelectionError.engineDisabled {
+                // Server-managed appearance ignores profile themes while disabled.
             } catch MarinerError.unauthorized {
                 store.handleUnauthorized(for: session.client)
             } catch {

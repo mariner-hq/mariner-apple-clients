@@ -56,8 +56,168 @@ struct ThemeModelsTests {
 
         let viaVar = ThemeColor.parse("var(--theme-accent-sea-glass)", tokens: snapshot.tokens)
         #expect(viaVar == accent)
+        #expect(snapshot.tokens["focus-color"] == "#0af")
 
         #expect(ThemeColor.parse("not-a-colour", tokens: snapshot.tokens) == nil)
+    }
+
+    @Test("boot script engine flag defaults on and honors false")
+    func engineFlag() throws {
+        let enabled = try ThemeBootPayload.parse(bootScript)
+        #expect(enabled.theme.id == "mariner-light")
+        #expect(enabled.engineEnabled)
+        let disabled = "(function(){var t={\"schema\":1,\"id\":\"mariner-dark\",\"name\":\"Mariner Dark\",\"tokens\":{\"background\":\"#131314\",\"color-scheme\":\"dark\"},\"layout\":{},\"capabilities\":{}};var r=document.documentElement;window.__MARINER_THEME_ENGINE__=false;window.__MARINER_THEME__=t;})();"
+        let off = try ThemeBootPayload.parse(disabled)
+        #expect(off.theme.id == "mariner-dark")
+        #expect(!off.engineEnabled)
+    }
+
+    @Test("light baseline mirrors the server mariner-light palette entries")
+    func lightBaselineParity() {
+        #expect(Set(ThemeSnapshot.lightTokens.keys) == Set(ThemeSnapshot.defaultTokens.keys))
+        #expect(ThemeSnapshot.lightTokens["background"] == "#f8fafc")
+        #expect(ThemeSnapshot.lightTokens["text-foam"] == "#0f172a")
+        #expect(ThemeSnapshot.lightTokens["text-muted"] == "#475569")
+        #expect(ThemeSnapshot.lightTokens["accent-sea-glass"] == "#115e59")
+        #expect(ThemeSnapshot.lightTokens["on-primary"] == "#ffffff")
+        #expect(ThemeSnapshot.lightTokens["on-surface"] == "#0f172a")
+        #expect(ThemeSnapshot.lightTokens["on-surface-variant"] == "#475569")
+        #expect(ThemeSnapshot.lightTokens["surface-container"] == "#f1f5f9")
+        #expect(ThemeSnapshot.lightTokens["surface-container-high"] == "#e2e8f0")
+        #expect(ThemeSnapshot.lightTokens["error"] == "#b91c1c")
+        #expect(ThemeSnapshot.lightTokens["warning"] == "#b45309")
+        #expect(ThemeSnapshot.lightTokens["overlay-scrim"] == "rgba(15, 23, 42, 0.65)")
+        #expect(ThemeSnapshot.lightTokens["color-scheme"] == "light")
+    }
+
+    @Test("incomplete light themes fall back to the light baseline, keeping layout and capabilities")
+    func partialLightFallback() {
+        let layout = ThemeLayout(
+            nav: "rail",
+            navSet: "simple",
+            targets: "large",
+            density: "compact",
+            content: "boxed",
+            hero: "simple",
+            cards: "landscape",
+            motion: "reduced",
+            chrome: "flat",
+            focus: "bold",
+            typeScale: "large"
+        )
+        let resolved = ResolvedTheme(
+            id: "custom-light",
+            name: "Custom Light",
+            tokens: [
+                "color-scheme": "light",
+                "background": "#ffffff",
+                "accent-sea-glass": "#0f766e",
+            ],
+            layout: layout,
+            capabilities: ThemeCapabilities(showRatingText: false)
+        )
+        let snapshot = ThemeSnapshot(resolvedTheme: resolved)
+        #expect(snapshot.id == "custom-light")
+        #expect(snapshot.name == "Custom Light")
+        #expect(snapshot.colorScheme == "light")
+        #expect(snapshot.layout == layout)
+        #expect(!snapshot.capabilities.showRatingText)
+        #expect(snapshot.tokens["background"] == "#ffffff")
+        #expect(snapshot.tokens["accent-sea-glass"] == "#0f766e")
+        #expect(snapshot.tokens["text-foam"] == ThemeSnapshot.lightTokens["text-foam"])
+        #expect(snapshot.tokens["on-surface"] == ThemeSnapshot.lightTokens["on-surface"])
+        #expect(snapshot.tokens["on-primary"] == ThemeSnapshot.lightTokens["on-primary"])
+        #expect(snapshot.tokens["surface-container"] == ThemeSnapshot.lightTokens["surface-container"])
+        #expect(contrast(snapshot, "text-foam", "background") >= 4.5)
+        #expect(contrast(snapshot, "text-muted", "surface-container") >= 4.5)
+        #expect(contrast(snapshot, "accent-sea-glass", "on-primary") >= 4.5)
+    }
+
+    @Test("complete custom palettes keep every explicit token")
+    func completeCustomPalette() {
+        var tokens = ThemeSnapshot.lightTokens
+        tokens["background"] = "#faf7f2"
+        tokens["text-foam"] = "#2b241d"
+        tokens["accent-sea-glass"] = "#b45309"
+        tokens["on-primary"] = "#fff7ed"
+        tokens["color-scheme"] = "light"
+        let resolved = ResolvedTheme(id: "paper-custom", name: "Paper Custom", tokens: tokens)
+        let snapshot = ThemeSnapshot(resolvedTheme: resolved)
+        for (key, value) in tokens {
+            #expect(snapshot.tokens[key] == value, "\(key)")
+        }
+        #expect(snapshot.id == "paper-custom")
+        #expect(contrast(snapshot, "text-foam", "background") >= 4.5)
+        #expect(contrast(snapshot, "accent-sea-glass", "on-primary") >= 4.5)
+    }
+
+    @Test("malformed and cyclic tokens fall back to the scheme baseline")
+    func invalidTokensFallback() {
+        let malformed = ResolvedTheme(
+            id: "broken-light",
+            name: "Broken Light",
+            tokens: [
+                "color-scheme": "light",
+                "background": "not-a-colour",
+                "text-foam": "rgb(999, 0, 0)",
+                "text-muted": "rgba(0, 0, 0, 2)",
+                "accent-sea-glass": "var(--theme-missing)",
+                "outline": "var(--theme-accent-sea-glass)",
+                "outline-variant": "var(--theme-outline)",
+            ]
+        )
+        let snapshot = ThemeSnapshot(resolvedTheme: malformed)
+        #expect(snapshot.colorScheme == "light")
+        #expect(snapshot.tokens["background"] == ThemeSnapshot.lightTokens["background"])
+        #expect(snapshot.tokens["text-foam"] == ThemeSnapshot.lightTokens["text-foam"])
+        #expect(snapshot.tokens["text-muted"] == ThemeSnapshot.lightTokens["text-muted"])
+        #expect(snapshot.tokens["accent-sea-glass"] == ThemeSnapshot.lightTokens["accent-sea-glass"])
+        #expect(snapshot.tokens["outline"] == ThemeSnapshot.lightTokens["accent-sea-glass"])
+        #expect(snapshot.tokens["outline-variant"] == ThemeSnapshot.lightTokens["accent-sea-glass"])
+        #expect(contrast(snapshot, "text-foam", "background") >= 4.5)
+
+        let cyclic = ResolvedTheme(
+            id: "cyclic-light",
+            name: "Cyclic Light",
+            tokens: [
+                "color-scheme": "light",
+                "text-foam": "var(--theme-text-foam)",
+                "accent-sea-glass": "var(--theme-outline)",
+                "outline": "var(--theme-accent-sea-glass)",
+            ]
+        )
+        let cyclicSnapshot = ThemeSnapshot(resolvedTheme: cyclic)
+        #expect(cyclicSnapshot.tokens["text-foam"] == ThemeSnapshot.lightTokens["text-foam"])
+        #expect(cyclicSnapshot.tokens["accent-sea-glass"] == ThemeSnapshot.lightTokens["accent-sea-glass"])
+        #expect(cyclicSnapshot.tokens["outline"] == ThemeSnapshot.lightTokens["outline"])
+        #expect(contrast(cyclicSnapshot, "text-foam", "background") >= 4.5)
+    }
+
+    @Test("missing or invalid colour schemes default dark like the boot script")
+    func invalidColorScheme() {
+        let missing = ThemeSnapshot(
+            resolvedTheme: ResolvedTheme(
+                id: "bare",
+                name: "Bare",
+                tokens: ["background": "#101010"]
+            )
+        )
+        #expect(missing.colorScheme == "dark")
+        #expect(missing.tokens["color-scheme"] == "dark")
+        #expect(missing.tokens["text-foam"] == ThemeSnapshot.defaultTokens["text-foam"])
+        #expect(missing.tokens["background"] == "#101010")
+        #expect(contrast(missing, "text-foam", "background") >= 4.5)
+
+        let invalid = ThemeSnapshot(
+            resolvedTheme: ResolvedTheme(
+                id: "sepia",
+                name: "Sepia",
+                tokens: ["color-scheme": "sepia", "background": "#101010"]
+            )
+        )
+        #expect(invalid.colorScheme == "dark")
+        #expect(invalid.tokens["color-scheme"] == "dark")
+        #expect(contrast(invalid, "text-foam", "background") >= 4.5)
     }
 
     @Test("theme rating visibility respects kid profiles and theme capability")
@@ -76,4 +236,20 @@ struct ThemeModelsTests {
         )
         #expect(!store.shouldShowRatingText(profileKind: "standard", snapshot: hidden))
     }
+}
+
+private func contrast(_ snapshot: ThemeSnapshot, _ foreground: String, _ background: String) -> Double {
+    guard let fg = ThemeColor.parse(snapshot.tokens[foreground] ?? "", tokens: snapshot.tokens),
+          let bg = ThemeColor.parse(snapshot.tokens[background] ?? "", tokens: snapshot.tokens)
+    else {
+        return 0
+    }
+    func luminance(_ color: ThemeColor) -> Double {
+        func channel(_ value: Double) -> Double {
+            value <= 0.03928 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * channel(color.red) + 0.7152 * channel(color.green) + 0.0722 * channel(color.blue)
+    }
+    let ordered = [luminance(fg), luminance(bg)].sorted(by: >)
+    return (ordered[0] + 0.05) / (ordered[1] + 0.05)
 }

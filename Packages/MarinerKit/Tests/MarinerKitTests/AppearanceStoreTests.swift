@@ -133,6 +133,61 @@ struct AppearanceStoreTests {
         #expect(language.profileLanguage.isEmpty)
     }
 
+    @Test("Picker selection follows the profile override, not the inherited theme")
+    func pickerSelection() async throws {
+        let client = MarinerClient(baseURL: try #require(URL(string: "https://server.test")))
+        let inherited = ResolvedTheme(id: "mariner-light", name: "Mariner Light", tokens: ["color-scheme": "light"])
+        let paper = ThemeSummary(id: "paper", name: "Paper", source: "builtin", active: true)
+        let light = ThemeSummary(id: "mariner-light", name: "Mariner Light", source: "builtin", active: false)
+        let store = ThemeStore(fetchTheme: { _ in inherited }, publish: { _ in })
+        await store.load(client: client)
+        #expect(store.current.id == "mariner-light")
+        #expect(store.selection(profileThemeID: nil, catalog: [paper, light]) == .serverDefault)
+        #expect(store.selection(profileThemeID: "paper", catalog: [paper, light]) == .profileOverride(id: "paper"))
+        #expect(store.selection(profileThemeID: "deleted", catalog: [paper, light]) == .serverDefault)
+        #expect(store.selection(profileThemeID: nil, catalog: []) == .serverDefault)
+    }
+
+    @Test("A disabled theme engine hides catalog actions and resets with the session")
+    func disabledEngine() async throws {
+        let requests = RequestLog()
+        let stub = StubSession { request in
+            requests.append(request)
+            return .init(json: #"{}"#)
+        }
+        defer { stub.invalidate() }
+        let client = MarinerClient(
+            baseURL: try #require(URL(string: "https://server.test")),
+            token: "a",
+            session: stub.session
+        )
+        let replacement = client.authenticated(token: "b", deviceToken: nil)
+        let disabled = ThemeBootPayload(
+            theme: ResolvedTheme(
+                id: "mariner-dark",
+                name: "Mariner Dark",
+                tokens: ["color-scheme": "dark"]
+            ),
+            engineEnabled: false
+        )
+        let store = ThemeStore(fetchBoot: { _ in disabled }, publish: { _ in })
+        store.bind(to: client)
+        await store.load(client: client)
+        #expect(!store.isEngineEnabled)
+        let catalog = [ThemeSummary(id: "paper", name: "Paper", source: "builtin", active: false)]
+        await store.loadCatalog(client: client)
+        await #expect(throws: ThemeSelectionError.engineDisabled) {
+            _ = try await store.selectTheme(id: "paper", client: client)
+        }
+        #expect(requests.requests.isEmpty)
+        #expect(store.catalog.isEmpty)
+        #expect(store.selection(profileThemeID: "paper", catalog: catalog) == .profileOverride(id: "paper"))
+        store.bind(to: replacement)
+        #expect(store.isEngineEnabled)
+        #expect(store.current == .marinerDark)
+        #expect(store.resolvedTheme == nil)
+    }
+
     @Test("Reset retires selection reloads and a bound store refuses callbacks from a previous login")
     func retiredSelections() async throws {
         let requests = RequestLog()
