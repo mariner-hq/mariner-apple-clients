@@ -229,6 +229,7 @@ actor OfflineRepository {
         try Task.checkCancellation()
         try writeProtected(Data(), to: transaction.appendingPathComponent(Self.preparedMarker))
         try publish(plan: plan, in: folder, transaction: transaction)
+        try Task.checkCancellation()
         try writeProtectedMarker(at: transaction.appendingPathComponent(Self.committedMarker))
         committed = true
         do {
@@ -314,13 +315,12 @@ actor OfflineRepository {
         if try Disk.exists(transaction.appendingPathComponent(Self.committedMarker)) {
             switch planState {
             case .valid(let plan):
-                if isValidPublishedCopy(plan: plan, in: folder) {
-                    try finalizeCommitted(transaction: transaction)
-                } else {
-                    try rollBack(plan: plan, in: folder, transaction: transaction)
-                    try writeProtected(Data(), to: transaction.appendingPathComponent(Self.rolledBackMarker))
-                    try discardTransaction(transaction, keeping: Self.rolledBackMarker)
+                // Cleanup can already have removed some backups. Never infer
+                // that a committed file is disposable from a failed read.
+                guard isValidPublishedCopy(plan: plan, in: folder) else {
+                    throw MarinerError.invalidResponse
                 }
+                try finalizeCommitted(transaction: transaction)
             case .missing:
                 guard !hasBackups, !hasRollbackMarkers else { throw MarinerError.invalidResponse }
                 try discardTransaction(transaction, keeping: Self.committedMarker)

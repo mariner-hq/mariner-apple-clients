@@ -674,8 +674,8 @@ struct OfflineLifecycleTests {
         #expect(manager.fileExists(atPath: target.path))
     }
 
-    @Test("committed replacement keeps new media and finishes cleanup after reopen")
-    func committedRecovery() async throws {
+    @Test("committed replacement keeps new media and finishes cleanup after reopen", arguments: [false, true])
+    func committedRecovery(interruptedCleanup: Bool) async throws {
         defer { try? FileManager.default.removeItem(at: root) }
         let repository = OfflineRepository(directory: root, userID: "u1")
         let old = try ready(title: "Old", bytes: 5)
@@ -701,6 +701,18 @@ struct OfflineLifecycleTests {
         }
         try Data().write(to: transaction.appendingPathComponent("committed"))
         let reopened = OfflineRepository(directory: root, userID: "u1")
+        if interruptedCleanup {
+            try FileManager.default.removeItem(at: transaction.appendingPathComponent("backup-" + destination))
+            let index = folder.appendingPathComponent(record)
+            let saved = try Data(contentsOf: index)
+            try Data("unreadable".utf8).write(to: index)
+            await #expect(throws: MarinerError.invalidResponse) {
+                _ = try await reopened.restore()
+            }
+            #expect(try Data(contentsOf: folder.appendingPathComponent(destination)) == Data("new-video".utf8))
+            #expect(FileManager.default.fileExists(atPath: transaction.appendingPathComponent("backup-" + record).path))
+            try saved.write(to: index)
+        }
         let copies = try await reopened.restore()
         #expect(copies.map(\.item) == [new])
         #expect(try Data(contentsOf: try #require(copies.first).url) == Data("new-video".utf8))
