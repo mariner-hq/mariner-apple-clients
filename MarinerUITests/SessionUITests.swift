@@ -8,6 +8,7 @@ final class SessionUITests: XCTestCase {
         let port = try XCTUnwrap(env["MARINER_FIXTURE_PORT"].flatMap(UInt16.init))
         XCTAssertEqual(env["SIMULATOR_UDID"], try XCTUnwrap(env["MARINER_FIXTURE_DEVICE"]))
         let address = "http://127.0.0.1:\(port)"
+        XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
@@ -28,10 +29,7 @@ final class SessionUITests: XCTestCase {
         requireElement(username)
         requireElement(password)
         let standardHeight = username.frame.height
-        server.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
-        server.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: "http://localhost:7797".count))
-        server.typeText(address)
-        XCTAssertEqual(server.value as? String, address)
+        fillServer(server, address: address)
         username.tap()
         username.typeText("viewer")
         password.tap()
@@ -43,6 +41,11 @@ final class SessionUITests: XCTestCase {
         password.tap()
         password.typeText("demo123\n")
 
+        let tabs = tabButtons(app)
+        let homeTab = tabs["Home"].firstMatch
+        requireElement(homeTab)
+        dismissPasswordPromptIfPresent(in: app)
+        ensureSelected(homeTab)
         requireElement(app.staticTexts["No libraries yet"])
         requireElement(app.staticTexts["Welcome back, Fixture Viewer"])
         // Relaunch before navigation so the system Save Password sheet cannot
@@ -51,7 +54,6 @@ final class SessionUITests: XCTestCase {
         app.launch()
         requireElement(app.buttons["Play Interstellar"])
         // iPad exposes its floating tab items outside the phone's tab bar.
-        let tabs = app.tabBars.firstMatch.exists ? app.tabBars.buttons : app.descendants(matching: .any)
         let details = app.buttons["Details"]
         requireElement(details)
         capture("Home")
@@ -110,10 +112,7 @@ final class SessionUITests: XCTestCase {
         try audit(app)
         select(tabs["الحساب"].firstMatch)
         let signOut = app.buttons["تسجيل الخروج"]
-        for _ in 0..<10 {
-            if signOut.isHittable { break }
-            app.swipeUp()
-        }
+        reveal(signOut, in: app, maxSwipes: 10)
         XCTAssertTrue(signOut.isHittable)
         signOut.tap()
         requireElement(app.buttons["اتصال"])
@@ -130,6 +129,299 @@ final class SessionUITests: XCTestCase {
         XCTAssertEqual(server.value as? String, address)
     }
 
+    func testErrorRecovery() throws {
+        continueAfterFailure = false
+        let context = try launchContext()
+        let app = context.app
+        XCUIDevice.shared.orientation = .portrait
+        launchEnglish(app)
+        let fields = requireLoginFields(in: app)
+        fillServer(fields.server, address: context.address)
+        fields.username.tap()
+        fields.username.typeText("recovery")
+        fields.password.tap()
+        fields.password.typeText("wrongpass\n")
+        requireElement(app.staticTexts["invalid username or password"])
+        XCTAssertFalse(app.tabBars.firstMatch.exists)
+        XCTAssertEqual(fields.server.value as? String, context.address)
+        XCTAssertEqual(fields.username.value as? String, "recovery")
+        capture("Sign In Error")
+
+        fields.password.tap()
+        fields.password.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: "wrongpass".count))
+        fields.password.typeText("recover123\n")
+        requireElement(tabButtons(app)["Home"].firstMatch)
+        capture("Recovery Signed In")
+
+        app.terminate()
+        app.launch()
+        let homeTab = tabButtons(app)["Home"].firstMatch
+        requireElement(homeTab)
+        ensureSelected(homeTab)
+        requireElement(app.buttons["Play Interstellar"])
+        select(tabButtons(app)["Libraries"].firstMatch)
+        let dune = app.buttons.containing(NSPredicate(format: "label CONTAINS 'Dune: Part Two'")).firstMatch
+        requireElement(dune)
+        dune.tap()
+        requireElement(app.staticTexts["Could not load this title"])
+        requireElement(app.staticTexts["Title details are temporarily unavailable"])
+        capture("Title Error")
+        let retry = app.buttons["Try again"]
+        requireElement(retry)
+        retry.tap()
+        requireElement(app.buttons["Play Dune: Part Two"])
+        capture("Title Recovered")
+        signOutAndVerify(app: app, context: context)
+    }
+
+    func testSignInRotationPreservesInputAndKeyboard() throws {
+        continueAfterFailure = false
+        let context = try launchContext()
+        let app = context.app
+        XCUIDevice.shared.orientation = .portrait
+        defer { XCUIDevice.shared.orientation = .portrait }
+        launchEnglish(app)
+        let fields = requireLoginFields(in: app)
+        fillServer(fields.server, address: context.address)
+        fields.username.tap()
+        fields.username.typeText("rotator")
+        fields.password.tap()
+        fields.password.typeText("rotate123")
+        XCTAssertEqual(fields.server.value as? String, context.address)
+        XCTAssertEqual(fields.username.value as? String, "rotator")
+        XCTAssertTrue(app.keyboards.firstMatch.exists)
+
+        rotate(app, to: .landscapeLeft)
+        XCTAssertEqual(fields.server.value as? String, context.address)
+        XCTAssertEqual(fields.username.value as? String, "rotator")
+        XCTAssertTrue(fields.password.exists)
+        XCTAssertTrue(app.keyboards.firstMatch.exists)
+        capture("Sign In Landscape")
+
+        rotate(app, to: .portrait)
+        XCTAssertEqual(fields.server.value as? String, context.address)
+        XCTAssertEqual(fields.username.value as? String, "rotator")
+        XCTAssertTrue(app.keyboards.firstMatch.exists)
+        capture("Sign In Portrait Restored")
+
+        fields.password.typeText("\n")
+        requireElement(tabButtons(app)["Home"].firstMatch)
+
+        app.terminate()
+        app.launch()
+        let homeTab = tabButtons(app)["Home"].firstMatch
+        requireElement(homeTab)
+        ensureSelected(homeTab)
+        requireElement(app.buttons["Play Interstellar"])
+        signOutAndVerify(app: app, context: context)
+    }
+
+    func testPopulatedRotationPreservesNavigation() throws {
+        continueAfterFailure = false
+        let context = try launchContext()
+        let app = context.app
+        XCUIDevice.shared.orientation = .portrait
+        defer { XCUIDevice.shared.orientation = .portrait }
+        launchEnglish(app)
+        let fields = requireLoginFields(in: app)
+        fillServer(fields.server, address: context.address)
+        fields.username.tap()
+        fields.username.typeText("navigator")
+        fields.password.tap()
+        fields.password.typeText("navigate123\n")
+        requireElement(tabButtons(app)["Home"].firstMatch)
+
+        app.terminate()
+        app.launch()
+        let homeTab = tabButtons(app)["Home"].firstMatch
+        requireElement(homeTab)
+        ensureSelected(homeTab)
+        requireElement(app.buttons["Play Interstellar"])
+        let tabs = tabButtons(app)
+        select(tabs["Libraries"].firstMatch)
+        let dune = app.buttons.containing(NSPredicate(format: "label CONTAINS 'Dune: Part Two'")).firstMatch
+        requireElement(dune)
+        capture("Libraries Populated")
+        dune.tap()
+        requireElement(app.buttons["Play Dune: Part Two"])
+        capture("Movie Before Rotation")
+
+        rotate(app, to: .landscapeLeft)
+        XCTAssertTrue(tabButtons(app)["Libraries"].firstMatch.isSelected)
+        XCTAssertTrue(app.buttons["Play Dune: Part Two"].exists)
+        XCTAssertTrue(app.navigationBars.buttons.firstMatch.exists)
+        capture("Movie Landscape")
+
+        rotate(app, to: .portrait)
+        XCTAssertTrue(tabButtons(app)["Libraries"].firstMatch.isSelected)
+        requireElement(app.buttons["Play Dune: Part Two"])
+        XCTAssertTrue(app.navigationBars.buttons.firstMatch.exists)
+        capture("Movie Portrait Restored")
+
+        app.navigationBars.buttons.firstMatch.tap()
+        requireElement(dune)
+        XCTAssertTrue(tabButtons(app)["Libraries"].firstMatch.isSelected)
+        capture("Libraries Restored")
+        signOutAndVerify(app: app, context: context)
+    }
+
+    func testActivityPaginationFailureAndRetry() throws {
+        continueAfterFailure = false
+        let context = try launchContext()
+        let app = context.app
+        XCUIDevice.shared.orientation = .portrait
+        launchEnglish(app)
+        let fields = requireLoginFields(in: app)
+        fillServer(fields.server, address: context.address)
+        fields.username.tap()
+        fields.username.typeText("activity")
+        fields.password.tap()
+        fields.password.typeText("activity123\n")
+        requireElement(tabButtons(app)["Home"].firstMatch)
+
+        app.terminate()
+        app.launch()
+        let homeTab = tabButtons(app)["Home"].firstMatch
+        requireElement(homeTab)
+        ensureSelected(homeTab)
+        requireElement(app.buttons["Play Interstellar"])
+        select(tabButtons(app)["More"].firstMatch)
+        let activity = app.buttons["Activity"]
+        reveal(activity, in: app)
+        activity.tap()
+        requireElement(text(containing: "Playback First Light", in: app))
+        capture("Activity Loaded")
+
+        let loadMore = app.buttons["Load more"]
+        reveal(loadMore, in: app, maxSwipes: 30)
+        loadMore.tap()
+        requireElement(app.staticTexts["Activity page unavailable"])
+        requireElement(app.buttons["Try again"])
+        XCTAssertFalse(app.buttons["Load more"].exists)
+        requireElement(text(containing: "Library Scan 50", in: app))
+        capture("Activity Pagination Error")
+
+        app.buttons["Try again"].tap()
+        requireElement(text(containing: "Playback Last Beacon", in: app))
+        XCTAssertFalse(app.staticTexts["Activity page unavailable"].exists)
+        XCTAssertFalse(app.buttons["Try again"].exists)
+        XCTAssertFalse(app.buttons["Load more"].exists)
+        requireElement(text(containing: "Library Scan 50", in: app))
+        capture("Activity Pagination Recovered")
+        signOutAndVerify(app: app, context: context)
+    }
+
+    private struct LaunchContext {
+        let app: XCUIApplication
+        let address: String
+    }
+
+    private func launchContext() throws -> LaunchContext {
+        let env = ProcessInfo.processInfo.environment
+        let port = try XCTUnwrap(env["MARINER_FIXTURE_PORT"].flatMap(UInt16.init))
+        XCTAssertEqual(env["SIMULATOR_UDID"], try XCTUnwrap(env["MARINER_FIXTURE_DEVICE"]))
+        return LaunchContext(app: XCUIApplication(), address: "http://127.0.0.1:\(port)")
+    }
+
+    private func launchEnglish(_ app: XCUIApplication) {
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+    }
+
+    private func requireLoginFields(in app: XCUIApplication) -> (
+        server: XCUIElement, username: XCUIElement, password: XCUIElement
+    ) {
+        let server = app.textFields["http://localhost:7797"]
+        let username = app.textFields["Your username"]
+        let password = app.secureTextFields.firstMatch
+        requireElement(server)
+        requireElement(username)
+        requireElement(password)
+        return (server, username, password)
+    }
+
+    private func fillServer(_ server: XCUIElement, address: String) {
+        if server.value as? String == address { return }
+        server.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+        let current = (server.value as? String) ?? ""
+        server.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: max(current.count, 1) + 1))
+        server.typeText(address)
+        XCTAssertEqual(server.value as? String, address)
+    }
+
+    private func signOutAndVerify(app: XCUIApplication, context: LaunchContext) {
+        let account = tabButtons(app)["Account"].firstMatch
+        requireElement(account)
+        select(account)
+        let signOut = app.buttons["Sign out"]
+        reveal(signOut, in: app, maxSwipes: 10)
+        XCTAssertTrue(signOut.isHittable)
+        signOut.tap()
+        requireElement(app.buttons["Connect"])
+        XCTAssertFalse(app.tabBars.firstMatch.exists)
+
+        app.terminate()
+        app.launch()
+        requireElement(app.buttons["Connect"])
+        let server = app.textFields["http://localhost:7797"]
+        requireElement(server)
+        XCTAssertEqual(server.value as? String, context.address)
+        XCTAssertFalse(app.tabBars.firstMatch.exists)
+    }
+
+    private func rotate(
+        _ app: XCUIApplication,
+        to orientation: UIDeviceOrientation,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        XCUIDevice.shared.orientation = orientation
+        let landscape = orientation == .landscapeLeft || orientation == .landscapeRight
+        let deadline = Date().addingTimeInterval(10)
+        while true {
+            let frame = app.windows.firstMatch.frame
+            if landscape ? frame.width > frame.height : frame.height > frame.width { return }
+            if Date() >= deadline {
+                XCTFail("Window did not rotate to \(orientation.rawValue)", file: file, line: line)
+                return
+            }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+        }
+    }
+
+    private func reveal(_ element: XCUIElement, in app: XCUIApplication, maxSwipes: Int = 12) {
+        for _ in 0..<maxSwipes {
+            if element.exists && element.isHittable { return }
+            app.swipeUp()
+        }
+        XCTAssertTrue(element.exists && element.isHittable, "\(element)")
+    }
+
+    private func tabButtons(_ app: XCUIApplication) -> XCUIElementQuery {
+        // iPad exposes its floating tab items outside the phone's tab bar.
+        app.tabBars.firstMatch.exists ? app.tabBars.buttons : app.descendants(matching: .any)
+    }
+
+    private func ensureSelected(_ tab: XCUIElement) {
+        if !tab.isSelected {
+            select(tab)
+        }
+    }
+
+    private func dismissPasswordPromptIfPresent(in app: XCUIApplication) {
+        let notNow = app.buttons["Not Now"]
+        if notNow.waitForExistence(timeout: 5) {
+            notNow.tap()
+            XCTAssertTrue(notNow.waitForNonExistence(timeout: 5))
+        }
+    }
+
+    private func text(containing fragment: String, in app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS %@", fragment))
+            .firstMatch
+    }
+
     private func capture(_ name: String) {
         let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         attachment.name = name
@@ -138,6 +430,10 @@ final class SessionUITests: XCTestCase {
     }
 
     private func select(_ tab: XCUIElement) {
+        guard tab.wait(for: \.isHittable, toEqual: true, timeout: 5) else {
+            XCTFail("Tab did not become available: \(tab)")
+            return
+        }
         tab.tap()
         XCTAssertTrue(tab.wait(for: \.isSelected, toEqual: true, timeout: 5))
     }

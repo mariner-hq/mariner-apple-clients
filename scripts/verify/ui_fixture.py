@@ -9,18 +9,77 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs, urlsplit
 
 
-def viewer(name):
-    profile = dict(id="p1", display_name=name, kind="standard", created_at=1, updated_at=2)
-    return dict(id="u1", username="viewer", display_name=name, is_admin=False,
+def viewer(name, username):
+    profile = dict(id=f"p-{username}", display_name=name, kind="standard", created_at=1, updated_at=2)
+    return dict(id=f"u-{username}", username=username, display_name=name, is_admin=False,
                 profile=profile, created_at=1, updated_at=2)
+
+
+def activity_entries():
+    names = ["playback.first_light"]
+    names.extend(f"library.scan_{n:02d}" for n in range(2, 51))
+    names.append("playback.last_beacon")
+    return [
+        dict(id=f"activity-{index + 1:02d}", event_name=name,
+             event_data=dict(event=name), created_at=1_700_000_000 - index * 60)
+        for index, name in enumerate(names)
+    ]
+
+
+class Account:
+    def __init__(self, username, password, login_name, restored_name, expected_events,
+                 *, activity=None, expected_activity_requests=None,
+                 fail_item_requests=None, fail_activity_pages=None):
+        self.username = username
+        self.home_requests = 0
+        self.password = password
+        self.login_name = login_name
+        self.restored_name = restored_name
+        self.token = secrets.token_hex()
+        self.device = secrets.token_hex()
+        self.events = []
+        self.expected_events = expected_events
+        self.activity = activity or []
+        self.activity_requests = []
+        self.expected_activity_requests = expected_activity_requests or []
+        self.fail_item_requests = dict(fail_item_requests or {})
+        self.failed_item_requests = 0
+        self.fail_activity_pages = dict(fail_activity_pages or {})
+
+
+def accounts():
+    return {
+        "viewer": Account(
+            "viewer", "demo123", "Fixture Viewer", "Restored Viewer",
+            ["rejected", "login", "restore", "restore", "logout"],
+        ),
+        "recovery": Account(
+            "recovery", "recover123", "Recovery Viewer", "Restored Recovery Viewer",
+            ["rejected", "login", "restore", "logout"],
+            fail_item_requests={"7": 1},
+        ),
+        "rotator": Account(
+            "rotator", "rotate123", "Rotation Viewer", "Restored Rotation Viewer",
+            ["login", "restore", "logout"],
+        ),
+        "navigator": Account(
+            "navigator", "navigate123", "Navigation Viewer", "Restored Navigation Viewer",
+            ["login", "restore", "logout"],
+        ),
+        "activity": Account(
+            "activity", "activity123", "Activity Viewer", "Restored Activity Viewer",
+            ["login", "restore", "logout"],
+            activity=activity_entries(),
+            expected_activity_requests=[(0, 50), (1, 50), (1, 50)],
+            fail_activity_pages={1: 1},
+        ),
+    }
 
 
 class Fixture(HTTPServer):
     def __init__(self):
         super().__init__(("127.0.0.1", 0), Handler)
-        self.token = secrets.token_hex()
-        self.device = secrets.token_hex()
-        self.events = []
+        self.accounts = accounts()
         self.art = {}
         if folder := os.getenv("MARINER_UI_ART"):
             self.art = {f"/api/v1/images/{n}": (Path(folder) / f"{n}.jpg").read_bytes()
@@ -45,6 +104,27 @@ class Fixture(HTTPServer):
                            poster_url="/api/v1/images/1", backdrop_url="/api/v1/images/3",
                            overview="The crew leaves Earth for the outer relay.")
 
+    def verify(self, only):
+        exercised = [account for account in self.accounts.values()
+                     if account.events or account.activity_requests]
+        if not exercised:
+            raise RuntimeError("No fixture account was exercised")
+        if not only and len(exercised) != len(self.accounts):
+            raise RuntimeError("Not every fixture account completed its journey")
+        for account in exercised:
+            if account.events != account.expected_events:
+                raise RuntimeError(
+                    f"Unexpected session lifecycle for {account.username}: {account.events}"
+                )
+            if account.activity_requests != account.expected_activity_requests:
+                raise RuntimeError(
+                    f"Unexpected activity requests for {account.username}: {account.activity_requests}"
+                )
+            if account.fail_item_requests and account.failed_item_requests != 1:
+                raise RuntimeError(
+                    f"Unexpected item failures for {account.username}: {account.failed_item_requests}"
+                )
+
 
 class Handler(BaseHTTPRequestHandler):
     timeout = 5
@@ -52,7 +132,7 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass  # Never record credentials or request bodies.
 
-    def reply(self, body, status=200, cookie=False):
+    def reply(self, body, status=200, cookie=None):
         script = isinstance(body, str)
         data = (body if script else json.dumps(body)).encode()
         self.send_response(status)
@@ -61,38 +141,63 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
         if cookie:
-            self.send_header("Set-Cookie", f"mariner_device={self.server.device}; Path=/; HttpOnly")
+            self.send_header("Set-Cookie", f"mariner_device={cookie}; Path=/; HttpOnly")
         self.end_headers()
         self.wfile.write(data)
 
-    def authenticated(self, *, requires_device=True):
-        return (self.headers.get("Authorization") == f"Bearer {self.server.token}"
-                and (not requires_device or self.headers.get("X-Mariner-Device") == self.server.device)
-                and "login" in self.server.events and "logout" not in self.server.events)
+    def account(self, *, requires_device=True):
+        authorization = self.headers.get("Authorization", "")
+        if not authorization.startswith("Bearer "):
+            return None
+        token = authorization.removeprefix("Bearer ")
+        account = next(
+            (item for item in self.server.accounts.values()
+             if secrets.compare_digest(item.token, token)),
+            None,
+        )
+        if account is None:
+            return None
+        if requires_device and self.headers.get("X-Mariner-Device") != account.device:
+            return None
+        if "login" not in account.events or "logout" in account.events:
+            return None
+        return account
 
     def do_POST(self):
         if self.path == "/api/v1/auth/login":
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-            if body.get("username") != "viewer" or body.get("password") != "demo123":
-                self.server.events.append("rejected")
+            username = body.get("username")
+            account = self.server.accounts.get(username)
+            if account is None or body.get("password") != account.password:
+                if account is not None:
+                    account.events.append("rejected")
                 return self.reply(dict(code="unauthorized", message="invalid username or password"), 401)
-            self.server.events.append("login")
-            return self.reply(dict(token=self.server.token, user=viewer("Fixture Viewer")), cookie=True)
-        if self.path == "/api/v1/auth/logout" and self.authenticated():
-            self.server.events.append("logout")
-            return self.reply("")
+            account.events.append("login")
+            return self.reply(
+                dict(token=account.token, user=viewer(account.login_name, account.username)),
+                cookie=account.device,
+            )
+        if self.path == "/api/v1/auth/logout":
+            account = self.account()
+            if account is not None:
+                account.events.append("logout")
+                return self.reply("")
         self.send_error(404)
 
     def do_GET(self):
         # Image and boot script requests carry the bearer token alone.
         resource = self.path in self.server.art or self.path == "/api/v1/locale/boot.js"
-        if not self.authenticated(requires_device=not resource):
+        account = self.account(requires_device=not resource)
+        if account is None:
             return self.reply(dict(code="unauthorized", message="authentication required"), 401)
         if self.path == "/api/v1/auth/me":
-            self.server.events.append("restore")
-            return self.reply(viewer("Restored Viewer"))
+            account.events.append("restore")
+            return self.reply(viewer(account.restored_name, account.username))
         if self.path == "/api/v1/home":
-            if "restore" in self.server.events:
+            # Optimistic session restoration loads Home concurrently with
+            # /auth/me. Only the viewer journey needs an initial empty feed.
+            account.home_requests += 1
+            if account.username != "viewer" or account.home_requests > 1:
                 movies = self.server.movies
                 library = dict(id="films", name="Cinema", type="movie", path="/films",
                                scan_status="idle", item_count=len(movies))
@@ -111,8 +216,27 @@ class Handler(BaseHTTPRequestHandler):
             return self.wfile.write(data)
         for movie in self.server.movies:
             if self.path == "/api/v1/items/" + movie["id"]:
+                if account.fail_item_requests.get(movie["id"], 0) > 0:
+                    account.fail_item_requests[movie["id"]] -= 1
+                    account.failed_item_requests += 1
+                    return self.reply(
+                        dict(code="invalid", message="Title details are temporarily unavailable"), 422
+                    )
                 return self.reply(movie)
         url = urlsplit(self.path)
+        if url.path == "/api/v1/activity-feed":
+            query = parse_qs(url.query)
+            page = int(query.get("page", ["0"])[0])
+            per_page = min(int(query.get("per_page", ["50"])[0]), 100)
+            account.activity_requests.append((page, per_page))
+            if account.fail_activity_pages.get(page, 0) > 0:
+                account.fail_activity_pages[page] -= 1
+                return self.reply(
+                    dict(code="invalid", message="Activity page unavailable"), 422
+                )
+            start = page * per_page
+            items = account.activity[start:start + per_page]
+            return self.reply(dict(items=items, total=len(account.activity)))
         if url.path == "/api/v1/search":
             query = parse_qs(url.query).get("q", [""])[0].lower()
             results = [dict(kind="tv", show=self.server.show, seasons=[])] if query == "orbit" else []
@@ -165,19 +289,27 @@ def run():
             thread = threading.Thread(target=server.serve_forever)
             thread.start()
             try:
-                subprocess.run([
+                command = [
                     "xcodebuild", "-project", "Mariner.xcodeproj", "-scheme", "MarinerUITests",
                     "-destination", f"platform=iOS Simulator,id={udid}", "-parallel-testing-enabled", "NO",
                     "-derivedDataPath", ".build/DerivedDataUI" + ("-" + phone["identifier"] if model else ""),
                     "CODE_SIGN_IDENTITY=-", "test",
-                ], check=True, env=dict(os.environ, TEST_RUNNER_MARINER_FIXTURE_DEVICE=udid,
-                                        TEST_RUNNER_MARINER_FIXTURE_PORT=str(server.server_port)))
+                ]
+                only = os.getenv("MARINER_UI_ONLY_TEST")
+                if only:
+                    command.insert(command.index("test"),
+                                   f"-only-testing:MarinerUITests/SessionUITests/{only}")
+                subprocess.run(command, check=True, env=dict(
+                    os.environ, TEST_RUNNER_MARINER_FIXTURE_DEVICE=udid,
+                    TEST_RUNNER_MARINER_FIXTURE_PORT=str(server.server_port)))
             finally:
                 server.shutdown()
                 thread.join()
-                print("Fixture events:", server.events)
-            if server.events != ["rejected", "login", "restore", "restore", "logout"]:
-                raise RuntimeError("Unexpected session lifecycle")
+                print("Fixture events:", {
+                    account.username: account.events
+                    for account in server.accounts.values() if account.events
+                })
+            server.verify(only)
     finally:
         simctl("delete", udid)
 
