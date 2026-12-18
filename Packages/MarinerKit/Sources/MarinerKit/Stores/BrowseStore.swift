@@ -13,6 +13,7 @@ public final class BrowseStore {
     public private(set) var items: [LibraryEntry] = []
     public private(set) var total = 0
     public private(set) var nextCursor: String?
+    public private(set) var hasLoaded = false
 
     private var loadState = StoreLoadState()
     public var isLoading: Bool { loadState.isLoading }
@@ -55,6 +56,7 @@ public final class BrowseStore {
             items = page.items
             total = page.total
             nextCursor = page.items.isEmpty ? nil : page.nextCursor?.trimmedNonEmpty
+            hasLoaded = true
             pagination.replace(count: page.items.count, total: total)
         }
     }
@@ -77,6 +79,7 @@ public final class BrowseStore {
         items = []
         total = 0
         nextCursor = nil
+        hasLoaded = false
         pagination = StorePagination()
     }
 

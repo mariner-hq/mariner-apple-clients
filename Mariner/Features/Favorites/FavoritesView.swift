@@ -10,15 +10,23 @@ struct FavoritesView: View {
     @Environment(\.locale) private var locale
     @State private var store = FavoritesStore()
 
+    private var presentation: ListStatePresentation {
+        ListStatePresentation(
+            hasItems: !store.items.isEmpty,
+            hasLoaded: store.hasLoaded,
+            isLoading: store.isLoading,
+            errorMessage: store.errorMessage
+        )
+    }
+
     var body: some View {
-        ScrollView {
+        MarinerStateScrollView(isStandaloneState: presentation.isStandaloneState) {
             content
                 .padding(.horizontal, layout.density.screenMargin)
                 .padding(.top, MarinerSpacing.sm)
                 .padding(.bottom, 32)
                 .marinerContentWidth()
         }
-        .scrollIndicators(.hidden)
         .marinerScreenBackground()
         .marinerDetailChrome(title: strings.favorites.title)
         .toolbar {
@@ -56,46 +64,56 @@ struct FavoritesView: View {
 
     @ViewBuilder
     private var content: some View {
-        if store.isLoading && store.items.isEmpty {
+        switch presentation {
+        case .loading:
             LoadingStateView(label: strings.common.loading)
-        } else if let error = store.errorMessage, store.items.isEmpty {
+        case let .failed(error):
             MarinerMessageView(
                 title: strings.favorites.couldNotLoad,
                 message: error,
                 actionTitle: strings.common.tryAgain,
                 action: { Task { await store.load(client: client) } }
             )
-        } else if store.items.isEmpty {
+        case .empty:
             MarinerMessageView(
                 title: strings.favorites.emptyTitle,
                 message: strings.favorites.emptyMessage
             )
-        } else {
-            LazyVGrid(
-                columns: layout.posterColumns(at: typeSize),
-                alignment: .leading,
-                spacing: layout.density.gridSpacing
-            ) {
-                ForEach(store.items) { item in
-                    ArtworkLink(value: AppRoute(item: item)) {
-                        PosterCardView(data: item.posterCardData(locale: locale), client: client)
-                    }
-                    .buttonStyle(.plain)
+        case .populated:
+            populatedContent
+        }
+    }
+
+    @ViewBuilder
+    private var populatedContent: some View {
+        if let error = store.errorMessage {
+            MarinerInlineErrorView(message: error) {
+                Task { await store.load(client: client) }
+            }
+        }
+        LazyVGrid(
+            columns: layout.posterColumns(at: typeSize),
+            alignment: .leading,
+            spacing: layout.density.gridSpacing
+        ) {
+            ForEach(store.items) { item in
+                ArtworkLink(value: AppRoute(item: item)) {
+                    PosterCardView(data: item.posterCardData(locale: locale), client: client)
                 }
+                .buttonStyle(.plain)
             }
-            if let error = store.loadMoreError {
-                Text(error)
-                    .font(.footnote)
-                    .foregroundStyle(MarinerPalette.error)
-                    .padding(.top, MarinerSpacing.sm)
+        }
+        if let error = store.loadMoreError {
+            MarinerInlineErrorView(message: error) {
+                Task { await store.loadMore(client: client) }
             }
-            if store.hasMore {
-                LoadMoreButton(isLoading: store.isLoadingMore) {
-                    Task { await store.loadMore(client: client) }
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.top, MarinerSpacing.md)
+            .padding(.top, MarinerSpacing.sm)
+        } else if store.hasMore {
+            LoadMoreButton(isLoading: store.isLoadingMore) {
+                Task { await store.loadMore(client: client) }
             }
+            .frame(maxWidth: .infinity)
+            .padding(.top, MarinerSpacing.md)
         }
     }
 }

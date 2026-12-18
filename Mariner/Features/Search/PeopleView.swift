@@ -7,14 +7,22 @@ struct PeopleView: View {
     @Environment(SessionStore.self) private var session
     @State private var store = PeopleStore()
 
+    private var presentation: ListStatePresentation {
+        ListStatePresentation(
+            hasItems: !store.people.isEmpty,
+            hasLoaded: store.hasLoaded,
+            isLoading: store.isLoading,
+            errorMessage: store.errorMessage
+        )
+    }
+
     var body: some View {
-        ScrollView {
+        MarinerStateScrollView(isStandaloneState: presentation.isStandaloneState) {
             content
                 .padding(.horizontal, MarinerSpacing.xl)
                 .padding(.top, MarinerSpacing.sm)
                 .padding(.bottom, 32)
         }
-        .scrollIndicators(.hidden)
         .marinerScreenBackground()
         .marinerDetailChrome(title: strings.people.title)
         .toolbar {
@@ -85,39 +93,49 @@ struct PeopleView: View {
 
     @ViewBuilder
     private var content: some View {
-        if store.isLoading && store.people.isEmpty {
+        switch presentation {
+        case .loading:
             LoadingStateView(label: strings.common.loading)
-        } else if let error = store.errorMessage, store.people.isEmpty {
+        case let .failed(error):
             MarinerMessageView(
                 title: strings.people.couldNotLoad,
                 message: error,
                 actionTitle: strings.common.tryAgain,
                 action: { Task { await store.load(client: client) } }
             )
-        } else if store.people.isEmpty {
+        case .empty:
             MarinerMessageView(
                 title: strings.people.emptyTitle,
                 message: strings.people.emptyMessage
             )
-        } else {
-            VStack(spacing: 8) {
-                ForEach(store.people) { person in
-                    NavigationLink(value: AppRoute.person(id: person.id, name: person.name)) {
-                        PersonRowView(person: person, client: client)
-                    }
-                    .buttonStyle(.plain)
+        case .populated:
+            populatedContent
+        }
+    }
+
+    @ViewBuilder
+    private var populatedContent: some View {
+        if let error = store.errorMessage {
+            MarinerInlineErrorView(message: error) {
+                Task { await store.load(client: client) }
+            }
+        }
+        LazyVStack(spacing: 8) {
+            ForEach(store.people) { person in
+                NavigationLink(value: AppRoute.person(id: person.id, name: person.name)) {
+                    PersonRowView(person: person, client: client)
                 }
-                if let error = store.loadMoreError {
-                    Text(error)
-                        .font(.footnote)
-                        .foregroundStyle(MarinerPalette.error)
+                .buttonStyle(.plain)
+            }
+            if let error = store.loadMoreError {
+                MarinerInlineErrorView(message: error) {
+                    Task { await store.loadMore(client: client) }
                 }
-                if store.hasMore {
-                    LoadMoreButton(isLoading: store.isLoadingMore) {
-                        Task { await store.loadMore(client: client) }
-                    }
-                    .padding(.top, 6)
+            } else if store.hasMore {
+                LoadMoreButton(isLoading: store.isLoadingMore) {
+                    Task { await store.loadMore(client: client) }
                 }
+                .padding(.top, 6)
             }
         }
     }

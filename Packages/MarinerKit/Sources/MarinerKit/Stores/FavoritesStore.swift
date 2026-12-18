@@ -8,6 +8,7 @@ public final class FavoritesStore {
     public private(set) var items: [MediaItem] = []
     public private(set) var total = 0
     public private(set) var sort: BrowseSort
+    public private(set) var hasLoaded = false
 
     private var loadState = StoreLoadState()
     public var isLoading: Bool { loadState.isLoading }
@@ -38,6 +39,7 @@ public final class FavoritesStore {
         if loadState.finishRequest(id), let page = outcome?.applyPrimary(to: &loadState) {
             items = page.items
             total = page.total
+            hasLoaded = true
             pagination.replace(count: page.items.count, total: total)
         }
     }
@@ -45,10 +47,15 @@ public final class FavoritesStore {
     public func setSort(_ option: BrowseSort, client: MarinerClient) async {
         guard option != sort, !Task.isCancelled else { return }
         sort = option
+        resetListing()
+        await load(client: client)
+    }
+
+    private func resetListing() {
         items = []
         total = 0
+        hasLoaded = false
         pagination = StorePagination()
-        await load(client: client)
     }
 
     public func loadMore(client: MarinerClient) async {

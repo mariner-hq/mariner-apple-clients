@@ -32,6 +32,13 @@ public final class SearchStore {
         loadState = StoreLoadState()
     }
 
+    /// True when the store's latest committed search belongs to this query and
+    /// type filter. Views use it to show a pending state instead of stale hits.
+    public func matches(query: String, type: String?) -> Bool {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !trimmed.isEmpty && activeQuery == trimmed && activeType == type
+    }
+
     public func search(query: String, type: String?, client: MarinerClient) async {
         guard !Task.isCancelled else { return }
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)

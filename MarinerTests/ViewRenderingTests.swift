@@ -142,6 +142,149 @@ struct ViewRenderingTests {
         #expect(snapshot.pixelSize == CGSize(width: 390, height: 180))
         #expect(snapshot.hasVisibleContent)
     }
+
+    @Test("list and search presentations keep populated content non-standalone")
+    func feedPresentations() throws {
+        let idle = ListStatePresentation(
+            hasItems: false,
+            hasLoaded: false,
+            isLoading: false,
+            errorMessage: nil
+        )
+        #expect(idle == .loading)
+        #expect(idle.isStandaloneState)
+
+        let failed = ListStatePresentation(
+            hasItems: false,
+            hasLoaded: false,
+            isLoading: false,
+            errorMessage: "Offline"
+        )
+        #expect(failed == .failed("Offline"))
+        #expect(failed.isStandaloneState)
+
+        let empty = ListStatePresentation(
+            hasItems: false,
+            hasLoaded: true,
+            isLoading: false,
+            errorMessage: nil
+        )
+        #expect(empty == .empty)
+        #expect(empty.isStandaloneState)
+
+        let populated = ListStatePresentation(
+            hasItems: true,
+            hasLoaded: true,
+            isLoading: true,
+            errorMessage: "Page failed"
+        )
+        #expect(populated == .populated)
+        #expect(!populated.isStandaloneState)
+
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        let emptySearch = try decoder.decode(
+            SearchResponse.self,
+            from: Data(#"{"items":[],"people":[],"suggestion":null,"total":0,"offset":0,"limit":20}"#.utf8)
+        )
+        let peopleSearch = try decoder.decode(
+            SearchResponse.self,
+            from: Data(#"{"items":[],"people":[{"id":"p1","name":"Ada","credit_count":2}],"suggestion":null,"total":1,"offset":0,"limit":20}"#.utf8)
+        )
+
+        let discovery = SearchPresentation(
+            hasQuery: false,
+            isCurrent: false,
+            results: nil,
+            errorMessage: nil
+        )
+        #expect(discovery == .discovery)
+        #expect(!discovery.isStandaloneState)
+
+        let pending = SearchPresentation(
+            hasQuery: true,
+            isCurrent: false,
+            results: peopleSearch,
+            errorMessage: "stale"
+        )
+        #expect(pending == .loading)
+        #expect(pending.isStandaloneState)
+
+        let searchFailed = SearchPresentation(
+            hasQuery: true,
+            isCurrent: true,
+            results: nil,
+            errorMessage: "Offline"
+        )
+        #expect(searchFailed == .failed("Offline"))
+        #expect(searchFailed.isStandaloneState)
+
+        let staleEmpty = SearchPresentation(
+            hasQuery: true,
+            isCurrent: true,
+            results: emptySearch,
+            errorMessage: "Offline"
+        )
+        #expect(staleEmpty == .failed("Offline"))
+
+        let searchEmpty = SearchPresentation(
+            hasQuery: true,
+            isCurrent: true,
+            results: emptySearch,
+            errorMessage: nil
+        )
+        #expect(searchEmpty == .empty(emptySearch))
+        #expect(searchEmpty.isStandaloneState)
+
+        let searchResults = SearchPresentation(
+            hasQuery: true,
+            isCurrent: true,
+            results: peopleSearch,
+            errorMessage: "Refresh failed"
+        )
+        #expect(searchResults == .results(peopleSearch))
+        #expect(!searchResults.isStandaloneState)
+
+        let personLoading = PersonDetailPresentation(
+            person: nil,
+            personError: nil,
+            creditsPopulated: false
+        )
+        #expect(personLoading == .loading)
+        #expect(personLoading.isStandaloneState)
+
+        let personFailed = PersonDetailPresentation(
+            person: nil,
+            personError: "Offline",
+            creditsPopulated: false
+        )
+        #expect(personFailed == .failed("Offline"))
+        #expect(personFailed.isStandaloneState)
+
+        let mixedResult = PersonDetailPresentation(
+            person: nil,
+            personError: "Offline",
+            creditsPopulated: true
+        )
+        #expect(mixedResult == .content(nil))
+        #expect(!mixedResult.isStandaloneState)
+
+        let person = Person(id: "p1", name: "Ada", creditCount: 2)
+        let personLoaded = PersonDetailPresentation(
+            person: person,
+            personError: "Refresh failed",
+            creditsPopulated: false
+        )
+        #expect(personLoaded == .content(person))
+        #expect(!personLoaded.isStandaloneState)
+        #expect(
+            PersonDetailPresentation(
+                person: person,
+                personError: nil,
+                creditsPopulated: true
+            ) == .content(person)
+        )
+    }
 }
 
 @Suite("Responsive auth and onboarding rendering")

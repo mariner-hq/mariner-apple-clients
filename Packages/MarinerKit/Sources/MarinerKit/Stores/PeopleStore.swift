@@ -9,6 +9,7 @@ public final class PeopleStore {
     public private(set) var total = 0
     public private(set) var sort: PersonSortOption
     public private(set) var role: PersonRoleFilter
+    public private(set) var hasLoaded = false
 
     private var loadState = StoreLoadState()
     public var isLoading: Bool { loadState.isLoading }
@@ -38,6 +39,7 @@ public final class PeopleStore {
         if loadState.finishRequest(id), let page = outcome?.applyPrimary(to: &loadState) {
             people = page.people
             total = page.total
+            hasLoaded = true
             pagination.replace(count: page.people.count, total: total)
         }
     }
@@ -59,6 +61,7 @@ public final class PeopleStore {
     private func resetListing() {
         people = []
         total = 0
+        hasLoaded = false
         pagination = StorePagination()
     }
 
