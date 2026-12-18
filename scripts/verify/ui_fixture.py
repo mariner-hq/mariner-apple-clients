@@ -363,36 +363,28 @@ class Handler(BaseHTTPRequestHandler):
             account = self.account()
             if account is None:
                 return self.reply(dict(code="unauthorized", message="authentication required"), 401)
-            if body.get("current_password") != account.password:
+            if account.username == "password" and body == {
+                "current_password": "wrong-current", "new_password": "replacement123"
+            }:
                 account.auth_requests.append(("PUT", self.path, 401))
                 return self.reply(
                     dict(code="unauthorized", message="invalid username or password"), 401
                 )
-            if len(body.get("new_password", "")) < 8:
-                account.auth_requests.append(("PUT", self.path, 422))
-                return self.reply(
-                    dict(code="unprocessable_entity",
-                         message="password must be at least 8 characters"), 422
-                )
-            account.password = body["new_password"]
-            account.auth_requests.append(("PUT", self.path, 200))
-            return self.reply(dict(status="password_changed"))
+            account.auth_requests.append(("PUT", self.path, 400))
+            return self.send_error(400, "Unexpected password change request")
         if self.path == "/api/v1/me/theme":
             account = self.account()
             if account is None:
                 return self.reply(dict(code="unauthorized", message="authentication required"), 401)
-            theme_id = body.get("theme_id")
-            known = {item["id"] for item in THEME_CATALOG}
-            if theme_id is not None and theme_id not in known:
-                account.theme_requests.append(("PUT", self.path, 422, theme_id))
-                return self.reply(
-                    dict(code="unprocessable_entity", message=f"unknown theme: {theme_id}"), 422
-                )
+            if not account.theme_engine or body != {"theme_id": "mariner-light"}:
+                account.theme_requests.append(("PUT", self.path, 400, None))
+                return self.send_error(400, "Unexpected theme selection request")
+            theme_id = body["theme_id"]
             account.profile_theme_id = theme_id
             account.theme_requests.append(("PUT", self.path, 200, theme_id))
             name = (account.restored_name if "restore" in account.events
                     else account.login_name)
-            return self.reply(viewer(name, account.username, account.profile_theme_id))
+            return self.reply(viewer(name, account.username, account.profile_theme_id)["profile"])
         self.send_error(404)
 
     def do_GET(self):

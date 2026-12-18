@@ -388,6 +388,7 @@ final class SessionUITests: XCTestCase {
         fields.username.typeText("successor")
         fields.password.tap()
         fields.password.typeText("success123\n")
+        dismissPasswordPromptIfPresent(in: app)
         let nextTabs = tabButtons(app)
         requireElement(nextTabs["Home"].firstMatch)
         select(nextTabs["Account"].firstMatch)
@@ -514,6 +515,7 @@ final class SessionUITests: XCTestCase {
         fields.username.typeText(username)
         fields.password.tap()
         fields.password.typeText(password + "\n")
+        dismissPasswordPromptIfPresent(in: app)
     }
 
     private func signOutAndVerify(app: XCUIApplication, context: LaunchContext) {
