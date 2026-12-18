@@ -116,8 +116,8 @@ reviewed, not machine-enforced.
   - `ServerAddressTests` and `RetryPolicy` tests -- cleartext warning classification, credential scoping and GET-only retries.
   - Artwork loading is off-main-actor with downsampling, cost-bounded cache and in-flight deduplication.
   - `PlaybackTimebaseTests` and `PlaybackProgressRecorder`/poller extraction keep playback helpers independent of SwiftUI views.
-  - `MarinerTests` (simulator) -- off-main artwork decode/cache/dedupe/invalid-data tests, `ImageRenderer` snapshots for English/Arabic RTL, Dynamic Type/Easy Reading, GeometryReader/card components, accessibility labels and shared message states.
-  - `PlaybackEngineTests`, `PlaybackStateMachineTests`, `PlaybackSourceAndResumeTests`, `PlaybackProgressRecorderTests`, `PartyPlaybackSyncTests`, `PartyRoomStreamTests` -- fake-driven playback engine, source/resume planning, HLS ownership, progress recording, party drift/resync/reconnect/end and auth expiry.
+  - `MarinerTests` (simulator) -- off-main artwork decode/cache/dedupe/invalid-data tests, `PlayerModel` local playback network isolation across ticks, retry, end and dismissal, `ImageRenderer` snapshots for English/Arabic RTL, Dynamic Type/Easy Reading, GeometryReader/card components, accessibility labels and shared message states.
+  - `PlaybackEngineTests`, `PlaybackStateMachineTests`, `PlaybackSourceAndResumeTests`, `PlaybackProgressRecorderTests`, `PartyPlaybackSyncTests`, `PartyRoomStreamTests` -- fake-driven playback engine, source/resume planning, HLS ownership, offline network/progress isolation, online progress reporting, party drift/resync/reconnect/end and auth expiry.
   - `ThemeLayoutRolesTests` -- semantic resolution for every server theme layout role and capability; `ThemeLayoutRenderingTests` -- SwiftUI environment layout rendering.
   - `ContractTests` -- checked-in OpenAPI manifest and DTO fixtures; `PerformanceTests` -- deterministic benchmark-style bounds and store state helpers.
   - `CollectionsAndActivityTests` -- collection summaries with membership probe and activity feed decoding.

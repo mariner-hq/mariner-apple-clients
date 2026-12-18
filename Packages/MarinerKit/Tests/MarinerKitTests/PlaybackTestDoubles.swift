@@ -103,9 +103,17 @@ final class FakePlaybackService: PlaybackService {
     var endError: Error?
     var savedStates: [(itemId: String, position: Double, duration: Double)] = []
     var saveError: Error?
+    var streamRequests: [String] = []
+    var mediaRequestURLs: [URL] = []
 
     func streamURL(itemId: String) -> URL? {
-        streamURLResult
+        streamRequests.append(itemId)
+        return streamURLResult
+    }
+
+    func mediaRequest(for url: URL) -> PlaybackMediaRequest {
+        mediaRequestURLs.append(url)
+        return PlaybackMediaRequest(url: url, headers: headers)
     }
 
     func startHlsSession(

@@ -60,7 +60,7 @@ public final class PlaybackEngine {
     public var playerSeconds: Double { player.currentTimeSeconds }
     public var hasPlayerItem: Bool { player.hasItem }
 
-    public func configure(service: any PlaybackService) {
+    public func configure(service: (any PlaybackService)?) {
         self.service = service
     }
 
@@ -626,7 +626,10 @@ public final class PlaybackEngine {
     // MARK: - Progress
 
     private func recordProgress(final: Bool) -> Task<Void, Never>? {
+        // Local copies never report progress to the server, including ticks,
+        // ending, teardown and replacement. Online reporting is unchanged.
         guard recordsProgress,
+              source?.kind != .offline,
               duration > 0,
               !itemId.isEmpty,
               let service
