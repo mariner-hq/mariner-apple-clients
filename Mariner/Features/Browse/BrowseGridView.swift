@@ -37,15 +37,23 @@ struct BrowseGridView: View {
         layout.posterColumns(at: typeSize)
     }
 
+    private var presentation: ListStatePresentation {
+        ListStatePresentation(
+            hasItems: !store.items.isEmpty,
+            hasLoaded: store.hasLoaded,
+            isLoading: store.isLoading,
+            errorMessage: store.errorMessage
+        )
+    }
+
     var body: some View {
-        ScrollView {
+        MarinerStateScrollView(isStandaloneState: presentation.isStandaloneState) {
             content
                 .padding(.horizontal, layout.density.screenMargin)
                 .padding(.top, MarinerSpacing.sm)
                 .padding(.bottom, 32)
                 .marinerContentWidth()
         }
-        .scrollIndicators(.hidden)
         .marinerScreenBackground()
         .marinerDetailChrome(title: title)
         .toolbar {
@@ -113,119 +121,121 @@ struct BrowseGridView: View {
 
     @ViewBuilder
     private var content: some View {
-        if store.isLoading && store.items.isEmpty {
+        switch presentation {
+        case .loading:
             LoadingStateView(label: strings.loadingLibrary(title))
-        } else if let errorMessage = store.errorMessage, store.items.isEmpty {
+        case let .failed(errorMessage):
             MarinerMessageView(
                 title: strings.browse.couldNotLoad,
                 message: errorMessage,
                 actionTitle: strings.common.tryAgain,
                 action: { Task { await store.load(client: client) } }
             )
-            .padding(.top, 32)
-        } else if store.items.isEmpty {
+        case .empty:
             MarinerMessageView(
                 title: strings.browse.nothingTitle,
                 message: strings.browse.nothingMessage
             )
-            .padding(.top, 32)
-        } else {
-            VStack(alignment: .leading, spacing: layout.density.rowSpacing) {
-                HStack {
-                    Text(strings.itemCount(store.total))
-                        .font(.caption)
-                        .foregroundStyle(MarinerPalette.textMuted)
-                    Spacer()
-                    if store.isLoading {
-                        ProgressView()
-                            .controlSize(.small)
-                            .tint(MarinerPalette.accent)
-                    }
-                }
+        case .populated:
+            populatedContent
+        }
+    }
 
-                if !store.filter.isEmpty {
-                    ScrollView(.horizontal) {
-                        HStack(spacing: 8) {
-                            ForEach(activeFilterChips, id: \.id) { chip in
-                                Button {
-                                    Task { await removeFilter(chip.kind) }
-                                } label: {
-                                    HStack(spacing: 5) {
-                                        Text(chip.label)
-                                        Image(systemName: "xmark")
-                                            .font(.caption2.weight(.bold))
-                                    }
-                                    .font(.footnote.weight(.semibold))
-                                    .foregroundStyle(MarinerPalette.textFoam)
-                                    .padding(.horizontal, MarinerSpacing.md)
-                                    .frame(minHeight: 44)
-                                    .background(
-                                        Capsule().fill(MarinerPalette.accent.opacity(0.18))
+    @ViewBuilder
+    private var populatedContent: some View {
+        VStack(alignment: .leading, spacing: layout.density.rowSpacing) {
+            HStack {
+                Text(strings.itemCount(store.total))
+                    .font(.caption)
+                    .foregroundStyle(MarinerPalette.textMuted)
+                Spacer()
+                if store.isLoading {
+                    ProgressView()
+                        .controlSize(.small)
+                        .tint(MarinerPalette.accent)
+                }
+            }
+
+            if !store.filter.isEmpty {
+                ScrollView(.horizontal) {
+                    HStack(spacing: 8) {
+                        ForEach(activeFilterChips, id: \.id) { chip in
+                            Button {
+                                Task { await removeFilter(chip.kind) }
+                            } label: {
+                                HStack(spacing: 5) {
+                                    Text(chip.label)
+                                    Image(systemName: "xmark")
+                                        .font(.caption2.weight(.bold))
+                                }
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(MarinerPalette.textFoam)
+                                .padding(.horizontal, MarinerSpacing.md)
+                                .frame(minHeight: 44)
+                                .background(
+                                    Capsule().fill(MarinerPalette.accent.opacity(0.18))
+                                )
+                                .overlay(
+                                    Capsule().stroke(
+                                        MarinerPalette.accent.opacity(layout.focus.ringOpacity),
+                                        lineWidth: layout.focus.borderWidth
                                     )
-                                    .overlay(
-                                        Capsule().stroke(
-                                            MarinerPalette.accent.opacity(layout.focus.ringOpacity),
-                                            lineWidth: layout.focus.borderWidth
-                                        )
-                                    )
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel(chip.label)
+                                )
                             }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(chip.label)
                         }
                     }
-                    .scrollIndicators(.hidden)
                 }
+                .scrollIndicators(.hidden)
+            }
 
-                if let errorMessage = store.errorMessage {
-                    inlineError(errorMessage) {
-                        Task { await store.load(client: client) }
-                    }
+            if let errorMessage = store.errorMessage {
+                MarinerInlineErrorView(message: errorMessage) {
+                    Task { await store.load(client: client) }
                 }
+            }
 
-                if isListView {
-                    LazyVStack(spacing: layout.density.rowSpacing) {
-                        ForEach(store.items) { entry in
-                            ZStack(alignment: .topTrailing) {
-                                ArtworkLink(value: AppRoute(entry: entry)) {
-                                    BrowseListRow(data: entry.posterCardData(in: strings), client: client)
-                                }
-                                .buttonStyle(.plain)
-                                if onRemoveEntry != nil {
-                                    removeButton(entry)
-                                }
+            if isListView {
+                LazyVStack(spacing: layout.density.rowSpacing) {
+                    ForEach(store.items) { entry in
+                        ZStack(alignment: .topTrailing) {
+                            ArtworkLink(value: AppRoute(entry: entry)) {
+                                BrowseListRow(data: entry.posterCardData(in: strings), client: client)
                             }
-                        }
-                    }
-                } else {
-                    LazyVGrid(columns: columns, alignment: .leading, spacing: layout.density.gridSpacing) {
-                        ForEach(store.items) { entry in
-                            ZStack(alignment: .topTrailing) {
-                                ArtworkLink(value: AppRoute(entry: entry)) {
-                                    PosterCardView(data: entry.posterCardData(in: strings), client: client)
-                                }
-                                .buttonStyle(.plain)
-                                if onRemoveEntry != nil {
-                                    removeButton(entry)
-                                }
+                            .buttonStyle(.plain)
+                            if onRemoveEntry != nil {
+                                removeButton(entry)
                             }
                         }
                     }
                 }
-
-                if let loadMoreError = store.loadMoreError {
-                    inlineError(loadMoreError) {
-                        Task { await store.loadMore(client: client) }
+            } else {
+                LazyVGrid(columns: columns, alignment: .leading, spacing: layout.density.gridSpacing) {
+                    ForEach(store.items) { entry in
+                        ZStack(alignment: .topTrailing) {
+                            ArtworkLink(value: AppRoute(entry: entry)) {
+                                PosterCardView(data: entry.posterCardData(in: strings), client: client)
+                            }
+                            .buttonStyle(.plain)
+                            if onRemoveEntry != nil {
+                                removeButton(entry)
+                            }
+                        }
                     }
                 }
+            }
 
-                if store.hasMore {
-                    LoadMoreButton(isLoading: store.isLoadingMore) {
-                        Task { await store.loadMore(client: client) }
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 6)
+            if let loadMoreError = store.loadMoreError {
+                MarinerInlineErrorView(message: loadMoreError) {
+                    Task { await store.loadMore(client: client) }
                 }
+            } else if store.hasMore {
+                LoadMoreButton(isLoading: store.isLoadingMore) {
+                    Task { await store.loadMore(client: client) }
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.top, 6)
             }
         }
     }
@@ -288,23 +298,6 @@ struct BrowseGridView: View {
         case .year: updated.minimumYear = nil
         }
         await store.setFilter(updated, client: client)
-    }
-
-    private func inlineError(_ message: String, retry: @escaping () -> Void) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(message)
-                .font(.footnote)
-                .foregroundStyle(MarinerPalette.error)
-                .fixedSize(horizontal: false, vertical: true)
-            Button(strings.common.tryAgain, action: retry)
-                .buttonStyle(SecondaryButtonStyle())
-        }
-        .padding(MarinerSpacing.md)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
-                .fill(MarinerPalette.error.opacity(0.1))
-        )
     }
 }
 

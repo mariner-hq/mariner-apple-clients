@@ -6,6 +6,7 @@ import Observation
 @Observable
 public final class SearchStore {
     public private(set) var results: SearchResponse?
+    public private(set) var hasLoaded = false
 
     private var loadState = StoreLoadState()
     public var isLoading: Bool { loadState.isLoading }
@@ -28,8 +29,16 @@ public final class SearchStore {
         activeQuery = ""
         activeType = nil
         results = nil
+        hasLoaded = false
         pagination = StorePagination()
         loadState = StoreLoadState()
+    }
+
+    /// True when the store's latest committed search belongs to this query and
+    /// type filter. Views use it to show a pending state instead of stale hits.
+    public func matches(query: String, type: String?) -> Bool {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !trimmed.isEmpty && activeQuery == trimmed && activeType == type
     }
 
     public func search(query: String, type: String?, client: MarinerClient) async {
@@ -42,6 +51,7 @@ public final class SearchStore {
         guard let id = loadState.startRequest() else { return }
         if activeQuery != trimmed || activeType != type {
             results = nil
+            hasLoaded = false
             pagination = StorePagination()
         }
         activeQuery = trimmed
@@ -51,6 +61,7 @@ public final class SearchStore {
         }
         if loadState.finishRequest(id), let response = outcome?.applyPrimary(to: &loadState) {
             results = response
+            hasLoaded = true
             pagination.replace(count: response.items.count, total: response.total)
         }
     }
