@@ -113,6 +113,7 @@ struct OfflineLifecycleTests {
         let destination: String
         let record: String
         let title: String
+        let replacedMedia: [String]?
     }
 
     private func recordName(_ item: DownloadItem) -> String {
@@ -121,13 +122,15 @@ struct OfflineLifecycleTests {
     }
 
     private func preparedTransaction(
-        in folder: URL, item: DownloadItem, content: String
+        in folder: URL, item: DownloadItem, content: String,
+        replacedMedia: [String]? = nil
     ) throws -> URL {
         let transaction = folder.appendingPathComponent(".txn-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: transaction, withIntermediateDirectories: true)
         let destination = OfflineRepository.fileName(item)
         let plan = TransactionPlan(
-            destination: destination, record: recordName(item), title: "title.txt"
+            destination: destination, record: recordName(item), title: "title.txt",
+            replacedMedia: replacedMedia
         )
         try JSONEncoder().encode(plan).write(to: transaction.appendingPathComponent("manifest.json"))
         let media = Data(content.utf8)
@@ -268,7 +271,8 @@ struct OfflineLifecycleTests {
         }
         #expect(!FileManager.default.fileExists(atPath: invalid.path))
         #expect(try Data(contentsOf: copy.url) == Data("video".utf8))
-        let partial = copy.url.deletingLastPathComponent().appendingPathComponent(".stage-interrupted")
+        let partial = copy.url.deletingLastPathComponent()
+            .appendingPathComponent(".stage-\(UUID().uuidString)")
         try Data("partial".utf8).write(to: partial)
         try Data("bad".utf8).write(to: copy.url)
         #expect(try await repository.restore().isEmpty)
@@ -333,8 +337,8 @@ struct OfflineLifecycleTests {
         #expect(try Data(contentsOf: try #require(restored.first).url) == Data("new-video".utf8))
     }
 
-    @Test("a new download for the same media supersedes old owned files but keeps unowned files")
-    func newIDReplacement() async throws {
+    @Test("a new download id for the same media keeps existing renditions and unowned files")
+    func multipleRenditions() async throws {
         defer { try? FileManager.default.removeItem(at: root) }
         let repository = OfflineRepository(directory: root, userID: "u1")
         let old = try ready(title: "Old", bytes: 5)
@@ -346,21 +350,41 @@ struct OfflineLifecycleTests {
         let new = try ready(media: "m1", id: "d2", title: "New", bytes: 9, createdAt: 1_700_000_100)
         let newCopy = try await repository.commit(staged("new-video"), item: new)
         let names = try folderEntries(folder)
-        #expect(names == ["copy_\(OfflineDownloads.digest(new.id)).json",
-                          "copy_\(OfflineDownloads.digest(new.id)).mp4", "copy_unowned.mp4",
-                          "notes.txt", "stray.json", "title.txt"])
-        #expect(!FileManager.default.fileExists(atPath: oldCopy.url.path))
-        #expect(!FileManager.default.fileExists(
-            atPath: oldCopy.url.deletingPathExtension().appendingPathExtension("json").path
-        ))
+        #expect(names == ([
+            oldCopy.url.lastPathComponent, recordName(old),
+            newCopy.url.lastPathComponent, recordName(new),
+            "copy_unowned.mp4", "notes.txt", "stray.json", "title.txt"
+        ]).sorted())
+        #expect(try Data(contentsOf: oldCopy.url) == Data("old!!".utf8))
         #expect(try Data(contentsOf: newCopy.url) == Data("new-video".utf8))
         let reopened = OfflineRepository(directory: root, userID: "u1")
         let restored = try await reopened.restore()
-        #expect(restored.map(\.item) == [new])
+        #expect(restored.map(\.item) == [new, old])
     }
 
-    @Test("store publishes the newer download for the same media item and drops the old copy")
-    func storeReplacement() async throws {
+    @Test("same-id replacement with a new container removes the old extension")
+    func containerChange() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let repository = OfflineRepository(directory: root, userID: "u1")
+        let old = try ready(container: "mp4", title: "Old", bytes: 5)
+        let oldCopy = try await repository.commit(staged("old!!"), item: old)
+        let new = try ready(container: "mkv", title: "New", bytes: 9)
+        let newCopy = try await repository.commit(staged("new-video"), item: new)
+        let folder = newCopy.url.deletingLastPathComponent()
+        #expect(newCopy.url.lastPathComponent == "copy_\(OfflineDownloads.digest(new.id)).mkv")
+        #expect(try folderEntries(folder) == [
+            "copy_\(OfflineDownloads.digest(new.id)).json",
+            "copy_\(OfflineDownloads.digest(new.id)).mkv", "title.txt"
+        ])
+        #expect(!FileManager.default.fileExists(atPath: oldCopy.url.path))
+        let reopened = OfflineRepository(directory: root, userID: "u1")
+        let restored = try await reopened.restore()
+        #expect(restored.map(\.item) == [new])
+        #expect(try Data(contentsOf: try #require(restored.first).url) == Data("new-video".utf8))
+    }
+
+    @Test("store keeps separate local copies for multiple download ids of the same media")
+    func storeMultipleRenditions() async throws {
         defer { try? FileManager.default.removeItem(at: root) }
         let old = try ready(media: "m1", id: "d1", title: "Old", bytes: 5, createdAt: 1_700_000_000)
         let new = try ready(media: "m1", id: "d2", title: "New", bytes: 9, createdAt: 1_700_000_100)
@@ -372,18 +396,18 @@ struct OfflineLifecycleTests {
         let client = MarinerClient(baseURL: try #require(URL(string: "https://example.test")))
         await store.restoreLocalCopies()
         await store.save(old, client: client)
-        #expect(store.localURL(for: "m1")?.lastPathComponent
-            == "copy_\(OfflineDownloads.digest(old.id)).mp4")
         await store.save(new, client: client)
-        #expect(store.items.map(\.id) == ["d2"])
-        #expect(store.localURL(for: "m1")?.lastPathComponent
-            == "copy_\(OfflineDownloads.digest(new.id)).mp4")
-        #expect(store.localURL(for: "m1", downloadID: "d1") == nil)
-        let local = try #require(store.localURL(for: "m1"))
-        #expect(try Data(contentsOf: local) == Data("new-video".utf8))
+        #expect(store.items.map(\.id) == ["d2", "d1"])
+        let oldLocal = try #require(store.localURL(for: "m1", downloadID: "d1"))
+        let newLocal = try #require(store.localURL(for: "m1", downloadID: "d2"))
+        #expect(try Data(contentsOf: oldLocal) == Data("old!!".utf8))
+        #expect(try Data(contentsOf: newLocal) == Data("new-video".utf8))
+        #expect(store.localURL(for: "m1")?.lastPathComponent == newLocal.lastPathComponent)
         let names = try folderEntries(root.appendingPathComponent("m1"))
-        #expect(names == ["copy_\(OfflineDownloads.digest(new.id)).json",
-                          "copy_\(OfflineDownloads.digest(new.id)).mp4", "title.txt"])
+        #expect(names == ([
+            oldLocal.lastPathComponent, recordName(old),
+            newLocal.lastPathComponent, recordName(new), "title.txt"
+        ]).sorted())
     }
 
     @Test("failed same-id replacement preserves the previous indexed protected copy")
@@ -527,19 +551,25 @@ struct OfflineLifecycleTests {
         #expect(try folderEntries(folder).allSatisfy { !$0.hasPrefix(".txn-") })
     }
 
-    @Test("interrupted new-download replacement removes published new media and keeps old title")
-    func newIDInterruption() async throws {
+    @Test("interrupted same-id container change restores the old extension and removes new media")
+    func containerChangeInterruption() async throws {
         defer { try? FileManager.default.removeItem(at: root) }
         let repository = OfflineRepository(directory: root, userID: "u1")
-        let old = try ready(title: "Old", bytes: 5)
+        let old = try ready(container: "mp4", title: "Old", bytes: 5)
         let oldCopy = try await repository.commit(staged("old!!"), item: old)
         let folder = oldCopy.url.deletingLastPathComponent()
-        let new = try ready(media: "m1", id: "d2", title: "New", bytes: 9, createdAt: 1_700_000_100)
-        let transaction = try preparedTransaction(in: folder, item: new, content: "new-video")
-        try FileManager.default.moveItem(
-            at: folder.appendingPathComponent("title.txt"),
-            to: transaction.appendingPathComponent("backup-title.txt")
+        let new = try ready(container: "mkv", title: "New", bytes: 9)
+        let oldName = oldCopy.url.lastPathComponent
+        let transaction = try preparedTransaction(
+            in: folder, item: new, content: "new-video", replacedMedia: [oldName]
         )
+        let record = recordName(old)
+        for name in [oldName, record, "title.txt"] {
+            try FileManager.default.moveItem(
+                at: folder.appendingPathComponent(name),
+                to: transaction.appendingPathComponent("backup-" + name)
+            )
+        }
         try FileManager.default.moveItem(
             at: transaction.appendingPathComponent("new-media"),
             to: folder.appendingPathComponent(OfflineRepository.fileName(new))
@@ -547,13 +577,101 @@ struct OfflineLifecycleTests {
         let reopened = OfflineRepository(directory: root, userID: "u1")
         let copies = try await reopened.restore()
         #expect(copies.map(\.item) == [old])
-        #expect(try Data(contentsOf: oldCopy.url) == Data("old!!".utf8))
-        #expect(try String(contentsOf: folder.appendingPathComponent("title.txt"), encoding: .utf8)
-            == "Old")
+        #expect(try Data(contentsOf: try #require(copies.first).url) == Data("old!!".utf8))
+        #expect(FileManager.default.fileExists(atPath: oldCopy.url.path))
         #expect(!FileManager.default.fileExists(
             atPath: folder.appendingPathComponent(OfflineRepository.fileName(new)).path
         ))
+        #expect(try String(contentsOf: folder.appendingPathComponent("title.txt"), encoding: .utf8)
+            == "Old")
         #expect(try folderEntries(folder).allSatisfy { !$0.hasPrefix(".txn-") })
+    }
+
+    @Test("malformed manifest with backups is unresolved and blocks further publishing")
+    func malformedRecovery() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let repository = OfflineRepository(directory: root, userID: "u1")
+        let old = try ready(title: "Old", bytes: 5)
+        let oldCopy = try await repository.commit(staged("old!!"), item: old)
+        let folder = oldCopy.url.deletingLastPathComponent()
+        let new = try ready(title: "New", bytes: 9)
+        let transaction = try preparedTransaction(in: folder, item: new, content: "new-video")
+        let names = [OfflineRepository.fileName(old), recordName(old), "title.txt"]
+        for name in names {
+            try FileManager.default.moveItem(
+                at: folder.appendingPathComponent(name),
+                to: transaction.appendingPathComponent("backup-" + name)
+            )
+        }
+        try Data("not-json".utf8).write(to: transaction.appendingPathComponent("manifest.json"))
+        let reopened = OfflineRepository(directory: root, userID: "u1")
+        await #expect(throws: MarinerError.invalidResponse) {
+            _ = try await reopened.restore()
+        }
+        #expect(FileManager.default.fileExists(
+            atPath: transaction.appendingPathComponent("backup-\(names[0])").path
+        ))
+        #expect(try Data(contentsOf: transaction.appendingPathComponent("backup-\(names[0])"))
+            == Data("old!!".utf8))
+        let stagedNew = try staged("other-video")
+        await #expect(throws: MarinerError.invalidResponse) {
+            _ = try await reopened.commit(stagedNew, item: new)
+        }
+        #expect(!FileManager.default.fileExists(atPath: stagedNew.path))
+        #expect(!FileManager.default.fileExists(atPath: folder.appendingPathComponent(names[0]).path))
+        #expect(FileManager.default.fileExists(atPath: transaction.path))
+        #expect(try Data(contentsOf: transaction.appendingPathComponent("backup-\(names[0])"))
+            == Data("old!!".utf8))
+    }
+
+    @Test("symlinked backups and existing symlink targets are never published or followed")
+    func symlinkSafety() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let manager = FileManager.default
+        let repository = OfflineRepository(directory: root, userID: "u1")
+        let old = try ready(title: "Old", bytes: 5)
+        let oldCopy = try await repository.commit(staged("old!!"), item: old)
+        let folder = oldCopy.url.deletingLastPathComponent()
+        let outside = root.appendingPathComponent("outside.mp4")
+        try Data("outside".utf8).write(to: outside)
+        let new = try ready(title: "New", bytes: 9)
+        let transaction = try preparedTransaction(in: folder, item: new, content: "new-video")
+        let destination = OfflineRepository.fileName(old)
+        let record = recordName(old)
+        try manager.moveItem(
+            at: folder.appendingPathComponent(destination),
+            to: transaction.appendingPathComponent("backup-" + destination)
+        )
+        try manager.removeItem(at: transaction.appendingPathComponent("backup-" + destination))
+        try manager.createSymbolicLink(
+            at: transaction.appendingPathComponent("backup-" + destination),
+            withDestinationURL: outside
+        )
+        for name in [record, "title.txt"] {
+            try manager.moveItem(
+                at: folder.appendingPathComponent(name),
+                to: transaction.appendingPathComponent("backup-" + name)
+            )
+        }
+        let reopened = OfflineRepository(directory: root, userID: "u1")
+        await #expect(throws: MarinerError.invalidResponse) {
+            _ = try await reopened.restore()
+        }
+        #expect(try Data(contentsOf: outside) == Data("outside".utf8))
+        #expect(!manager.fileExists(atPath: folder.appendingPathComponent(destination).path))
+        #expect(manager.fileExists(atPath: transaction.path))
+
+        let item = try ready(media: "m2", id: "d2", title: "Blocked", bytes: 5)
+        let itemFolder = root.appendingPathComponent("m2", isDirectory: true)
+        try manager.createDirectory(at: itemFolder, withIntermediateDirectories: true)
+        let target = itemFolder.appendingPathComponent(OfflineRepository.fileName(item))
+        try manager.createSymbolicLink(at: target, withDestinationURL: outside)
+        await #expect(throws: MarinerError.invalidResponse) {
+            _ = try await OfflineRepository(directory: root, userID: "u1")
+                .commit(staged("video"), item: item)
+        }
+        #expect(try Data(contentsOf: outside) == Data("outside".utf8))
+        #expect(manager.fileExists(atPath: target.path))
     }
 
     @Test("committed replacement keeps new media and finishes cleanup after reopen")
@@ -594,15 +712,24 @@ struct OfflineLifecycleTests {
         ])
     }
 
-    @Test("orphan recovery is scoped to owned files and keeps unknown files")
+    @Test("orphan recovery removes only regular owned stage UUIDs and keeps unknown files")
     func scopedOrphans() async throws {
         defer { try? FileManager.default.removeItem(at: root) }
+        let manager = FileManager.default
         let repository = OfflineRepository(directory: root, userID: "u1")
         let item = try ready()
         let copy = try await repository.commit(staged(), item: item)
         let folder = copy.url.deletingLastPathComponent()
-        let stage = folder.appendingPathComponent(".stage-interrupted")
-        try Data("partial".utf8).write(to: stage)
+        let ownedStage = folder.appendingPathComponent(".stage-\(UUID().uuidString)")
+        try Data("partial".utf8).write(to: ownedStage)
+        let arbitraryStage = folder.appendingPathComponent(".stage-interrupted")
+        try Data("partial".utf8).write(to: arbitraryStage)
+        let directoryStage = folder.appendingPathComponent(".stage-\(UUID().uuidString)", isDirectory: true)
+        try manager.createDirectory(at: directoryStage, withIntermediateDirectories: true)
+        let outside = root.appendingPathComponent("outside.bin")
+        try Data("outside".utf8).write(to: outside)
+        let symlinkStage = folder.appendingPathComponent(".stage-\(UUID().uuidString)")
+        try manager.createSymbolicLink(at: symlinkStage, withDestinationURL: outside)
         let orphan = try ready(media: "m1", id: "d2")
         let orphanRecord = folder.appendingPathComponent(recordName(orphan))
         try JSONEncoder().encode(DiskRecord(item: orphan, bytes: 5)).write(to: orphanRecord)
@@ -615,10 +742,14 @@ struct OfflineLifecycleTests {
         let reopened = OfflineRepository(directory: root, userID: "u1")
         let copies = try await reopened.restore()
         #expect(copies.map(\.item) == [item])
-        #expect(!FileManager.default.fileExists(atPath: stage.path))
-        #expect(!FileManager.default.fileExists(atPath: orphanRecord.path))
-        #expect(FileManager.default.fileExists(atPath: stray.path))
-        #expect(FileManager.default.fileExists(atPath: unowned.path))
-        #expect(FileManager.default.fileExists(atPath: rootStage.path))
+        #expect(!manager.fileExists(atPath: ownedStage.path))
+        #expect(manager.fileExists(atPath: arbitraryStage.path))
+        #expect(manager.fileExists(atPath: directoryStage.path))
+        #expect(manager.fileExists(atPath: symlinkStage.path))
+        #expect(try Data(contentsOf: outside) == Data("outside".utf8))
+        #expect(manager.fileExists(atPath: orphanRecord.path))
+        #expect(manager.fileExists(atPath: stray.path))
+        #expect(manager.fileExists(atPath: unowned.path))
+        #expect(manager.fileExists(atPath: rootStage.path))
     }
 }

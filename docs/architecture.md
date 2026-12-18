@@ -228,15 +228,18 @@ PiP/AirPlay/remote behavior requires physical-device checks.
 `SessionStore` owns one `DownloadsStore` per login, shared across windows.
 `OfflineRepository` restores local copies before network refresh and publishes
 validated staged files under account-scoped paths. Each publish runs as a
-per-item folder transaction: previous media, index and title files move to
-backups, new protected files are renamed into place, and a commit marker
-precedes cleanup of superseded owned copies and backups. Reopening finishes
-committed cleanup or rolls an interrupted transaction back to the previous
-indexed copy; unknown files are left untouched. Files use backup exclusion and,
-on iOS, protection until first authentication. Expiry invalidates work;
-explicit sign-out also purges copies and offers retry if removal fails.
-UI callbacks identify the originating client so an earlier login cannot
-expire the current session. A pending Keychain deletion blocks stale restore.
+per-item folder transaction replacing only that download id: previous media
+(including an older container extension), index and title files move to
+backups, new protected files are renamed into place, and a protected commit
+marker precedes backup cleanup. Reopening finishes committed cleanup or rolls
+an interrupted transaction back to the previous indexed copy; other saved
+download ids, unknown files and non-owned temporary entries stay intact, and
+malformed transactions with backups block further publishing until resolved.
+Files use backup exclusion and, on iOS, protection until first authentication.
+Expiry invalidates work; explicit sign-out also purges copies and offers retry
+if removal fails. UI callbacks identify the originating client so an earlier
+login cannot expire the current session. A pending Keychain deletion blocks
+stale restore.
 
 
 ## Localization

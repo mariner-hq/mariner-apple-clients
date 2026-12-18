@@ -18,6 +18,13 @@ actor OfflineRepository {
         let destination: String
         let record: String
         let title: String
+        let replacedMedia: [String]?
+    }
+
+    private enum PlanState {
+        case missing
+        case invalid
+        case valid(TransactionPlan)
     }
 
     private typealias Disk = OfflineDownloads
@@ -28,6 +35,7 @@ actor OfflineRepository {
     private var closed = false
 
     private static let transactionPrefix = ".txn-"
+    private static let stagePrefix = ".stage-"
     private static let manifestName = "manifest.json"
     private static let preparedMarker = "prepared"
     private static let committedMarker = "committed"
@@ -107,9 +115,8 @@ actor OfflineRepository {
             try Task.checkCancellation()
             try recoverTransactions(in: folder)
             let files = try children(folder)
-            var validRecords = Set<String>()
             for url in files {
-                if url.lastPathComponent.hasPrefix(".stage-") {
+                if Self.isOwnedStageName(url.lastPathComponent), isRegularFile(url) {
                     try Disk.remove(url)
                     continue
                 }
@@ -121,7 +128,6 @@ actor OfflineRepository {
                     guard let decoded = ownedItem(record: record, media: url, size: size, in: folder)
                     else { continue }
                     item = decoded
-                    validRecords.insert(record.lastPathComponent)
                 } else {
                     guard let old = legacyItem(url, size: size) else { continue }
                     item = old
@@ -129,7 +135,6 @@ actor OfflineRepository {
                 try Disk.protect(url)
                 copies.append(OfflineCopy(item: item, url: url))
             }
-            try removeOrphanRecords(in: folder, keeping: validRecords)
         }
         return copies.sorted { $0.item.createdAt > $1.item.createdAt }
     }
@@ -184,11 +189,19 @@ actor OfflineRepository {
         try recoverTransactions(in: folder)
         try removeStageOrphans(in: folder)
         let destination = Self.fileName(item)
+        let replaced = try children(folder).compactMap { entry -> String? in
+            let name = entry.lastPathComponent
+            guard name != destination,
+                  let parts = Self.digestParts(of: name),
+                  parts.digest == Disk.digest(item.id),
+                  isRegularFile(entry) else { return nil }
+            return name
+        }.sorted()
         let plan = TransactionPlan(
             destination: destination,
-            record: URL(fileURLWithPath: destination).deletingPathExtension()
-                .appendingPathExtension("json").lastPathComponent,
-            title: "title.txt"
+            record: recordName(destination),
+            title: "title.txt",
+            replacedMedia: replaced.isEmpty ? nil : replaced
         )
         guard Self.isValid(plan: plan) else { throw MarinerError.invalidResponse }
         let transaction = folder.appendingPathComponent(
@@ -202,8 +215,7 @@ actor OfflineRepository {
             }
         }
         try Disk.prepare(transaction)
-        let manifest = try JSONEncoder().encode(plan)
-        try writeProtected(manifest, to: transaction.appendingPathComponent(Self.manifestName))
+        try writeProtected(JSONEncoder().encode(plan), to: transaction.appendingPathComponent(Self.manifestName))
         let stagedMedia = transaction.appendingPathComponent(Self.mediaStagingName)
         try manager.moveItem(at: staged, to: stagedMedia)
         try Disk.protect(stagedMedia)
@@ -216,16 +228,11 @@ actor OfflineRepository {
         try Disk.protect(stagedTitle)
         try Task.checkCancellation()
         try writeProtected(Data(), to: transaction.appendingPathComponent(Self.preparedMarker))
+        try publish(plan: plan, in: folder, transaction: transaction)
+        try writeProtectedMarker(at: transaction.appendingPathComponent(Self.committedMarker))
+        committed = true
         do {
-            try publish(plan: plan, in: folder, transaction: transaction)
-            try writeProtected(Data(), to: transaction.appendingPathComponent(Self.committedMarker))
-            committed = true
-        } catch {
-            try? recoverTransaction(transaction, in: folder)
-            throw error
-        }
-        do {
-            try finalizeCommitted(plan: plan, in: folder, transaction: transaction)
+            try finalizeCommitted(transaction: transaction)
         } catch {
             MarinerLog.downloads.error("Offline replacement cleanup incomplete")
         }
@@ -244,12 +251,12 @@ actor OfflineRepository {
         }
     }
 
-    /// Replaces both media and index in one folder transaction. The previous
-    /// files are moved inside the transaction before the new files are
-    /// published, so an interruption before the commit marker rolls back to
-    /// the exact previous copy.
+    /// Replaces only the same download id in one folder transaction. The
+    /// previous files (including an older container extension) move inside the
+    /// transaction before the new files are published, so an interruption
+    /// before the commit marker rolls back to the exact previous copy.
     private func publish(plan: TransactionPlan, in folder: URL, transaction: URL) throws {
-        let targets = [plan.destination, plan.record, plan.title]
+        let targets = (plan.replacedMedia ?? []) + [plan.destination, plan.record, plan.title]
         for name in targets {
             let url = folder.appendingPathComponent(name)
             if try Disk.exists(url), !isRegularFile(url) { throw MarinerError.invalidResponse }
@@ -259,6 +266,7 @@ actor OfflineRepository {
             if try Disk.exists(url) {
                 let backup = transaction.appendingPathComponent(Self.backupPrefix + name)
                 try move(url, to: backup)
+                guard isRegularFile(backup) else { throw MarinerError.invalidResponse }
                 try Disk.protect(backup)
             }
         }
@@ -269,14 +277,13 @@ actor OfflineRepository {
         ]
         for (staged, name) in moves {
             let from = transaction.appendingPathComponent(staged)
-            let to = folder.appendingPathComponent(name)
-            try move(from, to: to)
-            try Disk.protect(to)
+            guard isRegularFile(from) else { throw MarinerError.invalidResponse }
+            try move(from, to: folder.appendingPathComponent(name))
+            try Disk.protect(folder.appendingPathComponent(name))
         }
     }
 
-    private func finalizeCommitted(plan: TransactionPlan, in folder: URL, transaction: URL) throws {
-        try removeSupersededCopies(in: folder, keeping: plan)
+    private func finalizeCommitted(transaction: URL) throws {
         try discardTransaction(transaction, keeping: Self.committedMarker)
     }
 
@@ -289,87 +296,127 @@ actor OfflineRepository {
     private func isTransaction(_ url: URL) -> Bool {
         let name = url.lastPathComponent
         guard name.hasPrefix(Self.transactionPrefix), Disk.isDirectory(url) else { return false }
-        let id = String(name.dropFirst(Self.transactionPrefix.count))
-        return UUID(uuidString: id) != nil
+        return UUID(uuidString: String(name.dropFirst(Self.transactionPrefix.count))) != nil
     }
 
     private func recoverTransaction(_ transaction: URL, in folder: URL) throws {
         guard Disk.isDirectory(transaction) else { return }
+        let entries = try children(transaction)
+        let names = entries.map(\.lastPathComponent)
+        let hasBackups = names.contains { $0.hasPrefix(Self.backupPrefix) }
+        let hasRollbackMarkers = names.contains { $0.hasPrefix("restore-") || $0.hasPrefix("discard-") }
         if try Disk.exists(transaction.appendingPathComponent(Self.rolledBackMarker)) {
+            guard !hasBackups else { throw MarinerError.invalidResponse }
             try discardTransaction(transaction, keeping: Self.rolledBackMarker)
             return
         }
-        let plan = loadPlan(transaction)
+        let planState = try loadPlan(transaction)
         if try Disk.exists(transaction.appendingPathComponent(Self.committedMarker)) {
-            if let plan, isValidPublishedCopy(plan: plan, in: folder) {
-                try finalizeCommitted(plan: plan, in: folder, transaction: transaction)
-            } else if let plan {
-                try rollBack(plan: plan, in: folder, transaction: transaction)
-                try writeProtected(Data(), to: transaction.appendingPathComponent(Self.rolledBackMarker))
-                try discardTransaction(transaction, keeping: Self.rolledBackMarker)
-            } else {
+            switch planState {
+            case .valid(let plan):
+                if isValidPublishedCopy(plan: plan, in: folder) {
+                    try finalizeCommitted(transaction: transaction)
+                } else {
+                    try rollBack(plan: plan, in: folder, transaction: transaction)
+                    try writeProtected(Data(), to: transaction.appendingPathComponent(Self.rolledBackMarker))
+                    try discardTransaction(transaction, keeping: Self.rolledBackMarker)
+                }
+            case .missing:
+                guard !hasBackups, !hasRollbackMarkers else { throw MarinerError.invalidResponse }
                 try discardTransaction(transaction, keeping: Self.committedMarker)
+            case .invalid:
+                throw MarinerError.invalidResponse
             }
             return
         }
         guard try Disk.exists(transaction.appendingPathComponent(Self.preparedMarker)) else {
+            if hasBackups || hasRollbackMarkers {
+                throw MarinerError.invalidResponse
+            }
+            if case .invalid = planState { throw MarinerError.invalidResponse }
             try discardTransaction(transaction, keeping: "")
             return
         }
-        guard let plan else {
-            // A prepared transaction always has a valid manifest. Leave an
-            // unreadable one untouched rather than deleting unknown files.
-            return
-        }
+        guard case .valid(let plan) = planState else { throw MarinerError.invalidResponse }
         try rollBack(plan: plan, in: folder, transaction: transaction)
         try writeProtected(Data(), to: transaction.appendingPathComponent(Self.rolledBackMarker))
         try discardTransaction(transaction, keeping: Self.rolledBackMarker)
     }
 
     private func rollBack(plan: TransactionPlan, in folder: URL, transaction: URL) throws {
-        let items = [
-            (plan.destination, Self.mediaStagingName),
-            (plan.record, Self.recordStagingName),
-            (plan.title, Self.titleStagingName)
-        ]
-        for (name, stagedName) in items {
-            try rollBackArtifact(name, stagedName: stagedName, in: folder, transaction: transaction)
+        var items: [(name: String, stagedName: String?)] = (plan.replacedMedia ?? []).map { ($0, nil) }
+        items.append((plan.destination, Self.mediaStagingName))
+        items.append((plan.record, Self.recordStagingName))
+        items.append((plan.title, Self.titleStagingName))
+        let known = Set(items.map(\.name))
+        for entry in try children(transaction) {
+            let name = entry.lastPathComponent
+            guard name.hasPrefix(Self.backupPrefix) else { continue }
+            let original = String(name.dropFirst(Self.backupPrefix.count))
+            guard !known.contains(original) else { continue }
+            guard Self.isSameIDMediaName(original, as: plan.destination) else {
+                throw MarinerError.invalidResponse
+            }
+            items.append((original, nil))
+        }
+        for item in items {
+            try rollBackArtifact(item.name, stagedName: item.stagedName, in: folder, transaction: transaction)
         }
     }
 
     private func rollBackArtifact(
-        _ name: String, stagedName: String, in folder: URL, transaction: URL
+        _ name: String, stagedName: String?, in folder: URL, transaction: URL
     ) throws {
         let final = folder.appendingPathComponent(name)
         let backup = transaction.appendingPathComponent(Self.backupPrefix + name)
-        let staged = transaction.appendingPathComponent(stagedName)
         let restoreMarker = transaction.appendingPathComponent("restore-" + name)
         let discardMarker = transaction.appendingPathComponent("discard-" + name)
         if try Disk.exists(restoreMarker) {
-            if try Disk.exists(backup) { try move(backup, to: final) }
+            if try Disk.exists(backup) {
+                guard isRegularFile(backup) else { throw MarinerError.invalidResponse }
+                try move(backup, to: final)
+            }
             if try Disk.exists(final), isRegularFile(final) { try Disk.protect(final) }
             return
         }
         if try Disk.exists(discardMarker) {
-            try Disk.remove(final)
+            guard stagedName != nil else { throw MarinerError.invalidResponse }
+            if try Disk.exists(final) {
+                guard isRegularFile(final) else { throw MarinerError.invalidResponse }
+                try Disk.remove(final)
+            }
             return
         }
         if try Disk.exists(backup) {
+            guard isRegularFile(backup) else { throw MarinerError.invalidResponse }
             try writeProtected(Data(), to: restoreMarker)
             try move(backup, to: final)
             try Disk.protect(final)
             return
         }
+        guard let stagedName else { return }
+        let staged = transaction.appendingPathComponent(stagedName)
         if try Disk.exists(staged) { return }
         // The new artifact was moved to its final path and no old artifact
         // existed, so removing it restores the pre-commit state.
         try writeProtected(Data(), to: discardMarker)
-        try Disk.remove(final)
+        if try Disk.exists(final) {
+            guard isRegularFile(final) else { throw MarinerError.invalidResponse }
+            try Disk.remove(final)
+        }
     }
 
     private func discardTransaction(_ transaction: URL, keeping marker: String) throws {
         let entries = try children(transaction)
-        for entry in entries where entry.lastPathComponent != marker {
+        let ordered = entries.sorted { lhs, rhs in
+            let left = lhs.lastPathComponent
+            let right = rhs.lastPathComponent
+            if (left == Self.manifestName) != (right == Self.manifestName) {
+                return right == Self.manifestName
+            }
+            return left < right
+        }
+        for entry in ordered where entry.lastPathComponent != marker {
             try Disk.remove(entry)
         }
         if !marker.isEmpty {
@@ -379,82 +426,72 @@ actor OfflineRepository {
         try Disk.remove(transaction)
     }
 
-    private func removeSupersededCopies(in folder: URL, keeping plan: TransactionPlan) throws {
-        let entries = try children(folder)
-        var removals: [(media: URL, record: URL?)] = []
-        for url in entries {
-            let name = url.lastPathComponent
-            if name == plan.destination || name == plan.record || name == plan.title
-                || name.hasPrefix(Self.transactionPrefix) || name.hasPrefix(".stage-") {
-                continue
-            }
-            if DownloadItem.isMediaExtension(url.pathExtension) {
-                guard let size = Disk.fileSize(url) else { continue }
-                let record = url.deletingPathExtension().appendingPathExtension("json")
-                if ownedItem(record: record, media: url, size: size, in: folder) != nil {
-                    removals.append((url, record))
-                } else if legacyItem(url, size: size) != nil {
-                    removals.append((url, nil))
-                }
-            }
-        }
-        for removal in removals {
-            try Disk.remove(removal.media)
-            if let record = removal.record { try Disk.remove(record) }
-        }
-        try removeOrphanRecords(in: folder, keeping: [plan.record])
-    }
-
-    private func removeOrphanRecords(in folder: URL, keeping keep: Set<String>) throws {
-        for entry in try children(folder) where entry.pathExtension == "json" {
-            if keep.contains(entry.lastPathComponent) { continue }
-            guard let owned = ownedRecord(entry, in: folder) else { continue }
-            let media = folder.appendingPathComponent(Self.fileName(owned))
-            if try !Disk.exists(media) { try Disk.remove(entry) }
-        }
-    }
-
-    private func ownedRecord(_ url: URL, in folder: URL) -> DownloadItem? {
-        guard let count = Disk.fileSize(url), count < 1_048_576,
-              let entry = try? JSONDecoder().decode(Record.self, from: Data(contentsOf: url)) else {
-            return nil
-        }
-        let item = entry.item
-        guard item.isReady, userID == nil || item.userId == userID,
-              Disk.storageName(item.mediaItemId) == folder.lastPathComponent,
-              URL(fileURLWithPath: Self.fileName(item)).deletingPathExtension()
-                .appendingPathExtension("json").lastPathComponent == url.lastPathComponent else {
-            return nil
-        }
-        return item
-    }
-
     private func removeStageOrphans(in folder: URL) throws {
-        for entry in try children(folder) where entry.lastPathComponent.hasPrefix(".stage-") {
-            try Disk.remove(entry)
+        for entry in try children(folder) {
+            if Self.isOwnedStageName(entry.lastPathComponent), isRegularFile(entry) {
+                try Disk.remove(entry)
+            }
         }
     }
 
-    private func loadPlan(_ transaction: URL) -> TransactionPlan? {
+    private func loadPlan(_ transaction: URL) throws -> PlanState {
         let manifest = transaction.appendingPathComponent(Self.manifestName)
+        guard try Disk.exists(manifest) else { return .missing }
         guard let count = Disk.fileSize(manifest), count < 65536,
               let data = try? Data(contentsOf: manifest),
               let plan = try? JSONDecoder().decode(TransactionPlan.self, from: data),
-              Self.isValid(plan: plan) else { return nil }
-        return plan
+              Self.isValid(plan: plan) else { return .invalid }
+        return .valid(plan)
+    }
+
+    private func recordName(_ mediaName: String) -> String {
+        guard let parts = Self.digestParts(of: mediaName) else { return "" }
+        return "copy_\(parts.digest).json"
+    }
+
+    private nonisolated static func digestParts(of name: String) -> (digest: String, ext: String)? {
+        func safe(_ value: String) -> Bool {
+            !value.isEmpty && value != "." && value != ".." && !value.contains("/")
+                && URL(fileURLWithPath: value).lastPathComponent == value
+        }
+        guard safe(name), name.hasPrefix("copy_") else { return nil }
+        let rest = name.dropFirst("copy_".count)
+        guard let dot = rest.firstIndex(of: ".") else { return nil }
+        let digest = String(rest[..<dot])
+        let ext = String(rest[rest.index(after: dot)...])
+        guard digest.count == 64,
+              digest.unicodeScalars.allSatisfy({
+                  (48...57).contains($0.value) || (97...102).contains($0.value)
+              }),
+              !ext.isEmpty, !ext.contains("."), ext == ext.lowercased(),
+              DownloadItem.isMediaExtension(ext) else { return nil }
+        return (digest, ext)
+    }
+
+    private nonisolated static func isSameIDMediaName(_ name: String, as destination: String) -> Bool {
+        guard let reference = digestParts(of: destination),
+              let candidate = digestParts(of: name),
+              candidate.digest == reference.digest,
+              name != destination else { return false }
+        return true
+    }
+
+    private nonisolated static func isOwnedStageName(_ name: String) -> Bool {
+        guard name.hasPrefix(stagePrefix) else { return false }
+        let id = String(name.dropFirst(stagePrefix.count))
+        return UUID(uuidString: id) != nil
     }
 
     private nonisolated static func isValid(plan: TransactionPlan) -> Bool {
-        func safe(_ name: String) -> Bool {
-            !name.isEmpty && name != "." && name != ".." && !name.contains("/")
-                && URL(fileURLWithPath: name).lastPathComponent == name
+        guard let parts = digestParts(of: plan.destination),
+              plan.record == "copy_\(parts.digest).json",
+              plan.title == "title.txt" else { return false }
+        var seen = Set<String>()
+        for name in plan.replacedMedia ?? [] {
+            guard let old = digestParts(of: name), old.digest == parts.digest,
+                  old.ext != parts.ext, seen.insert(name).inserted else { return false }
         }
-        return safe(plan.destination) && safe(plan.record) && safe(plan.title)
-            && plan.title == "title.txt"
-            && plan.destination.hasPrefix("copy_")
-            && DownloadItem.isMediaExtension(URL(fileURLWithPath: plan.destination).pathExtension)
-            && URL(fileURLWithPath: plan.destination).deletingPathExtension()
-                .appendingPathExtension("json").lastPathComponent == plan.record
+        return true
     }
 
     private func isValidPublishedCopy(plan: TransactionPlan, in folder: URL) -> Bool {
@@ -479,5 +516,17 @@ actor OfflineRepository {
     private func writeProtected(_ data: Data, to url: URL) throws {
         try data.write(to: url, options: .atomic)
         try Disk.protect(url)
+    }
+
+    /// Protect the marker before publishing its final name, so a protection
+    /// failure can never leave a committed marker behind for roll-forward.
+    private func writeProtectedMarker(at url: URL) throws {
+        let temporary = url.deletingLastPathComponent()
+            .appendingPathComponent(".marker-" + UUID().uuidString)
+        defer { try? Disk.remove(temporary) }
+        try Data().write(to: temporary, options: .atomic)
+        guard isRegularFile(temporary) else { throw MarinerError.invalidResponse }
+        try Disk.protect(temporary)
+        try move(temporary, to: url)
     }
 }

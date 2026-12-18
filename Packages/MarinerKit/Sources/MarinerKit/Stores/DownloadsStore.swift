@@ -172,19 +172,7 @@ public final class DownloadsStore {
             var seen = Set<String>()
             remote = records.filter { accepts($0) && seen.insert($0.id).inserted }
             publish()
-            var newest: [String: DownloadItem] = [:]
-            for item in remote where item.isReady {
-                if let current = newest[item.mediaItemId] {
-                    if item.createdAt > current.createdAt
-                        || (item.createdAt == current.createdAt && item.id > current.id) {
-                        newest[item.mediaItemId] = item
-                    }
-                } else {
-                    newest[item.mediaItemId] = item
-                }
-            }
-            let candidates = Set(newest.values.map(\.id))
-            for item in remote where candidates.contains(item.id) && !isSaved(item) {
+            for item in remote where item.isReady && !isSaved(item) {
                 guard !isInvalidated, !Task.isCancelled else { return }
                 await save(item, client: client)
             }
@@ -273,11 +261,6 @@ public final class DownloadsStore {
         do {
             let copy = try await task.value
             guard !isInvalidated, accepts(item) else { return }
-            // Publishing a replacement removes superseded owned files for the
-            // same media item from disk; keep only the new published copy.
-            copies = copies.filter {
-                $0.value.item.mediaItemId != item.mediaItemId || $0.key == item.id
-            }
             copies[item.id] = copy
             publish()
         } catch {
