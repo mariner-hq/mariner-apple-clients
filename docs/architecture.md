@@ -53,7 +53,11 @@ Decisions behind this layout are recorded in `.agents/decisions/` (read the
   `.marinerDestinations(client:)` registration per tab stack.
 - **Shared store mechanics.** `StoreLoadState`, `StoreOutcome`,
   `StoreOperation` and `StorePagination` standardize loading/mutation/error
-  channels and ordered dedupe across stores.
+  channels and ordered dedupe across stores. Collections and smart playlists
+  retain writes completed during the current listing request and replay them
+  in order over its response. A replacement read starts a fresh list of
+  pending edits. Overlapping reads and writes track the authorization revision
+  so late successes cannot clear a newer expiry or revive one after recovery.
 - **Server state lives in a store.** `HomeStore` (in `MarinerKit/Stores`) owns
   the single `GET /api/v1/home` request; Home and Libraries read from it,
   avoiding per-card network fan-out. Server ordering is never re-ranked
