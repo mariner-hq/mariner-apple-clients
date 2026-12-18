@@ -1,20 +1,54 @@
 import MarinerKit
 import SwiftUI
 
+/// Content presentation for the activity feed. Idle and loading both show the
+/// loading state, a first-page failure stays retryable, and a pagination
+/// failure keeps the loaded entries on screen.
+enum ActivityPresentation: Equatable {
+    case loading
+    case failed(String)
+    case empty
+    case entries
+
+    init(hasEntries: Bool, hasLoaded: Bool, errorMessage: String?) {
+        if hasEntries {
+            self = .entries
+        } else if let errorMessage {
+            self = .failed(errorMessage)
+        } else if !hasLoaded {
+            self = .loading
+        } else {
+            self = .empty
+        }
+    }
+
+    var isStandaloneState: Bool {
+        if case .entries = self { return false }
+        return true
+    }
+}
+
 struct ActivityView: View {
     @MarinerStrings private var strings
     let client: MarinerClient
     @Environment(SessionStore.self) private var session
     @State private var store = ActivityStore()
 
+    private var presentation: ActivityPresentation {
+        ActivityPresentation(
+            hasEntries: !store.entries.isEmpty,
+            hasLoaded: store.hasLoaded,
+            errorMessage: store.errorMessage
+        )
+    }
+
     var body: some View {
-        ScrollView {
+        MarinerStateScrollView(isStandaloneState: presentation.isStandaloneState) {
             content
                 .padding(.horizontal, MarinerSpacing.xl)
                 .padding(.top, MarinerSpacing.sm)
                 .padding(.bottom, 32)
         }
-        .scrollIndicators(.hidden)
         .marinerScreenBackground()
         .marinerDetailChrome(title: strings.activity.title)
         .task { await store.load(client: client) }
@@ -25,60 +59,71 @@ struct ActivityView: View {
 
     @ViewBuilder
     private var content: some View {
-        if store.isLoading && store.entries.isEmpty {
+        switch presentation {
+        case .loading:
             LoadingStateView(label: strings.common.loading)
-        } else if let error = store.errorMessage, store.entries.isEmpty {
+        case let .failed(error):
             MarinerMessageView(
                 title: strings.activity.couldNotLoad,
                 message: error,
                 actionTitle: strings.common.tryAgain,
                 action: { Task { await store.load(client: client) } }
             )
-        } else if store.entries.isEmpty {
+        case .empty:
             MarinerMessageView(
                 title: strings.activity.emptyTitle,
                 message: strings.activity.emptyMessage
             )
-        } else {
-            VStack(spacing: 8) {
-                ForEach(store.entries) { entry in
-                    HStack(alignment: .top, spacing: 12) {
-                        Image(systemName: iconName(entry.eventName))
-                            .foregroundStyle(MarinerPalette.accent)
-                            .frame(width: 36, height: 36)
-                            .background(
-                                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                    .fill(MarinerPalette.accent.opacity(0.12))
-                            )
-                            .accessibilityHidden(true)
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(entry.readableName)
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(MarinerPalette.textFoam)
-                                .lineLimit(2)
-                            Text(entry.createdDate, style: .relative)
-                                .font(.caption)
-                                .foregroundStyle(MarinerPalette.textMuted)
-                        }
-                        Spacer(minLength: 0)
+        case .entries:
+            entriesContent
+        }
+    }
+
+    @ViewBuilder
+    private var entriesContent: some View {
+        VStack(spacing: 8) {
+            ForEach(store.entries) { entry in
+                HStack(alignment: .top, spacing: 12) {
+                    Image(systemName: iconName(entry.eventName))
+                        .foregroundStyle(MarinerPalette.accent)
+                        .frame(width: 36, height: 36)
+                        .background(
+                            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                .fill(MarinerPalette.accent.opacity(0.12))
+                        )
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(entry.readableName)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(MarinerPalette.textFoam)
+                            .lineLimit(2)
+                        Text(entry.createdDate, style: .relative)
+                            .font(.caption)
+                            .foregroundStyle(MarinerPalette.textMuted)
                     }
-                    .padding(MarinerSpacing.md)
-                    .background(
-                        RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
-                            .fill(MarinerPalette.surfaceContainer)
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
-                            .stroke(MarinerPalette.outlineVariant.opacity(0.35), lineWidth: 1)
-                    )
-                    .accessibilityElement(children: .combine)
+                    Spacer(minLength: 0)
                 }
-                if store.hasMore {
-                    LoadMoreButton(isLoading: store.isLoadingMore) {
-                        Task { await store.loadMore(client: client) }
-                    }
-                    .padding(.top, 6)
+                .padding(MarinerSpacing.md)
+                .background(
+                    RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
+                        .fill(MarinerPalette.surfaceContainer)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
+                        .stroke(MarinerPalette.outlineVariant.opacity(0.35), lineWidth: 1)
+                )
+                .accessibilityElement(children: .combine)
+            }
+            if let loadMoreError = store.loadMoreError {
+                MarinerInlineErrorView(message: loadMoreError) {
+                    Task { await store.loadMore(client: client) }
                 }
+                .padding(.top, 6)
+            } else if store.hasMore {
+                LoadMoreButton(isLoading: store.isLoadingMore) {
+                    Task { await store.loadMore(client: client) }
+                }
+                .padding(.top, 6)
             }
         }
     }
