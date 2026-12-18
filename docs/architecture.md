@@ -305,6 +305,23 @@ The server rewrites artwork URLs to local `/api/v1/...` routes, so
 URLs inside the configured scheme, host, port and mount. Third-party artwork
 gets no credentials. The app disables the shared HTTP cache and retires
 decoded artwork and pending work when the login identity changes.
+Image responses are streamed through a byte ceiling instead of being buffered
+unbounded first: 10 MiB for cards and backdrops (matching the server's origin
+image cap) and 32 MiB for generated trickplay sheets. Oversized success
+responses are cancelled without retry; oversized error bodies still map from
+their HTTP status. Redirects keep credentials only after the same scope check
+and restore headers stripped by URLSession only for in-scope destinations.
+
+`ArtworkImageLoader` bounds in-flight work with a four-slot FIFO window and
+retires cancelled or superseded work without exceeding that window. Requests
+for the same namespace, rendition and path share one in-flight load; cancelling
+one consumer leaves the shared load alive until the last consumer cancels.
+Switching login identity synchronously fences old callbacks, cancels old work
+and clears the cache. The decoder serializes decode work, downsamples cards to
+800 pixels and backdrops to 1920 pixels, keeps trickplay sheets at their
+original dimensions for manifest coordinates, rejects source images above 64
+million pixels, caps payload bytes per rendition and uses a 64 MiB cost-bounded
+cache that skips individual entries larger than the total budget.
 
 ## Design system and themes
 
