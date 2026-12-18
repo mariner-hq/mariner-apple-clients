@@ -32,6 +32,10 @@ private func entries(_ id: String) -> String {
     #"{"items":[{"kind":"movie","item":\#(media(id))}],"people":[],"total":3,"limit":1,"offset":0}"#
 }
 
+private func emptyEntries() -> String {
+    #"{"items":[],"people":[],"total":0,"limit":1,"offset":0}"#
+}
+
 private func feed(_ id: String) -> String {
     #"{"libraries":[],"featured":[],"continue_watching":[],"up_next":[],"favorites":[\#(media(id))],"recently_added":[]}"#
 }
@@ -189,6 +193,290 @@ struct StoreRequestOwnershipTests {
         await task.value
         #expect(!store.authExpired && store.errorMessage == nil)
         #expect(store.results?.items.map(\.id) == ["fresh"])
+    }
+
+    @Test("BrowseStore leaves a superseded sort load unable to publish any outcome",
+          arguments: [200, 401, 422])
+    func browseSortOwnership(status: Int) async {
+        let store = BrowseStore(scope: .all)
+        let stub = StubSession { _ in .init(json: entries("cached")) }
+        defer { stub.invalidate() }
+        let client = client(stub)
+        await store.load(client: client)
+        let old = ResponseBarrier()
+        stub.setHandler { _ in old.hold(.init(status: status, json: entries("stale"))) }
+        let stale = Task { await store.setSort(.addedDesc, client: client) }
+        await old.waitForRequest()
+        stub.setHandler { _ in .init(json: entries("new")) }
+        await store.setSort(.titleDesc, client: client)
+        old.release()
+        await stale.value
+        #expect(store.sort == .titleDesc)
+        #expect(store.items.map(\.id) == ["new"])
+        #expect(store.total == 3)
+        #expect(store.hasLoaded && store.hasMore)
+        #expect(!store.isLoading && !store.isLoadingMore)
+        #expect(!store.authExpired)
+        #expect(store.errorMessage == nil && store.loadMoreError == nil)
+    }
+
+    @Test("BrowseStore filter replacement fences the in-flight sort page",
+          arguments: [200, 401, 422])
+    func browseFilterOwnership(status: Int) async {
+        let store = BrowseStore(scope: .all)
+        let old = ResponseBarrier()
+        let stub = StubSession { _ in old.hold(.init(status: status, json: entries("stale"))) }
+        defer { stub.invalidate() }
+        let client = client(stub)
+        let stale = Task { await store.setSort(.addedDesc, client: client) }
+        await old.waitForRequest()
+        stub.setHandler { _ in .init(json: entries("filtered")) }
+        await store.setFilter(BrowseFilter(watched: true), client: client)
+        old.release()
+        await stale.value
+        #expect(store.sort == .addedDesc)
+        #expect(store.filter.watched == true)
+        #expect(store.items.map(\.id) == ["filtered"])
+        #expect(store.hasLoaded && store.hasMore)
+        #expect(store.errorMessage == nil && store.loadMoreError == nil)
+        #expect(!store.authExpired && !store.isLoading && !store.isLoadingMore)
+    }
+
+    @Test("a failed sort replacement clears the listing and fences the old page",
+          arguments: [200, 401, 422])
+    func browseSortFailure(status: Int) async {
+        let store = BrowseStore(scope: .all)
+        let stub = StubSession { _ in .init(json: entries("cached")) }
+        defer { stub.invalidate() }
+        let client = client(stub)
+        await store.load(client: client)
+        let old = ResponseBarrier()
+        stub.setHandler { _ in old.hold(.init(status: status, json: entries("stale"))) }
+        let stale = Task { await store.load(client: client) }
+        await old.waitForRequest()
+        stub.setHandler { _ in
+            .init(status: 422, json: #"{"code":"invalid","message":"sort failed"}"#)
+        }
+        await store.setSort(.addedDesc, client: client)
+        #expect(store.sort == .addedDesc)
+        #expect(store.items.isEmpty && store.total == 0)
+        #expect(!store.hasLoaded && !store.hasMore)
+        #expect(store.errorMessage == "sort failed")
+        #expect(!store.authExpired && !store.isLoading && !store.isLoadingMore)
+        old.release()
+        await stale.value
+        #expect(store.items.isEmpty && !store.hasMore)
+        #expect(store.errorMessage == "sort failed")
+        #expect(!store.authExpired && !store.isLoading && !store.isLoadingMore)
+    }
+
+    @Test("a failed refresh keeps the current page and fences the replaced response",
+          arguments: [200, 401, 422])
+    func browseRefreshFailureOwnership(status: Int) async {
+        let store = BrowseStore(scope: .all)
+        let stub = StubSession { _ in .init(json: entries("cached")) }
+        defer { stub.invalidate() }
+        let client = client(stub)
+        await store.load(client: client)
+        let old = ResponseBarrier()
+        stub.setHandler { _ in old.hold(.init(status: status, json: entries("stale"))) }
+        let stale = Task { await store.load(client: client) }
+        await old.waitForRequest()
+        stub.setHandler { _ in
+            .init(status: 422, json: #"{"code":"invalid","message":"refresh failed"}"#)
+        }
+        await store.load(client: client)
+        old.release()
+        await stale.value
+        #expect(store.items.map(\.id) == ["cached"])
+        #expect(store.total == 3 && store.hasLoaded && store.hasMore)
+        #expect(store.errorMessage == "refresh failed")
+        #expect(store.loadMoreError == nil)
+        #expect(!store.authExpired && !store.isLoading && !store.isLoadingMore)
+    }
+
+    @Test("a refresh supersedes an in-flight browse page", arguments: [200, 401, 422])
+    func browseRefreshOwnership(status: Int) async {
+        let store = BrowseStore(scope: .all)
+        let stub = StubSession { _ in .init(json: entries("first")) }
+        defer { stub.invalidate() }
+        let client = client(stub)
+        await store.load(client: client)
+        let old = ResponseBarrier()
+        stub.setHandler { _ in old.hold(.init(status: status, json: entries("stale"))) }
+        let page = Task { await store.loadMore(client: client) }
+        await old.waitForRequest()
+        stub.setHandler { _ in .init(json: entries("refreshed")) }
+        await store.load(client: client)
+        #expect(!store.isLoadingMore)
+        old.release()
+        await page.value
+        #expect(store.items.map(\.id) == ["refreshed"])
+        #expect(store.total == 3 && store.hasLoaded && store.hasMore)
+        #expect(store.errorMessage == nil && store.loadMoreError == nil)
+        #expect(!store.authExpired && !store.isLoading && !store.isLoadingMore)
+    }
+
+    @Test("a cancelled browse refresh keeps the populated page and clears no data")
+    func browseRefreshCancellation() async {
+        let store = BrowseStore(scope: .all)
+        let stub = StubSession { _ in .init(json: entries("cached")) }
+        defer { stub.invalidate() }
+        let client = client(stub)
+        await store.load(client: client)
+        let barrier = ResponseBarrier()
+        stub.setHandler { _ in barrier.hold(.init(json: entries("cancelled"))) }
+        let refresh = Task { await store.load(client: client) }
+        await barrier.waitForRequest()
+        refresh.cancel()
+        barrier.release()
+        await refresh.value
+        #expect(store.items.map(\.id) == ["cached"])
+        #expect(store.total == 3 && store.hasLoaded && store.hasMore)
+        #expect(store.errorMessage == nil && store.loadMoreError == nil)
+        #expect(!store.authExpired && !store.isLoading && !store.isLoadingMore)
+    }
+
+    @Test("an initial home load cannot publish after a newer refresh",
+          arguments: [200, 401, 422])
+    func homeInitialLoadOwnership(status: Int) async {
+        let store = HomeStore()
+        let old = ResponseBarrier()
+        let stub = StubSession { _ in old.hold(.init(status: status, json: feed("old"))) }
+        defer { stub.invalidate() }
+        let client = client(stub)
+        let initial = Task { await store.load(client: client) }
+        await old.waitForRequest()
+        if case .loading = store.state {} else {
+            Issue.record("Expected the initial home load to be loading")
+        }
+        stub.setHandler { _ in .init(json: feed("new")) }
+        await store.refresh(client: client)
+        old.release()
+        await initial.value
+        guard case let .loaded(response) = store.state else {
+            Issue.record("Expected the newer refresh to stay loaded")
+            return
+        }
+        #expect(response.favorites.first?.id == "new")
+        #expect(!store.authExpired)
+    }
+
+    @Test("a newer home unauthorized stays flagged after a stale success arrives")
+    func homeUnauthorizedOwnership() async {
+        let store = HomeStore()
+        let stub = StubSession { _ in .init(json: feed("cached")) }
+        defer { stub.invalidate() }
+        let client = client(stub)
+        await store.load(client: client)
+        let old = ResponseBarrier()
+        stub.setHandler { _ in old.hold(.init(json: feed("stale"))) }
+        let stale = Task { await store.refresh(client: client) }
+        await old.waitForRequest()
+        stub.setHandler { _ in
+            .init(status: 401, json: #"{"code":"unauthorized","message":"expired"}"#)
+        }
+        await store.refresh(client: client)
+        #expect(store.authExpired)
+        old.release()
+        await stale.value
+        guard case let .loaded(response) = store.state else {
+            Issue.record("Expected the cached feed to remain loaded")
+            return
+        }
+        #expect(response.favorites.first?.id == "cached")
+        #expect(store.authExpired)
+    }
+
+    @Test("a cancelled home refresh keeps the loaded feed")
+    func homeRefreshCancellation() async {
+        let store = HomeStore()
+        let stub = StubSession { _ in .init(json: feed("cached")) }
+        defer { stub.invalidate() }
+        let client = client(stub)
+        await store.load(client: client)
+        let barrier = ResponseBarrier()
+        stub.setHandler { _ in barrier.hold(.init(json: feed("cancelled"))) }
+        let refresh = Task { await store.refresh(client: client) }
+        await barrier.waitForRequest()
+        refresh.cancel()
+        barrier.release()
+        await refresh.value
+        guard case let .loaded(response) = store.state else {
+            Issue.record("Expected the loaded feed to survive cancellation")
+            return
+        }
+        #expect(response.favorites.first?.id == "cached")
+        #expect(!store.authExpired)
+    }
+
+    @Test("a browse empty page fences a superseded failure", arguments: [401, 422])
+    func browseEmptySuccessOwnership(status: Int) async {
+        let store = BrowseStore(scope: .all)
+        let old = ResponseBarrier()
+        let stub = StubSession { _ in old.hold(.init(status: status, json: entries("stale"))) }
+        defer { stub.invalidate() }
+        let client = client(stub)
+        let stale = Task { await store.load(client: client) }
+        await old.waitForRequest()
+        stub.setHandler { _ in .init(json: emptyEntries()) }
+        await store.load(client: client)
+        old.release()
+        await stale.value
+        #expect(store.items.isEmpty && store.total == 0)
+        #expect(store.hasLoaded && !store.hasMore)
+        #expect(store.errorMessage == nil && store.loadMoreError == nil)
+        #expect(!store.authExpired && !store.isLoading && !store.isLoadingMore)
+    }
+
+    @Test("a newer home failure stays failed when a stale load succeeds",
+          arguments: [200, 401, 422])
+    func homeFailureOwnership(status: Int) async {
+        let store = HomeStore()
+        let old = ResponseBarrier()
+        let stub = StubSession { _ in old.hold(.init(status: status, json: feed("old"))) }
+        defer { stub.invalidate() }
+        let client = client(stub)
+        let initial = Task { await store.load(client: client) }
+        await old.waitForRequest()
+        stub.setHandler { _ in
+            .init(status: 422, json: #"{"code":"invalid","message":"new failure"}"#)
+        }
+        await store.refresh(client: client)
+        old.release()
+        await initial.value
+        guard case let .failed(message) = store.state else {
+            Issue.record("Expected the newer failure to stay failed")
+            return
+        }
+        #expect(message == "new failure")
+        #expect(!store.authExpired)
+    }
+
+    @Test("a loaded home keeps its feed after a failed refresh and a stale reply",
+          arguments: [200, 401])
+    func homeLoadedRefreshFailureOwnership(status: Int) async {
+        let store = HomeStore()
+        let stub = StubSession { _ in .init(json: feed("cached")) }
+        defer { stub.invalidate() }
+        let client = client(stub)
+        await store.load(client: client)
+        let old = ResponseBarrier()
+        stub.setHandler { _ in old.hold(.init(status: status, json: feed("stale"))) }
+        let stale = Task { await store.refresh(client: client) }
+        await old.waitForRequest()
+        stub.setHandler { _ in
+            .init(status: 422, json: #"{"code":"invalid","message":"refresh failed"}"#)
+        }
+        await store.refresh(client: client)
+        old.release()
+        await stale.value
+        guard case let .loaded(response) = store.state else {
+            Issue.record("Expected the cached feed to remain loaded")
+            return
+        }
+        #expect(response.favorites.first?.id == "cached")
+        #expect(!store.authExpired)
     }
 
     @Test("a failed filter replacement cannot page into the previous listing")
