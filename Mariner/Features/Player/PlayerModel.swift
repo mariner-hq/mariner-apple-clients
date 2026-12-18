@@ -41,7 +41,7 @@ final class PlayerModel {
     @ObservationIgnored private(set) var settings = PlaybackPreferences()
     @ObservationIgnored private var offlineItem: MediaItem?
     @ObservationIgnored private var offlineURL: URL?
-    @ObservationIgnored private var isOfflinePlayback = false
+    private var isOfflinePlayback: Bool { offlineURL != nil }
     @ObservationIgnored private var pendingStartPlan: PlaybackPlan?
     @ObservationIgnored private var pendingStartClient: MarinerClient?
     @ObservationIgnored private var pendingStartDuration: Double = 0
@@ -170,13 +170,12 @@ final class PlayerModel {
         pendingStartDuration = 0
         offlineItem = nil
         offlineURL = nil
-        isOfflinePlayback = false
         await engine.prepareForLoad(itemId: itemId)
         guard isCurrent(generation) else { return nil }
         // Keep the previous service only long enough for prepareForLoad to
         // persist an online session's final position. Each load installs the
         // service it actually needs (none for local playback).
-        engine.configure(service: nil)
+        engine.clearService()
         self.client = nil
         self.itemId = itemId
         return generation
@@ -219,7 +218,7 @@ final class PlayerModel {
     func retry(client: MarinerClient) async {
         guard !engine.isTornDown else { return }
         if let offlineItem, let offlineURL {
-            await loadOffline(item: offlineItem, localURL: offlineURL, client: client)
+            await loadOffline(item: offlineItem, localURL: offlineURL)
         } else {
             await load(itemId: itemId, client: client)
         }
@@ -228,11 +227,10 @@ final class PlayerModel {
     /// Plays a locally saved copy without touching the network. The engine has
     /// no service and no client is retained, so observers, ticks, dismissal and
     /// retries stay on the local file.
-    func loadOffline(item: MediaItem, localURL: URL, client: MarinerClient) async {
+    func loadOffline(item: MediaItem, localURL: URL) async {
         guard await prepare(itemId: item.id) != nil else { return }
         offlineItem = item
         offlineURL = localURL
-        isOfflinePlayback = true
         self.item = item
         configureSystemIntegration()
         await engine.startOffline(

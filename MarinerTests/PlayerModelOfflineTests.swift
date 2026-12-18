@@ -1,7 +1,6 @@
 import AVFoundation
 import Foundation
 import MarinerKit
-import Synchronization
 import Testing
 @testable import Mariner
 
@@ -24,13 +23,11 @@ struct PlayerModelOfflineTests {
     @Test("local playback sends no progress or media requests across ticks, retry, end and dismissal")
     func offlinePlaybackIsolation() async throws {
         defer {
-            RecordingURLProtocol.reset()
             try? FileManager.default.removeItem(at: url)
         }
         try writeSilence()
-        RecordingURLProtocol.reset()
         let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [RecordingURLProtocol.self]
+        configuration.protocolClasses = [UnexpectedPlaybackRequest.self]
         let session = URLSession(configuration: configuration)
         defer { session.invalidateAndCancel() }
         let baseURL = try #require(URL(string: "https://mariner.test"))
@@ -44,15 +41,14 @@ struct PlayerModelOfflineTests {
         let model = PlayerModel()
         defer { model.tearDown() }
 
-        await model.loadOffline(item: item, localURL: url, client: client)
+        await model.loadOffline(item: item, localURL: url)
         #expect(model.engine.sourceKind == .offline)
-        #expect(RecordingURLProtocol.requests().isEmpty)
 
         await model.engine.handle(.itemStatus(.readyToPlay, message: nil))
         await model.engine.handle(.timeControl(.playing))
         await model.engine.handle(.timeMoved(1))
         await model.engine.handle(.timeMoved(3))
-        #expect(RecordingURLProtocol.requests().isEmpty)
+        await model.selectSubtitle("remote", client: client)
         #expect(!model.authExpired)
 
         await model.retry(client: client)
@@ -60,44 +56,21 @@ struct PlayerModelOfflineTests {
         await model.engine.handle(.itemStatus(.readyToPlay, message: nil))
         await model.engine.handle(.timeMoved(2))
         await model.engine.handle(.reachedEnd)
-        #expect(RecordingURLProtocol.requests().isEmpty)
         #expect(!model.authExpired)
 
         model.tearDown()
-        #expect(RecordingURLProtocol.requests().isEmpty)
+        #expect(model.engine.isTornDown)
     }
 }
 
-private final class RecordingURLProtocol: URLProtocol {
-    private static let recorded = Mutex<[String]>([])
-
-    static func requests() -> [String] {
-        recorded.withLock { $0 }
-    }
-
-    static func reset() {
-        recorded.withLock { $0 = [] }
-    }
-
+private final class UnexpectedPlaybackRequest: URLProtocol {
     override class func canInit(with request: URLRequest) -> Bool { true }
 
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
     override func startLoading() {
-        let method = request.httpMethod ?? "GET"
-        let path = request.url?.absoluteString ?? ""
-        Self.recorded.withLock { $0.append("\(method) \(path)") }
-        let responseURL = request.url ?? URL(fileURLWithPath: "/")
-        let response = HTTPURLResponse(
-            url: responseURL,
-            statusCode: 401,
-            httpVersion: "HTTP/1.1",
-            headerFields: nil
-        )
-        if let response {
-            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-        }
-        client?.urlProtocolDidFinishLoading(self)
+        Issue.record("Unexpected API request during local playback")
+        client?.urlProtocol(self, didFailWithError: URLError(.unsupportedURL))
     }
 
     override func stopLoading() {}

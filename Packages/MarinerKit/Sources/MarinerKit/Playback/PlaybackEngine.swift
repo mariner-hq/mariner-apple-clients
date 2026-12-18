@@ -60,8 +60,13 @@ public final class PlaybackEngine {
     public var playerSeconds: Double { player.currentTimeSeconds }
     public var hasPlayerItem: Bool { player.hasItem }
 
-    public func configure(service: (any PlaybackService)?) {
+    public func configure(service: any PlaybackService) {
         self.service = service
+    }
+
+    /// Disconnect the previous account's service after preparing a local load.
+    public func clearService() {
+        service = nil
     }
 
     // MARK: - Lifecycle
