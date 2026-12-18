@@ -14,6 +14,8 @@ struct AppearanceRequests {
         return id
     }
 
+    var isPending: Bool { active != nil }
+
     func accepts(_ id: UUID) -> Bool {
         owns(id) && !Task.isCancelled
     }

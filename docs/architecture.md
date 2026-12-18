@@ -275,8 +275,11 @@ client on launch and session transitions. Appearance changes update environment
 values without replacing the shell, whose identity is the login ID. A failed
 boot fetch never breaks the UI. Account waits for the session's first boot
 resolution (or failed-open compatibility state) before loading the catalog or
-offering selections; catalog loads and selections wait on that same boot
-boundary and cancel cleanly on task cancellation or session rebind. Account
+offering selections; first catalog or selection access starts a missing boot
+and concurrent callers join the pending one. Catalog loads and selections wait
+on that same boot boundary, cancel cleanly on task cancellation or session
+rebind, and a cancelled boot stays unsettled so a later retry resolves the
+engine flag. Account
 shows an Appearance picker backed by `GET /api/v1/themes` when the engine is
 enabled; its checkmark reflects the profile's saved override against the
 store's own catalog (falling back to Server default when none is saved or the

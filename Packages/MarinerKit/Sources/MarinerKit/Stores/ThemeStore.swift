@@ -28,6 +28,7 @@ public final class ThemeStore {
     @ObservationIgnored private var boot = AppearanceRequests()
     @ObservationIgnored private var listing = AppearanceRequests()
     @ObservationIgnored private var bootWaiters: [UUID: CheckedContinuation<Void, Error>] = [:]
+    @ObservationIgnored var onBootWaiterRegistered: (() -> Void)?
 
     private let fetchBoot: @Sendable (MarinerClient) async throws -> ThemeBootPayload
     private let fetchCatalog: @Sendable (MarinerClient) async throws -> [ThemeSummary]
@@ -106,37 +107,51 @@ public final class ThemeStore {
         return .profileOverride(id: profileThemeID)
     }
 
-    public func load(client: MarinerClient) async {
-        guard session.accept(client, onChange: reset), let id = boot.begin() else { return }
-        defer {
-            if boot.owns(id) {
-                boot.finish(id)
-                if !isBootSettled { settleBoot() }
-            }
-        }
-        await refresh(client: client, request: id)
+    private enum BootOutcome {
+        case resolved
+        case unavailable
+        case cancelled
+        case superseded
     }
 
-    private func refresh(client: MarinerClient, request: UUID) async {
+    public func load(client: MarinerClient) async {
+        guard session.accept(client, onChange: reset), let id = boot.begin() else { return }
+        let outcome = await refresh(client: client, request: id)
+        guard boot.owns(id) else { return }
+        boot.finish(id)
+        switch outcome {
+        case .resolved, .unavailable:
+            if !isBootSettled { settleBoot() }
+        case .cancelled:
+            failBootWaiters()
+        case .superseded:
+            break
+        }
+    }
+
+    private func refresh(client: MarinerClient, request: UUID) async -> BootOutcome {
         isLoading = true
         errorMessage = nil
         defer { if boot.owns(request) { isLoading = false } }
         do {
             let payload = try await fetchBoot(client)
-            guard boot.accepts(request) else { return }
+            guard boot.owns(request) else { return .superseded }
+            guard !Task.isCancelled else { return .cancelled }
             apply(payload.theme, engineEnabled: payload.engineEnabled)
+            return .resolved
         } catch {
-            guard boot.accepts(request) else { return }
+            if Task.isCancelled || error is CancellationError { return .cancelled }
+            guard boot.owns(request) else { return .superseded }
             // A missing boot script must never break the app: keep the current
-            // (or embedded default) palette.
+            // (or embedded default) palette and settle open for compatibility.
             errorMessage = error.localizedDescription
+            return .unavailable
         }
     }
 
     public func loadCatalog(client: MarinerClient) async {
-        guard session.accept(client, onChange: reset) else { return }
         do {
-            try await waitForBootSettled()
+            try await ensureBoot(client: client)
         } catch {
             return
         }
@@ -161,13 +176,12 @@ public final class ThemeStore {
     }
 
     /// Saves the profile theme override, reloads the boot payload and returns
-    /// the updated profile so the session cache stays current. The save waits
-    /// for the session boot boundary so an early tap cannot supersede boot; a
+    /// the updated profile so the session cache stays current. First access
+    /// starts a missing boot so the save never races an unresolved flag; a
     /// disabled engine ignores profile themes, so no request is issued.
     public func selectTheme(id: String?, client: MarinerClient) async throws -> UserProfile {
-        guard session.accept(client, onChange: reset) else { throw CancellationError() }
         do {
-            try await waitForBootSettled()
+            try await ensureBoot(client: client)
         } catch {
             throw CancellationError()
         }
@@ -179,12 +193,20 @@ public final class ThemeStore {
         errorMessage = nil
         do {
             let profile = try await client.setTheme(themeId: id)
-            guard boot.accepts(request) else { throw CancellationError() }
-            await refresh(client: client, request: request)
-            guard boot.accepts(request) else { throw CancellationError() }
+            guard boot.owns(request), !Task.isCancelled else { throw CancellationError() }
+            let outcome = await refresh(client: client, request: request)
+            switch outcome {
+            case .resolved, .unavailable:
+                break
+            case .cancelled, .superseded:
+                throw CancellationError()
+            }
+            guard boot.owns(request), !Task.isCancelled else { throw CancellationError() }
             return profile
         } catch {
-            guard boot.accepts(request) else { throw CancellationError() }
+            if Task.isCancelled || error is CancellationError || !boot.owns(request) {
+                throw CancellationError()
+            }
             throw error
         }
     }
@@ -192,8 +214,6 @@ public final class ThemeStore {
     public func reset() {
         boot = AppearanceRequests()
         listing = AppearanceRequests()
-        let waiters = bootWaiters
-        bootWaiters.removeAll()
         isLoading = false
         catalogLoading = false
         errorMessage = nil
@@ -205,9 +225,7 @@ public final class ThemeStore {
         let snapshot = ThemeSnapshot.marinerDark
         publish(snapshot)
         current = snapshot
-        for continuation in waiters.values {
-            continuation.resume(throwing: CancellationError())
-        }
+        failBootWaiters()
     }
 
     private func settleBoot() {
@@ -218,6 +236,33 @@ public final class ThemeStore {
         for continuation in waiters.values {
             continuation.resume()
         }
+    }
+
+    private func failBootWaiters() {
+        let waiters = bootWaiters
+        bootWaiters.removeAll()
+        for continuation in waiters.values {
+            continuation.resume(throwing: CancellationError())
+        }
+    }
+
+    /// Catches the first catalog or selection call up to the session's boot
+    /// boundary, starting boot when none is pending and joining one already in
+    /// flight. A cancelled boot leaves the session unsettled for a later retry.
+    private func ensureBoot(client: MarinerClient) async throws {
+        guard session.accept(client, onChange: reset) else { throw CancellationError() }
+        if isBootSettled { return }
+        if !boot.isPending {
+            await load(client: client)
+            if isBootSettled { return }
+            guard session.accept(client, onChange: reset), !Task.isCancelled else {
+                throw CancellationError()
+            }
+            if !boot.isPending {
+                throw CancellationError()
+            }
+        }
+        try await waitForBootSettled()
     }
 
     private func waitForBootSettled() async throws {
@@ -231,6 +276,7 @@ public final class ThemeStore {
                     continuation.resume()
                 } else {
                     bootWaiters[id] = continuation
+                    onBootWaiterRegistered?()
                 }
             }
         } onCancel: { [weak self] in
