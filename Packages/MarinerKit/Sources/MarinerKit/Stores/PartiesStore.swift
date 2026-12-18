@@ -1,6 +1,14 @@
 import Foundation
 import Observation
 
+private enum PartyDetailFetchOutcome {
+    case fresh(PartyDetail)
+    case unauthorized
+    case gone
+    case failure(String)
+    case cancelled
+}
+
 /// Watch-party list and lobby state. Lobby actions update the detail snapshot;
 /// members follow the same room stream as the live player.
 @MainActor
@@ -22,16 +30,18 @@ public final class PartiesStore {
     @ObservationIgnored private var streamPartyId: String?
     @ObservationIgnored private var roomStream: PartyRoomStream?
     @ObservationIgnored private var streamToken: UUID?
+    @ObservationIgnored private var detailGeneration: UInt64 = 0
 
     public init() {}
 
-    public func startStream(id: String, client: MarinerClient) {
-        startStream(id: id, source: ClientPartyEventSource(client: client))
+    public func startStream(id: String, viewerId: String?, client: MarinerClient) {
+        startStream(id: id, viewerId: viewerId, source: ClientPartyEventSource(client: client))
     }
 
     @discardableResult
     func startStream(
         id: String,
+        viewerId: String? = nil,
         source: any PartyEventSource,
         policy: PartyReconnectPolicy = PartyReconnectPolicy()
     ) -> Task<Void, Never>? {
@@ -45,6 +55,7 @@ public final class PartiesStore {
         let stream = PartyRoomStream(
             partyId: id,
             source: source,
+            viewerId: viewerId,
             policy: policy,
             onEvent: { [weak self] event in
                 guard let self, self.streamToken == token else { return }
@@ -60,7 +71,7 @@ public final class PartiesStore {
             },
             onAccessLost: { [weak self] in
                 guard let self, self.streamToken == token else { return }
-                self.stopStream()
+                self.stopStream(invalidatingRequests: false)
             },
             onRoomRemoved: { [weak self] in
                 guard let self, self.streamToken == token else { return }
@@ -71,12 +82,17 @@ public final class PartiesStore {
         streamTask = Task { [weak self] in
             await stream.run()
             guard self?.roomStream === stream else { return }
-            self?.stopStream()
+            self?.stopStream(invalidatingRequests: false)
         }
         return streamTask
     }
 
     public func stopStream() {
+        stopStream(invalidatingRequests: true)
+    }
+
+    private func stopStream(invalidatingRequests: Bool) {
+        if invalidatingRequests { beginDetailOperation() }
         streamToken = nil
         roomStream?.stop()
         roomStream = nil
@@ -88,7 +104,18 @@ public final class PartiesStore {
 
     private static let roomRemovedReason = "room_removed"
 
+    @discardableResult
+    private func beginDetailOperation() -> UInt64 {
+        detailGeneration &+= 1
+        return detailGeneration
+    }
+
+    private func ownsDetail(_ generation: UInt64) -> Bool {
+        detailGeneration == generation && !Task.isCancelled
+    }
+
     private func finishRoom(id: String?, reason: String) {
+        beginDetailOperation()
         if let id {
             summaries.removeAll { $0.id == id }
         }
@@ -96,7 +123,7 @@ public final class PartiesStore {
         actionError = nil
         endedReason = reason
         loadState.errorMessage = nil
-        stopStream()
+        stopStream(invalidatingRequests: false)
     }
 
     private func apply(_ event: PartyRoomEvent) {
@@ -136,50 +163,62 @@ public final class PartiesStore {
         guard !loadState.isLoading else { return }
         loadState.beginLoad()
         defer { loadState.finishLoad() }
-        do {
-            let fresh = try await client.party(id: id)
-            guard !Task.isCancelled else { return }
+        let generation = beginDetailOperation()
+        let outcome = await fetchDetail(id: id, client: client)
+        guard ownsDetail(generation) else { return }
+        switch outcome {
+        case .cancelled:
+            return
+        case let .fresh(fresh):
             loadState.authExpired = false
             loadState.errorMessage = nil
             detail = fresh
-        } catch MarinerError.unauthorized {
-            guard !Task.isCancelled else { return }
+        case .unauthorized:
             loadState.authExpired = true
             loadState.errorMessage = MarinerError.unauthorized.localizedDescription
-        } catch {
-            guard !Task.isCancelled, !isCancellation(error) else { return }
-            if (error as? MarinerError)?.isPartyUnavailable == true {
-                finishRoom(id: id, reason: Self.roomRemovedReason)
-            } else {
-                loadState.errorMessage = error.localizedDescription
-            }
+        case .gone:
+            finishRoom(id: id, reason: Self.roomRemovedReason)
+        case let .failure(message):
+            loadState.errorMessage = message
         }
     }
 
     public func refreshDetail(id: String, client: MarinerClient) async {
         guard !isActing, endedReason == nil, !isStreaming else { return }
-        do {
-            let fresh = try await client.party(id: id)
-            guard !Task.isCancelled, !isStreaming, endedReason == nil else { return }
+        let generation = beginDetailOperation()
+        let outcome = await fetchDetail(id: id, client: client)
+        guard ownsDetail(generation), !isStreaming, endedReason == nil else { return }
+        switch outcome {
+        case .cancelled:
+            return
+        case let .fresh(fresh):
             detail = fresh
             actionError = nil
-        } catch MarinerError.unauthorized {
-            guard !Task.isCancelled, !isStreaming, endedReason == nil else { return }
+        case .unauthorized:
             loadState.authExpired = true
-        } catch {
-            guard !Task.isCancelled, !isStreaming, endedReason == nil else { return }
-            if isCancellation(error) { return }
-            if (error as? MarinerError)?.isPartyUnavailable == true {
-                finishRoom(id: id, reason: Self.roomRemovedReason)
-            } else {
-                // Keep the last snapshot on transient failures.
-                MarinerLog.party.info("Party detail refresh failed transiently")
-            }
+        case .gone:
+            finishRoom(id: id, reason: Self.roomRemovedReason)
+        case .failure:
+            // Keep the last snapshot on transient failures.
+            MarinerLog.party.info("Party detail refresh failed transiently")
         }
     }
 
-    private func isCancellation(_ error: Error) -> Bool {
-        error is CancellationError || (error as? URLError)?.code == .cancelled
+    private func fetchDetail(id: String, client: MarinerClient) async -> PartyDetailFetchOutcome {
+        do {
+            let fresh = try await client.party(id: id)
+            return Task.isCancelled ? .cancelled : .fresh(fresh)
+        } catch MarinerError.unauthorized {
+            return Task.isCancelled ? .cancelled : .unauthorized
+        } catch {
+            if Task.isCancelled || error is CancellationError || (error as? URLError)?.code == .cancelled {
+                return .cancelled
+            }
+            if (error as? MarinerError)?.isPartyNotFound == true {
+                return .gone
+            }
+            return .failure(error.localizedDescription)
+        }
     }
 
     @discardableResult
@@ -188,9 +227,11 @@ public final class PartiesStore {
         isActing = true
         actionError = nil
         defer { isActing = false }
+        let generation = beginDetailOperation()
         let outcome = await StoreOperation.run {
             try await client.createParty(itemId: itemId)
         }
+        guard ownsDetail(generation) else { return nil }
         guard let created = outcome.applyMutation(to: &loadState) else { return nil }
         detail = created
         summaries.removeAll { $0.id == created.id }
@@ -219,11 +260,13 @@ public final class PartiesStore {
         isActing = true
         actionError = nil
         defer { isActing = false }
+        let generation = beginDetailOperation()
         let outcome = await StoreOperation.run { try await client.leaveParty(id: id) }
+        guard ownsDetail(generation) else { return }
         switch outcome {
         case .success:
-            stopStream()
             detail = nil
+            stopStream()
             loadState.authExpired = false
         case .unauthorized:
             loadState.authExpired = true
@@ -277,7 +320,9 @@ public final class PartiesStore {
         isActing = true
         actionError = nil
         defer { isActing = false }
+        let generation = beginDetailOperation()
         let outcome = await StoreOperation.run { try await action() }
+        guard ownsDetail(generation) else { return }
         switch outcome {
         case let .success(detail):
             self.detail = detail

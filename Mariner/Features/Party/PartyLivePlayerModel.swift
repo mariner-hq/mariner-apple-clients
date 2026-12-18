@@ -28,6 +28,7 @@ final class PartyLivePlayerModel {
     @ObservationIgnored private var roomStream: PartyRoomStream?
     @ObservationIgnored private var streamTask: Task<Void, Never>?
     @ObservationIgnored private var streamID: UUID?
+    @ObservationIgnored private var viewerId: String?
     @ObservationIgnored private var attachmentTask: Task<Void, Never>?
     @ObservationIgnored private var seekTask: Task<Void, Never>?
     @ObservationIgnored private var generation = 0
@@ -70,7 +71,8 @@ final class PartyLivePlayerModel {
     var authExpired: Bool { engine.authExpired }
     var avPlayer: AVPlayer { playbackPlayer.avPlayer }
 
-    func load() async {
+    func load(viewerId: String?) async {
+        self.viewerId = viewerId
         guard !Task.isCancelled, !leftParty else { return }
         stopStream()
         systemIntegration.stop()
@@ -81,6 +83,10 @@ final class PartyLivePlayerModel {
             let fetched = try await client.party(id: partyId)
             guard isCurrent(generation) else { return }
             detail = fetched
+            guard hasSeat(in: fetched) else {
+                engine.fail(message: strings.party.actionFailed)
+                return
+            }
             configureSystemIntegration()
             guard let transport = fetched.transport,
                   let session = transport.session
@@ -176,6 +182,7 @@ final class PartyLivePlayerModel {
         let stream = PartyRoomStream(
             partyId: partyId,
             source: ClientPartyEventSource(client: client),
+            viewerId: viewerId,
             onEvent: { [weak self] event in
                 self?.apply(event, streamID: id)
             },
@@ -189,7 +196,7 @@ final class PartyLivePlayerModel {
                 self?.handleAccessLost(streamID: id)
             },
             onRoomRemoved: { [weak self] in
-                self?.handleAccessLost(streamID: id)
+                self?.handleRoomRemoved(streamID: id)
             }
         )
         roomStream = stream
@@ -204,7 +211,20 @@ final class PartyLivePlayerModel {
         tearDown()
     }
 
+    private func hasSeat(in detail: PartyDetail) -> Bool {
+        guard let viewerId, !viewerId.isEmpty else { return true }
+        return detail.seat(for: viewerId) != nil
+    }
+
     private func handleAccessLost(streamID: UUID) {
+        guard self.streamID == streamID else { return }
+        stopStream()
+        engine.endRoom()
+        engine.fail(message: strings.party.actionFailed)
+        systemIntegration.stop()
+    }
+
+    private func handleRoomRemoved(streamID: UUID) {
         guard self.streamID == streamID else { return }
         stopStream()
         engine.endRoom()
@@ -214,6 +234,10 @@ final class PartyLivePlayerModel {
     private func applyResync(_ fresh: PartyDetail, streamID: UUID) {
         guard self.streamID == streamID, !engine.isTornDown else { return }
         detail = fresh
+        guard hasSeat(in: fresh) else {
+            handleAccessLost(streamID: streamID)
+            return
+        }
         if let transport = fresh.transport {
             sync(transport)
         }
@@ -223,25 +247,37 @@ final class PartyLivePlayerModel {
         guard self.streamID == streamID, !engine.isTornDown else { return }
         switch event {
         case let .updated(state, seats, transport):
-            if let detail {
-                self.detail = detail.merging(
-                    state: state,
-                    seats: seats,
-                    transport: transport,
-                    keepTransport: transport != nil
-                )
+            guard let detail else { return }
+            let updated = detail.merging(
+                state: state,
+                seats: seats,
+                transport: transport,
+                keepTransport: transport != nil
+            )
+            self.detail = updated
+            guard hasSeat(in: updated) else {
+                handleAccessLost(streamID: streamID)
+                return
             }
             if let transport {
                 sync(transport)
             }
         case let .transport(transport):
-            if let detail {
-                self.detail = detail.merging(transport: transport)
+            guard let detail else { return }
+            let updated = detail.merging(transport: transport)
+            self.detail = updated
+            guard hasSeat(in: updated) else {
+                handleAccessLost(streamID: streamID)
+                return
             }
             sync(transport)
         case let .live(transport):
-            if let detail {
-                self.detail = detail.merging(state: "live", transport: transport)
+            guard let detail else { return }
+            let updated = detail.merging(state: "live", transport: transport)
+            self.detail = updated
+            guard hasSeat(in: updated) else {
+                handleAccessLost(streamID: streamID)
+                return
             }
             sync(transport)
         case let .chat(message):

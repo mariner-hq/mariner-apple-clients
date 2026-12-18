@@ -654,9 +654,10 @@ struct PartyRoomStreamTests {
         source.fetchResults = [.success(fresh)]
 
         let store = PartiesStore()
-        await store.startStream(id: "p1", source: source)?.value
+        await store.startStream(id: "p1", viewerId: "u1", source: source)?.value
 
         #expect(store.detail == fresh)
+        #expect(store.detail?.seat(for: "u1") == nil)
         #expect(store.endedReason == nil)
         #expect(!store.isStreaming)
         #expect(!store.authExpired)
@@ -665,9 +666,73 @@ struct PartyRoomStreamTests {
 
         let next = FakePartyEventSource()
         next.streams = [{ fakePartyStream(events: [.ended(reason: "done")]) }]
-        await store.startStream(id: "p1", source: next)?.value
+        await store.startStream(id: "p1", viewerId: "u1", source: next)?.value
         #expect(store.endedReason == "done")
         #expect(!store.isStreaming)
+    }
+
+    @Test("store clears stale membership when a live update drops the viewer seat")
+    func storeUpdatedDropsSeat() async {
+        let source = FakePartyEventSource()
+        source.streams = [{
+            fakePartyStream(events: [
+                .updated(state: "live", seats: [fakePartySeat("u2", name: "Sam")], transport: nil),
+            ])
+        }]
+
+        let lobby = #"{"id":"p1","item_id":"m1","item_title":"Arrival","poster_url":"/poster.jpg","state":"live","created_by":{"user_id":"u1","display_name":"Nour","avatar_key":null},"seats":[{"user_id":"u1","display_name":"Nour","ready":true,"connected":true,"avatar_key":null},{"user_id":"u2","display_name":"Sam","ready":true,"connected":true,"avatar_key":null}],"duration_seconds":600,"recent_chat":[],"transport":null}"#
+        let stub = StubSession { _ in .init(json: lobby) }
+        defer { stub.invalidate() }
+        let client = MarinerClient(
+            baseURL: URL(string: "http://mariner.test:7797")!,
+            token: "token",
+            session: stub.session
+        )
+        let store = PartiesStore()
+        await store.loadDetail(id: "p1", client: client)
+        await store.startStream(id: "p1", viewerId: "u1", source: source)?.value
+
+        #expect(store.detail?.seat(for: "u1") == nil)
+        #expect(store.detail?.seat(for: "u2") != nil)
+        #expect(store.endedReason == nil)
+        #expect(!store.isStreaming)
+        #expect(source.fetchIds.isEmpty)
+        #expect(source.streamIds.count == 1)
+    }
+
+    @Test("a forbidden stream is retried as transient, not treated as a removed room")
+    func forbiddenStreamRetries() async {
+        let source = FakePartyEventSource()
+        let forbidden = MarinerError.server(status: 403, code: "forbidden", message: "Access denied")
+        source.streams = [
+            { fakePartyStream(events: [], error: forbidden) },
+            { fakePartyStream(events: [.ended(reason: "done")]) },
+        ]
+        source.fetchResults = [.failure(forbidden)]
+
+        var sleeps: [Double] = []
+        var removed = 0
+        var accessLost = 0
+        var events: [PartyRoomEvent] = []
+        let stream = PartyRoomStream(
+            partyId: "p1",
+            source: source,
+            onEvent: { events.append($0) },
+            onResync: { _ in },
+            onUnauthorized: {},
+            onAccessLost: { accessLost += 1 },
+            onRoomRemoved: { removed += 1 },
+            sleep: { sleeps.append($0) }
+        )
+
+        await stream.run()
+
+        #expect(sleeps == [1])
+        #expect(removed == 0)
+        #expect(accessLost == 0)
+        #expect(source.streamIds.count == 2)
+        #expect(source.fetchIds.count == 1)
+        #expect(events == [.ended(reason: "done")])
     }
 
     @Test("store marks a removed room ended and stops its stream")

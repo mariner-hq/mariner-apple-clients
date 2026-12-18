@@ -91,6 +91,24 @@ struct FeatureStoreTests {
 
     }
 
+    @Test("Forbidden lobby refresh keeps the snapshot retryable")
+    func partyRefreshForbidden() async {
+        let lobby = #"{"id":"p1","item_id":"m1","item_title":"Arrival","poster_url":"/art.jpg","state":"lobby","created_by":{"user_id":"u1","display_name":"Nour","avatar_key":null},"seats":[{"user_id":"u1","display_name":"Nour","ready":false,"connected":true,"avatar_key":null}],"duration_seconds":6960,"recent_chat":[],"transport":null}"#
+        let stub = StubSession { _ in .init(json: lobby) }
+        defer { stub.invalidate() }
+        let store = PartiesStore()
+        let mariner = client(stub)
+        await store.loadDetail(id: "p1", client: mariner)
+        stub.setHandler { _ in
+            .init(status: 403, json: #"{"code":"forbidden","message":"Access denied"}"#)
+        }
+        await store.refreshDetail(id: "p1", client: mariner)
+        #expect(store.detail?.id == "p1")
+        #expect(store.endedReason == nil)
+        #expect(store.errorMessage == nil)
+        #expect(!store.authExpired)
+    }
+
     @Test("ActivityStore keeps entries and retries pagination failures inline")
     func activityPaginationRetry() async {
         let page0 = #"{"items":[{"id":"a1","event_name":"library.scan_completed","event_data":{},"created_at":1700000000}],"total":2}"#
