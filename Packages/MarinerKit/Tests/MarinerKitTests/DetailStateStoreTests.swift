@@ -2,28 +2,6 @@ import Foundation
 import Testing
 @testable import MarinerKit
 
-private struct DetailResponseBarrier: Sendable {
-    private let started = AsyncStream<Void>.makeStream()
-    private let released = AsyncStream<Void>.makeStream()
-
-    func hold(_ response: MockURLProtocol.Stub) -> MockURLProtocol.Stub {
-        var stub = response
-        stub.beforeDelivery = {
-            started.continuation.finish()
-            for await _ in released.stream {}
-        }
-        return stub
-    }
-
-    func waitForRequest() async {
-        for await _ in started.stream {}
-    }
-
-    func release() {
-        released.continuation.finish()
-    }
-}
-
 private func itemJSON(_ id: String, title: String = "Film", favorited: Bool = false) -> String {
     #"{"id":"\#(id)","library_id":"lib","title":"\#(title)","favorited":\#(favorited)}"#
 }
@@ -67,6 +45,13 @@ struct DetailStateStoreTests {
             token: "token",
             session: stub.session
         )
+    }
+
+    private func yieldUntil(_ condition: () -> Bool) async {
+        for _ in 0..<1000 {
+            if condition() { return }
+            await Task.yield()
+        }
     }
 
     @Test("ItemDetailStore retries initial failure and supplemental technical info")
@@ -210,7 +195,7 @@ struct DetailStateStoreTests {
 
     @Test("ItemDetailStore ignores a superseded item load", arguments: [200, 401, 422])
     func itemStaleRequest(status: Int) async {
-        let barrier = DetailResponseBarrier()
+        let barrier = ResponseBarrier()
         let stub = StubSession { request in
             let path = request.url?.path ?? ""
             if path.hasSuffix("/technical-info") {
@@ -246,7 +231,7 @@ struct DetailStateStoreTests {
     @Test("ItemDetailStore ignores a late 401 from a superseded refresh")
     func itemStaleRefresh() async {
         let log = RequestLog()
-        let barrier = DetailResponseBarrier()
+        let barrier = ResponseBarrier()
         let stub = StubSession { request in
             log.append(request)
             let path = request.url?.path ?? ""
@@ -280,7 +265,7 @@ struct DetailStateStoreTests {
 
     @Test("ItemDetailStore ignores a stale favorite mutation after switching items")
     func itemStaleFavorite() async {
-        let barrier = DetailResponseBarrier()
+        let barrier = ResponseBarrier()
         let stub = StubSession { request in
             let path = request.url?.path ?? ""
             if path.hasSuffix("/technical-info") {
@@ -315,6 +300,156 @@ struct DetailStateStoreTests {
         #expect(!store.isUpdatingFavorite)
         #expect(!store.authExpired)
         #expect(store.favoriteError == nil)
+    }
+
+    @Test("ItemDetailStore shows the item before optional technical info finishes")
+    func itemShowsBeforeTechnicalInfo() async {
+        let barrier = ResponseBarrier()
+        let stub = StubSession { request in
+            if request.url?.path.hasSuffix("/technical-info") == true {
+                return barrier.hold(.init(json: technicalJSON))
+            }
+            return .init(json: itemJSON("m1", title: "Blue Hour"))
+        }
+        defer { stub.invalidate() }
+        let store = ItemDetailStore()
+        let mariner = client(stub)
+        let task = Task { await store.load(itemId: "m1", client: mariner) }
+        await barrier.waitForRequest()
+        await yieldUntil { store.state.value != nil }
+        #expect(store.state.value?.title == "Blue Hour")
+        #expect(store.technicalInfo == nil)
+        barrier.release()
+        await task.value
+        #expect(store.state.value?.title == "Blue Hour")
+        #expect(store.technicalInfo?.probeState == "ok")
+    }
+
+    @Test("ItemDetailStore honors technical 401 when the primary item fails")
+    func itemTechnicalUnauthorizedWhenPrimaryFails() async {
+        let stub = StubSession { request in
+            if request.url?.path.hasSuffix("/technical-info") == true {
+                return .init(status: 401, json: unauthorizedJSON)
+            }
+            return .init(status: 422, json: #"{"code":"invalid","message":"item invalid"}"#)
+        }
+        defer { stub.invalidate() }
+        let store = ItemDetailStore()
+        await store.load(itemId: "m1", client: client(stub))
+        guard case let .failed(message) = store.state else {
+            Issue.record("Expected primary item failure")
+            return
+        }
+        #expect(message == "item invalid")
+        #expect(store.errorMessage == "item invalid")
+        #expect(store.authExpired)
+        #expect(!store.isLoading)
+    }
+
+    @Test("ItemDetailStore ignores a stale technical 401 after switching items")
+    func itemStaleTechnicalUnauthorized() async {
+        let barrier = ResponseBarrier()
+        let stub = StubSession { request in
+            let path = request.url?.path ?? ""
+            if path.hasSuffix("/technical-info") {
+                if path.contains("/items/old/") {
+                    return .init(status: 401, json: unauthorizedJSON)
+                }
+                return .init(json: technicalJSON)
+            }
+            if path == "/api/v1/items/old" {
+                return barrier.hold(.init(json: itemJSON("old")))
+            }
+            return .init(json: itemJSON("new"))
+        }
+        defer { stub.invalidate() }
+        let store = ItemDetailStore()
+        let mariner = client(stub)
+        let oldTask = Task { await store.load(itemId: "old", client: mariner) }
+        await barrier.waitForRequest()
+        await store.load(itemId: "new", client: mariner)
+        #expect(store.state.value?.id == "new")
+        #expect(store.technicalInfo?.probeState == "ok")
+        #expect(!store.authExpired)
+        barrier.release()
+        await oldTask.value
+        #expect(store.state.value?.id == "new")
+        #expect(!store.authExpired)
+    }
+
+    @Test("ItemDetailStore same-item refresh preserves an in-flight favorite mutation")
+    func itemRefreshPreservesInFlightFavorite() async {
+        let barrier = ResponseBarrier()
+        let stub = StubSession { request in
+            let path = request.url?.path ?? ""
+            if path.hasSuffix("/technical-info") { return .init(json: technicalJSON) }
+            if path == "/api/v1/favorites/m1" && request.httpMethod == "PUT" {
+                return barrier.hold(.init(status: 204, headers: [:], body: Data()))
+            }
+            return .init(json: itemJSON("m1", favorited: false))
+        }
+        defer { stub.invalidate() }
+        let store = ItemDetailStore()
+        let mariner = client(stub)
+        await store.load(itemId: "m1", client: mariner)
+        #expect(!store.isFavorite)
+
+        let toggle = Task { await store.toggleFavorite(client: mariner) }
+        await barrier.waitForRequest()
+        #expect(store.isUpdatingFavorite && store.isFavorite)
+        await store.load(itemId: "m1", client: mariner, force: true)
+        #expect(store.isFavorite)
+        #expect(store.isUpdatingFavorite)
+        #expect(store.favoriteError == nil)
+        #expect(store.state.value?.id == "m1")
+
+        barrier.release()
+        await toggle.value
+        #expect(store.isFavorite)
+        #expect(!store.isUpdatingFavorite)
+        #expect(store.favoriteError == nil)
+
+        await store.load(itemId: "m1", client: mariner, force: true)
+        #expect(store.isFavorite)
+        #expect(store.favoriteError == nil)
+    }
+
+    @Test("ItemDetailStore same-item refresh preserves a failed favorite mutation and error")
+    func itemRefreshPreservesFavoriteError() async {
+        let barrier = ResponseBarrier()
+        let stub = StubSession { request in
+            let path = request.url?.path ?? ""
+            if path.hasSuffix("/technical-info") { return .init(json: technicalJSON) }
+            if path == "/api/v1/favorites/m1" && request.httpMethod == "PUT" {
+                return barrier.hold(
+                    .init(status: 422, json: #"{"code":"invalid","message":"favorite rejected"}"#)
+                )
+            }
+            return .init(json: itemJSON("m1", favorited: false))
+        }
+        defer { stub.invalidate() }
+        let store = ItemDetailStore()
+        let mariner = client(stub)
+        await store.load(itemId: "m1", client: mariner)
+        let toggle = Task { await store.toggleFavorite(client: mariner) }
+        await barrier.waitForRequest()
+        #expect(store.isFavorite && store.isUpdatingFavorite)
+        await store.load(itemId: "m1", client: mariner, force: true)
+        #expect(store.isFavorite)
+        #expect(store.isUpdatingFavorite)
+        #expect(store.favoriteError == nil)
+
+        barrier.release()
+        await toggle.value
+        #expect(!store.isFavorite)
+        #expect(!store.isUpdatingFavorite)
+        #expect(store.favoriteError == "favorite rejected")
+
+        await store.load(itemId: "m1", client: mariner, force: true)
+        #expect(!store.isFavorite)
+        #expect(store.favoriteError == "favorite rejected")
+        #expect(store.errorMessage == nil)
+        #expect(!store.authExpired)
     }
 
     @Test("ShowDetailStore retries failures and preserves loaded content on refresh")
@@ -375,7 +510,7 @@ struct DetailStateStoreTests {
 
     @Test("ShowDetailStore ignores a superseded show load", arguments: [200, 401, 422])
     func showStaleRequest(status: Int) async {
-        let barrier = DetailResponseBarrier()
+        let barrier = ResponseBarrier()
         let stub = StubSession { request in
             let path = request.url?.path ?? ""
             if path == "/api/v1/shows/old" {
@@ -632,7 +767,7 @@ struct DetailStateStoreTests {
     @Test("SeasonDetailStore ignores a superseded refresh", arguments: [200, 401, 422])
     func seasonStaleRefresh(status: Int) async {
         let log = RequestLog()
-        let barrier = DetailResponseBarrier()
+        let barrier = ResponseBarrier()
         let stub = StubSession { request in
             log.append(request)
             let path = request.url?.path ?? ""
@@ -680,7 +815,7 @@ struct DetailStateStoreTests {
     @Test("SeasonDetailStore ignores a superseded episode refresh", arguments: [200, 401, 422])
     func seasonStaleEpisodes(status: Int) async {
         let log = RequestLog()
-        let barrier = DetailResponseBarrier()
+        let barrier = ResponseBarrier()
         let stub = StubSession { request in
             log.append(request)
             let path = request.url?.path ?? ""
@@ -718,5 +853,187 @@ struct DetailStateStoreTests {
         #expect(!store.authExpired)
         #expect(store.errorMessage == nil)
         #expect(store.episodesError == nil)
+    }
+
+    @Test("SeasonDetailStore reverts a cancelled first episode fetch to idle and reloads")
+    func seasonCancelledFirstEpisodeFetch() async {
+        let barrier = ResponseBarrier()
+        let stub = StubSession { request in
+            let path = request.url?.path ?? ""
+            if path == "/api/v1/seasons/sea1" {
+                return .init(json: seasonDetailJSON("sea1"))
+            }
+            return barrier.hold(.init(json: episodesJSON(["e1"], total: 1)))
+        }
+        defer { stub.invalidate() }
+        let store = SeasonDetailStore()
+        let mariner = client(stub)
+        let loadTask = Task { await store.load(seasonId: "sea1", client: mariner) }
+        await barrier.waitForRequest()
+        loadTask.cancel()
+        barrier.release()
+        await loadTask.value
+        if case .idle = store.state {
+            // Expected after cancelling a first load.
+        } else {
+            Issue.record("Expected cancelled first load to return to idle")
+        }
+        #expect(store.state.value == nil)
+        #expect(store.episodes.isEmpty)
+        #expect(store.episodesError == nil)
+        #expect(!store.isLoading && !store.authExpired)
+
+        stub.setHandler { request in
+            let path = request.url?.path ?? ""
+            if path == "/api/v1/seasons/sea1" {
+                return .init(json: seasonDetailJSON("sea1"))
+            }
+            return .init(json: episodesJSON(["e1", "e2"], total: 2))
+        }
+        await store.load(seasonId: "sea1", client: mariner)
+        #expect(store.state.value?.season.id == "sea1")
+        #expect(store.episodes.map(\.id) == ["e1", "e2"])
+        #expect(store.episodesError == nil)
+        #expect(!store.isLoading)
+    }
+
+    @Test("SeasonDetailStore preserves loaded content when a refresh fetch is cancelled")
+    func seasonCancelledRefreshEpisodes() async {
+        let log = RequestLog()
+        let barrier = ResponseBarrier()
+        let stub = StubSession { request in
+            log.append(request)
+            let path = request.url?.path ?? ""
+            if path == "/api/v1/seasons/sea1" {
+                let count = log.requests.filter { $0.url?.path == path }.count
+                return .init(json: seasonDetailJSON("sea1", name: count == 1 ? "Season One" : "Season Two"))
+            }
+            let count = log.requests.filter { $0.url?.path == path }.count
+            if count == 1 {
+                return .init(json: episodesJSON(["e1"], total: 1))
+            }
+            return barrier.hold(.init(json: episodesJSON(["e2"], total: 1)))
+        }
+        defer { stub.invalidate() }
+        let store = SeasonDetailStore()
+        let mariner = client(stub)
+        await store.load(seasonId: "sea1", client: mariner)
+        #expect(store.state.value?.season.name == "Season One")
+        #expect(store.episodes.map(\.id) == ["e1"])
+
+        let refresh = Task { await store.load(seasonId: "sea1", client: mariner, force: true) }
+        await barrier.waitForRequest()
+        refresh.cancel()
+        barrier.release()
+        await refresh.value
+        #expect(store.state.value?.season.name == "Season One")
+        #expect(store.episodes.map(\.id) == ["e1"])
+        #expect(store.episodesError == nil)
+        #expect(!store.isLoading && !store.authExpired)
+    }
+
+    @Test("SeasonDetailStore retains an episode error when a metadata refresh fails")
+    func seasonMetadataRefreshFailureRetainsEpisodeError() async {
+        let stub = StubSession { request in
+            let path = request.url?.path ?? ""
+            if path == "/api/v1/seasons/sea1" {
+                return .init(json: seasonDetailJSON("sea1"))
+            }
+            return .init(status: 422, json: #"{"code":"invalid","message":"episodes busy"}"#)
+        }
+        defer { stub.invalidate() }
+        let store = SeasonDetailStore()
+        let mariner = client(stub)
+        await store.load(seasonId: "sea1", client: mariner)
+        #expect(store.state.value?.season.id == "sea1")
+        #expect(store.episodes.isEmpty)
+        #expect(store.episodesError == "episodes busy")
+        #expect(store.errorMessage == nil)
+
+        stub.setHandler { request in
+            let path = request.url?.path ?? ""
+            if path == "/api/v1/seasons/sea1" {
+                return .init(status: 422, json: #"{"code":"invalid","message":"season busy"}"#)
+            }
+            return .init(status: 500, json: invalidJSON)
+        }
+        await store.load(seasonId: "sea1", client: mariner, force: true)
+        #expect(store.state.value?.season.id == "sea1")
+        #expect(store.episodes.isEmpty)
+        #expect(store.episodesError == "episodes busy")
+        #expect(store.errorMessage == "season busy")
+        #expect(!store.isLoading && !store.authExpired)
+    }
+
+    @Test("SeasonDetailStore retains a pagination error when a metadata refresh fails")
+    func seasonMetadataRefreshFailureRetainsPaginationError() async {
+        let log = RequestLog()
+        let stub = StubSession { request in
+            log.append(request)
+            let path = request.url?.path ?? ""
+            if path == "/api/v1/seasons/sea1" {
+                return .init(json: seasonDetailJSON("sea1"))
+            }
+            let count = log.requests.filter { $0.url?.path == path }.count
+            if count == 1 {
+                return .init(json: episodesJSON(["e1", "e2"], total: 3))
+            }
+            return .init(status: 422, json: #"{"code":"invalid","message":"page busy"}"#)
+        }
+        defer { stub.invalidate() }
+        let store = SeasonDetailStore(pageSize: 2)
+        let mariner = client(stub)
+        await store.load(seasonId: "sea1", client: mariner)
+        #expect(store.episodes.map(\.id) == ["e1", "e2"])
+        #expect(store.hasMore)
+        await store.loadMore(client: mariner)
+        #expect(store.loadMoreError == "page busy")
+
+        stub.setHandler { request in
+            let path = request.url?.path ?? ""
+            if path == "/api/v1/seasons/sea1" {
+                return .init(status: 422, json: #"{"code":"invalid","message":"season busy"}"#)
+            }
+            return .init(status: 500, json: invalidJSON)
+        }
+        await store.load(seasonId: "sea1", client: mariner, force: true)
+        #expect(store.state.value?.season.id == "sea1")
+        #expect(store.episodes.map(\.id) == ["e1", "e2"])
+        #expect(store.loadMoreError == "page busy")
+        #expect(store.errorMessage == "season busy")
+        #expect(!store.isLoading && !store.authExpired)
+    }
+
+    @Test("SeasonDetailStore keeps an episode error when an episode retry is cancelled")
+    func seasonCancelledEpisodeRetryRetainsError() async {
+        let log = RequestLog()
+        let barrier = ResponseBarrier()
+        let stub = StubSession { request in
+            log.append(request)
+            let path = request.url?.path ?? ""
+            if path == "/api/v1/seasons/sea1" {
+                return .init(json: seasonDetailJSON("sea1"))
+            }
+            let count = log.requests.filter { $0.url?.path == path }.count
+            if count == 1 {
+                return .init(status: 422, json: #"{"code":"invalid","message":"episodes busy"}"#)
+            }
+            return barrier.hold(.init(json: episodesJSON(["e1"], total: 1)))
+        }
+        defer { stub.invalidate() }
+        let store = SeasonDetailStore()
+        let mariner = client(stub)
+        await store.load(seasonId: "sea1", client: mariner)
+        #expect(store.episodesError == "episodes busy")
+        #expect(store.episodes.isEmpty)
+
+        let retry = Task { await store.retryEpisodes(client: mariner) }
+        await barrier.waitForRequest()
+        retry.cancel()
+        barrier.release()
+        await retry.value
+        #expect(store.episodes.isEmpty)
+        #expect(store.episodesError == "episodes busy")
+        #expect(!store.isLoading)
     }
 }

@@ -1,31 +1,6 @@
 import MarinerKit
 import SwiftUI
 
-/// Content presentation for a season detail screen. Populated content stays on
-/// screen through refresh and episode failures; only an empty screen is a
-/// standalone loading or error state.
-enum SeasonDetailPresentation: Equatable {
-    case loading
-    case failed(String)
-    case loaded(SeasonDetail)
-
-    init(state: LoadState<SeasonDetail>) {
-        switch state {
-        case .idle, .loading:
-            self = .loading
-        case let .failed(message):
-            self = .failed(message)
-        case let .loaded(detail):
-            self = .loaded(detail)
-        }
-    }
-
-    var isStandaloneState: Bool {
-        if case .loaded = self { return false }
-        return true
-    }
-}
-
 /// Season detail: header, genres, paginated episodes and aggregated credits.
 struct SeasonDetailView: View {
     @MarinerStrings private var strings
@@ -34,12 +9,12 @@ struct SeasonDetailView: View {
     @Environment(SessionStore.self) private var session
     @State private var store = SeasonDetailStore()
 
-    private var presentation: SeasonDetailPresentation {
-        SeasonDetailPresentation(state: store.state)
+    private var isStandaloneState: Bool {
+        store.state.value == nil
     }
 
     var body: some View {
-        MarinerStateScrollView(isStandaloneState: presentation.isStandaloneState) {
+        MarinerStateScrollView(isStandaloneState: isStandaloneState) {
             content
                 .marinerContentWidth()
                 .padding(.bottom, 32)
@@ -59,8 +34,8 @@ struct SeasonDetailView: View {
 
     @ViewBuilder
     private var content: some View {
-        switch presentation {
-        case .loading:
+        switch store.state {
+        case .idle, .loading:
             LoadingStateView(label: strings.detail.loadingSeason)
         case let .failed(message):
             MarinerMessageView(

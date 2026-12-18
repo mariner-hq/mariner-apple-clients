@@ -4,7 +4,7 @@ import Testing
 
 /// One response barrier per request. Finishing the streams also works when
 /// the signal precedes the waiter; no scheduling assumptions or sleeps.
-private struct ResponseBarrier: Sendable {
+struct ResponseBarrier: Sendable {
     private let started = AsyncStream<Void>.makeStream()
     private let released = AsyncStream<Void>.makeStream()
 

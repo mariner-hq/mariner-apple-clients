@@ -1,31 +1,6 @@
 import MarinerKit
 import SwiftUI
 
-/// Content presentation for an item detail screen. Populated content stays on
-/// screen through refresh and partial failures; only an empty screen is a
-/// standalone loading or error state.
-enum ItemDetailPresentation: Equatable {
-    case loading
-    case failed(String)
-    case loaded(MediaItem)
-
-    init(state: LoadState<MediaItem>) {
-        switch state {
-        case .idle, .loading:
-            self = .loading
-        case let .failed(message):
-            self = .failed(message)
-        case let .loaded(item):
-            self = .loaded(item)
-        }
-    }
-
-    var isStandaloneState: Bool {
-        if case .loaded = self { return false }
-        return true
-    }
-}
-
 /// Movie, episode or music-track detail screen.
 struct ItemDetailView: View {
     @MarinerStrings private var strings
@@ -41,12 +16,12 @@ struct ItemDetailView: View {
     @State private var createdParty: PartyDetail?
     @State private var partyError: String?
 
-    private var presentation: ItemDetailPresentation {
-        ItemDetailPresentation(state: store.state)
+    private var isStandaloneState: Bool {
+        store.state.value == nil
     }
 
     var body: some View {
-        MarinerStateScrollView(isStandaloneState: presentation.isStandaloneState) {
+        MarinerStateScrollView(isStandaloneState: isStandaloneState) {
             content
                 .marinerContentWidth()
                 .padding(.bottom, 32)
@@ -100,8 +75,8 @@ struct ItemDetailView: View {
 
     @ViewBuilder
     private var content: some View {
-        switch presentation {
-        case .loading:
+        switch store.state {
+        case .idle, .loading:
             LoadingStateView(label: strings.detail.loadingDetails)
         case let .failed(message):
             MarinerMessageView(
