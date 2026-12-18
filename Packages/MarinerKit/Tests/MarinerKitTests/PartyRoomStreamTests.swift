@@ -240,4 +240,451 @@ struct PartyRoomStreamTests {
         #expect(source.fetchIds.count == 1)
         #expect(source.streamIds.count == 2)
     }
+
+
+    @Test("a 404 stream for a removed room resyncs, stops and reports removal")
+    func removedRoomStops() async {
+        let source = FakePartyEventSource()
+        let notFound = MarinerError.server(status: 404, code: "not_found", message: "party not found")
+        source.streams = [{ fakePartyStream(events: [], error: notFound) }]
+        source.fetchResults = [.failure(notFound)]
+
+        var sleeps: [Double] = []
+        var events: [PartyRoomEvent] = []
+        var resyncs: [PartyDetail] = []
+        var accessLost = 0
+        var removed = 0
+        let stream = PartyRoomStream(
+            partyId: "p1",
+            source: source,
+            onEvent: { events.append($0) },
+            onResync: { resyncs.append($0) },
+            onUnauthorized: {},
+            onAccessLost: { accessLost += 1 },
+            onRoomRemoved: { removed += 1 },
+            sleep: { sleeps.append($0) }
+        )
+
+        await stream.run()
+
+        #expect(removed == 1)
+        #expect(accessLost == 0)
+        #expect(events.isEmpty)
+        #expect(resyncs.isEmpty)
+        #expect(source.streamIds == ["p1"])
+        #expect(source.fetchIds == ["p1"])
+        #expect(sleeps.isEmpty)
+    }
+
+    @Test("a 404 stream for an existing room with a missing seat stops as access lost")
+    func missingSeatStops() async {
+        let source = FakePartyEventSource()
+        let notFound = MarinerError.server(status: 404, code: "not_found", message: "party not found")
+        let fresh = fakePartyDetail(id: "p1", seats: [fakePartySeat("u2", name: "Sam")])
+        source.streams = [{ fakePartyStream(events: [], error: notFound) }]
+        source.fetchResults = [.success(fresh)]
+
+        var sleeps: [Double] = []
+        var resyncs: [PartyDetail] = []
+        var accessLost = 0
+        var removed = 0
+        let stream = PartyRoomStream(
+            partyId: "p1",
+            source: source,
+            viewerId: "u1",
+            onEvent: { _ in },
+            onResync: { resyncs.append($0) },
+            onUnauthorized: {},
+            onAccessLost: { accessLost += 1 },
+            onRoomRemoved: { removed += 1 },
+            sleep: { sleeps.append($0) }
+        )
+
+        await stream.run()
+
+        #expect(accessLost == 1)
+        #expect(removed == 0)
+        #expect(resyncs == [fresh])
+        #expect(source.streamIds == ["p1"])
+        #expect(source.fetchIds == ["p1"])
+        #expect(sleeps.isEmpty)
+    }
+
+    @Test("a rejected stream with an unknown viewer stops when detail still answers")
+    func rejectedStreamWithoutViewerStops() async {
+        let source = FakePartyEventSource()
+        let notFound = MarinerError.server(status: 404, code: "not_found", message: "party not found")
+        let fresh = fakePartyDetail(id: "p1", seats: [fakePartySeat("u2", name: "Sam")])
+        source.streams = [{ fakePartyStream(events: [], error: notFound) }]
+        source.fetchResults = [.success(fresh)]
+
+        var accessLost = 0
+        var removed = 0
+        var resyncs: [PartyDetail] = []
+        let stream = PartyRoomStream(
+            partyId: "p1",
+            source: source,
+            onEvent: { _ in },
+            onResync: { resyncs.append($0) },
+            onUnauthorized: {},
+            onAccessLost: { accessLost += 1 },
+            onRoomRemoved: { removed += 1 },
+            sleep: { _ in }
+        )
+
+        await stream.run()
+
+        #expect(accessLost == 1)
+        #expect(removed == 0)
+        #expect(resyncs == [fresh])
+        #expect(source.streamIds.count == 1)
+        #expect(source.fetchIds.count == 1)
+    }
+
+    @Test("a rejected stream retries with backoff while the viewer seat remains")
+    func rejectedStreamWithSeatRetries() async {
+        let source = FakePartyEventSource()
+        let notFound = MarinerError.server(status: 404, code: "not_found", message: "party not found")
+        let fresh = fakePartyDetail(id: "p1", seats: [fakePartySeat("u1")])
+        source.streams = [
+            { fakePartyStream(events: [], error: notFound) },
+            { fakePartyStream(events: [.ended(reason: "done")]) },
+        ]
+        source.fetchResults = [.success(fresh)]
+
+        var sleeps: [Double] = []
+        var events: [PartyRoomEvent] = []
+        var resyncs: [PartyDetail] = []
+        var accessLost = 0
+        var removed = 0
+        let stream = PartyRoomStream(
+            partyId: "p1",
+            source: source,
+            viewerId: "u1",
+            onEvent: { events.append($0) },
+            onResync: { resyncs.append($0) },
+            onUnauthorized: {},
+            onAccessLost: { accessLost += 1 },
+            onRoomRemoved: { removed += 1 },
+            sleep: { sleeps.append($0) }
+        )
+
+        await stream.run()
+
+        #expect(sleeps == [1])
+        #expect(accessLost == 0)
+        #expect(removed == 0)
+        #expect(resyncs == [fresh])
+        #expect(source.streamIds.count == 2)
+        #expect(source.fetchIds.count == 1)
+        #expect(events == [.ended(reason: "done")])
+    }
+
+    @Test("a transient resync failure after a rejected stream retries with backoff")
+    func rejectedStreamTransientResyncRetries() async {
+        let source = FakePartyEventSource()
+        let notFound = MarinerError.server(status: 404, code: "not_found", message: "party not found")
+        source.streams = [
+            { fakePartyStream(events: [], error: notFound) },
+            { fakePartyStream(events: [.ended(reason: "done")]) },
+        ]
+        source.fetchResults = [.failure(MarinerError.transport("offline"))]
+
+        var sleeps: [Double] = []
+        var removed = 0
+        var accessLost = 0
+        var events: [PartyRoomEvent] = []
+        let stream = PartyRoomStream(
+            partyId: "p1",
+            source: source,
+            onEvent: { events.append($0) },
+            onResync: { _ in },
+            onUnauthorized: {},
+            onAccessLost: { accessLost += 1 },
+            onRoomRemoved: { removed += 1 },
+            sleep: { sleeps.append($0) }
+        )
+
+        await stream.run()
+
+        #expect(sleeps == [1])
+        #expect(source.streamIds.count == 2)
+        #expect(source.fetchIds.count == 1)
+        #expect(removed == 0)
+        #expect(accessLost == 0)
+        #expect(events == [.ended(reason: "done")])
+    }
+
+    @Test("a 401 during resync after a rejected stream expires the session")
+    func rejectedStreamUnauthorizedResync() async {
+        let source = FakePartyEventSource()
+        let notFound = MarinerError.server(status: 404, code: "not_found", message: "party not found")
+        source.streams = [{ fakePartyStream(events: [], error: notFound) }]
+        source.fetchResults = [.failure(MarinerError.unauthorized)]
+
+        var unauthorized = 0
+        var removed = 0
+        var accessLost = 0
+        let stream = PartyRoomStream(
+            partyId: "p1",
+            source: source,
+            onEvent: { _ in },
+            onResync: { _ in },
+            onUnauthorized: { unauthorized += 1 },
+            onAccessLost: { accessLost += 1 },
+            onRoomRemoved: { removed += 1 },
+            sleep: { _ in }
+        )
+
+        await stream.run()
+
+        #expect(unauthorized == 1)
+        #expect(removed == 0)
+        #expect(accessLost == 0)
+        #expect(source.streamIds.count == 1)
+        #expect(source.fetchIds == ["p1"])
+    }
+
+    @Test("a clean stream close whose resync returns 404 reports the removed room")
+    func cleanCloseRemovedRoom() async {
+        let source = FakePartyEventSource()
+        let notFound = MarinerError.server(status: 404, code: "not_found", message: "party not found")
+        source.streams = [{ fakePartyStream(events: []) }]
+        source.fetchResults = [.failure(notFound)]
+
+        var sleeps: [Double] = []
+        var removed = 0
+        let stream = PartyRoomStream(
+            partyId: "p1",
+            source: source,
+            onEvent: { _ in },
+            onResync: { _ in },
+            onUnauthorized: {},
+            onRoomRemoved: { removed += 1 },
+            sleep: { sleeps.append($0) }
+        )
+
+        await stream.run()
+
+        #expect(sleeps == [1])
+        #expect(removed == 1)
+        #expect(source.streamIds.count == 1)
+        #expect(source.fetchIds.count == 1)
+    }
+
+    @Test("an updated event that drops the viewer seat stops immediately")
+    func updatedDropsSeat() async {
+        let source = FakePartyEventSource()
+        source.streams = [{
+            fakePartyStream(events: [
+                .updated(state: "live", seats: [fakePartySeat("u2", name: "Sam")], transport: nil),
+            ])
+        }]
+
+        var events: [PartyRoomEvent] = []
+        var resyncs: [PartyDetail] = []
+        var accessLost = 0
+        let stream = PartyRoomStream(
+            partyId: "p1",
+            source: source,
+            viewerId: "u1",
+            onEvent: { events.append($0) },
+            onResync: { resyncs.append($0) },
+            onUnauthorized: {},
+            onAccessLost: { accessLost += 1 },
+            sleep: { _ in }
+        )
+
+        await stream.run()
+
+        #expect(events.count == 1)
+        #expect(accessLost == 1)
+        #expect(resyncs.isEmpty)
+        #expect(source.fetchIds.isEmpty)
+        #expect(source.streamIds.count == 1)
+    }
+
+    @Test("stopping during backoff prevents resync and reconnection")
+    func stoppingDuringBackoff() async {
+        let gate = PlaybackSuspension()
+        let source = FakePartyEventSource()
+        source.streams = [{ fakePartyStream(events: [], error: MarinerError.transport("dropped")) }]
+        source.fetchResults = [.success(fakePartyDetail())]
+
+        var resyncs = 0
+        var accessLost = 0
+        var removed = 0
+        let stream = PartyRoomStream(
+            partyId: "p1",
+            source: source,
+            onEvent: { _ in },
+            onResync: { _ in resyncs += 1 },
+            onUnauthorized: {},
+            onAccessLost: { accessLost += 1 },
+            onRoomRemoved: { removed += 1 },
+            sleep: { _ in await gate.suspend() }
+        )
+
+        let task = Task { await stream.run() }
+        await gate.waitUntilSuspended()
+        stream.stop()
+        gate.resume()
+        await task.value
+
+        #expect(source.streamIds.count == 1)
+        #expect(source.fetchIds.isEmpty)
+        #expect(resyncs == 0)
+        #expect(accessLost == 0)
+        #expect(removed == 0)
+    }
+
+    @Test("cancelling during backoff prevents resync and reconnection")
+    func cancellingDuringBackoff() async {
+        let gate = PlaybackSuspension()
+        let source = FakePartyEventSource()
+        source.streams = [{ fakePartyStream(events: [], error: MarinerError.transport("dropped")) }]
+        source.fetchResults = [.success(fakePartyDetail())]
+
+        var resyncs = 0
+        var accessLost = 0
+        var removed = 0
+        let stream = PartyRoomStream(
+            partyId: "p1",
+            source: source,
+            onEvent: { _ in },
+            onResync: { _ in resyncs += 1 },
+            onUnauthorized: {},
+            onAccessLost: { accessLost += 1 },
+            onRoomRemoved: { removed += 1 },
+            sleep: { _ in await gate.suspend() }
+        )
+
+        let task = Task { await stream.run() }
+        await gate.waitUntilSuspended()
+        task.cancel()
+        gate.resume()
+        await task.value
+
+        #expect(source.streamIds.count == 1)
+        #expect(source.fetchIds.isEmpty)
+        #expect(resyncs == 0)
+        #expect(accessLost == 0)
+        #expect(removed == 0)
+    }
+
+    @Test("cancelling during resync discards the late snapshot and callbacks")
+    func cancellingDuringResync() async {
+        let gate = PlaybackSuspension()
+        let source = FakePartyEventSource()
+        source.streams = [{ fakePartyStream(events: [], error: MarinerError.transport("dropped")) }]
+        source.fetchSuspension = gate
+        source.fetchResults = [.success(fakePartyDetail(id: "p1"))]
+
+        var resyncs = 0
+        var events = 0
+        var accessLost = 0
+        var removed = 0
+        let stream = PartyRoomStream(
+            partyId: "p1",
+            source: source,
+            onEvent: { _ in events += 1 },
+            onResync: { _ in resyncs += 1 },
+            onUnauthorized: {},
+            onAccessLost: { accessLost += 1 },
+            onRoomRemoved: { removed += 1 },
+            sleep: { _ in }
+        )
+
+        let task = Task { await stream.run() }
+        await gate.waitUntilSuspended()
+        task.cancel()
+        gate.resume()
+        await task.value
+
+        #expect(source.streamIds.count == 1)
+        #expect(source.fetchIds == ["p1"])
+        #expect(resyncs == 0)
+        #expect(events == 0)
+        #expect(accessLost == 0)
+        #expect(removed == 0)
+    }
+
+    @Test("stopping during resync ignores a late removed-room answer")
+    func stoppingDuringResyncIgnoresRemoval() async {
+        let gate = PlaybackSuspension()
+        let source = FakePartyEventSource()
+        let notFound = MarinerError.server(status: 404, code: "not_found", message: "party not found")
+        source.streams = [{ fakePartyStream(events: [], error: MarinerError.transport("dropped")) }]
+        source.fetchSuspension = gate
+        source.fetchResults = [.failure(notFound)]
+
+        var removed = 0
+        var accessLost = 0
+        var unauthorized = 0
+        let stream = PartyRoomStream(
+            partyId: "p1",
+            source: source,
+            onEvent: { _ in },
+            onResync: { _ in },
+            onUnauthorized: { unauthorized += 1 },
+            onAccessLost: { accessLost += 1 },
+            onRoomRemoved: { removed += 1 },
+            sleep: { _ in }
+        )
+
+        let task = Task { await stream.run() }
+        await gate.waitUntilSuspended()
+        stream.stop()
+        gate.resume()
+        await task.value
+
+        #expect(source.streamIds.count == 1)
+        #expect(source.fetchIds == ["p1"])
+        #expect(removed == 0)
+        #expect(accessLost == 0)
+        #expect(unauthorized == 0)
+    }
+
+    @Test("store access loss stops streaming while keeping fresh detail and polling room")
+    func storeAccessLost() async {
+        let source = FakePartyEventSource()
+        let notFound = MarinerError.server(status: 404, code: "not_found", message: "party not found")
+        let fresh = fakePartyDetail(id: "p1", seats: [fakePartySeat("u2", name: "Sam")])
+        source.streams = [{ fakePartyStream(events: [], error: notFound) }]
+        source.fetchResults = [.success(fresh)]
+
+        let store = PartiesStore()
+        await store.startStream(id: "p1", source: source)?.value
+
+        #expect(store.detail == fresh)
+        #expect(store.endedReason == nil)
+        #expect(!store.isStreaming)
+        #expect(!store.authExpired)
+        #expect(source.streamIds.count == 1)
+        #expect(source.fetchIds.count == 1)
+
+        let next = FakePartyEventSource()
+        next.streams = [{ fakePartyStream(events: [.ended(reason: "done")]) }]
+        await store.startStream(id: "p1", source: next)?.value
+        #expect(store.endedReason == "done")
+        #expect(!store.isStreaming)
+    }
+
+    @Test("store marks a removed room ended and stops its stream")
+    func storeRemovedRoom() async {
+        let source = FakePartyEventSource()
+        let notFound = MarinerError.server(status: 404, code: "not_found", message: "party not found")
+        source.streams = [{ fakePartyStream(events: [], error: notFound) }]
+        source.fetchResults = [.failure(notFound)]
+
+        let store = PartiesStore()
+        let task = store.startStream(id: "p1", source: source)
+        await task?.value
+
+        #expect(store.endedReason == "room_removed")
+        #expect(store.detail == nil)
+        #expect(!store.isStreaming)
+        #expect(source.streamIds.count == 1)
+        #expect(source.fetchIds.count == 1)
+    }
 }

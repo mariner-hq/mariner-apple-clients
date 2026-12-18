@@ -27,6 +27,7 @@ final class PartyLivePlayerModel {
     @ObservationIgnored private let playbackPlayer: AVPlaybackPlayer
     @ObservationIgnored private var roomStream: PartyRoomStream?
     @ObservationIgnored private var streamTask: Task<Void, Never>?
+    @ObservationIgnored private var streamID: UUID?
     @ObservationIgnored private var attachmentTask: Task<Void, Never>?
     @ObservationIgnored private var seekTask: Task<Void, Never>?
     @ObservationIgnored private var generation = 0
@@ -156,6 +157,7 @@ final class PartyLivePlayerModel {
 
     private func stopStream() {
         generation += 1
+        streamID = nil
         attachmentTask?.cancel()
         attachmentTask = nil
         seekTask?.cancel()
@@ -169,18 +171,25 @@ final class PartyLivePlayerModel {
     // MARK: - Room events and transport sync
 
     private func startStream() {
+        let id = UUID()
+        streamID = id
         let stream = PartyRoomStream(
             partyId: partyId,
             source: ClientPartyEventSource(client: client),
             onEvent: { [weak self] event in
-                self?.apply(event)
+                self?.apply(event, streamID: id)
             },
             onResync: { [weak self] fresh in
-                self?.applyResync(fresh)
+                self?.applyResync(fresh, streamID: id)
             },
             onUnauthorized: { [weak self] in
-                self?.engine.markAuthExpired()
-                self?.tearDown()
+                self?.handleUnauthorized(streamID: id)
+            },
+            onAccessLost: { [weak self] in
+                self?.handleAccessLost(streamID: id)
+            },
+            onRoomRemoved: { [weak self] in
+                self?.handleAccessLost(streamID: id)
             }
         )
         roomStream = stream
@@ -189,14 +198,29 @@ final class PartyLivePlayerModel {
         }
     }
 
-    private func applyResync(_ fresh: PartyDetail) {
+    private func handleUnauthorized(streamID: UUID) {
+        guard self.streamID == streamID else { return }
+        engine.markAuthExpired()
+        tearDown()
+    }
+
+    private func handleAccessLost(streamID: UUID) {
+        guard self.streamID == streamID else { return }
+        stopStream()
+        engine.endRoom()
+        systemIntegration.stop()
+    }
+
+    private func applyResync(_ fresh: PartyDetail, streamID: UUID) {
+        guard self.streamID == streamID, !engine.isTornDown else { return }
         detail = fresh
         if let transport = fresh.transport {
             sync(transport)
         }
     }
 
-    private func apply(_ event: PartyRoomEvent) {
+    private func apply(_ event: PartyRoomEvent, streamID: UUID) {
+        guard self.streamID == streamID, !engine.isTornDown else { return }
         switch event {
         case let .updated(state, seats, transport):
             if let detail {

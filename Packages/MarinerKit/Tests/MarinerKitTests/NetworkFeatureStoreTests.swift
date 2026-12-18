@@ -36,6 +36,84 @@ struct FeatureStoreTests {
         #expect(store.detail == nil)
     }
 
+    @Test("PartiesStore clears stale detail and stops polling after a removed room")
+    func partiesStoreRemovedRoomPolling() async throws {
+        let lobby = #"{"id":"p1","item_id":"m1","item_title":"Arrival","poster_url":"/art.jpg","state":"lobby","created_by":{"user_id":"u1","display_name":"Nour","avatar_key":null},"seats":[{"user_id":"u1","display_name":"Nour","ready":true,"connected":true,"avatar_key":null}],"duration_seconds":6960,"recent_chat":[],"transport":null}"#
+        let summary = #"[{"id":"p1","item_id":"m1","item_title":"Arrival","poster_url":"/art.jpg","state":"lobby","seat_count":1,"created_by_name":"Nour"}]"#
+        let log = RequestLog()
+        let stub = StubSession { request in
+            log.append(request)
+            let path = request.url?.path ?? ""
+            if path == "/api/v1/parties" { return .init(json: summary) }
+            return .init(json: lobby)
+        }
+        defer { stub.invalidate() }
+
+        let store = PartiesStore()
+        await store.load(client: client(stub))
+        await store.loadDetail(id: "p1", client: client(stub))
+        #expect(store.detail?.id == "p1")
+        #expect(store.summaries.count == 1)
+
+        stub.setHandler { request in
+            log.append(request)
+            return .init(status: 404, json: #"{"code":"not_found","message":"party not found"}"#)
+        }
+        await store.refreshDetail(id: "p1", client: client(stub))
+        #expect(store.detail == nil)
+        #expect(store.endedReason == "room_removed")
+        #expect(store.summaries.isEmpty)
+        #expect(!store.authExpired)
+        #expect(store.errorMessage == nil)
+
+        let count = log.requests.count
+        await store.refreshDetail(id: "p1", client: client(stub))
+        #expect(log.requests.count == count)
+    }
+
+    @Test("PartiesStore keeps detail on transient refresh failures and flags 401")
+    func partiesStoreTransientAndUnauthorizedRefresh() async throws {
+        let lobby = #"{"id":"p1","item_id":"m1","item_title":"Arrival","poster_url":"/art.jpg","state":"lobby","created_by":{"user_id":"u1","display_name":"Nour","avatar_key":null},"seats":[{"user_id":"u1","display_name":"Nour","ready":false,"connected":true,"avatar_key":null}],"duration_seconds":6960,"recent_chat":[],"transport":null}"#
+        let live = #"{"id":"p1","item_id":"m1","item_title":"Arrival Live","poster_url":"/art.jpg","state":"live","created_by":{"user_id":"u1","display_name":"Nour","avatar_key":null},"seats":[{"user_id":"u1","display_name":"Nour","ready":true,"connected":true,"avatar_key":null}],"duration_seconds":6960,"recent_chat":[],"transport":null}"#
+        let stub = StubSession { _ in .init(json: lobby) }
+        defer { stub.invalidate() }
+
+        let store = PartiesStore()
+        await store.loadDetail(id: "p1", client: client(stub))
+        #expect(store.detail?.itemTitle == "Arrival")
+
+        stub.setHandler { _ in throw URLError(.notConnectedToInternet) }
+        await store.refreshDetail(id: "p1", client: client(stub))
+        #expect(store.detail?.id == "p1")
+        #expect(store.endedReason == nil)
+        #expect(!store.authExpired)
+
+        stub.setHandler { _ in .init(json: live) }
+        await store.refreshDetail(id: "p1", client: client(stub))
+        #expect(store.detail?.itemTitle == "Arrival Live")
+
+        stub.setHandler { _ in
+            .init(status: 401, json: #"{"code":"unauthorized","message":"expired"}"#)
+        }
+        await store.refreshDetail(id: "p1", client: client(stub))
+        #expect(store.authExpired)
+    }
+
+    @Test("PartiesStore marks an initially missing room ended")
+    func partiesStoreLoadMissingRoom() async {
+        let stub = StubSession { _ in
+            .init(status: 404, json: #"{"code":"not_found","message":"party not found"}"#)
+        }
+        defer { stub.invalidate() }
+
+        let store = PartiesStore()
+        await store.loadDetail(id: "p1", client: client(stub))
+        #expect(store.detail == nil)
+        #expect(store.endedReason == "room_removed")
+        #expect(store.errorMessage == nil)
+        #expect(!store.authExpired)
+    }
+
     @Test("HomeStore loads, keeps the previous feed on refresh failure and flags auth expiry")
     func homeStore() async throws {
         let log = RequestLog()

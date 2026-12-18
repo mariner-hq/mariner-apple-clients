@@ -223,9 +223,25 @@ func fakePartyTransport(
     )
 }
 
+func fakePartySeat(
+    _ userId: String = "u1",
+    name: String = "Nour",
+    ready: Bool = true,
+    connected: Bool = true
+) -> PartySeat {
+    PartySeat(
+        userId: userId,
+        displayName: name,
+        ready: ready,
+        connected: connected,
+        avatarKey: nil
+    )
+}
+
 func fakePartyDetail(
     id: String = "p1",
-    transport: PartyTransport? = nil
+    transport: PartyTransport? = nil,
+    seats: [PartySeat] = []
 ) -> PartyDetail {
     PartyDetail(
         id: id,
@@ -234,7 +250,7 @@ func fakePartyDetail(
         posterUrl: "/poster.jpg",
         state: "live",
         createdBy: PartyMember(userId: "u1", displayName: "Nour", avatarKey: nil),
-        seats: [],
+        seats: seats,
         durationSeconds: 600,
         recentChat: [],
         transport: transport
