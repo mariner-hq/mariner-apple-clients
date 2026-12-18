@@ -122,18 +122,20 @@ Decisions behind this layout are recorded in `.agents/decisions/` (read the
 | `GET /api/v1/themes` + `PUT /api/v1/me/theme` | authenticated theme catalog and profile theme override |
 | `GET /api/v1/locale/boot.js` | server default, device `Accept-Language`, profile language override for locale resolution |
 
-`MarinerViewport`, `MarinerResponsiveLayout` and `MarinerViewportContainer`
-in `MarinerKit/Design` are the shared responsive layout foundation. The
-container measures the real available geometry and safe-area insets outside the
-screen's scroll view and injects them through the environment. Composition
-metrics derive from that viewport plus the active theme's density and target
-roles: short landscape viewports use a horizontal brand and content
-composition, wide iPad and split-view widths keep a bounded centered column,
-and the Port Light mark scales with the measured surface. Sign-in and the
-first-run tour switch between vertical and horizontal arrangements with
-`AnyLayout`, so form fields, focus and the current tour step stay attached to
-the same view identity while resizing or rotating, and scrolling content is
-never clipped to a fixed geometry.
+`MarinerResponsiveLayout` in `MarinerKit/Design` is the pure
+platform-neutral metric model for adaptive auth and first-run layouts. The app
+side `MarinerViewportContainer` in `Mariner/Design` measures the real proposed
+size outside the screen's scroll view and injects `marinerViewportSize`
+without subtracting safe areas again; `MarinerAdaptiveComposition` combines
+that size with the active theme density and Dynamic Type size. Short landscape
+viewports compose a brand column and a content column horizontally only when
+the width can give both usable columns (at least 540 points total and a
+300-point content column); keyboard-reduced portrait heights, narrow split
+windows and accessibility text sizes stay in one bounded column. Wide iPad
+widths keep a centered reading column, the Port Light mark scales with the
+measured surface, and vertical/horizontal switching uses `AnyLayout` so form
+fields, focus and the current tour step keep the same view identity while
+resizing or rotating without clipping scrolling content.
 
 `MarinerTypography`, `MarinerSpacing` and `MarinerRadius` are the semantic
 typography, spacing and corner design tokens used by shared components and

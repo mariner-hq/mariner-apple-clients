@@ -23,8 +23,6 @@ struct WelcomeTourView: View {
 /// so the current step stays attached to the same view identity on rotation.
 struct WelcomeTourContent: View {
     @MarinerStrings private var strings
-    @Environment(\.marinerViewport) private var viewport
-    @Environment(\.marinerLayout) private var themeLayout
     let onFinish: () -> Void
     @State private var step = 0
 
@@ -36,29 +34,19 @@ struct WelcomeTourContent: View {
         ]
     }
 
-    private var responsiveLayout: MarinerResponsiveLayout {
-        MarinerResponsiveLayout(
-            viewport: viewport,
-            density: themeLayout.density,
-            targets: themeLayout.targets
-        )
-    }
-
     var body: some View {
-        let layout = responsiveLayout
-        let composition = layout.isHorizontal
-            ? AnyLayout(HStackLayout(alignment: .center, spacing: layout.columnSpacing))
-            : AnyLayout(VStackLayout(alignment: .center, spacing: layout.sectionSpacing))
-        composition {
-            brand(layout: layout)
-                .frame(width: viewport.isMeasured && layout.isHorizontal ? layout.brandColumnWidth : nil)
-            details(layout: layout)
-                .frame(width: viewport.isMeasured ? layout.contentColumnWidth : nil)
-                .frame(maxWidth: MarinerResponsiveLayout.contentMaxWidth)
-        }
-        .padding(.horizontal, layout.horizontalMargin)
-        .padding(.vertical, layout.isHorizontal ? MarinerSpacing.lg : MarinerSpacing.xxl)
-        .frame(maxWidth: .infinity)
+        MarinerAdaptiveComposition(
+            verticalInsets: { layout in
+                let vertical = layout.isHorizontal ? MarinerSpacing.lg : MarinerSpacing.xxl
+                return (top: vertical, bottom: vertical)
+            },
+            brand: { layout in
+                brand(layout: layout)
+            },
+            content: { layout in
+                details(layout: layout)
+            }
+        )
     }
 
     private func brand(layout: MarinerResponsiveLayout) -> some View {

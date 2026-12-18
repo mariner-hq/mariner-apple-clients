@@ -20,8 +20,6 @@ struct LoginView: View {
 
 struct LoginContent: View {
     @MarinerStrings private var strings
-    @Environment(\.marinerViewport) private var viewport
-    @Environment(\.marinerLayout) private var themeLayout
     private enum Field: Hashable {
         case server, username, password
     }
@@ -45,34 +43,25 @@ struct LoginContent: View {
             && !password.isEmpty
     }
 
-    private var responsiveLayout: MarinerResponsiveLayout {
-        MarinerResponsiveLayout(
-            viewport: viewport,
-            density: themeLayout.density,
-            targets: themeLayout.targets
+    var body: some View {
+        MarinerAdaptiveComposition(
+            verticalInsets: { layout in
+                (
+                    top: layout.isHorizontal ? MarinerSpacing.sm : 0,
+                    bottom: layout.isHorizontal ? MarinerSpacing.lg : 40
+                )
+            },
+            brand: { layout in
+                header(layout: layout)
+            },
+            content: { layout in
+                form(layout: layout)
+            }
         )
     }
 
-    var body: some View {
-        let layout = responsiveLayout
-        let composition = layout.isHorizontal
-            ? AnyLayout(HStackLayout(alignment: .center, spacing: layout.columnSpacing))
-            : AnyLayout(VStackLayout(alignment: .center, spacing: layout.sectionSpacing))
-        composition {
-            header(layout: layout)
-                .frame(width: viewport.isMeasured && layout.isHorizontal ? layout.brandColumnWidth : nil)
-            form(layout: layout)
-                .frame(width: viewport.isMeasured ? layout.contentColumnWidth : nil)
-                .frame(maxWidth: MarinerResponsiveLayout.contentMaxWidth)
-        }
-        .padding(.horizontal, layout.horizontalMargin)
-        .padding(.top, layout.isHorizontal ? MarinerSpacing.sm : 0)
-        .padding(.bottom, layout.isHorizontal ? MarinerSpacing.lg : 40)
-        .frame(maxWidth: .infinity)
-    }
-
     private func header(layout: MarinerResponsiveLayout) -> some View {
-        let horizontal = viewport.isMeasured && layout.isHorizontal
+        let horizontal = layout.isMeasured && layout.isHorizontal
         let markSize = layout.brandMarkSize(preferred: 126)
         return VStack(spacing: MarinerSpacing.sm) {
             PortLightHorizon(markSize: markSize)
