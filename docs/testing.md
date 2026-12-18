@@ -35,7 +35,7 @@ selection by gate name. Logs land in `.build/verify-logs/` (gitignored).
 | `kit-test` | `scripts/verify/kit-test.sh` | Swift Testing suite in `Packages/MarinerKit/Tests` passes with Xcode's Swift toolchain |
 | `ios-build` | `scripts/verify/ios-build.sh` | `xcodebuild` builds the `Mariner` scheme Debug for `generic/platform=iOS Simulator` with `CODE_SIGNING_ALLOWED=NO`; compiler warnings fail the gate |
 | `ios-test` | `scripts/verify/ios-test.sh` | runs the `MarinerTests` Swift Testing bundle (artwork pipeline and SwiftUI rendering smoke tests) on an available iPhone simulator with warnings as failures |
-| `ui-test` | `scripts/verify/ui-test.sh` | native XCUITest session journey, RTL tab order and accessibility audits on a disposable iPhone |
+| `ui-test` | `scripts/verify/ui-test.sh` | native XCUITest session, recovery, rotation, Activity pagination, RTL tab order and accessibility audits on a disposable iPhone |
 | `coverage` | `scripts/verify/coverage.sh` | runs `swift test --enable-code-coverage` and enforces at least 85% MarinerKit line coverage via `llvm-cov` |
 | `release-build` | `scripts/verify/release-build.sh` | `xcodebuild` compiles the `Mariner` scheme in Release for a generic iOS device with signing disabled; compiler warnings fail the gate |
 | `project-drift` | `scripts/verify/project-drift.sh` | `xcodegen generate` from `project.yml` reproduces the committed `Mariner.xcodeproj` byte-for-byte |
@@ -147,34 +147,64 @@ without a developer team or provisioning profile (ADR-000).
 No existing simulator is erased. Test-only viewer credentials and per-run
 bearer and device tokens never require a Mariner installation.
 
-The test enters a loopback address in the real login form, checks rejected
-credentials and successful sign-in, relaunches, opens Libraries and Account, then
-relaunches in Arabic. Only authenticated `/auth/me` returns the refreshed
-display name. The test checks selected tab persistence, reversed tab positions,
-empty Home before restore, populated Home and movie actions after restore,
-Arabic Home, sign-out and a final cold launch. The fixture verifies the
-ordered authentication requests independently of the UI assertions. Theme boot
-uses the app's embedded fallback and the fixture profile has completed onboarding.
+Each UI journey uses its own loopback fixture account with isolated bearer and
+device tokens, event history, home state and Activity feed. Every journey can
+run alone or in any order; each signs in through the real form, relaunches to
+prove restoration, signs out through Account and relaunches to prove the
+signed-out state and preserved server address. Run one journey with
+`MARINER_UI_ONLY_TEST=testActivityPaginationFailureAndRetry bash scripts/verify/ui-test.sh`
+(replace the suffix with any `SessionUITests` method name). The fixture
+independently verifies the ordered authentication events, the injected failure
+and retry requests, and the Activity page requests for each exercised account.
 
-The test saves sign-in, Home, Movie, Libraries, More, Search, Show, Season,
-Account and Arabic Home screenshots as XCTest attachments. It opens a recent
-title directly from Libraries and navigates from a real search query to
-the episode list. The login rendering test snapshots the content inside
-the scroll view; XCUITest exercises the system text fields and keyboard.
-By default artwork requests exercise the missing-art fallback. For a local
-visual review set `MARINER_UI_ART` to a directory of JPEGs: `0.jpg` (backdrop)
-and `6.jpg`, `7.jpg`, `8.jpg`, `10.jpg`, `11.jpg` (posters in fixture order).
-`1.jpg` and `3.jpg` illustrate the test series and `12.jpg` is a cast portrait.
-The loopback fixture serves only those files to the authenticated simulator.
-`MARINER_UI_MODEL` selects an exact installed simulator device type by name.
+`testViewerSession` enters a loopback address in the real login form, checks
+rejected credentials and successful sign-in, relaunches, opens Libraries and
+Account, then relaunches in Arabic. Only authenticated `/auth/me` returns the
+refreshed display name. The test checks selected tab persistence, reversed tab
+positions, empty Home before restore, populated Home and movie actions after
+restore, Arabic Home, sign-out and a final cold launch. Theme boot uses the
+app's embedded fallback and the fixture profile has completed onboarding.
+`testErrorRecovery` rejects a wrong password while keeping the nonsecret
+server and username input, recovers with the right password, then injects one
+recoverable authenticated movie-detail failure (`422`) after restore and
+proves the inline Try again action replaces the error with the loaded detail.
+`testSignInRotationPreservesInputAndKeyboard` types nonsecret server and
+username values plus a password, rotates to landscape and back, and asserts
+the values, secure field and keyboard survive both rotations before signing
+in. `testPopulatedRotationPreservesNavigation` restores a populated account,
+pushes a movie from Libraries, and asserts the selected tab, navigation stack
+and movie action survive landscape and portrait rotations. `testActivityPaginationFailureAndRetry`
+loads the first 50 of 51 Activity entries, causes page 1 to return a
+non-transient `422`, asserts the inline error keeps the loaded rows and
+replaces Load more, then retries page 1 and asserts the final entry appears
+and pagination ends cleanly.
+
+The journeys save named XCTest screenshot attachments: Sign in, Home, Movie,
+Libraries, More, Search, Show, Season, Account, Arabic Home, Sign In Error,
+Recovery Signed In, Title Error, Title Recovered, Sign In Landscape, Sign In
+Portrait Restored, Libraries Populated, Movie Before Rotation, Movie Landscape,
+Movie Portrait Restored, Libraries Restored, Activity Loaded, Activity
+Pagination Error and Activity Pagination Recovered. Inspect
+`.build/verify-logs/ui-test-xcodebuild.log` and the result bundle under
+`.build/DerivedDataUI/Logs/Test/` for failures and attachments. Export
+attachments from a result bundle with
+`xcrun xcresulttool export attachments --path <bundle.xcresult> --output-path <directory>`.
+It opens a recent title directly from Libraries and navigates from a real
+search query to the episode list. The login rendering test snapshots the
+content inside the scroll view; XCUITest exercises the system text fields and
+keyboard. By default artwork requests exercise the missing-art fallback. For a
+local visual review set `MARINER_UI_ART` to a directory of JPEGs: `0.jpg`
+(backdrop) and `6.jpg`, `7.jpg`, `8.jpg`, `10.jpg`, `11.jpg` (posters in
+fixture order). `1.jpg` and `3.jpg` illustrate the test series and `12.jpg` is
+a cast portrait. The loopback fixture serves only those files to the
+authenticated simulator. `MARINER_UI_MODEL` selects an exact installed
+simulator device type by name.
 
 `performAccessibilityAudit` checks descriptions and traits on login and both
 localized Libraries screens, plus clipped text on Libraries. The single-line
 login fields trigger potential clipping reports for larger text on iOS 27.3.
 The final launch checks actual username field height growth at Accessibility XL;
-visual clipping still needs manual review. Inspect
-`.build/verify-logs/ui-test-xcodebuild.log` and the result bundle under
-`.build/DerivedDataUI/Logs/Test/` for failures. Manual VoiceOver traversal,
+visual clipping still needs manual review. Manual VoiceOver traversal,
 contrast, large text and physical-device interaction still need review.
 
 ## App / simulator checks
