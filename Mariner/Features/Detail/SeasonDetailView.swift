@@ -9,13 +9,16 @@ struct SeasonDetailView: View {
     @Environment(SessionStore.self) private var session
     @State private var store = SeasonDetailStore()
 
+    private var isStandaloneState: Bool {
+        store.state.value == nil
+    }
+
     var body: some View {
-        ScrollView {
+        MarinerStateScrollView(isStandaloneState: isStandaloneState) {
             content
                 .marinerContentWidth()
                 .padding(.bottom, 32)
         }
-        .scrollIndicators(.hidden)
         .cinemaScrollSurface()
         .marinerScreenBackground()
         .marinerDetailChrome()
@@ -43,15 +46,23 @@ struct SeasonDetailView: View {
                     Task { await store.load(seasonId: seasonId, client: client, force: true) }
                 }
             )
-            .padding(.top, 32)
         case let .loaded(detail):
             SeasonDetailContent(
                 detail: detail,
                 episodes: store.episodes,
                 hasMore: store.hasMore,
+                isLoading: store.isLoading,
                 isLoadingMore: store.isLoadingMore,
+                episodesError: store.episodesError,
                 loadMoreError: store.loadMoreError,
+                refreshError: store.errorMessage,
                 client: client,
+                onRetryRefresh: {
+                    Task { await store.load(seasonId: seasonId, client: client, force: true) }
+                },
+                onRetryEpisodes: {
+                    Task { await store.retryEpisodes(client: client) }
+                },
                 onLoadMore: {
                     Task { await store.loadMore(client: client) }
                 }
@@ -65,14 +76,24 @@ private struct SeasonDetailContent: View {
     let detail: SeasonDetail
     let episodes: [MediaItem]
     let hasMore: Bool
+    let isLoading: Bool
     let isLoadingMore: Bool
+    let episodesError: String?
     let loadMoreError: String?
+    let refreshError: String?
     let client: MarinerClient
+    let onRetryRefresh: () -> Void
+    let onRetryEpisodes: () -> Void
     let onLoadMore: () -> Void
     @Environment(\.marinerLayout) private var layout
 
     var body: some View {
         VStack(alignment: .leading, spacing: layout.density.detailSpacing) {
+            if let refreshError {
+                MarinerInlineErrorView(message: refreshError, retry: onRetryRefresh)
+                    .padding(.horizontal, layout.density.screenMargin)
+            }
+
             DetailHeroView(
                 title: detail.season.displayTitle,
                 eyebrow: detail.show.displayTitle,
@@ -87,10 +108,16 @@ private struct SeasonDetailContent: View {
 
             DetailSectionView(title: strings.detail.episodes) {
                 if episodes.isEmpty {
-                    DetailCardView {
-                        Text(strings.detail.noEpisodes)
-                            .font(.subheadline)
-                            .foregroundStyle(MarinerPalette.textMuted)
+                    if isLoading {
+                        LoadingStateView(label: strings.common.loading)
+                    } else if let episodesError {
+                        MarinerInlineErrorView(message: episodesError, retry: onRetryEpisodes)
+                    } else {
+                        DetailCardView {
+                            Text(strings.detail.noEpisodes)
+                                .font(.subheadline)
+                                .foregroundStyle(MarinerPalette.textMuted)
+                        }
                     }
                 } else {
                     VStack(spacing: 10) {
@@ -103,24 +130,11 @@ private struct SeasonDetailContent: View {
                             .accessibilityLabel(strings.playNamed(episode.displayTitle))
                         }
 
-                        if let loadMoreError {
-                            VStack(alignment: .leading, spacing: 8) {
-                                Text(loadMoreError)
-                                    .font(.footnote)
-                                    .foregroundStyle(MarinerPalette.error)
-                                    .fixedSize(horizontal: false, vertical: true)
-                                Button(strings.common.tryAgain, action: onLoadMore)
-                                    .buttonStyle(SecondaryButtonStyle())
-                            }
-                            .padding(MarinerSpacing.md)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(
-                                RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
-                                    .fill(MarinerPalette.error.opacity(0.1))
-                            )
-                        }
-
-                        if hasMore {
+                        if let episodesError {
+                            MarinerInlineErrorView(message: episodesError, retry: onRetryEpisodes)
+                        } else if let loadMoreError {
+                            MarinerInlineErrorView(message: loadMoreError, retry: onLoadMore)
+                        } else if hasMore {
                             LoadMoreButton(isLoading: isLoadingMore, action: onLoadMore)
                                 .frame(maxWidth: .infinity)
                                 .padding(.top, MarinerSpacing.xs)

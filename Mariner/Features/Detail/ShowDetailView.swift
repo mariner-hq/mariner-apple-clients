@@ -11,13 +11,16 @@ struct ShowDetailView: View {
     @State private var store = ShowDetailStore()
     @State private var showCollectionsSheet = false
 
+    private var isStandaloneState: Bool {
+        store.state.value == nil
+    }
+
     var body: some View {
-        ScrollView {
+        MarinerStateScrollView(isStandaloneState: isStandaloneState) {
             content
                 .marinerContentWidth()
                 .padding(.bottom, 32)
         }
-        .scrollIndicators(.hidden)
         .cinemaScrollSurface()
         .marinerScreenBackground()
         .marinerDetailChrome()
@@ -48,12 +51,15 @@ struct ShowDetailView: View {
                     Task { await store.load(showId: showId, client: client, force: true) }
                 }
             )
-            .padding(.top, 32)
         case let .loaded(detail):
             ShowDetailContent(
                 detail: detail,
+                refreshError: store.errorMessage,
                 client: client,
                 showsRating: showsRating,
+                onRetryRefresh: {
+                    Task { await store.load(showId: showId, client: client, force: true) }
+                },
                 onAddToCollection: { showCollectionsSheet = true }
             )
         }
@@ -63,14 +69,21 @@ struct ShowDetailView: View {
 private struct ShowDetailContent: View {
     @MarinerStrings private var strings
     let detail: ShowDetail
+    let refreshError: String?
     let client: MarinerClient
     let showsRating: Bool
+    let onRetryRefresh: () -> Void
     let onAddToCollection: () -> Void
     @Environment(\.marinerLayout) private var layout
     @Environment(\.locale) private var locale
 
     var body: some View {
         VStack(alignment: .leading, spacing: layout.density.detailSpacing) {
+            if let refreshError {
+                MarinerInlineErrorView(message: refreshError, retry: onRetryRefresh)
+                    .padding(.horizontal, layout.density.screenMargin)
+            }
+
             DetailHeroView(
                 title: detail.show.displayTitle,
                 eyebrow: strings.detail.tvShow,
