@@ -282,4 +282,124 @@ struct FeatureClientTests {
         }
     }
 
+    @Test("wrong current password stays a credential rejection after session validation")
+    func wrongCurrentPassword() async throws {
+        let log = RequestLog()
+        let meJSON = #"{"id":"u1","username":"nour","is_admin":false,"created_at":1,"updated_at":2,"profile":{"id":"p1","display_name":"Nour","kind":"standard","created_at":1,"updated_at":2}}"#
+        let stub = StubSession { request in
+            log.append(request)
+            switch request.url?.path {
+            case "/api/v1/me/password":
+                return .init(status: 401, json: #"{"code":"unauthorized","message":"invalid username or password"}"#)
+            case "/api/v1/auth/me":
+                return .init(json: meJSON)
+            default:
+                return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+            }
+        }
+        defer { stub.invalidate() }
+
+        let client = MarinerClient(baseURL: baseURL, token: "session-token", session: stub.session)
+        do {
+            try await client.changePassword(currentPassword: "wrong", newPassword: "new-password")
+            Issue.record("expected wrong current password to throw")
+        } catch let error as MarinerError {
+            #expect(error == .server(status: 401, code: "unauthorized", message: "invalid username or password"))
+            #expect(!error.isUnauthorized)
+        }
+
+        #expect(log.requests.compactMap { $0.url?.path } == ["/api/v1/me/password", "/api/v1/auth/me"])
+        #expect(log.requests.filter { $0.url?.path == "/api/v1/me/password" }.count == 1)
+        let validation = try #require(log.requests.last)
+        #expect(validation.httpMethod == "GET")
+        #expect(validation.value(forHTTPHeaderField: "Authorization") == "Bearer session-token")
+        #expect(requestBodyData(validation).isEmpty)
+    }
+
+    @Test("expired bearer on password change maps to unauthorized after session validation")
+    func expiredBearerOnPasswordChange() async throws {
+        let log = RequestLog()
+        let unauthorized = #"{"code":"unauthorized","message":"authentication required"}"#
+        let stub = StubSession { request in
+            log.append(request)
+            switch request.url?.path {
+            case "/api/v1/me/password", "/api/v1/auth/me":
+                return .init(status: 401, json: unauthorized)
+            default:
+                return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+            }
+        }
+        defer { stub.invalidate() }
+
+        let client = MarinerClient(baseURL: baseURL, token: "expired-token", session: stub.session)
+        await #expect(throws: MarinerError.unauthorized) {
+            try await client.changePassword(currentPassword: "old", newPassword: "new-password")
+        }
+        #expect(log.requests.compactMap { $0.url?.path } == ["/api/v1/me/password", "/api/v1/auth/me"])
+        let validation = try #require(log.requests.last)
+        #expect(validation.httpMethod == "GET")
+        #expect(validation.value(forHTTPHeaderField: "Authorization") == "Bearer expired-token")
+    }
+
+    @Test("ambiguous password 401 keeps the credential error when validation cannot confirm expiry")
+    func passwordChangeValidationFailure() async throws {
+        let log = RequestLog()
+        let stub = StubSession { request in
+            log.append(request)
+            switch request.url?.path {
+            case "/api/v1/me/password":
+                return .init(status: 401, json: #"{"code":"unauthorized","message":"invalid username or password"}"#)
+            case "/api/v1/auth/me":
+                throw URLError(.notConnectedToInternet)
+            default:
+                return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+            }
+        }
+        defer { stub.invalidate() }
+
+        let client = MarinerClient(baseURL: baseURL, token: "session-token", session: stub.session)
+        do {
+            try await client.changePassword(currentPassword: "wrong", newPassword: "new-password")
+            Issue.record("expected wrong current password to throw")
+        } catch let error as MarinerError {
+            #expect(error == .server(status: 401, code: "unauthorized", message: "invalid username or password"))
+            #expect(!error.isUnauthorized)
+        }
+        #expect(log.requests.compactMap { $0.url?.path } == ["/api/v1/me/password", "/api/v1/auth/me"])
+    }
+
+    @Test("non-401 password failures never trigger session validation")
+    func passwordChangeNonUnauthorizedFailures() async throws {
+        let log = RequestLog()
+        let stub = StubSession { request in
+            log.append(request)
+            return .init(status: 422, json: #"{"code":"unprocessable_entity","message":"new password too short"}"#)
+        }
+        defer { stub.invalidate() }
+
+        let client = MarinerClient(baseURL: baseURL, token: "session-token", session: stub.session)
+        do {
+            try await client.changePassword(currentPassword: "old", newPassword: "short")
+            Issue.record("expected short password to throw")
+        } catch let error as MarinerError {
+            #expect(error == .server(status: 422, code: "unprocessable_entity", message: "new password too short"))
+        }
+
+        stub.setHandler { request in
+            log.append(request)
+            return .init(
+                status: 429,
+                headers: ["Retry-After": "5"],
+                json: #"{"code":"rate_limited","message":"slow down"}"#
+            )
+        }
+        await #expect(throws: MarinerError.rateLimited(retryAfterSeconds: 5)) {
+            try await client.changePassword(currentPassword: "old", newPassword: "new-password")
+        }
+        #expect(log.requests.compactMap { $0.url?.path } == [
+            "/api/v1/me/password",
+            "/api/v1/me/password",
+        ])
+    }
+
 }

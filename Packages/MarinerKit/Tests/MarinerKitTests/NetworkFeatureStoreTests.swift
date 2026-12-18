@@ -115,6 +115,61 @@ struct FeatureStoreTests {
         #expect(store.pinNotice == AppStrings.english.account.pinUnlocked)
     }
 
+    @Test("AccountStore rejects a wrong current password without expiring the session")
+    func accountPasswordFailures() async throws {
+        let meJSON = #"{"id":"u1","username":"nour","is_admin":false,"created_at":1,"updated_at":2,"profile":{"id":"p1","display_name":"Nour","kind":"standard","created_at":1,"updated_at":2}}"#
+        let stub = StubSession { request in
+            switch request.url?.path {
+            case "/api/v1/me/password":
+                return .init(status: 401, json: #"{"code":"unauthorized","message":"invalid username or password"}"#)
+            case "/api/v1/auth/me":
+                return .init(json: meJSON)
+            default:
+                return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+            }
+        }
+        defer { stub.invalidate() }
+
+        let store = AccountStore()
+        let rejected = await store.changePassword(
+            currentPassword: "wrong",
+            newPassword: "new-password",
+            client: client(stub)
+        )
+        #expect(!rejected)
+        #expect(store.passwordError == "invalid username or password")
+        #expect(store.passwordNotice == nil)
+        #expect(!store.authExpired)
+
+        stub.setHandler { request in
+            if request.url?.path == "/api/v1/me/password" {
+                return .init(status: 422, json: #"{"code":"unprocessable_entity","message":"new password too short"}"#)
+            }
+            return .init(status: 500, json: #"{"code":"internal_server_error","message":"unexpected validation"}"#)
+        }
+        let tooShort = await store.changePassword(
+            currentPassword: "old",
+            newPassword: "short",
+            client: client(stub)
+        )
+        #expect(!tooShort)
+        #expect(store.passwordError == "new password too short")
+        #expect(!store.authExpired)
+
+        stub.setHandler { _ in
+            .init(status: 401, json: #"{"code":"unauthorized","message":"authentication required"}"#)
+        }
+        let expired = await store.changePassword(
+            currentPassword: "old",
+            newPassword: "new-password",
+            client: client(stub)
+        )
+        #expect(!expired)
+        #expect(store.authExpired)
+        #expect(store.passwordError == nil)
+        #expect(store.passwordNotice == nil)
+    }
+
     @Test("CollectionsStore handles membership toggles, creation and deletion")
     func collectionsStoreMutations() async throws {
         let createdJSON = #"{"id":"c2","name":"New","item_count":0,"created_at":1,"updated_at":2}"#
