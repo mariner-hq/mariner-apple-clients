@@ -150,12 +150,8 @@ public final class ThemeStore {
     }
 
     public func loadCatalog(client: MarinerClient) async {
-        do {
-            try await ensureBoot(client: client)
-        } catch {
-            return
-        }
-        guard session.accept(client, onChange: reset),
+        guard (try? await ensureBoot(client: client)) != nil,
+              session.matches(client), isBootSettled,
               isEngineEnabled,
               let request = listing.begin()
         else { return }
@@ -180,12 +176,8 @@ public final class ThemeStore {
     /// starts a missing boot so the save never races an unresolved flag; a
     /// disabled engine ignores profile themes, so no request is issued.
     public func selectTheme(id: String?, client: MarinerClient) async throws -> UserProfile {
-        do {
-            try await ensureBoot(client: client)
-        } catch {
-            throw CancellationError()
-        }
-        guard session.accept(client, onChange: reset) else { throw CancellationError() }
+        try await ensureBoot(client: client)
+        guard session.matches(client), isBootSettled else { throw CancellationError() }
         guard isEngineEnabled else { throw ThemeSelectionError.engineDisabled }
         guard let request = boot.begin(selection: true) else { throw CancellationError() }
         defer { boot.finish(request) }
@@ -255,7 +247,7 @@ public final class ThemeStore {
         if !boot.isPending {
             await load(client: client)
             if isBootSettled { return }
-            guard session.accept(client, onChange: reset), !Task.isCancelled else {
+            guard session.matches(client), !Task.isCancelled else {
                 throw CancellationError()
             }
             if !boot.isPending {

@@ -483,6 +483,28 @@ struct AppearanceStoreTests {
         #expect(requests.requests.first?.url?.path == "/api/v1/me/theme")
     }
 
+    @Test("An old first-access catalog request cannot reclaim a standalone store after boot")
+    func staleStandaloneCatalog() async throws {
+        let client = MarinerClient(baseURL: try #require(URL(string: "https://server.test")))
+        let replacement = client.authenticated(token: "b", deviceToken: nil)
+        let versions = Responses(old, then: new)
+        let theme = ThemeStore(
+            fetchTheme: { _ in await versions.fetch() },
+            fetchCatalog: { _ in
+                Issue.record("Old catalog must not run after the session changes")
+                return []
+            },
+            publish: { _ in }
+        )
+        let first = Task { await theme.loadCatalog(client: client) }
+        for await _ in versions.started.stream {}
+        await theme.load(client: replacement)
+        await versions.release()
+        await first.value
+        #expect(theme.resolvedTheme == new)
+        #expect(theme.isBootSettled)
+    }
+
     @Test("Rebinding during suspended boot cancels waiters and starts a clean session")
     func rebindDuringSuspendedBoot() async throws {
         let requests = RequestLog()

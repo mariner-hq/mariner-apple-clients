@@ -33,6 +33,13 @@ enum AppearanceSession: Equatable {
     case standalone(UUID? = nil)
     case bound(UUID?)
 
+    /// A resumed request may verify ownership but must never rebind the store.
+    func matches(_ client: MarinerClient) -> Bool {
+        switch self {
+        case .standalone(let id), .bound(let id): id == client.cacheNamespace
+        }
+    }
+
     mutating func accept(_ client: MarinerClient, onChange: () -> Void) -> Bool {
         guard !Task.isCancelled else { return false }
         switch self {
