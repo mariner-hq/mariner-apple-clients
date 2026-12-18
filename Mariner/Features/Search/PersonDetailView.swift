@@ -1,26 +1,31 @@
 import MarinerKit
 import SwiftUI
 
-/// Content presentation for the person record. The page gates on the person
-/// lookup so a failure is retryable instead of showing a silent fallback.
+/// Content presentation for the person record. Populated credits keep the page
+/// usable with a route-name fallback when the person lookup fails; standalone
+/// loading and error states appear only when there is no usable content.
 enum PersonDetailPresentation: Equatable {
     case loading
     case failed(String)
-    case loaded(Person)
+    case content(Person?)
 
-    init(person: Person?, errorMessage: String?) {
+    init(person: Person?, personError: String?, creditsPopulated: Bool) {
         if let person {
-            self = .loaded(person)
-        } else if let errorMessage {
-            self = .failed(errorMessage)
+            self = .content(person)
+        } else if creditsPopulated {
+            self = .content(nil)
+        } else if let personError {
+            self = .failed(personError)
         } else {
             self = .loading
         }
     }
 
     var isStandaloneState: Bool {
-        if case .loaded = self { return false }
-        return true
+        switch self {
+        case .loading, .failed: true
+        case .content: false
+        }
     }
 }
 
@@ -34,6 +39,8 @@ struct PersonDetailView: View {
     @Environment(\.marinerLayout) private var layout
     @State private var personStore = PersonDetailStore()
     @State private var credits: BrowseStore
+    @State private var personRetryMessage: String?
+    @State private var isRetryingPerson = false
 
     init(personId: String, name: String, client: MarinerClient) {
         self.personId = personId
@@ -42,16 +49,21 @@ struct PersonDetailView: View {
         _credits = State(initialValue: BrowseStore(scope: .person(id: personId), sort: .titleAsc))
     }
 
+    private var creditsPopulated: Bool {
+        !credits.items.isEmpty
+    }
+
     private var presentation: PersonDetailPresentation {
         PersonDetailPresentation(
             person: personStore.person,
-            errorMessage: personStore.errorMessage
+            personError: personStore.errorMessage,
+            creditsPopulated: creditsPopulated
         )
     }
 
     private var creditsPresentation: ListStatePresentation {
         ListStatePresentation(
-            hasItems: !credits.items.isEmpty,
+            hasItems: creditsPopulated,
             hasLoaded: credits.hasLoaded,
             isLoading: credits.isLoading,
             errorMessage: credits.errorMessage
@@ -91,12 +103,12 @@ struct PersonDetailView: View {
                 actionTitle: strings.common.tryAgain,
                 action: { Task { await loadPage() } }
             )
-        case let .loaded(person):
+        case .content:
             VStack(alignment: .leading, spacing: 20) {
-                header(person)
-                if let error = personStore.errorMessage {
+                header
+                if creditsPopulated, let error = personStore.errorMessage ?? personRetryMessage {
                     MarinerInlineErrorView(message: error) {
-                        Task { await personStore.load(personId: personId, client: client) }
+                        retryPerson()
                     }
                 }
                 creditsContent
@@ -104,24 +116,26 @@ struct PersonDetailView: View {
         }
     }
 
-    private func header(_ person: Person) -> some View {
+    private var header: some View {
         HStack(alignment: .center, spacing: 16) {
             RemoteImage(
-                path: person.headshotUrl,
+                path: personStore.person?.headshotUrl,
                 client: client,
-                placeholder: .initials(MediaFormatting.initials(for: person.name))
+                placeholder: .initials(MediaFormatting.initials(for: personStore.person?.name ?? name))
             )
             .frame(width: 88, height: 88)
             .clipShape(Circle())
             .overlay(Circle().stroke(MarinerPalette.outlineVariant.opacity(0.4), lineWidth: 1))
             VStack(alignment: .leading, spacing: 4) {
-                Text(person.name)
+                Text(personStore.person?.name ?? name)
                     .font(MarinerTypography.itemTitle)
                     .foregroundStyle(MarinerPalette.textFoam)
                     .fixedSize(horizontal: false, vertical: true)
-                Text(strings.creditCount(person.creditCount))
-                    .font(.subheadline)
-                    .foregroundStyle(MarinerPalette.textMuted)
+                if let person = personStore.person {
+                    Text(strings.creditCount(person.creditCount))
+                        .font(.subheadline)
+                        .foregroundStyle(MarinerPalette.textMuted)
+                }
             }
             Spacer(minLength: 0)
         }
@@ -182,6 +196,17 @@ struct PersonDetailView: View {
             }
             .frame(maxWidth: .infinity)
             .padding(.top, MarinerSpacing.xs)
+        }
+    }
+
+    private func retryPerson() {
+        guard !isRetryingPerson else { return }
+        personRetryMessage = personStore.errorMessage ?? strings.people.couldNotLoad
+        isRetryingPerson = true
+        Task {
+            await personStore.load(personId: personId, client: client)
+            personRetryMessage = nil
+            isRetryingPerson = false
         }
     }
 

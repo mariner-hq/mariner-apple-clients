@@ -6,7 +6,6 @@ import Observation
 @Observable
 public final class SearchStore {
     public private(set) var results: SearchResponse?
-    public private(set) var hasLoaded = false
 
     private var loadState = StoreLoadState()
     public var isLoading: Bool { loadState.isLoading }
@@ -29,7 +28,6 @@ public final class SearchStore {
         activeQuery = ""
         activeType = nil
         results = nil
-        hasLoaded = false
         pagination = StorePagination()
         loadState = StoreLoadState()
     }
@@ -51,7 +49,6 @@ public final class SearchStore {
         guard let id = loadState.startRequest() else { return }
         if activeQuery != trimmed || activeType != type {
             results = nil
-            hasLoaded = false
             pagination = StorePagination()
         }
         activeQuery = trimmed
@@ -61,7 +58,6 @@ public final class SearchStore {
         }
         if loadState.finishRequest(id), let response = outcome?.applyPrimary(to: &loadState) {
             results = response
-            hasLoaded = true
             pagination.replace(count: response.items.count, total: response.total)
         }
     }

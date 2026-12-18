@@ -120,7 +120,7 @@ struct PeopleView: View {
                 Task { await store.load(client: client) }
             }
         }
-        VStack(spacing: 8) {
+        LazyVStack(spacing: 8) {
             ForEach(store.people) { person in
                 NavigationLink(value: AppRoute.person(id: person.id, name: person.name)) {
                     PersonRowView(person: person, client: client)

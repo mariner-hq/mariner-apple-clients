@@ -226,9 +226,10 @@ struct SearchView: View {
             Text(strings.suggestion(suggestion))
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(MarinerPalette.accent)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .padding(.vertical, MarinerSpacing.xs)
     }
 
     private func retrySearch() async {

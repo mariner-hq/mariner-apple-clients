@@ -2,6 +2,28 @@ import Foundation
 import Testing
 @testable import MarinerKit
 
+private struct StaleResponseBarrier: Sendable {
+    private let started = AsyncStream<Void>.makeStream()
+    private let released = AsyncStream<Void>.makeStream()
+
+    func hold(_ response: MockURLProtocol.Stub) -> MockURLProtocol.Stub {
+        var stub = response
+        stub.beforeDelivery = {
+            started.continuation.finish()
+            for await _ in released.stream {}
+        }
+        return stub
+    }
+
+    func waitForRequest() async {
+        for await _ in started.stream {}
+    }
+
+    func release() {
+        released.continuation.finish()
+    }
+}
+
 private func mediaJSON(_ id: String) -> String {
     #"{"id":"\#(id)","library_id":"lib","title":"Film","favorited":true}"#
 }
@@ -267,18 +289,16 @@ struct FeedStateStoreTests {
         defer { stub.invalidate() }
         let mariner = client(stub)
         let store = PersonDetailStore()
-        #expect(!store.hasLoaded && !store.isLoading)
+        #expect(!store.isLoading)
         #expect(store.person == nil && store.errorMessage == nil)
 
         await store.load(personId: "p1", client: mariner)
-        #expect(!store.hasLoaded)
         #expect(store.person == nil)
         #expect(store.errorMessage == "server busy")
         #expect(!store.authExpired)
 
         stub.setHandler { _ in .init(json: ada) }
         await store.load(personId: "p1", client: mariner)
-        #expect(store.hasLoaded)
         #expect(store.person?.name == "Ada")
         #expect(store.errorMessage == nil)
 
@@ -286,7 +306,6 @@ struct FeedStateStoreTests {
             .init(status: 503, json: #"{"code":"unavailable","message":"refresh failed"}"#)
         }
         await store.load(personId: "p1", client: mariner)
-        #expect(store.hasLoaded)
         #expect(store.person?.name == "Ada")
         #expect(store.errorMessage == "refresh failed")
 
@@ -305,6 +324,73 @@ struct FeedStateStoreTests {
         #expect(store.errorMessage == nil)
     }
 
+    @Test("PersonDetailStore drops the old person when reused for another id")
+    func personDetailStoreReplacementFailure() async {
+        let ada = #"{"id":"p1","name":"Ada","credit_count":2}"#
+        let stub = StubSession { _ in .init(json: ada) }
+        defer { stub.invalidate() }
+        let mariner = client(stub)
+        let store = PersonDetailStore()
+
+        await store.load(personId: "p1", client: mariner)
+        #expect(store.person?.name == "Ada")
+
+        let barrier = StaleResponseBarrier()
+        stub.setHandler { _ in
+            barrier.hold(.init(status: 503, json: #"{"code":"unavailable","message":"replacement failed"}"#))
+        }
+        let replacement = Task { await store.load(personId: "p2", client: mariner) }
+        await barrier.waitForRequest()
+        #expect(store.person == nil)
+        #expect(store.isLoading)
+        barrier.release()
+        await replacement.value
+        #expect(store.person == nil)
+        #expect(store.errorMessage == "replacement failed")
+        #expect(!store.isLoading && !store.authExpired)
+    }
+
+    @Test("PersonDetailStore fences stale mixed results across person ids")
+    func personDetailStoreStaleMixedResults() async {
+        let ada = #"{"id":"p1","name":"Ada","credit_count":2}"#
+        let grace = #"{"id":"p2","name":"Grace","credit_count":4}"#
+        let stub = StubSession { _ in .init(status: 503, json: #"{"code":"unavailable","message":"old failure"}"#) }
+        defer { stub.invalidate() }
+        let mariner = client(stub)
+        let store = PersonDetailStore()
+
+        let oldSuccess = StaleResponseBarrier()
+        stub.setHandler { _ in oldSuccess.hold(.init(json: ada)) }
+        let oldLoad = Task { await store.load(personId: "p1", client: mariner) }
+        await oldSuccess.waitForRequest()
+        stub.setHandler { _ in
+            .init(status: 503, json: #"{"code":"unavailable","message":"new failure"}"#)
+        }
+        await store.load(personId: "p2", client: mariner)
+        #expect(store.person == nil)
+        #expect(store.errorMessage == "new failure")
+        oldSuccess.release()
+        await oldLoad.value
+        #expect(store.person == nil)
+        #expect(store.errorMessage == "new failure")
+
+        let oldFailure = StaleResponseBarrier()
+        stub.setHandler { _ in
+            oldFailure.hold(.init(status: 503, json: #"{"code":"unavailable","message":"old failure"}"#))
+        }
+        let oldFailedLoad = Task { await store.load(personId: "p1", client: mariner) }
+        await oldFailure.waitForRequest()
+        stub.setHandler { _ in .init(json: grace) }
+        await store.load(personId: "p2", client: mariner)
+        #expect(store.person?.name == "Grace")
+        #expect(store.errorMessage == nil)
+        oldFailure.release()
+        await oldFailedLoad.value
+        #expect(store.person?.name == "Grace")
+        #expect(store.errorMessage == nil)
+        #expect(!store.authExpired)
+    }
+
     @Test("SearchStore keeps populated hits on refresh failures and clears stale queries")
     func searchStoreRecovery() async {
         let page1 = searchPage(["m1"], total: 2)
@@ -313,11 +399,10 @@ struct FeedStateStoreTests {
         defer { stub.invalidate() }
         let mariner = client(stub)
         let store = SearchStore()
-        #expect(!store.hasLoaded)
+        #expect(store.results == nil)
         #expect(!store.matches(query: "film", type: nil))
 
         await store.search(query: " film ", type: nil, client: mariner)
-        #expect(store.hasLoaded)
         #expect(store.matches(query: "film", type: nil))
         #expect(!store.matches(query: "film", type: "movie"))
         #expect(store.results?.items.map(\.id) == ["m1"])
@@ -327,7 +412,6 @@ struct FeedStateStoreTests {
             .init(status: 503, json: #"{"code":"unavailable","message":"search down"}"#)
         }
         await store.search(query: "film", type: nil, client: mariner)
-        #expect(store.hasLoaded)
         #expect(store.results?.items.map(\.id) == ["m1"])
         #expect(store.errorMessage == "search down")
         #expect(store.loadMoreError == nil)
@@ -359,12 +443,10 @@ struct FeedStateStoreTests {
         #expect(store.matches(query: "other", type: "movie"))
         #expect(!store.matches(query: "film", type: nil))
         #expect(store.results == nil)
-        #expect(!store.hasLoaded)
         #expect(store.errorMessage == "search down")
 
         store.clear()
         #expect(store.results == nil)
-        #expect(!store.hasLoaded)
         #expect(!store.matches(query: "other", type: "movie"))
     }
 }

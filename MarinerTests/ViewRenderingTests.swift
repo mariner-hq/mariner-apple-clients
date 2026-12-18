@@ -230,17 +230,44 @@ struct ViewRenderingTests {
         #expect(searchResults == .results(peopleSearch))
         #expect(!searchResults.isStandaloneState)
 
-        let personLoading = PersonDetailPresentation(person: nil, errorMessage: nil)
+        let personLoading = PersonDetailPresentation(
+            person: nil,
+            personError: nil,
+            creditsPopulated: false
+        )
         #expect(personLoading == .loading)
         #expect(personLoading.isStandaloneState)
 
-        let personFailed = PersonDetailPresentation(person: nil, errorMessage: "Offline")
+        let personFailed = PersonDetailPresentation(
+            person: nil,
+            personError: "Offline",
+            creditsPopulated: false
+        )
         #expect(personFailed == .failed("Offline"))
         #expect(personFailed.isStandaloneState)
 
+        let mixedResult = PersonDetailPresentation(
+            person: nil,
+            personError: "Offline",
+            creditsPopulated: true
+        )
+        #expect(mixedResult == .content(nil))
+        #expect(!mixedResult.isStandaloneState)
+
         let person = Person(id: "p1", name: "Ada", creditCount: 2)
-        let personLoaded = PersonDetailPresentation(person: person, errorMessage: "Refresh failed")
-        #expect(personLoaded == .loaded(person))
+        let personLoaded = PersonDetailPresentation(
+            person: person,
+            personError: "Refresh failed",
+            creditsPopulated: false
+        )
+        #expect(personLoaded == .content(person))
         #expect(!personLoaded.isStandaloneState)
+        #expect(
+            PersonDetailPresentation(
+                person: person,
+                personError: nil,
+                creditsPopulated: true
+            ) == .content(person)
+        )
     }
 }
