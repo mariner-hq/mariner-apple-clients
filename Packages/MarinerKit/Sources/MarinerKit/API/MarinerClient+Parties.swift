@@ -84,7 +84,7 @@ extension MarinerClient {
     /// connection doubles as the seat's liveness signal, so the caller must be
     /// a member and should cancel the consuming task when leaving.
     public func partyEventStream(id: String) -> AsyncThrowingStream<PartyRoomEvent, Error> {
-        AsyncThrowingStream { continuation in
+        AsyncThrowingStream(bufferingPolicy: .bufferingOldest(64)) { continuation in
             let task = Task {
                 do {
                     try Task.checkCancellation()
@@ -102,7 +102,14 @@ extension MarinerClient {
                     for try await byte in bytes {
                         try Task.checkCancellation()
                         if let event = parser.consume(byte) {
-                            continuation.yield(event)
+                            // Never continue from a gap in room state. Ending
+                            // the stream makes PartyRoomStream resync detail.
+                            switch continuation.yield(event) {
+                            case .enqueued: break
+                            case .terminated: return
+                            case .dropped: throw MarinerError.invalidResponse
+                            @unknown default: throw MarinerError.invalidResponse
+                            }
                         }
                     }
                     parser.finish()

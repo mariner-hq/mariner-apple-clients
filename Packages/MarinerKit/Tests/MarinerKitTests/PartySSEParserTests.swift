@@ -76,7 +76,7 @@ struct PartySSEParserTests {
 
     @Test("CRLF, lone CR and split UTF-8 bytes survive arbitrary chunking")
     func lineEndingsAndChunking() throws {
-        let emoji = String(repeating: "Hi ", count: 1) + "café 🔥"
+        let emoji = "Hi café 🔥"
         let payload = #"{"event":"party.chat","message":{"id":3,"kind":"text","user_id":"u1","display_name":"Nour","body":"\#(emoji)","avatar_key":null}}"#
         for (lineEnding, terminator) in [("\r\n", "\r\n\r\n"), ("\r", "\r\r"), ("\n", "\n\n")] {
             let text = "data: \(payload)\(lineEnding)event: party.chat\(terminator)"
@@ -158,7 +158,7 @@ struct PartySSEParserTests {
         }
         defer { stub.invalidate() }
         let client = MarinerClient(
-            baseURL: URL(string: "http://mariner.test:7797")!,
+            baseURL: try #require(URL(string: "http://mariner.test:7797")),
             token: "token",
             session: stub.session
         )
