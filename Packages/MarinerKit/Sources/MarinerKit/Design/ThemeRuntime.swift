@@ -22,13 +22,13 @@ public struct ThemeColor: Sendable, Equatable {
     /// Parses `#rrggbb`, `#rgb`, `rgb(...)`, `rgba(...)` and resolves
     /// `var(--theme-<token>)` references through the same token map.
     public static func parse(_ raw: String, tokens: [String: String], seen: Set<String> = []) -> ThemeColor? {
-        let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        if value.hasPrefix("var(--theme-"), value.hasSuffix(")") {
+        var value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        var seen = seen
+        while value.hasPrefix("var(--theme-"), value.hasSuffix(")") {
             let token = String(value.dropFirst("var(--theme-".count).dropLast())
             guard !seen.contains(token), let referenced = tokens[token] else { return nil }
-            var nextSeen = seen
-            nextSeen.insert(token)
-            return parse(referenced, tokens: tokens, seen: nextSeen)
+            seen.insert(token)
+            value = referenced.trimmingCharacters(in: .whitespacesAndNewlines)
         }
         if value.hasPrefix("#") {
             let hex = String(value.dropFirst())
@@ -59,13 +59,19 @@ public struct ThemeColor: Sendable, Equatable {
             return nil
         }
         if value.hasPrefix("rgb(") || value.hasPrefix("rgba(") {
-            guard let open = value.firstIndex(of: "("),
-                  let close = value.lastIndex(of: ")"),
-                  close > open
-            else { return nil }
-            let inner = value[value.index(after: open)..<close]
-            let parts = inner.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
-            guard parts.count == 3 || parts.count == 4,
+            guard value.hasSuffix(")") else { return nil }
+            let isRGBA = value.hasPrefix("rgba(")
+            let openIndex = value.index(value.startIndex, offsetBy: isRGBA ? 4 : 3)
+            guard value[openIndex] == "(" else { return nil }
+            let innerStart = value.index(after: openIndex)
+            let innerEnd = value.index(before: value.endIndex)
+            guard innerStart < innerEnd else { return nil }
+            let inner = value[innerStart..<innerEnd]
+            let parts = inner
+                .split(separator: ",", omittingEmptySubsequences: false)
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+            guard parts.allSatisfy({ !$0.isEmpty }),
+                  parts.count == 3 || parts.count == 4,
                   let r = Double(parts[0]),
                   let g = Double(parts[1]),
                   let b = Double(parts[2]),
@@ -88,11 +94,24 @@ public struct ThemeColor: Sendable, Equatable {
     }
 }
 
-/// Resolves the concrete palette tokens for a snapshot. Explicit, parseable
-/// tokens win; missing, malformed or cyclic tokens fall back to the embedded
-/// baseline for the declared colour scheme. Baseline values are the server's
-/// `mariner-dark` and `mariner-light` palette entries.
+/// Resolves the concrete palette tokens for a snapshot with one iterative,
+/// memoized alias walk. Explicit, parseable tokens win; missing, malformed or
+/// cyclic tokens fall back to the embedded baseline for the declared colour
+/// scheme. Cycle members each fall back to their own baseline entry; keys that
+/// alias a cycle resolve through that member's fallback. Baseline values are
+/// the server's `mariner-dark` and `mariner-light` palette entries.
 private enum ThemeTokenResolver {
+    private enum Source {
+        case literal(String)
+        case alias(String)
+        case invalid
+    }
+
+    private enum Resolution {
+        case color(String)
+        case unavailable
+    }
+
     static func resolve(
         scheme: String,
         raw: [String: String],
@@ -100,42 +119,107 @@ private enum ThemeTokenResolver {
     ) -> [String: String] {
         var resolved = baseline
         resolved["color-scheme"] = scheme
-        var overrides = raw.filter { $0.key != "color-scheme" }
-        for key in cyclicKeys(in: overrides) {
-            overrides.removeValue(forKey: key)
+
+        var base: [String: String] = [:]
+        for (key, value) in baseline where key != "color-scheme" {
+            let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            if ThemeColor.parse(trimmed, tokens: [:]) != nil {
+                base[key] = trimmed
+            }
         }
 
-        var cache: [String: String] = [:]
-        var failed: Set<String> = []
-        var visiting: Set<String> = []
-
-        func concreteValue(_ value: String) -> String? {
+        var sources: [String: Source] = [:]
+        for (key, value) in raw where key != "color-scheme" {
             let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
             if let referenced = referencedToken(trimmed) {
-                return concrete(referenced)
+                sources[key] = .alias(referenced)
+            } else if ThemeColor.parse(trimmed, tokens: [:]) != nil {
+                sources[key] = .literal(trimmed)
+            } else {
+                sources[key] = .invalid
             }
-            return ThemeColor.parse(trimmed, tokens: [:]) != nil ? trimmed : nil
         }
 
-        func concrete(_ key: String) -> String? {
-            if let cached = cache[key] { return cached }
-            if failed.contains(key) { return nil }
-            guard visiting.insert(key).inserted else { return nil }
-            defer { visiting.remove(key) }
-            if let rawValue = overrides[key], let value = concreteValue(rawValue) {
-                cache[key] = value
-                return value
-            }
-            if let baseValue = baseline[key], let value = concreteValue(baseValue) {
-                cache[key] = value
-                return value
-            }
-            failed.insert(key)
-            return nil
+        func fallback(for key: String) -> Resolution {
+            if let value = base[key] { return .color(value) }
+            return .unavailable
         }
 
-        for key in overrides.keys {
-            if let value = concrete(key) {
+        var cache: [String: Resolution] = [:]
+        for start in sources.keys.sorted() where cache[start] == nil {
+            var path: [String] = []
+            var positions: [String: Int] = [:]
+            var current = start
+            var terminal: Resolution = .unavailable
+
+            walk: while true {
+                if let cached = cache[current] {
+                    terminal = cached
+                    break walk
+                }
+                if let cycleStart = positions[current] {
+                    // Every member of a cycle falls back to its own baseline.
+                    for member in path[cycleStart...] {
+                        cache[member] = fallback(for: member)
+                    }
+                    path.removeSubrange(cycleStart...)
+                    terminal = cache[current] ?? .unavailable
+                    break walk
+                }
+                positions[current] = path.count
+                path.append(current)
+                guard let source = sources[current] else {
+                    terminal = fallback(for: current)
+                    path.removeLast()
+                    break walk
+                }
+                switch source {
+                case .literal(let value):
+                    let result = Resolution.color(value)
+                    cache[current] = result
+                    path.removeLast()
+                    terminal = result
+                    break walk
+                case .invalid:
+                    let result = fallback(for: current)
+                    cache[current] = result
+                    path.removeLast()
+                    terminal = result
+                    break walk
+                case .alias(let referenced):
+                    if sources[referenced] != nil {
+                        current = referenced
+                    } else if let value = base[referenced] {
+                        let result = Resolution.color(value)
+                        cache[current] = result
+                        path.removeLast()
+                        terminal = result
+                        break walk
+                    } else {
+                        let result = fallback(for: current)
+                        cache[current] = result
+                        path.removeLast()
+                        terminal = result
+                        break walk
+                    }
+                }
+            }
+
+            for key in path.reversed() {
+                let result: Resolution
+                switch terminal {
+                case .color(let value):
+                    result = .color(value)
+                case .unavailable:
+                    result = fallback(for: key)
+                }
+                cache[key] = result
+                terminal = result
+            }
+        }
+
+        for (key, result) in cache {
+            if case .color(let value) = result {
                 resolved[key] = value
             }
         }
@@ -145,38 +229,6 @@ private enum ThemeTokenResolver {
     private static func referencedToken(_ value: String) -> String? {
         guard value.hasPrefix("var(--theme-"), value.hasSuffix(")") else { return nil }
         return String(value.dropFirst("var(--theme-".count).dropLast())
-    }
-
-    private static func cyclicKeys(in raw: [String: String]) -> Set<String> {
-        var edges: [String: String] = [:]
-        for (key, value) in raw {
-            let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-            if let referenced = referencedToken(trimmed), raw[referenced] != nil {
-                edges[key] = referenced
-            }
-        }
-        var state: [String: Int] = [:]
-        var stack: [String] = []
-        var cycles: Set<String> = []
-        func visit(_ key: String) {
-            state[key] = 1
-            stack.append(key)
-            if let next = edges[key] {
-                if state[next] == 1 {
-                    if let start = stack.firstIndex(of: next) {
-                        cycles.formUnion(stack[start...])
-                    }
-                } else if state[next] == nil {
-                    visit(next)
-                }
-            }
-            stack.removeLast()
-            state[key] = 2
-        }
-        for key in edges.keys where state[key] == nil {
-            visit(key)
-        }
-        return cycles
     }
 }
 

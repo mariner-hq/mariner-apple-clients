@@ -21,9 +21,13 @@ public final class ThemeStore {
     /// Mirror of the boot script's engine flag. When false, the server pins
     /// everyone to the built-in default and profile theme actions are hidden.
     public private(set) var isEngineEnabled = true
+    /// Whether the first boot resolution for the bound session has finished or
+    /// failed open. Catalog loads and selections wait for this boundary.
+    public private(set) var isBootSettled = false
     @ObservationIgnored private var session = AppearanceSession.standalone()
     @ObservationIgnored private var boot = AppearanceRequests()
     @ObservationIgnored private var listing = AppearanceRequests()
+    @ObservationIgnored private var bootWaiters: [UUID: CheckedContinuation<Void, Error>] = [:]
 
     private let fetchBoot: @Sendable (MarinerClient) async throws -> ThemeBootPayload
     private let fetchCatalog: @Sendable (MarinerClient) async throws -> [ThemeSummary]
@@ -89,13 +93,11 @@ public final class ThemeStore {
         return (snapshot ?? current).capabilities.showRatingText
     }
 
-    /// The picker marks only the profile's saved override. Inherited effective
-    /// themes (`current.id`) never count as a saved selection, and a deleted
-    /// override falls back to Server default like the web picker.
-    public func selection(
-        profileThemeID: String?,
-        catalog: [ThemeSummary]
-    ) -> ThemeSelection {
+    /// The picker marks only the profile's saved override against this store's
+    /// loaded catalog. Inherited effective themes (`current.id`) never count as
+    /// a saved selection, and a deleted override falls back to Server default
+    /// like the web picker.
+    public func selection(profileThemeID: String?) -> ThemeSelection {
         guard let profileThemeID,
               catalog.contains(where: { $0.id == profileThemeID })
         else {
@@ -106,7 +108,12 @@ public final class ThemeStore {
 
     public func load(client: MarinerClient) async {
         guard session.accept(client, onChange: reset), let id = boot.begin() else { return }
-        defer { boot.finish(id) }
+        defer {
+            if boot.owns(id) {
+                boot.finish(id)
+                if !isBootSettled { settleBoot() }
+            }
+        }
         await refresh(client: client, request: id)
     }
 
@@ -127,8 +134,14 @@ public final class ThemeStore {
     }
 
     public func loadCatalog(client: MarinerClient) async {
-        guard isEngineEnabled,
-              session.accept(client, onChange: reset),
+        guard session.accept(client, onChange: reset) else { return }
+        do {
+            try await waitForBootSettled()
+        } catch {
+            return
+        }
+        guard session.accept(client, onChange: reset),
+              isEngineEnabled,
               let request = listing.begin()
         else { return }
         catalogLoading = true
@@ -148,12 +161,19 @@ public final class ThemeStore {
     }
 
     /// Saves the profile theme override, reloads the boot payload and returns
-    /// the updated profile so the session cache stays current. A disabled
-    /// engine ignores profile themes, so no request is issued.
+    /// the updated profile so the session cache stays current. The save waits
+    /// for the session boot boundary so an early tap cannot supersede boot; a
+    /// disabled engine ignores profile themes, so no request is issued.
     public func selectTheme(id: String?, client: MarinerClient) async throws -> UserProfile {
+        guard session.accept(client, onChange: reset) else { throw CancellationError() }
+        do {
+            try await waitForBootSettled()
+        } catch {
+            throw CancellationError()
+        }
+        guard session.accept(client, onChange: reset) else { throw CancellationError() }
         guard isEngineEnabled else { throw ThemeSelectionError.engineDisabled }
-        guard session.accept(client, onChange: reset), let request = boot.begin(selection: true)
-        else { throw CancellationError() }
+        guard let request = boot.begin(selection: true) else { throw CancellationError() }
         defer { boot.finish(request) }
         isLoading = false
         errorMessage = nil
@@ -172,6 +192,8 @@ public final class ThemeStore {
     public func reset() {
         boot = AppearanceRequests()
         listing = AppearanceRequests()
+        let waiters = bootWaiters
+        bootWaiters.removeAll()
         isLoading = false
         catalogLoading = false
         errorMessage = nil
@@ -179,9 +201,46 @@ public final class ThemeStore {
         catalog = []
         resolvedTheme = nil
         isEngineEnabled = true
+        isBootSettled = false
         let snapshot = ThemeSnapshot.marinerDark
         publish(snapshot)
         current = snapshot
+        for continuation in waiters.values {
+            continuation.resume(throwing: CancellationError())
+        }
+    }
+
+    private func settleBoot() {
+        guard !isBootSettled else { return }
+        isBootSettled = true
+        let waiters = bootWaiters
+        bootWaiters.removeAll()
+        for continuation in waiters.values {
+            continuation.resume()
+        }
+    }
+
+    private func waitForBootSettled() async throws {
+        if isBootSettled { return }
+        let id = UUID()
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                if Task.isCancelled {
+                    continuation.resume(throwing: CancellationError())
+                } else if isBootSettled {
+                    continuation.resume()
+                } else {
+                    bootWaiters[id] = continuation
+                }
+            }
+        } onCancel: { [weak self] in
+            Task { @MainActor in
+                guard let self,
+                      let continuation = self.bootWaiters.removeValue(forKey: id)
+                else { return }
+                continuation.resume(throwing: CancellationError())
+            }
+        }
     }
 
     private func apply(_ theme: ResolvedTheme, engineEnabled: Bool) {

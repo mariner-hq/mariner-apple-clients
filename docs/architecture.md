@@ -268,13 +268,19 @@ malformed or cyclic tokens fall back to the embedded baseline for the declared
 scheme (`mariner-dark` or the server's `mariner-light` palette values), while
 valid explicit tokens, layout roles, capabilities and the theme id are
 preserved; missing or invalid `color-scheme` values default to dark like the
-server boot script. Theme and language stores bind to the active client on
-launch and session transitions. Appearance changes update environment values
-without replacing the shell, whose identity is the login ID. A failed boot
-fetch never breaks the UI. Account shows an Appearance picker backed by
-`GET /api/v1/themes` when the engine is enabled; its checkmark reflects the
-profile's saved override (falling back to Server default when none is saved or
-the saved theme is no longer listed), not the inherited effective theme.
+server boot script. Alias resolution is one iterative, memoized walk so long
+server-supplied chains cannot exhaust the stack, and each cycle member falls
+back to its own baseline entry. Theme and language stores bind to the active
+client on launch and session transitions. Appearance changes update environment
+values without replacing the shell, whose identity is the login ID. A failed
+boot fetch never breaks the UI. Account waits for the session's first boot
+resolution (or failed-open compatibility state) before loading the catalog or
+offering selections; catalog loads and selections wait on that same boot
+boundary and cancel cleanly on task cancellation or session rebind. Account
+shows an Appearance picker backed by `GET /api/v1/themes` when the engine is
+enabled; its checkmark reflects the profile's saved override against the
+store's own catalog (falling back to Server default when none is saved or the
+saved theme is no longer listed), not the inherited effective theme.
 `PUT /api/v1/me/theme` saves the profile override (or null for the server
 default), updates the cached session profile through
 `SessionStore.updateProfile`, and reloads the boot payload. When the server

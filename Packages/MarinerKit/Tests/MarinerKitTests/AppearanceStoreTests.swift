@@ -109,16 +109,17 @@ struct AppearanceStoreTests {
         let listing = Task { await theme.loadCatalog(client: client) }
         let locale = Task { await language.load(client: client) }
         for await _ in versions.started.stream {}
-        for await _ in catalog.started.stream {}
         for await _ in locales.started.stream {}
-        #expect(theme.isLoading && theme.catalogLoading)
+        #expect(theme.isLoading && !theme.catalogLoading)
+        await versions.release()
+        await first.value
+        for await _ in catalog.started.stream {}
+        #expect(theme.catalogLoading)
         await theme.load(client: client)
         await theme.loadCatalog(client: client)
         await language.load(client: client)
-        await versions.release()
         await catalog.release()
         await locales.release()
-        await first.value
         await listing.value
         await locale.value
         #expect(theme.resolvedTheme == new)
@@ -139,13 +140,19 @@ struct AppearanceStoreTests {
         let inherited = ResolvedTheme(id: "mariner-light", name: "Mariner Light", tokens: ["color-scheme": "light"])
         let paper = ThemeSummary(id: "paper", name: "Paper", source: "builtin", active: true)
         let light = ThemeSummary(id: "mariner-light", name: "Mariner Light", source: "builtin", active: false)
-        let store = ThemeStore(fetchTheme: { _ in inherited }, publish: { _ in })
+        let store = ThemeStore(
+            fetchTheme: { _ in inherited },
+            fetchCatalog: { _ in [paper, light] },
+            publish: { _ in }
+        )
         await store.load(client: client)
         #expect(store.current.id == "mariner-light")
-        #expect(store.selection(profileThemeID: nil, catalog: [paper, light]) == .serverDefault)
-        #expect(store.selection(profileThemeID: "paper", catalog: [paper, light]) == .profileOverride(id: "paper"))
-        #expect(store.selection(profileThemeID: "deleted", catalog: [paper, light]) == .serverDefault)
-        #expect(store.selection(profileThemeID: nil, catalog: []) == .serverDefault)
+        #expect(store.selection(profileThemeID: "paper") == .serverDefault)
+        await store.loadCatalog(client: client)
+        #expect(store.catalog == [paper, light])
+        #expect(store.selection(profileThemeID: nil) == .serverDefault)
+        #expect(store.selection(profileThemeID: "paper") == .profileOverride(id: "paper"))
+        #expect(store.selection(profileThemeID: "deleted") == .serverDefault)
     }
 
     @Test("A disabled theme engine hides catalog actions and resets with the session")
@@ -174,18 +181,172 @@ struct AppearanceStoreTests {
         store.bind(to: client)
         await store.load(client: client)
         #expect(!store.isEngineEnabled)
-        let catalog = [ThemeSummary(id: "paper", name: "Paper", source: "builtin", active: false)]
+        #expect(store.isBootSettled)
         await store.loadCatalog(client: client)
         await #expect(throws: ThemeSelectionError.engineDisabled) {
             _ = try await store.selectTheme(id: "paper", client: client)
         }
         #expect(requests.requests.isEmpty)
         #expect(store.catalog.isEmpty)
-        #expect(store.selection(profileThemeID: "paper", catalog: catalog) == .profileOverride(id: "paper"))
+        #expect(store.selection(profileThemeID: "paper") == .serverDefault)
         store.bind(to: replacement)
         #expect(store.isEngineEnabled)
         #expect(store.current == .marinerDark)
         #expect(store.resolvedTheme == nil)
+        #expect(!store.isBootSettled)
+    }
+
+    @Test("Catalog and selection wait for suspended boot and honor cancellation")
+    func suspendedBootWaiters() async throws {
+        let requests = RequestLog()
+        let stub = StubSession { request in
+            requests.append(request)
+            if request.url?.path == "/api/v1/me/theme" {
+                return .init(json: #"{"id":"p1","display_name":"Nour","kind":"standard","theme_id":"paper"}"#)
+            }
+            return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+        }
+        defer { stub.invalidate() }
+        let client = MarinerClient(
+            baseURL: try #require(URL(string: "https://server.test")),
+            token: "t",
+            session: stub.session
+        )
+        let versions = Responses(old, then: new)
+        let catalogCount = Mutex(0)
+        let row = ThemeSummary(id: "paper", name: "Paper", source: "upload", active: true)
+        let theme = ThemeStore(
+            fetchTheme: { _ in await versions.fetch() },
+            fetchCatalog: { _ in
+                catalogCount.withLock { $0 += 1 }
+                return [row]
+            },
+            publish: { _ in }
+        )
+        theme.bind(to: client)
+        let boot = Task { await theme.load(client: client) }
+        for await _ in versions.started.stream {}
+        #expect(theme.isLoading)
+        #expect(!theme.isBootSettled)
+
+        let cancelledCatalog = Task { await theme.loadCatalog(client: client) }
+        let cancelledSelection = Task { try await theme.selectTheme(id: "paper", client: client) }
+        for _ in 0..<10 { await Task.yield() }
+        #expect(catalogCount.withLock { $0 } == 0)
+        #expect(requests.requests.isEmpty)
+        cancelledCatalog.cancel()
+        await cancelledCatalog.value
+        cancelledSelection.cancel()
+        await #expect(throws: CancellationError.self) { try await cancelledSelection.value }
+        #expect(catalogCount.withLock { $0 } == 0)
+        #expect(requests.requests.isEmpty)
+
+        let catalogTask = Task { await theme.loadCatalog(client: client) }
+        let selectionTask = Task { try await theme.selectTheme(id: "paper", client: client) }
+        for _ in 0..<10 { await Task.yield() }
+        #expect(catalogCount.withLock { $0 } == 0)
+        #expect(requests.requests.isEmpty)
+
+        await versions.release()
+        await boot.value
+        let profile = try await selectionTask.value
+        await catalogTask.value
+        #expect(profile.themeId == "paper")
+        #expect(theme.resolvedTheme == new)
+        #expect(theme.catalog == [row])
+        #expect(theme.isBootSettled)
+        #expect(!theme.isLoading && !theme.catalogLoading)
+        #expect(catalogCount.withLock { $0 } == 1)
+        #expect(requests.requests.count == 1)
+        #expect(requests.requests.first?.url?.path == "/api/v1/me/theme")
+    }
+
+    @Test("Rebinding during suspended boot cancels waiters and starts a clean session")
+    func rebindDuringSuspendedBoot() async throws {
+        let requests = RequestLog()
+        let stub = StubSession { request in
+            requests.append(request)
+            return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+        }
+        defer { stub.invalidate() }
+        let client = MarinerClient(
+            baseURL: try #require(URL(string: "https://server.test")),
+            token: "a",
+            session: stub.session
+        )
+        let replacement = client.authenticated(token: "b", deviceToken: nil)
+        let originalNamespace = client.cacheNamespace
+        let versions = Responses(old, then: new)
+        let catalogCount = Mutex(0)
+        let row = ThemeSummary(id: "paper", name: "Paper", source: "builtin", active: true)
+        let theme = ThemeStore(
+            fetchTheme: { target in
+                if target.cacheNamespace == originalNamespace {
+                    return await versions.fetch()
+                }
+                return new
+            },
+            fetchCatalog: { _ in
+                catalogCount.withLock { $0 += 1 }
+                return [row]
+            },
+            publish: { _ in }
+        )
+        theme.bind(to: client)
+        let firstBoot = Task { await theme.load(client: client) }
+        for await _ in versions.started.stream {}
+        let catalog = Task { await theme.loadCatalog(client: client) }
+        let selection = Task { try await theme.selectTheme(id: "paper", client: client) }
+        for _ in 0..<10 { await Task.yield() }
+        theme.bind(to: replacement)
+        #expect(!theme.isBootSettled)
+        #expect(theme.isEngineEnabled)
+        #expect(theme.current == .marinerDark)
+        await catalog.value
+        await #expect(throws: CancellationError.self) { try await selection.value }
+        #expect(catalogCount.withLock { $0 } == 0)
+        #expect(requests.requests.isEmpty)
+        await theme.load(client: replacement)
+        #expect(theme.isBootSettled)
+        #expect(theme.resolvedTheme == new)
+        await versions.release()
+        await firstBoot.value
+        #expect(theme.resolvedTheme == new)
+    }
+
+    @Test("A failed boot settles open for catalog and selection compatibility")
+    func bootUnavailableCompatibility() async throws {
+        let requests = RequestLog()
+        let stub = StubSession { request in
+            requests.append(request)
+            if request.url?.path == "/api/v1/me/theme" {
+                return .init(json: #"{"id":"p1","display_name":"Nour","kind":"standard","theme_id":"paper"}"#)
+            }
+            return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+        }
+        defer { stub.invalidate() }
+        let client = MarinerClient(
+            baseURL: try #require(URL(string: "https://server.test")),
+            token: "t",
+            session: stub.session
+        )
+        let row = ThemeSummary(id: "paper", name: "Paper", source: "builtin", active: true)
+        let theme = ThemeStore(
+            fetchBoot: { _ in throw MarinerError.decoding("unavailable") },
+            fetchCatalog: { _ in [row] },
+            publish: { _ in }
+        )
+        theme.bind(to: client)
+        await theme.load(client: client)
+        #expect(theme.isBootSettled)
+        #expect(theme.isEngineEnabled)
+        #expect(theme.errorMessage != nil)
+        #expect(theme.current == .marinerDark)
+        await theme.loadCatalog(client: client)
+        #expect(theme.catalog == [row])
+        let profile = try await theme.selectTheme(id: "paper", client: client)
+        #expect(profile.themeId == "paper")
+        #expect(requests.requests.count == 1)
     }
 
     @Test("Reset retires selection reloads and a bound store refuses callbacks from a previous login")
@@ -202,11 +363,24 @@ struct AppearanceStoreTests {
         let client = MarinerClient(baseURL: try #require(URL(string: "https://server.test")), token: "same", session: stub.session)
         let replacement = client.authenticated(token: "same", deviceToken: nil)
         let versions = Responses(old, then: new)
+        let calls = Mutex(0)
         let locales = Responses(LocaleBootPayload(profileLanguage: "de"), then: LocaleBootPayload(profileLanguage: "es"))
-        let theme = ThemeStore(fetchTheme: { _ in await versions.fetch() }, publish: { _ in })
+        let theme = ThemeStore(
+            fetchTheme: { _ in
+                let call = calls.withLock { value in
+                    defer { value += 1 }
+                    return value
+                }
+                if call == 0 { return old }
+                return await versions.fetch()
+            },
+            publish: { _ in }
+        )
         let language = LanguageStore(deviceLanguage: "fr", fetchLocale: { _ in await locales.fetch() }, publish: { _ in })
         theme.bind(to: client)
         language.bind(to: client)
+        await theme.load(client: client)
+        #expect(theme.isBootSettled)
         let selection = Task { try await theme.selectTheme(id: "paper", client: client) }
         let languageSelection = Task { try await language.setLanguage(.de, client: client) }
         for await _ in versions.started.stream {}
@@ -214,6 +388,7 @@ struct AppearanceStoreTests {
         theme.bind(to: replacement)
         language.bind(to: replacement)
         #expect(!theme.isLoading)
+        #expect(!theme.isBootSettled)
         await theme.load(client: replacement)
         await language.load(client: replacement)
         await versions.release()

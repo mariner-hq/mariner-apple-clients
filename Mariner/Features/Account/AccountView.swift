@@ -61,7 +61,7 @@ struct AccountView: View {
                     .padding(.horizontal, layout.density.cardPadding)
                     .modifier(ArtworkFrame())
 
-                    if theme.isEngineEnabled {
+                    if theme.isBootSettled && theme.isEngineEnabled {
                         appearanceCard
                     }
 
@@ -130,10 +130,14 @@ struct AccountView: View {
             .task {
                 guard store.isCurrent(session.client) else { return }
                 displayName = user.profile.displayName
-                if theme.isEngineEnabled {
-                    await theme.loadCatalog(client: session.client)
-                }
                 await account.loadStats(client: session.client)
+            }
+            .task(id: theme.isBootSettled && theme.isEngineEnabled) {
+                guard store.isCurrent(session.client),
+                      theme.isBootSettled,
+                      theme.isEngineEnabled
+                else { return }
+                await theme.loadCatalog(client: session.client)
             }
             .onChange(of: account.authExpired) { _, expired in
                 if expired { store.handleUnauthorized(for: session.client) }
@@ -162,10 +166,7 @@ struct AccountView: View {
     }
 
     private var appearanceCard: some View {
-        let selection = theme.selection(
-            profileThemeID: session.user.profile.themeId,
-            catalog: theme.catalog
-        )
+        let selection = theme.selection(profileThemeID: session.user.profile.themeId)
         return VStack(alignment: .leading, spacing: 12) {
             Text(strings.account.appearance)
                 .font(MarinerTypography.sectionTitle)
@@ -407,7 +408,7 @@ struct AccountView: View {
     }
 
     private func selectTheme(_ id: String?) {
-        guard theme.isEngineEnabled, !isSelectingTheme else { return }
+        guard theme.isBootSettled, theme.isEngineEnabled, !isSelectingTheme else { return }
         isSelectingTheme = true
         themeError = nil
         Task {

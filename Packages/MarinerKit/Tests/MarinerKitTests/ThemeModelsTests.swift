@@ -61,6 +61,71 @@ struct ThemeModelsTests {
         #expect(ThemeColor.parse("not-a-colour", tokens: snapshot.tokens) == nil)
     }
 
+    @Test("rgb parsing rejects empty components and trailing junk")
+    func rgbValidation() {
+        let valid = ThemeColor.parse("rgb(1, 2, 3)", tokens: [:])
+        #expect(valid?.red == 1.0 / 255.0)
+        #expect(valid?.alpha == 1)
+        #expect(ThemeColor.parse("rgba(1, 2, 3, 0.5)", tokens: [:])?.alpha == 0.5)
+        for malformed in [
+            "rgb(, 0, 0)",
+            "rgb(0, , 0)",
+            "rgb(0, 0, )",
+            "rgb(0, 0, 0,)",
+            "rgba(0, 0, 0, )",
+            "rgb(0, 0, 0) trailing",
+            "rgb(0, 0, 0)x",
+            "rgb(0, 0, 0, 1, 2)",
+            "rgb(0, 0)",
+            "rgb(0, 0, 0, 2)",
+        ] {
+            #expect(ThemeColor.parse(malformed, tokens: [:]) == nil, "\(malformed)")
+        }
+    }
+
+    @Test("long alias chains resolve iteratively with deterministic per-key cycle fallback")
+    func longAliasChains() {
+        let depth = 2048
+        var tokens: [String: String] = [
+            "color-scheme": "light",
+            "accent-sea-glass": "var(--theme-alias-0)",
+        ]
+        for index in 0..<(depth - 1) {
+            tokens["alias-\(index)"] = "var(--theme-alias-\(index + 1))"
+        }
+        tokens["alias-\(depth - 1)"] = "#123456"
+        let snapshot = ThemeSnapshot(
+            resolvedTheme: ResolvedTheme(id: "long-chain", name: "Long Chain", tokens: tokens)
+        )
+        #expect(snapshot.tokens["accent-sea-glass"] == "#123456")
+        #expect(snapshot.tokens["alias-0"] == "#123456")
+        #expect(snapshot.tokens["alias-\(depth - 1)"] == "#123456")
+
+        var cycleTokens: [String: String] = [
+            "color-scheme": "light",
+            "text-foam": "var(--theme-text-muted)",
+            "text-muted": "var(--theme-text-foam)",
+            "accent-sea-glass": "var(--theme-text-foam)",
+        ]
+        for index in 0..<depth {
+            cycleTokens["cycle-\(index)"] = "var(--theme-cycle-\((index + 1) % depth))"
+        }
+        let cyclic = ThemeSnapshot(
+            resolvedTheme: ResolvedTheme(id: "long-cycle", name: "Long Cycle", tokens: cycleTokens)
+        )
+        #expect(cyclic.tokens["text-foam"] == ThemeSnapshot.lightTokens["text-foam"])
+        #expect(cyclic.tokens["text-muted"] == ThemeSnapshot.lightTokens["text-muted"])
+        #expect(cyclic.tokens["accent-sea-glass"] == ThemeSnapshot.lightTokens["text-foam"])
+        #expect(cyclic.tokens["cycle-0"] == nil)
+
+        var parserTokens: [String: String] = [:]
+        for index in 0..<(depth - 1) {
+            parserTokens["node-\(index)"] = "var(--theme-node-\(index + 1))"
+        }
+        parserTokens["node-\(depth - 1)"] = "#0af"
+        #expect(ThemeColor.parse("var(--theme-node-0)", tokens: parserTokens)?.blue == 1)
+    }
+
     @Test("boot script engine flag defaults on and honors false")
     func engineFlag() throws {
         let enabled = try ThemeBootPayload.parse(bootScript)
@@ -161,6 +226,7 @@ struct ThemeModelsTests {
                 "background": "not-a-colour",
                 "text-foam": "rgb(999, 0, 0)",
                 "text-muted": "rgba(0, 0, 0, 2)",
+                "surface-container": "rgb(1, 2, 3) trailing",
                 "accent-sea-glass": "var(--theme-missing)",
                 "outline": "var(--theme-accent-sea-glass)",
                 "outline-variant": "var(--theme-outline)",
@@ -171,6 +237,7 @@ struct ThemeModelsTests {
         #expect(snapshot.tokens["background"] == ThemeSnapshot.lightTokens["background"])
         #expect(snapshot.tokens["text-foam"] == ThemeSnapshot.lightTokens["text-foam"])
         #expect(snapshot.tokens["text-muted"] == ThemeSnapshot.lightTokens["text-muted"])
+        #expect(snapshot.tokens["surface-container"] == ThemeSnapshot.lightTokens["surface-container"])
         #expect(snapshot.tokens["accent-sea-glass"] == ThemeSnapshot.lightTokens["accent-sea-glass"])
         #expect(snapshot.tokens["outline"] == ThemeSnapshot.lightTokens["accent-sea-glass"])
         #expect(snapshot.tokens["outline-variant"] == ThemeSnapshot.lightTokens["accent-sea-glass"])
