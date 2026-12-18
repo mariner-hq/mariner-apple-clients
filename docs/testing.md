@@ -88,7 +88,7 @@ reviewed, not machine-enforced.
   `StubSessionTests.swift`.
 - Suites today:
   - `ServerAddressTests` -- scheme defaulting, path prefix, query/fragment trimming, rejection.
-  - `ModelDecodingTests` -- real-shaped auth + home fixtures, `LibraryEntry` discrimination, progress invariants.
+  - `ModelDecodingTests` -- real-shaped auth + home fixtures, old and additive library language decoding, `LibraryEntry` discrimination, progress invariants.
   - Client network suites -- login request/body/device-cookie extraction, bearer + device headers, base-path resolution, credential scope/redirects, 401 (session vs login credentials), 429 Retry-After, 422 server message, TLS mismatch hint, external image credential isolation, GET retry policy.
   - Session/network store suites -- sign-in/persist/sign-out, invalid address rejection, restore, validation refresh, expiry clearing, offline retention, store load/outcome behavior.
   - `MarinerPaletteTests` -- hex parity of every baseline token with `themes/mariner-dark.json`.
@@ -119,7 +119,7 @@ reviewed, not machine-enforced.
   - `MarinerTests` (simulator) -- off-main artwork decode/cache/dedupe/invalid-data tests, `PlayerModel` local playback network isolation across ticks, retry, end and dismissal, `ImageRenderer` snapshots for English/Arabic RTL, Dynamic Type/Easy Reading, GeometryReader/card components, accessibility labels and shared message states.
   - `PlaybackEngineTests`, `PlaybackStateMachineTests`, `PlaybackSourceAndResumeTests`, `PlaybackProgressRecorderTests`, `PartyPlaybackSyncTests`, `PartyRoomStreamTests` -- fake-driven playback engine, source/resume planning, HLS ownership, offline network/progress isolation, online progress reporting, party drift/resync/reconnect/end and auth expiry.
   - `ThemeLayoutRolesTests` -- semantic resolution for every server theme layout role and capability; `ThemeLayoutRenderingTests` -- SwiftUI environment layout rendering.
-  - `ContractTests` -- checked-in OpenAPI manifest and DTO fixtures; `PerformanceTests` -- deterministic benchmark-style bounds and store state helpers.
+  - `ContractTests` -- checked-in OpenAPI manifest and DTO fixtures, unread optional `LibraryResponse.language` contract; `PerformanceTests` -- deterministic benchmark-style bounds and store state helpers.
   - `CollectionsAndActivityTests` -- collection summaries with membership probe and activity feed decoding.
   - `CollectionTargetTests` -- item/show collection targets and snake_case request encoding.
   - `DownloadsTests` -- download records/progress, options tiers/codecs/original, offline folder mapping.

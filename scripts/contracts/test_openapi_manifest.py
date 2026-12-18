@@ -17,6 +17,7 @@ class ContractDriftTests(unittest.TestCase):
             ("components.schemas.ItemResponse.properties.title.type", ["integer", "null"]),
             ("components.schemas.ItemResponse.properties.title.type", "string"),
             ("components.schemas.SmartPlaylistRequest.properties.sorts.items.type", "integer"),
+            ("components.schemas.LibraryResponse.properties.language.type", ["integer", "null"]),
             ("components.schemas.ProbeStateResponse.enum", ["pending", "ok"]),
             ("components.schemas.LibraryItemResponse.oneOf.2.properties.seasons.items.$ref",
              "#/components/schemas/ItemResponse"),
