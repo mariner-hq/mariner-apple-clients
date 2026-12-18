@@ -77,6 +77,33 @@ struct MediaFormattingLocalizationTests {
         #expect(AppStrings.arabic.episodeNumber(5, locale: arabicDigits) == "ح٥")
     }
 
+    @Test("chapter fallback titles and speed labels localize across six locales")
+    func chaptersAndSpeedLocalized() throws {
+        let chapterExpected: [AppLocale: String] = [
+            .en: "Chapter 3",
+            .fr: "Chapitre 3",
+            .de: "Kapitel 3",
+            .ar: "الفصل 3",
+            .es: "Capítulo 3",
+            .pt: "Capítulo 3",
+        ]
+        for locale in AppLocale.allCases {
+            let strings = AppStrings.forLocale(locale)
+            #expect(strings.chapterNumber(3) == chapterExpected[locale], "\(locale.rawValue)")
+            #expect(!strings.player.chapters.isEmpty)
+            #expect(!strings.player.playbackSpeed.isEmpty)
+            #expect(!strings.player.settings.isEmpty)
+            #expect(!strings.player.currentChapter.isEmpty)
+        }
+        #expect(AppStrings.arabic.chapterNumber(5, locale: Locale(identifier: "ar_SA")) == "الفصل ٥")
+        #expect(AppStrings.french.chapterNumber(3, locale: AppLocale.fr.foundationLocale) == "Chapitre 3")
+        #expect(MediaFormatting.playbackSpeedText(1.5, locale: AppLocale.en.foundationLocale) == "1.5×")
+        #expect(MediaFormatting.playbackSpeedText(1.5, locale: AppLocale.fr.foundationLocale) == "1,5×")
+        #expect(MediaFormatting.playbackSpeedText(0.75, locale: AppLocale.es.foundationLocale) == "0,75×")
+        #expect(MediaFormatting.playbackSpeedText(1, locale: AppLocale.de.foundationLocale) == "1×")
+        #expect(MediaFormatting.playbackSpeedText(2, locale: AppLocale.pt.foundationLocale) == "2×")
+    }
+
     @Test("watched hours localize decimals and hour units across six locales")
     func watchedHoursLocalized() throws {
         let cases = [0, 5400, 34200, 36000, 39600]

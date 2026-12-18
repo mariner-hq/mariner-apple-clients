@@ -201,5 +201,10 @@ struct BrowseAndDetailModelTests {
         #expect(MediaFormatting.clockText(seconds: .nan) == "0:00")
         #expect(MediaFormatting.clockText(seconds: 65) == "1:05")
         #expect(MediaFormatting.clockText(seconds: 3723) == "1:02:03")
+        #expect(MediaFormatting.clockText(seconds: .greatestFiniteMagnitude) == "0:00")
+        #expect(MediaFormatting.clockText(seconds: 1e30) == "0:00")
+        #expect(MediaFormatting.clockText(seconds: Double(Int.max)) == "0:00")
+        #expect(MediaFormatting.clockText(seconds: Double(Int32.max) + 1) == "0:00")
+        #expect(MediaFormatting.clockText(seconds: 3_600) == "1:00:00")
     }
 }

@@ -58,6 +58,55 @@ struct PlayerExtrasModelsTests {
         #expect(MarkersResponse(markers: [], analysisStatus: "pending").isAnalysisPending)
     }
 
+    @Test("chapters decode from the marker contract, keep unknown ends and highlight by start")
+    func chapterContractAndActiveSelection() throws {
+        let json = """
+        {
+          "markers": [
+            {"id": "c3", "kind": "chapter", "start_seconds": 300, "end_seconds": null, "title": null, "source": "embedded", "confidence": null},
+            {"id": "i1", "kind": "intro", "start_seconds": 120, "end_seconds": 150, "source": "embedded"},
+            {"id": "c1", "kind": "chapter", "start_seconds": 0, "end_seconds": 90, "title": "Opening", "source": "embedded"},
+            {"id": "c2", "kind": "chapter", "start_seconds": 90, "title": "Second half", "source": "embedded"},
+            {"id": "bad", "kind": "chapter", "start_seconds": -5, "title": "Invalid", "source": "embedded"},
+            {"id": "dup", "kind": "chapter", "start_seconds": 90, "end_seconds": 30, "title": null, "source": "embedded"}
+          ],
+          "analysis_status": "completed"
+        }
+        """
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        let response = try decoder.decode(MarkersResponse.self, from: Data(json.utf8))
+        let chapters = response.chapters
+        #expect(chapters.map(\.id) == ["c1", "c2", "dup", "c3"])
+        #expect(chapters[0].endSeconds == 90)
+        #expect(chapters[1].endSeconds == nil)
+        #expect(chapters[2].endSeconds == 30)
+        #expect(chapters[3].endSeconds == nil)
+        #expect(chapters[0].title == "Opening")
+        #expect(chapters[1].title == "Second half")
+        #expect(chapters[2].title == nil)
+
+        #expect(response.activeChapterIndex(at: -1) == -1)
+        #expect(response.activeChapterIndex(at: 0) == 0)
+        #expect(response.activeChapterIndex(at: 89.9) == 0)
+        #expect(response.activeChapterIndex(at: 90) == 2)
+        #expect(response.activeChapterIndex(at: 299.9) == 2)
+        #expect(response.activeChapterIndex(at: 300) == 3)
+        #expect(response.activeChapterIndex(at: 99_999) == 3)
+        #expect(response.activeChapterIndex(at: .nan) == -1)
+        #expect(MarkersResponse(markers: []).activeChapterIndex(at: 0) == -1)
+
+        let nonFinite = MarkersResponse(
+            markers: [
+                MediaMarker(id: "nan", kind: "chapter", startSeconds: .nan),
+                MediaMarker(id: "overflow", kind: "chapter", startSeconds: .greatestFiniteMagnitude)
+            ],
+            analysisStatus: "completed"
+        )
+        #expect(nonFinite.chapters.isEmpty)
+        #expect(nonFinite.activeChapterIndex(at: 10) == -1)
+    }
+
     @Test("trickplay manifest picks the nearest covering frame")
     func trickplayFrames() {
         let frames = (0..<5).map { TrickplayFrame(t: Double($0) * 10, x: ($0 % 10) * 320, y: ($0 / 10) * 180) }

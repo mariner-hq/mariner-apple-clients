@@ -22,6 +22,17 @@ public enum PlaybackPlayerEvent: Equatable, Sendable {
     case timeMoved(Double)
 }
 
+/// Solo AVPlayer playback speeds offered by the player controls. Party
+/// playback stays at normal speed and never exposes these choices.
+public enum PlaybackSpeed: Sendable {
+    public static let choices: [Double] = [0.5, 0.75, 1, 1.25, 1.5, 2]
+    public static let range: ClosedRange<Double> = 0.5...2
+
+    public static func isValid(_ rate: Double) -> Bool {
+        rate.isFinite && range.contains(rate)
+    }
+}
+
 /// Injectable playback boundary so engines can be driven by a fake player in
 /// tests without loading real media.
 @MainActor
@@ -31,6 +42,7 @@ public protocol PlaybackPlayer: AnyObject {
     var itemDurationSeconds: Double { get }
     var hasItem: Bool { get }
     var isExternalPlaybackAllowed: Bool { get set }
+    var supportsPlaybackRate: Bool { get }
 
     func install(url: URL, headers: [String: String])
     func clearItem()
@@ -39,7 +51,15 @@ public protocol PlaybackPlayer: AnyObject {
     func seek(toSeconds seconds: Double) async
     func seekNow(toSeconds seconds: Double)
     func setVolume(_ volume: Float)
+    func setPlaybackRate(_ rate: Double)
     func assetDurationSeconds(for url: URL) async -> Double?
+}
+
+public extension PlaybackPlayer {
+    /// Existing third-party conformers keep normal speed and never advertise
+    /// the speed controls through the no-op default.
+    var supportsPlaybackRate: Bool { false }
+    func setPlaybackRate(_ rate: Double) {}
 }
 
 /// Production `PlaybackPlayer` backed by AVFoundation and the shared
@@ -49,10 +69,13 @@ public final class AVPlaybackPlayer: PlaybackPlayer {
     public var eventHandler: (@MainActor (PlaybackPlayerEvent) -> Void)?
     private let bridge = PlayerObservationBridge()
     private let player = AVPlayer()
+    private var preferredRate: Double = 1
 
     public init() {}
 
     public var avPlayer: AVPlayer { player }
+    public var playbackRate: Double { preferredRate }
+    public var supportsPlaybackRate: Bool { true }
 
     public var currentTimeSeconds: Double {
         player.currentTime().seconds
@@ -73,9 +96,11 @@ public final class AVPlaybackPlayer: PlaybackPlayer {
 
     public func install(url: URL, headers: [String: String]) {
         bridge.invalidate()
+        player.pause()
         let asset = PlaybackAssetFactory.makeAsset(url: url, headers: headers)
         let item = AVPlayerItem(asset: asset)
         player.replaceCurrentItem(with: item)
+        player.defaultRate = Float(preferredRate)
         // Queued observer callbacks must retain this installation's handler,
         // never look up the replacement item's handler when they run.
         let emit = eventHandler
@@ -131,6 +156,7 @@ public final class AVPlaybackPlayer: PlaybackPlayer {
     }
 
     public func play() {
+        player.defaultRate = Float(preferredRate)
         player.play()
     }
 
@@ -156,6 +182,15 @@ public final class AVPlaybackPlayer: PlaybackPlayer {
 
     public func setVolume(_ volume: Float) {
         player.volume = volume
+    }
+
+    public func setPlaybackRate(_ rate: Double) {
+        guard PlaybackSpeed.isValid(rate) else { return }
+        preferredRate = rate
+        player.defaultRate = Float(rate)
+        if player.rate != 0 {
+            player.rate = Float(rate)
+        }
     }
 
     public func assetDurationSeconds(for url: URL) async -> Double? {

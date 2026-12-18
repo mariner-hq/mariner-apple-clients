@@ -74,6 +74,106 @@ struct AVPlaybackPlayerTests {
         #expect(player.avPlayer.rate == 0)
     }
 
+    @Test("Playback rate applies to AVPlayer and survives pause, seek and resume")
+    func playbackRate() async throws {
+        defer { try? FileManager.default.removeItem(at: url) }
+        try writeSilence()
+        let player = AVPlaybackPlayer()
+        defer { player.clearItem() }
+        let (stream, output) = events()
+        defer { output.finish() }
+        player.eventHandler = { output.yield($0) }
+
+        player.setPlaybackRate(1.5)
+        #expect(player.playbackRate == 1.5)
+        #expect(player.avPlayer.defaultRate == 1.5)
+        #expect(player.avPlayer.rate == 0)
+        player.setPlaybackRate(0)
+        #expect(player.playbackRate == 1.5)
+
+        player.install(url: url, headers: [:])
+        let ready = await stream.first { @Sendable event in
+            if case .itemStatus(let status, _) = event { return status == .readyToPlay }
+            return false
+        }
+        try #require(ready != nil)
+
+        player.play()
+        let playing = await stream.first { @Sendable in $0 == .timeControl(.playing) }
+        #expect(playing != nil)
+        #expect(abs(player.avPlayer.rate - 1.5) < 0.01)
+
+        player.pause()
+        #expect(await stream.first { @Sendable in $0 == .timeControl(.paused) } != nil)
+        #expect(player.avPlayer.rate == 0)
+        #expect(player.avPlayer.defaultRate == 1.5)
+
+        await player.seek(toSeconds: 1)
+        #expect(abs(player.currentTimeSeconds - 1) < 0.05)
+        #expect(player.avPlayer.rate == 0)
+        #expect(player.avPlayer.defaultRate == 1.5)
+
+        player.play()
+        #expect(await stream.first { @Sendable in $0 == .timeControl(.playing) } != nil)
+        #expect(abs(player.avPlayer.rate - 1.5) < 0.01)
+        #expect(player.playbackRate == 1.5)
+    }
+
+    @Test("External pause survives rate changes and seeks while live changes apply")
+    func externalPausePlaybackRate() async throws {
+        defer { try? FileManager.default.removeItem(at: url) }
+        try writeSilence()
+        let player = AVPlaybackPlayer()
+        defer { player.clearItem() }
+        let (stream, output) = events()
+        defer { output.finish() }
+        player.eventHandler = { output.yield($0) }
+
+        player.install(url: url, headers: [:])
+        try #require(await stream.first { @Sendable event in
+            if case .itemStatus(let status, _) = event { return status == .readyToPlay }
+            return false
+        } != nil)
+        #expect(player.avPlayer.rate == 0)
+
+        player.play()
+        #expect(await stream.first { @Sendable in $0 == .timeControl(.playing) } != nil)
+        #expect(abs(player.avPlayer.rate - 1) < 0.01)
+
+        player.avPlayer.pause()
+        #expect(await stream.first { @Sendable in $0 == .timeControl(.paused) } != nil)
+        player.setPlaybackRate(1.25)
+        #expect(player.avPlayer.defaultRate == 1.25)
+        #expect(player.avPlayer.rate == 0)
+        await player.seek(toSeconds: 1)
+        #expect(player.avPlayer.rate == 0)
+        #expect(player.avPlayer.timeControlStatus == .paused)
+        #expect(abs(player.currentTimeSeconds - 1) < 0.05)
+
+        player.play()
+        #expect(await stream.first { @Sendable in $0 == .timeControl(.playing) } != nil)
+        #expect(abs(player.avPlayer.rate - 1.25) < 0.01)
+
+        player.setPlaybackRate(0.75)
+        #expect(player.avPlayer.defaultRate == 0.75)
+        #expect(abs(player.avPlayer.rate - 0.75) < 0.01)
+
+        player.pause()
+        #expect(await stream.first { @Sendable in $0 == .timeControl(.paused) } != nil)
+        player.setPlaybackRate(1.5)
+        #expect(player.avPlayer.rate == 0)
+        player.install(url: url, headers: [:])
+        try #require(await stream.first { @Sendable event in
+            if case .itemStatus(let status, _) = event { return status == .readyToPlay }
+            return false
+        } != nil)
+        #expect(player.avPlayer.rate == 0)
+        #expect(player.avPlayer.defaultRate == 1.5)
+        player.play()
+        #expect(await stream.first { @Sendable in $0 == .timeControl(.playing) } != nil)
+        #expect(abs(player.avPlayer.rate - 1.5) < 0.01)
+    }
+
     @Test("Unreadable local media has no duration and emits a failed status")
     func corruptMedia() async throws {
         defer { try? FileManager.default.removeItem(at: url) }

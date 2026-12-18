@@ -15,15 +15,23 @@ struct PlayerControlsView: View {
     @State private var scrubValue: Double?
     @State private var hidden = false
     @State private var interaction = 0
+    @State private var showsSettings = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.locale) private var locale
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+
+    private var compactHeight: Bool { verticalSizeClass == .compact }
+    private var hasSettings: Bool {
+        model.phase == .ready && (model.supportsPlaybackRate || !model.chapters.isEmpty)
+    }
 
     private var canFade: Bool {
         model.phase == .ready && model.isPlaying && !model.isBuffering &&
-            scrubValue == nil && !voiceOver && !switchControl && scenePhase == .active
+            scrubValue == nil && !voiceOver && !switchControl && scenePhase == .active &&
+            !showsSettings
     }
 
     private var displayedSeconds: Double {
@@ -75,6 +83,9 @@ struct PlayerControlsView: View {
                 hidden = true
             } catch { return }
         }
+        .sheet(isPresented: $showsSettings) {
+            PlayerSettingsSheet(model: model)
+        }
     }
 
     private var topBar: some View {
@@ -107,17 +118,29 @@ struct PlayerControlsView: View {
                     .background(Capsule().fill(controlFill))
                     .accessibilityLabel(strings.playbackMode(modeLabel))
             }
+            if hasSettings {
+                Button {
+                    showsSettings = true
+                } label: {
+                    Image(systemName: "gearshape")
+                        .font(MarinerTypography.iconBody)
+                        .foregroundStyle(MarinerPalette.onMedia)
+                        .frame(width: 44, height: 44)
+                        .background(Circle().fill(controlFill))
+                }
+                .accessibilityLabel(strings.player.settings)
+            }
         }
         .padding(.horizontal, layout.density.screenMargin - 4)
-        .padding(.top, MarinerSpacing.sm)
-        .padding(.bottom, layout.density.detailSpacing)
+        .padding(.top, compactHeight ? MarinerSpacing.xs : MarinerSpacing.sm)
+        .padding(.bottom, compactHeight ? MarinerSpacing.xs : layout.density.detailSpacing)
     }
 
     private var bottomBar: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: compactHeight ? 4 : 10) {
             if let manifest = model.trickplay, let scrubValue {
                 TrickplayPreviewView(manifest: manifest, client: client, seconds: scrubValue)
-                    .frame(width: 160, height: 90)
+                    .frame(width: compactHeight ? 96 : 160, height: compactHeight ? 54 : 90)
                     .clipShape(RoundedRectangle(cornerRadius: MarinerRadius.small, style: .continuous))
                     .overlay(
                         RoundedRectangle(cornerRadius: MarinerRadius.small, style: .continuous)
@@ -192,10 +215,10 @@ struct PlayerControlsView: View {
                     .frame(width: 44, height: 44)
                     .accessibilityLabel(strings.player.airPlay)
             }
-            .padding(.bottom, MarinerSpacing.md)
+            .padding(.bottom, compactHeight ? MarinerSpacing.xs : MarinerSpacing.md)
         }
         .padding(.horizontal, layout.density.screenMargin)
-        .padding(.top, layout.density.detailSpacing)
+        .padding(.top, compactHeight ? MarinerSpacing.xs : layout.density.detailSpacing)
     }
 
     @ViewBuilder
@@ -261,5 +284,202 @@ struct PlayerControlsView: View {
                 .frame(width: 44, height: 44)
         }
         .accessibilityLabel(label)
+    }
+}
+
+/// Native playback settings panel. Solo speed and embedded chapters live here;
+/// quality and subtitle follow-ups extend the same scrollable sections.
+struct PlayerSettingsSheet: View {
+    @MarinerStrings private var strings
+    let model: PlayerModel
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.marinerLayout) private var layout
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @Environment(\.locale) private var locale
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @ScaledMetric(relativeTo: .subheadline) private var speedButtonMinimumWidth: CGFloat = 96
+
+    private var detents: Set<PresentationDetent> {
+        verticalSizeClass == .compact ? [.large] : [.medium, .large]
+    }
+
+    private var speedColumns: [GridItem] {
+        if dynamicTypeSize.isAccessibilitySize {
+            return [GridItem(.flexible(), spacing: MarinerSpacing.sm)]
+        }
+        return [
+            GridItem(
+                .adaptive(minimum: max(96, speedButtonMinimumWidth)),
+                spacing: MarinerSpacing.sm
+            )
+        ]
+    }
+
+    var body: some View {
+        let state = model.chapterState
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: layout.density.detailSpacing) {
+                    if model.supportsPlaybackRate {
+                        speedSection
+                    }
+                    if !state.chapters.isEmpty {
+                        chaptersSection(state)
+                    }
+                }
+                .padding(.horizontal, layout.density.screenMargin)
+                .padding(.vertical, layout.density.rowSpacing)
+                .frame(maxWidth: 640, alignment: .leading)
+                .frame(maxWidth: .infinity)
+            }
+            .marinerScreenBackground()
+            .navigationTitle(strings.player.settings)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(strings.common.close) { dismiss() }
+                }
+            }
+        }
+        .presentationDetents(detents)
+        .presentationDragIndicator(.visible)
+    }
+
+    private var speedSection: some View {
+        VStack(alignment: .leading, spacing: MarinerSpacing.sm) {
+            Text(strings.player.playbackSpeed)
+                .font(MarinerTypography.heading)
+                .foregroundStyle(MarinerPalette.textFoam)
+                .accessibilityAddTraits(.isHeader)
+            LazyVGrid(
+                columns: speedColumns,
+                alignment: .leading,
+                spacing: MarinerSpacing.sm
+            ) {
+                ForEach(PlaybackSpeed.choices, id: \.self) { rate in
+                    speedButton(rate)
+                }
+            }
+        }
+    }
+
+    private func speedButton(_ rate: Double) -> some View {
+        let selected = abs(model.playbackRate - rate) < 0.001
+        let label = MediaFormatting.playbackSpeedText(rate, locale: locale)
+        return Button {
+            model.setPlaybackRate(rate)
+        } label: {
+            HStack(spacing: MarinerSpacing.xs) {
+                Text(label)
+                    .font(MarinerTypography.subheadlineSemibold)
+                    .monospacedDigit()
+                if selected {
+                    Image(systemName: "checkmark")
+                        .font(MarinerTypography.captionSemibold)
+                        .accessibilityHidden(true)
+                }
+            }
+            .foregroundStyle(selected ? MarinerPalette.onPrimary : MarinerPalette.textFoam)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .padding(.horizontal, MarinerSpacing.sm)
+            .background(
+                RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
+                    .fill(selected ? MarinerPalette.accent : MarinerPalette.surfaceContainer)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
+                    .stroke(
+                        selected ? MarinerPalette.accent : MarinerPalette.outlineVariant.opacity(0.7),
+                        lineWidth: layout.focus.borderWidth
+                    )
+            )
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(strings.player.playbackSpeed), \(label)")
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func chaptersSection(_ state: PlayerModel.ChapterState) -> some View {
+        VStack(alignment: .leading, spacing: MarinerSpacing.sm) {
+            Text(strings.player.chapters)
+                .font(MarinerTypography.heading)
+                .foregroundStyle(MarinerPalette.textFoam)
+                .accessibilityAddTraits(.isHeader)
+            LazyVStack(spacing: MarinerSpacing.xs + 2) {
+                ForEach(Array(state.chapters.enumerated()), id: \.offset) { index, chapter in
+                    chapterRow(chapter, index: index, state: state)
+                }
+            }
+        }
+    }
+
+    private func chapterRow(
+        _ chapter: MediaMarker,
+        index: Int,
+        state: PlayerModel.ChapterState
+    ) -> some View {
+        let active = index == state.activeIndex
+        let title = chapter.title?.trimmedNonEmpty ?? strings.chapterNumber(index + 1, locale: locale)
+        let time = MediaFormatting.clockText(seconds: chapter.startSeconds)
+        return Button {
+            dismiss()
+            Task { await model.selectChapter(chapter, state: state) }
+        } label: {
+            Group {
+                if dynamicTypeSize.isAccessibilitySize {
+                    VStack(alignment: .leading, spacing: MarinerSpacing.xs) {
+                        chapterTitle(title, active: active)
+                        chapterMeta(time: time, active: active)
+                    }
+                } else {
+                    HStack(alignment: .center, spacing: MarinerSpacing.md) {
+                        chapterTitle(title, active: active)
+                        chapterMeta(time: time, active: active)
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+                }
+            }
+            .padding(.horizontal, layout.density.cardPadding)
+            .padding(.vertical, MarinerSpacing.xs)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
+                    .fill(active ? MarinerPalette.accent.opacity(0.16) : MarinerPalette.surfaceContainer)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
+                    .stroke(
+                        active ? MarinerPalette.accent.opacity(0.6) : MarinerPalette.outlineVariant.opacity(0.5),
+                        lineWidth: layout.focus.borderWidth
+                    )
+            )
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(title), \(time)")
+        .accessibilityValue(active ? strings.player.currentChapter : "")
+        .accessibilityAddTraits(active ? .isSelected : [])
+    }
+
+    private func chapterTitle(_ title: String, active: Bool) -> some View {
+        Text(title)
+            .font(active ? MarinerTypography.subheadlineSemibold : MarinerTypography.subheadline)
+            .foregroundStyle(MarinerPalette.textFoam)
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func chapterMeta(time: String, active: Bool) -> some View {
+        HStack(spacing: MarinerSpacing.xs) {
+            Text(time)
+                .font(MarinerTypography.caption.monospacedDigit())
+                .foregroundStyle(MarinerPalette.textMuted)
+            if active {
+                Image(systemName: "checkmark")
+                    .font(MarinerTypography.captionSemibold)
+                    .foregroundStyle(MarinerPalette.accent)
+                    .accessibilityHidden(true)
+            }
+        }
     }
 }
