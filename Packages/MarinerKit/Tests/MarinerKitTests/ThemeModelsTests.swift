@@ -126,6 +126,18 @@ struct ThemeModelsTests {
         #expect(ThemeColor.parse("var(--theme-node-0)", tokens: parserTokens)?.blue == 1)
     }
 
+    @Test("A delimiter and engine flag in the theme name are only display text")
+    func embeddedScriptText() throws {
+        let name = "Paper;var r=window.__MARINER_THEME_ENGINE__=true"
+        let script = """
+        (function(){var t={"id":"paper","name":"\(name)"};var r=document.documentElement;window.__MARINER_THEME_ENGINE__=false;})();
+        """
+        let payload = try ThemeBootPayload.parse(script)
+        #expect(payload.theme.name == name)
+        #expect(!payload.engineEnabled)
+        #expect(try ResolvedTheme.parseBootScript(script) == payload.theme)
+    }
+
     @Test("boot script engine flag defaults on and honors false")
     func engineFlag() throws {
         let enabled = try ThemeBootPayload.parse(bootScript)

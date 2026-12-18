@@ -54,17 +54,7 @@ public struct ResolvedTheme: Decodable, Sendable, Equatable {
     /// Extracts the JSON manifest embedded in the server's boot script:
     /// `(function(){var t=<json>;var r=document.documentElement;...`.
     public static func parseBootScript(_ script: String) throws -> ResolvedTheme {
-        guard let start = script.range(of: "var t="),
-              let end = script.range(of: ";var r=", range: start.upperBound..<script.endIndex)
-        else {
-            throw MarinerError.decoding("theme boot script shape")
-        }
-        let json = String(script[start.upperBound..<end.lowerBound])
-        do {
-            return try JSONDecoder().decode(ResolvedTheme.self, from: Data(json.utf8))
-        } catch {
-            throw MarinerError.decoding(String(describing: error))
-        }
+        try ThemeBootPayload.parse(script).theme
     }
 }
 
@@ -84,13 +74,25 @@ public struct ThemeBootPayload: Sendable, Equatable {
     /// Parses both the embedded theme JSON and the engine flag from the boot
     /// script. An absent flag means enabled, matching the web client.
     public static func parse(_ script: String) throws -> ThemeBootPayload {
-        let theme = try ResolvedTheme.parseBootScript(script)
-        let range = script.range(of: ";var r=").map { $0.upperBound..<script.endIndex }
-            ?? script.startIndex..<script.endIndex
-        guard let marker = script.range(of: "window.__MARINER_THEME_ENGINE__=", range: range) else {
-            return ThemeBootPayload(theme: theme, engineEnabled: true)
+        // The server serializes arbitrary JSON strings before its fixed script
+        // suffix. A theme name can itself contain a delimiter or flag.
+        guard let start = script.range(of: "var t="),
+              let end = script.range(of: ";var r=", options: .backwards, range: start.upperBound..<script.endIndex)
+        else {
+            throw MarinerError.decoding("theme boot script shape")
         }
-        let value = script[marker.upperBound...].prefix { $0.isLetter }
+        let theme: ResolvedTheme
+        do {
+            let json = script[start.upperBound..<end.lowerBound]
+            theme = try JSONDecoder().decode(ResolvedTheme.self, from: Data(json.utf8))
+        } catch {
+            throw MarinerError.decoding(String(describing: error))
+        }
+        let suffix = script[end.upperBound...]
+        guard let marker = suffix.range(of: "window.__MARINER_THEME_ENGINE__=") else {
+            return ThemeBootPayload(theme: theme)
+        }
+        let value = suffix[marker.upperBound...].prefix { $0.isLetter }
         return ThemeBootPayload(theme: theme, engineEnabled: value != "false")
     }
 }
