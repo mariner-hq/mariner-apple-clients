@@ -48,6 +48,15 @@ public enum MarinerPalette {
     public static var error: Color { token("error") }
     public static var warning: Color { token("warning") }
 
+    /// Dedicated media-overlay tokens for text subtitles. Unlike theme tokens
+    /// (`warning` turns brown on light themes and `overlay-scrim` is neither
+    /// fully opaque nor guaranteed dark in light themes), these fixed values
+    /// stay readable over video on every theme. Locked by `MarinerPaletteTests`.
+    public static var mediaSubtitleLight: Color { Color(hex: 0xFFFFFF) }
+    public static var mediaSubtitleYellow: Color { Color(hex: 0xFDE047) }
+    public static var mediaSubtitleBackingOpaque: Color { Color(hex: 0x000000) }
+    public static var mediaSubtitleBackingTranslucent: Color { Color(hex: 0x000000, opacity: 0.72) }
+
     /// The maritime backdrop used on auth and empty surfaces.
     public static var maritimeGradient: LinearGradient {
         LinearGradient(

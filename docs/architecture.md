@@ -195,8 +195,47 @@ playing plus on end/close (server enforces the ignore floor and 95% completion
 threshold). Player state is owned by `PlayerModel`; `PlayerControlsView` and
 `PlayerSurfaceView` are thin presentation layers. Extras load after the
 primary stream begins so they never delay playback: a subtitle track list and
-WebVTT parser drive a custom overlay (servable tracks only, default/forced
-auto-selected), markers feed a skip pill and poll while analysis is pending,
+WebVTT parser drive a custom overlay for servable text tracks (SRT/ASS/VTT).
+`PlayerSubtitleSession` mirrors the WebUI selection settings: `off` selects
+nothing automatically, `always` prefers an exact profile `preferred_language`
+match (a forced match when `prefer_forced` is on, otherwise the first match),
+then a forced track when `prefer_forced` is on, then the container default, and
+`foreign_audio` adds subtitles only when a non-empty preferred language differs
+from the primary technical audio language from `TechnicalInfo.audioTracks`.
+The WebUI only lowercases `audio_tracks[0].language` (for example `ENG` becomes
+`eng`), matches `track.language` exactly and does not convert ISO 639-2 codes
+to ISO 639-1; the session mirrors that normalization. A forced text track
+remains visible when subtitles are off only after its WebVTT cues load, so the
+settings never claim forced subtitles are visible after a cue failure.
+Non-servable tracks are categorized as image-only PGS/DVD tracks or unsupported
+non-image formats and shown in separate honest settings groups; this player
+does not burn image tracks into the video and makes no burn-in request. Sync
+and style controls stay hidden when no text tracks exist, such as image-only
+lists. The settings sheet offers session-only sync offset steps of 0.5 seconds
+clamped to +/-30 seconds (positive shows cues earlier, buttons disable at the
+bounds) and WebUI style options for size, text colour, background and
+high/low position using semantic Dynamic Type tokens. Sync and style are held
+only in memory for the open player session: sync resets for a new item, nothing
+is written to profile preferences or disk, and offline playback makes no
+subtitle requests. The sheet distinguishes discovery loading, discovery
+failure, empty track lists, cue loading and cue failure, with localized
+accessible retry actions for both discovery and cue errors. Subtitle requests
+are scoped to an item generation, a per-request discovery token and a selection
+token: overlapping same-item track loads let only the newest request publish
+tracks, stale track lists and WebVTT responses (including stale 401s) are
+ignored, a manual choice or Off during discovery wins over automatic selection,
+the same selected track can be retried after a cue failure, and deferred UI
+taps carry the item ID and load generation so a tap after item change is
+ignored instead of mutating the replacement item. Sidecar cues are resolved
+against content time, so offset and cue text stay aligned across HLS window
+restarts and seeks. Subtitle text uses dedicated theme-independent media
+palette tokens (`mediaSubtitleLight`, `mediaSubtitleYellow`,
+`mediaSubtitleBackingOpaque`, `mediaSubtitleBackingTranslucent`) instead of
+theme tokens such as `warning`, `onMedia` or `overlayScrim`; solid and Reduce
+Transparency backings are fully opaque. `SubtitleOverlayGeometry` caps the
+bottom anchor, available text height and width to video bounds, with semantic
+font fallbacks and clipping so large Dynamic Type cues cannot leave the video.
+Markers feed a skip pill and poll while analysis is pending,
 the trickplay manifest drives a cropped sprite preview above the scrubber
 (polling when generation is still pending), and next-up shows an optional
 end-of-episode card with Play next/Stay without forcing playback. The native
@@ -322,7 +361,11 @@ the view's `ThemeSnapshot`, with `ThemeRuntime` as fallback. The embedded baseli
 `#2A2A2B`, sea-glass accent `#14B8A6` with dark `onPrimary` `#2A3040`, text
 foam `#F8FAFC`, muted `#94A3B8`, error `#FFB4AB`, warning `#FBBF24`. Auth
 uses the maritime gradient (`#1A2235 -> #0B1220 -> #131314`). The Port Light
-mark is the server's `logo.svg` in the asset catalog.
+mark is the server's `logo.svg` in the asset catalog. Media subtitle overlay
+tokens are fixed across server themes so video captions stay legible on light
+and dark themes: light `#FFFFFF`, yellow `#FDE047`, opaque backing `#000000`
+and translucent backing `rgba(0, 0, 0, 0.72)`; Reduce Transparency promotes
+translucent subtitle backings to opaque.
 
 At sign-in the app's `ThemeStore` fetches `/api/v1/theme/boot.js` and parses
 the embedded `ResolvedTheme` JSON (`ResolvedTheme.parseBootScript`), including
@@ -376,7 +419,9 @@ to the unused admin `CreateLibraryRequest` and `UpdateLibraryRequest` schemas)
 and a prose-only change in `PendingEnrichmentRowResponse`. `MediaLibrary`
 leaves `language` unread: old responses without the key and additive
 responses with a string or `null` decode identically, and the manifest pins
-the schema field while omitting it from client DTO fields.
+the schema field while omitting it from client DTO fields. `TechnicalInfo`
+reads the additive `audio_tracks` array as `AudioTrack` for `foreign_audio`
+subtitle selection; responses without that key decode to an empty array.
 
 ### Server authentication capability evidence
 

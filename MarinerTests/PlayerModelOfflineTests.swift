@@ -182,6 +182,30 @@ struct PlayerModelOfflineTests {
         #expect(invalid[MPNowPlayingInfoPropertyPlaybackRate] as? Double == 1)
         #expect(invalid[MPNowPlayingInfoPropertyDefaultPlaybackRate] as? Double == 1)
     }
+
+    @Test("subtitle selection state is scoped to the current item and load generation")
+    func staleSubtitleStateAfterItemChange() async throws {
+        defer {
+            try? FileManager.default.removeItem(at: url)
+        }
+        try writeSilence()
+        let first = MediaItem(id: "offline-subtitle-first", libraryId: "downloads", title: "First", favorited: false)
+        let second = MediaItem(id: "offline-subtitle-second", libraryId: "downloads", title: "Second", favorited: false)
+        let model = PlayerModel()
+        defer { model.tearDown() }
+
+        await model.loadOffline(item: first, localURL: url)
+        let firstState = model.subtitleState
+        #expect(model.isCurrentSubtitleState(firstState))
+        #expect(model.isCurrentSubtitleState(nil))
+
+        await model.loadOffline(item: second, localURL: url)
+        #expect(!model.isCurrentSubtitleState(firstState))
+        let secondState = model.subtitleState
+        #expect(model.isCurrentSubtitleState(secondState))
+        #expect(model.subtitleDiscoveryState == .idle)
+        #expect(model.subtitleCueLoadState == .idle)
+    }
 }
 
 private final class UnexpectedPlaybackRequest: URLProtocol {
