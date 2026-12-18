@@ -152,9 +152,11 @@ private struct ItemDetailContent: View {
     @Environment(\.viewerNavigation) private var navigation
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.locale) private var locale
+    @Environment(\.verticalSizeClass) private var verticalSize
 
     private var actionColumns: [GridItem] {
-        let count = typeSize.isAccessibilitySize ? 1 : (navigation == .full && typeSize <= .large ? 4 : 2)
+        let wideGrid = verticalSize != .compact && navigation == .full && typeSize <= .large
+        let count = typeSize.isAccessibilitySize ? 1 : (wideGrid ? 4 : 2)
         return Array(repeating: GridItem(.flexible(), spacing: 8, alignment: .top), count: count)
     }
 

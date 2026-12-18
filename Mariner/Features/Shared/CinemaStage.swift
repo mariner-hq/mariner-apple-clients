@@ -13,6 +13,7 @@ extension View {
         GeometryReader { proxy in
             self.environment(\.cinemaTopInset, proxy.safeAreaInsets.top)
                 .environment(\.cinemaViewportHeight, proxy.size.height)
+                .environment(\.marinerViewportSize, proxy.size)
         }
     }
 }

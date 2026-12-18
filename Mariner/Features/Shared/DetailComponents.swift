@@ -25,6 +25,7 @@ struct DetailHeroView<Actions: View>: View {
     let actions: () -> Actions
     @Environment(\.locale) private var locale
     @Environment(\.marinerLayout) private var layout
+    @Environment(\.marinerViewportSize) private var viewport
 
     init(
         title: String,
@@ -47,15 +48,25 @@ struct DetailHeroView<Actions: View>: View {
     }
 
     var body: some View {
+        let sideBySide = Actions.self != EmptyView.self && viewport.width >= 620
+            && viewport.width > viewport.height && viewport.height < 500 && typeSize <= .xLarge
+        let composition = sideBySide
+            ? AnyLayout(HStackLayout(alignment: .center, spacing: MarinerSpacing.lg))
+            : AnyLayout(VStackLayout(alignment: .leading, spacing: layout.density.textSpacing + 8))
         VStack(alignment: .leading, spacing: layout.density.textSpacing + 8) {
-            if layout.chrome.showsBackdropArtwork, layout.hero == .cinema, let path = backdropPath?.trimmedNonEmpty {
-                CinemaStage(path: path, client: client) { identity }
-            } else {
-                flatHeader
-            }
+            composition {
+                if !sideBySide, layout.chrome.showsBackdropArtwork, layout.hero == .cinema,
+                   let path = backdropPath?.trimmedNonEmpty {
+                    CinemaStage(path: path, client: client) { identity }
+                } else {
+                    flatHeader
+                        .frame(width: sideBySide ? viewport.width * 0.46 : nil)
+                }
 
-            actions()
-                .padding(.horizontal, layout.density.screenMargin)
+                actions()
+                    .padding(.horizontal, sideBySide ? 0 : layout.density.screenMargin)
+                    .padding(.trailing, sideBySide ? layout.density.screenMargin : 0)
+            }
 
             if let overview = overview?.trimmedNonEmpty {
                 Text(overview)
@@ -89,8 +100,9 @@ struct DetailHeroView<Actions: View>: View {
             .padding(layout.density.screenMargin)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background {
-                if layout.chrome.showsBackdropArtwork, layout.hero == .cinema, let posterPath {
-                    RemoteImage(path: posterPath, client: client)
+                if layout.chrome.showsBackdropArtwork, layout.hero == .cinema,
+                   let art = backdropPath?.trimmedNonEmpty ?? posterPath {
+                    RemoteImage(path: art, client: client)
                         .blur(radius: 28, opaque: true)
                         .opacity(0.19)
                         .accessibilityHidden(true)

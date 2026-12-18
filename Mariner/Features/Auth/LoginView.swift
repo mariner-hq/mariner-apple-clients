@@ -48,7 +48,7 @@ struct LoginContent: View {
             verticalInsets: { layout in
                 (
                     top: layout.isHorizontal ? MarinerSpacing.sm : 0,
-                    bottom: layout.isHorizontal ? MarinerSpacing.lg : 40
+                    bottom: layout.isHorizontal ? MarinerSpacing.sm : 40
                 )
             },
             brand: { layout in
@@ -78,11 +78,12 @@ struct LoginContent: View {
                 .foregroundStyle(MarinerPalette.onSurfaceVariant)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, MarinerSpacing.lg)
+            if horizontal { privacyNote }
         }
     }
 
     private func form(layout: MarinerResponsiveLayout) -> some View {
-        VStack(alignment: .leading, spacing: layout.isHorizontal ? MarinerSpacing.md : 16) {
+        VStack(alignment: .leading, spacing: layout.isHorizontal ? MarinerSpacing.sm : 16) {
             if let displayedError {
                 HStack(alignment: .top, spacing: 10) {
                     Image(systemName: "exclamationmark.triangle.fill")
@@ -170,14 +171,18 @@ struct LoginContent: View {
             .padding(.top, MarinerSpacing.xs)
             .accessibilityHint(strings.login.signInHint)
 
-            Text(strings.login.selfHostedNote)
-                .font(.caption)
-                .foregroundStyle(MarinerPalette.textMuted)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, MarinerSpacing.xs)
+            if !layout.isHorizontal { privacyNote }
         }
+    }
+
+    private var privacyNote: some View {
+        Text(strings.login.selfHostedNote)
+            .font(.caption)
+            .foregroundStyle(MarinerPalette.textMuted)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.top, MarinerSpacing.xs)
     }
 
     private func submit() {

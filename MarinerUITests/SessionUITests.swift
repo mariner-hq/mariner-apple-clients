@@ -194,7 +194,7 @@ final class SessionUITests: XCTestCase {
         rotate(app, to: .landscapeLeft)
         XCTAssertEqual(fields.server.value as? String, context.address)
         XCTAssertEqual(fields.username.value as? String, "rotator")
-        XCTAssertTrue(fields.password.exists)
+        XCTAssertTrue(fields.password.isHittable)
         XCTAssertTrue(app.keyboards.firstMatch.exists)
         capture("Sign In Landscape")
 
@@ -248,7 +248,8 @@ final class SessionUITests: XCTestCase {
 
         rotate(app, to: .landscapeLeft)
         XCTAssertTrue(tabButtons(app)["Libraries"].firstMatch.isSelected)
-        XCTAssertTrue(app.buttons["Play Dune: Part Two"].exists)
+        XCTAssertTrue(app.buttons["Play Dune: Part Two"].isHittable)
+        XCTAssertTrue(app.buttons["Download"].isHittable)
         XCTAssertTrue(app.navigationBars.buttons.firstMatch.exists)
         capture("Movie Landscape")
 
