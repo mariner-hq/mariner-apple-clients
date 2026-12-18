@@ -23,6 +23,13 @@ public struct SubtitleStyle: Sendable, Equatable {
         case none
     }
 
+    /// Resolved backing drawn behind subtitle text. Translucent becomes opaque
+    /// when the viewer enables Reduce Transparency.
+    public enum Backing: String, Sendable, Equatable {
+        case translucent
+        case opaque
+    }
+
     public enum Position: String, Sendable, Equatable, CaseIterable {
         case low
         case high
@@ -45,5 +52,21 @@ public struct SubtitleStyle: Sendable, Equatable {
         self.color = color
         self.background = background
         self.position = position
+    }
+}
+
+public extension SubtitleStyle.Background {
+    /// Effective subtitle backing for the current accessibility setting.
+    /// Solid is always opaque; translucent becomes opaque with Reduce
+    /// Transparency so text never relies on a see-through layer.
+    func backing(reduceTransparency: Bool) -> SubtitleStyle.Backing? {
+        switch self {
+        case .translucent:
+            return reduceTransparency ? .opaque : .translucent
+        case .solid:
+            return .opaque
+        case .none:
+            return nil
+        }
     }
 }

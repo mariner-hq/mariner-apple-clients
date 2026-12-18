@@ -13,6 +13,7 @@ struct PlayerView: View {
     @Environment(DownloadsStore.self) private var downloads
     @Environment(\.marinerLayout) private var layout
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @State private var model = PlayerModel()
     @State private var pip = PictureInPictureController()
     @ScaledMetric(relativeTo: .body) private var subtitleLowClearance: CGFloat = 140
@@ -99,80 +100,111 @@ struct PlayerView: View {
         if let text = model.activeSubtitleText {
             let style = model.subtitleStyle
             GeometryReader { proxy in
-                let fraction: CGFloat = style.position == .high ? 0.30 : 0.15
-                let baseMinimum: CGFloat = style.position == .high
-                    ? subtitleLowClearance + 48
-                    : subtitleLowClearance
-                let maximumFraction: CGFloat = style.position == .high ? 0.55 : 0.35
-                let bottomInset = max(
-                    proxy.size.height * fraction,
-                    min(baseMinimum, proxy.size.height * maximumFraction)
+                let geometry = SubtitleOverlayGeometry(
+                    containerWidth: Double(proxy.size.width),
+                    containerHeight: Double(proxy.size.height),
+                    position: style.position,
+                    preferredLowClearance: Double(subtitleLowClearance),
+                    horizontalMargin: Double(layout.density.detailSpacing),
+                    topMargin: Double(max(layout.density.rowSpacing, 12))
                 )
-                let maxWidth = min(
-                    max(proxy.size.width - layout.density.detailSpacing * 2, 0),
-                    560
-                )
+                let maxWidth = CGFloat(geometry.maxTextWidth)
+                let maxHeight = CGFloat(geometry.availableTextHeight)
                 VStack(spacing: 0) {
                     Spacer(minLength: 0)
-                    Text(text)
-                        .font(subtitleFont(style.size))
-                        .foregroundStyle(subtitleTextColor(style.color))
-                        .multilineTextAlignment(.center)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.horizontal, style.background == .none ? 0 : layout.density.rowSpacing)
-                        .padding(.vertical, style.background == .none ? 0 : 6)
-                        .background {
-                            if style.background != .none {
-                                RoundedRectangle(cornerRadius: MarinerRadius.small, style: .continuous)
-                                    .fill(subtitleBackground(style.background))
-                            }
-                        }
-                        .shadow(
-                            color: MarinerPalette.overlayScrim.opacity(0.85),
-                            radius: style.background == .none ? 4 : 2,
-                            x: 0,
-                            y: 1
+                    ViewThatFits(in: .vertical) {
+                        subtitleCueText(
+                            text,
+                            style: style,
+                            font: subtitleFont(style.size, step: 0),
+                            maxWidth: maxWidth,
+                            maxHeight: maxHeight
                         )
-                        .frame(maxWidth: maxWidth)
-                        .padding(.horizontal, layout.density.detailSpacing)
-                        .padding(.bottom, bottomInset)
+                        subtitleCueText(
+                            text,
+                            style: style,
+                            font: subtitleFont(style.size, step: 1),
+                            maxWidth: maxWidth,
+                            maxHeight: maxHeight
+                        )
+                        subtitleCueText(
+                            text,
+                            style: style,
+                            font: subtitleFont(style.size, step: 2),
+                            maxWidth: maxWidth,
+                            maxHeight: maxHeight
+                        )
+                    }
+                    .frame(maxHeight: maxHeight)
+                    .padding(.horizontal, layout.density.detailSpacing)
+                    .padding(.bottom, CGFloat(geometry.bottomInset))
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .clipped()
             }
             .allowsHitTesting(false)
         }
     }
 
-    private func subtitleFont(_ size: SubtitleStyle.Size) -> Font {
-        switch size {
-        case .small:
-            return MarinerTypography.subheadlineSemibold
-        case .medium:
-            return MarinerTypography.bodySemibold
-        case .large:
-            return MarinerTypography.sectionTitle
+    private func subtitleCueText(
+        _ text: String,
+        style: SubtitleStyle,
+        font: Font,
+        maxWidth: CGFloat,
+        maxHeight: CGFloat
+    ) -> some View {
+        let backing = style.background.backing(reduceTransparency: reduceTransparency)
+        return Text(text)
+            .font(font)
+            .foregroundStyle(subtitleTextColor(style.color))
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, backing == nil ? 0 : layout.density.rowSpacing)
+            .padding(.vertical, backing == nil ? 0 : 6)
+            .background {
+                if let backing {
+                    RoundedRectangle(cornerRadius: MarinerRadius.small, style: .continuous)
+                        .fill(subtitleBacking(backing))
+                }
+            }
+            .shadow(
+                color: MarinerPalette.mediaSubtitleBackingOpaque.opacity(0.85),
+                radius: backing == nil ? 4 : 2,
+                x: 0,
+                y: 1
+            )
+            .frame(maxWidth: maxWidth, maxHeight: maxHeight)
+    }
+
+    private func subtitleFont(_ size: SubtitleStyle.Size, step: Int) -> Font {
+        switch (size, step) {
+        case (.large, 0): return MarinerTypography.sectionTitle
+        case (.large, 1): return MarinerTypography.bodySemibold
+        case (.large, _): return MarinerTypography.subheadlineSemibold
+        case (.medium, 0): return MarinerTypography.bodySemibold
+        case (.medium, 1): return MarinerTypography.subheadlineSemibold
+        case (.medium, _): return MarinerTypography.footnoteSemibold
+        case (.small, 0): return MarinerTypography.subheadlineSemibold
+        case (.small, 1): return MarinerTypography.footnoteSemibold
+        case (.small, _): return MarinerTypography.captionSemibold
         }
     }
 
     private func subtitleTextColor(_ color: SubtitleStyle.Color) -> Color {
         switch color {
         case .light:
-            return MarinerPalette.onMedia
+            return MarinerPalette.mediaSubtitleLight
         case .yellow:
-            return MarinerPalette.warning
+            return MarinerPalette.mediaSubtitleYellow
         }
     }
 
-    private func subtitleBackground(_ background: SubtitleStyle.Background) -> Color {
-        switch background {
+    private func subtitleBacking(_ backing: SubtitleStyle.Backing) -> Color {
+        switch backing {
         case .translucent:
-            return subtitleFill
-        case .solid:
-            return layout.chrome.usesSolidChrome
-                ? MarinerPalette.surfaceContainer
-                : MarinerPalette.overlayScrim
-        case .none:
-            return .clear
+            return MarinerPalette.mediaSubtitleBackingTranslucent
+        case .opaque:
+            return MarinerPalette.mediaSubtitleBackingOpaque
         }
     }
 
@@ -323,12 +355,6 @@ struct PlayerView: View {
 
     private var panelFill: Color {
         layout.chrome.usesSolidChrome ? MarinerPalette.surfaceContainer : MarinerPalette.overlayScrim
-    }
-
-    private var subtitleFill: Color {
-        layout.chrome.usesSolidChrome
-            ? MarinerPalette.surfaceContainer.opacity(0.92)
-            : MarinerPalette.overlayScrim.opacity(0.75)
     }
 
     private func close() {

@@ -458,7 +458,13 @@ extension AppStrings {
             subtitleBackgroundNone: "بلا خلفية",
             subtitlePosition: "الموضع",
             subtitlePositionLow: "منخفض",
-            subtitlePositionHigh: "مرتفع"
+            subtitlePositionHigh: "مرتفع",
+            subtitleLoading: "جارٍ تحميل الترجمة...",
+            subtitleDiscoveryFailed: "تعذّر تحميل الترجمة.",
+            subtitleCueLoading: "جارٍ تحميل مسار الترجمة...",
+            subtitleCueFailed: "تعذّر تحميل مسار الترجمة هذا.",
+            subtitleUnsupportedGroup: "ترجمات غير مدعومة",
+            subtitleUnsupportedHint: "لا يمكن عرض صيغة الترجمة هذه في المشغّل."
         ),
         errors: Errors(
             invalidServerAddress: "أدخل عنوان خادم صالحاً، مثل http://localhost:7797.",

@@ -1,9 +1,10 @@
 import MarinerKit
 import SwiftUI
 
-/// Native subtitle controls in the playback settings sheet: explicit Off and
-/// text-track selection, honest image-only track notes, and session-only sync
-/// and appearance controls.
+/// Native subtitle controls in the playback settings sheet: discovery and cue
+/// loading states with retry, explicit Off and text-track selection, honest
+/// image-only and unsupported track notes, and session-only sync and style
+/// controls for text tracks.
 struct PlayerSubtitleSettingsSection: View {
     @MarinerStrings private var strings
     let model: PlayerModel
@@ -15,11 +16,15 @@ struct PlayerSubtitleSettingsSection: View {
     @ScaledMetric(relativeTo: .subheadline) private var styleButtonMinimumWidth: CGFloat = 96
 
     private var textTracks: [SubtitleTrack] {
-        model.subtitleTracks.filter(\.servable)
+        model.subtitleTracks.filter { $0.subtitleKind == .text }
     }
 
     private var imageTracks: [SubtitleTrack] {
-        model.subtitleTracks.filter { !$0.servable }
+        model.subtitleTracks.filter { $0.subtitleKind == .image }
+    }
+
+    private var unsupportedTracks: [SubtitleTrack] {
+        model.subtitleTracks.filter { $0.subtitleKind == .unsupported }
     }
 
     private var styleColumns: [GridItem] {
@@ -41,19 +46,61 @@ struct PlayerSubtitleSettingsSection: View {
                 .foregroundStyle(MarinerPalette.textFoam)
                 .accessibilityAddTraits(.isHeader)
             if model.isOfflinePlayback {
-                Text(strings.player.subtitlesOfflineNote)
-                    .font(MarinerTypography.footnote)
-                    .foregroundStyle(MarinerPalette.textMuted)
-                    .fixedSize(horizontal: false, vertical: true)
-            } else if model.subtitleTracks.isEmpty {
-                Text(strings.player.noSubtitles)
-                    .font(MarinerTypography.footnote)
-                    .foregroundStyle(MarinerPalette.textMuted)
-                    .fixedSize(horizontal: false, vertical: true)
+                message(strings.player.subtitlesOfflineNote)
             } else {
-                trackList
+                switch model.subtitleDiscoveryState {
+                case .idle, .loading:
+                    discoveryLoadingView
+                case .failed:
+                    discoveryFailedView
+                case .loaded:
+                    loadedContent
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var loadedContent: some View {
+        if model.subtitleTracks.isEmpty {
+            message(strings.player.noSubtitles)
+        } else {
+            trackList
+            if !textTracks.isEmpty {
                 syncSection
                 styleSection
+            }
+        }
+    }
+
+    private func message(_ text: String) -> some View {
+        Text(text)
+            .font(MarinerTypography.footnote)
+            .foregroundStyle(MarinerPalette.textMuted)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var discoveryLoadingView: some View {
+        HStack(spacing: MarinerSpacing.sm) {
+            ProgressView()
+                .tint(MarinerPalette.accent)
+            Text(strings.player.subtitleLoading)
+                .font(MarinerTypography.footnote)
+                .foregroundStyle(MarinerPalette.textMuted)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(minHeight: 44, alignment: .leading)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(strings.player.subtitleLoading)
+    }
+
+    private var discoveryFailedView: some View {
+        VStack(alignment: .leading, spacing: MarinerSpacing.sm) {
+            message(strings.player.subtitleDiscoveryFailed)
+            retryButton(
+                accessibilityLabel: "\(strings.common.tryAgain), \(strings.player.subtitleDiscoveryFailed)"
+            ) {
+                retrySubtitles()
             }
         }
     }
@@ -62,36 +109,97 @@ struct PlayerSubtitleSettingsSection: View {
 
     private var trackList: some View {
         VStack(alignment: .leading, spacing: MarinerSpacing.xs + 2) {
-            selectionRow(
-                title: strings.player.subtitlesOff,
-                selected: model.selectedSubtitleId == nil
-            ) {
-                Task { await model.selectSubtitle(nil, client: client) }
-            }
-            if model.showsForcedWhileOff {
-                Text(strings.player.subtitleForcedWhileOff)
-                    .font(MarinerTypography.caption)
-                    .foregroundStyle(MarinerPalette.textMuted)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, MarinerSpacing.xs)
-            }
             if !textTracks.isEmpty {
+                selectionRow(
+                    title: strings.player.subtitlesOff,
+                    selected: model.selectedSubtitleId == nil
+                ) {
+                    selectSubtitle(nil)
+                }
+                if model.showsForcedWhileOff {
+                    Text(strings.player.subtitleForcedWhileOff)
+                        .font(MarinerTypography.caption)
+                        .foregroundStyle(MarinerPalette.textMuted)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, MarinerSpacing.xs)
+                }
                 trackGroupHeader(strings.player.subtitleTextGroup)
                 ForEach(textTracks) { track in
                     textTrackRow(track)
                 }
+                cueStatusView
             }
             if !imageTracks.isEmpty {
                 trackGroupHeader(strings.player.subtitleImageGroup)
-                Text(strings.player.subtitleImageHint)
-                    .font(MarinerTypography.footnote)
-                    .foregroundStyle(MarinerPalette.textMuted)
-                    .fixedSize(horizontal: false, vertical: true)
+                message(strings.player.subtitleImageHint)
                 ForEach(imageTracks) { track in
-                    imageTrackRow(track)
+                    nonTextTrackRow(
+                        track,
+                        detail: strings.player.subtitleImageOnly
+                    )
+                }
+            }
+            if !unsupportedTracks.isEmpty {
+                trackGroupHeader(strings.player.subtitleUnsupportedGroup)
+                message(strings.player.subtitleUnsupportedHint)
+                ForEach(unsupportedTracks) { track in
+                    nonTextTrackRow(
+                        track,
+                        detail: strings.player.subtitleNotSupported
+                    )
                 }
             }
         }
+    }
+
+    @ViewBuilder
+    private var cueStatusView: some View {
+        switch model.subtitleCueLoadState {
+        case .loading:
+            HStack(spacing: MarinerSpacing.sm) {
+                ProgressView()
+                    .tint(MarinerPalette.accent)
+                Text(strings.player.subtitleCueLoading)
+                    .font(MarinerTypography.caption)
+                    .foregroundStyle(MarinerPalette.textMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.horizontal, MarinerSpacing.xs)
+            .frame(minHeight: 44, alignment: .leading)
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel(strings.player.subtitleCueLoading)
+        case .failed:
+            VStack(alignment: .leading, spacing: MarinerSpacing.sm) {
+                message(strings.player.subtitleCueFailed)
+                retryButton(
+                    accessibilityLabel: "\(strings.common.tryAgain), \(strings.player.subtitleCueFailed)"
+                ) {
+                    retrySubtitles()
+                }
+            }
+            .padding(.horizontal, MarinerSpacing.xs)
+        case .idle, .loaded:
+            EmptyView()
+        }
+    }
+
+    private func retryButton(
+        accessibilityLabel: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(strings.common.tryAgain, action: action)
+            .buttonStyle(SecondaryButtonStyle())
+            .accessibilityLabel(accessibilityLabel)
+    }
+
+    private func selectSubtitle(_ id: String?) {
+        let state = model.subtitleState
+        Task { await model.selectSubtitle(id, client: client, state: state) }
+    }
+
+    private func retrySubtitles() {
+        let state = model.subtitleState
+        Task { await model.retrySubtitles(client: client, state: state) }
     }
 
     private func trackGroupHeader(_ title: String) -> some View {
@@ -126,7 +234,7 @@ struct PlayerSubtitleSettingsSection: View {
         let badges = trackBadges(for: track)
         let detail = trackLanguageDetail(for: track)
         return Button {
-            Task { await model.selectSubtitle(track.id, client: client) }
+            selectSubtitle(track.id)
         } label: {
             rowContent(
                 title: track.label,
@@ -141,10 +249,7 @@ struct PlayerSubtitleSettingsSection: View {
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
-    private func imageTrackRow(_ track: SubtitleTrack) -> some View {
-        let detail = track.burnable
-            ? strings.player.subtitleImageOnly
-            : strings.player.subtitleNotSupported
+    private func nonTextTrackRow(_ track: SubtitleTrack, detail: String) -> some View {
         let badges = trackBadges(for: track)
         return rowContent(
             title: track.label,
@@ -291,13 +396,21 @@ struct PlayerSubtitleSettingsSection: View {
     }
 
     private var laterButton: some View {
-        syncButton(systemName: "minus", label: strings.player.subtitleSyncLater) {
+        syncButton(
+            systemName: "minus",
+            label: strings.player.subtitleSyncLater,
+            isEnabled: model.subtitleSyncOffset > SubtitleTiming.offsetRange.lowerBound
+        ) {
             model.adjustSubtitleSyncOffset(by: -SubtitleTiming.step)
         }
     }
 
     private var earlierButton: some View {
-        syncButton(systemName: "plus", label: strings.player.subtitleSyncEarlier) {
+        syncButton(
+            systemName: "plus",
+            label: strings.player.subtitleSyncEarlier,
+            isEnabled: model.subtitleSyncOffset < SubtitleTiming.offsetRange.upperBound
+        ) {
             model.adjustSubtitleSyncOffset(by: SubtitleTiming.step)
         }
     }
@@ -305,12 +418,13 @@ struct PlayerSubtitleSettingsSection: View {
     private func syncButton(
         systemName: String,
         label: String,
+        isEnabled: Bool,
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
             Image(systemName: systemName)
                 .font(MarinerTypography.iconBody)
-                .foregroundStyle(MarinerPalette.textFoam)
+                .foregroundStyle(isEnabled ? MarinerPalette.textFoam : MarinerPalette.textMuted)
                 .frame(width: 44, height: 44)
                 .background(
                     RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
@@ -322,6 +436,7 @@ struct PlayerSubtitleSettingsSection: View {
                 )
         }
         .buttonStyle(.plain)
+        .disabled(!isEnabled)
         .accessibilityLabel(label)
     }
 

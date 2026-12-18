@@ -458,7 +458,13 @@ extension AppStrings {
             subtitleBackgroundNone: "Aucun",
             subtitlePosition: "Position",
             subtitlePositionLow: "Basse",
-            subtitlePositionHigh: "Haute"
+            subtitlePositionHigh: "Haute",
+            subtitleLoading: "Chargement des sous-titres...",
+            subtitleDiscoveryFailed: "Impossible de charger les sous-titres.",
+            subtitleCueLoading: "Chargement de la piste de sous-titres...",
+            subtitleCueFailed: "Impossible de charger cette piste de sous-titres.",
+            subtitleUnsupportedGroup: "Sous-titres non pris en charge",
+            subtitleUnsupportedHint: "Ce format de sous-titres ne peut pas être affiché dans le lecteur."
         ),
         errors: Errors(
             invalidServerAddress: "Saisissez une adresse de serveur valide, par exemple http://localhost:7797.",

@@ -1833,6 +1833,30 @@
               [
                 "subtitlePositionHigh",
                 "High"
+              ],
+              [
+                "subtitleLoading",
+                "Loading subtitles..."
+              ],
+              [
+                "subtitleDiscoveryFailed",
+                "Could not load subtitles."
+              ],
+              [
+                "subtitleCueLoading",
+                "Loading subtitle track..."
+              ],
+              [
+                "subtitleCueFailed",
+                "Could not load this subtitle track."
+              ],
+              [
+                "subtitleUnsupportedGroup",
+                "Unsupported subtitles"
+              ],
+              [
+                "subtitleUnsupportedHint",
+                "This subtitle format cannot be shown in the player."
               ]
             ]
           }
@@ -3740,6 +3764,30 @@
               [
                 "subtitlePositionHigh",
                 "Haute"
+              ],
+              [
+                "subtitleLoading",
+                "Chargement des sous-titres..."
+              ],
+              [
+                "subtitleDiscoveryFailed",
+                "Impossible de charger les sous-titres."
+              ],
+              [
+                "subtitleCueLoading",
+                "Chargement de la piste de sous-titres..."
+              ],
+              [
+                "subtitleCueFailed",
+                "Impossible de charger cette piste de sous-titres."
+              ],
+              [
+                "subtitleUnsupportedGroup",
+                "Sous-titres non pris en charge"
+              ],
+              [
+                "subtitleUnsupportedHint",
+                "Ce format de sous-titres ne peut pas être affiché dans le lecteur."
               ]
             ]
           }
@@ -5647,6 +5695,30 @@
               [
                 "subtitlePositionHigh",
                 "Oben"
+              ],
+              [
+                "subtitleLoading",
+                "Untertitel werden geladen..."
+              ],
+              [
+                "subtitleDiscoveryFailed",
+                "Untertitel konnten nicht geladen werden."
+              ],
+              [
+                "subtitleCueLoading",
+                "Untertitelspur wird geladen..."
+              ],
+              [
+                "subtitleCueFailed",
+                "Diese Untertitelspur konnte nicht geladen werden."
+              ],
+              [
+                "subtitleUnsupportedGroup",
+                "Nicht unterstützte Untertitel"
+              ],
+              [
+                "subtitleUnsupportedHint",
+                "Dieses Untertitelformat kann im Player nicht angezeigt werden."
               ]
             ]
           }
@@ -7554,6 +7626,30 @@
               [
                 "subtitlePositionHigh",
                 "مرتفع"
+              ],
+              [
+                "subtitleLoading",
+                "جارٍ تحميل الترجمة..."
+              ],
+              [
+                "subtitleDiscoveryFailed",
+                "تعذّر تحميل الترجمة."
+              ],
+              [
+                "subtitleCueLoading",
+                "جارٍ تحميل مسار الترجمة..."
+              ],
+              [
+                "subtitleCueFailed",
+                "تعذّر تحميل مسار الترجمة هذا."
+              ],
+              [
+                "subtitleUnsupportedGroup",
+                "ترجمات غير مدعومة"
+              ],
+              [
+                "subtitleUnsupportedHint",
+                "لا يمكن عرض صيغة الترجمة هذه في المشغّل."
               ]
             ]
           }
@@ -9461,6 +9557,30 @@
               [
                 "subtitlePositionHigh",
                 "Arriba"
+              ],
+              [
+                "subtitleLoading",
+                "Cargando subtítulos..."
+              ],
+              [
+                "subtitleDiscoveryFailed",
+                "No se han podido cargar los subtítulos."
+              ],
+              [
+                "subtitleCueLoading",
+                "Cargando pista de subtítulos..."
+              ],
+              [
+                "subtitleCueFailed",
+                "No se ha podido cargar esta pista de subtítulos."
+              ],
+              [
+                "subtitleUnsupportedGroup",
+                "Subtítulos no compatibles"
+              ],
+              [
+                "subtitleUnsupportedHint",
+                "Este formato de subtítulos no se puede mostrar en el reproductor."
               ]
             ]
           }
@@ -11368,6 +11488,30 @@
               [
                 "subtitlePositionHigh",
                 "Alto"
+              ],
+              [
+                "subtitleLoading",
+                "Carregando legendas..."
+              ],
+              [
+                "subtitleDiscoveryFailed",
+                "Não foi possível carregar as legendas."
+              ],
+              [
+                "subtitleCueLoading",
+                "Carregando faixa de legendas..."
+              ],
+              [
+                "subtitleCueFailed",
+                "Não foi possível carregar esta faixa de legendas."
+              ],
+              [
+                "subtitleUnsupportedGroup",
+                "Legendas incompatíveis"
+              ],
+              [
+                "subtitleUnsupportedHint",
+                "Este formato de legenda não pode ser exibido no player."
               ]
             ]
           }

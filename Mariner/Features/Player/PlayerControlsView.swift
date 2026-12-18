@@ -249,7 +249,7 @@ struct PlayerControlsView: View {
     private var subtitleMenu: some View {
         Menu {
             Button {
-                Task { await model.selectSubtitle(nil, client: client) }
+                selectSubtitle(nil)
             } label: {
                 if model.selectedSubtitleId == nil {
                     Label(strings.player.subtitlesOff, systemImage: "checkmark")
@@ -259,7 +259,7 @@ struct PlayerControlsView: View {
             }
             ForEach(model.subtitleTracks.filter(\.servable)) { track in
                 Button {
-                    Task { await model.selectSubtitle(track.id, client: client) }
+                    selectSubtitle(track.id)
                 } label: {
                     if model.selectedSubtitleId == track.id {
                         Label(track.label, systemImage: "checkmark")
@@ -275,6 +275,11 @@ struct PlayerControlsView: View {
                 .frame(width: 44, height: 44)
         }
         .accessibilityLabel(strings.player.subtitles)
+    }
+
+    private func selectSubtitle(_ id: String?) {
+        let state = model.subtitleState
+        Task { await model.selectSubtitle(id, client: client, state: state) }
     }
 
     private func transportButton(

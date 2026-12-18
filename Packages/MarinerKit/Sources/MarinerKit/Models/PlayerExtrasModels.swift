@@ -48,6 +48,29 @@ public struct SubtitleTrack: Decodable, Sendable, Hashable, Identifiable {
         if let language = language?.trimmedNonEmpty { return language.uppercased() }
         return format.uppercased()
     }
+
+    /// User-facing track category. Servable tracks are text subtitles; PGS and
+    /// DVD bitmap formats (or server-marked burnable tracks) are image-only;
+    /// every other non-servable format is unsupported and not an image track.
+    public var subtitleKind: SubtitleTrackKind {
+        if servable { return .text }
+        let normalized = format.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if burnable || Self.bitmapFormats.contains(normalized) {
+            return .image
+        }
+        return .unsupported
+    }
+
+    private static let bitmapFormats: Set<String> = [
+        "hdmv_pgs_subtitle",
+        "dvd_subtitle",
+    ]
+}
+
+public enum SubtitleTrackKind: Sendable, Equatable {
+    case text
+    case image
+    case unsupported
 }
 
 /// One media marker (chapter, intro or credits segment).

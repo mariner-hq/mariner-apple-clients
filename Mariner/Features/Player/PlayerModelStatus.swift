@@ -23,14 +23,4 @@ extension PlayerModel {
         let wait = Double(max(settings.nextUpWait, 0))
         return position >= max(duration - wait, 0)
     }
-
-    func defaultSubtitleTrack(in tracks: [SubtitleTrack]) -> SubtitleTrack? {
-        SubtitleSelection.selectTrack(
-            from: tracks,
-            preference: SubtitleSelectionPreference(
-                settings: settings,
-                audioLanguage: primaryAudioLanguage
-            )
-        )
-    }
 }

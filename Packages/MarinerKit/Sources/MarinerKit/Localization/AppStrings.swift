@@ -482,6 +482,12 @@ public struct AppStrings: Sendable {
         public let subtitlePosition: String
         public let subtitlePositionLow: String
         public let subtitlePositionHigh: String
+        public let subtitleLoading: String
+        public let subtitleDiscoveryFailed: String
+        public let subtitleCueLoading: String
+        public let subtitleCueFailed: String
+        public let subtitleUnsupportedGroup: String
+        public let subtitleUnsupportedHint: String
     }
 
     public struct Errors: Sendable {

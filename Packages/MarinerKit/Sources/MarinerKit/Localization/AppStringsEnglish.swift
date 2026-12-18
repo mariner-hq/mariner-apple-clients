@@ -458,7 +458,13 @@ extension AppStrings {
             subtitleBackgroundNone: "None",
             subtitlePosition: "Position",
             subtitlePositionLow: "Low",
-            subtitlePositionHigh: "High"
+            subtitlePositionHigh: "High",
+            subtitleLoading: "Loading subtitles...",
+            subtitleDiscoveryFailed: "Could not load subtitles.",
+            subtitleCueLoading: "Loading subtitle track...",
+            subtitleCueFailed: "Could not load this subtitle track.",
+            subtitleUnsupportedGroup: "Unsupported subtitles",
+            subtitleUnsupportedHint: "This subtitle format cannot be shown in the player."
         ),
         errors: Errors(
             invalidServerAddress: "Enter a valid server address, for example http://localhost:7797.",

@@ -458,7 +458,13 @@ extension AppStrings {
             subtitleBackgroundNone: "Nenhum",
             subtitlePosition: "Posição",
             subtitlePositionLow: "Baixo",
-            subtitlePositionHigh: "Alto"
+            subtitlePositionHigh: "Alto",
+            subtitleLoading: "Carregando legendas...",
+            subtitleDiscoveryFailed: "Não foi possível carregar as legendas.",
+            subtitleCueLoading: "Carregando faixa de legendas...",
+            subtitleCueFailed: "Não foi possível carregar esta faixa de legendas.",
+            subtitleUnsupportedGroup: "Legendas incompatíveis",
+            subtitleUnsupportedHint: "Este formato de legenda não pode ser exibido no player."
         ),
         errors: Errors(
             invalidServerAddress: "Digite um endereço de servidor válido, por exemplo http://localhost:7797.",

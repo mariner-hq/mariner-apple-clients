@@ -5,7 +5,9 @@ import Testing
 @MainActor
 private final class FakeSubtitleSource: SubtitleFetching {
     var subtitlesResult: Result<[SubtitleTrack], Error> = .success([])
+    var subtitlesResults: [Result<[SubtitleTrack], Error>] = []
     var subtitlesSuspension: PlaybackSuspension?
+    var subtitlesSuspensionsByCall: [Int: PlaybackSuspension] = [:]
     var vttByTrack: [String: String] = [:]
     var vttErrors: [String: Error] = [:]
     var vttSuspensions: [String: PlaybackSuspension] = [:]
@@ -14,8 +16,19 @@ private final class FakeSubtitleSource: SubtitleFetching {
 
     func subtitles(itemId: String) async throws -> [SubtitleTrack] {
         subtitlesRequests.append(itemId)
-        await subtitlesSuspension?.suspend()
-        return try subtitlesResult.get()
+        let callIndex = subtitlesRequests.count - 1
+        let result: Result<[SubtitleTrack], Error>
+        if !subtitlesResults.isEmpty {
+            result = subtitlesResults.removeFirst()
+        } else {
+            result = subtitlesResult
+        }
+        if let suspension = subtitlesSuspensionsByCall[callIndex] {
+            await suspension.suspend()
+        } else {
+            await subtitlesSuspension?.suspend()
+        }
+        return try result.get()
     }
 
     func subtitleVTT(itemId: String, trackId: String) async throws -> String {
@@ -302,6 +315,78 @@ struct SubtitleSelectionTests {
         )
         #expect(blank.primaryAudioLanguage == nil)
     }
+
+    @Test("web language normalization only lowercases primary audio and matches exact codes")
+    func webLanguageNormalization() throws {
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        let info = try decoder.decode(
+            TechnicalInfo.self,
+            from: Data(#"{"probe_state":"ok","audio_tracks":[{"track_index":1,"language":"ENG"}]}"#.utf8)
+        )
+        // WebUI lowercases audio_tracks[0].language and does not convert ISO
+        // 639-2 to 639-1. Track language matching is exact.
+        #expect(info.primaryAudioLanguage == "eng")
+        let en = subtitleTrack(id: "en", language: "en", isDefault: true)
+        let eng = subtitleTrack(id: "eng", language: "eng")
+        let foreign = SubtitleSelectionPreference(
+            mode: .foreignAudio,
+            preferredLanguage: "en",
+            audioLanguage: info.primaryAudioLanguage
+        )
+        #expect(SubtitleSelection.selectTrack(from: [eng, en], preference: foreign)?.id == "en")
+        let sameCode = SubtitleSelectionPreference(
+            mode: .foreignAudio,
+            preferredLanguage: "eng",
+            audioLanguage: info.primaryAudioLanguage
+        )
+        #expect(SubtitleSelection.selectTrack(from: [eng, en], preference: sameCode)?.id == "en")
+    }
+
+    @Test("subtitle kinds separate text, image-only and unsupported formats")
+    func trackKinds() {
+        #expect(subtitleTrack(id: "text").subtitleKind == .text)
+        #expect(
+            subtitleTrack(
+                id: "pgs",
+                format: "hdmv_pgs_subtitle",
+                servable: false,
+                burnable: true
+            ).subtitleKind == .image
+        )
+        #expect(
+            subtitleTrack(
+                id: "pgs-external",
+                format: "HDMV_PGS_SUBTITLE",
+                servable: false,
+                burnable: false
+            ).subtitleKind == .image
+        )
+        #expect(
+            subtitleTrack(
+                id: "dvd",
+                format: "dvd_subtitle",
+                servable: false,
+                burnable: false
+            ).subtitleKind == .image
+        )
+        #expect(
+            subtitleTrack(
+                id: "dvb",
+                format: "dvb_subtitle",
+                servable: false,
+                burnable: false
+            ).subtitleKind == .unsupported
+        )
+        #expect(
+            subtitleTrack(
+                id: "unknown",
+                format: "unknown",
+                servable: false,
+                burnable: false
+            ).subtitleKind == .unsupported
+        )
+    }
 }
 
 @Suite("Subtitle sync and style")
@@ -350,6 +435,72 @@ struct SubtitleTimingTests {
         #expect(SubtitleStyle.Color.allCases.map(\.rawValue) == ["white", "yellow"])
         #expect(SubtitleStyle() == style)
         #expect(SubtitleStyle(background: .none) != style)
+    }
+
+    @Test("subtitle backing respects solid, none and Reduce Transparency")
+    func subtitleBackingResolution() {
+        #expect(SubtitleStyle.Background.translucent.backing(reduceTransparency: false) == .translucent)
+        #expect(SubtitleStyle.Background.translucent.backing(reduceTransparency: true) == .opaque)
+        #expect(SubtitleStyle.Background.solid.backing(reduceTransparency: false) == .opaque)
+        #expect(SubtitleStyle.Background.solid.backing(reduceTransparency: true) == .opaque)
+        #expect(SubtitleStyle.Background.none.backing(reduceTransparency: false) == nil)
+        #expect(SubtitleStyle.Background.none.backing(reduceTransparency: true) == nil)
+    }
+
+    @Test("overlay geometry keeps large text inside video bounds")
+    func overlayGeometryBounds() {
+        let portraitLow = SubtitleOverlayGeometry(
+            containerWidth: 393,
+            containerHeight: 760,
+            position: .low,
+            preferredLowClearance: 140
+        )
+        #expect(portraitLow.bottomInset == 140)
+        #expect(portraitLow.availableTextHeight == 760 - 140 - 12)
+        #expect(portraitLow.maxTextWidth == 345)
+
+        let portraitHigh = SubtitleOverlayGeometry(
+            containerWidth: 393,
+            containerHeight: 760,
+            position: .high,
+            preferredLowClearance: 140
+        )
+        #expect(portraitHigh.bottomInset == 228)
+        #expect(portraitHigh.availableTextHeight == 760 - 228 - 12)
+
+        let landscape = SubtitleOverlayGeometry(
+            containerWidth: 852,
+            containerHeight: 360,
+            position: .high,
+            preferredLowClearance: 336
+        )
+        #expect(abs(landscape.bottomInset - 126) < 0.001)
+        #expect(landscape.bottomInset <= 360 * 0.35 + 0.001)
+        #expect(abs(landscape.availableTextHeight - (360 - 126 - 12)) < 0.001)
+        #expect(landscape.availableTextHeight > 0)
+        #expect(landscape.maxTextWidth == 560)
+
+        let tiny = SubtitleOverlayGeometry(
+            containerWidth: 120,
+            containerHeight: 80,
+            position: .low,
+            preferredLowClearance: 140,
+            horizontalMargin: 24,
+            topMargin: 12
+        )
+        #expect(tiny.bottomInset == 20)
+        #expect(tiny.availableTextHeight == 48)
+        #expect(tiny.maxTextWidth == 72)
+
+        let invalid = SubtitleOverlayGeometry(
+            containerWidth: .infinity,
+            containerHeight: .nan,
+            position: .low,
+            preferredLowClearance: .infinity
+        )
+        #expect(invalid.bottomInset == 0)
+        #expect(invalid.availableTextHeight == 0)
+        #expect(invalid.maxTextWidth == 0)
     }
 
     @Test("subtitle offset labels localize signs, decimals and units in six locales")
@@ -808,5 +959,376 @@ struct PlayerSubtitleSessionTests {
         #expect(engine.position == 29.5)
         #expect(session.activeSubtitleText == nil)
         #expect(session.selectedSubtitleId == "en")
+    }
+
+    @Test("overlapping same-item discovery keeps only the newest tracks")
+    func overlappingDiscoveryLatestWins() async {
+        let session = PlayerSubtitleSession()
+        let source = FakeSubtitleSource()
+        let old = subtitleTrack(id: "old", language: "en", isDefault: true)
+        let new = subtitleTrack(id: "new", language: "fr", isDefault: true)
+        source.subtitlesResults = [.success([old]), .success([new])]
+        let oldSuspension = PlaybackSuspension()
+        source.subtitlesSuspensionsByCall[0] = oldSuspension
+        source.vttByTrack["old"] = vtt([("00:01.000", "00:03.000", "Old")])
+        source.vttByTrack["new"] = vtt([("00:01.000", "00:03.000", "New")])
+        session.reset(itemID: "m1")
+
+        let oldTask = Task {
+            await session.loadTracks(
+                itemId: "m1",
+                using: source,
+                preference: SubtitleSelectionPreference()
+            )
+        }
+        await oldSuspension.waitUntilSuspended()
+        #expect(session.discoveryState == .loading)
+        #expect(session.cueLoadState == .idle)
+
+        let newOutcome = await session.loadTracks(
+            itemId: "m1",
+            using: source,
+            preference: SubtitleSelectionPreference()
+        )
+        #expect(newOutcome == .loaded)
+        #expect(session.discoveryState == .loaded)
+        #expect(session.tracks.map(\.id) == ["new"])
+        #expect(session.selectedSubtitleId == "new")
+        #expect(session.cueLoadState == .loaded)
+        session.updatePosition(2)
+        #expect(session.activeSubtitleText == "New")
+
+        oldSuspension.resume()
+        let oldOutcome = await oldTask.value
+        #expect(oldOutcome == .stale)
+        #expect(session.tracks.map(\.id) == ["new"])
+        #expect(session.selectedSubtitleId == "new")
+        #expect(session.discoveryState == .loaded)
+        #expect(session.cueLoadState == .loaded)
+        #expect(source.vttRequests == ["new"])
+    }
+
+    @Test("stale 401 from an overlapping same-item discovery is ignored")
+    func overlappingDiscoveryStale401() async {
+        let session = PlayerSubtitleSession()
+        let source = FakeSubtitleSource()
+        let new = subtitleTrack(id: "new", language: "en", isDefault: true)
+        source.subtitlesResults = [
+            .failure(MarinerError.unauthorized),
+            .success([new]),
+        ]
+        let oldSuspension = PlaybackSuspension()
+        source.subtitlesSuspensionsByCall[0] = oldSuspension
+        source.vttByTrack["new"] = vtt([("00:01.000", "00:03.000", "New")])
+        var unauthorizedCount = 0
+        session.onUnauthorized = { unauthorizedCount += 1 }
+        session.reset(itemID: "m1")
+
+        let oldTask = Task {
+            await session.loadTracks(
+                itemId: "m1",
+                using: source,
+                preference: SubtitleSelectionPreference()
+            )
+        }
+        await oldSuspension.waitUntilSuspended()
+        let newOutcome = await session.loadTracks(
+            itemId: "m1",
+            using: source,
+            preference: SubtitleSelectionPreference()
+        )
+        #expect(newOutcome == .loaded)
+        #expect(session.discoveryState == .loaded)
+        #expect(session.tracks.map(\.id) == ["new"])
+
+        oldSuspension.resume()
+        let oldOutcome = await oldTask.value
+        #expect(oldOutcome == .stale)
+        #expect(unauthorizedCount == 0)
+        #expect(session.discoveryState == .loaded)
+        #expect(session.tracks.map(\.id) == ["new"])
+        #expect(session.selectedSubtitleId == "new")
+    }
+
+    @Test("stale 401 from an overlapping same-item cue fetch is ignored")
+    func overlappingDiscoveryStaleCue401() async {
+        let session = PlayerSubtitleSession()
+        let source = FakeSubtitleSource()
+        let old = subtitleTrack(id: "old", language: "en", isDefault: true)
+        let new = subtitleTrack(id: "new", language: "fr", isDefault: true)
+        source.subtitlesResults = [.success([old]), .success([new])]
+        let oldCueSuspension = PlaybackSuspension()
+        source.vttSuspensions["old"] = oldCueSuspension
+        source.vttErrors["old"] = MarinerError.unauthorized
+        source.vttByTrack["new"] = vtt([("00:01.000", "00:03.000", "New")])
+        var unauthorizedCount = 0
+        session.onUnauthorized = { unauthorizedCount += 1 }
+        session.reset(itemID: "m1")
+
+        let oldTask = Task {
+            await session.loadTracks(
+                itemId: "m1",
+                using: source,
+                preference: SubtitleSelectionPreference()
+            )
+        }
+        await oldCueSuspension.waitUntilSuspended()
+        #expect(session.tracks.map(\.id) == ["old"])
+        #expect(session.cueLoadState == .loading)
+
+        let newOutcome = await session.loadTracks(
+            itemId: "m1",
+            using: source,
+            preference: SubtitleSelectionPreference()
+        )
+        #expect(newOutcome == .loaded)
+        #expect(session.tracks.map(\.id) == ["new"])
+        #expect(session.selectedSubtitleId == "new")
+        #expect(session.cueLoadState == .loaded)
+        session.updatePosition(2)
+        #expect(session.activeSubtitleText == "New")
+
+        oldCueSuspension.resume()
+        let oldOutcome = await oldTask.value
+        #expect(oldOutcome == .stale)
+        #expect(unauthorizedCount == 0)
+        #expect(session.tracks.map(\.id) == ["new"])
+        #expect(session.selectedSubtitleId == "new")
+        #expect(session.cueLoadState == .loaded)
+        #expect(session.activeSubtitleText == "New")
+    }
+
+    @Test("manual track selection during discovery wins over automatic selection")
+    func manualTrackSelectionDuringDiscovery() async {
+        let session = PlayerSubtitleSession()
+        let source = FakeSubtitleSource()
+        let en = subtitleTrack(id: "en", language: "en", isDefault: true)
+        let fr = subtitleTrack(id: "fr", language: "fr")
+        source.subtitlesResult = .success([en, fr])
+        let discovery = PlaybackSuspension()
+        source.subtitlesSuspension = discovery
+        source.vttByTrack["en"] = vtt([("00:01.000", "00:03.000", "English")])
+        source.vttByTrack["fr"] = vtt([("00:01.000", "00:03.000", "French")])
+        session.reset(itemID: "m1")
+
+        let task = Task {
+            await session.loadTracks(
+                itemId: "m1",
+                using: source,
+                preference: SubtitleSelectionPreference(preferredLanguage: "en")
+            )
+        }
+        await discovery.waitUntilSuspended()
+        #expect(session.discoveryState == .loading)
+
+        let choice = await session.selectSubtitle("fr", using: source)
+        #expect(choice == .loaded)
+        #expect(session.selectedSubtitleId == "fr")
+        #expect(session.discoveryState == .loading)
+        discovery.resume()
+        let outcome = await task.value
+        #expect(outcome == .loaded)
+        #expect(session.selectedSubtitleId == "fr")
+        #expect(session.effectiveSubtitleTrack?.id == "fr")
+        #expect(session.cueLoadState == .loaded)
+        #expect(source.vttRequests == ["fr"])
+        session.updatePosition(2)
+        #expect(session.activeSubtitleText == "French")
+    }
+
+    @Test("Off chosen during discovery suppresses auto-select and keeps forced fallback")
+    func offDuringDiscovery() async {
+        let session = PlayerSubtitleSession()
+        let source = FakeSubtitleSource()
+        let defaultTrack = subtitleTrack(id: "default", language: "en", isDefault: true)
+        let forced = subtitleTrack(id: "forced", language: "fr", forced: true)
+        source.subtitlesResult = .success([defaultTrack, forced])
+        let discovery = PlaybackSuspension()
+        source.subtitlesSuspension = discovery
+        source.vttByTrack["default"] = vtt([("00:01.000", "00:03.000", "Default")])
+        source.vttByTrack["forced"] = vtt([("00:01.000", "00:03.000", "Forced")])
+        session.reset(itemID: "m1")
+
+        let task = Task {
+            await session.loadTracks(
+                itemId: "m1",
+                using: source,
+                preference: SubtitleSelectionPreference(preferredLanguage: "en")
+            )
+        }
+        await discovery.waitUntilSuspended()
+        let choice = await session.selectSubtitle(nil, using: source)
+        #expect(choice == .loaded)
+        #expect(session.selectedSubtitleId == nil)
+        discovery.resume()
+        let outcome = await task.value
+        #expect(outcome == .loaded)
+        #expect(session.selectedSubtitleId == nil)
+        #expect(session.effectiveSubtitleTrack?.id == "forced")
+        #expect(session.cueLoadState == .loaded)
+        #expect(session.showsForcedTrackWhileOff)
+        #expect(source.vttRequests == ["forced"])
+        session.updatePosition(2)
+        #expect(session.activeSubtitleText == "Forced")
+    }
+
+    @Test("same-track selection retries a failed cue load")
+    func sameTrackRetry() async {
+        let session = PlayerSubtitleSession()
+        let source = FakeSubtitleSource()
+        source.subtitlesResult = .success([vttTrack])
+        source.vttErrors["en"] = MarinerError.invalidResponse
+        session.reset(itemID: "m1")
+        _ = await session.loadTracks(
+            itemId: "m1",
+            using: source,
+            preference: SubtitleSelectionPreference()
+        )
+        #expect(session.discoveryState == .loaded)
+        #expect(session.cueLoadState == .failed)
+        #expect(session.activeSubtitleText == nil)
+
+        source.vttErrors["en"] = nil
+        source.vttByTrack["en"] = vtt([("00:01.000", "00:03.000", "Retried")])
+        let outcome = await session.selectSubtitle("en", using: source)
+        #expect(outcome == .loaded)
+        #expect(session.selectedSubtitleId == "en")
+        #expect(session.cueLoadState == .loaded)
+        #expect(source.vttRequests == ["en", "en"])
+        session.updatePosition(2)
+        #expect(session.activeSubtitleText == "Retried")
+    }
+
+    @Test("discovery and cue states distinguish loading, failure, empty and retry")
+    func loadingFailedEmptyAndRetry() async {
+        let session = PlayerSubtitleSession()
+        let source = FakeSubtitleSource()
+        var unauthorizedCount = 0
+        session.onUnauthorized = { unauthorizedCount += 1 }
+        session.reset(itemID: "m1")
+        #expect(session.discoveryState == .idle)
+        #expect(session.cueLoadState == .idle)
+
+        source.subtitlesResult = .failure(MarinerError.invalidResponse)
+        let failed = await session.loadTracks(
+            itemId: "m1",
+            using: source,
+            preference: SubtitleSelectionPreference()
+        )
+        #expect(failed == .failed)
+        #expect(session.discoveryState == .failed)
+        #expect(session.tracks.isEmpty)
+
+        source.subtitlesResult = .success([vttTrack])
+        source.vttByTrack["en"] = vtt([("00:01.000", "00:03.000", "Recovered")])
+        let retried = await session.retry(
+            using: source,
+            preference: SubtitleSelectionPreference()
+        )
+        #expect(retried == .loaded)
+        #expect(session.discoveryState == .loaded)
+        #expect(session.cueLoadState == .loaded)
+        #expect(session.selectedSubtitleId == "en")
+        #expect(unauthorizedCount == 0)
+
+        source.vttErrors["en"] = MarinerError.invalidResponse
+        let cueFailed = await session.selectSubtitle("en", using: source)
+        #expect(cueFailed == .failed)
+        #expect(session.discoveryState == .loaded)
+        #expect(session.cueLoadState == .failed)
+        #expect(session.activeSubtitleText == nil)
+
+        source.vttErrors["en"] = nil
+        let cueRetried = await session.retry(
+            using: source,
+            preference: SubtitleSelectionPreference()
+        )
+        #expect(cueRetried == .loaded)
+        #expect(session.cueLoadState == .loaded)
+        session.updatePosition(2)
+        #expect(session.activeSubtitleText == "Recovered")
+
+        session.reset(itemID: "m2")
+        source.subtitlesResult = .success([])
+        let empty = await session.loadTracks(
+            itemId: "m2",
+            using: source,
+            preference: SubtitleSelectionPreference()
+        )
+        #expect(empty == .loaded)
+        #expect(session.discoveryState == .loaded)
+        #expect(session.tracks.isEmpty)
+        #expect(session.cueLoadState == .idle)
+    }
+
+    @Test("discovery and cue loading states publish before completion")
+    func loadingStates() async {
+        let session = PlayerSubtitleSession()
+        let source = FakeSubtitleSource()
+        source.subtitlesResult = .success([vttTrack])
+        let discovery = PlaybackSuspension()
+        source.subtitlesSuspension = discovery
+        session.reset(itemID: "m1")
+        let task = Task {
+            await session.loadTracks(
+                itemId: "m1",
+                using: source,
+                preference: SubtitleSelectionPreference()
+            )
+        }
+        await discovery.waitUntilSuspended()
+        #expect(session.discoveryState == .loading)
+        discovery.resume()
+        await task.value
+        #expect(session.discoveryState == .loaded)
+
+        let cueSuspension = PlaybackSuspension()
+        source.subtitlesSuspension = nil
+        source.vttSuspensions["en"] = cueSuspension
+        source.vttByTrack["en"] = vtt([("00:01.000", "00:03.000", "Loaded later")])
+        let selection = Task { await session.selectSubtitle("en", using: source) }
+        await cueSuspension.waitUntilSuspended()
+        #expect(session.cueLoadState == .loading)
+        #expect(session.activeSubtitleText == nil)
+        cueSuspension.resume()
+        let outcome = await selection.value
+        #expect(outcome == .loaded)
+        #expect(session.cueLoadState == .loaded)
+    }
+
+    @Test("forced fallback does not claim visibility until its cues load")
+    func forcedFallbackRequiresLoadedCues() async {
+        let session = PlayerSubtitleSession()
+        let source = FakeSubtitleSource()
+        let forced = subtitleTrack(id: "forced", language: "fr", forced: true)
+        let defaultTrack = subtitleTrack(id: "default", language: "en", isDefault: true)
+        source.subtitlesResult = .success([defaultTrack, forced])
+        source.vttErrors["forced"] = MarinerError.invalidResponse
+        session.reset(itemID: "m1")
+
+        let outcome = await session.loadTracks(
+            itemId: "m1",
+            using: source,
+            preference: SubtitleSelectionPreference(mode: .off)
+        )
+        #expect(outcome == .loaded)
+        #expect(session.selectedSubtitleId == nil)
+        #expect(session.effectiveSubtitleTrack?.id == "forced")
+        #expect(session.cueLoadState == .failed)
+        #expect(!session.showsForcedTrackWhileOff)
+        session.updatePosition(2)
+        #expect(session.activeSubtitleText == nil)
+
+        source.vttErrors["forced"] = nil
+        source.vttByTrack["forced"] = vtt([("00:01.000", "00:03.000", "Forced again")])
+        let retried = await session.retry(
+            using: source,
+            preference: SubtitleSelectionPreference(mode: .off)
+        )
+        #expect(retried == .loaded)
+        #expect(session.cueLoadState == .loaded)
+        #expect(session.showsForcedTrackWhileOff)
+        session.updatePosition(2)
+        #expect(session.activeSubtitleText == "Forced again")
     }
 }

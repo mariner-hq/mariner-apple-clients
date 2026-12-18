@@ -25,6 +25,13 @@ final class PlayerModel {
         let activeIndex: Int
     }
 
+    /// Selection context captured when a subtitle control is tapped. A
+    /// deferred task from a previous item or load generation is ignored.
+    struct SubtitleState: Equatable {
+        let itemID: String
+        let generation: Int
+    }
+
     enum QualityPresentation: Equatable {
         case direct
         case adaptive
@@ -43,10 +50,12 @@ final class PlayerModel {
     var subtitleTracks: [SubtitleTrack] { subtitleSession.tracks }
     var selectedSubtitleId: String? { subtitleSession.selectedSubtitleId }
     var activeSubtitleText: String? { subtitleSession.activeSubtitleText }
-    var activeSubtitleTrack: SubtitleTrack? { subtitleSession.effectiveSubtitleTrack }
     var showsForcedWhileOff: Bool { subtitleSession.showsForcedTrackWhileOff }
+    var subtitleDiscoveryState: SubtitleDiscoveryState { subtitleSession.discoveryState }
+    var subtitleCueLoadState: SubtitleCueLoadState { subtitleSession.cueLoadState }
     var subtitleSyncOffset: Double { subtitleSession.syncOffset }
     var subtitleStyle: SubtitleStyle { subtitleSession.style }
+    var subtitleState: SubtitleState { SubtitleState(itemID: itemId, generation: loadGeneration) }
 
     @ObservationIgnored let engine: PlaybackEngine
     @ObservationIgnored private let playbackPlayer: AVPlaybackPlayer
@@ -58,7 +67,7 @@ final class PlayerModel {
     @ObservationIgnored let systemIntegration = PlayerSystemIntegration()
     @ObservationIgnored private let extrasPoller = PlayerExtrasPoller()
     @ObservationIgnored private(set) var settings = PlaybackPreferences()
-    @ObservationIgnored private(set) var primaryAudioLanguage: String?
+    @ObservationIgnored private var primaryAudioLanguage: String?
     @ObservationIgnored private var offlineItem: MediaItem?
     @ObservationIgnored private var offlineURL: URL?
     var isOfflinePlayback: Bool { offlineURL != nil }
@@ -349,15 +358,41 @@ final class PlayerModel {
         await load(itemId: next.id, client: client)
     }
 
-    func selectSubtitle(_ id: String?, client: MarinerClient) async {
+    func selectSubtitle(
+        _ id: String?,
+        client: MarinerClient,
+        state: SubtitleState? = nil
+    ) async {
         guard !isOfflinePlayback,
-              id != selectedSubtitleId,
               !Task.isCancelled,
-              !engine.isTornDown
+              !engine.isTornDown,
+              isCurrentSubtitleState(state)
         else { return }
-        _ = await subtitleSession.selectSubtitle(
-            id,
-            using: ClientSubtitleSource(client: client)
+        _ = await subtitleSession.selectSubtitle(id, using: client)
+    }
+
+    /// Retries track discovery or the current subtitle track after its failure.
+    func retrySubtitles(client: MarinerClient, state: SubtitleState? = nil) async {
+        guard !isOfflinePlayback,
+              !Task.isCancelled,
+              !engine.isTornDown,
+              isCurrentSubtitleState(state)
+        else { return }
+        _ = await subtitleSession.retry(
+            using: client,
+            preference: subtitlePreference
+        )
+    }
+
+    func isCurrentSubtitleState(_ state: SubtitleState?) -> Bool {
+        guard let state else { return true }
+        return state == subtitleState
+    }
+
+    private var subtitlePreference: SubtitleSelectionPreference {
+        SubtitleSelectionPreference(
+            settings: settings,
+            audioLanguage: primaryAudioLanguage
         )
     }
 
@@ -421,14 +456,10 @@ final class PlayerModel {
 
     private func loadExtras(itemId: String, client: MarinerClient, generation: Int) async {
         guard !Task.isCancelled else { return }
-        let preference = SubtitleSelectionPreference(
-            settings: settings,
-            audioLanguage: primaryAudioLanguage
-        )
         let subtitleOutcome = await subtitleSession.loadTracks(
             itemId: itemId,
-            using: ClientSubtitleSource(client: client),
-            preference: preference
+            using: client,
+            preference: subtitlePreference
         )
         guard isCurrent(generation) else { return }
         if subtitleOutcome == .unauthorized || subtitleOutcome == .stale {
