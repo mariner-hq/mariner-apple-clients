@@ -16,6 +16,15 @@ final class PlayerModel {
         case failed(String)
     }
 
+    /// Immutable chapter view for one render: sorted markers, active index and
+    /// the item generation that produced them.
+    struct ChapterState: Equatable {
+        let itemID: String
+        let generation: Int
+        let chapters: [MediaMarker]
+        let activeIndex: Int
+    }
+
     private(set) var item: MediaItem?
     private(set) var plan: PlaybackPlan?
     private(set) var subtitleTracks: [SubtitleTrack] = []
@@ -68,6 +77,14 @@ final class PlayerModel {
     var authExpired: Bool { engine.authExpired }
     var chapters: [MediaMarker] { markers?.chapters ?? [] }
     var activeChapterIndex: Int { markers?.activeChapterIndex(at: position) ?? -1 }
+    var chapterState: ChapterState {
+        ChapterState(
+            itemID: itemId,
+            generation: loadGeneration,
+            chapters: chapters,
+            activeIndex: markers?.activeChapterIndex(at: position) ?? -1
+        )
+    }
     var playbackRate: Double { engine.playbackRate }
     var supportsPlaybackRate: Bool { engine.supportsPlaybackRate }
 
@@ -270,10 +287,28 @@ final class PlayerModel {
 
     /// Jumps to a chapter's start through the engine's content timeline, so
     /// HLS window restarts and rate preservation stay in one place. Chapter
-    /// ends are never used or inferred for seeking.
-    func selectChapter(_ chapter: MediaMarker) async {
-        guard chapter.startSeconds.isFinite, chapter.startSeconds >= 0 else { return }
+    /// ends are never used or inferred for seeking. A selection captured for
+    /// an earlier item or load generation (for example after autoplay advances)
+    /// is ignored instead of seeking the replacement item.
+    func selectChapter(_ chapter: MediaMarker, state: ChapterState? = nil) async {
+        let snapshot = state ?? chapterState
+        let current = chapterState
+        guard chapter.startSeconds.isFinite,
+              chapter.startSeconds >= 0,
+              !Task.isCancelled,
+              !engine.isTornDown,
+              snapshot.itemID == itemId,
+              snapshot.generation == loadGeneration,
+              current.itemID == snapshot.itemID,
+              current.generation == snapshot.generation,
+              current.chapters.contains(chapter)
+        else { return }
         await seek(to: chapter.startSeconds)
+    }
+
+    /// Single marker publication point for extras loading and polling.
+    func updateMarkers(_ response: MarkersResponse) {
+        markers = response
     }
 
     @discardableResult
@@ -373,14 +408,14 @@ final class PlayerModel {
         do {
             let response = try await client.markers(itemId: itemId)
             guard !engine.isTornDown, !Task.isCancelled else { return }
-            markers = response
+            updateMarkers(response)
             if response.isAnalysisPending {
                 extrasPoller.startMarkerPolling(
                     itemId: itemId,
                     client: client,
                     onMarkers: { [weak self] updated in
                         guard let self, !self.engine.isTornDown else { return }
-                        self.markers = updated
+                        self.updateMarkers(updated)
                     },
                     onUnauthorized: { [weak self] in self?.engine.markAuthExpired() }
                 )

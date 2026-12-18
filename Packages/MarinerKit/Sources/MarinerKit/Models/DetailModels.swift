@@ -231,7 +231,9 @@ public enum MediaFormatting {
     /// Compact clock label: "12:34" under an hour, "1:02:03" otherwise.
     public static func clockText(seconds: Double) -> String {
         guard seconds.isFinite, seconds > 0 else { return "0:00" }
-        let total = Int(seconds.rounded(.down))
+        guard let total = Int(exactly: seconds.rounded(.down)),
+              total <= Int(Int32.max)
+        else { return "0:00" }
         let hours = total / 3600
         let minutes = (total % 3600) / 60
         let remaining = total % 60

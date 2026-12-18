@@ -55,10 +55,14 @@ public final class PlaybackEngine {
 
     public var sourceKind: PlaybackSourceKind? { source?.kind }
     public var isTornDown: Bool { tornDown }
-    /// Only solo on-demand sources expose AVPlayer speed choices; party
-    /// playback stays at normal speed to keep room transport sync intact.
+    /// Only solo on-demand sources backed by a player with native rate control
+    /// expose speed choices; party playback stays at normal speed to keep room
+    /// transport sync intact and conformers without rate support stay at 1x.
     public var supportsPlaybackRate: Bool {
-        guard !tornDown, phase == .loading || phase == .ready else { return false }
+        guard player.supportsPlaybackRate,
+              !tornDown,
+              phase == .loading || phase == .ready
+        else { return false }
         switch source?.kind {
         case .direct, .hls, .offline:
             return true
@@ -348,10 +352,9 @@ public final class PlaybackEngine {
         }
         pendingSeekContentSeconds = pendingSeekContent ?? 0
         self.pendingSeekThreshold = pendingSeekThreshold
-        if source.kind == .party {
+        if source.kind == .party || !player.supportsPlaybackRate {
             playbackRate = 1
         }
-        player.setPlaybackRate(playbackRate)
         if let volume {
             currentVolume = volume
             player.setVolume(volume)
@@ -367,6 +370,9 @@ public final class PlaybackEngine {
             }
         }
         player.install(url: request?.url ?? source.url, headers: request?.headers ?? [:])
+        if player.supportsPlaybackRate {
+            player.setPlaybackRate(playbackRate)
+        }
     }
 
     // MARK: - Player events

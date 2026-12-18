@@ -33,6 +33,7 @@ final class FakePlaybackPlayer: PlaybackPlayer {
     var itemDurationSeconds: Double = 0
     var hasItem = false
     var isExternalPlaybackAllowed = false
+    var supportsPlaybackRate = true
     var assetDuration: Double?
     var seekSuspension: PlaybackSuspension?
     var durationSuspension: PlaybackSuspension?

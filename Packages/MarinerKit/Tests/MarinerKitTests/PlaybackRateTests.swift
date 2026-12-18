@@ -207,4 +207,72 @@ struct PlaybackRateTests {
         await engine.handle(.itemStatus(.readyToPlay, message: nil))
         #expect(player.playedRates.last == 1)
     }
+
+    @Test("players without native rate support do not advertise speed")
+    func unsupportedPlayerDoesNotAdvertiseSpeed() async throws {
+        let player = UnsupportedRatePlayer()
+        let service = FakePlaybackService()
+        service.streamURLResult = directURL
+        let engine = PlaybackEngine(
+            player: player,
+            service: service,
+            recordsProgress: false,
+            clientSessionId: "legacy-player"
+        )
+        await engine.prepareForLoad(itemId: "m1")
+        try await engine.startDirect(
+            itemId: "m1",
+            resume: 0,
+            knownDuration: 100,
+            volume: nil
+        )
+        #expect(!engine.supportsPlaybackRate)
+        #expect(!engine.setPlaybackRate(1.5))
+        #expect(engine.playbackRate == 1)
+        await engine.handle(.itemStatus(.readyToPlay, message: nil))
+        #expect(player.playCalls == 1)
+        #expect(player.setRateCalls == 0)
+        #expect(engine.position == 0)
+    }
+}
+
+@MainActor
+private final class UnsupportedRatePlayer: PlaybackPlayer {
+    var eventHandler: (@MainActor (PlaybackPlayerEvent) -> Void)?
+    var currentTimeSeconds: Double = 0
+    var itemDurationSeconds: Double = 0
+    var hasItem = false
+    var isExternalPlaybackAllowed = false
+    var playCalls = 0
+    var setRateCalls = 0
+
+    func install(url: URL, headers: [String: String]) {
+        hasItem = true
+    }
+
+    func clearItem() {
+        hasItem = false
+    }
+
+    func play() {
+        playCalls += 1
+    }
+
+    func pause() {}
+
+    func seek(toSeconds seconds: Double) async {
+        currentTimeSeconds = seconds
+    }
+
+    func seekNow(toSeconds seconds: Double) {
+        currentTimeSeconds = seconds
+    }
+
+    func setVolume(_ volume: Float) {}
+
+    func setPlaybackRate(_ rate: Double) {
+        setRateCalls += 1
+    }
+
+    func assetDurationSeconds(for url: URL) async -> Double? { nil }
 }

@@ -42,6 +42,7 @@ public protocol PlaybackPlayer: AnyObject {
     var itemDurationSeconds: Double { get }
     var hasItem: Bool { get }
     var isExternalPlaybackAllowed: Bool { get set }
+    var supportsPlaybackRate: Bool { get }
 
     func install(url: URL, headers: [String: String])
     func clearItem()
@@ -55,7 +56,9 @@ public protocol PlaybackPlayer: AnyObject {
 }
 
 public extension PlaybackPlayer {
-    /// Existing third-party conformers keep normal speed.
+    /// Existing third-party conformers keep normal speed and never advertise
+    /// the speed controls through the no-op default.
+    var supportsPlaybackRate: Bool { false }
     func setPlaybackRate(_ rate: Double) {}
 }
 
@@ -67,12 +70,12 @@ public final class AVPlaybackPlayer: PlaybackPlayer {
     private let bridge = PlayerObservationBridge()
     private let player = AVPlayer()
     private var preferredRate: Double = 1
-    private var isPlayingRequested = false
 
     public init() {}
 
     public var avPlayer: AVPlayer { player }
     public var playbackRate: Double { preferredRate }
+    public var supportsPlaybackRate: Bool { true }
 
     public var currentTimeSeconds: Double {
         player.currentTime().seconds
@@ -93,7 +96,7 @@ public final class AVPlaybackPlayer: PlaybackPlayer {
 
     public func install(url: URL, headers: [String: String]) {
         bridge.invalidate()
-        isPlayingRequested = false
+        player.pause()
         let asset = PlaybackAssetFactory.makeAsset(url: url, headers: headers)
         let item = AVPlayerItem(asset: asset)
         player.replaceCurrentItem(with: item)
@@ -117,8 +120,7 @@ public final class AVPlaybackPlayer: PlaybackPlayer {
                 }
                 emit?(.itemStatus(mapped, message: message))
             },
-            onEnd: { [weak self] in
-                self?.isPlayingRequested = false
+            onEnd: {
                 emit?(.reachedEnd)
             },
             onFailure: { message in
@@ -149,19 +151,16 @@ public final class AVPlaybackPlayer: PlaybackPlayer {
 
     public func clearItem() {
         bridge.invalidate()
-        isPlayingRequested = false
         player.pause()
         player.replaceCurrentItem(with: nil)
     }
 
     public func play() {
-        isPlayingRequested = true
         player.defaultRate = Float(preferredRate)
         player.play()
     }
 
     public func pause() {
-        isPlayingRequested = false
         player.pause()
     }
 
@@ -171,9 +170,6 @@ public final class AVPlaybackPlayer: PlaybackPlayer {
             toleranceBefore: .zero,
             toleranceAfter: .zero
         )
-        if isPlayingRequested, player.rate == 0 {
-            player.rate = Float(preferredRate)
-        }
     }
 
     public func seekNow(toSeconds seconds: Double) {
@@ -192,7 +188,7 @@ public final class AVPlaybackPlayer: PlaybackPlayer {
         guard PlaybackSpeed.isValid(rate) else { return }
         preferredRate = rate
         player.defaultRate = Float(rate)
-        if isPlayingRequested {
+        if player.rate != 0 {
             player.rate = Float(rate)
         }
     }

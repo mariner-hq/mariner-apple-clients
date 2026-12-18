@@ -296,21 +296,35 @@ struct PlayerSettingsSheet: View {
     @Environment(\.marinerLayout) private var layout
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.locale) private var locale
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @ScaledMetric(relativeTo: .subheadline) private var speedButtonMinimumWidth: CGFloat = 96
 
-    private var chapters: [MediaMarker] { model.chapters }
     private var detents: Set<PresentationDetent> {
         verticalSizeClass == .compact ? [.large] : [.medium, .large]
     }
 
+    private var speedColumns: [GridItem] {
+        if dynamicTypeSize.isAccessibilitySize {
+            return [GridItem(.flexible(), spacing: MarinerSpacing.sm)]
+        }
+        return [
+            GridItem(
+                .adaptive(minimum: max(96, speedButtonMinimumWidth)),
+                spacing: MarinerSpacing.sm
+            )
+        ]
+    }
+
     var body: some View {
+        let state = model.chapterState
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: layout.density.detailSpacing) {
                     if model.supportsPlaybackRate {
                         speedSection
                     }
-                    if !chapters.isEmpty {
-                        chaptersSection
+                    if !state.chapters.isEmpty {
+                        chaptersSection(state)
                     }
                 }
                 .padding(.horizontal, layout.density.screenMargin)
@@ -338,7 +352,7 @@ struct PlayerSettingsSheet: View {
                 .foregroundStyle(MarinerPalette.textFoam)
                 .accessibilityAddTraits(.isHeader)
             LazyVGrid(
-                columns: [GridItem(.adaptive(minimum: 72), spacing: MarinerSpacing.sm)],
+                columns: speedColumns,
                 alignment: .leading,
                 spacing: MarinerSpacing.sm
             ) {
@@ -385,45 +399,48 @@ struct PlayerSettingsSheet: View {
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
-    private var chaptersSection: some View {
+    private func chaptersSection(_ state: PlayerModel.ChapterState) -> some View {
         VStack(alignment: .leading, spacing: MarinerSpacing.sm) {
             Text(strings.player.chapters)
                 .font(MarinerTypography.heading)
                 .foregroundStyle(MarinerPalette.textFoam)
                 .accessibilityAddTraits(.isHeader)
             LazyVStack(spacing: MarinerSpacing.xs + 2) {
-                ForEach(Array(chapters.enumerated()), id: \.offset) { index, chapter in
-                    chapterRow(chapter, index: index)
+                ForEach(Array(state.chapters.enumerated()), id: \.offset) { index, chapter in
+                    chapterRow(chapter, index: index, state: state)
                 }
             }
         }
     }
 
-    private func chapterRow(_ chapter: MediaMarker, index: Int) -> some View {
-        let active = index == model.activeChapterIndex
+    private func chapterRow(
+        _ chapter: MediaMarker,
+        index: Int,
+        state: PlayerModel.ChapterState
+    ) -> some View {
+        let active = index == state.activeIndex
         let title = chapter.title?.trimmedNonEmpty ?? strings.chapterNumber(index + 1, locale: locale)
         let time = MediaFormatting.clockText(seconds: chapter.startSeconds)
         return Button {
             dismiss()
-            Task { await model.selectChapter(chapter) }
+            Task { await model.selectChapter(chapter, state: state) }
         } label: {
-            HStack(spacing: MarinerSpacing.md) {
-                Text(title)
-                    .font(active ? MarinerTypography.subheadlineSemibold : MarinerTypography.subheadline)
-                    .foregroundStyle(MarinerPalette.textFoam)
-                    .multilineTextAlignment(.leading)
-                Spacer(minLength: MarinerSpacing.sm)
-                Text(time)
-                    .font(MarinerTypography.caption.monospacedDigit())
-                    .foregroundStyle(MarinerPalette.textMuted)
-                if active {
-                    Image(systemName: "checkmark")
-                        .font(MarinerTypography.captionSemibold)
-                        .foregroundStyle(MarinerPalette.accent)
-                        .accessibilityHidden(true)
+            Group {
+                if dynamicTypeSize.isAccessibilitySize {
+                    VStack(alignment: .leading, spacing: MarinerSpacing.xs) {
+                        chapterTitle(title, active: active)
+                        chapterMeta(time: time, active: active)
+                    }
+                } else {
+                    HStack(alignment: .center, spacing: MarinerSpacing.md) {
+                        chapterTitle(title, active: active)
+                        chapterMeta(time: time, active: active)
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
                 }
             }
             .padding(.horizontal, layout.density.cardPadding)
+            .padding(.vertical, MarinerSpacing.xs)
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .background(
                 RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
@@ -441,5 +458,28 @@ struct PlayerSettingsSheet: View {
         .accessibilityLabel("\(title), \(time)")
         .accessibilityValue(active ? strings.player.currentChapter : "")
         .accessibilityAddTraits(active ? .isSelected : [])
+    }
+
+    private func chapterTitle(_ title: String, active: Bool) -> some View {
+        Text(title)
+            .font(active ? MarinerTypography.subheadlineSemibold : MarinerTypography.subheadline)
+            .foregroundStyle(MarinerPalette.textFoam)
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func chapterMeta(time: String, active: Bool) -> some View {
+        HStack(spacing: MarinerSpacing.xs) {
+            Text(time)
+                .font(MarinerTypography.caption.monospacedDigit())
+                .foregroundStyle(MarinerPalette.textMuted)
+            if active {
+                Image(systemName: "checkmark")
+                    .font(MarinerTypography.captionSemibold)
+                    .foregroundStyle(MarinerPalette.accent)
+                    .accessibilityHidden(true)
+            }
+        }
     }
 }

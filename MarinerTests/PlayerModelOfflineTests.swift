@@ -101,7 +101,12 @@ struct PlayerModelOfflineTests {
 
         model.togglePlayback()
         #expect(model.avPlayer.defaultRate == 1.5)
-        await model.selectChapter(MediaMarker(id: "c1", kind: "chapter", startSeconds: 2))
+        model.updateMarkers(MarkersResponse(markers: [
+            MediaMarker(id: "c1", kind: "chapter", startSeconds: 2)
+        ]))
+        let chapterState = model.chapterState
+        await model.selectChapter(try #require(chapterState.chapters.first), state: chapterState)
+        #expect(model.position == 2)
         #expect(model.playbackRate == 1.5)
 
         await model.retry(client: client)
@@ -109,6 +114,34 @@ struct PlayerModelOfflineTests {
         #expect(model.engine.sourceKind == .offline)
         #expect(model.playbackRate == 1.5)
         #expect(model.avPlayer.defaultRate == 1.5)
+        #expect(!model.authExpired)
+    }
+
+    @Test("stale chapter selection is ignored after the item changes")
+    func staleChapterSelectionAfterItemChange() async throws {
+        defer {
+            try? FileManager.default.removeItem(at: url)
+        }
+        try writeSilence()
+        let first = MediaItem(id: "offline-first", libraryId: "downloads", title: "First", favorited: false)
+        let second = MediaItem(id: "offline-second", libraryId: "downloads", title: "Second", favorited: false)
+        let model = PlayerModel()
+        defer { model.tearDown() }
+
+        await model.loadOffline(item: first, localURL: url)
+        let sharedChapter = MediaMarker(id: "c1", kind: "chapter", startSeconds: 2, title: "Shared")
+        model.updateMarkers(MarkersResponse(markers: [sharedChapter]))
+        let oldState = model.chapterState
+        let oldChapter = try #require(oldState.chapters.first)
+
+        await model.loadOffline(item: second, localURL: url)
+        model.updateMarkers(MarkersResponse(markers: [sharedChapter]))
+        await model.selectChapter(oldChapter, state: oldState)
+        #expect(model.position == 0)
+
+        let freshState = model.chapterState
+        await model.selectChapter(try #require(freshState.chapters.first), state: freshState)
+        #expect(model.position == 2)
         #expect(!model.authExpired)
     }
 
