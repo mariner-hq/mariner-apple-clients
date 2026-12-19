@@ -54,31 +54,38 @@ struct MoreView: View {
     private var header: some View {
         let paths = posters
         let sign: CGFloat = direction == .rightToLeft ? -1 : 1
-        return Text(strings.tabs.more)
-            .font(MarinerTypography.hero)
-            .fontWidth(.expanded)
-            .accessibilityAddTraits(.isHeader)
-            .foregroundStyle(MarinerPalette.textFoam)
-            .frame(maxWidth: .infinity, minHeight: paths.isEmpty || typeSize.isAccessibilitySize ? 52 : 128, alignment: .leading)
-            .background(alignment: .trailing) {
-                if !typeSize.isAccessibilitySize {
-                    HStack(spacing: -34) {
-                        ForEach(Array(paths.enumerated()), id: \.element) { index, path in
-                            RemoteImage(path: path, client: client)
-                                .frame(width: 68, height: 102)
-                                .modifier(ArtworkFrame())
-                                .rotationEffect(.degrees(sign * (Double(index) * 7 - 12)))
-                                .shadow(color: MarinerPalette.overlayScrim, radius: 8, x: -sign * 6, y: 3)
-                                .offset(y: CGFloat(abs(index - 2)) * 6)
-                        }
-                    }
-                    .padding(.vertical, MarinerSpacing.xl)
-                    .padding(.trailing, MarinerSpacing.md)
-                    .mask(LinearGradient(colors: [.clear, MarinerPalette.background],
-                                         startPoint: .leading, endPoint: .center))
-                    .accessibilityHidden(true)
-                }
+        return VStack(alignment: .leading, spacing: MarinerSpacing.xs) {
+            HStack(spacing: MarinerSpacing.sm) {
+                Spacer(minLength: 0)
+                PartyIndicatorView(client: client, showsSurface: true)
+                ShellMenuView(showsSurface: true)
             }
+            Text(strings.tabs.more)
+                .font(MarinerTypography.hero)
+                .fontWidth(.expanded)
+                .accessibilityAddTraits(.isHeader)
+                .foregroundStyle(MarinerPalette.textFoam)
+                .frame(maxWidth: .infinity, minHeight: paths.isEmpty || typeSize.isAccessibilitySize ? 52 : 128, alignment: .leading)
+                .background(alignment: .trailing) {
+                    if !typeSize.isAccessibilitySize {
+                        HStack(spacing: -34) {
+                            ForEach(Array(paths.enumerated()), id: \.element) { index, path in
+                                RemoteImage(path: path, client: client)
+                                    .frame(width: 68, height: 102)
+                                    .modifier(ArtworkFrame())
+                                    .rotationEffect(.degrees(sign * (Double(index) * 7 - 12)))
+                                    .shadow(color: MarinerPalette.overlayScrim, radius: 8, x: -sign * 6, y: 3)
+                                    .offset(y: CGFloat(abs(index - 2)) * 6)
+                            }
+                        }
+                        .padding(.vertical, MarinerSpacing.xl)
+                        .padding(.trailing, MarinerSpacing.md)
+                        .mask(LinearGradient(colors: [.clear, MarinerPalette.background],
+                                             startPoint: .leading, endPoint: .center))
+                        .accessibilityHidden(true)
+                    }
+                }
+        }
     }
 
     private var information: [Destination] {

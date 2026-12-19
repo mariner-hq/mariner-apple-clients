@@ -274,7 +274,8 @@ extension AppStrings {
         donate: "Donar",
         smartPlaylists: "Listas inteligentes",
         downloads: "Descargas",
-        parties: "Fiestas de visionado"
+        parties: "Fiestas de visionado",
+        shellMenu: "Más acciones"
     )
 
     static let spanishSearch = Search(
@@ -488,16 +489,23 @@ extension AppStrings {
     )
 
     static let spanishTour = Tour(
-        title: "Bienvenido a Mariner",
-        step1Title: "Tu servidor, tu biblioteca",
-        step1Body: "Mariner lee las carpetas de tu propio hardware y reúne tus películas, series y música en un solo lugar.",
-        step2Title: "Retoma donde lo dejaste",
-        step2Body: "Inicio recuerda lo que estabas viendo y sugiere qué viene después.",
-        step3Title: "Hazlo tuyo",
-        step3Body: "Elige un tema de paleta y un idioma en Cuenta cuando quieras.",
+        title: "Visita rápida",
+        step1Title: "Te damos la bienvenida a Mariner",
+        step1Body: "Inicio mantiene al frente tu próximo episodio o la película que dejaste a medias. Cuando estés al día, busca una recomendación diaria.",
+        step2Title: "Explora películas y series",
+        step2Body: "Cambia entre Películas y Series en la barra superior. Si tienes varias bibliotecas, usa Filtros para acotar la lista.",
+        step3Title: "Encuentra un título en todas las bibliotecas",
+        step3Body: "Abre Buscar en la barra superior o pulsa Ctrl+K (⌘K en Mac). Busca por título, nombre de una persona o palabras de la sinopsis.",
+        step4Title: "Comparte una noche de cine",
+        step4Body: "Elige Ver juntos en un título e invita a alguien de tu servidor. Cuando el anfitrión pausa, la película se pausa para todos.",
+        step5Title: "Hazlo tuyo",
+        step5Body: "Abre tu menú de avatar para editar tu perfil, activar Lectura fácil o repetir esta visita desde Ayuda.",
         next: "Siguiente",
-        skip: "Omitir",
-        done: "Listo"
+        back: "Atrás",
+        skip: "Saltar visita",
+        done: "Entendido",
+        stepOfFormat: "%d de %d",
+        saveError: "No se pudo guardar tu progreso; inténtalo de nuevo."
     )
 
     static let spanishSmartPlaylists = SmartPlaylists(
@@ -514,68 +522,5 @@ extension AppStrings {
         deleteConfirm: "¿Eliminar esta lista inteligente?",
         defaultSort: "Orden predeterminado",
         couldNotSave: "No se pudo guardar la lista inteligente"
-    )
-
-    static let spanishParty = Party(
-        title: "Fiestas de visionado",
-        start: "Ver juntos",
-        join: "Unirse",
-        leave: "Salir",
-        lobby: "Sala",
-        live: "En directo",
-        online: "En línea",
-        away: "Ausente",
-        ready: "Listo",
-        waiting: "Esperando",
-        markReady: "Estoy listo",
-        startWatching: "Empezar a ver",
-        everyoneReady: "Todos están listos",
-        waitingForOthers: "Esperando a que se una alguien más",
-        waitingForReady: "Esperando a que todos estén listos",
-        seatsReadyFormat: "%d de %d listos",
-        watchingFormat: "%d viendo",
-        you: "Tú",
-        joinLiveTitle: "La fiesta ya comenzó",
-        joinLiveBody: "Esta fiesta está en directo. Únete para ver desde la posición actual.",
-        joinLive: "Unirse en directo",
-        partyEnded: "La fiesta terminó",
-        endedNote: "Esta sala ya no está disponible.",
-        backToTitle: "Volver al título",
-        backToWatching: "Volver a la reproducción",
-        couldNotLoad: "No se pudieron cargar las fiestas",
-        emptyTitle: "Aún no hay fiestas",
-        emptyMessage: "Inicia una fiesta desde la página de detalles de un título.",
-        actionFailed: "Algo salió mal. Inténtalo de nuevo.",
-        startedByFormat: "Iniciada por %@",
-        chatTitle: "Chat",
-        chatPlaceholder: "Escribe en la sala",
-        send: "Enviar",
-        pausedByFormat: "%@ puso en pausa",
-        youPaused: "Has pausado",
-        pausedTitle: "En pausa",
-        resumeTogether: "Reanudar juntos",
-        joinWatchingFormat: "Unirse (%d viendo)",
-        synced: "Sincronizado",
-        cancel: "Ahora no",
-        leaveConfirmTitle: "¿Salir de la sesión?",
-        leaveConfirmBody: "Dejarás de ver con los demás; la sesión continúa sin ti.",
-        leaving: "Saliendo...",
-        leaveParty: "Salir de la sesión de ver juntos",
-        notAMember: "Ya no formas parte de esta sesión",
-        streamFailed: "La transmisión falló y la sesión terminó",
-        chatOpen: "Abrir chat de la sesión",
-        chatOpenUnreadFormat: "Abrir chat de la sesión (%d nuevos)",
-        chatReactedLineFormat: "%@ reaccionó con %@",
-        chatReactWithFormat: "Reaccionar con %@",
-        chatPreviewFormat: "%@: %@",
-        chatSendFailed: "No se pudo enviar; inténtalo de nuevo",
-        chatEmptyRoom: "Aún no hay mensajes: reacciona o di hola.",
-        sharedSubtitlesNote: "Los subtítulos de imagen integrados se incrustan en la transmisión compartida para todos. Cambiarlos reinicia la transmisión en la posición actual.",
-        sharedSubtitlesUpdating: "Actualizando los subtítulos compartidos...",
-        sharedSubtitlesFailed: "No se pudieron actualizar los subtítulos compartidos. Inténtalo de nuevo",
-        sharedSubtitlesNone: "No hay subtítulos de imagen integrados disponibles para este título.",
-        sharedSubtitlesClear: "Desactivar los subtítulos incrustados para todos",
-        speedNote: "La velocidad de reproducción es normal para todos en una sesión de ver juntos.",
-        qualityNote: "La calidad es compartida por toda la sesión y no se puede cambiar para un solo espectador."
     )
 }

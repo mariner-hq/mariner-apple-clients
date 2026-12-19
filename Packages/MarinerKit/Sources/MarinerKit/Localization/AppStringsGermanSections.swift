@@ -274,7 +274,8 @@ extension AppStrings {
         donate: "Spenden",
         smartPlaylists: "Intelligente Playlists",
         downloads: "Downloads",
-        parties: "Watch-Partys"
+        parties: "Watch-Partys",
+        shellMenu: "Weitere Aktionen"
     )
 
     static let germanSearch = Search(
@@ -488,16 +489,23 @@ extension AppStrings {
     )
 
     static let germanTour = Tour(
-        title: "Willkommen bei Mariner",
-        step1Title: "Dein Server, deine Mediathek",
-        step1Body: "Mariner liest die Ordner auf deiner eigenen Hardware und bündelt deine Filme, Serien und Musik an einem Ort.",
-        step2Title: "Weiterschauen, wo du aufgehört hast",
-        step2Body: "Die Startseite erinnert sich an deine letzte Wiedergabe und schlägt vor, was als Nächstes kommt.",
-        step3Title: "Mach es zu deinem",
-        step3Body: "Wähle in Konto jederzeit ein Palettenthema und eine Sprache.",
+        title: "Kurztour",
+        step1Title: "Willkommen bei Mariner",
+        step1Body: "Die Startseite hält deine nächste Folge oder deinen angefangenen Film vorn. Wenn du auf dem neuesten Stand bist, schau nach einer täglichen Empfehlung.",
+        step2Title: "Filme und Serien durchsuchen",
+        step2Body: "Wechsle in der oberen Leiste zwischen Filmen und Serien. Wenn du mehrere Mediatheken hast, grenze die Liste mit Filtern ein.",
+        step3Title: "Einen Titel über Mediatheken hinweg finden",
+        step3Body: "Öffne die Suche in der oberen Leiste oder drücke Strg+K (⌘K auf dem Mac). Suche nach Titel, Namen einer Person oder Wörtern aus der Beschreibung.",
+        step4Title: "Filmabend teilen",
+        step4Body: "Wähle bei einem Titel „Zusammen schauen“ und lade jemanden auf deinem Server ein. Wenn der Host pausiert, pausiert der Film für alle.",
+        step5Title: "Mach es zu deinem",
+        step5Body: "Öffne dein Avatarmenü, um dein Profil zu bearbeiten, „Leichtes Lesen“ zu aktivieren oder diese Tour über „Hilfe“ erneut anzusehen.",
         next: "Weiter",
-        skip: "Überspringen",
-        done: "Fertig"
+        back: "Zurück",
+        skip: "Tour überspringen",
+        done: "Verstanden",
+        stepOfFormat: "%d von %d",
+        saveError: "Dein Fortschritt konnte nicht gespeichert werden. Versuche es erneut."
     )
 
     static let germanSmartPlaylists = SmartPlaylists(
@@ -514,68 +522,5 @@ extension AppStrings {
         deleteConfirm: "Diese intelligente Playlist löschen?",
         defaultSort: "Standardreihenfolge",
         couldNotSave: "Intelligente Playlist konnte nicht gespeichert werden"
-    )
-
-    static let germanParty = Party(
-        title: "Watch-Partys",
-        start: "Zusammen schauen",
-        join: "Beitreten",
-        leave: "Verlassen",
-        lobby: "Lobby",
-        live: "Live",
-        online: "Online",
-        away: "Abwesend",
-        ready: "Bereit",
-        waiting: "Wartet",
-        markReady: "Ich bin bereit",
-        startWatching: "Wiedergabe starten",
-        everyoneReady: "Alle sind bereit",
-        waitingForOthers: "Warte auf weitere Teilnehmer",
-        waitingForReady: "Warte, bis alle bereit sind",
-        seatsReadyFormat: "%d von %d bereit",
-        watchingFormat: "%d schauen zu",
-        you: "Du",
-        joinLiveTitle: "Party hat bereits begonnen",
-        joinLiveBody: "Diese Party ist live. Tritt bei, um ab der aktuellen Position zu schauen.",
-        joinLive: "Live beitreten",
-        partyEnded: "Party beendet",
-        endedNote: "Dieser Raum ist nicht mehr verfügbar.",
-        backToTitle: "Zurück zum Titel",
-        backToWatching: "Zurück zum Zuschauen",
-        couldNotLoad: "Partys konnten nicht geladen werden",
-        emptyTitle: "Noch keine Partys",
-        emptyMessage: "Starte eine Watch-Party auf der Detailseite eines Titels.",
-        actionFailed: "Etwas ist schiefgelaufen. Versuche es erneut.",
-        startedByFormat: "Gestartet von %@",
-        chatTitle: "Chat",
-        chatPlaceholder: "Nachricht an den Raum",
-        send: "Senden",
-        pausedByFormat: "%@ hat pausiert",
-        youPaused: "Du hast pausiert",
-        pausedTitle: "Pausiert",
-        resumeTogether: "Gemeinsam fortsetzen",
-        joinWatchingFormat: "Beitreten (%d schauen zu)",
-        synced: "Synchron",
-        cancel: "Nicht jetzt",
-        leaveConfirmTitle: "Sitzung verlassen?",
-        leaveConfirmBody: "Du schaust nicht mehr mit. Die Sitzung läuft ohne dich weiter.",
-        leaving: "Wird verlassen...",
-        leaveParty: "Sitzung zum gemeinsamen Schauen verlassen",
-        notAMember: "Du bist nicht mehr in dieser Party",
-        streamFailed: "Der Stream ist fehlgeschlagen und die Party wurde beendet",
-        chatOpen: "Party-Chat öffnen",
-        chatOpenUnreadFormat: "Party-Chat öffnen (%d neu)",
-        chatReactedLineFormat: "%@ hat mit %@ reagiert",
-        chatReactWithFormat: "Mit %@ reagieren",
-        chatPreviewFormat: "%@: %@",
-        chatSendFailed: "Senden fehlgeschlagen. Versuche es erneut",
-        chatEmptyRoom: "Noch keine Nachrichten. Reagieren oder sag Hallo!",
-        sharedSubtitlesNote: "Eingebettete Bilduntertitel werden für alle in den gemeinsamen Stream eingebrannt. Eine Änderung startet den Stream an der aktuellen Position neu.",
-        sharedSubtitlesUpdating: "Gemeinsame Untertitel werden aktualisiert...",
-        sharedSubtitlesFailed: "Gemeinsame Untertitel konnten nicht aktualisiert werden. Versuche es erneut",
-        sharedSubtitlesNone: "Für diesen Titel sind keine eingebetteten Bilduntertitel verfügbar.",
-        sharedSubtitlesClear: "Eingebrannte Untertitel für alle ausschalten",
-        speedNote: "Die Wiedergabegeschwindigkeit bleibt für alle in einer Party auf normaler Geschwindigkeit.",
-        qualityNote: "Die Qualität gilt für die ganze Party und kann nicht für einzelne Zuschauer geändert werden."
     )
 }

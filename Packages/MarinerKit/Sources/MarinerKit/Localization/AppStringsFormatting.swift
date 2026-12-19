@@ -183,6 +183,14 @@ extension AppStrings {
         return String(format: home.roomHostHundredFormat, host, count)
     }
 
+    public func tourStepOf(_ current: Int, _ total: Int) -> String {
+        String(format: tour.stepOfFormat, current, total)
+    }
+
+    public func partyActiveLiveCount(_ count: Int) -> String {
+        String(format: party.activeLiveCountFormat, count)
+    }
+
     public func downloadStatus(_ status: String) -> String {
         switch status {
         case "queued": downloads.statusQueued

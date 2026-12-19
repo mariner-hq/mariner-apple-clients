@@ -104,10 +104,17 @@ struct MainTabView: View {
                     FavoritesView(client: session.client)
                         .marinerDestinations(client: session.client)
                         .toolbar {
+                            ToolbarItemGroup(placement: .topBarLeading) {
+                                ShellSearchLink()
+                                PartyIndicatorView(client: session.client)
+                                ShellMenuView()
+                            }
                             if !downloads.localFiles.isEmpty {
-                                NavigationLink(value: AppRoute.downloads) {
-                                    Label(strings.more.downloads, systemImage: "arrow.down.circle")
-                                        .frame(minWidth: 44, minHeight: 44)
+                                ToolbarItem(placement: .topBarTrailing) {
+                                    NavigationLink(value: AppRoute.downloads) {
+                                        Label(strings.more.downloads, systemImage: "arrow.down.circle")
+                                            .frame(minWidth: 44, minHeight: 44)
+                                    }
                                 }
                             }
                         }
@@ -139,9 +146,7 @@ struct MainTabView: View {
                 activity: activity,
                 partyDiscovery: partyDiscovery,
                 devices: devices,
-                isPartyEligible: {
-                    navSet == .full && theme.layout.hero.showsSpotlight
-                },
+                isPartyEligible: { true },
                 onUnauthorized: {
                     store.handleUnauthorized(for: session.client)
                 }
@@ -151,6 +156,16 @@ struct MainTabView: View {
         }
         .onDisappear {
             viewerEvents?.stop()
+        }
+        .task(id: viewerEventsActive) {
+            guard viewerEventsActive else { return }
+            // One foreground refresh keeps the shared shell party indicator
+            // truthful even when a restored session opens on another tab or
+            // simplified navigation; Home keeps its own gated monitor.
+            await partyDiscovery.refreshIfLoaded(client: session.client)
+            if !partyDiscovery.hasLoaded {
+                await partyDiscovery.refresh(client: session.client)
+            }
         }
         .task {
             await home.load(client: session.client)
@@ -175,9 +190,14 @@ struct MainTabView: View {
                 set: { if !$0 { /* completion is driven by the tour buttons */ } }
             )
         ) {
-            WelcomeTourView {
-                Task { await onboarding.complete(client: session.client) }
-            }
+            WelcomeTourView(
+                onFinish: {
+                    Task { await onboarding.complete(client: session.client) }
+                },
+                isSaving: onboarding.isSaving,
+                saveFailed: onboarding.saveFailed
+            )
+            .interactiveDismissDisabled()
         }
         .onChange(of: home.authExpired) { _, expired in
             if expired {
@@ -199,6 +219,240 @@ struct MainTabView: View {
         .onChange(of: partyDiscovery.authExpired, initial: true) { _, expired in
             if expired { store.handleUnauthorized(for: session.client) }
         }
+    }
+}
+
+/// Native search entry shared by top-level shell surfaces. Works in every
+/// navigation set, including simple and kid profiles where More is absent.
+struct ShellSearchLink: View {
+    @MarinerStrings private var strings
+
+    var body: some View {
+        NavigationLink(value: AppRoute.search) {
+            Label(strings.more.search, systemImage: "magnifyingglass")
+                .labelStyle(.iconOnly)
+                .font(MarinerTypography.iconHeadline)
+                .foregroundStyle(MarinerPalette.textFoam)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel(strings.more.search)
+    }
+}
+
+/// Shell actions menu mirroring the Web top-bar profile menu: manual Help tour
+/// replay and the Easy Reading quick toggle persisted through `@AppStorage`.
+struct ShellMenuView: View {
+    @MarinerStrings private var strings
+    var showsSurface = false
+    @AppStorage("mariner.easyReading") private var easyReading = false
+    @State private var showsTourReplay = false
+
+    var body: some View {
+        Menu {
+            Button {
+                showsTourReplay = true
+            } label: {
+                Label(strings.account.help, systemImage: "compass")
+            }
+            Toggle(isOn: $easyReading) {
+                Label(strings.meta.easyReading, systemImage: "textformat.size")
+            }
+        } label: {
+            Label(strings.more.shellMenu, systemImage: "ellipsis.circle")
+                .labelStyle(.iconOnly)
+                .font(MarinerTypography.iconHeadline)
+                .foregroundStyle(MarinerPalette.textFoam)
+                .frame(minWidth: 44, minHeight: 44)
+                .background {
+                    if showsSurface {
+                        Circle().fill(MarinerPalette.surfaceContainer)
+                    }
+                }
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel(strings.more.shellMenu)
+        .sheet(isPresented: $showsTourReplay) {
+            WelcomeTourView(onFinish: { showsTourReplay = false })
+        }
+    }
+}
+
+/// Shared shell party indicator. Hidden until the account-bound discovery
+/// store reports active rooms; opening the sheet refreshes that same store
+/// without adding another polling loop. Rows push the room lobby.
+struct PartyIndicatorView: View {
+    @MarinerStrings private var strings
+    let client: MarinerClient
+    var showsSurface = false
+    @Environment(PartyDiscoveryStore.self) private var discovery
+    @State private var showsRooms = false
+
+    var body: some View {
+        if !discovery.activeRooms.isEmpty {
+            Button {
+                showsRooms = true
+            } label: {
+                indicatorLabel
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(strings.party.partyActiveLabel)
+            .accessibilityValue(
+                discovery.activeLiveCount > 0
+                    ? strings.partyActiveLiveCount(discovery.activeLiveCount)
+                    : ""
+            )
+            .sheet(isPresented: $showsRooms) {
+                roomSheet
+            }
+        }
+    }
+
+    private var indicatorLabel: some View {
+        ZStack(alignment: .topTrailing) {
+            Image(systemName: "party.popper.fill")
+                .font(MarinerTypography.iconHeadline)
+                .foregroundStyle(MarinerPalette.textFoam)
+                .frame(minWidth: 44, minHeight: 44)
+                .background {
+                    if showsSurface {
+                        Circle().fill(MarinerPalette.surfaceContainer)
+                    }
+                }
+            if discovery.activeLiveCount > 0 {
+                Text("\(discovery.activeLiveCount)")
+                    .font(MarinerTypography.caption2)
+                    .fontWeight(.bold)
+                    .foregroundStyle(MarinerPalette.onPrimary)
+                    .padding(.horizontal, 5)
+                    .frame(minWidth: 18, minHeight: 18)
+                    .background(Capsule().fill(MarinerPalette.accent))
+                    .offset(x: 4, y: -2)
+                    .accessibilityHidden(true)
+            }
+        }
+        .frame(minWidth: 44, minHeight: 44)
+        .contentShape(Rectangle())
+    }
+
+    private var roomSheet: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: MarinerSpacing.md) {
+                    if discovery.activeRooms.isEmpty {
+                        emptyOrLoadingContent
+                    } else {
+                        ForEach(discovery.activeRooms) { room in
+                            NavigationLink(value: AppRoute.party(id: room.id)) {
+                                PartyIndicatorRow(room: room, client: client)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(roomAccessibilityLabel(room))
+                        }
+                    }
+                }
+                .padding(.horizontal, MarinerSpacing.xl)
+                .padding(.vertical, MarinerSpacing.sm)
+                .frame(maxWidth: 680)
+                .frame(maxWidth: .infinity)
+            }
+            .scrollIndicators(.hidden)
+            .marinerScreenBackground()
+            .navigationTitle(strings.party.partyActiveLabel)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(strings.common.close) { showsRooms = false }
+                        .frame(minWidth: 44, minHeight: 44)
+                        .accessibilityLabel(strings.common.close)
+                }
+            }
+            .marinerDestinations(client: client)
+            .task { await discovery.refresh(client: client) }
+        }
+    }
+
+    @ViewBuilder
+    private var emptyOrLoadingContent: some View {
+        if discovery.isRefreshing || !discovery.hasLoaded {
+            LoadingStateView(label: strings.common.loading)
+                .frame(maxWidth: .infinity)
+                .padding(.top, MarinerSpacing.xxl)
+        } else if let error = discovery.errorMessage {
+            MarinerMessageView(
+                title: strings.party.couldNotLoad,
+                message: error,
+                actionTitle: strings.common.tryAgain,
+                action: { Task { await discovery.refresh(client: client) } }
+            )
+        } else {
+            MarinerMessageView(
+                title: strings.party.emptyTitle,
+                message: strings.party.emptyMessage
+            )
+        }
+    }
+
+    private func roomAccessibilityLabel(_ room: PartySummary) -> String {
+        let status = room.isLive ? strings.party.live : strings.party.lobby
+        return "\(room.itemTitle), \(status), \(strings.partyWatching(room.seatCount))"
+    }
+}
+
+private struct PartyIndicatorRow: View {
+    @MarinerStrings private var strings
+    let room: PartySummary
+    let client: MarinerClient
+
+    var body: some View {
+        HStack(alignment: .center, spacing: MarinerSpacing.md) {
+            RemoteImage(path: room.posterUrl, client: client)
+                .frame(width: 48, height: 72)
+                .modifier(ArtworkFrame())
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: MarinerSpacing.xs) {
+                Text(room.itemTitle)
+                    .font(MarinerTypography.bodySemibold)
+                    .foregroundStyle(MarinerPalette.textFoam)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: MarinerSpacing.sm) {
+                    HStack(spacing: 4) {
+                        Circle()
+                            .fill(room.isLive ? MarinerPalette.accent : MarinerPalette.textMuted)
+                            .frame(width: 7, height: 7)
+                            .accessibilityHidden(true)
+                        Text(room.isLive ? strings.party.live : strings.party.lobby)
+                            .font(MarinerTypography.caption)
+                            .foregroundStyle(room.isLive ? MarinerPalette.accent : MarinerPalette.textMuted)
+                    }
+                    HStack(spacing: 4) {
+                        Image(systemName: "person.2.fill")
+                            .font(MarinerTypography.caption)
+                            .accessibilityHidden(true)
+                        Text(strings.partyWatching(room.seatCount))
+                            .font(MarinerTypography.caption)
+                    }
+                    .foregroundStyle(MarinerPalette.textMuted)
+                }
+            }
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.forward")
+                .font(MarinerTypography.footnoteSemibold)
+                .foregroundStyle(MarinerPalette.textMuted)
+                .accessibilityHidden(true)
+        }
+        .padding(.horizontal, MarinerSpacing.md)
+        .padding(.vertical, MarinerSpacing.sm)
+        .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
+                .fill(MarinerPalette.surfaceContainer)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
+                .stroke(MarinerPalette.outlineVariant.opacity(0.35), lineWidth: 1)
+        )
+        .contentShape(Rectangle())
     }
 }
 

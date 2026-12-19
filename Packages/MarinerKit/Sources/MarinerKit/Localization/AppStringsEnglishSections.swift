@@ -274,7 +274,8 @@ extension AppStrings {
         donate: "Donate",
         smartPlaylists: "Smart playlists",
         downloads: "Downloads",
-        parties: "Watch parties"
+        parties: "Watch parties",
+        shellMenu: "More actions"
     )
 
     static let englishSearch = Search(
@@ -488,16 +489,23 @@ extension AppStrings {
     )
 
     static let englishTour = Tour(
-        title: "Welcome to Mariner",
-        step1Title: "Your server, your library",
-        step1Body: "Mariner reads the folders on your own hardware and keeps your movies, shows and music in one place.",
-        step2Title: "Pick up where you left off",
-        step2Body: "Home remembers what you were watching and suggests what comes next.",
-        step3Title: "Make it yours",
-        step3Body: "Choose a server palette theme and interface language in Account whenever you like.",
+        title: "Quick tour",
+        step1Title: "Welcome to Mariner",
+        step1Body: "Home keeps your next episode or unfinished movie up front. When you’re caught up, look for a daily pick.",
+        step2Title: "Browse Movies and TV",
+        step2Body: "Switch between Movies and TV in the top bar. If you have several libraries, use Filters to narrow the list.",
+        step3Title: "Find a title across libraries",
+        step3Body: "Open Search from the top bar or press Ctrl+K (⌘K on Mac). Search by title, a person’s name or words from the description.",
+        step4Title: "Share a movie night",
+        step4Body: "Choose Watch together on a title and invite someone on your server. When the host pauses, the movie pauses for everyone.",
+        step5Title: "Make it yours",
+        step5Body: "Open your avatar menu to edit your profile, turn on Easy Reading or replay this tour from Help.",
         next: "Next",
-        skip: "Skip",
-        done: "Done"
+        back: "Back",
+        skip: "Skip tour",
+        done: "Got it",
+        stepOfFormat: "%d of %d",
+        saveError: "Couldn't save your progress. Try again."
     )
 
     static let englishSmartPlaylists = SmartPlaylists(
@@ -514,68 +522,5 @@ extension AppStrings {
         deleteConfirm: "Delete this smart playlist?",
         defaultSort: "Default order",
         couldNotSave: "Could not save smart playlist"
-    )
-
-    static let englishParty = Party(
-        title: "Watch parties",
-        start: "Watch together",
-        join: "Join",
-        leave: "Leave",
-        lobby: "Lobby",
-        live: "Live",
-        online: "Online",
-        away: "Away",
-        ready: "Ready",
-        waiting: "Waiting",
-        markReady: "I'm ready",
-        startWatching: "Start watching",
-        everyoneReady: "Everyone is ready",
-        waitingForOthers: "Waiting for someone else to join",
-        waitingForReady: "Waiting for everyone to be ready",
-        seatsReadyFormat: "%d of %d ready",
-        watchingFormat: "%d watching",
-        you: "You",
-        joinLiveTitle: "Party already started",
-        joinLiveBody: "This party is live. Join to watch from the current position.",
-        joinLive: "Join live",
-        partyEnded: "Party ended",
-        endedNote: "This room is no longer available.",
-        backToTitle: "Back to title",
-        backToWatching: "Back to watching",
-        couldNotLoad: "Could not load parties",
-        emptyTitle: "No parties yet",
-        emptyMessage: "Start a watch party from a title's detail page.",
-        actionFailed: "Something went wrong. Try again.",
-        startedByFormat: "Started by %@",
-        chatTitle: "Chat",
-        chatPlaceholder: "Message the room",
-        send: "Send",
-        pausedByFormat: "%@ paused",
-        youPaused: "You paused",
-        pausedTitle: "Paused",
-        resumeTogether: "Resume together",
-        joinWatchingFormat: "Join (%d watching)",
-        synced: "Synced",
-        cancel: "Not now",
-        leaveConfirmTitle: "Leave the party?",
-        leaveConfirmBody: "You'll stop watching with the others. The party continues without you.",
-        leaving: "Leaving...",
-        leaveParty: "Leave the watch-together session",
-        notAMember: "You're no longer in this party",
-        streamFailed: "The stream failed and the party ended",
-        chatOpen: "Open party chat",
-        chatOpenUnreadFormat: "Open party chat (%d new)",
-        chatReactedLineFormat: "%@ reacted %@",
-        chatReactWithFormat: "React with %@",
-        chatPreviewFormat: "%@: %@",
-        chatSendFailed: "Couldn't send. Try again",
-        chatEmptyRoom: "No messages yet. React or say hi!",
-        sharedSubtitlesNote: "Embedded image subtitles are burned into the shared stream for everyone. Changing them restarts the stream at the current position.",
-        sharedSubtitlesUpdating: "Updating shared subtitles...",
-        sharedSubtitlesFailed: "Couldn't update shared subtitles. Try again",
-        sharedSubtitlesNone: "No embedded image subtitles are available for this title.",
-        sharedSubtitlesClear: "Turn off embedded subtitles for everyone",
-        speedNote: "Playback speed stays at normal speed for everyone in a watch party.",
-        qualityNote: "Quality is shared for the whole watch party and cannot be changed for one viewer."
     )
 }

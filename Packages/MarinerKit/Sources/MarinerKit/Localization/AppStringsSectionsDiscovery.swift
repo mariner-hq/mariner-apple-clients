@@ -17,6 +17,7 @@ extension AppStrings {
         public let smartPlaylists: String
         public let downloads: String
         public let parties: String
+        public let shellMenu: String
     }
 
     public struct Search: Sendable {
@@ -237,9 +238,16 @@ extension AppStrings {
         public let step2Body: String
         public let step3Title: String
         public let step3Body: String
+        public let step4Title: String
+        public let step4Body: String
+        public let step5Title: String
+        public let step5Body: String
         public let next: String
+        public let back: String
         public let skip: String
         public let done: String
+        public let stepOfFormat: String
+        public let saveError: String
     }
 
     public struct SmartPlaylists: Sendable {
@@ -319,6 +327,8 @@ extension AppStrings {
         public let sharedSubtitlesClear: String
         public let speedNote: String
         public let qualityNote: String
+        public let partyActiveLabel: String
+        public let activeLiveCountFormat: String
     }
 
     public struct ItemActions: Sendable {

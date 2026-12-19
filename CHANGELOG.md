@@ -84,7 +84,15 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Device rename and merge controls alongside revoke.
 - Collection detail per-entry remove and delete; smart playlist detail edit/delete.
 - Smart playlists read-only listing and paginated results view.
-- First-run welcome tour persisted per account via `onboarding.tour_completed`.
+- First-run welcome tour persisted per account via `onboarding.tour_completed`,
+  now matching the Web five steps with Back, localized step counts, keyboard
+  and pointer navigation including RTL arrow direction, manual Help replay
+  without changing completion, and completion recorded locally only after a
+  verified save with a retryable error state.
+- Shell entry points for every navigation set: native Search entries on every
+  top-level surface, a shared party indicator with live count and refresh on
+  open, and a shared actions menu with the Easy Reading quick toggle and Help
+  tour replay.
 - Browse grid/list view toggle with localized labels.
 - Account tab (profile, server, role, sign-out).
 - Mariner dark palette tokens and Port Light app mark/icons.

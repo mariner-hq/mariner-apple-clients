@@ -287,7 +287,9 @@ private struct HomeFeedView: View {
                     .foregroundStyle(MarinerPalette.textFoam)
             }
             Spacer(minLength: 0)
-            if navigation == .full {
+            HStack(spacing: MarinerSpacing.xs) {
+                PartyIndicatorView(client: client, showsSurface: true)
+                ShellMenuView(showsSurface: true)
                 NavigationLink(value: AppRoute.search) {
                     Image(systemName: "magnifyingglass")
                         .font(MarinerTypography.iconHeadline)

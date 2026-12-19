@@ -291,6 +291,21 @@ viewer to Home
 clamps a larger system size. `ArtworkImageLoader` decodes artwork off the main
 actor with downsampling, cost-bounded caching and in-flight deduplication.
 
+Shell chrome exposes a native Search entry from every top-level surface in all
+navigation sets: Home, Libraries, More and Account in full navigation, plus the
+Favorites tab that replaces More for simple and kid profiles, and Account's
+destination list. A shared actions menu provides manual Help tour replay and
+the Easy Reading quick toggle using the same `mariner.easyReading` app storage
+key as Account. A shared party indicator reads the account-bound
+`PartyDiscoveryStore`: it stays hidden unless active live or lobby rooms exist,
+shows the live room count, refreshes that same store when opened without adding
+another polling loop, and pushes rows to the room lobby. Manual tour replay
+closes locally without changing the `onboarding.tour_completed` preference;
+first-run completion records local state only after a verified preference save
+and keeps the sheet open with a retryable error when saving fails. The tour
+matches the Web five steps with Back, a localized step count, skip and done,
+pointer controls, hardware arrows mirrored for RTL and Escape.
+
 `MediaItem` exposes `progressFraction` / `remainingSeconds` only for finite,
 positive durations (invalid positions never render a misleading resume bar).
 Featured entries are decoded as a tagged `LibraryEntry` enum (`movie`, `music`,

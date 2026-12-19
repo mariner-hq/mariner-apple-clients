@@ -20,6 +20,7 @@ struct AccountView: View {
     @State private var showPinPrompt = false
     @State private var pin = ""
     @State private var showAvatarPicker = false
+    @State private var showTourReplay = false
 
     private var user: User { session.user }
 
@@ -27,11 +28,15 @@ struct AccountView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: layout.density.detailSpacing) {
-                    Text(strings.account.title)
-                        .font(MarinerTypography.hero)
-                        .accessibilityAddTraits(.isHeader)
-                        .foregroundStyle(MarinerPalette.textFoam)
-                        .padding(.top, MarinerSpacing.xs)
+                    HStack(alignment: .center, spacing: MarinerSpacing.sm) {
+                        Text(strings.account.title)
+                            .font(MarinerTypography.hero)
+                            .accessibilityAddTraits(.isHeader)
+                            .foregroundStyle(MarinerPalette.textFoam)
+                        Spacer(minLength: 0)
+                        PartyIndicatorView(client: session.client, showsSurface: true)
+                    }
+                    .padding(.top, MarinerSpacing.xs)
 
                     AccountProfileCard(
                         user: user,
@@ -58,12 +63,17 @@ struct AccountView: View {
                     )
 
                     VStack(spacing: 0) {
+                        NavigationLink(value: AppRoute.search) {
+                            DestinationRow(title: strings.more.search, icon: "magnifyingglass")
+                        }
+                        .buttonStyle(.plain)
                         NavigationLink {
                             PreferencesView(client: session.client)
                         } label: {
                             DestinationRow(title: strings.preferences.title, icon: "slider.horizontal.3")
                         }
                         .buttonStyle(.plain)
+                        helpRow
                         easyReadingCard
                     }
                     .padding(.horizontal, layout.density.cardPadding)
@@ -117,6 +127,7 @@ struct AccountView: View {
             }
             .scrollIndicators(.hidden)
             .marinerScreenBackground()
+            .marinerDestinations(client: session.client)
             .toolbar(.hidden, for: .navigationBar)
             .sheet(isPresented: $showAvatarPicker) {
                 AvatarPickerView(
@@ -155,6 +166,19 @@ struct AccountView: View {
 
     private var appVersion: String {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.1.0"
+    }
+
+    private var helpRow: some View {
+        Button {
+            showTourReplay = true
+        } label: {
+            DestinationRow(title: strings.account.help, icon: "compass")
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(strings.account.help)
+        .sheet(isPresented: $showTourReplay) {
+            WelcomeTourView(onFinish: { showTourReplay = false })
+        }
     }
 
     private var easyReadingCard: some View {

@@ -1061,6 +1061,10 @@
               [
                 "parties",
                 "Watch parties"
+              ],
+              [
+                "shellMenu",
+                "More actions"
               ]
             ]
           }
@@ -1884,43 +1888,71 @@
             "fields": [
               [
                 "title",
-                "Welcome to Mariner"
+                "Quick tour"
               ],
               [
                 "step1Title",
-                "Your server, your library"
+                "Welcome to Mariner"
               ],
               [
                 "step1Body",
-                "Mariner reads the folders on your own hardware and keeps your movies, shows and music in one place."
+                "Home keeps your next episode or unfinished movie up front. When you’re caught up, look for a daily pick."
               ],
               [
                 "step2Title",
-                "Pick up where you left off"
+                "Browse Movies and TV"
               ],
               [
                 "step2Body",
-                "Home remembers what you were watching and suggests what comes next."
+                "Switch between Movies and TV in the top bar. If you have several libraries, use Filters to narrow the list."
               ],
               [
                 "step3Title",
-                "Make it yours"
+                "Find a title across libraries"
               ],
               [
                 "step3Body",
-                "Choose a server palette theme and interface language in Account whenever you like."
+                "Open Search from the top bar or press Ctrl+K (⌘K on Mac). Search by title, a person’s name or words from the description."
+              ],
+              [
+                "step4Title",
+                "Share a movie night"
+              ],
+              [
+                "step4Body",
+                "Choose Watch together on a title and invite someone on your server. When the host pauses, the movie pauses for everyone."
+              ],
+              [
+                "step5Title",
+                "Make it yours"
+              ],
+              [
+                "step5Body",
+                "Open your avatar menu to edit your profile, turn on Easy Reading or replay this tour from Help."
               ],
               [
                 "next",
                 "Next"
               ],
               [
+                "back",
+                "Back"
+              ],
+              [
                 "skip",
-                "Skip"
+                "Skip tour"
               ],
               [
                 "done",
-                "Done"
+                "Got it"
+              ],
+              [
+                "stepOfFormat",
+                "%d of %d"
+              ],
+              [
+                "saveError",
+                "Couldn't save your progress. Try again."
               ]
             ]
           }
@@ -2229,6 +2261,14 @@
               [
                 "qualityNote",
                 "Quality is shared for the whole watch party and cannot be changed for one viewer."
+              ],
+              [
+                "partyActiveLabel",
+                "Watch together"
+              ],
+              [
+                "activeLiveCountFormat",
+                "%d live"
               ]
             ]
           }
@@ -3213,6 +3253,10 @@
               [
                 "deviceActionsFormat",
                 "Device actions for %@"
+              ],
+              [
+                "help",
+                "Help"
               ]
             ]
           }
@@ -4964,6 +5008,10 @@
               [
                 "parties",
                 "Soirées cinéma"
+              ],
+              [
+                "shellMenu",
+                "Plus d'actions"
               ]
             ]
           }
@@ -5787,43 +5835,71 @@
             "fields": [
               [
                 "title",
-                "Bienvenue sur Mariner"
+                "Visite rapide"
               ],
               [
                 "step1Title",
-                "Votre serveur, votre bibliothèque"
+                "Bienvenue dans Mariner"
               ],
               [
                 "step1Body",
-                "Mariner lit les dossiers sur votre propre matériel et réunit vos films, séries et musiques au même endroit."
+                "L'accueil met en avant votre prochain épisode ou le film que vous n'avez pas terminé. Quand vous êtes à jour, guettez la sélection du jour."
               ],
               [
                 "step2Title",
-                "Reprenez là où vous en étiez"
+                "Parcourir films et séries"
               ],
               [
                 "step2Body",
-                "L'accueil se souvient de ce que vous regardiez et suggère la suite."
+                "Basculez entre Films et Séries dans la barre supérieure. Si vous avez plusieurs bibliothèques, utilisez les Filtres pour affiner la liste."
               ],
               [
                 "step3Title",
-                "Personnalisez-le"
+                "Trouver un titre dans toutes les bibliothèques"
               ],
               [
                 "step3Body",
-                "Choisissez un thème de palette et une langue dans Compte quand vous voulez."
+                "Ouvrez la Recherche depuis la barre supérieure ou appuyez sur Ctrl+K (⌘K sur Mac). Recherchez par titre, nom de personne ou mots du synopsis."
+              ],
+              [
+                "step4Title",
+                "Organiser une soirée cinéma"
+              ],
+              [
+                "step4Body",
+                "Choisissez « Regarder ensemble » sur un titre et invitez quelqu'un de votre serveur. Quand l'hôte met en pause, le film se met en pause pour tout le monde."
+              ],
+              [
+                "step5Title",
+                "Personnalisez votre expérience"
+              ],
+              [
+                "step5Body",
+                "Ouvrez le menu de votre avatar pour modifier votre profil, activer la Lecture facile ou rejouer cette visite depuis l'Aide."
               ],
               [
                 "next",
                 "Suivant"
               ],
               [
+                "back",
+                "Retour"
+              ],
+              [
                 "skip",
-                "Passer"
+                "Passer la visite"
               ],
               [
                 "done",
-                "Terminé"
+                "Compris"
+              ],
+              [
+                "stepOfFormat",
+                "%d sur %d"
+              ],
+              [
+                "saveError",
+                "Impossible d'enregistrer votre progression. Réessayez."
               ]
             ]
           }
@@ -6132,6 +6208,14 @@
               [
                 "qualityNote",
                 "La qualité est partagée par toute la séance et ne peut pas être modifiée pour un seul spectateur."
+              ],
+              [
+                "partyActiveLabel",
+                "Regarder ensemble"
+              ],
+              [
+                "activeLiveCountFormat",
+                "%d en direct"
               ]
             ]
           }
@@ -7116,6 +7200,10 @@
               [
                 "deviceActionsFormat",
                 "Actions pour l'appareil %@"
+              ],
+              [
+                "help",
+                "Aide"
               ]
             ]
           }
@@ -8867,6 +8955,10 @@
               [
                 "parties",
                 "Watch-Partys"
+              ],
+              [
+                "shellMenu",
+                "Weitere Aktionen"
               ]
             ]
           }
@@ -9690,43 +9782,71 @@
             "fields": [
               [
                 "title",
-                "Willkommen bei Mariner"
+                "Kurztour"
               ],
               [
                 "step1Title",
-                "Dein Server, deine Mediathek"
+                "Willkommen bei Mariner"
               ],
               [
                 "step1Body",
-                "Mariner liest die Ordner auf deiner eigenen Hardware und bündelt deine Filme, Serien und Musik an einem Ort."
+                "Die Startseite hält deine nächste Folge oder deinen angefangenen Film vorn. Wenn du auf dem neuesten Stand bist, schau nach einer täglichen Empfehlung."
               ],
               [
                 "step2Title",
-                "Weiterschauen, wo du aufgehört hast"
+                "Filme und Serien durchsuchen"
               ],
               [
                 "step2Body",
-                "Die Startseite erinnert sich an deine letzte Wiedergabe und schlägt vor, was als Nächstes kommt."
+                "Wechsle in der oberen Leiste zwischen Filmen und Serien. Wenn du mehrere Mediatheken hast, grenze die Liste mit Filtern ein."
               ],
               [
                 "step3Title",
-                "Mach es zu deinem"
+                "Einen Titel über Mediatheken hinweg finden"
               ],
               [
                 "step3Body",
-                "Wähle in Konto jederzeit ein Palettenthema und eine Sprache."
+                "Öffne die Suche in der oberen Leiste oder drücke Strg+K (⌘K auf dem Mac). Suche nach Titel, Namen einer Person oder Wörtern aus der Beschreibung."
+              ],
+              [
+                "step4Title",
+                "Filmabend teilen"
+              ],
+              [
+                "step4Body",
+                "Wähle bei einem Titel „Zusammen schauen“ und lade jemanden auf deinem Server ein. Wenn der Host pausiert, pausiert der Film für alle."
+              ],
+              [
+                "step5Title",
+                "Mach es zu deinem"
+              ],
+              [
+                "step5Body",
+                "Öffne dein Avatarmenü, um dein Profil zu bearbeiten, „Leichtes Lesen“ zu aktivieren oder diese Tour über „Hilfe“ erneut anzusehen."
               ],
               [
                 "next",
                 "Weiter"
               ],
               [
+                "back",
+                "Zurück"
+              ],
+              [
                 "skip",
-                "Überspringen"
+                "Tour überspringen"
               ],
               [
                 "done",
-                "Fertig"
+                "Verstanden"
+              ],
+              [
+                "stepOfFormat",
+                "%d von %d"
+              ],
+              [
+                "saveError",
+                "Dein Fortschritt konnte nicht gespeichert werden. Versuche es erneut."
               ]
             ]
           }
@@ -10035,6 +10155,14 @@
               [
                 "qualityNote",
                 "Die Qualität gilt für die ganze Party und kann nicht für einzelne Zuschauer geändert werden."
+              ],
+              [
+                "partyActiveLabel",
+                "Zusammen schauen"
+              ],
+              [
+                "activeLiveCountFormat",
+                "%d live"
               ]
             ]
           }
@@ -11019,6 +11147,10 @@
               [
                 "deviceActionsFormat",
                 "Geräteaktionen für %@"
+              ],
+              [
+                "help",
+                "Hilfe"
               ]
             ]
           }
@@ -12770,6 +12902,10 @@
               [
                 "parties",
                 "جلسات المشاهدة"
+              ],
+              [
+                "shellMenu",
+                "مزيد من الإجراءات"
               ]
             ]
           }
@@ -13593,43 +13729,71 @@
             "fields": [
               [
                 "title",
-                "مرحباً بك في مارينر"
+                "جولة سريعة"
               ],
               [
                 "step1Title",
-                "خادمك ومكتبتك"
+                "مرحبًا بك في Mariner"
               ],
               [
                 "step1Body",
-                "يقرأ مارينر المجلدات على جهازك ويجمع أفلامك ومسلسلاتك وموسيقاك في مكان واحد."
+                "تعرض الرئيسية حلقتك التالية أو فيلمك غير المكتمل في المقدمة. وعندما تنجز كل شيء، ابحث عن اختيار اليوم."
               ],
               [
                 "step2Title",
-                "أكمل من حيث توقفت"
+                "تصفّح الأفلام والمسلسلات"
               ],
               [
                 "step2Body",
-                "تتذكر الرئيسية ما كنت تشاهده وتقترح ما يليه."
+                "بدّل بين الأفلام والمسلسلات من الشريط العلوي. إذا كانت لديك عدة مكتبات، استخدم عوامل التصفية لتضييق القائمة."
               ],
               [
                 "step3Title",
-                "اجعله خاصاً بك"
+                "اعثر على عنوان عبر المكتبات"
               ],
               [
                 "step3Body",
-                "اختر سمة ألوان ولغة من الحساب في أي وقت."
+                "افتح البحث من الشريط العلوي أو اضغط Ctrl+K (⌘K على Mac). ابحث بالعنوان أو اسم شخص أو كلمات من الوصف."
+              ],
+              [
+                "step4Title",
+                "شارك ليلة سينما"
+              ],
+              [
+                "step4Body",
+                "اختر المشاهدة معًا على أي عنوان وادعُ شخصًا على خادمك. عندما يوقف المضيف التشغيل، يتوقف الفيلم للجميع."
+              ],
+              [
+                "step5Title",
+                "اجعله على ذوقك"
+              ],
+              [
+                "step5Body",
+                "افتح قائمة صورتك الرمزية لتعديل ملفك الشخصي أو تفعيل القراءة السهلة أو إعادة هذه الجولة من المساعدة."
               ],
               [
                 "next",
                 "التالي"
               ],
               [
+                "back",
+                "رجوع"
+              ],
+              [
                 "skip",
-                "تخطي"
+                "تخطي الجولة"
               ],
               [
                 "done",
-                "تم"
+                "فهمت"
+              ],
+              [
+                "stepOfFormat",
+                "%d من %d"
+              ],
+              [
+                "saveError",
+                "تعذّر حفظ تقدمك. حاول مرة أخرى."
               ]
             ]
           }
@@ -13938,6 +14102,14 @@
               [
                 "qualityNote",
                 "الجودة مشتركة لكامل جلسة المشاهدة معًا ولا يمكن تغييرها لمشاهد واحد."
+              ],
+              [
+                "partyActiveLabel",
+                "المشاهدة معًا"
+              ],
+              [
+                "activeLiveCountFormat",
+                "%d مباشر"
               ]
             ]
           }
@@ -14922,6 +15094,10 @@
               [
                 "deviceActionsFormat",
                 "إجراءات الجهاز %@"
+              ],
+              [
+                "help",
+                "المساعدة"
               ]
             ]
           }
@@ -16673,6 +16849,10 @@
               [
                 "parties",
                 "Fiestas de visionado"
+              ],
+              [
+                "shellMenu",
+                "Más acciones"
               ]
             ]
           }
@@ -17496,43 +17676,71 @@
             "fields": [
               [
                 "title",
-                "Bienvenido a Mariner"
+                "Visita rápida"
               ],
               [
                 "step1Title",
-                "Tu servidor, tu biblioteca"
+                "Te damos la bienvenida a Mariner"
               ],
               [
                 "step1Body",
-                "Mariner lee las carpetas de tu propio hardware y reúne tus películas, series y música en un solo lugar."
+                "Inicio mantiene al frente tu próximo episodio o la película que dejaste a medias. Cuando estés al día, busca una recomendación diaria."
               ],
               [
                 "step2Title",
-                "Retoma donde lo dejaste"
+                "Explora películas y series"
               ],
               [
                 "step2Body",
-                "Inicio recuerda lo que estabas viendo y sugiere qué viene después."
+                "Cambia entre Películas y Series en la barra superior. Si tienes varias bibliotecas, usa Filtros para acotar la lista."
               ],
               [
                 "step3Title",
-                "Hazlo tuyo"
+                "Encuentra un título en todas las bibliotecas"
               ],
               [
                 "step3Body",
-                "Elige un tema de paleta y un idioma en Cuenta cuando quieras."
+                "Abre Buscar en la barra superior o pulsa Ctrl+K (⌘K en Mac). Busca por título, nombre de una persona o palabras de la sinopsis."
+              ],
+              [
+                "step4Title",
+                "Comparte una noche de cine"
+              ],
+              [
+                "step4Body",
+                "Elige Ver juntos en un título e invita a alguien de tu servidor. Cuando el anfitrión pausa, la película se pausa para todos."
+              ],
+              [
+                "step5Title",
+                "Hazlo tuyo"
+              ],
+              [
+                "step5Body",
+                "Abre tu menú de avatar para editar tu perfil, activar Lectura fácil o repetir esta visita desde Ayuda."
               ],
               [
                 "next",
                 "Siguiente"
               ],
               [
+                "back",
+                "Atrás"
+              ],
+              [
                 "skip",
-                "Omitir"
+                "Saltar visita"
               ],
               [
                 "done",
-                "Listo"
+                "Entendido"
+              ],
+              [
+                "stepOfFormat",
+                "%d de %d"
+              ],
+              [
+                "saveError",
+                "No se pudo guardar tu progreso; inténtalo de nuevo."
               ]
             ]
           }
@@ -17841,6 +18049,14 @@
               [
                 "qualityNote",
                 "La calidad es compartida por toda la sesión y no se puede cambiar para un solo espectador."
+              ],
+              [
+                "partyActiveLabel",
+                "Ver juntos"
+              ],
+              [
+                "activeLiveCountFormat",
+                "%d en directo"
               ]
             ]
           }
@@ -18825,6 +19041,10 @@
               [
                 "deviceActionsFormat",
                 "Acciones del dispositivo %@"
+              ],
+              [
+                "help",
+                "Ayuda"
               ]
             ]
           }
@@ -20576,6 +20796,10 @@
               [
                 "parties",
                 "Sessões de cinema"
+              ],
+              [
+                "shellMenu",
+                "Mais ações"
               ]
             ]
           }
@@ -21399,43 +21623,71 @@
             "fields": [
               [
                 "title",
-                "Bem-vindo ao Mariner"
+                "Tour rápido"
               ],
               [
                 "step1Title",
-                "Seu servidor, sua biblioteca"
+                "Bem-vindo ao Mariner"
               ],
               [
                 "step1Body",
-                "O Mariner lê as pastas no seu próprio hardware e reúne seus filmes, séries e músicas em um só lugar."
+                "A tela inicial mantém seu próximo episódio ou filme inacabado em destaque. Quando estiver em dia, procure uma sugestão do dia."
               ],
               [
                 "step2Title",
-                "Continue de onde parou"
+                "Explorar filmes e séries"
               ],
               [
                 "step2Body",
-                "O Início lembra o que você estava assistindo e sugere o que vem a seguir."
+                "Alterne entre Filmes e Séries na barra superior. Se você tiver várias bibliotecas, use os Filtros para refinar a lista."
               ],
               [
                 "step3Title",
-                "Deixe do seu jeito"
+                "Encontre um título em todas as bibliotecas"
               ],
               [
                 "step3Body",
-                "Escolha um tema de paleta e um idioma em Conta quando quiser."
+                "Abra a Pesquisa na barra superior ou pressione Ctrl+K (⌘K no Mac). Pesquise pelo título, pelo nome de uma pessoa ou por palavras da descrição."
+              ],
+              [
+                "step4Title",
+                "Compartilhe uma noite de cinema"
+              ],
+              [
+                "step4Body",
+                "Escolha Assistir juntos em um título e convide alguém no seu servidor. Quando o anfitrião pausa, o filme pausa para todos."
+              ],
+              [
+                "step5Title",
+                "Deixe do seu jeito"
+              ],
+              [
+                "step5Body",
+                "Abra o menu do seu avatar para editar seu perfil, ativar a Leitura fácil ou repetir este tour pela Ajuda."
               ],
               [
                 "next",
                 "Próximo"
               ],
               [
+                "back",
+                "Voltar"
+              ],
+              [
                 "skip",
-                "Pular"
+                "Pular tour"
               ],
               [
                 "done",
-                "Concluir"
+                "Entendi"
+              ],
+              [
+                "stepOfFormat",
+                "%d de %d"
+              ],
+              [
+                "saveError",
+                "Não foi possível salvar seu progresso. Tente novamente."
               ]
             ]
           }
@@ -21744,6 +21996,14 @@
               [
                 "qualityNote",
                 "A qualidade é compartilhada por toda a sessão e não pode ser alterada para um único espectador."
+              ],
+              [
+                "partyActiveLabel",
+                "Assistir juntos"
+              ],
+              [
+                "activeLiveCountFormat",
+                "%d ao vivo"
               ]
             ]
           }
@@ -22728,6 +22988,10 @@
               [
                 "deviceActionsFormat",
                 "Ações do dispositivo %@"
+              ],
+              [
+                "help",
+                "Ajuda"
               ]
             ]
           }

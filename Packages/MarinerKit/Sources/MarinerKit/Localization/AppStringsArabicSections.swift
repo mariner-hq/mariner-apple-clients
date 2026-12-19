@@ -274,7 +274,8 @@ extension AppStrings {
         donate: "تبرع",
         smartPlaylists: "القوائم الذكية",
         downloads: "التنزيلات",
-        parties: "جلسات المشاهدة"
+        parties: "جلسات المشاهدة",
+        shellMenu: "مزيد من الإجراءات"
     )
 
     static let arabicSearch = Search(
@@ -488,16 +489,23 @@ extension AppStrings {
     )
 
     static let arabicTour = Tour(
-        title: "مرحباً بك في مارينر",
-        step1Title: "خادمك ومكتبتك",
-        step1Body: "يقرأ مارينر المجلدات على جهازك ويجمع أفلامك ومسلسلاتك وموسيقاك في مكان واحد.",
-        step2Title: "أكمل من حيث توقفت",
-        step2Body: "تتذكر الرئيسية ما كنت تشاهده وتقترح ما يليه.",
-        step3Title: "اجعله خاصاً بك",
-        step3Body: "اختر سمة ألوان ولغة من الحساب في أي وقت.",
+        title: "جولة سريعة",
+        step1Title: "مرحبًا بك في Mariner",
+        step1Body: "تعرض الرئيسية حلقتك التالية أو فيلمك غير المكتمل في المقدمة. وعندما تنجز كل شيء، ابحث عن اختيار اليوم.",
+        step2Title: "تصفّح الأفلام والمسلسلات",
+        step2Body: "بدّل بين الأفلام والمسلسلات من الشريط العلوي. إذا كانت لديك عدة مكتبات، استخدم عوامل التصفية لتضييق القائمة.",
+        step3Title: "اعثر على عنوان عبر المكتبات",
+        step3Body: "افتح البحث من الشريط العلوي أو اضغط Ctrl+K (⌘K على Mac). ابحث بالعنوان أو اسم شخص أو كلمات من الوصف.",
+        step4Title: "شارك ليلة سينما",
+        step4Body: "اختر المشاهدة معًا على أي عنوان وادعُ شخصًا على خادمك. عندما يوقف المضيف التشغيل، يتوقف الفيلم للجميع.",
+        step5Title: "اجعله على ذوقك",
+        step5Body: "افتح قائمة صورتك الرمزية لتعديل ملفك الشخصي أو تفعيل القراءة السهلة أو إعادة هذه الجولة من المساعدة.",
         next: "التالي",
-        skip: "تخطي",
-        done: "تم"
+        back: "رجوع",
+        skip: "تخطي الجولة",
+        done: "فهمت",
+        stepOfFormat: "%d من %d",
+        saveError: "تعذّر حفظ تقدمك. حاول مرة أخرى."
     )
 
     static let arabicSmartPlaylists = SmartPlaylists(
@@ -514,68 +522,5 @@ extension AppStrings {
         deleteConfirm: "حذف هذه القائمة الذكية؟",
         defaultSort: "الترتيب الافتراضي",
         couldNotSave: "تعذّر حفظ القائمة الذكية"
-    )
-
-    static let arabicParty = Party(
-        title: "جلسات المشاهدة",
-        start: "المشاهدة معاً",
-        join: "انضمام",
-        leave: "مغادرة",
-        lobby: "غرفة الانتظار",
-        live: "مباشر",
-        online: "متصل",
-        away: "بعيد",
-        ready: "جاهز",
-        waiting: "بانتظار",
-        markReady: "أنا جاهز",
-        startWatching: "بدء المشاهدة",
-        everyoneReady: "الجميع جاهزون",
-        waitingForOthers: "بانتظار انضمام شخص آخر",
-        waitingForReady: "بانتظار جاهزية الجميع",
-        seatsReadyFormat: "%d من %d جاهزون",
-        watchingFormat: "%d يشاهدون",
-        you: "أنت",
-        joinLiveTitle: "بدأت الجلسة بالفعل",
-        joinLiveBody: "هذه الجلسة مباشرة. انضم للمشاهدة من الموضع الحالي.",
-        joinLive: "انضمام مباشر",
-        partyEnded: "انتهت الجلسة",
-        endedNote: "لم تعد هذه الغرفة متاحة.",
-        backToTitle: "العودة إلى العنوان",
-        backToWatching: "العودة للمشاهدة",
-        couldNotLoad: "تعذّر تحميل الجلسات",
-        emptyTitle: "لا توجد جلسات بعد",
-        emptyMessage: "ابدأ جلسة مشاهدة من صفحة تفاصيل عنوان.",
-        actionFailed: "حدث خطأ ما. حاول مرة أخرى.",
-        startedByFormat: "بدأها %@",
-        chatTitle: "الدردشة",
-        chatPlaceholder: "راسل الغرفة",
-        send: "إرسال",
-        pausedByFormat: "%@ أوقف مؤقتاً",
-        youPaused: "أوقفت مؤقتاً",
-        pausedTitle: "متوقف مؤقتاً",
-        resumeTogether: "استئناف معاً",
-        joinWatchingFormat: "انضم (%d مشاهدين)",
-        synced: "متزامن",
-        cancel: "ليس الآن",
-        leaveConfirmTitle: "مغادرة الجلسة؟",
-        leaveConfirmBody: "ستتوقف عن المشاهدة مع الآخرين. تستمر الجلسة من دونك.",
-        leaving: "جارٍ المغادرة...",
-        leaveParty: "مغادرة جلسة المشاهدة معًا",
-        notAMember: "لم تعد في هذه الجلسة",
-        streamFailed: "فشل البث وانتهت الجلسة",
-        chatOpen: "فتح دردشة الجلسة",
-        chatOpenUnreadFormat: "فتح دردشة الجلسة (%d رسائل جديدة)",
-        chatReactedLineFormat: "تفاعل %@ بـ %@",
-        chatReactWithFormat: "التفاعل بـ %@",
-        chatPreviewFormat: "%@: %@",
-        chatSendFailed: "تعذّر الإرسال. حاول مرة أخرى",
-        chatEmptyRoom: "لا رسائل بعد. تفاعل أو قل مرحبًا!",
-        sharedSubtitlesNote: "تُدمج ترجمات الصور المضمّنة في البث المشترك للجميع. يؤدي تغييرها إلى إعادة تشغيل البث من الموضع الحالي.",
-        sharedSubtitlesUpdating: "جارٍ تحديث الترجمة المشتركة...",
-        sharedSubtitlesFailed: "تعذّر تحديث الترجمة المشتركة. حاول مرة أخرى",
-        sharedSubtitlesNone: "لا تتوفر ترجمات صور مضمّنة لهذا العنوان.",
-        sharedSubtitlesClear: "إيقاف الترجمة المدمجة للجميع",
-        speedNote: "تبقى سرعة التشغيل عادية للجميع في جلسة المشاهدة معًا.",
-        qualityNote: "الجودة مشتركة لكامل جلسة المشاهدة معًا ولا يمكن تغييرها لمشاهد واحد."
     )
 }

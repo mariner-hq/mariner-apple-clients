@@ -154,6 +154,17 @@ public final class PartyDiscoveryStore {
         return PartyDiscoverySelection.activeRoom(in: summaries)
     }
 
+    /// Active rooms shown by the shared shell indicator. Unknown or ended
+    /// states stay hidden, and a failed or unloaded refresh hides everything.
+    public var activeRooms: [PartySummary] {
+        guard isAvailable else { return [] }
+        return summaries.filter(\.supportsTogetherActions)
+    }
+
+    public var activeLiveCount: Int {
+        activeRooms.filter(\.isLive).count
+    }
+
     public func party(forItem itemId: String) -> PartySummary? {
         guard isAvailable else { return nil }
         return PartyDiscoverySelection.party(forItem: itemId, in: summaries)

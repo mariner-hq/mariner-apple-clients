@@ -341,6 +341,16 @@ struct ResponsiveAuthRenderingTests {
             .background(MarinerPalette.background)
     }
 
+    private func tourState(
+        size: CGSize,
+        isSaving: Bool = false,
+        saveFailed: Bool = false
+    ) -> some View {
+        WelcomeTourContent(onFinish: {}, isSaving: isSaving, saveFailed: saveFailed)
+            .environment(\.marinerViewportSize, size)
+            .background(MarinerPalette.background)
+    }
+
     private func fittedHeight<V: View>(_ view: V, width: CGFloat) -> CGFloat {
         RenderHarness.fittedHeight(view, width: width)
     }
@@ -473,6 +483,47 @@ struct ResponsiveAuthRenderingTests {
         )
         #expect(arabic.pixelSize == arabicSize)
         #expect(arabic.hasVisibleContent)
+    }
+
+    @Test("tour renders save progress, retryable failure and RTL in every locale")
+    func tourSaveFailureStates() throws {
+        let size = CGSize(width: 390, height: 844)
+        let ordinary = try #require(
+            RenderHarness.renderLocalized(tour(size: size), locale: .en, width: size.width, height: size.height)
+        )
+        let saving = try #require(
+            RenderHarness.renderLocalized(
+                tourState(size: size, isSaving: true),
+                locale: .en,
+                width: size.width,
+                height: size.height
+            )
+        )
+        let failed = try #require(
+            RenderHarness.renderLocalized(
+                tourState(size: size, saveFailed: true),
+                locale: .en,
+                width: size.width,
+                height: size.height
+            )
+        )
+        #expect(saving.hasVisibleContent)
+        #expect(failed.hasVisibleContent)
+        #expect(saving.sha256 != ordinary.sha256)
+        #expect(failed.sha256 != ordinary.sha256)
+
+        for locale in AppLocale.allCases {
+            let snapshot = try #require(
+                RenderHarness.renderLocalized(
+                    tourState(size: size, saveFailed: true),
+                    locale: locale,
+                    width: size.width,
+                    height: size.height
+                )
+            )
+            #expect(snapshot.pixelSize == size)
+            #expect(snapshot.hasVisibleContent, "\(locale.rawValue)")
+        }
     }
 
     @Test("landscape onboarding is shorter than its stacked composition")

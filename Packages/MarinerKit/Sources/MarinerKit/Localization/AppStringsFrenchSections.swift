@@ -274,7 +274,8 @@ extension AppStrings {
         donate: "Faire un don",
         smartPlaylists: "Listes intelligentes",
         downloads: "Téléchargements",
-        parties: "Soirées cinéma"
+        parties: "Soirées cinéma",
+        shellMenu: "Plus d'actions"
     )
 
     static let frenchSearch = Search(
@@ -488,16 +489,23 @@ extension AppStrings {
     )
 
     static let frenchTour = Tour(
-        title: "Bienvenue sur Mariner",
-        step1Title: "Votre serveur, votre bibliothèque",
-        step1Body: "Mariner lit les dossiers sur votre propre matériel et réunit vos films, séries et musiques au même endroit.",
-        step2Title: "Reprenez là où vous en étiez",
-        step2Body: "L'accueil se souvient de ce que vous regardiez et suggère la suite.",
-        step3Title: "Personnalisez-le",
-        step3Body: "Choisissez un thème de palette et une langue dans Compte quand vous voulez.",
+        title: "Visite rapide",
+        step1Title: "Bienvenue dans Mariner",
+        step1Body: "L'accueil met en avant votre prochain épisode ou le film que vous n'avez pas terminé. Quand vous êtes à jour, guettez la sélection du jour.",
+        step2Title: "Parcourir films et séries",
+        step2Body: "Basculez entre Films et Séries dans la barre supérieure. Si vous avez plusieurs bibliothèques, utilisez les Filtres pour affiner la liste.",
+        step3Title: "Trouver un titre dans toutes les bibliothèques",
+        step3Body: "Ouvrez la Recherche depuis la barre supérieure ou appuyez sur Ctrl+K (⌘K sur Mac). Recherchez par titre, nom de personne ou mots du synopsis.",
+        step4Title: "Organiser une soirée cinéma",
+        step4Body: "Choisissez « Regarder ensemble » sur un titre et invitez quelqu'un de votre serveur. Quand l'hôte met en pause, le film se met en pause pour tout le monde.",
+        step5Title: "Personnalisez votre expérience",
+        step5Body: "Ouvrez le menu de votre avatar pour modifier votre profil, activer la Lecture facile ou rejouer cette visite depuis l'Aide.",
         next: "Suivant",
-        skip: "Passer",
-        done: "Terminé"
+        back: "Retour",
+        skip: "Passer la visite",
+        done: "Compris",
+        stepOfFormat: "%d sur %d",
+        saveError: "Impossible d'enregistrer votre progression. Réessayez."
     )
 
     static let frenchSmartPlaylists = SmartPlaylists(
@@ -514,68 +522,5 @@ extension AppStrings {
         deleteConfirm: "Supprimer cette liste intelligente ?",
         defaultSort: "Ordre par défaut",
         couldNotSave: "Impossible d’enregistrer la liste intelligente"
-    )
-
-    static let frenchParty = Party(
-        title: "Soirées cinéma",
-        start: "Regarder ensemble",
-        join: "Rejoindre",
-        leave: "Quitter",
-        lobby: "Salon",
-        live: "En direct",
-        online: "En ligne",
-        away: "Absent",
-        ready: "Prêt",
-        waiting: "En attente",
-        markReady: "Je suis prêt",
-        startWatching: "Commencer la lecture",
-        everyoneReady: "Tout le monde est prêt",
-        waitingForOthers: "En attente de quelqu’un d’autre",
-        waitingForReady: "En attente que tout le monde soit prêt",
-        seatsReadyFormat: "%d sur %d prêts",
-        watchingFormat: "%d regardent",
-        you: "Vous",
-        joinLiveTitle: "La soirée a déjà commencé",
-        joinLiveBody: "Cette soirée est en direct. Rejoignez pour regarder depuis la position actuelle.",
-        joinLive: "Rejoindre en direct",
-        partyEnded: "Soirée terminée",
-        endedNote: "Cette salle n’est plus disponible.",
-        backToTitle: "Retour au titre",
-        backToWatching: "Retour à la lecture",
-        couldNotLoad: "Impossible de charger les soirées",
-        emptyTitle: "Aucune soirée",
-        emptyMessage: "Lancez une soirée depuis la page d’un titre.",
-        actionFailed: "Une erreur est survenue. Réessayez.",
-        startedByFormat: "Lancée par %@",
-        chatTitle: "Discussion",
-        chatPlaceholder: "Écrire dans la salle",
-        send: "Envoyer",
-        pausedByFormat: "%@ a mis en pause",
-        youPaused: "Vous avez mis en pause",
-        pausedTitle: "En pause",
-        resumeTogether: "Reprendre ensemble",
-        joinWatchingFormat: "Rejoindre (%d spectateurs)",
-        synced: "Synchronisé",
-        cancel: "Pas maintenant",
-        leaveConfirmTitle: "Quitter la séance ?",
-        leaveConfirmBody: "Vous arrêterez de regarder avec les autres. La séance continue sans vous.",
-        leaving: "Départ...",
-        leaveParty: "Quitter la séance de visionnage commune",
-        notAMember: "Vous ne faites plus partie de cette séance",
-        streamFailed: "Le flux a échoué et la séance est terminée",
-        chatOpen: "Ouvrir le chat de la séance",
-        chatOpenUnreadFormat: "Ouvrir le chat de la séance (%d nouveaux)",
-        chatReactedLineFormat: "%@ a réagi avec %@",
-        chatReactWithFormat: "Réagir avec %@",
-        chatPreviewFormat: "%@ : %@",
-        chatSendFailed: "Impossible d'envoyer. Réessayez",
-        chatEmptyRoom: "Aucun message pour l'instant. Réagissez ou dites bonjour !",
-        sharedSubtitlesNote: "Les sous-titres image intégrés sont incrustés dans le flux partagé pour tout le monde. Les modifier redémarre le flux à la position actuelle.",
-        sharedSubtitlesUpdating: "Mise à jour des sous-titres partagés...",
-        sharedSubtitlesFailed: "Impossible de mettre à jour les sous-titres partagés. Réessayez",
-        sharedSubtitlesNone: "Aucun sous-titre image intégré n'est disponible pour ce titre.",
-        sharedSubtitlesClear: "Désactiver les sous-titres incrustés pour tout le monde",
-        speedNote: "La vitesse de lecture reste normale pour tout le monde pendant une séance.",
-        qualityNote: "La qualité est partagée par toute la séance et ne peut pas être modifiée pour un seul spectateur."
     )
 }

@@ -24,6 +24,11 @@ struct LibrariesView: View {
             .marinerScreenBackground()
             .marinerDetailChrome(title: "")
             .toolbar {
+                ToolbarItemGroup(placement: .topBarLeading) {
+                    ShellSearchLink()
+                    PartyIndicatorView(client: client)
+                    ShellMenuView()
+                }
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     sectionLink(.movie)
                     sectionLink(.tv)
