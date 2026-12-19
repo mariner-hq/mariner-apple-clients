@@ -18,7 +18,8 @@ MarinerKit (shared Swift package -- iOS / macOS / tvOS)
   Session/      SessionStore (@Observable @MainActor), KeychainSessionPersistence
   Stores/       HomeStore, BrowseStore, detail stores, PreferencesStore,
                 CollectionsStore, SmartPlaylistsStore, DownloadsStore,
-                PartiesStore, ThemeStore, LanguageStore, AccountStore and more
+                PartiesStore, PartyDiscoveryStore, ActivityStore, ThemeStore,
+                LanguageStore, AccountStore and more
   Design/       MarinerPalette + MarinerTypography semantic tokens
   Localization/ Complete typed catalogues generated from catalog.json + locale resolver
   Diagnostics/  Category os.Logger instances (no secrets)
@@ -84,6 +85,18 @@ Decisions behind this layout are recorded in `.agents/decisions/` (read the
   response guards, rollback, account isolation and session-expiry handling are
   tested without UI and reusable on macOS/tvOS. Screens send intents to stores
   and render state; feature views avoid direct client mutations.
+  `ActivityStore` keeps session-local unread state after the first successful
+  page acts as the read baseline: new IDs newer than the newest timestamp
+  boundary (including equal-second ties) count as unread until mark-all-read,
+  remain counted when pagination moves them off the first page, and historical
+  rows surfaced by deletions never become new. It has no persistence or
+  background polling. One account-bound `PartyDiscoveryStore` is shared by Home
+  and item detail. Refreshes coalesce with waiter ref-counting so only the last
+  cancelled caller cancels the request; account rebinds retire the old
+  namespace, fence late applies/expiry and stop old monitors, while Home and
+  detail gate polling on eligibility, visibility, active scene and presentation
+  state. Home shows a live room before a lobby room or start invitation and
+  item detail uses exact item matches for Join versus Watch together.
 - **Session state lives at the session boundary.** `SessionStore` owns
   token/device/user, validates once per launch, and exposes
   `handleUnauthorized(for:)` for 401s from the originating client.
@@ -233,10 +246,20 @@ to ISO 639-1; the session mirrors that normalization. A forced text track
 remains visible when subtitles are off only after its WebVTT cues load, so the
 settings never claim forced subtitles are visible after a cue failure.
 Non-servable tracks are categorized as image-only PGS/DVD tracks or unsupported
-non-image formats and shown in separate honest settings groups; this player
-does not burn image tracks into the video and makes no burn-in request. Sync
-and style controls stay hidden when no text tracks exist, such as image-only
-lists. The settings sheet offers session-only sync offset steps of 0.5 seconds
+non-image formats and shown in separate honest settings groups. In solo HLS,
+an explicit selection of a track the server marked burnable and is an image
+track for the current item requests verified `subtitle_track_id` burn-in on a
+fresh reader session anchored at the current content position (capped one
+second before the end). The request preserves pause/playing intent, speed,
+quality preference and duration; clearing burn-in or choosing text re-mints
+without the parameter, backward HLS window seeks preserve an active request,
+and direct, offline and party playback never send it. The HLS response has no
+burn-in acknowledgement, so the settings copy calls it a request, reports
+pending/failure honestly, and offers retry or revert. A failed request recovers
+the previous stream mode, unauthorized failures expire the session, overlapping
+or interrupted switches are superseded, and sidecar/forced text overlays stay
+suppressed until a burn-to-text reader lands. Sync and style controls stay
+hidden when no text tracks exist, such as image-only lists. The settings sheet offers session-only sync offset steps of 0.5 seconds
 clamped to +/-30 seconds (positive shows cues earlier, buttons disable at the
 bounds) and WebUI style options for size, text colour, background and
 high/low position using semantic Dynamic Type tokens. Sync and style are held
@@ -291,15 +314,29 @@ through the `PlaybackPlayer` boundary; AVPlayer treats both as preferences, so
 `preferredPeakBitRate` is not a guaranteed maximum transfer rate and the
 settings copy says "prefer up to" rather than promising a specific quality or
 reporting the current quality. Unsupported player conformers receive no quality callback at
-all. The preference is preserved across an HLS seek window restart for the
+all. Solo direct and local offline items also expose native AVFoundation
+audible options when the installed item reports more than one playable option:
+options use ephemeral per-load UUID identities mapped to the real
+`AVMediaSelectionOption`, labels localize language names and disambiguate
+duplicate labels with localized ordinals, and selection state mirrors the
+effective option read back from `currentMediaSelection` and
+`mediaSelectionDidChangeNotification`. Pending applies settle through the
+notification with a bounded timeout, genuine failures remain visible in the
+settings sheet, stale menu state is rejected, and unknown effective languages
+never fall back to technical track zero for `foreign_audio` subtitles. HLS,
+party and unsupported player conformers hide the menu. AVFoundation failure
+details are suppressed for viewer-facing engines to keep private paths and
+media URLs out of error text. The preference is preserved across an HLS seek window restart for the
 same item and tier set, and resets to automatic for a new item, an unavailable
 tier, a single-tier session, or any direct, offline or party source. The
 settings sheet explains in the active locale why direct playback uses the
 original file while adaptive streaming follows quality preferences. No new
 endpoints, response fields or playlist URL changes are involved.
 
-System integration: `PlayerModel` activates an `AVAudioSession` playback
-category with AirPlay/Bluetooth output, handles interruptions, publishes Now
+System integration: `PlayerModel` configures an `AVAudioSession` playback
+category with AirPlay/Bluetooth output on a shared serial background queue
+(ordered with teardown so activation never blocks the main thread), handles
+interruptions, publishes Now
 Playing metadata and elapsed/rate to `MPNowPlayingInfoCenter`, and wires
 lock-screen/remote play, pause, toggle and seek commands. The player surface
 reports its `AVPlayerLayer` to `PictureInPictureController` for PiP start/stop,
@@ -374,7 +411,9 @@ the effective locale updates the root view tree with the locale's layout
 direction and SwiftUI locale environment, so leading/trailing layouts and
 Arabic RTL mirror without per-view branches. All app strings, accessibility
 labels, `MarinerError` descriptions and date/runtime helpers resolve through
-the catalogue.
+the catalogue. The Activity feed maps all 19 verified server event names to
+localized labels and event-kind icons, while unknown or fixture names keep
+their readable title and a neutral icon.
 
 ## Artwork
 

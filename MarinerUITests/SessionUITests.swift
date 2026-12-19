@@ -371,14 +371,15 @@ final class SessionUITests: XCTestCase {
         let sought = app.staticTexts.matching(NSPredicate(format: "label MATCHES '0:1[0-9]'")).firstMatch
         requireElement(sought)
         let pausedTime = sought.label
-        capture("\(mode) Paused")
+        let playerName = username == "cinema" ? "Direct Player" : "Adaptive Player"
+        capture("\(playerName) Paused")
         rotate(app, to: .landscapeLeft)
         requireElement(app.staticTexts[pausedTime])
         XCTAssertFalse(pause.exists)
         XCTAssertTrue(app.buttons["Playback settings"].isHittable)
         XCTAssertTrue(app.buttons["Close player"].isHittable)
         XCTAssertTrue(app.sliders["Seek"].isHittable)
-        capture("\(mode) Landscape")
+        capture("\(playerName) Landscape")
         rotate(app, to: .portrait)
         requireElement(app.staticTexts[pausedTime])
         XCTAssertFalse(pause.exists)

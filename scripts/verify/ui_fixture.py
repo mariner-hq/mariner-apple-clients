@@ -631,7 +631,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/api/v1/me/preferences":
             return self.reply(dict(preferences=[dict(key="onboarding.tour_completed", value=True,
                 source="profile", kind="bool", section="onboarding", options=[], hidden=True)]))
-        if self.path in ("/api/v1/downloads", "/api/v1/me/devices"):
+        if self.path in ("/api/v1/downloads", "/api/v1/me/devices", "/api/v1/parties"):
             return self.reply([])
         if self.path == "/api/v1/me/stats":
             months = [dict(month=f"2026-{n:02d}", watched_seconds=hours * 3600)

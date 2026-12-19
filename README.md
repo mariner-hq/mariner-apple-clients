@@ -47,12 +47,12 @@ Open `Mariner.xcodeproj` in Xcode 27 or newer and press **Run** (⌘R). On first
 - Sign-in with Keychain session restore. Home spotlights a playable Continue Watching title, then Up Next, then a daily Featured pick. Favorites and per-library Recently Added appear alongside authenticated artwork.
 - Libraries with paginated grids, sorting, grid/list toggle and filters. Item, show, season, person and genre pages include credits, trailers, technical info, favorite and collection actions where available.
 - Direct play and adaptive HLS with resume, chapters, solo speed controls, markers, trickplay previews, next-up, background audio, lock-screen controls, AirPlay and Picture in Picture. Multi-tier solo HLS offers automatic quality or preferred resolution and bitrate limits.
-- Online solo playback supports text subtitles, including forced tracks and foreign-audio preferences. Adjust timing, size, color, background and position for the current session. Image-only tracks are identified but cannot yet be played.
+- Online solo playback supports text subtitles, including forced tracks and foreign-audio preferences. Adjust timing, size, color, background and position for the current session. Direct and local offline files with multiple AVFoundation audible options offer native audio-track selection; adaptive solo playback can request server burn-in for a verified burnable bitmap subtitle track, with honest pending, retry and revert states.
 - At the end of an episode, play the next one, stay, close the player or change autoplay. A zero-second autoplay wait advances immediately.
 - Close the player during preparation or at the resume prompt. If playback fails, retry or close without navigating past inactive controls.
 - Find related movies by genre and other shows in the same library from title, show and season details.
-- Downloads with quality and codec options, preparation polling and account-scoped offline playback. Replacing a download preserves other saved versions of the same title.
-- Watch parties with lobbies, live playback, room sync, chat and reactions. Collections, smart playlists, search, genres, people, favorites and activity.
+- Downloads with quality and codec options, preparation polling and account-scoped offline playback. Replacing a download preserves other saved versions of the same title, and offline playback keeps a resume position per saved download ID without writing progress to the server.
+- Watch parties with lobbies, live playback, room sync, chat and reactions, plus a Home room/start spotlight and Join or Watch together actions on title details. Collections, smart playlists, search, genres, people, favorites and a localized Activity feed with session unread markers.
 - Account avatar, profile editing, password change, stats, device rename/merge/revoke, parental PIN unlock, themes, six locales (English, French, German, Arabic RTL, Spanish, Portuguese) and Easy Reading.
 
 Admin tools, music playback, guest links and OIDC are intentionally outside this first client release.
