@@ -82,20 +82,92 @@ struct ViewerStoreOwnershipTests {
 
     // MARK: - DevicesStore
 
-    @Test("a devices refresh keeps rename, merge and revoke beside an unrelated remote device")
-    func devicesRefreshReplaysMutations() async {
+    @Test("device writes refresh the authoritative server listing")
+    func devicesWritesRefreshAuthoritativeServerState() async {
         let initial = deviceList([
             deviceJSON(id: "d1", name: "Old", activeSessions: 1, sessions: 1, lastSeen: 100),
             deviceJSON(id: "d2", name: "Other", activeSessions: 2, sessions: 3, lastSeen: 200),
             deviceJSON(id: "d3", name: "Phone", activeSessions: 0, sessions: 1, lastSeen: 150),
         ])
-        let stale = deviceList([
-            deviceJSON(id: "d1", name: "Old", activeSessions: 1, sessions: 1, lastSeen: 100),
+        let renamed = deviceList([
+            deviceJSON(id: "d1", name: "Renamed", activeSessions: 1, sessions: 1, lastSeen: 100),
             deviceJSON(id: "d2", name: "Other", activeSessions: 2, sessions: 3, lastSeen: 200),
             deviceJSON(id: "d3", name: "Phone", activeSessions: 0, sessions: 1, lastSeen: 150),
             deviceJSON(id: "d4", name: "Remote", activeSessions: 1, sessions: 1, lastSeen: 300),
         ])
-        let barrier = ResponseBarrier()
+        let merged = deviceList([
+            deviceJSON(id: "d1", name: "Renamed", activeSessions: 5, sessions: 9, lastSeen: 999),
+            deviceJSON(id: "d3", name: "Phone", activeSessions: 0, sessions: 1, lastSeen: 150),
+            deviceJSON(id: "d4", name: "Remote", activeSessions: 1, sessions: 1, lastSeen: 300),
+        ])
+        let revoked = deviceList([
+            deviceJSON(id: "d1", name: "Renamed", activeSessions: 5, sessions: 9, lastSeen: 999),
+            deviceJSON(id: "d3", name: "Phone", activeSessions: 0, sessions: 0, lastSeen: 150),
+            deviceJSON(id: "d4", name: "Remote", activeSessions: 1, sessions: 1, lastSeen: 300),
+            deviceJSON(id: "d5", name: "New", activeSessions: 1, sessions: 1, lastSeen: 400),
+        ])
+        let stub = StubSession { _ in .init(json: initial) }
+        defer { stub.invalidate() }
+        let mariner = client(stub)
+        let store = DevicesStore()
+        await store.load(client: mariner)
+        #expect(store.devices.map(\.displayName) == ["Old", "Other", "Phone"])
+
+        stub.setHandler { request in
+            let path = request.url?.path ?? ""
+            let method = request.httpMethod ?? ""
+            if path == "/api/v1/me/devices/d1" && method == "PATCH" {
+                return .init(status: 204, headers: [:], body: Data())
+            }
+            if path == "/api/v1/me/devices" && method == "GET" {
+                return .init(json: renamed)
+            }
+            return .init(status: 404, json: viewerMissingJSON)
+        }
+        #expect(await store.rename(id: "d1", name: "Renamed", client: mariner))
+        #expect(store.devices.map(\.displayName) == ["Renamed", "Other", "Phone", "Remote"])
+        #expect(store.errorMessage == nil && !store.authExpired && !store.isLoading)
+
+        stub.setHandler { request in
+            let path = request.url?.path ?? ""
+            let method = request.httpMethod ?? ""
+            if path == "/api/v1/me/devices/d2/merge" && method == "POST" {
+                return .init(status: 204, headers: [:], body: Data())
+            }
+            if path == "/api/v1/me/devices" && method == "GET" {
+                return .init(json: merged)
+            }
+            return .init(status: 404, json: viewerMissingJSON)
+        }
+        #expect(await store.merge(id: "d2", into: "d1", client: mariner))
+        #expect(store.devices.map(\.id) == ["d1", "d3", "d4"])
+        let target = store.devices[0]
+        #expect(target.activeSessionCount == 5)
+        #expect(target.sessionCount == 9)
+        #expect(target.lastSeenAt == 999)
+        #expect(store.errorMessage == nil && !store.authExpired && !store.isLoading)
+
+        stub.setHandler { request in
+            let path = request.url?.path ?? ""
+            let method = request.httpMethod ?? ""
+            if path == "/api/v1/me/devices/d3/revoke" && method == "POST" {
+                return .init(status: 204, headers: [:], body: Data())
+            }
+            if path == "/api/v1/me/devices" && method == "GET" {
+                return .init(json: revoked)
+            }
+            return .init(status: 404, json: viewerMissingJSON)
+        }
+        #expect(await store.revoke(id: "d3", client: mariner))
+        #expect(store.devices.map(\.id) == ["d1", "d3", "d4", "d5"])
+        #expect(store.devices[1].activeSessionCount == 0)
+        #expect(store.devices[1].sessionCount == 0)
+        #expect(store.errorMessage == nil && !store.authExpired && !store.isLoading)
+    }
+
+    @Test("a failed post-mutation refresh preserves the populated device list")
+    func devicesFailedRefreshPreservesPopulatedList() async {
+        let initial = deviceList([deviceJSON(id: "d1", name: "TV")])
         let stub = StubSession { _ in .init(json: initial) }
         defer { stub.invalidate() }
         let mariner = client(stub)
@@ -103,44 +175,49 @@ struct ViewerStoreOwnershipTests {
         await store.load(client: mariner)
 
         stub.setHandler { request in
-            let path = request.url?.path ?? ""
-            let method = request.httpMethod ?? ""
-            if path == "/api/v1/me/devices" && method == "GET" {
-                return barrier.hold(.init(json: stale))
-            }
-            if path == "/api/v1/me/devices/d1" && method == "PATCH" {
+            if request.httpMethod == "PATCH" {
                 return .init(status: 204, headers: [:], body: Data())
             }
-            if path == "/api/v1/me/devices/d2/merge" && method == "POST" {
+            return .init(status: 422, json: #"{"code":"invalid","message":"refresh failed"}"#)
+        }
+        #expect(await store.rename(id: "d1", name: "Renamed", client: mariner) == false)
+        #expect(store.devices.map(\.displayName) == ["TV"])
+        #expect(store.errorMessage == "refresh failed" && !store.authExpired && !store.isLoading)
+    }
+
+    @Test("a mutation refresh supersedes a stale in-flight listing")
+    func devicesMutationRefreshSupersedesStaleLoad() async {
+        let initial = deviceList([deviceJSON(id: "d1", name: "Old")])
+        let stale = deviceList([
+            deviceJSON(id: "d1", name: "Old"),
+            deviceJSON(id: "d2", name: "Remote"),
+        ])
+        let authoritative = deviceList([deviceJSON(id: "d1", name: "Renamed")])
+        let stub = StubSession { _ in .init(json: initial) }
+        defer { stub.invalidate() }
+        let mariner = client(stub)
+        let store = DevicesStore()
+        await store.load(client: mariner)
+
+        let barrier = ResponseBarrier()
+        stub.setHandler { _ in barrier.hold(.init(json: stale)) }
+        let refresh = Task { await store.load(client: mariner) }
+        await barrier.waitForRequest()
+        stub.setHandler { request in
+            if request.httpMethod == "PATCH" {
                 return .init(status: 204, headers: [:], body: Data())
             }
-            if path == "/api/v1/me/devices/d3/revoke" && method == "POST" {
-                return .init(status: 204, headers: [:], body: Data())
+            if request.httpMethod == "GET" {
+                return .init(json: authoritative)
             }
             return .init(status: 404, json: viewerMissingJSON)
         }
-        let refresh = Task { await store.load(client: mariner) }
-        await barrier.waitForRequest()
-        #expect(store.isLoading)
-
         #expect(await store.rename(id: "d1", name: "Renamed", client: mariner))
-        #expect(await store.merge(id: "d2", into: "d1", client: mariner))
-        #expect(await store.revoke(id: "d3", client: mariner))
-        #expect(store.devices.map(\.id) == ["d1"])
-        let local = store.devices[0]
-        #expect(local.displayName == "Renamed")
-        #expect(local.activeSessionCount == 3)
-        #expect(local.sessionCount == 4)
-        #expect(local.lastSeenAt == 200)
-
+        #expect(store.devices.map(\.displayName) == ["Renamed"])
+        #expect(!store.isLoading)
         barrier.release()
         await refresh.value
-        #expect(store.devices.map(\.id) == ["d1", "d4"])
-        #expect(store.devices.map(\.displayName) == ["Renamed", "Remote"])
-        let merged = store.devices[0]
-        #expect(merged.activeSessionCount == 3)
-        #expect(merged.sessionCount == 4)
-        #expect(merged.lastSeenAt == 200)
+        #expect(store.devices.map(\.displayName) == ["Renamed"])
         #expect(store.errorMessage == nil && !store.authExpired && !store.isLoading)
     }
 
@@ -286,43 +363,7 @@ struct ViewerStoreOwnershipTests {
         #expect(store.authExpired && store.errorMessage == nil && !store.isLoading)
     }
 
-    @Test("a late device rename cannot overwrite a newer rename")
-    func devicesLateRenameOrder() async {
-        let initial = deviceList([deviceJSON(id: "d1", name: "Old")])
-        let updated = deviceList([deviceJSON(id: "d1", name: "Second")])
-        let stub = StubSession { _ in .init(json: initial) }
-        defer { stub.invalidate() }
-        let mariner = client(stub)
-        let store = DevicesStore()
-        await store.load(client: mariner)
-
-        let barrier = ResponseBarrier()
-        stub.setHandler { request in
-            if request.httpMethod == "PATCH" {
-                return barrier.hold(.init(status: 204, headers: [:], body: Data()))
-            }
-            return .init(status: 404, json: viewerMissingJSON)
-        }
-        let late = Task { await store.rename(id: "d1", name: "First", client: mariner) }
-        await barrier.waitForRequest()
-        stub.setHandler { request in
-            if request.httpMethod == "PATCH" {
-                return .init(status: 204, headers: [:], body: Data())
-            }
-            if request.httpMethod == "GET" {
-                return .init(json: updated)
-            }
-            return .init(status: 404, json: viewerMissingJSON)
-        }
-        #expect(await store.rename(id: "d1", name: "Second", client: mariner))
-        #expect(store.devices.map(\.displayName) == ["Second"])
-        barrier.release()
-        #expect(await late.value == false)
-        #expect(store.devices.map(\.displayName) == ["Second"])
-        #expect(store.errorMessage == nil && !store.authExpired && !store.isLoading)
-    }
-
-    @Test("a late device mutation success cannot clear a newer session expiry")
+    @Test("a late device mutation success cannot clear a newer 401 through a follow-up refresh")
     func devicesLateMutationCannotClearExpiry() async {
         let initial = deviceList([deviceJSON(id: "d1", name: "TV")])
         let stub = StubSession { _ in .init(json: initial) }
@@ -342,14 +383,17 @@ struct ViewerStoreOwnershipTests {
         await barrier.waitForRequest()
         await store.load(client: mariner)
         #expect(store.authExpired)
-        barrier.release()
-        _ = await mutation.value
-        #expect(store.authExpired)
-        #expect(store.devices.map(\.displayName) == ["Renamed"])
-
-        stub.setHandler { _ in
-            .init(json: deviceList([deviceJSON(id: "d1", name: "Renamed")]))
+        let log = RequestLog()
+        stub.setHandler { request in
+            log.append(request)
+            return .init(json: deviceList([deviceJSON(id: "d1", name: "Renamed")]))
         }
+        barrier.release()
+        #expect(await mutation.value == false)
+        #expect(store.authExpired)
+        #expect(store.devices.map(\.displayName) == ["TV"])
+        #expect(log.requests.isEmpty)
+
         await store.load(client: mariner)
         #expect(!store.authExpired && store.errorMessage == nil)
         #expect(store.devices.map(\.displayName) == ["Renamed"])
@@ -532,6 +576,48 @@ struct ViewerStoreOwnershipTests {
         #expect(store.preferences[2].stringValue == "off")
         #expect(store.errorMessage == nil && !store.authExpired && !store.isLoading)
         #expect(store.savingKeys.isEmpty)
+    }
+
+    @Test("a preferences reset refresh is not started after a newer 401")
+    func preferencesResetAfterNewerExpiry() async {
+        let initial = preferencesJSON([
+            intPreferenceJSON(key: "playback.next_up_wait", value: 20, source: "profile"),
+        ])
+        let stub = StubSession { _ in .init(json: initial) }
+        defer { stub.invalidate() }
+        let mariner = client(stub)
+        let store = PreferencesStore()
+        await store.load(client: mariner)
+        let pref = store.preferences[0]
+
+        let barrier = ResponseBarrier()
+        stub.setHandler { request in
+            if request.httpMethod == "DELETE" {
+                return barrier.hold(.init(status: 204, headers: [:], body: Data()))
+            }
+            return .init(status: 401, json: viewerUnauthorizedJSON)
+        }
+        let reset = Task { await store.reset(pref, client: mariner) }
+        await barrier.waitForRequest()
+        await store.load(client: mariner)
+        #expect(store.authExpired)
+        let log = RequestLog()
+        stub.setHandler { request in
+            log.append(request)
+            return .init(json: preferencesJSON([
+                intPreferenceJSON(key: "playback.next_up_wait", value: 10),
+            ]))
+        }
+        barrier.release()
+        await reset.value
+        #expect(store.authExpired)
+        #expect(store.preferences[0].intValue == 20)
+        #expect(log.requests.isEmpty)
+        #expect(store.savingKeys.isEmpty && !store.isLoading)
+
+        await store.load(client: mariner)
+        #expect(!store.authExpired && store.errorMessage == nil)
+        #expect(store.preferences[0].intValue == 10)
     }
 
     @Test("a preferences reload supersedes the initial listing")
@@ -1182,6 +1268,33 @@ struct ViewerStoreOwnershipTests {
         #expect(await pin.value == false)
         #expect(!store.isUnlockingPin && store.pinError == nil)
         #expect(store.pinNotice == nil && !store.authExpired)
+    }
+
+    @Test("PIN rejections map typed 401/422 errors without expiring the session")
+    func accountPinRejections() async {
+        let stub = StubSession { _ in
+            .init(status: 422, json: #"{"code":"invalid","message":"invalid pin"}"#)
+        }
+        defer { stub.invalidate() }
+        let mariner = client(stub)
+        let store = AccountStore()
+        #expect(await store.unlockRestrictedContent(pin: "1234", client: mariner) == false)
+        #expect(store.pinError == AppStrings.english.account.pinError)
+        #expect(!store.authExpired)
+
+        stub.setHandler { _ in
+            .init(status: 401, json: #"{"code":"unauthorized","message":"incorrect PIN"}"#)
+        }
+        #expect(await store.unlockRestrictedContent(pin: "1234", client: mariner) == false)
+        #expect(store.pinError == AppStrings.english.account.pinError)
+        #expect(!store.authExpired)
+
+        stub.setHandler { _ in
+            .init(status: 503, json: #"{"code":"unavailable","message":"PIN service unavailable"}"#)
+        }
+        #expect(await store.unlockRestrictedContent(pin: "1234", client: mariner) == false)
+        #expect(store.pinError == "PIN service unavailable")
+        #expect(!store.authExpired)
     }
 
     @Test("a late profile success cannot clear a newer session expiry")

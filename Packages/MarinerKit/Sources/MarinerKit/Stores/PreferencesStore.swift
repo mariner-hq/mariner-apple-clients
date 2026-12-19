@@ -7,13 +7,15 @@ import Observation
 @MainActor
 @Observable
 public final class PreferencesStore {
-    private enum Mutation {
-        case update(key: String, value: JSONValue, source: String)
+    private struct PreferenceUpdate: Sendable {
+        let key: String
+        let value: JSONValue
+        let source: String
     }
 
     public private(set) var preferences: [PreferenceValue] = []
     private var loadState = StoreLoadState()
-    @ObservationIgnored private var pendingLoadMutations: [Mutation] = []
+    @ObservationIgnored private var pendingLoadUpdates: [PreferenceUpdate] = []
     public var isLoading: Bool { loadState.isLoading }
     public var errorMessage: String? { loadState.errorMessage }
     public var authExpired: Bool { loadState.authExpired }
@@ -31,17 +33,17 @@ public final class PreferencesStore {
 
     public func load(client: MarinerClient) async {
         guard let id = loadState.startRequest() else { return }
-        pendingLoadMutations.removeAll()
+        pendingLoadUpdates.removeAll()
         let revision = loadState.authRevision
         let outcome = await StoreOperation.cancellable { try await client.preferences() }
         guard loadState.finishRequest(id) else { return }
-        let mutations = pendingLoadMutations
-        pendingLoadMutations.removeAll()
+        let updates = pendingLoadUpdates
+        pendingLoadUpdates.removeAll()
         guard let outcome else { return }
         if let response = outcome.applyPrimary(to: &loadState, since: revision) {
             var merged = response.preferences
-            for mutation in mutations {
-                apply(mutation, to: &merged)
+            for update in updates {
+                apply(update, to: &merged)
             }
             preferences = merged
         }
@@ -58,7 +60,7 @@ public final class PreferencesStore {
         }
         guard let outcome else { return }
         guard let applied = outcome.applyMutation(to: &loadState, since: revision) else { return }
-        record(.update(key: pref.key, value: applied.value, source: applied.source))
+        record(PreferenceUpdate(key: pref.key, value: applied.value, source: applied.source))
     }
 
     public func reset(_ pref: PreferenceValue, client: MarinerClient) async {
@@ -72,24 +74,24 @@ public final class PreferencesStore {
         }
         guard let outcome else { return }
         guard outcome.applyMutation(to: &loadState, since: revision) != nil else { return }
+        guard !loadState.authExpired else { return }
         await load(client: client)
     }
 
-    private func record(_ mutation: Mutation) {
+    private func record(_ update: PreferenceUpdate) {
         if loadState.isLoading {
-            pendingLoadMutations.append(mutation)
+            pendingLoadUpdates.append(update)
         }
-        apply(mutation, to: &preferences)
+        apply(update, to: &preferences)
     }
 
-    private func apply(_ mutation: Mutation, to list: inout [PreferenceValue]) {
-        guard case let .update(key, value, source) = mutation,
-              let index = list.firstIndex(where: { $0.key == key }) else { return }
+    private func apply(_ update: PreferenceUpdate, to list: inout [PreferenceValue]) {
+        guard let index = list.firstIndex(where: { $0.key == update.key }) else { return }
         let old = list[index]
         list[index] = PreferenceValue(
             key: old.key,
-            value: value,
-            source: source,
+            value: update.value,
+            source: update.source,
             kind: old.kind,
             section: old.section,
             options: old.options,

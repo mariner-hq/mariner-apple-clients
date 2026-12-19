@@ -6,10 +6,8 @@ import Observation
 @MainActor
 @Observable
 public final class AccountStore {
-    private enum PinAttempt: Sendable {
-        case unlocked
-        case unauthorized
-        case rejected(String)
+    private struct PinRejected: LocalizedError {
+        var errorDescription: String? { AppLanguage.strings.account.pinError }
     }
 
     public private(set) var stats: UserStats?
@@ -108,34 +106,25 @@ public final class AccountStore {
         pinError = nil
         defer { isUnlockingPin = false }
         let revision = loadState.authRevision
-        let outcome = await StoreOperation.cancellable {
+        let outcome = await StoreOperation.cancellable { () async throws -> Void in
             do {
                 try await client.overridePin(code)
-                return PinAttempt.unlocked
-            } catch MarinerError.unauthorized {
-                return .unauthorized
-            } catch is CancellationError {
-                throw CancellationError()
-            } catch let error as URLError where error.code == .cancelled {
-                throw error
             } catch let error as MarinerError {
                 if case let .server(status, _, _) = error, status == 401 || status == 422 {
-                    return .rejected(AppLanguage.strings.account.pinError)
+                    throw PinRejected()
                 }
-                return .rejected(error.localizedDescription)
-            } catch {
-                return .rejected(error.localizedDescription)
+                throw error
             }
         }
-        guard let attempt = outcome?.value else { return false }
-        switch attempt {
-        case .unlocked:
+        guard let outcome else { return false }
+        switch outcome {
+        case .success:
             loadState.recordSuccess(since: revision)
             pinNotice = AppLanguage.strings.account.pinUnlocked
             return true
         case .unauthorized:
             loadState.recordExpiry()
-        case let .rejected(message):
+        case let .failure(message):
             pinError = message
         }
         return false
