@@ -1,4 +1,5 @@
 import AVFoundation
+import CryptoKit
 import Foundation
 import MediaPlayer
 import MarinerKit
@@ -143,6 +144,219 @@ struct PlayerModelOfflineTests {
         await model.selectChapter(try #require(freshState.chapters.first), state: freshState)
         #expect(model.position == 2)
         #expect(!model.authExpired)
+    }
+
+    @Test("offline saved state uses the shared resume prompt and starts locally")
+    func offlineResumePromptAndStart() async throws {
+        defer { try? FileManager.default.removeItem(at: url) }
+        try writeSilence()
+        let item = MediaItem(id: "offline-resume", libraryId: "downloads", title: "Resume", favorited: false)
+        let model = PlayerModel()
+        defer { model.tearDown() }
+
+        let saved = PlaybackState(
+            mediaItemId: item.id,
+            positionSeconds: 120,
+            durationSeconds: 600,
+            completed: false,
+            updatedAt: 1
+        )
+        await model.loadOffline(item: item, localURL: url, savedState: saved)
+        #expect(model.resumePromptPosition == 120)
+        #expect(model.position == 120)
+        #expect(model.duration == 600)
+        await model.restartFromPrompt()
+        #expect(model.resumePromptPosition == nil)
+        #expect(model.engine.sourceKind == .offline)
+        #expect(model.position == 0)
+
+        await model.loadOffline(item: item, localURL: url, savedState: saved)
+        #expect(model.resumePromptPosition == 120)
+        await model.resumeFromPrompt()
+        #expect(model.resumePromptPosition == nil)
+        #expect(model.engine.sourceKind == .offline)
+        let resumedPosition = model.position
+        #expect(resumedPosition > 0)
+        await model.resumeFromPrompt()
+        #expect(model.position == resumedPosition)
+
+        let early = PlaybackState(
+            mediaItemId: item.id,
+            positionSeconds: 2,
+            durationSeconds: 4,
+            completed: false,
+            updatedAt: 2
+        )
+        await model.loadOffline(item: item, localURL: url, savedState: early)
+        #expect(model.resumePromptPosition == nil)
+        #expect(model.engine.sourceKind == .offline)
+        #expect(model.position == 2)
+    }
+
+    private func digest(_ value: String) -> String {
+        SHA256.hash(data: Data(value.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
+    private func makeStoredCopy() async throws -> (DownloadsStore, OfflinePlaybackCopy, URL) {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let folder = root.appendingPathComponent("movie", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        let download = try decoder.decode(DownloadItem.self, from: Data("""
+        {"id":"d1","user_id":"u1","media_item_id":"movie","title":"Movie","status":"ready",
+         "tier_name":"720p","container":"mp4","video_codec":"h264","audio_codec":"aac",
+         "estimated_bytes":5,"file_size":5,"created_at":1700000000}
+        """.utf8))
+        let diskName = "copy_\(digest(download.id))"
+        try Data("video".utf8).write(to: folder.appendingPathComponent("\(diskName).mp4"))
+        struct DiskRecord: Codable {
+            let item: DownloadItem
+            let bytes: Int
+        }
+        try JSONEncoder().encode(DiskRecord(item: download, bytes: 5))
+            .write(to: folder.appendingPathComponent("\(diskName).json"))
+        let store = DownloadsStore(directory: root)
+        await store.restoreLocalCopies()
+        let copy = try #require(store.localPlaybackCopy(for: "movie", downloadID: "d1"))
+        return (store, copy, root)
+    }
+
+    @Test("offline saved state for a different media item is ignored")
+    func offlineMismatchedSavedState() async throws {
+        defer { try? FileManager.default.removeItem(at: url) }
+        try writeSilence()
+        let item = MediaItem(id: "offline-mismatch", libraryId: "downloads", title: "Mismatch", favorited: false)
+        let mismatched = PlaybackState(
+            mediaItemId: "another-item",
+            positionSeconds: 120,
+            durationSeconds: 600,
+            completed: false,
+            updatedAt: 1
+        )
+        let model = PlayerModel()
+        defer { model.tearDown() }
+
+        await model.loadOffline(item: item, localURL: url, savedState: mismatched)
+        #expect(model.resumePromptPosition == nil)
+        #expect(model.engine.sourceKind == .offline)
+        #expect(model.position == 0)
+    }
+
+    @Test("offline load uses the current saved copy state instead of a stale snapshot")
+    func offlineCurrentCopyStateWins() async throws {
+        let (store, copy, root) = try await makeStoredCopy()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let refreshed = try #require(store.currentLocalCopy(matching: copy))
+        let stale = PlaybackState(
+            mediaItemId: "movie",
+            positionSeconds: 40,
+            durationSeconds: 100,
+            completed: false,
+            updatedAt: 1
+        )
+        let item = MediaItem(id: "movie", libraryId: "downloads", title: "Movie", favorited: false)
+        let model = PlayerModel()
+        defer { model.tearDown() }
+
+        await model.loadOffline(
+            item: item,
+            localURL: refreshed.url,
+            copy: refreshed,
+            savedState: stale,
+            resumeStore: store
+        )
+        #expect(model.resumePromptPosition == nil)
+        #expect(model.position == 0)
+    }
+
+    @Test("explicit download playback with a missing copy is unavailable without online fallback")
+    func offlineMissingCopyUnavailable() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = DownloadsStore(directory: root)
+        await store.restoreLocalCopies()
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [UnexpectedPlaybackRequest.self]
+        let session = URLSession(configuration: configuration)
+        defer { session.invalidateAndCancel() }
+        let client = MarinerClient(
+            baseURL: try #require(URL(string: "https://mariner.test")),
+            token: "viewer",
+            session: session
+        )
+        let model = PlayerModel()
+        defer { model.tearDown() }
+
+        let loaded = await model.loadOffline(
+            itemId: "movie",
+            downloadID: "d1",
+            localURL: URL(fileURLWithPath: "/tmp/missing-copy.mp4"),
+            downloads: store
+        )
+        #expect(!loaded)
+        let expected = AppLanguage.strings.player.offlineCopyUnavailable
+        #expect(model.phase == .unavailable(expected))
+        #expect(model.isOfflinePlayback)
+        await model.retry(client: client)
+        #expect(model.phase == .unavailable(expected))
+        #expect(!model.authExpired)
+    }
+
+    @Test("dismissing an offline resume prompt issues no resume write")
+    func offlinePromptDismissalNoWrite() async throws {
+        let (store, copy, root) = try await makeStoredCopy()
+        defer { try? FileManager.default.removeItem(at: root) }
+        #expect(await store.saveLocalResume(for: copy, position: 40, duration: 100))
+        let refreshed = try #require(store.currentLocalCopy(matching: copy))
+        let resumeFile = root
+            .appendingPathComponent("movie", isDirectory: true)
+            .appendingPathComponent("resume_\(digest("d1")).json")
+        let before = try Data(contentsOf: resumeFile)
+        let item = MediaItem(id: "movie", libraryId: "downloads", title: "Movie", favorited: false)
+        let model = PlayerModel()
+        defer { model.tearDown() }
+
+        await model.loadOffline(
+            item: item,
+            localURL: refreshed.url,
+            copy: refreshed,
+            savedState: store.localResume(for: refreshed),
+            resumeStore: store
+        )
+        #expect(model.resumePromptPosition == 40)
+        #expect(model.position == 40)
+        let teardown = model.tearDown()
+        #expect(teardown == nil)
+        #expect(try Data(contentsOf: resumeFile) == before)
+        #expect(store.localResume(for: refreshed)?.positionSeconds == 40)
+    }
+
+    @Test("offline prompt refuses to start after the saved copy is removed")
+    func offlinePromptDeletedCopy() async throws {
+        let (store, copy, root) = try await makeStoredCopy()
+        defer { try? FileManager.default.removeItem(at: root) }
+        #expect(await store.saveLocalResume(for: copy, position: 40, duration: 100))
+        let refreshed = try #require(store.currentLocalCopy(matching: copy))
+        let item = MediaItem(id: "movie", libraryId: "downloads", title: "Movie", favorited: false)
+        let model = PlayerModel()
+        defer { model.tearDown() }
+
+        await model.loadOffline(
+            item: item,
+            localURL: refreshed.url,
+            copy: refreshed,
+            savedState: store.localResume(for: refreshed),
+            resumeStore: store
+        )
+        #expect(model.resumePromptPosition == 40)
+        #expect(await store.clearLocalCopies().value)
+        await model.resumeFromPrompt()
+        let expected = AppLanguage.strings.player.offlineCopyUnavailable
+        #expect(model.phase == .unavailable(expected))
+        #expect(model.engine.sourceKind == nil)
     }
 
     @Test("Now Playing reports the selected speed and zero while paused")

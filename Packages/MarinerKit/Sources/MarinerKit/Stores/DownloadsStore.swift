@@ -24,6 +24,10 @@ public final class DownloadsStore {
     private var remote: [DownloadItem] = []
     private var deleted: Set<String> = []
     private var revision = 0
+    /// Mirrors the server's ignore floor and completion threshold so local
+    /// resume playback matches online resume semantics.
+    private static let offlineResumeFloor = 0.05
+    private static let offlineResumeCompletion = 0.95
     @ObservationIgnored private var monitorTask: Task<Void, Never>?
     @ObservationIgnored private var restoration: Task<[OfflineCopy], Error>?
     @ObservationIgnored private var restored = false
@@ -146,6 +150,107 @@ public final class DownloadsStore {
         return copies.values.first { $0.url == url }?.item.title
     }
 
+    /// Resolves the saved download id that `localURL(for:downloadID:)` chose
+    /// so offline resume stays scoped to that exact rendition.
+    public func localDownloadID(for itemId: String, downloadID: String? = nil) -> String? {
+        localPlaybackCopy(for: itemId, downloadID: downloadID)?.downloadID
+    }
+
+    public func localPlaybackCopy(
+        for itemId: String,
+        downloadID: String? = nil
+    ) -> OfflinePlaybackCopy? {
+        if let downloadID {
+            guard let copy = copies[downloadID], copy.item.mediaItemId == itemId else { return nil }
+            return makePlaybackCopy(copy)
+        }
+        guard let url = localFiles[itemId],
+              let copy = copies.values.first(where: { $0.url == url && $0.item.mediaItemId == itemId })
+        else { return nil }
+        return makePlaybackCopy(copy)
+    }
+
+    public func currentLocalCopy(matching copy: OfflinePlaybackCopy) -> OfflinePlaybackCopy? {
+        guard let current = copies[copy.downloadID],
+              current.generation == copy.generation,
+              current.item.mediaItemId == copy.itemID
+        else { return nil }
+        return makePlaybackCopy(current)
+    }
+
+    public func localResume(for downloadID: String, itemID: String? = nil) -> PlaybackState? {
+        guard let copy = copies[downloadID],
+              itemID == nil || copy.item.mediaItemId == itemID
+        else { return nil }
+        return playbackState(for: copy)
+    }
+
+    public func localResume(for copy: OfflinePlaybackCopy) -> PlaybackState? {
+        currentLocalCopy(matching: copy)?.resume
+    }
+
+    /// Saves one copy rendition's resume position locally without any network
+    /// request. The captured copy generation fences stale writers after delete
+    /// or resave, and is checked again after the repository await before the
+    /// published copy is updated.
+    @discardableResult
+    public func saveLocalResume(
+        for copy: OfflinePlaybackCopy,
+        position: Double,
+        duration: Double
+    ) async -> Bool {
+        guard !isInvalidated,
+              let current = copies[copy.downloadID],
+              current.generation == copy.generation,
+              current.item.mediaItemId == copy.itemID,
+              position.isFinite,
+              duration.isFinite,
+              duration > 0,
+              position >= 0
+        else { return false }
+        let clamped = min(position, duration)
+        guard clamped >= duration * Self.offlineResumeFloor else { return false }
+        let record = OfflineResumeRecord(
+            downloadId: copy.downloadID,
+            mediaItemId: copy.itemID,
+            positionSeconds: clamped,
+            durationSeconds: duration,
+            completed: clamped >= duration * Self.offlineResumeCompletion,
+            updatedAt: Int(Date().timeIntervalSince1970)
+        )
+        do {
+            let saved = try await repository.saveResume(record, copy: current)
+            guard !isInvalidated,
+                  let latest = copies[copy.downloadID],
+                  latest.generation == copy.generation,
+                  latest.item.mediaItemId == copy.itemID
+            else { return false }
+            var updated = latest
+            updated.resume = saved
+            copies[copy.downloadID] = updated
+            return true
+        } catch {
+            if !(error is CancellationError), !(error is StaleOfflineCopy) {
+                MarinerLog.downloads.error("Saving offline resume failed")
+            }
+            return false
+        }
+    }
+
+    /// Convenience for callers holding only the current download id. New
+    /// playback should keep the returned capability so stale writers stay
+    /// fenced across deletion and resave.
+    @discardableResult
+    public func saveLocalResume(
+        downloadID: String,
+        itemID: String,
+        position: Double,
+        duration: Double
+    ) async -> Bool {
+        guard let copy = localPlaybackCopy(for: itemID, downloadID: downloadID) else { return false }
+        return await saveLocalResume(for: copy, position: position, duration: duration)
+    }
+
     public func isSaved(_ item: DownloadItem) -> Bool {
         copies[item.id]?.item.mediaItemId == item.mediaItemId
     }
@@ -230,8 +335,13 @@ public final class DownloadsStore {
             active?.cancel()
             let completed = try? await active?.value
             guard !isInvalidated else { return }
-            if let copy = copies[download.id] ?? completed {
-                try await repository.delete(copy)
+            let targets = Self.deletionTargets(
+                existing: copies[download.id],
+                completed: completed
+            )
+            var deletedURLs = Set<URL>()
+            for target in targets where deletedURLs.insert(target.url).inserted {
+                try await repository.delete(target)
             }
             guard !isInvalidated else { return }
             copies[download.id] = nil
@@ -286,6 +396,37 @@ public final class DownloadsStore {
     private func accepts(_ item: DownloadItem) -> Bool {
         !deleted.contains(item.id) && !item.id.isEmpty && !item.mediaItemId.isEmpty
             && (userID == nil || userID == item.userId)
+    }
+
+    /// A just-committed transfer is the authoritative copy for this download
+    /// id. When it replaced a stale in-memory copy generation, delete the new
+    /// copy first and then remove any old physical copy left behind.
+    static func deletionTargets(existing: OfflineCopy?, completed: OfflineCopy?) -> [OfflineCopy] {
+        guard let completed else { return existing.map { [$0] } ?? [] }
+        guard let existing, existing.generation != completed.generation else {
+            return existing.map { [$0] } ?? [completed]
+        }
+        return [completed, existing]
+    }
+
+    private func makePlaybackCopy(_ copy: OfflineCopy) -> OfflinePlaybackCopy {
+        OfflinePlaybackCopy(
+            itemID: copy.item.mediaItemId,
+            downloadID: copy.item.id,
+            url: copy.url,
+            title: copy.item.title,
+            resume: playbackState(for: copy),
+            generation: copy.generation
+        )
+    }
+
+    private func playbackState(for copy: OfflineCopy) -> PlaybackState? {
+        guard let resume = copy.resume,
+              resume.isValid,
+              resume.mediaItemId == copy.item.mediaItemId,
+              resume.downloadId == copy.item.id
+        else { return nil }
+        return resume.playbackState
     }
 
     private func publish() {

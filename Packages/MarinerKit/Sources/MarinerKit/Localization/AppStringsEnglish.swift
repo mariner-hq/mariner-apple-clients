@@ -398,6 +398,7 @@ extension AppStrings {
             preparingAccessibility: "Preparing playback",
             bufferingAccessibility: "Buffering",
             couldNotPlay: "Could not play this title",
+            offlineCopyUnavailable: "This downloaded copy is no longer available. Download it again to watch offline.",
             directPlay: "Direct play",
             adaptiveStream: "Adaptive stream",
             playbackModeFormat: "Playback mode: %@",

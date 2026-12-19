@@ -169,4 +169,31 @@ struct PlaybackSourceAndResumeTests {
         #expect(completedDecision.startPosition == 0)
         #expect(completedDecision.promptPosition == nil)
     }
+
+    @Test("resume decisions ignore saved state for another media item")
+    func resumeIgnoresMismatchedMediaItem() {
+        let saved = PlaybackState(
+            mediaItemId: "other",
+            positionSeconds: 120,
+            durationSeconds: 600,
+            completed: false,
+            updatedAt: 1
+        )
+        let mismatched = PlaybackResumePlanner.decide(
+            savedState: saved,
+            mediaItemId: "m1",
+            knownDuration: 600,
+            preferences: PlaybackPreferences(resumeBehaviour: "ask")
+        )
+        #expect(mismatched.startPosition == 0)
+        #expect(mismatched.promptPosition == nil)
+        let matched = PlaybackResumePlanner.decide(
+            savedState: saved,
+            mediaItemId: "other",
+            knownDuration: 600,
+            preferences: PlaybackPreferences(resumeBehaviour: "ask")
+        )
+        #expect(matched.startPosition == 120)
+        #expect(matched.promptPosition == 120)
+    }
 }

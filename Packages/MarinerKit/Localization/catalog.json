@@ -1591,6 +1591,10 @@
                 "Could not play this title"
               ],
               [
+                "offlineCopyUnavailable",
+                "This downloaded copy is no longer available. Download it again to watch offline."
+              ],
+              [
                 "directPlay",
                 "Direct play"
               ],
@@ -3624,6 +3628,10 @@
               [
                 "couldNotPlay",
                 "Impossible de lire ce titre"
+              ],
+              [
+                "offlineCopyUnavailable",
+                "Cette copie téléchargée n'est plus disponible. Téléchargez-la à nouveau pour regarder hors ligne."
               ],
               [
                 "directPlay",
@@ -5661,6 +5669,10 @@
                 "Dieser Titel konnte nicht abgespielt werden"
               ],
               [
+                "offlineCopyUnavailable",
+                "Diese heruntergeladene Kopie ist nicht mehr verfügbar. Lade sie erneut herunter, um offline anzusehen."
+              ],
+              [
                 "directPlay",
                 "Direkte Wiedergabe"
               ],
@@ -7694,6 +7706,10 @@
               [
                 "couldNotPlay",
                 "تعذّر تشغيل هذا العنوان"
+              ],
+              [
+                "offlineCopyUnavailable",
+                "لم تعد هذه النسخة المحملة متاحة. قم بتنزيلها مرة أخرى للمشاهدة دون اتصال."
               ],
               [
                 "directPlay",
@@ -9731,6 +9747,10 @@
                 "No se pudo reproducir este título"
               ],
               [
+                "offlineCopyUnavailable",
+                "Esta copia descargada ya no está disponible. Descárgala de nuevo para verla sin conexión."
+              ],
+              [
                 "directPlay",
                 "Reproducción directa"
               ],
@@ -11764,6 +11784,10 @@
               [
                 "couldNotPlay",
                 "Não foi possível reproduzir este título"
+              ],
+              [
+                "offlineCopyUnavailable",
+                "Esta cópia baixada não está mais disponível. Baixe-a novamente para assistir offline."
               ],
               [
                 "directPlay",

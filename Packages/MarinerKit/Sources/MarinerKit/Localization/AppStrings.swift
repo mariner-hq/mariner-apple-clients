@@ -443,6 +443,7 @@ public struct AppStrings: Sendable {
         public let preparingAccessibility: String
         public let bufferingAccessibility: String
         public let couldNotPlay: String
+        public let offlineCopyUnavailable: String
         public let directPlay: String
         public let adaptiveStream: String
         public let playbackModeFormat: String

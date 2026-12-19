@@ -14,6 +14,7 @@ final class PlayerModel {
         case loading
         case ready
         case failed(String)
+        case unavailable(String)
     }
 
     /// Immutable chapter view for one render: sorted markers, active index and
@@ -49,6 +50,7 @@ final class PlayerModel {
     @ObservationIgnored private var countdownTask: Task<Void, Never>?
     private(set) var resumePromptPosition: Double?
     private(set) var didFinish = false
+    private(set) var unavailableMessage: String?
 
     var subtitleTracks: [SubtitleTrack] { subtitleSession.tracks }
     var selectedSubtitleId: String? { subtitleSession.selectedSubtitleId }
@@ -71,9 +73,16 @@ final class PlayerModel {
     @ObservationIgnored private let extrasPoller = PlayerExtrasPoller()
     @ObservationIgnored private(set) var settings = PlaybackPreferences()
     @ObservationIgnored private var primaryAudioLanguage: String?
-    @ObservationIgnored private var offlineItem: MediaItem?
-    @ObservationIgnored private var offlineURL: URL?
-    var isOfflinePlayback: Bool { offlineURL != nil }
+    private struct OfflineContext {
+        let item: MediaItem
+        let localURL: URL
+        let copy: OfflinePlaybackCopy?
+        let store: DownloadsStore?
+        let knownDuration: Double
+    }
+
+    @ObservationIgnored private var offlineContext: OfflineContext?
+    var isOfflinePlayback: Bool { offlineContext != nil || unavailableMessage != nil }
     @ObservationIgnored private var pendingStartPlan: PlaybackPlan?
     @ObservationIgnored private var pendingStartClient: MarinerClient?
     @ObservationIgnored private var pendingStartDuration: Double = 0
@@ -81,6 +90,7 @@ final class PlayerModel {
     var avPlayer: AVPlayer { playbackPlayer.avPlayer }
 
     var phase: Phase {
+        if let unavailableMessage { return .unavailable(unavailableMessage) }
         switch engine.phase {
         case .idle:
             return .idle
@@ -173,6 +183,7 @@ final class PlayerModel {
             let knownDuration = technical.summary?.durationSeconds ?? loadedItem.durationSeconds ?? 0
             let decision = PlaybackResumePlanner.decide(
                 savedState: savedState,
+                mediaItemId: itemId,
                 knownDuration: knownDuration,
                 preferences: settings
             )
@@ -224,11 +235,11 @@ final class PlayerModel {
         clearOffer()
         resumePromptPosition = nil
         didFinish = false
+        unavailableMessage = nil
         pendingStartPlan = nil
         pendingStartClient = nil
         pendingStartDuration = 0
-        offlineItem = nil
-        offlineURL = nil
+        offlineContext = nil
         await engine.prepareForLoad(itemId: itemId)
         guard isCurrent(generation) else { return nil }
         // Keep the previous service only long enough for prepareForLoad to
@@ -250,7 +261,29 @@ final class PlayerModel {
 
     private func startPending(resume: Double) async {
         let generation = loadGeneration
-        guard let plan = pendingStartPlan, let client = pendingStartClient, !engine.isTornDown else { return }
+        guard resumePromptPosition != nil, !engine.isTornDown else { return }
+        if let context = offlineContext {
+            resumePromptPosition = nil
+            if let copy = context.copy, let store = context.store {
+                guard let current = store.currentLocalCopy(matching: copy) else {
+                    showOfflineUnavailable()
+                    return
+                }
+                let refreshed = OfflineContext(
+                    item: context.item,
+                    localURL: current.url,
+                    copy: current,
+                    store: store,
+                    knownDuration: context.knownDuration
+                )
+                offlineContext = refreshed
+                await startOfflinePlayback(context: refreshed, resume: resume)
+            } else {
+                await startOfflinePlayback(context: context, resume: resume)
+            }
+            return
+        }
+        guard let plan = pendingStartPlan, let client = pendingStartClient else { return }
         let knownDuration = pendingStartDuration
         resumePromptPosition = nil
         pendingStartPlan = nil
@@ -275,39 +308,183 @@ final class PlayerModel {
     }
 
     func retry(client: MarinerClient) async {
-        guard !engine.isTornDown else { return }
-        if let offlineItem, let offlineURL {
-            await loadOffline(item: offlineItem, localURL: offlineURL)
+        guard !engine.isTornDown, unavailableMessage == nil else { return }
+        if let context = offlineContext {
+            if let copy = context.copy, let store = context.store {
+                guard let current = store.currentLocalCopy(matching: copy) else {
+                    showOfflineUnavailable()
+                    return
+                }
+                await loadOffline(
+                    item: context.item,
+                    localURL: current.url,
+                    copy: current,
+                    savedState: store.localResume(for: current),
+                    resumeStore: store
+                )
+            } else {
+                await loadOffline(
+                    item: context.item,
+                    localURL: context.localURL,
+                    savedState: nil,
+                    resumeStore: nil
+                )
+            }
         } else {
             await load(itemId: itemId, client: client)
         }
     }
 
+    /// Explicit download playback never falls back to the network when its
+    /// saved copy is missing; it surfaces localized unavailability instead.
+    @discardableResult
+    func loadOffline(
+        itemId: String,
+        downloadID: String,
+        localURL: URL?,
+        downloads: DownloadsStore
+    ) async -> Bool {
+        guard let copy = downloads.localPlaybackCopy(for: itemId, downloadID: downloadID),
+              copy.url == localURL
+        else {
+            showOfflineUnavailable()
+            return false
+        }
+        let offlineItem = MediaItem(
+            id: itemId,
+            libraryId: "downloads",
+            title: copy.title,
+            favorited: false
+        )
+        await loadOffline(
+            item: offlineItem,
+            localURL: copy.url,
+            copy: copy,
+            savedState: copy.resume,
+            resumeStore: downloads
+        )
+        return unavailableMessage == nil
+    }
+
     /// Plays a locally saved copy without touching the network. The engine has
     /// no service and no client is retained, so observers, ticks, dismissal and
-    /// retries stay on the local file.
-    func loadOffline(item: MediaItem, localURL: URL) async {
+    /// retries stay on the local file. Saved local resume state uses the
+    /// default ask preferences because offline playback makes no preferences
+    /// request, and the shared planner prompt.
+    func loadOffline(
+        item: MediaItem,
+        localURL: URL,
+        copy: OfflinePlaybackCopy? = nil,
+        savedState: PlaybackState? = nil,
+        resumeStore: DownloadsStore? = nil
+    ) async {
         guard await prepare(itemId: item.id) != nil else { return }
-        offlineItem = item
-        offlineURL = localURL
+        settings = PlaybackPreferences()
+        let resolvedCopy: OfflinePlaybackCopy?
+        if let copy, let resumeStore {
+            guard let current = resumeStore.currentLocalCopy(matching: copy) else {
+                showOfflineUnavailable()
+                return
+            }
+            resolvedCopy = current
+        } else {
+            resolvedCopy = copy
+        }
+        let resolvedState: PlaybackState?
+        if let resolvedCopy, let resumeStore {
+            resolvedState = resumeStore.localResume(for: resolvedCopy)
+        } else {
+            resolvedState = savedState
+        }
+        let validState = resolvedState?.mediaItemId == item.id ? resolvedState : nil
+        let savedDuration = validState.flatMap {
+            $0.durationSeconds.isFinite && $0.durationSeconds > 0 ? $0.durationSeconds : nil
+        } ?? 0
+        let itemDuration = item.durationSeconds.flatMap {
+            $0.isFinite && $0 > 0 ? $0 : nil
+        } ?? 0
+        let context = OfflineContext(
+            item: item,
+            localURL: resolvedCopy?.url ?? localURL,
+            copy: resolvedCopy,
+            store: resumeStore,
+            knownDuration: max(savedDuration, itemDuration)
+        )
+        offlineContext = context
         self.item = item
         configureSystemIntegration()
+        let decision = PlaybackResumePlanner.decide(
+            savedState: validState,
+            mediaItemId: item.id,
+            knownDuration: context.knownDuration,
+            preferences: settings
+        )
+        if let prompt = decision.promptPosition {
+            resumePromptPosition = prompt
+            engine.presentResumePrompt(
+                position: decision.startPosition,
+                duration: context.knownDuration
+            )
+            return
+        }
+        await startOfflinePlayback(context: context, resume: decision.startPosition)
+    }
+
+    private func startOfflinePlayback(context: OfflineContext, resume: Double) async {
         await engine.startOffline(
-            url: localURL,
-            volume: Float(settings.defaultVolume) / 100
+            url: context.localURL,
+            volume: Float(settings.defaultVolume) / 100,
+            resume: resume,
+            knownDuration: context.knownDuration,
+            saveProgress: offlineProgressHandler(context: context)
         )
     }
 
-    /// Stops playback immediately and saves the final position, then releases
-    /// any server HLS session. Safe to call from `onDisappear`.
-    func tearDown() {
-        guard !engine.isTornDown else { return }
+    private func offlineProgressHandler(
+        context: OfflineContext
+    ) -> (@MainActor (Double, Double) async throws -> Void)? {
+        guard let copy = context.copy, let store = context.store else { return nil }
+        return { position, duration in
+            _ = await store.saveLocalResume(for: copy, position: position, duration: duration)
+        }
+    }
+
+    private func showOfflineUnavailable() {
         loadGeneration += 1
         clearOffer()
         cancelExtras()
         subtitleSession.reset(itemID: nil)
         _ = engine.tearDown()
         systemIntegration.stop()
+        engine.clearService()
+        client = nil
+        item = nil
+        plan = nil
+        markers = nil
+        trickplay = nil
+        nextUp = nil
+        nextUpDismissed = false
+        resumePromptPosition = nil
+        didFinish = false
+        pendingStartPlan = nil
+        pendingStartClient = nil
+        pendingStartDuration = 0
+        offlineContext = nil
+        itemId = ""
+        unavailableMessage = strings.player.offlineCopyUnavailable
+    }
+
+    /// Stops playback immediately and saves the final position, then releases
+    /// any server HLS session. Safe to call from `onDisappear`.
+    @discardableResult
+    func tearDown() -> Task<Void, Never>? {
+        guard !engine.isTornDown else { return nil }
+        loadGeneration += 1
+        cancelExtras()
+        subtitleSession.reset(itemID: nil)
+        let task = engine.tearDown()
+        systemIntegration.stop()
+        return task
     }
 
     // MARK: - Transport

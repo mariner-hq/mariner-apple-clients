@@ -1,8 +1,74 @@
 import Foundation
 
+struct OfflineResumeRecord: Codable, Sendable, Equatable {
+    static let currentVersion = 1
+
+    let version: Int
+    let downloadId: String
+    let mediaItemId: String
+    let positionSeconds: Double
+    let durationSeconds: Double
+    let completed: Bool
+    let updatedAt: Int
+
+    init(
+        downloadId: String,
+        mediaItemId: String,
+        positionSeconds: Double,
+        durationSeconds: Double,
+        completed: Bool,
+        updatedAt: Int
+    ) {
+        version = Self.currentVersion
+        self.downloadId = downloadId
+        self.mediaItemId = mediaItemId
+        self.positionSeconds = positionSeconds
+        self.durationSeconds = durationSeconds
+        self.completed = completed
+        self.updatedAt = updatedAt
+    }
+
+    var isValid: Bool {
+        version == Self.currentVersion
+            && !downloadId.isEmpty
+            && !mediaItemId.isEmpty
+            && positionSeconds.isFinite
+            && durationSeconds.isFinite
+            && durationSeconds > 0
+            && positionSeconds >= 0
+            && positionSeconds <= durationSeconds
+            && updatedAt >= 0
+    }
+
+    var playbackState: PlaybackState {
+        PlaybackState(
+            mediaItemId: mediaItemId,
+            positionSeconds: positionSeconds,
+            durationSeconds: durationSeconds,
+            completed: completed,
+            updatedAt: updatedAt
+        )
+    }
+}
+
 struct OfflineCopy: Sendable {
     let item: DownloadItem
     let url: URL
+    var resume: OfflineResumeRecord?
+    let generation: UUID
+}
+
+struct StaleOfflineCopy: Error, Equatable {}
+
+/// Opaque account-local capability for one saved rendition. The generation
+/// fences resume writes after deletion or replacement of the same download id.
+public struct OfflinePlaybackCopy: Sendable, Equatable {
+    public let itemID: String
+    public let downloadID: String
+    public let url: URL
+    public let title: String
+    public let resume: PlaybackState?
+    let generation: UUID
 }
 
 /// All filesystem operations for a session run here, without suspension between
@@ -33,9 +99,13 @@ actor OfflineRepository {
     private let userID: String?
     private let manager = FileManager.default
     private var closed = false
+    private var generations: [String: UUID] = [:]
 
     private static let transactionPrefix = ".txn-"
     private static let stagePrefix = ".stage-"
+    private static let resumePrefix = "resume_"
+    private static let resumeSuffix = ".json"
+    private static let resumeStagePrefix = ".resume-"
     private static let manifestName = "manifest.json"
     private static let preparedMarker = "prepared"
     private static let committedMarker = "committed"
@@ -89,6 +159,7 @@ actor OfflineRepository {
 
     func purge() -> Bool {
         closed = true
+        generations.removeAll()
         do {
             let parent = directory.deletingLastPathComponent()
             guard try Disk.exists(parent) else { return true }
@@ -110,11 +181,16 @@ actor OfflineRepository {
 
     func restore() throws -> [OfflineCopy] {
         try prepare()
+        generations.removeAll()
         var copies: [OfflineCopy] = []
         for folder in try children(directory) where Disk.isDirectory(folder) {
             try Task.checkCancellation()
             try recoverTransactions(in: folder)
             let files = try children(folder)
+            for url in files where Self.isOwnedResumeStageName(url.lastPathComponent) && isRegularFile(url) {
+                try Disk.remove(url)
+            }
+            var owned: [(item: DownloadItem, url: URL)] = []
             for url in files {
                 if Self.isOwnedStageName(url.lastPathComponent), isRegularFile(url) {
                     try Disk.remove(url)
@@ -133,10 +209,46 @@ actor OfflineRepository {
                     item = old
                 }
                 try Disk.protect(url)
-                copies.append(OfflineCopy(item: item, url: url))
+                owned.append((item, url))
+            }
+            let validDigests = Set(owned.map { Disk.digest($0.item.id) })
+            for url in files where Self.resumeDigest(of: url.lastPathComponent) != nil {
+                guard isRegularFile(url) else { continue }
+                if let digest = Self.resumeDigest(of: url.lastPathComponent),
+                   !validDigests.contains(digest) {
+                    try Disk.remove(url)
+                }
+            }
+            for entry in owned {
+                let resume = readResume(
+                    downloadId: entry.item.id,
+                    itemId: entry.item.mediaItemId,
+                    in: folder
+                )
+                let generation = UUID()
+                generations[entry.item.id] = generation
+                copies.append(OfflineCopy(
+                    item: entry.item,
+                    url: entry.url,
+                    resume: resume,
+                    generation: generation
+                ))
             }
         }
         return copies.sorted { $0.item.createdAt > $1.item.createdAt }
+    }
+
+    private func readResume(downloadId: String, itemId: String, in folder: URL) -> OfflineResumeRecord? {
+        let url = folder.appendingPathComponent(Self.resumeFileName(for: downloadId))
+        guard let size = Disk.fileSize(url), size < 65_536,
+              let data = try? Data(contentsOf: url),
+              let record = try? JSONDecoder().decode(OfflineResumeRecord.self, from: data),
+              record.isValid,
+              record.downloadId == downloadId,
+              record.mediaItemId == itemId
+        else { return nil }
+        try? Disk.protect(url)
+        return record
     }
 
     private func ownedItem(record: URL, media: URL, size: Int, in folder: URL) -> DownloadItem? {
@@ -174,6 +286,50 @@ actor OfflineRepository {
 
     nonisolated static func fileName(_ item: DownloadItem) -> String {
         "copy_\(Disk.digest(item.id)).\(item.fileExtension)"
+    }
+
+    nonisolated static func resumeFileName(for downloadId: String) -> String {
+        "\(resumePrefix)\(Disk.digest(downloadId))\(resumeSuffix)"
+    }
+
+    /// Atomically replaces one download id's protected resume entry. A crash
+    /// before the rename leaves the previous valid entry intact; a leftover
+    /// staging file is ignored and removed on reopen.
+    @discardableResult
+    func saveResume(_ record: OfflineResumeRecord, copy: OfflineCopy) throws -> OfflineResumeRecord {
+        guard !closed else { throw CancellationError() }
+        guard generations[copy.item.id] == copy.generation else { throw StaleOfflineCopy() }
+        guard record.isValid,
+              record.downloadId == copy.item.id,
+              record.mediaItemId == copy.item.mediaItemId
+        else { throw MarinerError.invalidResponse }
+        guard Disk.isDirectory(directory) else { throw MarinerError.invalidResponse }
+        let folder = copy.url.deletingLastPathComponent()
+        guard folder.deletingLastPathComponent().standardizedFileURL.path
+                == directory.standardizedFileURL.path,
+              folder.lastPathComponent == Disk.storageName(copy.item.mediaItemId),
+              Disk.isDirectory(folder),
+              isRegularFile(copy.url),
+              DownloadItem.isMediaExtension(copy.url.pathExtension)
+        else { throw MarinerError.invalidResponse }
+        try recoverTransactions(in: folder)
+        try removeResumeStageOrphans(in: folder)
+        let destination = folder.appendingPathComponent(Self.resumeFileName(for: record.downloadId))
+        if try Disk.exists(destination), !isRegularFile(destination) {
+            throw MarinerError.invalidResponse
+        }
+        let data = try JSONEncoder().encode(record)
+        guard !data.isEmpty, data.count < 65_536 else { throw MarinerError.invalidResponse }
+        let temporary = folder.appendingPathComponent(Self.resumeStagePrefix + UUID().uuidString)
+        defer { try? Disk.remove(temporary) }
+        try data.write(to: temporary, options: .atomic)
+        guard isRegularFile(temporary), Disk.fileSize(temporary) == data.count else {
+            throw MarinerError.invalidResponse
+        }
+        try Disk.protect(temporary)
+        try move(temporary, to: destination)
+        try Disk.protect(destination)
+        return record
     }
 
     func commit(_ staged: URL, item: DownloadItem) throws -> OfflineCopy {
@@ -237,16 +393,36 @@ actor OfflineRepository {
         } catch {
             MarinerLog.downloads.error("Offline replacement cleanup incomplete")
         }
-        return OfflineCopy(item: item, url: folder.appendingPathComponent(destination))
+        let resume = readResume(downloadId: item.id, itemId: item.mediaItemId, in: folder)
+        let generation = UUID()
+        generations[item.id] = generation
+        return OfflineCopy(
+            item: item,
+            url: folder.appendingPathComponent(destination),
+            resume: resume,
+            generation: generation
+        )
     }
 
     func delete(_ copy: OfflineCopy) throws {
         guard !closed, Disk.isDirectory(directory) else { throw CancellationError() }
+        if let current = generations[copy.item.id], current != copy.generation {
+            throw StaleOfflineCopy()
+        }
         let folder = copy.url.deletingLastPathComponent()
         guard Disk.isDirectory(folder) else { throw MarinerError.invalidResponse }
         try recoverTransactions(in: folder)
+        let resume = folder.appendingPathComponent(Self.resumeFileName(for: copy.item.id))
+        if try Disk.exists(resume), !isRegularFile(resume) {
+            throw MarinerError.invalidResponse
+        }
+        try removeStageOrphans(in: folder)
         try Disk.remove(copy.url)
         try Disk.remove(copy.url.deletingPathExtension().appendingPathExtension("json"))
+        if try Disk.exists(resume) {
+            try Disk.remove(resume)
+        }
+        generations[copy.item.id] = nil
         if try children(folder).allSatisfy({ $0.lastPathComponent == "title.txt" }) {
             try Disk.remove(folder)
         }
@@ -428,7 +604,17 @@ actor OfflineRepository {
 
     private func removeStageOrphans(in folder: URL) throws {
         for entry in try children(folder) {
-            if Self.isOwnedStageName(entry.lastPathComponent), isRegularFile(entry) {
+            let name = entry.lastPathComponent
+            if (Self.isOwnedStageName(name) || Self.isOwnedResumeStageName(name)),
+               isRegularFile(entry) {
+                try Disk.remove(entry)
+            }
+        }
+    }
+
+    private func removeResumeStageOrphans(in folder: URL) throws {
+        for entry in try children(folder) where Self.isOwnedResumeStageName(entry.lastPathComponent) {
+            if isRegularFile(entry) {
                 try Disk.remove(entry)
             }
         }
@@ -480,6 +666,25 @@ actor OfflineRepository {
         guard name.hasPrefix(stagePrefix) else { return false }
         let id = String(name.dropFirst(stagePrefix.count))
         return UUID(uuidString: id) != nil
+    }
+
+    private nonisolated static func isOwnedResumeStageName(_ name: String) -> Bool {
+        guard name.hasPrefix(resumeStagePrefix) else { return false }
+        let id = String(name.dropFirst(resumeStagePrefix.count))
+        return UUID(uuidString: id) != nil
+    }
+
+    private nonisolated static func resumeDigest(of name: String) -> String? {
+        guard name.hasPrefix(resumePrefix), name.hasSuffix(resumeSuffix) else { return nil }
+        let start = name.index(name.startIndex, offsetBy: resumePrefix.count)
+        let end = name.index(name.endIndex, offsetBy: -resumeSuffix.count)
+        guard start <= end else { return nil }
+        let digest = String(name[start..<end])
+        guard digest.count == 64,
+              digest.unicodeScalars.allSatisfy({
+                  (48...57).contains($0.value) || (97...102).contains($0.value)
+              }) else { return nil }
+        return digest
     }
 
     private nonisolated static func isValid(plan: TransactionPlan) -> Bool {
