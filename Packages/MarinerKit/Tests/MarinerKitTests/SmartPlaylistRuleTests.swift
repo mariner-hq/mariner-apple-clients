@@ -738,7 +738,7 @@ struct CollectionDetailStateTests {
         let toggled = await store.toggle(target: .item("m1"), collection: collection, client: mariner)
         #expect(!toggled)
         #expect(store.mutationError == "toggle rejected")
-        #expect(store.errorMessage == nil)
+        #expect(store.errorMessage == "toggle rejected")
         #expect(store.collections.map(\.id) == ["c1"])
         #expect(!store.isMutating && store.authExpired == false)
 
@@ -749,7 +749,7 @@ struct CollectionDetailStateTests {
         let duplicate = await emptyStore.create(name: "Duplicate", client: mariner)
         #expect(duplicate == nil)
         #expect(emptyStore.mutationError == "name taken")
-        #expect(emptyStore.errorMessage == nil)
+        #expect(emptyStore.errorMessage == "name taken")
         #expect(emptyStore.collections.isEmpty)
 
         stub.setHandler { _ in .init(status: 201, json: #"{"id":"c2","name":"Fresh","item_count":0}"#) }
@@ -769,7 +769,7 @@ struct CollectionDetailStateTests {
         let failedAdd = await store.createAndAdd(name: "Broken", target: .item("m9"), client: mariner)
         #expect(failedAdd == nil)
         #expect(store.mutationError == "add rejected")
-        #expect(store.errorMessage == nil)
+        #expect(store.errorMessage == "add rejected")
         #expect(store.collections.contains { $0.id == "c3" })
 
         stub.setHandler { _ in .init(status: 401, json: unauthorizedJSON) }

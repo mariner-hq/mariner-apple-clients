@@ -209,12 +209,7 @@ public final class CollectionsStore {
     }
 
     private func captureMutationFailure<Value: Sendable>(_ outcome: StoreOutcome<Value>) {
-        if outcome.isUnauthorized {
-            mutationError = nil
-        } else {
-            mutationError = loadState.errorMessage
-            loadState.errorMessage = nil
-        }
+        mutationError = outcome.isUnauthorized ? nil : loadState.errorMessage
     }
 
     private func record(_ mutation: Mutation) {

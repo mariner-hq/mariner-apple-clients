@@ -74,6 +74,11 @@ struct CollectionsOverviewScreen: View {
     }
 
     private var combinedError: String? {
+        // Mutation failures stay inline beside the empty state or populated
+        // rows; only a failed initial/load fetch replaces the screen.
+        if collectionsStore.mutationError != nil || playlistsStore.mutationError != nil {
+            return nil
+        }
         switch mode {
         case .all:
             if collectionsStore.collections.isEmpty, let error = collectionsStore.errorMessage {

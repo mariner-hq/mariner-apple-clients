@@ -505,7 +505,12 @@ preserve populated rows across refresh errors and require delete confirmation.
 
 `Packages/MarinerKit/Localization/catalog.json` is the single source of truth
 for all six typed catalogues; `scripts/localization/generate.py` generates the
-`AppStrings<Locale>.swift` files and the guards gate fails if they drift.
+`AppStrings<Locale>` root objects, their `Sections`/`SectionsMore` section
+constants, the `AppStrings` root and nested section type declarations, and the
+guards gate fails if any generated file drifts. Formatting helpers and feature
+extensions stay hand-written in `AppStringsFormatting.swift` and feature
+`AppStrings*.swift` extensions so generated files stay within the module-size
+budget.
 
 `LocaleModels` mirrors the server's locale boot payload and resolution rules:
 profile override, then weighted device `Accept-Language`, then server default,
