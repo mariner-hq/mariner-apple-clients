@@ -496,7 +496,11 @@ struct CastCrewSectionView: View {
                 crewRowContent(member)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(strings.openPerson(member.name))
+            .accessibilityLabel(
+                [strings.openPerson(member.name), member.job.trimmedNonEmpty]
+                    .compactMap { $0 }
+                    .joined(separator: ", ")
+            )
         } else {
             crewRowContent(member)
                 .accessibilityElement(children: .combine)

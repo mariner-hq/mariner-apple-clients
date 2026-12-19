@@ -160,7 +160,7 @@ struct ItemDetailMetadataTests {
         #expect(MediaFormatting.containerLabel(path: "/media/file.") == nil)
         #expect(MediaFormatting.containerLabel(path: nil) == nil)
 
-        #expect(MediaFormatting.currencyText(15_000_000, locale: en) == "$15M")
+        #expect(MediaFormatting.currencyText(15_000_000, locale: en) == "$15.0M")
         #expect(MediaFormatting.currencyText(2_500, locale: en) == "$2,500")
         #expect(MediaFormatting.currencyText(123_456, locale: en) == "$123,456")
         #expect(MediaFormatting.currencyText(nil, locale: en) == nil)

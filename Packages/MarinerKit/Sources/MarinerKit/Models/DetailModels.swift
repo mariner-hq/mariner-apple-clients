@@ -403,7 +403,7 @@ public enum MediaFormatting {
             return value.formatted(
                 .currency(code: "USD")
                     .notation(.compactName)
-                    .precision(.fractionLength(0...1))
+                    .precision(.fractionLength(1))
                     .locale(locale)
             )
         }
