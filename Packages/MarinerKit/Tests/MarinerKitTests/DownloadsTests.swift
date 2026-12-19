@@ -959,6 +959,75 @@ struct OfflineLifecycleTests {
         #expect(FileManager.default.fileExists(atPath: resumeURL(for: new.id, in: folder).path))
     }
 
+    @Test("delete and resave of the same download id fences stale resume writers")
+    func offlineResumeStaleWriter() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let old = try ready(media: "m1", id: "d1", title: "Old", bytes: 5)
+        let client = MarinerClient(baseURL: try #require(URL(string: "https://example.test")))
+        let oldStore = DownloadsStore(directory: root, userID: "u1") { _, _ in
+            let url = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            try Data("old!!".utf8).write(to: url)
+            return url
+        }
+        await oldStore.restoreLocalCopies()
+        await oldStore.save(old, client: client)
+        let oldCopy = try #require(oldStore.localPlaybackCopy(for: "m1", downloadID: "d1"))
+        #expect(await oldStore.saveLocalResume(for: oldCopy, position: 40, duration: 100))
+        await oldStore.delete(old, client: client)
+        #expect(oldStore.localPlaybackCopy(for: "m1", downloadID: "d1") == nil)
+        #expect(oldStore.localResume(for: oldCopy) == nil)
+
+        let resaved = try ready(media: "m1", id: "d1", title: "Resaved", bytes: 9)
+        let newStore = DownloadsStore(directory: root, userID: "u1") { _, _ in
+            let url = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            try Data("new-video".utf8).write(to: url)
+            return url
+        }
+        await newStore.restoreLocalCopies()
+        await newStore.save(resaved, client: client)
+        let newCopy = try #require(newStore.localPlaybackCopy(for: "m1", downloadID: "d1"))
+        #expect(newCopy.downloadID == oldCopy.downloadID)
+        #expect(newCopy.url == oldCopy.url)
+        #expect(newCopy.resume == nil)
+        #expect(newCopy.generation != oldCopy.generation)
+        #expect(!(await oldStore.saveLocalResume(for: oldCopy, position: 70, duration: 100)))
+        #expect(!(await newStore.saveLocalResume(for: oldCopy, position: 70, duration: 100)))
+        #expect(newStore.localResume(for: newCopy) == nil)
+        #expect(await newStore.saveLocalResume(for: newCopy, position: 20, duration: 100))
+        #expect(!(await newStore.saveLocalResume(for: oldCopy, position: 80, duration: 100)))
+        #expect(newStore.localResume(for: newCopy)?.positionSeconds == 20)
+        #expect(newStore.localResume(for: oldCopy) == nil)
+        let reopened = try await OfflineRepository(directory: root, userID: "u1").restore()
+        #expect(reopened.map(\.item) == [resaved])
+        #expect(reopened.first?.resume?.positionSeconds == 20)
+    }
+
+    @Test("repository generation rejects stale resume writes and deletes after replacement")
+    func repositoryStaleGeneration() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let repository = OfflineRepository(directory: root, userID: "u1")
+        let old = try ready(media: "m1", id: "d1", title: "Old", bytes: 5)
+        let oldCopy = try await repository.commit(staged("old!!"), item: old)
+        _ = try await repository.delete(oldCopy)
+        let replacement = try ready(media: "m1", id: "d1", title: "New", bytes: 9)
+        let newCopy = try await repository.commit(staged("new-video"), item: replacement)
+        #expect(newCopy.url == oldCopy.url)
+        #expect(newCopy.generation != oldCopy.generation)
+        let record = OfflineResumeRecord(
+            downloadId: "d1", mediaItemId: "m1",
+            positionSeconds: 60, durationSeconds: 100, completed: false, updatedAt: 1
+        )
+        await #expect(throws: StaleOfflineCopy.self) {
+            try await repository.saveResume(record, copy: oldCopy)
+        }
+        await #expect(throws: StaleOfflineCopy.self) {
+            try await repository.delete(oldCopy)
+        }
+        let restored = try await repository.restore()
+        #expect(restored.map(\.item) == [replacement])
+        #expect(restored.first?.resume == nil)
+    }
+
     @Test("offline resume stays isolated between accounts with the same item and download id")
     func offlineResumeAccountIsolation() async throws {
         defer { try? FileManager.default.removeItem(at: root) }

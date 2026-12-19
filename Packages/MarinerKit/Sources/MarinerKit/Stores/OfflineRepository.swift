@@ -54,7 +54,21 @@ struct OfflineResumeRecord: Codable, Sendable, Equatable {
 struct OfflineCopy: Sendable {
     let item: DownloadItem
     let url: URL
-    let resume: OfflineResumeRecord?
+    var resume: OfflineResumeRecord?
+    let generation: UUID
+}
+
+struct StaleOfflineCopy: Error, Equatable {}
+
+/// Opaque account-local capability for one saved rendition. The generation
+/// fences resume writes after deletion or replacement of the same download id.
+public struct OfflinePlaybackCopy: Sendable, Equatable {
+    public let itemID: String
+    public let downloadID: String
+    public let url: URL
+    public let title: String
+    public let resume: PlaybackState?
+    let generation: UUID
 }
 
 /// All filesystem operations for a session run here, without suspension between
@@ -85,6 +99,7 @@ actor OfflineRepository {
     private let userID: String?
     private let manager = FileManager.default
     private var closed = false
+    private var generations: [String: UUID] = [:]
 
     private static let transactionPrefix = ".txn-"
     private static let stagePrefix = ".stage-"
@@ -144,6 +159,7 @@ actor OfflineRepository {
 
     func purge() -> Bool {
         closed = true
+        generations.removeAll()
         do {
             let parent = directory.deletingLastPathComponent()
             guard try Disk.exists(parent) else { return true }
@@ -165,6 +181,7 @@ actor OfflineRepository {
 
     func restore() throws -> [OfflineCopy] {
         try prepare()
+        generations.removeAll()
         var copies: [OfflineCopy] = []
         for folder in try children(directory) where Disk.isDirectory(folder) {
             try Task.checkCancellation()
@@ -208,7 +225,14 @@ actor OfflineRepository {
                     itemId: entry.item.mediaItemId,
                     in: folder
                 )
-                copies.append(OfflineCopy(item: entry.item, url: entry.url, resume: resume))
+                let generation = UUID()
+                generations[entry.item.id] = generation
+                copies.append(OfflineCopy(
+                    item: entry.item,
+                    url: entry.url,
+                    resume: resume,
+                    generation: generation
+                ))
             }
         }
         return copies.sorted { $0.item.createdAt > $1.item.createdAt }
@@ -274,6 +298,7 @@ actor OfflineRepository {
     @discardableResult
     func saveResume(_ record: OfflineResumeRecord, copy: OfflineCopy) throws -> OfflineResumeRecord {
         guard !closed else { throw CancellationError() }
+        guard generations[copy.item.id] == copy.generation else { throw StaleOfflineCopy() }
         guard record.isValid,
               record.downloadId == copy.item.id,
               record.mediaItemId == copy.item.mediaItemId
@@ -369,15 +394,19 @@ actor OfflineRepository {
             MarinerLog.downloads.error("Offline replacement cleanup incomplete")
         }
         let resume = readResume(downloadId: item.id, itemId: item.mediaItemId, in: folder)
+        let generation = UUID()
+        generations[item.id] = generation
         return OfflineCopy(
             item: item,
             url: folder.appendingPathComponent(destination),
-            resume: resume
+            resume: resume,
+            generation: generation
         )
     }
 
     func delete(_ copy: OfflineCopy) throws {
         guard !closed, Disk.isDirectory(directory) else { throw CancellationError() }
+        guard generations[copy.item.id] == copy.generation else { throw StaleOfflineCopy() }
         let folder = copy.url.deletingLastPathComponent()
         guard Disk.isDirectory(folder) else { throw MarinerError.invalidResponse }
         try recoverTransactions(in: folder)
@@ -389,6 +418,7 @@ actor OfflineRepository {
             guard isRegularFile(resume) else { throw MarinerError.invalidResponse }
             try Disk.remove(resume)
         }
+        generations[copy.item.id] = nil
         if try children(folder).allSatisfy({ $0.lastPathComponent == "title.txt" }) {
             try Disk.remove(folder)
         }

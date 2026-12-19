@@ -734,13 +734,15 @@ public final class PlaybackEngine {
     private func recordProgress(final: Bool) -> Task<Void, Never>? {
         // Local copies persist only through their injected local writer and
         // never report progress to the server, including ticks, ending,
-        // teardown and replacement. Online reporting is unchanged.
-        guard recordsProgress, duration > 0, !itemId.isEmpty else { return nil }
+        // teardown and replacement. Online reporting is unchanged. A resume
+        // prompt has no installed source yet, so dismissing it must not issue
+        // a progress write for the unplayed saved position.
+        guard recordsProgress, let source, duration > 0, !itemId.isEmpty else { return nil }
         let position = position
         let duration = duration
         let save: @MainActor () async throws -> Void
         let unauthorized: @MainActor () -> Void
-        if source?.kind == .offline {
+        if source.kind == .offline {
             guard let offlineProgressHandler else { return nil }
             save = { try await offlineProgressHandler(position, duration) }
             unauthorized = {}

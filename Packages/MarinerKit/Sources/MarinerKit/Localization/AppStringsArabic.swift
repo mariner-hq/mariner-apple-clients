@@ -393,6 +393,7 @@ extension AppStrings {
             preparingAccessibility: "جارٍ تجهيز التشغيل",
             bufferingAccessibility: "جارٍ التحميل المؤقت",
             couldNotPlay: "تعذّر تشغيل هذا العنوان",
+            offlineCopyUnavailable: "لم تعد هذه النسخة المحملة متاحة. قم بتنزيلها مرة أخرى للمشاهدة دون اتصال.",
             directPlay: "تشغيل مباشر",
             adaptiveStream: "بث متكيف",
             playbackModeFormat: "وضع التشغيل: %@",

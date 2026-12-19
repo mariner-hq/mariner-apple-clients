@@ -43,6 +43,8 @@ struct PlayerView: View {
                     onTogglePiP: pip.isSupported ? { pip.toggle() } : nil,
                     isPiPActive: pip.isActive
                 )
+            case let .unavailable(message):
+                unavailableOverlay(message: message)
             case .ready:
                 subtitleOverlay
                 if model.isBuffering {
@@ -65,23 +67,28 @@ struct PlayerView: View {
         .task(id: itemId) {
             await downloads.restoreLocalCopies()
             guard !Task.isCancelled, !downloads.isInvalidated else { return }
-            if let localURL = downloads.localURL(for: itemId, downloadID: downloadID) {
-                let title = downloads.localTitle(for: itemId, downloadID: downloadID)
-                let localDownloadID = downloads.localDownloadID(for: itemId, downloadID: downloadID)
-                let savedState = localDownloadID.flatMap {
-                    downloads.localResume(for: $0, itemID: itemId)
-                }
+            if let downloadID {
+                let localURL = downloads.localURL(for: itemId, downloadID: downloadID)
+                await model.loadOffline(
+                    itemId: itemId,
+                    downloadID: downloadID,
+                    localURL: localURL,
+                    downloads: downloads
+                )
+            } else if let localURL = downloads.localURL(for: itemId, downloadID: nil),
+                      let copy = downloads.localPlaybackCopy(for: itemId, downloadID: nil),
+                      copy.url == localURL {
                 let offlineItem = MediaItem(
                     id: itemId,
                     libraryId: "downloads",
-                    title: title,
+                    title: copy.title,
                     favorited: false
                 )
                 await model.loadOffline(
                     item: offlineItem,
                     localURL: localURL,
-                    downloadID: localDownloadID,
-                    savedState: savedState,
+                    copy: copy,
+                    savedState: copy.resume,
                     resumeStore: downloads
                 )
             } else {
@@ -339,6 +346,31 @@ struct PlayerView: View {
                 .fill(panelFill)
         )
         .padding(.horizontal, layout.density.detailSpacing)
+    }
+
+    private func unavailableOverlay(message: String) -> some View {
+        VStack(spacing: 14) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(MarinerTypography.iconHero)
+                .foregroundStyle(MarinerPalette.warning)
+            Text(strings.player.couldNotPlay)
+                .font(.headline)
+                .foregroundStyle(MarinerPalette.textFoam)
+            Text(message)
+                .font(.subheadline)
+                .foregroundStyle(MarinerPalette.textMuted)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            Button(strings.common.close, action: close)
+                .buttonStyle(SecondaryButtonStyle())
+        }
+        .padding(layout.density.detailSpacing)
+        .frame(maxWidth: 360)
+        .background(
+            RoundedRectangle(cornerRadius: MarinerRadius.large, style: .continuous)
+                .fill(panelFill)
+        )
+        .accessibilityElement(children: .contain)
     }
 
     private var panelFill: Color {

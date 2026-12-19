@@ -664,6 +664,25 @@ struct PlaybackEngineTests {
         #expect(!engine.authExpired)
     }
 
+    @Test("dismissing a resume prompt issues no server or local progress write")
+    func resumePromptDismissalNoWrite() async throws {
+        let (engine, _, service) = makeEngine(recordsProgress: true)
+        service.streamURLResult = directURL
+        await engine.prepareForLoad(itemId: "m1")
+        engine.presentResumePrompt(position: 120, duration: 600)
+        let teardown = engine.tearDown()
+        await teardown?.value
+        #expect(service.savedStates.isEmpty)
+        #expect(engine.position == 120)
+
+        let (replacement, _, replacementService) = makeEngine(recordsProgress: true)
+        await replacement.prepareForLoad(itemId: "m1")
+        replacement.presentResumePrompt(position: 120, duration: 600)
+        await replacement.prepareForLoad(itemId: "m2")
+        #expect(replacementService.savedStates.isEmpty)
+        #expect(replacement.position == 0)
+    }
+
     @Test("offline start falls back to the saved known duration and skips seeking at zero")
     func offlineKnownDurationFallback() async throws {
         let (engine, player, service) = makeEngine(recordsProgress: true)

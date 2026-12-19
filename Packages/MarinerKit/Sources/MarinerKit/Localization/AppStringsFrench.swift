@@ -393,6 +393,7 @@ extension AppStrings {
             preparingAccessibility: "Préparation de la lecture",
             bufferingAccessibility: "Mise en mémoire tampon",
             couldNotPlay: "Impossible de lire ce titre",
+            offlineCopyUnavailable: "Cette copie téléchargée n'est plus disponible. Téléchargez-la à nouveau pour regarder hors ligne.",
             directPlay: "Lecture directe",
             adaptiveStream: "Flux adaptatif",
             playbackModeFormat: "Mode de lecture : %@",

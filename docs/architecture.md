@@ -289,11 +289,15 @@ events, the stream ends with an error so the room can refresh its snapshot.
 playback runs without a configured playback service: lifecycle changes,
 dismissal, retries, periodic time ticks and end events never read or write
 server progress or issue media requests, and a local session cannot mark the
-account expired. Offline playback applies the same resume planner, prompt and
-preferences to a durable local position scoped to the exact saved download id;
-progress ticks and final positions persist locally through the account
-repository and never reach server progress. Online playback keeps serialized
-throttled reporting and resume state.
+account expired. Offline playback makes no preferences request and evaluates
+the shared resume planner with the default ask behaviour and prompt, applying
+it to a durable local position scoped to the exact saved download id; saved
+state for another media item is ignored. Progress ticks and final positions
+persist locally through the account repository and never reach server progress,
+and dismissing a resume prompt before playback starts issues no write. Explicit
+download playback with a missing copy shows localized unavailability with a
+close exit instead of falling back to online playback or retry. Online playback
+keeps serialized throttled reporting and resume state.
 Background audio is enabled by `UIBackgroundModes = audio` in `Info.plist`;
 PiP/AirPlay/remote behavior requires physical-device checks.
 
@@ -312,10 +316,11 @@ download id inside the same account directory. Resume reads ignore missing,
 legacy or malformed entries; writes replace atomically, leave the previous
 entry intact if interrupted and clean up leftover staging files on reopen.
 Deleting one rendition removes only its resume, same-id replacement preserves
-it, and purge or sign-out removes all entries. A retired store or closed
-repository rejects late resume writes so a delayed player callback cannot
-recreate files. Files use backup exclusion and, on iOS, protection until first
-authentication. Expiry invalidates work; explicit sign-out also purges copies
+it, and purge or sign-out removes all entries. A per-copy generation capability
+fences resume writers after deletion or resave of the same download id on write
+and after the repository await, while a retired store or closed repository
+rejects late resume writes so a delayed player callback cannot recreate files.
+Files use backup exclusion and, on iOS, protection until first authentication. Expiry invalidates work; explicit sign-out also purges copies
 and offers retry if removal fails. UI callbacks identify the originating
 client so an earlier login cannot expire the current session. A pending
 Keychain deletion blocks stale restore.
