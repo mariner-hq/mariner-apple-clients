@@ -36,11 +36,28 @@ private func showWithSeasonsJSON(
 }
 
 private func episodeItemsJSON(_ episodes: [(id: String, missing: Bool)], total: Int) -> String {
+    episodePageJSON(offset: 0, total: total, episodes: episodes)
+}
+
+private func episodePageJSON(
+    offset: Int,
+    total: Int,
+    episodes: [(id: String, missing: Bool)],
+    limit: Int = 100
+) -> String {
     let items = episodes.map { episode in
         let missing = episode.missing ? #","missing_since":1700000000"# : ""
         return #"{"id":"\#(episode.id)","library_id":"lib","title":"\#(episode.id)","episode_number":1,"favorited":false\#(missing)}"#
     }.joined(separator: ",")
-    return #"{"items":[\#(items)],"total":\#(total),"offset":0,"limit":100,"next_cursor":null}"#
+    return #"{"items":[\#(items)],"total":\#(total),"offset":\#(offset),"limit":\#(limit),"next_cursor":null}"#
+}
+
+private func queryOffset(_ request: URLRequest) -> Int {
+    guard let url = request.url,
+          let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+          let raw = components.queryItems?.first(where: { $0.name == "offset" })?.value
+    else { return -1 }
+    return Int(raw) ?? -1
 }
 
 private let unavailableJSON = #"{"code":"unavailable","message":"item busy"}"#
@@ -1193,6 +1210,164 @@ struct DetailStateStoreTests {
         #expect(store.firstPlayableEpisode?.id == "e1")
         #expect(store.authExpired)
         #expect(store.errorMessage == nil)
+    }
+
+    @Test("ShowDetailStore pages past missing episodes in a long season")
+    func showFirstPlayablePagesLongSeason() async {
+        let log = RequestLog()
+        let itemPath = "/api/v1/seasons/sea1/items"
+        let missing = (1...100).map { (id: "missing-\($0)", missing: true) }
+        let stub = StubSession { request in
+            log.append(request)
+            let path = request.url?.path ?? ""
+            if path == "/api/v1/shows/s1" {
+                return .init(json: showWithSeasonsJSON("s1", seasonIds: ["sea1"]))
+            }
+            if path == itemPath {
+                switch queryOffset(request) {
+                case 0:
+                    return .init(json: episodePageJSON(
+                        offset: 0,
+                        total: 101,
+                        episodes: missing
+                    ))
+                case 100:
+                    return .init(json: episodePageJSON(
+                        offset: 100,
+                        total: 101,
+                        episodes: [(id: "e101", missing: false)]
+                    ))
+                default:
+                    return .init(status: 422, json: invalidJSON)
+                }
+            }
+            return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+        }
+        defer { stub.invalidate() }
+        let store = ShowDetailStore()
+        await store.load(showId: "s1", client: client(stub))
+
+        #expect(store.state.value?.show.id == "s1")
+        #expect(store.state.value?.seasons.map(\.id) == ["sea1"])
+        #expect(store.firstPlayableEpisode?.id == "e101")
+        #expect(store.errorMessage == nil && !store.authExpired && !store.isLoading)
+        let itemRequests = log.requests.filter { $0.url?.path == itemPath }
+        #expect(itemRequests.map(queryOffset) == [0, 100])
+        #expect(itemRequests.allSatisfy { request in
+            guard let url = request.url,
+                  let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+            else { return false }
+            return components.queryItems?.first(where: { $0.name == "limit" })?.value == "100"
+        })
+    }
+
+    @Test("ShowDetailStore keeps detail and retries a failed later episode page")
+    func showFirstPlayableLaterPageFailure() async {
+        let log = RequestLog()
+        let itemPath = "/api/v1/seasons/sea1/items"
+        let missing = (1...100).map { (id: "missing-\($0)", missing: true) }
+        let stub = StubSession { request in
+            log.append(request)
+            let path = request.url?.path ?? ""
+            if path == "/api/v1/shows/s1" {
+                return .init(json: showWithSeasonsJSON("s1", title: "Harbor Lights", seasonIds: ["sea1"]))
+            }
+            if path == itemPath {
+                let offset = queryOffset(request)
+                if offset == 0 {
+                    return .init(json: episodePageJSON(
+                        offset: 0,
+                        total: 101,
+                        episodes: missing
+                    ))
+                }
+                if offset == 100 {
+                    let attempt = log.requests.filter {
+                        $0.url?.path == itemPath && queryOffset($0) == 100
+                    }.count
+                    if attempt == 1 {
+                        return .init(status: 422, json: #"{"code":"invalid","message":"episodes busy"}"#)
+                    }
+                    return .init(json: episodePageJSON(
+                        offset: 100,
+                        total: 101,
+                        episodes: [(id: "e101", missing: false)]
+                    ))
+                }
+            }
+            return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+        }
+        defer { stub.invalidate() }
+        let store = ShowDetailStore()
+        let mariner = client(stub)
+        await store.load(showId: "s1", client: mariner)
+
+        #expect(store.state.value?.show.displayTitle == "Harbor Lights")
+        #expect(store.state.value?.seasons.map(\.id) == ["sea1"])
+        #expect(store.firstPlayableEpisode == nil)
+        #expect(store.errorMessage == nil && !store.authExpired && !store.isLoading)
+        #expect(log.requests.filter { $0.url?.path == itemPath }.map(queryOffset) == [0, 100])
+
+        await store.load(showId: "s1", client: mariner)
+        #expect(store.state.value?.show.displayTitle == "Harbor Lights")
+        #expect(store.firstPlayableEpisode?.id == "e101")
+        #expect(store.errorMessage == nil && !store.authExpired)
+        #expect(log.requests.filter { $0.url?.path == "/api/v1/shows/s1" }.count == 1)
+        #expect(log.requests.filter { $0.url?.path == itemPath }.map(queryOffset) == [0, 100, 0, 100])
+
+        let itemRequests = log.requests.filter { $0.url?.path == itemPath }.count
+        await store.load(showId: "s1", client: mariner)
+        #expect(log.requests.filter { $0.url?.path == itemPath }.count == itemRequests)
+        #expect(store.firstPlayableEpisode?.id == "e101")
+    }
+
+    @Test("ShowDetailStore dedupes repeated loads while the episode lookup is in flight")
+    func showRepeatedLoadWhileLookupInFlight() async {
+        let barrier = ResponseBarrier()
+        let log = RequestLog()
+        let itemPath = "/api/v1/seasons/sea1/items"
+        let stub = StubSession { request in
+            log.append(request)
+            let path = request.url?.path ?? ""
+            if path == "/api/v1/shows/s1" {
+                return .init(json: showWithSeasonsJSON("s1", seasonIds: ["sea1"]))
+            }
+            if path == itemPath {
+                let count = log.requests.filter { $0.url?.path == itemPath }.count
+                if count == 1 {
+                    return barrier.hold(.init(json: episodePageJSON(
+                        offset: 0,
+                        total: 1,
+                        episodes: [(id: "e1", missing: false)]
+                    )))
+                }
+                return .init(json: episodePageJSON(
+                    offset: 0,
+                    total: 1,
+                    episodes: [(id: "e2", missing: false)]
+                ))
+            }
+            return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+        }
+        defer { stub.invalidate() }
+        let store = ShowDetailStore()
+        let mariner = client(stub)
+        let firstLoad = Task { await store.load(showId: "s1", client: mariner) }
+        await barrier.waitForRequest()
+        #expect(store.state.value?.show.id == "s1")
+        #expect(store.firstPlayableEpisode == nil)
+        #expect(log.requests.filter { $0.url?.path == itemPath }.count == 1)
+
+        await store.load(showId: "s1", client: mariner)
+        #expect(log.requests.filter { $0.url?.path == itemPath }.count == 1)
+        #expect(store.firstPlayableEpisode == nil)
+
+        barrier.release()
+        await firstLoad.value
+        #expect(store.state.value?.show.id == "s1")
+        #expect(store.firstPlayableEpisode?.id == "e1")
+        #expect(log.requests.filter { $0.url?.path == itemPath }.count == 1)
+        #expect(store.errorMessage == nil && !store.authExpired)
     }
 
     @Test("ShowDetailStore ignores a superseded first play lookup")

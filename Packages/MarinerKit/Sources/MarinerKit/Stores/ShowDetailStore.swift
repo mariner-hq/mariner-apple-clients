@@ -23,7 +23,9 @@ public final class ShowDetailStore {
 
     public func load(showId: String, client: MarinerClient, force: Bool = false) async {
         if !force, loadedId == showId, case let .loaded(detail) = state {
-            guard !episodeLookupSettled else { return }
+            guard !loadState.isLoading,
+                  !episodeLookupSettled,
+                  episodeLookupToken == nil else { return }
             let token = UUID()
             episodeLookupToken = token
             await loadFirstPlayableEpisode(for: detail, showId: showId, client: client, token: token)
@@ -57,56 +59,81 @@ public final class ShowDetailStore {
         }
     }
 
-    /// Resolves the first present episode in season order. A failed lookup
-    /// leaves the loaded show and its seasons intact and retryable; stale
-    /// lookups are fenced by token and show identity.
+    /// Resolves the first present episode in season order, paging through
+    /// each season's offset/total results until one is found or the season is
+    /// exhausted. A failed lookup leaves the loaded show and its seasons
+    /// intact and retryable; stale lookups are fenced by token and show
+    /// identity.
     private func loadFirstPlayableEpisode(
         for detail: ShowDetail,
         showId: String,
         client: MarinerClient,
         token: UUID
     ) async {
-        guard episodeLookupToken == token, loadedId == showId, !Task.isCancelled else { return }
+        guard episodeLookupToken == token, loadedId == showId else { return }
+        guard !Task.isCancelled else {
+            releaseLookupToken(token)
+            return
+        }
         let authRevision = loadState.authRevision
         if detail.seasons.isEmpty {
-            episodeLookupToken = nil
+            releaseLookupToken(token)
             episodeLookupSettled = true
             loadState.recordSuccess(since: authRevision)
             return
         }
 
         for season in detail.seasons {
-            guard episodeLookupToken == token, loadedId == showId, !Task.isCancelled else { return }
-            let outcome = await StoreOperation.cancellable {
-                try await client.seasonItems(
-                    id: season.id,
-                    offset: 0,
-                    limit: Self.episodePageLimit
-                )
-            }
-            guard episodeLookupToken == token, loadedId == showId else { return }
-            guard let outcome else { return }
-            switch outcome {
-            case let .success(page):
-                if let episode = page.items.first(where: { $0.missingSince == nil }) {
-                    episodeLookupToken = nil
-                    episodeLookupSettled = true
-                    loadState.recordSuccess(since: authRevision)
-                    firstPlayableEpisode = episode
+            var offset = 0
+            seasonPages: while true {
+                guard episodeLookupToken == token, loadedId == showId else { return }
+                guard !Task.isCancelled else {
+                    releaseLookupToken(token)
                     return
                 }
-            case .unauthorized:
-                episodeLookupToken = nil
-                loadState.authExpired = true
-                return
-            case .failure:
-                episodeLookupToken = nil
-                return
+                let outcome = await StoreOperation.cancellable {
+                    try await client.seasonItems(
+                        id: season.id,
+                        offset: offset,
+                        limit: Self.episodePageLimit
+                    )
+                }
+                guard episodeLookupToken == token, loadedId == showId else { return }
+                guard let outcome else {
+                    releaseLookupToken(token)
+                    return
+                }
+                switch outcome {
+                case let .success(page):
+                    if let episode = page.items.first(where: { $0.missingSince == nil }) {
+                        releaseLookupToken(token)
+                        episodeLookupSettled = true
+                        loadState.recordSuccess(since: authRevision)
+                        firstPlayableEpisode = episode
+                        return
+                    }
+                    let nextOffset = offset + page.items.count
+                    guard !page.items.isEmpty, nextOffset > offset, nextOffset < page.total else {
+                        break seasonPages
+                    }
+                    offset = nextOffset
+                case .unauthorized:
+                    releaseLookupToken(token)
+                    loadState.authExpired = true
+                    return
+                case .failure:
+                    releaseLookupToken(token)
+                    return
+                }
             }
         }
-        episodeLookupToken = nil
+        releaseLookupToken(token)
         episodeLookupSettled = true
         loadState.recordSuccess(since: authRevision)
         firstPlayableEpisode = nil
+    }
+
+    private func releaseLookupToken(_ token: UUID) {
+        if episodeLookupToken == token { episodeLookupToken = nil }
     }
 }
