@@ -33,9 +33,18 @@ struct AddToCollectionView: View {
                         )
                     }
 
+                    if let mutationError = store.mutationError {
+                        Text(mutationError)
+                            .font(.footnote)
+                            .foregroundStyle(MarinerPalette.error)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .accessibilityAddTraits(.isStaticText)
+                    }
+
                     if store.isLoading && store.collections.isEmpty {
                         LoadingStateView(label: strings.common.loading)
-                    } else if let error = store.errorMessage, store.collections.isEmpty {
+                    } else if let error = store.errorMessage, store.collections.isEmpty, store.mutationError == nil {
                         MarinerMessageView(
                             title: strings.collections.couldNotLoad,
                             message: error,
@@ -47,6 +56,11 @@ struct AddToCollectionView: View {
                             .font(.subheadline)
                             .foregroundStyle(MarinerPalette.textMuted)
                     } else {
+                        if store.mutationError == nil, let error = store.errorMessage {
+                            MarinerInlineErrorView(message: error) {
+                                Task { await reload() }
+                            }
+                        }
                         VStack(spacing: 8) {
                             ForEach(store.collections) { collection in
                                 Button {
@@ -78,6 +92,11 @@ struct AddToCollectionView: View {
                                 }
                                 .buttonStyle(.plain)
                                 .disabled(store.isMutating)
+                                .accessibilityLabel(
+                                    collection.containsTarget == true
+                                        ? strings.removeItemLabel(collection.name)
+                                        : strings.collections.addTo + " " + collection.name
+                                )
                             }
                         }
                     }
@@ -110,8 +129,9 @@ struct AddToCollectionView: View {
 
     private func toggle(_ collection: CollectionSummary) {
         Task {
-            _ = await store.toggle(target: target, collection: collection, client: client)
-            await reload()
+            if await store.toggle(target: target, collection: collection, client: client) {
+                await reload()
+            }
         }
     }
 
@@ -120,8 +140,8 @@ struct AddToCollectionView: View {
         Task {
             if await store.createAndAdd(name: name, target: target, client: client) != nil {
                 newName = ""
+                await reload()
             }
-            await reload()
         }
     }
 }

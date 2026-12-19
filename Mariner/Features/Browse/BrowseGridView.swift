@@ -10,6 +10,8 @@ struct BrowseGridView: View {
     let client: MarinerClient
     let onRemoveEntry: ((LibraryEntry) async -> Void)?
     let onDelete: (() -> Void)?
+    let emptyTitle: String?
+    let emptyMessage: String?
     @Environment(SessionStore.self) private var session
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.marinerLayout) private var layout
@@ -23,13 +25,17 @@ struct BrowseGridView: View {
         initialSort: BrowseSort,
         client: MarinerClient,
         onRemoveEntry: ((LibraryEntry) async -> Void)? = nil,
-        onDelete: (() -> Void)? = nil
+        onDelete: (() -> Void)? = nil,
+        emptyTitle: String? = nil,
+        emptyMessage: String? = nil
     ) {
         self.scope = scope
         self.title = title
         self.client = client
         self.onRemoveEntry = onRemoveEntry
         self.onDelete = onDelete
+        self.emptyTitle = emptyTitle
+        self.emptyMessage = emptyMessage
         _store = State(initialValue: BrowseStore(scope: scope, sort: initialSort))
     }
 
@@ -133,8 +139,8 @@ struct BrowseGridView: View {
             )
         case .empty:
             MarinerMessageView(
-                title: strings.browse.nothingTitle,
-                message: strings.browse.nothingMessage
+                title: emptyTitle ?? strings.browse.nothingTitle,
+                message: emptyMessage ?? strings.browse.nothingMessage
             )
         case .populated:
             populatedContent
@@ -254,7 +260,7 @@ struct BrowseGridView: View {
                 .frame(width: 44, height: 44)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(strings.collections.remove)
+        .accessibilityLabel(strings.removeItemLabel(entry.posterCardData(in: strings).title))
     }
 
     private enum FilterChipKind {
@@ -301,7 +307,7 @@ struct BrowseGridView: View {
     }
 }
 
-private struct BrowseListRow: View {
+struct BrowseListRow: View {
     let data: PosterCardData
     let client: MarinerClient
     @Environment(\.marinerLayout) private var layout

@@ -27,42 +27,48 @@ extension SmartPlaylist {
     }
 }
 
-/// A PUT replaces the entire definition, including rules and sorts the
-/// native controls cannot express.
-public struct SmartPlaylistDraft: Sendable {
-    private let original: SmartPlaylist?
-    private let initialFilter: BrowseFilter
-    private let retained: [JSONValue]
-    public var filter: BrowseFilter
-    public var primarySort: String?
+/// `POST /api/v1/browse` preview body: one page with `limit: 1`, reading only
+/// the total match count for a draft smart playlist. The server route and
+/// filter/sort validation are shared with live browse.
+public struct SmartPlaylistPreviewRequest: Encodable, Sendable, Hashable {
+    public struct Scope: Encodable, Sendable, Hashable {
+        public let kind = "all"
 
-    public init(_ playlist: SmartPlaylist?) {
-        original = playlist
-        primarySort = playlist?.sorts?.first
-        let split = BrowseFilter.splitRules(playlist?.rules)
-        filter = split.filter
-        initialFilter = split.filter
-        retained = split.retained
+        public init() {}
     }
 
-    public var retainedRuleCount: Int { retained.count }
+    public let scope: Scope
+    public let filter: JSONValue?
+    public let sorts: [String]
+    public let offset: Int
+    public let limit: Int
 
-    public var sorts: [String] {
-        guard let primarySort else { return [] } // Explicit engine default.
-        let originalSorts = original?.sorts ?? []
-        if primarySort == originalSorts.first { return originalSorts }
-        return [primarySort] + originalSorts.dropFirst().filter { $0 != primarySort }
-    }
-
-    public var rules: JSONValue {
-        guard filter != initialFilter else { return original?.rules ?? .null }
-        let children = retained + BrowseFilter.conjuncts(filter.node?.jsonValue)
-        switch children.count {
-        case 0: return .null
-        case 1: return children[0]
-        default:
-            return .object(["kind": .string("group"), "conjunction": .string("and"),
-                            "children": .array(children)])
+    public init(rules: JSONValue?, sorts: [String]) {
+        scope = Scope()
+        if let rules, rules != .null {
+            filter = rules
+        } else {
+            filter = nil
         }
+        self.sorts = sorts
+        offset = 0
+        limit = 1
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case scope
+        case filter
+        case sorts
+        case offset
+        case limit
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(scope, forKey: .scope)
+        try container.encodeIfPresent(filter, forKey: .filter)
+        try container.encode(sorts, forKey: .sorts)
+        try container.encode(offset, forKey: .offset)
+        try container.encode(limit, forKey: .limit)
     }
 }

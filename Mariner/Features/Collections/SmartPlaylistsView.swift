@@ -2,158 +2,10 @@ import MarinerKit
 import SwiftUI
 
 struct SmartPlaylistsView: View {
-    @MarinerStrings private var strings
     let client: MarinerClient
-    @Environment(SessionStore.self) private var session
-    @State private var store = SmartPlaylistsStore()
-    @State private var didLoad = false
-    @State private var editorTarget: EditorTarget?
-    @State private var deleteTarget: SmartPlaylist?
-
-    private struct EditorTarget: Identifiable {
-        let id: String
-        let playlist: SmartPlaylist?
-    }
 
     var body: some View {
-        ScrollView {
-            content
-                .padding(.horizontal, MarinerSpacing.xl)
-                .padding(.top, MarinerSpacing.sm)
-                .padding(.bottom, 32)
-        }
-        .scrollIndicators(.hidden)
-        .marinerScreenBackground()
-        .marinerDetailChrome(title: strings.smartPlaylists.title)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    editorTarget = EditorTarget(id: "new", playlist: nil)
-                } label: {
-                    Image(systemName: "plus")
-                        .frame(minWidth: 44, minHeight: 44)
-                }
-                .accessibilityLabel(strings.smartPlaylists.new)
-            }
-        }
-        .task { await reload() }
-        .onReceive(NotificationCenter.default.publisher(for: .smartPlaylistsDidChange)) { _ in
-            Task { await reload() }
-        }
-        .onChange(of: store.authExpired) { _, expired in
-            if expired { session.handleUnauthorized(for: client) }
-        }
-        .sheet(item: $editorTarget) { target in
-            SmartPlaylistEditorView(playlist: target.playlist, client: client) {
-                Task { await reload() }
-            }
-        }
-        .confirmationDialog(
-            strings.smartPlaylists.deleteConfirm,
-            isPresented: Binding(
-                get: { deleteTarget != nil },
-                set: { if !$0 { deleteTarget = nil } }
-            ),
-            titleVisibility: .visible
-        ) {
-            if let target = deleteTarget {
-                Button(strings.smartPlaylists.delete, role: .destructive) {
-                    deleteTarget = nil
-                    Task { await store.delete(target, client: client) }
-                }
-            }
-            Button(strings.smartPlaylists.cancel, role: .cancel) { deleteTarget = nil }
-        }
-    }
-
-    @ViewBuilder
-    private var content: some View {
-        if store.isLoading && store.playlists.isEmpty && !didLoad {
-            LoadingStateView(label: strings.common.loading)
-        } else if let errorMessage = store.errorMessage, store.playlists.isEmpty {
-            MarinerMessageView(
-                title: strings.smartPlaylists.couldNotLoad,
-                message: errorMessage,
-                actionTitle: strings.common.tryAgain,
-                action: { Task { await reload() } }
-            )
-        } else if store.playlists.isEmpty {
-            MarinerMessageView(
-                title: strings.smartPlaylists.emptyTitle,
-                message: strings.smartPlaylists.emptyMessage
-            )
-        } else {
-            VStack(spacing: 10) {
-                if let errorMessage = store.mutationError {
-                    Text(errorMessage)
-                        .font(.footnote)
-                        .foregroundStyle(MarinerPalette.error)
-                }
-                ForEach(store.playlists) { playlist in
-                    HStack(spacing: 8) {
-                        NavigationLink(value: AppRoute.smartPlaylist(id: playlist.id, name: playlist.name)) {
-                            playlistRow(playlist)
-                        }
-                        .buttonStyle(.plain)
-                        playlistMenu(playlist)
-                    }
-                }
-            }
-        }
-    }
-
-    private func playlistRow(_ playlist: SmartPlaylist) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: "wand.and.stars")
-                .foregroundStyle(MarinerPalette.accent)
-                .frame(width: 42, height: 42)
-                .background(
-                    RoundedRectangle(cornerRadius: MarinerRadius.chip, style: .continuous)
-                        .fill(MarinerPalette.accent.opacity(0.12))
-                )
-                .accessibilityHidden(true)
-            Text(playlist.name)
-                .font(MarinerTypography.bodySemibold)
-                .foregroundStyle(MarinerPalette.textFoam)
-                .lineLimit(2)
-            Spacer(minLength: 0)
-        }
-        .padding(MarinerSpacing.compact)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
-                .fill(MarinerPalette.surfaceContainer)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
-                .stroke(MarinerPalette.outlineVariant.opacity(0.35), lineWidth: 1)
-        )
-        .accessibilityElement(children: .combine)
-    }
-
-    private func playlistMenu(_ playlist: SmartPlaylist) -> some View {
-        Menu {
-            Button {
-                editorTarget = EditorTarget(id: playlist.id, playlist: playlist)
-            } label: {
-                Label(strings.smartPlaylists.edit, systemImage: "pencil")
-            }
-            Button(role: .destructive) {
-                deleteTarget = playlist
-            } label: {
-                Label(strings.smartPlaylists.delete, systemImage: "trash")
-            }
-        } label: {
-            Image(systemName: "ellipsis")
-                .frame(width: 44, height: 44)
-                .foregroundStyle(MarinerPalette.textMuted)
-        }
-        .accessibilityLabel(playlist.name)
-    }
-
-    private func reload() async {
-        await store.load(client: client)
-        didLoad = true
+        CollectionsOverviewScreen(mode: .smartPlaylists, client: client)
     }
 }
 
@@ -164,10 +16,14 @@ struct SmartPlaylistDetailView: View {
     let client: MarinerClient
     @Environment(\.dismiss) private var dismiss
     @Environment(SessionStore.self) private var session
+    @Environment(HomeStore.self) private var home
+    @Environment(\.marinerLayout) private var layout
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var store: SmartPlaylistDetailStore
-    @State private var didLoad = false
+    @State private var lookup = SmartPlaylistLookupStore()
     @State private var showEditor = false
     @State private var showDeleteConfirm = false
+    @State private var isListView = false
 
     init(playlistId: String, name: String, client: MarinerClient) {
         self.playlistId = playlistId
@@ -176,18 +32,65 @@ struct SmartPlaylistDetailView: View {
         _store = State(initialValue: SmartPlaylistDetailStore(playlistId: playlistId))
     }
 
+    private var personIDs: [String] {
+        SmartPlaylistRuleSummary.personIDs(in: store.playlist?.rules)
+    }
+
+    private var personIDsKey: String {
+        personIDs.joined(separator: ",")
+    }
+
+    private var libraries: [MediaLibrary] {
+        guard case let .loaded(feed) = home.state else { return [] }
+        return feed.libraries
+    }
+
+    private var lookups: SmartPlaylistLookupNames {
+        var genreNames: [String: String] = [:]
+        for genre in lookup.genres { genreNames[genre.id] = genre.name }
+        var libraryNames: [String: String] = [:]
+        for library in libraries { libraryNames[library.id] = library.name }
+        return SmartPlaylistLookupNames(
+            genreNames: genreNames,
+            libraryNames: libraryNames,
+            personNames: lookup.personNames
+        )
+    }
+
+    private var hasHeader: Bool {
+        store.playlist != nil
+    }
+
+    private var isStandalone: Bool {
+        if hasHeader { return false }
+        if !store.items.isEmpty { return false }
+        return true
+    }
+
     var body: some View {
-        ScrollView {
-            content
-                .padding(.horizontal, MarinerSpacing.xl)
-                .padding(.top, MarinerSpacing.sm)
-                .padding(.bottom, 32)
+        MarinerStateScrollView(isStandaloneState: isStandalone) {
+            VStack(alignment: .leading, spacing: layout.density.rowSpacing) {
+                if let playlist = store.playlist {
+                    header(playlist)
+                }
+                content
+            }
+            .padding(.horizontal, layout.density.screenMargin)
+            .padding(.top, MarinerSpacing.sm)
+            .padding(.bottom, 32)
+            .marinerContentWidth()
         }
-        .scrollIndicators(.hidden)
         .marinerScreenBackground()
         .marinerDetailChrome(title: name)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                Button {
+                    isListView.toggle()
+                } label: {
+                    Image(systemName: isListView ? "square.grid.2x2" : "list.bullet")
+                        .frame(minWidth: 44, minHeight: 44)
+                }
+                .accessibilityLabel(isListView ? strings.browse.gridView : strings.browse.listView)
                 Menu {
                     Button {
                         showEditor = true
@@ -206,8 +109,22 @@ struct SmartPlaylistDetailView: View {
                 .accessibilityLabel(name)
             }
         }
-        .task { await reload() }
+        .task {
+            await reload()
+        }
+        .task {
+            await lookup.loadGenres(client: client)
+        }
+        .task {
+            await home.load(client: client)
+        }
+        .task(id: personIDsKey) {
+            await lookup.loadPersonNames(ids: personIDs, client: client)
+        }
         .onChange(of: store.authExpired) { _, expired in
+            if expired { session.handleUnauthorized(for: client) }
+        }
+        .onChange(of: lookup.authExpired) { _, expired in
             if expired { session.handleUnauthorized(for: client) }
         }
         .sheet(isPresented: $showEditor) {
@@ -228,36 +145,103 @@ struct SmartPlaylistDetailView: View {
         }
     }
 
+    private func header(_ playlist: SmartPlaylist) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(playlist.name)
+                .font(MarinerTypography.sectionTitle)
+                .foregroundStyle(MarinerPalette.textFoam)
+                .fixedSize(horizontal: false, vertical: true)
+            autoUpdatingBadge
+            Text(playlist.ruleSummary(strings: strings, lookups: lookups))
+                .font(.subheadline)
+                .foregroundStyle(MarinerPalette.textMuted)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(strings.itemCount(store.total))
+                .font(.caption)
+                .foregroundStyle(MarinerPalette.textMuted)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var autoUpdatingBadge: some View {
+        HStack(spacing: 5) {
+            Image(systemName: "sparkles")
+                .font(.caption.weight(.semibold))
+                .accessibilityHidden(true)
+            Text(strings.collections.autoUpdating)
+                .font(.caption.weight(.semibold))
+        }
+        .foregroundStyle(MarinerPalette.accent)
+        .padding(.horizontal, MarinerSpacing.ten)
+        .padding(.vertical, 4)
+        .background(Capsule().fill(MarinerPalette.accent.opacity(0.14)))
+        .overlay(
+            Capsule().stroke(
+                MarinerPalette.accent.opacity(layout.focus.ringOpacity),
+                lineWidth: layout.focus.borderWidth
+            )
+        )
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(strings.collections.autoUpdatingTooltip)
+    }
+
     @ViewBuilder
     private var content: some View {
-        if store.isLoading && store.items.isEmpty && !didLoad {
+        if store.isLoading && !store.hasLoaded && store.items.isEmpty && store.playlist == nil {
             LoadingStateView(label: strings.common.loading)
-        } else if let errorMessage = store.errorMessage, store.items.isEmpty {
+        } else if let error = store.loadError, store.items.isEmpty, store.playlist == nil {
             MarinerMessageView(
                 title: strings.smartPlaylists.couldNotLoad,
-                message: errorMessage,
+                message: error,
                 actionTitle: strings.common.tryAgain,
                 action: { Task { await reload() } }
             )
         } else if store.items.isEmpty {
-            MarinerMessageView(
-                title: strings.smartPlaylists.emptyTitle,
-                message: strings.smartPlaylists.emptyMessage
-            )
+            if let error = store.loadError {
+                MarinerInlineErrorView(message: error) {
+                    Task { await reload() }
+                }
+            } else {
+                MarinerMessageView(
+                    title: strings.collections.noMatchesTitle,
+                    message: ""
+                )
+            }
         } else {
-            LazyVGrid(
-                columns: [GridItem(.adaptive(minimum: 132), spacing: 12, alignment: .top)],
-                alignment: .leading,
-                spacing: 18
-            ) {
-                ForEach(store.items) { entry in
-                    ArtworkLink(value: AppRoute(entry: entry)) {
-                        PosterCardView(data: entry.posterCardData(in: strings), client: client)
-                    }
-                    .buttonStyle(.plain)
+            if let error = store.loadError {
+                MarinerInlineErrorView(message: error) {
+                    Task { await reload() }
                 }
             }
-            if store.hasMore {
+            if isListView {
+                LazyVStack(spacing: layout.density.rowSpacing) {
+                    ForEach(store.items) { entry in
+                        ArtworkLink(value: AppRoute(entry: entry)) {
+                            BrowseListRow(data: entry.posterCardData(in: strings), client: client)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            } else {
+                LazyVGrid(
+                    columns: layout.posterColumns(at: typeSize),
+                    alignment: .leading,
+                    spacing: layout.density.gridSpacing
+                ) {
+                    ForEach(store.items) { entry in
+                        ArtworkLink(value: AppRoute(entry: entry)) {
+                            PosterCardView(data: entry.posterCardData(in: strings), client: client)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            if let error = store.loadMoreError {
+                MarinerInlineErrorView(message: error) {
+                    Task { await store.loadMore(client: client) }
+                }
+                .padding(.top, MarinerSpacing.sm)
+            } else if store.hasMore {
                 LoadMoreButton(isLoading: store.isLoadingMore) {
                     Task { await store.loadMore(client: client) }
                 }
@@ -269,13 +253,449 @@ struct SmartPlaylistDetailView: View {
 
     private func reload() async {
         await store.load(client: client)
-        didLoad = true
     }
 
     private func deletePlaylist() async {
         if await store.delete(client: client) {
             NotificationCenter.default.post(name: .smartPlaylistsDidChange, object: nil)
             dismiss()
+        }
+    }
+}
+
+struct RuleClauseEditorView: View {
+    @MarinerStrings private var strings
+    let clause: SmartPlaylistRuleClause
+    let index: Int
+    let options: RuleEditorOptions
+    @Binding var personQuery: String
+    let onChange: (SmartPlaylistRuleClause) -> Void
+    let onRemove: () -> Void
+
+    private var spec: SmartPlaylistFieldSpec { clause.field.spec }
+
+    private var operatorOptions: [SmartPlaylistFilterOperator] {
+        let base = spec.operators
+        guard !base.isEmpty else { return [] }
+        var choices = base
+        if !choices.contains(clause.filterOperator) {
+            choices.insert(clause.filterOperator, at: 0)
+        }
+        return choices.count > 1 ? choices : []
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                fieldMenu
+                if !operatorOptions.isEmpty {
+                    operatorMenu
+                }
+                Spacer(minLength: 0)
+                Button(action: onRemove) {
+                    Image(systemName: "trash")
+                        .frame(width: 44, height: 44)
+                        .foregroundStyle(MarinerPalette.textMuted)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(strings.removeRuleLabel(index))
+            }
+            valueControl
+        }
+        .padding(MarinerSpacing.md)
+        .background(
+            RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
+                .fill(MarinerPalette.surfaceContainer)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
+                .stroke(MarinerPalette.outlineVariant.opacity(0.3), lineWidth: 1)
+        )
+    }
+
+    private var fieldMenu: some View {
+        Menu {
+            ForEach(SmartPlaylistRuleField.allCases) { field in
+                Button {
+                    onChange(field.makeClause())
+                } label: {
+                    if field == clause.field {
+                        Label(strings.smartPlaylistFieldLabel(field), systemImage: "checkmark")
+                    } else {
+                        Text(strings.smartPlaylistFieldLabel(field))
+                    }
+                }
+            }
+        } label: {
+            menuLabel(strings.smartPlaylistFieldLabel(clause.field))
+        }
+        .accessibilityLabel(strings.ruleFieldLabel(index))
+    }
+
+    private var operatorMenu: some View {
+        Menu {
+            ForEach(operatorOptions) { option in
+                Button {
+                    update { $0.filterOperator = option }
+                } label: {
+                    if option == clause.filterOperator {
+                        Label(strings.smartPlaylistOperatorLabel(option), systemImage: "checkmark")
+                    } else {
+                        Text(strings.smartPlaylistOperatorLabel(option))
+                    }
+                }
+            }
+        } label: {
+            menuLabel(strings.smartPlaylistOperatorLabel(clause.filterOperator))
+        }
+        .accessibilityLabel(strings.ruleOperatorLabel(index))
+    }
+
+    private func menuLabel(_ title: String) -> some View {
+        HStack(spacing: 6) {
+            Text(title)
+                .lineLimit(1)
+            Image(systemName: "chevron.up.chevron.down")
+                .font(.caption)
+                .foregroundStyle(MarinerPalette.textMuted)
+        }
+        .font(.subheadline.weight(.semibold))
+        .foregroundStyle(MarinerPalette.textFoam)
+        .padding(.horizontal, MarinerSpacing.md)
+        .frame(minHeight: 44)
+        .background(
+            RoundedRectangle(cornerRadius: MarinerRadius.chip, style: .continuous)
+                .fill(MarinerPalette.surfaceContainerHigh)
+        )
+    }
+
+    private func update(_ transform: (inout SmartPlaylistRuleClause) -> Void) {
+        var updated = clause
+        transform(&updated)
+        onChange(updated)
+    }
+
+    @ViewBuilder
+    private var valueControl: some View {
+        if clause.field == .person {
+            personControl
+        } else if clause.field == .providerScore {
+            providerScoreControl
+        } else {
+            switch clause.value {
+            case .bool(let flag):
+                boolControl(flag)
+            case .text(let text):
+                textField(value: text, placeholder: strings.collections.valuePlaceholder) { newValue in
+                    update { $0.value = .text(newValue) }
+                }
+            case .number(let number):
+                numberField(initial: String(number), decimal: false) { text in
+                    if let parsed = Int(text) {
+                        update { $0.value = .number(parsed) }
+                    } else {
+                        update { $0.value = .empty(.number) }
+                    }
+                }
+            case .float(let number):
+                numberField(initial: formatRuleNumber(number), decimal: true) { text in
+                    if let parsed = Double(text), parsed.isFinite {
+                        update { $0.value = .float(parsed) }
+                    } else {
+                        update { $0.value = .empty(.float) }
+                    }
+                }
+            case .textList(let values):
+                listControl(values)
+            case .providerScore:
+                providerScoreControl
+            case let .empty(kind):
+                switch kind {
+                case .text:
+                    textField(value: "", placeholder: strings.collections.valuePlaceholder) { newValue in
+                        update { $0.value = .text(newValue) }
+                    }
+                case .number:
+                    numberField(initial: "", decimal: false) { text in
+                        if let parsed = Int(text) {
+                            update { $0.value = .number(parsed) }
+                        } else {
+                            update { $0.value = .empty(.number) }
+                        }
+                    }
+                case .float:
+                    numberField(initial: "", decimal: true) { text in
+                        if let parsed = Double(text), parsed.isFinite {
+                            update { $0.value = .float(parsed) }
+                        } else {
+                            update { $0.value = .empty(.float) }
+                        }
+                    }
+                case .textList:
+                    listControl([])
+                case .providerScore:
+                    providerScoreControl
+                case .bool:
+                    boolControl(false)
+                }
+            }
+        }
+    }
+
+    private func textField(
+        value: String,
+        placeholder: String,
+        onChangeText: @escaping (String) -> Void
+    ) -> some View {
+        TextField(
+            placeholder,
+            text: Binding(
+                get: { value },
+                set: { onChangeText($0) }
+            )
+        )
+        .textFieldStyle(.plain)
+        .autocorrectionDisabled()
+        .padding(.horizontal, MarinerSpacing.md)
+        .frame(minHeight: 44)
+        .foregroundStyle(MarinerPalette.textFoam)
+        .background(
+            RoundedRectangle(cornerRadius: MarinerRadius.chip, style: .continuous)
+                .fill(MarinerPalette.surfaceContainerHigh)
+        )
+        .accessibilityLabel(strings.ruleValueLabel(index))
+    }
+
+    private func numberField(
+        initial: String,
+        decimal: Bool,
+        onChangeText: @escaping (String) -> Void
+    ) -> some View {
+        TextField(
+            strings.collections.valuePlaceholder,
+            text: Binding(
+                get: { initial },
+                set: { onChangeText($0) }
+            )
+        )
+        .textFieldStyle(.plain)
+        .keyboardType(decimal ? .decimalPad : .numberPad)
+        .padding(.horizontal, MarinerSpacing.md)
+        .frame(minHeight: 44)
+        .foregroundStyle(MarinerPalette.textFoam)
+        .background(
+            RoundedRectangle(cornerRadius: MarinerRadius.chip, style: .continuous)
+                .fill(MarinerPalette.surfaceContainerHigh)
+        )
+        .accessibilityLabel(strings.ruleValueLabel(index))
+    }
+
+    private func boolControl(_ current: Bool) -> some View {
+        HStack(spacing: 8) {
+            ForEach([true, false], id: \.self) { flag in
+                Button {
+                    update { $0.value = .bool(flag) }
+                } label: {
+                    Text(flag ? strings.collections.watchedYes : strings.collections.watchedNo)
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(
+                            current == flag ? MarinerPalette.onPrimary : MarinerPalette.textFoam
+                        )
+                        .padding(.horizontal, MarinerSpacing.md)
+                        .frame(minHeight: 44)
+                        .background(
+                            Capsule().fill(
+                                current == flag ? MarinerPalette.accent : MarinerPalette.surfaceContainerHigh
+                            )
+                        )
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(current == flag ? .isSelected : [])
+                .accessibilityLabel(strings.ruleValueLabel(index) + ", " + (flag ? strings.collections.watchedYes : strings.collections.watchedNo))
+            }
+        }
+    }
+
+    private func listControl(_ values: [String]) -> some View {
+        let base: [ChoiceOption]
+        switch clause.field {
+        case .kind:
+            base = [
+                ChoiceOption(id: "movie", label: strings.libraryTypes.movie),
+                ChoiceOption(id: "tv", label: strings.libraryTypes.tv),
+                ChoiceOption(id: "music", label: strings.libraryTypes.music),
+                ChoiceOption(id: "other", label: strings.libraryTypes.other),
+            ]
+        case .contentRating:
+            base = smartPlaylistContentRatings.map { ChoiceOption(id: $0, label: $0) }
+        case .genre:
+            base = options.genres
+        case .library:
+            base = options.libraries
+        default:
+            base = []
+        }
+        var items = base
+        for value in values where !items.contains(where: { $0.id == value }) {
+            items.append(ChoiceOption(id: value, label: value))
+        }
+        return VStack(alignment: .leading, spacing: 8) {
+            if clause.field == .originalLanguage || clause.field == .country {
+                freeformListField(values)
+            } else if items.isEmpty {
+                Text(strings.collections.emptyRuleOptions)
+                    .font(.caption)
+                    .foregroundStyle(MarinerPalette.textMuted)
+            } else {
+                FlowLayout(spacing: 8) {
+                    ForEach(items) { option in
+                        let selected = values.contains(option.id)
+                        Button {
+                            let next = selected
+                                ? values.filter { $0 != option.id }
+                                : values + [option.id]
+                            update { $0.value = .textList(next) }
+                        } label: {
+                            Text(option.label)
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(selected ? MarinerPalette.onPrimary : MarinerPalette.textFoam)
+                                .padding(.horizontal, MarinerSpacing.md)
+                                .frame(minHeight: 44)
+                                .background(
+                                    Capsule().fill(
+                                        selected ? MarinerPalette.accent : MarinerPalette.surfaceContainerHigh
+                                    )
+                                )
+                                .overlay(
+                                    Capsule().stroke(
+                                        selected ? MarinerPalette.accent : MarinerPalette.outlineVariant.opacity(0.5),
+                                        lineWidth: 1
+                                    )
+                                )
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                    }
+                }
+            }
+        }
+    }
+
+    private func freeformListField(_ values: [String]) -> some View {
+        TextField(
+            strings.collections.valuePlaceholder,
+            text: Binding(
+                get: { values.joined(separator: ", ") },
+                set: { text in
+                    let next = text
+                        .split(separator: ",")
+                        .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                        .filter { !$0.isEmpty }
+                    update { $0.value = .textList(next) }
+                }
+            )
+        )
+        .textFieldStyle(.plain)
+        .autocorrectionDisabled()
+        .padding(.horizontal, MarinerSpacing.md)
+        .frame(minHeight: 44)
+        .foregroundStyle(MarinerPalette.textFoam)
+        .background(
+            RoundedRectangle(cornerRadius: MarinerRadius.chip, style: .continuous)
+                .fill(MarinerPalette.surfaceContainerHigh)
+        )
+        .accessibilityLabel(strings.ruleValueLabel(index))
+    }
+
+    private var personControl: some View {
+        let values: [String]
+        if case let .textList(selected) = clause.value {
+            values = selected
+        } else {
+            values = []
+        }
+        return VStack(alignment: .leading, spacing: 8) {
+            if !values.isEmpty {
+                FlowLayout(spacing: 8) {
+                    ForEach(values, id: \.self) { id in
+                        let name = options.personNames[id] ?? id
+                        HStack(spacing: 0) {
+                            Text(name)
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(MarinerPalette.textFoam)
+                                .padding(.leading, MarinerSpacing.md)
+                            Button {
+                                update { $0.value = .textList(values.filter { $0 != id }) }
+                            } label: {
+                                Image(systemName: "xmark")
+                                    .font(.caption.weight(.bold))
+                                    .frame(width: 44, height: 44)
+                                    .foregroundStyle(MarinerPalette.textMuted)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(strings.removePersonNamed(name))
+                        }
+                        .background(
+                            Capsule().fill(MarinerPalette.surfaceContainerHigh)
+                        )
+                        .overlay(
+                            Capsule().stroke(
+                                MarinerPalette.accent.opacity(0.5),
+                                lineWidth: 1
+                            )
+                        )
+                    }
+                }
+            }
+            TextField(strings.collections.personSearchPlaceholder, text: $personQuery)
+                .textFieldStyle(.plain)
+                .autocorrectionDisabled()
+                .padding(.horizontal, MarinerSpacing.md)
+                .frame(minHeight: 44)
+                .foregroundStyle(MarinerPalette.textFoam)
+                .background(
+                    RoundedRectangle(cornerRadius: MarinerRadius.chip, style: .continuous)
+                        .fill(MarinerPalette.surfaceContainerHigh)
+                )
+                .accessibilityLabel(strings.ruleValueLabel(index))
+            if !options.peopleResults.isEmpty {
+                FlowLayout(spacing: 8) {
+                    ForEach(options.peopleResults) { person in
+                        let active = values.contains(person.id)
+                        Button {
+                            let next = active
+                                ? values.filter { $0 != person.id }
+                                : values + [person.id]
+                            update { $0.value = .textList(next) }
+                        } label: {
+                            Text(person.name)
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(active ? MarinerPalette.onPrimary : MarinerPalette.textFoam)
+                                .padding(.horizontal, MarinerSpacing.md)
+                                .frame(minHeight: 44)
+                                .background(
+                                    Capsule().fill(
+                                        active ? MarinerPalette.accent : MarinerPalette.surfaceContainerHigh
+                                    )
+                                )
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(active ? .isSelected : [])
+                    }
+                }
+            }
+        }
+    }
+
+    private var providerScoreControl: some View {
+        let score: SmartPlaylistProviderScore
+        if case let .providerScore(current) = clause.value {
+            score = current
+        } else {
+            score = SmartPlaylistProviderScore(provider: "tmdb", metric: "user_rating", threshold: nil)
+        }
+        return ProviderScoreRuleControl(score: score, index: index) { next in
+            update { $0.value = .providerScore(next) }
         }
     }
 }

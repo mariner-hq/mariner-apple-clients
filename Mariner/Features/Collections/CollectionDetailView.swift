@@ -17,12 +17,17 @@ struct CollectionDetailView: View {
     @State private var showDeleteConfirm = false
     @State private var store = CollectionsStore()
 
+    private var mutationMessage: String? {
+        store.mutationError ?? store.errorMessage
+    }
+
     var body: some View {
         VStack(spacing: 0) {
-            if let errorMessage = store.errorMessage {
+            if let errorMessage = mutationMessage {
                 Text(errorMessage)
                     .font(.footnote)
                     .foregroundStyle(MarinerPalette.error)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, MarinerSpacing.xl)
                     .padding(.top, 6)
             }
@@ -40,7 +45,9 @@ struct CollectionDetailView: View {
                         NotificationCenter.default.post(name: .collectionsDidChange, object: nil)
                     }
                 },
-                onDelete: { showDeleteConfirm = true }
+                onDelete: { showDeleteConfirm = true },
+                emptyTitle: strings.collections.noItemsTitle,
+                emptyMessage: strings.collections.noItemsBody
             )
         }
         .onChange(of: store.authExpired) { _, expired in

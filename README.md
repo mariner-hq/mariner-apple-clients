@@ -52,7 +52,7 @@ Open `Mariner.xcodeproj` in Xcode 27 or newer and press **Run** (⌘R). On first
 - Close the player during preparation or at the resume prompt. If playback fails, retry or close without navigating past inactive controls.
 - Find related movies by genre and other shows in the same library from title, show and season details.
 - Downloads with quality and codec options, preparation polling and account-scoped offline playback. Replacing a download preserves other saved versions of the same title.
-- Watch parties with lobbies, live playback, room sync, chat and reactions. Collections, smart playlists, search, genres, people, favorites and activity.
+- Watch parties with lobbies, live playback, room sync, chat and reactions. Collections with a merged smart-playlist overview, full AND/OR rule and multi-key sort editor, live match preview, rule summaries and view toggles, plus search, genres, people, favorites and activity.
 - Account avatar, profile editing, password change, stats, device rename/merge/revoke, parental PIN unlock, themes, six locales (English, French, German, Arabic RTL, Spanish, Portuguese) and Easy Reading.
 
 Admin tools, music playback, guest links and OIDC are intentionally outside this first client release.
