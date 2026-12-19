@@ -46,7 +46,8 @@ Open `Mariner.xcodeproj` in Xcode 27 or newer and press **Run** (⌘R). On first
 
 - Sign-in with Keychain session restore. Home spotlights a playable Continue Watching title, then Up Next, then a daily Featured pick. Favorites and per-library Recently Added appear alongside authenticated artwork.
 - Libraries with paginated grids, sorting, grid/list toggle and filters. Item, show, season, person and genre pages include credits, trailers, technical info, favorite and collection actions where available.
-- Direct play and adaptive HLS with resume, chapters, solo speed controls, subtitles, markers, trickplay previews, next-up, background audio, lock-screen controls, AirPlay and Picture in Picture. Multi-tier solo HLS offers automatic quality or preferred resolution and bitrate limits.
+- Direct play and adaptive HLS with resume, chapters, solo speed controls, markers, trickplay previews, next-up, background audio, lock-screen controls, AirPlay and Picture in Picture. Multi-tier solo HLS offers automatic quality or preferred resolution and bitrate limits.
+- Online solo playback supports text subtitles, including forced tracks and foreign-audio preferences. Adjust timing, size, color, background and position for the current session. Image-only tracks are identified but cannot yet be played.
 - Downloads with quality and codec options, preparation polling and account-scoped offline playback. Replacing a download preserves other saved versions of the same title.
 - Watch parties with lobbies, live playback, room sync, chat and reactions. Collections, smart playlists, search, genres, people, favorites and activity.
 - Account avatar, profile editing, password change, stats, device rename/merge/revoke, parental PIN unlock, themes, six locales (English, French, German, Arabic RTL, Spanish, Portuguese) and Easy Reading.
