@@ -1,4 +1,5 @@
 """Run MarinerUITests with a disposable iPhone and a loopback-only Mariner fixture."""
+import copy
 import json
 import os
 import re
@@ -6,18 +7,197 @@ import secrets
 import subprocess
 import tempfile
 import threading
+import time
 import uuid
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, HTTPServer
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 
-def viewer(name, username, theme_id=None):
-    profile = dict(id=f"p-{username}", display_name=name, kind="standard", created_at=1, updated_at=2)
+def viewer(name, username, theme_id=None, *, is_admin=False, avatar_key=None,
+           max_content_rating=None, kind="standard"):
+    profile = dict(id=f"p-{username}", display_name=name, kind=kind, created_at=1, updated_at=2)
     if theme_id is not None:
         profile["theme_id"] = theme_id
-    return dict(id=f"u-{username}", username=username, display_name=name, is_admin=False,
+    if avatar_key is not None:
+        profile["avatar_key"] = avatar_key
+    if max_content_rating is not None:
+        profile["max_content_rating"] = max_content_rating
+    return dict(id=f"u-{username}", username=username, display_name=name, is_admin=is_admin,
                 profile=profile, created_at=1, updated_at=2)
+
+
+GENRES = [
+    dict(id="sf", name="Science fiction", item_count=2, image_url="/api/v1/images/3"),
+    dict(id="drama", name="Drama", item_count=1),
+]
+
+PEOPLE = [
+    (dict(id="person1", name="Zoe Director", headshot_url="/api/v1/images/12", credit_count=5),
+     {"director", "writer"}),
+    (dict(id="person2", name="Ben Actor", credit_count=3), {"actor"}),
+    (dict(id="person3", name="Cara Actor", credit_count=4), {"actor"}),
+]
+PEOPLE_BY_ID = {person["id"]: person for person, _ in PEOPLE}
+
+PREFERENCE_DEFINITIONS = [
+    dict(key="interface.language", value="", source="default", kind="language",
+         section="interface", options=[]),
+    dict(key="playback.autoplay_next", value=True, source="default", kind="bool",
+         section="playback", options=[]),
+    dict(key="playback.next_up_wait", value=8, source="default", kind="int",
+         section="playback", options=[], min=0, max=30),
+    dict(key="playback.default_volume", value=70, source="default", kind="percent",
+         section="playback", options=[]),
+    dict(key="playback.on_finish", value="stay", source="default", kind="oneof",
+         section="playback", options=["stay", "home", "details"]),
+    dict(key="subtitles.default_mode", value="foreign_audio", source="profile", kind="oneof",
+         section="subtitles", options=["off", "always", "foreign_audio"]),
+    dict(key="subtitles.preferred_language", value="", source="default", kind="language",
+         section="subtitles", options=[]),
+    dict(key="subtitles.prefer_forced", value=False, source="default", kind="bool",
+         section="subtitles", options=[]),
+    dict(key="experiments.flag", value=False, source="default", kind="bool",
+         section="experiments", options=[]),
+]
+
+
+def preference_state():
+    return {item["key"]: {"value": item["value"], "source": item["source"]}
+            for item in PREFERENCE_DEFINITIONS}
+
+
+def preference_response(state):
+    entries = [dict(key="onboarding.tour_completed", value=True, source="profile",
+                    kind="bool", section="onboarding", options=[], hidden=True)]
+    for item in PREFERENCE_DEFINITIONS:
+        stored = state["preferences"][item["key"]]
+        entry = dict(key=item["key"], value=stored["value"], source=stored["source"],
+                     kind=item["kind"], section=item["section"],
+                     options=item["options"], hidden=False)
+        if "min" in item:
+            entry["min"] = item["min"]
+        if "max" in item:
+            entry["max"] = item["max"]
+        entries.append(entry)
+    return dict(preferences=entries)
+
+
+def download_records(user_id):
+    now = int(time.time())
+    return [
+        dict(id="d1", user_id=user_id, media_item_id="6", title="Arrival", status="preparing",
+             tier_name="720p", container="mp4", video_codec="h264", audio_codec="aac",
+             estimated_bytes=157286400, created_at=1700000100, device_label="Pixel 9",
+             progress=dict(done=40, unit="percent", percent=40.0, rate=2.5, total=100)),
+        dict(id="d2", user_id=user_id, media_item_id="7", title="Solaris", status="waiting",
+             tier_name="480p", container="mp4", video_codec="h264", audio_codec="aac",
+             estimated_bytes=78643200, created_at=1700000200, device_label="Living Room TV",
+             waiting_reason="playback"),
+        dict(id="d3", user_id=user_id, media_item_id="6", title="Interstellar", status="ready",
+             tier_name="1080p", container="mp4", video_codec="h264", audio_codec="aac",
+             estimated_bytes=314572800, file_size=300000000, created_at=1700000300,
+             device_label="iPhone", expires_at=now + 7 * 86400, ready_at=now - 100),
+        dict(id="d4", user_id=user_id, media_item_id="10", title="Oppenheimer", status="failed",
+             tier_name="720p", container="mp4", video_codec="h264", audio_codec="aac",
+             estimated_bytes=209715200, created_at=1700000400, device_label="Tablet",
+             error="Transcode failed"),
+    ]
+
+
+def device_records():
+    return [
+        dict(id="dev1", kind="phone", label="Pixel 9", platform="Android", browser="Chrome",
+             active_session_count=2, session_count=3, _ago=0),
+        dict(id="dev2", kind="browser", name="Living Room Browser", platform="Web",
+             browser="Safari", active_session_count=0, session_count=1, _ago=3600),
+        dict(id="dev3", kind="tv", label="Apple TV", platform="tvOS", browser="Safari",
+             active_session_count=1, session_count=1, _ago=0),
+    ]
+
+
+def party_matinee():
+    return dict(
+        id="matinee", item_id="6", item_title="Interstellar", poster_url="/api/v1/images/6",
+        state="live",
+        created_by=dict(user_id="u-host", display_name="Nora", avatar_key=None),
+        seats=[
+            dict(user_id="u-host", display_name="Nora", ready=True, connected=True, avatar_key=None),
+            dict(user_id="u-guest", display_name="Theo", ready=False, connected=False, avatar_key=None),
+        ],
+        duration_seconds=3600, recent_chat=[],
+        transport=dict(playing=True, position_seconds=0.0, paused_by=None),
+    )
+
+
+def party_rehearsal(username="partier"):
+    return dict(
+        id="rehearsal", item_id="7", item_title="Dune: Part Two", poster_url="/api/v1/images/7",
+        state="lobby",
+        created_by=dict(user_id="u-host", display_name="Nora", avatar_key=None),
+        seats=[
+            dict(user_id="u-host", display_name="Nora", ready=True, connected=True, avatar_key=None),
+            dict(user_id=f"u-{username}", display_name="Party Viewer", ready=False,
+                 connected=False, avatar_key=None),
+        ],
+        duration_seconds=6960, recent_chat=[], transport=None,
+    )
+
+
+def party_summary(detail):
+    return dict(
+        id=detail["id"], item_id=detail["item_id"], item_title=detail["item_title"],
+        poster_url=detail["poster_url"], state=detail["state"],
+        seat_count=len(detail["seats"]),
+        created_by_name=detail["created_by"]["display_name"],
+        created_by_avatar_key=detail["created_by"].get("avatar_key"),
+    )
+
+
+def value_text(value):
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, (int, float)):
+        return str(int(value)) if float(value).is_integer() else str(value)
+    if isinstance(value, list):
+        return ",".join(str(item) for item in value)
+    return str(value)
+
+
+def filter_signature(node):
+    if not node:
+        return "none"
+    kind = node.get("kind")
+    if kind == "clause":
+        value = node.get("value") or {}
+        return f"{node.get('field')} {node.get('operator')} {value.get('type')}:{value_text(value.get('value'))}"
+    if kind == "group":
+        children = ",".join(filter_signature(child) for child in node.get("children", []))
+        return f"{node.get('conjunction')}({children})"
+    return "unsupported"
+
+
+def browse_filter_signature(node):
+    if not node:
+        return "none"
+    if node.get("kind") == "clause":
+        field = node.get("field")
+        operator = node.get("operator")
+        value = (node.get("value") or {}).get("value")
+        symbol = ">=" if operator == "gte" else f" {operator} "
+        return f"{field}{symbol}{value}"
+    return "complex"
+
+
+def preview_signature_total(signature):
+    return {
+        "none": 5,
+        "and(mariner_score gte float:90)": 2,
+        "and(mariner_score gte float:90,title contains text:Orbit)": 1,
+        "or(mariner_score gte float:90,title contains text:Orbit)": 3,
+        "or(mariner_score gte float:90,title contains text:Orbit,and(genre in text_list:sf))": 4,
+        "or(mariner_score gte float:90,and(genre in text_list:sf))": 3,
+    }.get(signature, 5)
 
 
 def activity_entries():
@@ -126,7 +306,10 @@ class Account:
                  *, activity=None, expected_activity_requests=None,
                  fail_item_requests=None, fail_activity_pages=None,
                  restore_unauthorized=False, theme_engine=None,
-                 expected_auth_requests=None, expected_theme_requests=None):
+                 expected_auth_requests=None, expected_theme_requests=None,
+                 state=None, is_admin=False, avatar_key=None,
+                 max_content_rating=None, profile_kind="standard",
+                 profile_theme_id=None):
         self.username = username
         self.home_requests = 0
         self.password = password
@@ -145,14 +328,29 @@ class Account:
         self.restore_unauthorized = restore_unauthorized
         self.token_expired = False
         self.theme_engine = theme_engine
-        self.profile_theme_id = None
+        self.profile_theme_id = profile_theme_id
         self.auth_requests = []
         self.expected_auth_requests = expected_auth_requests
         self.theme_requests = []
         self.expected_theme_requests = expected_theme_requests
+        self.state = state if state is not None else {}
+        self.is_admin = is_admin
+        self.avatar_key = avatar_key
+        self.max_content_rating = max_content_rating
+        self.profile_kind = profile_kind
+
+
+def account_viewer(account, name):
+    return viewer(
+        name, account.username, account.profile_theme_id,
+        is_admin=account.is_admin, avatar_key=account.avatar_key,
+        max_content_rating=account.max_content_rating,
+        kind=account.profile_kind,
+    )
 
 
 def accounts():
+    preference_defs = preference_state()
     return {
         "cinema": Account(
             "cinema", "cinema123", "Cinema Viewer", "Restored Cinema Viewer",
@@ -232,6 +430,132 @@ def accounts():
                 ("GET", "/api/v1/themes", 200, None),
             ],
         ),
+        "discovery": Account(
+            "discovery", "discovery123", "Discovery Viewer", "Restored Discovery Viewer",
+            ["login", "restore", "logout"],
+            expected_auth_requests=[("GET", "/api/v1/auth/me", 200)],
+            state=dict(favorite_requests=[], genre_requests=[],
+                       genre_browse_requests=[], people_requests=[]),
+        ),
+        "credits": Account(
+            "credits", "credits123", "Credits Viewer", "Restored Credits Viewer",
+            ["login", "restore", "logout"],
+            expected_auth_requests=[("GET", "/api/v1/auth/me", 200)],
+            state=dict(people_requests=[], person_get_requests=[],
+                       person_browse_requests=[]),
+        ),
+        "curator": Account(
+            "curator", "curator123", "Curator Viewer", "Restored Curator Viewer",
+            ["login", "restore", "logout"],
+            expected_auth_requests=[("GET", "/api/v1/auth/me", 200)],
+            state=dict(
+                collections=[dict(id="col-1", name="Weekend")],
+                collection_items={"col-1": ["6"]},
+                add_item_failures={"col-1": 1},
+                smart_playlists=[dict(
+                    id="sp-1", name="Sci-fi picks",
+                    rules=dict(kind="group", conjunction="and", children=[dict(
+                        kind="clause", field="genre", operator="in",
+                        value=dict(type="text_list", value=["sf"]),
+                    )]),
+                    sorts="title_asc",
+                )],
+                collection_mutations=[], collection_detail_browses=[],
+                collection_get_count=0, smart_playlist_get_count=0,
+            ),
+        ),
+        "playlist": Account(
+            "playlist", "playlist123", "Playlist Viewer", "Restored Playlist Viewer",
+            ["login", "restore", "logout"],
+            expected_auth_requests=[("GET", "/api/v1/auth/me", 200)],
+            state=dict(smart_playlists=[], smart_playlist_creates=[],
+                       smart_playlist_items_requests=[], smart_playlist_deletes=[],
+                       preview_requests=[], genre_requests=[], smart_playlist_get_count=0),
+        ),
+        "settings": Account(
+            "settings", "settings123", "Playback Settings Viewer", "Restored Playback Settings Viewer",
+            ["login", "restore", "logout"],
+            expected_auth_requests=[("GET", "/api/v1/auth/me", 200)],
+            state=dict(),
+        ),
+        "downloader": Account(
+            "downloader", "downloader123", "Downloads Viewer", "Restored Downloads Viewer",
+            ["login", "restore", "logout"],
+            expected_auth_requests=[("GET", "/api/v1/auth/me", 200)],
+            state=dict(download_get_statuses=[], download_actions=[],
+                       download_file_requests=[],
+                       downloads=download_records("u-downloader")),
+        ),
+        "options": Account(
+            "options", "options123", "Options Viewer", "Restored Options Viewer",
+            ["login", "restore", "logout"],
+            expected_auth_requests=[("GET", "/api/v1/auth/me", 200)],
+            state=dict(options_requests=[], subtitles_requests=[],
+                       original_requests=[], download_requests=[]),
+        ),
+        "prefs": Account(
+            "prefs", "prefs123", "Preferences Viewer", "Restored Preferences Viewer",
+            ["login", "restore", "logout"],
+            expected_auth_requests=[("GET", "/api/v1/auth/me", 200)],
+            state=dict(preferences=preference_defs, preference_writes=[],
+                       preference_deletes=[], preference_get_count=0,
+                       fail_prefer_forced_once=True),
+        ),
+        "accounting": Account(
+            "accounting", "accounting123", "Account Admin", "Restored Account Admin",
+            ["login", "restore", "logout"],
+            is_admin=True,
+            expected_auth_requests=[("GET", "/api/v1/auth/me", 200)],
+            state=dict(stats_statuses=[], profile_updates=[]),
+        ),
+        "guardian": Account(
+            "guardian", "guardian123", "Guardian Viewer", "Restored Guardian Viewer",
+            ["login", "restore", "logout"],
+            max_content_rating="PG-13",
+            expected_auth_requests=[
+                ("POST", "/api/v1/auth/pin-override", 401),
+                ("GET", "/api/v1/auth/me", 200),
+                ("POST", "/api/v1/auth/pin-override", 200),
+            ],
+            state=dict(pin_requests=[]),
+        ),
+        "devices": Account(
+            "devices", "devices123", "Devices Viewer", "Restored Devices Viewer",
+            ["login", "restore", "logout"],
+            expected_auth_requests=[("GET", "/api/v1/auth/me", 200)],
+            state=dict(devices=device_records(), device_requests=[]),
+        ),
+        "a11y": Account(
+            "a11y", "a11y123", "Accessibility Viewer", "Restored Accessibility Viewer",
+            ["login", "restore", "restore", "restore", "logout"],
+            theme_engine=True, profile_theme_id="mariner-light",
+            expected_auth_requests=[
+                ("GET", "/api/v1/auth/me", 200),
+                ("GET", "/api/v1/auth/me", 200),
+                ("GET", "/api/v1/auth/me", 200),
+            ],
+            state=dict(),
+        ),
+        "searcher": Account(
+            "searcher", "search123", "Search Viewer", "Restored Search Viewer",
+            ["login", "restore", "logout"],
+            expected_auth_requests=[("GET", "/api/v1/auth/me", 200)],
+            state=dict(search_failures=1, search_requests=[]),
+        ),
+        "partier": Account(
+            "partier", "partier123", "Party Viewer", "Restored Party Viewer",
+            ["login", "restore", "restore", "logout"],
+            expected_auth_requests=[
+                ("GET", "/api/v1/auth/me", 200),
+                ("GET", "/api/v1/auth/me", 200),
+            ],
+            state=dict(
+                rooms={"matinee": party_matinee(), "rehearsal": party_rehearsal()},
+                matinee_stage="open", join_attempts=0, party_actions=[],
+                party_detail_statuses={"matinee": [], "rehearsal": []},
+                party_events_requests=0, party_list_requests=0,
+            ),
+        ),
     }
 
 
@@ -245,7 +569,8 @@ def playback_assets(only):
             path = root / "pattern.mp4"
             subprocess.run([*command, str(path)], check=True, timeout=90)
             assets["pattern.mp4"] = ("video/mp4", path.read_bytes())
-        if not only or only == "testAdaptivePlaybackAndRotation":
+        if not only or only in ("testAdaptivePlaybackAndRotation",
+                                "testPlaybackSettingsChaptersSpeedAndQuality"):
             subprocess.run([*command, folder, "--hls"], check=True, timeout=90)
             playlist = "application/vnd.apple.mpegurl"
             assets["master.m3u8"] = (playlist, (
@@ -275,6 +600,11 @@ class Fixture(HTTPServer):
         self.hls_path = f"/api/v1/hls/{self.hls_id}"
         self.hls_reader = None
         self.hls_released = False
+        self.settings_hls_id = str(uuid.uuid4())
+        self.settings_hls_path = f"/api/v1/hls/{self.settings_hls_id}"
+        self.settings_hls_reader = None
+        self.settings_hls_released = False
+        self.account_media = {}
         self.credential_mismatches = []
         self.art = {}
         if folder := os.getenv("MARINER_UI_ART"):
@@ -322,6 +652,13 @@ class Fixture(HTTPServer):
             expected = {"master.m3u8", "video.m3u8", "init.mp4", "segment_0.m4s"}
             if not self.hls_released or not expected.issubset(self.media_requests):
                 raise RuntimeError("Missing authenticated HLS resources or reader release")
+        if self.accounts["settings"] in exercised:
+            if self.saved_positions.get("settings", 0) < 9:
+                raise RuntimeError("Expected a saved forward seek for settings")
+            expected = {"master.m3u8", "video.m3u8", "init.mp4", "segment_0.m4s"}
+            if (not self.settings_hls_released
+                    or not expected.issubset(self.account_media.get("settings", set()))):
+                raise RuntimeError("Missing authenticated HLS resources or reader release for settings")
         if self.credential_mismatches:
             raise RuntimeError(
                 f"Credential isolation violations: {self.credential_mismatches}"
@@ -349,6 +686,225 @@ class Fixture(HTTPServer):
                 raise RuntimeError(
                     f"Unexpected theme requests for {account.username}: {account.theme_requests}"
                 )
+            self.verify_feature(account)
+
+    def verify_feature(self, account):
+        state = account.state
+
+        def equal(actual, expected, label):
+            if actual != expected:
+                raise RuntimeError(
+                    f"Unexpected {label} for {account.username}: {actual}"
+                )
+
+        def at_least(actual, expected, label):
+            if actual < expected:
+                raise RuntimeError(
+                    f"Expected at least {expected} {label} for {account.username}: {actual}"
+                )
+
+        if account.username == "discovery":
+            equal(state["favorite_requests"],
+                  [("added_desc", 40, 200), ("title_asc", 40, 200)], "favorite requests")
+            at_least(len(state["genre_requests"]), 1, "genre reads")
+            equal(state["genre_browse_requests"],
+                  [("sf", "title_asc", 40, 200)], "genre browse requests")
+            equal(state["people_requests"], [
+                (0, 40, "credits", "desc", None, 200),
+                (0, 40, "credits", "desc", "actor", 200),
+                (0, 40, "credits", "desc", "actor,director", 200),
+                (0, 40, "credits", "desc", "director", 200),
+                (0, 40, "credits", "desc", None, 200),
+                (0, 40, "name", "asc", None, 200),
+            ], "people requests")
+        elif account.username == "credits":
+            equal(state["people_requests"],
+                  [(0, 40, "credits", "desc", None, 200)], "people requests")
+            equal(state["person_get_requests"], [("person1", 200)], "person requests")
+            equal(state["person_browse_requests"], [
+                ("person1", "title_asc", "none", 40, 200, 2),
+                ("person1", "title_desc", "none", 40, 200, 2),
+                ("person1", "title_desc", "rating>=8", 40, 200, 0),
+                ("person1", "title_desc", "none", 40, 200, 2),
+            ], "person browse requests")
+        elif account.username == "curator":
+            equal(state["collection_mutations"], [
+                ("create", "Road Trip", 200),
+                ("rename", "col-2", "Road Trip Plus", 200),
+                ("add", "col-1", "7", 422),
+                ("add", "col-1", "7", 204),
+                ("remove", "col-1", "7", 204),
+                ("delete", "col-1", 204),
+            ], "collection mutations")
+            equal(state["collection_detail_browses"], [
+                ("col-1", "title_asc", "none", 40, 200, 2),
+                ("col-1", "title_asc", "none", 40, 200, 1),
+            ], "collection browse requests")
+            at_least(state["collection_get_count"], 3, "collection reads")
+            at_least(state["smart_playlist_get_count"], 1, "smart playlist reads")
+            equal(sorted(item["name"] for item in state["collections"]),
+                  ["Road Trip Plus"], "remaining collections")
+            equal(state["collection_items"], {"col-2": []}, "remaining collection items")
+        elif account.username == "playlist":
+            expected_rules = {
+                "kind": "group", "conjunction": "or", "children": [
+                    {"kind": "clause", "field": "mariner_score", "operator": "gte",
+                     "value": {"type": "float", "value": 90}},
+                    {"kind": "group", "conjunction": "and", "children": [
+                        {"kind": "clause", "field": "genre", "operator": "in",
+                         "value": {"type": "text_list", "value": ["sf"]}},
+                    ]},
+                ],
+            }
+            equal(state["smart_playlist_creates"],
+                  [("Late Night", ["added_desc"], expected_rules)], "smart playlist creates")
+            equal(state["smart_playlist_items_requests"],
+                  [("sp-new", 0, 40, 200)], "smart playlist item requests")
+            equal(state["smart_playlist_deletes"], ["sp-new"], "smart playlist deletes")
+            equal(state["smart_playlists"], [], "remaining smart playlists")
+            expected_previews = [
+                ("none", 5),
+                ("and(mariner_score gte float:90)", 2),
+                ("and(mariner_score gte float:90,title contains text:Orbit)", 1),
+                ("or(mariner_score gte float:90,title contains text:Orbit)", 3),
+                ("or(mariner_score gte float:90,title contains text:Orbit,and(genre in text_list:sf))", 4),
+                ("or(mariner_score gte float:90,and(genre in text_list:sf))", 3),
+            ]
+            previews = state["preview_requests"]
+            for signature, total in previews:
+                match = re.search(r"mariner_score gte float:([-0-9.]+)", signature or "")
+                if match:
+                    value = float(match.group(1))
+                    if not 0 <= value <= 100:
+                        raise RuntimeError(
+                            f"Invalid numeric smart playlist preview value: {signature}"
+                        )
+            remaining = iter(previews)
+            if not all(any(actual == wanted for actual in remaining)
+                       for wanted in expected_previews):
+                raise RuntimeError(
+                    f"Missing smart playlist preview phases for playlist: {previews}"
+                )
+        elif account.username == "downloader":
+            statuses = state["download_get_statuses"]
+            equal(statuses[:3], [200, 422, 200], "download refresh statuses")
+            if any(status != 200 for status in statuses[3:]):
+                raise RuntimeError(
+                    f"Unexpected download refresh failures for downloader: {statuses}"
+                )
+            equal(state["download_actions"], [
+                ("cancel", "d1", 200),
+                ("retry", "d4", 200),
+                ("delete", "d3", 204),
+            ], "download actions")
+            equal(set(state["download_file_requests"]), {"d3"}, "download file requests")
+        elif account.username == "options":
+            equal(state["options_requests"],
+                  [("6", 200), ("7", 200)], "download option requests")
+            equal(state["subtitles_requests"],
+                  [("6", 200), ("7", 200)], "download subtitle requests")
+            equal(state["original_requests"], [("7", 422)], "original download requests")
+            equal(state["download_requests"],
+                  [("7", "720p", "h264", None)], "download requests")
+        elif account.username == "prefs":
+            writes = list(state["preference_writes"])
+            non_slider = [entry for entry in writes if entry[0] != "playback.next_up_wait"]
+            equal(non_slider, [
+                ("playback.autoplay_next", False, 200),
+                ("playback.autoplay_next", True, 200),
+                ("subtitles.prefer_forced", True, 422),
+                ("subtitles.prefer_forced", True, 200),
+            ], "preference writes")
+            slider_writes = [entry for entry in writes if entry[0] == "playback.next_up_wait"]
+            if not slider_writes:
+                raise RuntimeError("Expected a committed next-up wait slider write")
+            for _, value, status in slider_writes:
+                if status != 200 or isinstance(value, bool) or not isinstance(value, (int, float)):
+                    raise RuntimeError(f"Unexpected next-up wait write: {slider_writes}")
+                if not 0 <= value <= 30 or value == 8:
+                    raise RuntimeError(f"Unexpected next-up wait value: {value}")
+            equal(state["preference_deletes"], [
+                ("playback.next_up_wait", 204),
+            ], "preference resets")
+            equal(state["preference_get_count"], 4, "preference reads")
+            equal(state["preferences"]["playback.autoplay_next"],
+                  {"value": True, "source": "profile"}, "autoplay preference")
+            equal(state["preferences"]["playback.next_up_wait"],
+                  {"value": 8, "source": "default"}, "next-up wait preference")
+            equal(state["preferences"]["subtitles.prefer_forced"],
+                  {"value": True, "source": "profile"}, "forced subtitle preference")
+            equal(state["preferences"]["playback.default_volume"],
+                  {"value": 70, "source": "default"}, "volume preference")
+        elif account.username == "accounting":
+            statuses = state["stats_statuses"]
+            if len(statuses) < 2:
+                raise RuntimeError(f"Expected stats retry for accounting: {statuses}")
+            equal(statuses[:2], [422, 200], "stats retry statuses")
+            if any(status != 200 for status in statuses[2:]):
+                raise RuntimeError(f"Unexpected stats failure for accounting: {statuses}")
+            equal(state["profile_updates"],
+                  [("Restored Account Admin", "38", 200)], "profile updates")
+        elif account.username == "guardian":
+            equal(state["pin_requests"], ["0000", "4321"], "PIN attempts")
+        elif account.username == "devices":
+            requests = state["device_requests"]
+            actions = [entry for entry in requests if entry[0] != "GET"]
+            equal(actions, [
+                ("PATCH", "dev1", "My Phone", 204),
+                ("POST", "merge", "dev1", "dev2", 204),
+                ("POST", "revoke", "dev3", 204),
+            ], "device mutations")
+            index = 0
+            while index < len(requests) and requests[index] == ("GET", 200):
+                index += 1
+            if index == 0:
+                raise RuntimeError(f"Expected an initial device read: {requests}")
+            expected_tail = [
+                ("PATCH", "dev1", "My Phone", 204),
+                ("GET", 200),
+                ("POST", "merge", "dev1", "dev2", 204),
+                ("GET", 200),
+                ("POST", "revoke", "dev3", 204),
+                ("GET", 200),
+            ]
+            equal(requests[index:index + len(expected_tail)], expected_tail,
+                  "device refresh sequence")
+            if any(entry != ("GET", 200) for entry in requests[index + len(expected_tail):]):
+                raise RuntimeError(f"Unexpected extra device requests: {requests[index + len(expected_tail):]}")
+            equal(sorted(device["display_name"] for device in state["devices_visible"]),
+                  ["Living Room Browser"], "remaining devices")
+        elif account.username == "a11y":
+            boots = [entry for entry in account.theme_requests
+                     if entry[1] == "/api/v1/theme/boot.js"]
+            catalogs = [entry for entry in account.theme_requests
+                        if entry[1] == "/api/v1/themes"]
+            equal(len(boots), 4, "theme boots")
+            at_least(len(catalogs), 3, "theme catalog reads")
+            if any(entry[2] != 200 for entry in boots + catalogs):
+                raise RuntimeError(
+                    f"Unexpected theme requests for a11y: {account.theme_requests}"
+                )
+        elif account.username == "searcher":
+            equal(state["search_requests"], [
+                ("orbit", None, 0, 20, 422),
+                ("orbit", None, 0, 20, 200),
+            ], "search requests")
+        elif account.username == "partier":
+            equal(state["party_actions"], [
+                ("join", "matinee", 422),
+                ("join", "matinee", 200),
+                ("ready", "rehearsal", True, 200),
+                ("start", "rehearsal", 200),
+                ("leave", "rehearsal", 204),
+            ], "party actions")
+            equal(state["party_detail_statuses"]["matinee"], [200, 200, 404],
+                  "matinee detail statuses")
+            rehearsal = state["party_detail_statuses"]["rehearsal"]
+            if not rehearsal or any(status != 200 for status in rehearsal):
+                raise RuntimeError(f"Unexpected rehearsal detail statuses: {rehearsal}")
+            at_least(state["party_events_requests"], 1, "party event streams")
+            at_least(state["party_list_requests"], 2, "party list reads")
+            equal(list(state["rooms"].keys()), ["rehearsal"], "remaining party rooms")
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -357,18 +913,44 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass  # Never record credentials or request bodies.
 
-    def reply(self, body, status=200, cookie=None):
+    def reply(self, body, status=200, cookie=None, content_type=None):
         script = isinstance(body, str)
         data = (body if script else json.dumps(body)).encode()
         self.send_response(status)
         if data:
-            self.send_header("Content-Type", "application/javascript" if script else "application/json")
+            if content_type is None:
+                content_type = "application/javascript" if script else "application/json"
+            self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
         if cookie:
             self.send_header("Set-Cookie", f"mariner_device={cookie}; Path=/; HttpOnly")
         self.end_headers()
         self.wfile.write(data)
+
+    def reply_sse(self, events):
+        payload = "".join(
+            "data: " + json.dumps(event, separators=(",", ":")) + "\n\n"
+            for event in events
+        ).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Content-Length", str(len(payload)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(payload)
+
+    def json_body(self):
+        length = int(self.headers.get("Content-Length", "0"))
+        if length <= 0:
+            return {}
+        return json.loads(self.rfile.read(length))
+
+    def require_account(self):
+        account = self.account()
+        if account is None:
+            self.reply(dict(code="unauthorized", message="authentication required"), 401)
+        return account
 
     def account(self, *, requires_device=True):
         authorization = self.headers.get("Authorization", "")
@@ -390,17 +972,127 @@ class Handler(BaseHTTPRequestHandler):
             return None
         return account
 
+    def movie_entries(self, movies):
+        return [dict(kind="movie", item=movie) for movie in movies]
+
+    def movie_by_id(self, item_id):
+        return next((movie for movie in self.server.movies if movie["id"] == item_id), None)
+
+    def device_display_name(self, device):
+        for key in ("name", "label", "platform"):
+            value = device.get(key)
+            if isinstance(value, str) and value.strip():
+                return value
+        return str(device.get("kind", "Device")).capitalize()
+
     def do_POST(self):
-        if self.path == "/api/v1/browse":
-            if self.account() is None:
-                return self.reply(dict(code="unauthorized", message="authentication required"), 401)
-            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-            if body.get("scope") != {"kind": "genre", "id": "sf"} or body.get("limit") != 24:
-                return self.send_error(400, "Unexpected related movie scope")
-            entries = [dict(kind="movie", item=movie) for movie in self.server.movies]
-            return self.reply(dict(items=entries, total=len(entries), offset=0, limit=24))
-        if self.path == "/api/v1/auth/login":
-            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        url = urlsplit(self.path)
+        path = url.path
+        if path == "/api/v1/browse":
+            account = self.require_account()
+            if account is None:
+                return
+            body = self.json_body()
+            scope = body.get("scope") or {}
+            limit = body.get("limit")
+            if scope == {"kind": "genre", "id": "sf"} and limit == 24:
+                entries = self.movie_entries(self.server.movies)
+                return self.reply(dict(items=entries, total=len(entries), offset=0, limit=24))
+            if scope == {"kind": "all"} and limit == 1 and body.get("offset") == 0:
+                sorts = body.get("sorts")
+                if not isinstance(sorts, list):
+                    return self.send_error(400, "Unexpected smart preview sorts")
+                signature = filter_signature(body.get("filter"))
+                total = preview_signature_total(signature)
+                state = account.state
+                if "preview_requests" in state:
+                    state["preview_requests"].append((signature, total))
+                return self.reply(dict(items=[], total=total, offset=0, limit=1))
+            if scope.get("kind") == "genre" and limit == 40:
+                genre_id = scope.get("id")
+                sorts = body.get("sorts") or []
+                token = sorts[0] if sorts else "title_asc"
+                movies = list(self.server.movies[:2]) if genre_id == "sf" else []
+                if token == "title_desc":
+                    movies = sorted(movies, key=lambda item: item.get("title", ""), reverse=True)
+                elif token == "title_asc":
+                    movies = sorted(movies, key=lambda item: item.get("title", ""))
+                state = account.state
+                if "genre_browse_requests" in state:
+                    state["genre_browse_requests"].append((genre_id, token, limit, 200))
+                entries = self.movie_entries(movies)
+                return self.reply(dict(items=entries, total=len(entries), offset=0, limit=limit))
+            if scope.get("kind") == "person":
+                person_id = scope.get("id")
+                sorts = body.get("sorts") or []
+                token = sorts[0] if sorts else "title_asc"
+                filter_sig = browse_filter_signature(body.get("filter"))
+                movies = []
+                if person_id == "person1" and filter_sig == "none":
+                    for movie in self.server.movies[:2]:
+                        copy_movie = dict(movie)
+                        copy_movie["crew"] = [dict(
+                            id=f"crew-{movie['id']}", person_id="person1",
+                            name="Zoe Director", job="Director",
+                            headshot_url="/api/v1/images/12",
+                        )]
+                        movies.append(copy_movie)
+                if token == "title_desc":
+                    movies = sorted(movies, key=lambda item: item.get("title", ""), reverse=True)
+                else:
+                    movies = sorted(movies, key=lambda item: item.get("title", ""))
+                entries = self.movie_entries(movies)
+                state = account.state
+                if "person_browse_requests" in state:
+                    state["person_browse_requests"].append((
+                        person_id, token, filter_sig, limit, 200, len(entries)
+                    ))
+                return self.reply(dict(items=entries, total=len(entries), offset=0, limit=limit))
+            if scope.get("kind") == "collection":
+                collection_id = scope.get("id")
+                sorts = body.get("sorts") or []
+                token = sorts[0] if sorts else "title_asc"
+                state = account.state
+                ids = state.get("collection_items", {}).get(collection_id, [])
+                movies = [self.movie_by_id(item_id) for item_id in ids]
+                movies = [movie for movie in movies if movie is not None]
+                if token == "title_desc":
+                    movies = sorted(movies, key=lambda item: item.get("title", ""), reverse=True)
+                else:
+                    movies = sorted(movies, key=lambda item: item.get("title", ""))
+                entries = self.movie_entries(movies)
+                filter_sig = browse_filter_signature(body.get("filter"))
+                if "collection_detail_browses" in state:
+                    state["collection_detail_browses"].append((
+                        collection_id, token, filter_sig, limit, 200, len(entries)
+                    ))
+                return self.reply(dict(items=entries, total=len(entries), offset=0, limit=limit))
+            return self.send_error(400, "Unexpected browse scope")
+        if path == "/api/v1/browse/favorites":
+            account = self.require_account()
+            if account is None:
+                return
+            body = self.json_body()
+            if body.get("scope") != {"kind": "favorites"}:
+                return self.send_error(400, "Unexpected favorites scope")
+            sorts = body.get("sorts") or []
+            token = sorts[0] if sorts else ""
+            movies = []
+            for item_id in ("6", "7"):
+                movie = self.movie_by_id(item_id)
+                if movie is not None:
+                    copy_movie = dict(movie)
+                    copy_movie["favorited"] = True
+                    movies.append(copy_movie)
+            if token == "title_asc":
+                movies = sorted(movies, key=lambda item: item.get("title", ""))
+            state = account.state
+            if "favorite_requests" in state:
+                state["favorite_requests"].append((token, body.get("limit"), 200))
+            return self.reply(dict(items=movies, total=len(movies), offset=0,
+                                   limit=body.get("limit", 40)))
+        if path == "/api/v1/auth/login":
+            body = self.json_body()
             username = body.get("username")
             account = self.server.accounts.get(username)
             if account is None or body.get("password") != account.password:
@@ -409,25 +1101,273 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(dict(code="unauthorized", message="invalid username or password"), 401)
             account.events.append("login")
             return self.reply(
-                dict(token=account.token, user=viewer(
-                    account.login_name, account.username, account.profile_theme_id
-                )),
+                dict(token=account.token, user=account_viewer(account, account.login_name)),
                 cookie=account.device,
             )
-        if self.path == "/api/v1/auth/logout":
+        if path == "/api/v1/auth/logout":
             account = self.account()
             if account is not None:
                 account.events.append("logout")
                 return self.reply("")
+        if path == "/api/v1/auth/pin-override":
+            account = self.require_account()
+            if account is None:
+                return
+            body = self.json_body()
+            pin = body.get("pin")
+            state = account.state
+            if "pin_requests" in state:
+                state["pin_requests"].append(pin)
+            if account.username == "guardian" and pin == "0000":
+                account.auth_requests.append(("POST", path, 401))
+                return self.reply(
+                    dict(code="unauthorized", message="invalid username or password"), 401
+                )
+            if account.username == "guardian" and pin == "4321":
+                account.auth_requests.append(("POST", path, 200))
+                return self.reply("", 204)
+            return self.reply(dict(code="invalid", message="Unexpected PIN override"), 422)
+        if path == "/api/v1/collections":
+            account = self.require_account()
+            if account is None:
+                return
+            body = self.json_body()
+            name = body.get("name")
+            if not isinstance(name, str) or not name.strip():
+                return self.send_error(400, "Unexpected collection name")
+            state = account.state
+            collections = state.setdefault("collections", [])
+            items = state.setdefault("collection_items", {})
+            existing = {item["id"] for item in collections}
+            index = len(collections) + 1
+            collection_id = f"col-{index}"
+            while collection_id in existing:
+                index += 1
+                collection_id = f"col-{index}"
+            collections.append(dict(id=collection_id, name=name))
+            items[collection_id] = []
+            if "collection_mutations" in state:
+                state["collection_mutations"].append(("create", name, 200))
+            return self.reply(dict(id=collection_id, name=name, item_count=0))
+        add_collection = re.fullmatch(r"/api/v1/collections/([^/]+)/items", path)
+        if add_collection:
+            account = self.require_account()
+            if account is None:
+                return
+            collection_id = add_collection[1]
+            body = self.json_body()
+            item_id = body.get("media_item_id")
+            show_id = body.get("show_id")
+            if not item_id and not show_id:
+                return self.send_error(400, "Unexpected collection item")
+            state = account.state
+            failures = state.setdefault("add_item_failures", {})
+            if failures.get(collection_id, 0) > 0:
+                failures[collection_id] -= 1
+                if "collection_mutations" in state:
+                    state["collection_mutations"].append((
+                        "add", collection_id, item_id or show_id, 422
+                    ))
+                return self.reply(
+                    dict(code="invalid", message="Could not add this item"), 422
+                )
+            if item_id:
+                state.setdefault("collection_items", {}).setdefault(collection_id, [])
+                if item_id not in state["collection_items"][collection_id]:
+                    state["collection_items"][collection_id].append(item_id)
+            else:
+                state.setdefault("collection_shows", {}).setdefault(collection_id, [])
+                if show_id not in state["collection_shows"][collection_id]:
+                    state["collection_shows"][collection_id].append(show_id)
+            if "collection_mutations" in state:
+                state["collection_mutations"].append((
+                    "add", collection_id, item_id or show_id, 204
+                ))
+            return self.reply("", 204)
+        if path == "/api/v1/smart-playlists":
+            account = self.require_account()
+            if account is None:
+                return
+            body = self.json_body()
+            name = body.get("name")
+            rules = body.get("rules")
+            sorts = body.get("sorts") or []
+            if not isinstance(name, str) or not name.strip():
+                return self.send_error(400, "Unexpected smart playlist name")
+            state = account.state
+            playlists = state.setdefault("smart_playlists", [])
+            existing = {item["id"] for item in playlists}
+            playlist_id = "sp-new"
+            index = 2
+            while playlist_id in existing:
+                playlist_id = f"sp-{index}"
+                index += 1
+            response = dict(id=playlist_id, name=name, rules=rules, sorts=",".join(sorts))
+            playlists.append(response)
+            if "smart_playlist_creates" in state:
+                state["smart_playlist_creates"].append((name, sorts, rules))
+            return self.reply(response)
+        merge_device = re.fullmatch(r"/api/v1/me/devices/([^/]+)/merge", path)
+        if merge_device:
+            account = self.require_account()
+            if account is None:
+                return
+            body = self.json_body()
+            source_id = merge_device[1]
+            target_id = body.get("target_id")
+            state = account.state
+            devices = state.setdefault("devices", [])
+            if not any(item["id"] == target_id for item in devices) or not any(
+                    item["id"] == source_id for item in devices):
+                return self.send_error(404)
+            state["devices"] = [item for item in devices if item["id"] != source_id]
+            state.setdefault("device_requests", []).append((
+                "POST", "merge", source_id, target_id, 204
+            ))
+            return self.reply("", 204)
+        revoke_device = re.fullmatch(r"/api/v1/me/devices/([^/]+)/revoke", path)
+        if revoke_device:
+            account = self.require_account()
+            if account is None:
+                return
+            device_id = revoke_device[1]
+            state = account.state
+            devices = state.setdefault("devices", [])
+            if not any(item["id"] == device_id for item in devices):
+                return self.send_error(404)
+            state["devices"] = [item for item in devices if item["id"] != device_id]
+            state.setdefault("device_requests", []).append(("POST", "revoke", device_id, 204))
+            return self.reply("", 204)
+        download_action = re.fullmatch(r"/api/v1/downloads/([^/]+)/(cancel|retry)", path)
+        if download_action:
+            account = self.require_account()
+            if account is None:
+                return
+            download_id, action = download_action[1], download_action[2]
+            state = account.state
+            item = next((entry for entry in state.get("downloads", [])
+                         if entry["id"] == download_id), None)
+            if item is None:
+                return self.send_error(404)
+            if action == "cancel":
+                item["status"] = "cancelled"
+                item["progress"] = None
+                item["error"] = "Cancelled by viewer"
+            else:
+                item["status"] = "preparing"
+                item["error"] = None
+                item["progress"] = dict(done=1, unit="percent", percent=1.0, rate=1.5, total=100)
+            state.setdefault("download_actions", []).append((action, download_id, 200))
+            return self.reply(item)
+        request_download = re.fullmatch(r"/api/v1/items/([^/]+)/download", path)
+        if request_download:
+            account = self.require_account()
+            if account is None:
+                return
+            item_id = request_download[1]
+            body = self.json_body()
+            state = account.state
+            if "download_requests" in state:
+                state["download_requests"].append((
+                    item_id, body.get("tier"), body.get("video_codec"),
+                    body.get("subtitle_track_id"),
+                ))
+            movie = self.movie_by_id(item_id)
+            title = movie.get("title", "Title") if movie else "Title"
+            tier = body.get("tier") or "720p"
+            codec = body.get("video_codec") or "h264"
+            return self.reply(dict(
+                id="d-new", user_id=f"u-{account.username}", media_item_id=item_id,
+                title=title, status="queued", tier_name=tier, container="mp4",
+                video_codec=codec, audio_codec="aac", estimated_bytes=1048576,
+                created_at=1700000000, subtitle_track_id=body.get("subtitle_track_id"),
+            ))
+        party_action = re.fullmatch(r"/api/v1/parties/([^/]+)/(join|ready|start|leave)", path)
+        if party_action:
+            account = self.require_account()
+            if account is None:
+                return
+            party_id, action = party_action[1], party_action[2]
+            state = account.state
+            rooms = state.get("rooms", {})
+            room = rooms.get(party_id)
+            if room is None:
+                return self.reply(dict(code="not_found", message="party not found"), 404)
+            if action == "join":
+                if party_id == "matinee":
+                    if state.get("join_attempts", 0) == 0:
+                        state["join_attempts"] = 1
+                        state["party_actions"].append(("join", party_id, 422))
+                        return self.reply(
+                            dict(code="invalid", message="Room is full"), 422
+                        )
+                    state["join_attempts"] = state.get("join_attempts", 0) + 1
+                    viewer_id = f"u-{account.username}"
+                    if not any(seat["user_id"] == viewer_id for seat in room["seats"]):
+                        room["seats"].append(dict(
+                            user_id=viewer_id, display_name="Party Viewer", ready=True,
+                            connected=True, avatar_key=None,
+                        ))
+                    state["matinee_stage"] = "joined"
+                    state["party_actions"].append(("join", party_id, 200))
+                    return self.reply(room)
+                return self.reply(room)
+            if action == "ready":
+                body = self.json_body()
+                ready = body.get("ready")
+                if not isinstance(ready, bool):
+                    return self.send_error(400, "Unexpected ready state")
+                viewer_id = f"u-{account.username}"
+                for seat in room["seats"]:
+                    if seat["user_id"] == viewer_id:
+                        seat["ready"] = ready
+                        seat["connected"] = True
+                state["party_actions"].append(("ready", party_id, ready, 200))
+                return self.reply(room)
+            if action == "start":
+                room["state"] = "live"
+                state["party_actions"].append(("start", party_id, 200))
+                return self.reply(room)
+            if action == "leave":
+                state["party_actions"].append(("leave", party_id, 204))
+                return self.reply("", 204)
+            return self.send_error(404)
         self.send_error(404)
 
+    def do_PATCH(self):
+        url = urlsplit(self.path)
+        match = re.fullmatch(r"/api/v1/me/devices/([^/]+)", url.path)
+        if not match:
+            return self.send_error(404)
+        account = self.require_account()
+        if account is None:
+            return
+        body = self.json_body()
+        if "name" not in body:
+            return self.send_error(400, "Unexpected device rename")
+        device_id = match[1]
+        state = account.state
+        device = next((item for item in state.get("devices", [])
+                       if item["id"] == device_id), None)
+        if device is None:
+            return self.send_error(404)
+        name = body.get("name")
+        if isinstance(name, str) and name.strip():
+            device["name"] = name
+        else:
+            device.pop("name", None)
+        state.setdefault("device_requests", []).append((
+            "PATCH", device_id, name, 204
+        ))
+        return self.reply("", 204)
+
     def do_PUT(self):
-        length = int(self.headers.get("Content-Length", "0"))
-        raw = self.rfile.read(length) if length else b"{}"
-        body = json.loads(raw)
-        if self.path == "/api/v1/items/6/playback-state":
+        body = self.json_body()
+        url = urlsplit(self.path)
+        path = url.path
+        if path == "/api/v1/items/6/playback-state":
             account = self.account()
-            if account is None or account.username not in ("cinema", "adaptive"):
+            if account is None or account.username not in ("cinema", "adaptive", "settings"):
                 return self.reply(dict(code="unauthorized", message="authentication required"), 401)
             position = body.get("position_seconds")
             if not isinstance(position, (float, int)) or not 0 <= position <= 60 or body.get("duration_seconds") != 60:
@@ -437,7 +1377,7 @@ class Handler(BaseHTTPRequestHandler):
             self.server.saved_positions[account.username] = position
             return self.reply(dict(media_item_id="6", position_seconds=position, duration_seconds=60,
                                    completed=position >= 57, updated_at=1_700_000_001))
-        if self.path == "/api/v1/me/password":
+        if path == "/api/v1/me/password":
             account = self.account()
             if account is None:
                 return self.reply(dict(code="unauthorized", message="authentication required"), 401)
@@ -450,7 +1390,7 @@ class Handler(BaseHTTPRequestHandler):
                 )
             account.auth_requests.append(("PUT", self.path, 400))
             return self.send_error(400, "Unexpected password change request")
-        if self.path == "/api/v1/me/theme":
+        if path == "/api/v1/me/theme":
             account = self.account()
             if account is None:
                 return self.reply(dict(code="unauthorized", message="authentication required"), 401)
@@ -462,17 +1402,148 @@ class Handler(BaseHTTPRequestHandler):
             account.theme_requests.append(("PUT", self.path, 200, theme_id))
             name = (account.restored_name if "restore" in account.events
                     else account.login_name)
-            return self.reply(viewer(name, account.username, account.profile_theme_id)["profile"])
+            return self.reply(account_viewer(account, name)["profile"])
+        if path == "/api/v1/me/profile":
+            account = self.require_account()
+            if account is None:
+                return
+            display = body.get("display_name")
+            if not isinstance(display, str) or not display.strip():
+                return self.send_error(400, "Unexpected profile name")
+            avatar_key = body.get("avatar_key")
+            account.avatar_key = avatar_key
+            state = account.state
+            if "profile_updates" in state:
+                state["profile_updates"].append((display.strip(), avatar_key, 200))
+            profile = account_viewer(account, display.strip())["profile"]
+            return self.reply(profile)
+        rename_collection = re.fullmatch(r"/api/v1/collections/([^/]+)", path)
+        if rename_collection and self.command == "PUT":
+            account = self.require_account()
+            if account is None:
+                return
+            collection_id = rename_collection[1]
+            name = body.get("name")
+            if not isinstance(name, str) or not name.strip():
+                return self.send_error(400, "Unexpected collection name")
+            state = account.state
+            collection = next((item for item in state.get("collections", [])
+                               if item["id"] == collection_id), None)
+            if collection is None:
+                return self.send_error(404)
+            collection["name"] = name
+            items = state.get("collection_items", {}).get(collection_id, [])
+            if "collection_mutations" in state:
+                state["collection_mutations"].append(("rename", collection_id, name, 200))
+            return self.reply(dict(id=collection_id, name=name, item_count=len(items)))
+        if path.startswith("/api/v1/me/preferences/"):
+            account = self.require_account()
+            if account is None:
+                return
+            key = unquote(path.removeprefix("/api/v1/me/preferences/"))
+            state = account.state
+            if "preferences" not in state:
+                return self.send_error(404)
+            value = body.get("value")
+            if key == "subtitles.prefer_forced" and state.get("fail_prefer_forced_once"):
+                state["fail_prefer_forced_once"] = False
+                state["preference_writes"].append((key, value, 422))
+                return self.reply(
+                    dict(code="invalid", message="Preferences are temporarily unavailable"), 422
+                )
+            if key not in state["preferences"]:
+                return self.reply(dict(code="invalid", message="Unknown preference"), 422)
+            state["preferences"][key] = dict(value=value, source="profile")
+            state["preference_writes"].append((key, value, 200))
+            return self.reply(dict(key=key, value=value, source="profile", applied=True))
         self.send_error(404)
 
     def do_DELETE(self):
         url = urlsplit(self.path)
-        if (url.path != self.server.hls_path or not self.server.hls_reader
-                or self.server.hls_released or self.account() is not self.server.accounts["adaptive"]
-                or parse_qs(url.query) != {"client_session_id": [self.server.hls_reader]}):
-            return self.send_error(400, "Unexpected reader release")
-        self.server.hls_released = True
-        return self.reply("", 204)
+        path = url.path
+        if path == self.server.settings_hls_path:
+            account = self.account()
+            if (not self.server.settings_hls_reader
+                    or self.server.settings_hls_released
+                    or account is not self.server.accounts["settings"]
+                    or parse_qs(url.query) != {"client_session_id": [self.server.settings_hls_reader]}):
+                return self.send_error(400, "Unexpected reader release")
+            self.server.settings_hls_released = True
+            return self.reply("", 204)
+        if path == self.server.hls_path:
+            if (not self.server.hls_reader or self.server.hls_released
+                    or self.account() is not self.server.accounts["adaptive"]
+                    or parse_qs(url.query) != {"client_session_id": [self.server.hls_reader]}):
+                return self.send_error(400, "Unexpected reader release")
+            self.server.hls_released = True
+            return self.reply("", 204)
+        remove_collection_item = re.fullmatch(r"/api/v1/collections/([^/]+)/items/([^/]+)", path)
+        if remove_collection_item:
+            account = self.require_account()
+            if account is None:
+                return
+            collection_id, item_id = remove_collection_item[1], remove_collection_item[2]
+            state = account.state
+            items = state.setdefault("collection_items", {}).setdefault(collection_id, [])
+            if item_id in items:
+                items.remove(item_id)
+            if "collection_mutations" in state:
+                state["collection_mutations"].append(("remove", collection_id, item_id, 204))
+            return self.reply("", 204)
+        delete_collection = re.fullmatch(r"/api/v1/collections/([^/]+)", path)
+        if delete_collection:
+            account = self.require_account()
+            if account is None:
+                return
+            collection_id = delete_collection[1]
+            state = account.state
+            state["collections"] = [item for item in state.get("collections", [])
+                                    if item["id"] != collection_id]
+            state.get("collection_items", {}).pop(collection_id, None)
+            state.get("collection_shows", {}).pop(collection_id, None)
+            if "collection_mutations" in state:
+                state["collection_mutations"].append(("delete", collection_id, 204))
+            return self.reply("", 204)
+        delete_playlist = re.fullmatch(r"/api/v1/smart-playlists/([^/]+)", path)
+        if delete_playlist:
+            account = self.require_account()
+            if account is None:
+                return
+            playlist_id = delete_playlist[1]
+            state = account.state
+            state["smart_playlists"] = [item for item in state.get("smart_playlists", [])
+                                        if item["id"] != playlist_id]
+            if "smart_playlist_deletes" in state:
+                state["smart_playlist_deletes"].append(playlist_id)
+            return self.reply("", 204)
+        delete_preference = re.fullmatch(r"/api/v1/me/preferences/(.+)", path)
+        if delete_preference:
+            account = self.require_account()
+            if account is None:
+                return
+            key = unquote(delete_preference[1])
+            state = account.state
+            if "preferences" not in state:
+                return self.send_error(404)
+            definition = next((item for item in PREFERENCE_DEFINITIONS if item["key"] == key), None)
+            if definition is None:
+                return self.send_error(404)
+            state["preferences"][key] = dict(value=definition["value"], source=definition["source"])
+            state.setdefault("preference_deletes", []).append((key, 204))
+            return self.reply("", 204)
+        delete_download = re.fullmatch(r"/api/v1/downloads/([^/]+)", path)
+        if delete_download:
+            account = self.require_account()
+            if account is None:
+                return
+            download_id = delete_download[1]
+            state = account.state
+            state["downloads"] = [item for item in state.get("downloads", [])
+                                  if item["id"] != download_id]
+            if "download_actions" in state:
+                state["download_actions"].append(("delete", download_id, 204))
+            return self.reply("", 204)
+        return self.send_error(400, "Unexpected reader release")
 
     def serve_movie(self, name, username):
         if self.account(requires_device=False) is not self.server.accounts[username]:
@@ -499,6 +1570,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Range", f"bytes {start}-{end}/{len(data)}")
         self.end_headers()
         self.server.media_requests.add(name)
+        self.server.account_media.setdefault(username, set()).add(name)
         self.wfile.write(data[start:end + 1])
 
     def do_GET(self):
@@ -507,9 +1579,15 @@ class Handler(BaseHTTPRequestHandler):
         url = urlsplit(self.path)
         if url.path.startswith(self.server.hls_path + "/") and self.server.hls_reader:
             return self.serve_movie(url.path.removeprefix(self.server.hls_path + "/"), "adaptive")
-        # Image and boot script requests carry the bearer token alone.
+        if (url.path.startswith(self.server.settings_hls_path + "/")
+                and self.server.settings_hls_reader):
+            return self.serve_movie(
+                url.path.removeprefix(self.server.settings_hls_path + "/"), "settings"
+            )
+        # Image, boot script and subtitle text requests carry the bearer token alone.
         resource = (self.path.startswith("/api/v1/images/")
-                    or self.path in ("/api/v1/locale/boot.js", "/api/v1/theme/boot.js"))
+                    or self.path in ("/api/v1/locale/boot.js", "/api/v1/theme/boot.js")
+                    or re.fullmatch(r"/api/v1/items/\d+/subtitles/[^/?]+", url.path))
         account = self.account(requires_device=not resource)
         if account is None:
             return self.reply(dict(code="unauthorized", message="authentication required"), 401)
@@ -522,6 +1600,19 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(dict(session_id=self.server.hls_id, active_tiers=["source"],
                                    master_playlist_url=self.server.hls_path + "/master.m3u8",
                                    duration_seconds=60, start_seconds=0))
+        if account.username == "settings" and url.path == "/api/v1/items/6/hls":
+            query = parse_qs(url.query)
+            reader = query.get("client_session_id", [])
+            if (self.server.settings_hls_reader or len(reader) != 1
+                    or query.get("start_seconds") != ["0.000"]):
+                return self.send_error(400, "Unexpected reader registration")
+            self.server.settings_hls_reader = reader[0]
+            return self.reply(dict(
+                session_id=self.server.settings_hls_id,
+                active_tiers=["1080p", "720p", "480p"],
+                master_playlist_url=self.server.settings_hls_path + "/master.m3u8",
+                duration_seconds=60, start_seconds=0,
+            ))
         if account.username in ("cinema", "adaptive"):
             if self.path == "/api/v1/items/6/technical-info":
                 return self.reply(dict(probe_state="ok", summary=dict(
@@ -535,6 +1626,77 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply([])
             if self.path == "/api/v1/items/6/markers":
                 return self.reply(dict(markers=[], analysis_status="completed"))
+        if account.username == "settings":
+            if url.path == "/api/v1/items/6/technical-info":
+                return self.reply(dict(probe_state="ok", summary=dict(
+                    container="matroska", video_codec="h264", audio_codec="aac",
+                    duration_seconds=60, created_at=1, updated_at=2)))
+            if url.path == "/api/v1/items/6/playback-state":
+                return self.reply(dict(code="not_found", message="No playback state"), 404)
+            if url.path == "/api/v1/items/6/next-up":
+                return self.reply("", 204)
+            if url.path == "/api/v1/items/6/subtitles":
+                return self.reply([
+                    dict(id="sub-en", media_item_id="6", format="vtt", source="embedded",
+                         servable=True, burnable=False, forced=False, is_default=False,
+                         hearing_impaired=False, language="en", title="English"),
+                    dict(id="sub-pgs", media_item_id="6", format="hdmv_pgs_subtitle",
+                         source="embedded", servable=False, burnable=False, forced=False,
+                         is_default=False, hearing_impaired=False, language="en",
+                         title="Image track"),
+                ])
+            if url.path == "/api/v1/items/6/subtitles/sub-en":
+                return self.reply(
+                    "WEBVTT\n\n00:00:00.000 --> 00:00:55.000\nOrbital approach confirmed.\n",
+                    content_type="text/vtt",
+                )
+            if url.path == "/api/v1/items/6/markers":
+                return self.reply(dict(markers=[
+                    dict(id="ch1", kind="chapter", start_seconds=0, end_seconds=20,
+                         title="Opening", source="embedded"),
+                    dict(id="ch2", kind="chapter", start_seconds=20, end_seconds=40,
+                         title="Relay", source="embedded"),
+                    dict(id="ch3", kind="chapter", start_seconds=40, end_seconds=60,
+                         title="Docking", source="embedded"),
+                ], analysis_status="completed"))
+        if account.username == "options":
+            state = account.state
+            option_match = re.fullmatch(r"/api/v1/items/([67])/download/options", url.path)
+            if option_match:
+                item_id = option_match[1]
+                state.setdefault("options_requests", []).append((item_id, 200))
+                filename = "interstellar.mkv" if item_id == "6" else "dune.mkv"
+                return self.reply(dict(
+                    tiers=[
+                        dict(name="720p", width=1280, height=720, video_bitrate_kbps=2500),
+                        dict(name="480p", width=854, height=480, video_bitrate_kbps=1200),
+                    ],
+                    codecs=[
+                        dict(video_codec="h264", container="mp4", label="H.264", hardware=True),
+                        dict(video_codec="hevc", container="mp4", label="HEVC", hardware=False),
+                    ],
+                    original=dict(filename=filename, size_bytes=4000000000,
+                                  content_type="video/x-matroska", audio_codec="dts",
+                                  container="mkv", duration_seconds=6960, video_codec="hevc"),
+                ))
+            subtitle_match = re.fullmatch(r"/api/v1/items/([67])/subtitles", url.path)
+            if subtitle_match:
+                item_id = subtitle_match[1]
+                state.setdefault("subtitles_requests", []).append((item_id, 200))
+                return self.reply([dict(
+                    id="sub-en", media_item_id=item_id, format="vtt", source="embedded",
+                    servable=True, burnable=False, forced=False, is_default=False,
+                    hearing_impaired=False, language="en", title="English",
+                )])
+            if url.path == "/api/v1/items/7/technical-info":
+                return self.reply(dict(probe_state="ok", summary=dict(
+                    container="matroska", video_codec="h264", audio_codec="aac",
+                    duration_seconds=6960, created_at=1, updated_at=2)))
+            if url.path == "/api/v1/items/7/download/original":
+                state.setdefault("original_requests", []).append(("7", 422))
+                return self.reply(
+                    dict(code="invalid", message="Original file is unavailable"), 422
+                )
         if self.path == "/api/v1/auth/me":
             if account.restore_unauthorized:
                 account.token_expired = True
@@ -545,9 +1707,7 @@ class Handler(BaseHTTPRequestHandler):
                 )
             account.events.append("restore")
             account.auth_requests.append(("GET", self.path, 200))
-            return self.reply(
-                viewer(account.restored_name, account.username, account.profile_theme_id)
-            )
+            return self.reply(account_viewer(account, account.restored_name))
         if self.path == "/api/v1/theme/boot.js":
             if account.theme_engine is None:
                 self.send_error(404)
@@ -591,7 +1751,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self.reply(
                         dict(code="invalid", message="Title details are temporarily unavailable"), 422
                     )
-                if account.username in ("cinema", "adaptive") and movie["id"] == "6":
+                if account.username in ("cinema", "adaptive", "settings") and movie["id"] == "6":
                     return self.reply(dict(movie, duration_seconds=60, runtime=1, position_seconds=0))
                 return self.reply(movie)
         if url.path == "/api/v1/activity-feed":
@@ -608,9 +1768,218 @@ class Handler(BaseHTTPRequestHandler):
             items = account.activity[start:start + per_page]
             return self.reply(dict(items=items, total=len(account.activity)))
         if url.path == "/api/v1/search":
-            query = parse_qs(url.query).get("q", [""])[0].lower()
+            query_values = parse_qs(url.query)
+            raw_query = query_values.get("q", [""])[0]
+            query = raw_query.lower()
+            item_type = query_values.get("type", [None])[0]
+            offset = int(query_values.get("offset", ["0"])[0])
+            limit = int(query_values.get("limit", ["20"])[0])
+            state = account.state
+            if "search_requests" in state:
+                if state.get("search_failures", 0) > 0:
+                    state["search_failures"] -= 1
+                    state["search_requests"].append((raw_query, item_type, offset, limit, 422))
+                    return self.reply(
+                        dict(code="invalid", message="Search is temporarily unavailable"), 422
+                    )
+                state["search_requests"].append((raw_query, item_type, offset, limit, 200))
             results = [dict(kind="tv", show=self.server.show, seasons=[])] if query == "orbit" else []
             return self.reply(dict(items=results, total=len(results), offset=0, limit=20, people=[]))
+        if url.path == "/api/v1/genres":
+            state = account.state
+            if "genre_requests" in state:
+                state["genre_requests"].append(200)
+            return self.reply(GENRES)
+        if url.path == "/api/v1/people":
+            query = parse_qs(url.query)
+            offset = int(query.get("offset", ["0"])[0])
+            limit = int(query.get("limit", ["40"])[0])
+            sort = query.get("sort", ["credits"])[0]
+            direction = query.get("direction", [None])[0]
+            role_raw = query.get("role", [None])[0]
+            roles = set(role_raw.split(",")) if role_raw else set()
+            expected_direction = {"credits": "desc", "name": "asc", "recent": None}.get(sort)
+            if sort not in ("credits", "name", "recent") or direction != expected_direction:
+                return self.send_error(400, "Unexpected people sort")
+            filtered = [person for person, person_roles in PEOPLE
+                        if not roles or person_roles & roles]
+            if sort == "name":
+                filtered.sort(key=lambda person: person["name"])
+            elif sort == "credits":
+                filtered.sort(key=lambda person: person["credit_count"], reverse=True)
+            state = account.state
+            if "people_requests" in state:
+                state["people_requests"].append((
+                    offset, limit, sort, direction, role_raw, 200
+                ))
+            page = filtered[offset:offset + limit]
+            return self.reply(dict(people=page, total=len(filtered), offset=offset, limit=limit))
+        person_match = re.fullmatch(r"/api/v1/people/([^/]+)", url.path)
+        if person_match:
+            person_id = person_match[1]
+            person = PEOPLE_BY_ID.get(person_id)
+            if person is None:
+                return self.send_error(404)
+            state = account.state
+            if "person_get_requests" in state:
+                state["person_get_requests"].append((person_id, 200))
+            return self.reply(person)
+        if url.path == "/api/v1/collections":
+            state = account.state
+            if "collections" not in state:
+                return self.reply([])
+            state["collection_get_count"] = state.get("collection_get_count", 0) + 1
+            query = parse_qs(url.query)
+            contains_item = query.get("contains_item_id", [None])[0]
+            contains_show = query.get("contains_show_id", [None])[0]
+            result = []
+            for collection in state["collections"]:
+                collection_id = collection["id"]
+                items = state.setdefault("collection_items", {}).setdefault(collection_id, [])
+                entry = dict(id=collection_id, name=collection["name"], item_count=len(items))
+                if contains_item is not None:
+                    entry["contains_target"] = contains_item in items
+                if contains_show is not None:
+                    shows = state.get("collection_shows", {}).get(collection_id, [])
+                    entry["contains_target"] = contains_show in shows
+                result.append(entry)
+            return self.reply(result)
+        if url.path == "/api/v1/smart-playlists":
+            state = account.state
+            if "smart_playlists" not in state:
+                return self.reply([])
+            state["smart_playlist_get_count"] = state.get("smart_playlist_get_count", 0) + 1
+            return self.reply(state["smart_playlists"])
+        playlist_items = re.fullmatch(r"/api/v1/smart-playlists/([^/]+)/items", url.path)
+        if playlist_items:
+            playlist_id = playlist_items[1]
+            query = parse_qs(url.query)
+            offset = int(query.get("offset", ["0"])[0])
+            limit = int(query.get("limit", ["40"])[0])
+            state = account.state
+            if not any(item["id"] == playlist_id for item in state.get("smart_playlists", [])):
+                return self.send_error(404)
+            if "smart_playlist_items_requests" in state:
+                state["smart_playlist_items_requests"].append((
+                    playlist_id, offset, limit, 200
+                ))
+            movies = [movie for movie in self.server.movies if movie["id"] in ("6", "7")]
+            entries = self.movie_entries(movies)
+            return self.reply(dict(items=entries, total=len(entries), offset=offset, limit=limit))
+        if url.path == "/api/v1/me/preferences":
+            state = account.state
+            if "preferences" in state:
+                state["preference_get_count"] = state.get("preference_get_count", 0) + 1
+                return self.reply(preference_response(state))
+            return self.reply(dict(preferences=[dict(key="onboarding.tour_completed", value=True,
+                source="profile", kind="bool", section="onboarding", options=[], hidden=True)]))
+        if url.path == "/api/v1/downloads":
+            state = account.state
+            if "download_get_statuses" not in state:
+                return self.reply([])
+            statuses = state["download_get_statuses"]
+            failure = len(statuses) == 1
+            status = 422 if failure else 200
+            statuses.append(status)
+            if failure:
+                return self.reply(
+                    dict(code="invalid", message="Downloads refresh unavailable"), 422
+                )
+            return self.reply(copy.deepcopy(state.get("downloads", [])))
+        download_file = re.fullmatch(r"/api/v1/downloads/([^/]+)/file", url.path)
+        if download_file:
+            state = account.state
+            if "download_file_requests" not in state:
+                return self.send_error(404)
+            state["download_file_requests"].append(download_file[1])
+            payload = b"fixture-mp4"
+            self.send_response(200)
+            self.send_header("Content-Type", "video/mp4")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            return self.wfile.write(payload)
+        if url.path == "/api/v1/me/devices":
+            state = account.state
+            if "devices" not in state:
+                return self.reply([])
+            if "device_requests" in state:
+                state["device_requests"].append(("GET", 200))
+            now = int(time.time())
+            visible = []
+            for device in state["devices"]:
+                payload = {key: value for key, value in device.items() if not key.startswith("_")}
+                payload["last_seen_at"] = now - int(device.get("_ago", 0))
+                visible.append(payload)
+            state["devices_visible"] = [
+                {"display_name": self.device_display_name(device)}
+                for device in state["devices"]
+            ]
+            return self.reply(visible)
+        if url.path == "/api/v1/me/stats":
+            state = account.state
+            if "stats_statuses" in state and "restore" in account.events:
+                status = 422 if not state.get("stats_failed") else 200
+                state["stats_failed"] = True
+                state["stats_statuses"].append(status)
+                if status == 422:
+                    return self.reply(
+                        dict(code="invalid", message="Watch stats are temporarily unavailable"), 422
+                    )
+            months = [dict(month=f"2026-{n:02d}", watched_seconds=hours * 3600)
+                      for n, hours in enumerate([8, 14, 11, 23, 16, 20], 1)]
+            return self.reply(dict(total_watched_seconds=92 * 3600, total_completed_items=43,
+                                   total_plays=65, monthly=months))
+        if url.path == "/api/v1/parties":
+            state = account.state
+            if "rooms" in state:
+                state["party_list_requests"] = state.get("party_list_requests", 0) + 1
+                return self.reply([party_summary(detail) for detail in state["rooms"].values()])
+            return self.reply([])
+        party_events = re.fullmatch(r"/api/v1/parties/([^/]+)/events", url.path)
+        if party_events:
+            party_id = party_events[1]
+            state = account.state
+            if "rooms" not in state or party_id not in state["rooms"]:
+                return self.reply(dict(code="not_found", message="party not found"), 404)
+            state["party_events_requests"] = state.get("party_events_requests", 0) + 1
+            # The loopback fixture does not push live room events; lobby state
+            # transitions come from the control responses. An empty finite
+            # stream keeps the reconnect loop deterministic and non-blocking.
+            return self.reply_sse([])
+        party_detail = re.fullmatch(r"/api/v1/parties/([^/]+)", url.path)
+        if party_detail:
+            party_id = party_detail[1]
+            state = account.state
+            if "rooms" not in state:
+                return self.reply(dict(code="not_found", message="party not found"), 404)
+            statuses = state.setdefault("party_detail_statuses", {})
+            if party_id == "matinee":
+                statuses.setdefault("matinee", [])
+                stage = state.get("matinee_stage", "open")
+                if party_id not in state["rooms"] or stage == "gone":
+                    statuses["matinee"].append(404)
+                    return self.reply(dict(code="not_found", message="party not found"), 404)
+                if stage == "joined":
+                    state["matinee_stage"] = "lost"
+                    room = state["rooms"][party_id]
+                    room["seats"] = [seat for seat in room["seats"]
+                                     if seat["user_id"] != f"u-{account.username}"]
+                    statuses["matinee"].append(200)
+                    return self.reply(room)
+                if stage == "lost":
+                    state["matinee_stage"] = "gone"
+                    state["rooms"].pop(party_id, None)
+                    statuses["matinee"].append(404)
+                    return self.reply(dict(code="not_found", message="party not found"), 404)
+                statuses["matinee"].append(200)
+                return self.reply(state["rooms"][party_id])
+            statuses.setdefault(party_id, [])
+            room = state["rooms"].get(party_id)
+            if room is None:
+                statuses[party_id].append(404)
+                return self.reply(dict(code="not_found", message="party not found"), 404)
+            statuses[party_id].append(200)
+            return self.reply(room)
         if url.path == "/api/v1/shows":
             if parse_qs(url.query) != {"library_id": ["series"], "limit": ["21"]}:
                 return self.send_error(400, "Unexpected related show scope")
@@ -628,16 +1997,6 @@ class Handler(BaseHTTPRequestHandler):
                              position_seconds=920 if n == 1 else 0)
                         for n, (title, art) in enumerate([("First Light", 1), ("The Relay", 3), ("Tides", 0)], 1)]
             return self.reply(dict(items=episodes, total=len(episodes), offset=0, limit=20))
-        if self.path == "/api/v1/me/preferences":
-            return self.reply(dict(preferences=[dict(key="onboarding.tour_completed", value=True,
-                source="profile", kind="bool", section="onboarding", options=[], hidden=True)]))
-        if self.path in ("/api/v1/downloads", "/api/v1/me/devices", "/api/v1/parties"):
-            return self.reply([])
-        if self.path == "/api/v1/me/stats":
-            months = [dict(month=f"2026-{n:02d}", watched_seconds=hours * 3600)
-                      for n, hours in enumerate([8, 14, 11, 23, 16, 20], 1)]
-            return self.reply(dict(total_watched_seconds=92 * 3600, total_completed_items=43,
-                                   total_plays=65, monthly=months))
         if self.path == "/api/v1/locale/boot.js":
             payload = dict(serverDefault="en", acceptLanguage=self.headers.get("Accept-Language", ""),
                            profileLanguage="")

@@ -35,7 +35,7 @@ selection by gate name. Logs land in `.build/verify-logs/` (gitignored).
 | `kit-test` | `scripts/verify/kit-test.sh` | Swift Testing suite in `Packages/MarinerKit/Tests` passes with Xcode's Swift toolchain |
 | `ios-build` | `scripts/verify/ios-build.sh` | `xcodebuild` builds the `Mariner` scheme Debug for `generic/platform=iOS Simulator` with `CODE_SIGNING_ALLOWED=NO`; compiler warnings fail the gate |
 | `ios-test` | `scripts/verify/ios-test.sh` | runs the `MarinerTests` Swift Testing bundle (artwork pipeline and SwiftUI rendering smoke tests) on an available iPhone simulator with warnings as failures |
-| `ui-test` | `scripts/verify/ui-test.sh` | native XCUITest session, recovery, rotation, Activity pagination, RTL tab order and accessibility audits on a disposable iPhone |
+| `ui-test` | `scripts/verify/ui-test.sh` | native XCUITest release journeys (session, recovery, rotation, Activity, playback, themes, viewer management, discovery, collections, playlists, downloads, preferences, devices, party lobby and accessibility light/RTL audits) on a disposable iPhone |
 | `coverage` | `scripts/verify/coverage.sh` | runs `swift test --enable-code-coverage` and enforces at least 85% MarinerKit line coverage via `llvm-cov` |
 | `release-build` | `scripts/verify/release-build.sh` | `xcodebuild` compiles the `Mariner` scheme in Release for a generic iOS device with signing disabled; compiler warnings fail the gate |
 | `project-drift` | `scripts/verify/project-drift.sh` | `xcodegen generate` from `project.yml` reproduces the committed `Mariner.xcodeproj` byte-for-byte |
@@ -237,6 +237,75 @@ refresh, relaunches, and asserts the profile override selection and light
 theme remain. Both theme accounts have exact ordered boot, catalog and
 selection request assertions.
 
+The suite now contains 24 independent journeys. The added journey accounts
+and exact fixture contracts are:
+
+- `discovery` -- `testFavoritesGenresAndPeopleDirectory`: favorites sort,
+  genre artwork/card, genre browse, and people multi-role filters, sort and
+  list/grid toggles. Checks exact favorite, genre-browse and people request
+  sequences.
+- `credits` -- `testPersonDetailCreditsToolbarAndFilteredEmpty`: person
+  detail header/credits, list toggle, sort, rating filter filtered-empty and
+  Clear all, plus exact person and credits browse requests.
+- `curator` -- `testCollectionsOverviewCRUDAndPicker`: merged collections
+  and smart playlist overview, create and rename, item-detail picker,
+  injected first add failure with inline error, picker reload, collection
+  detail list toggle, remove, delete confirmation and authoritative
+  collection/items state.
+- `playlist` -- `testSmartPlaylistEditorAndDetail`: recursive editor
+  rule/group add/remove, root AND/OR toggle, invalid Mariner score 150
+  staying out of preview filters, valid 90, title rule, nested genre group,
+  debounced preview counts, sort row, exact create payload, detail summary/
+  auto badge/count/list toggle and confirmed delete.
+- `downloader` -- `testDownloadsManagerMetadataAndActions`: waiting,
+  preparing, ready expiry, failed and device metadata, first background
+  refresh `422` preserving rows, cancel, retry, delete confirmation and
+  authorized local file staging request.
+- `options` -- `testDownloadOptionsRecommendationAndErrors`: original
+  recommendation for direct-play Interstellar, copy recommendation for
+  matroska Dune, quality/subtitle/More options codec display, staged
+  original `422` error handling and exact queued download payload.
+- `prefs` -- `testPreferencesRegistryRollbackAndReset`: ordered sections,
+  hints, sources, unknown section fallback, autoplay toggle disabling the
+  next-up wait slider, committed slider draft, injected `422` forced
+  subtitle write rollback with row error, successful retry and reset.
+- `accounting` -- `testAccountProfileAvatarAndStats`: admin/no-limit copy,
+  first post-restore stats `422` error, retry loading values and six-month
+  chart, avatar picker labels and exact profile update.
+- `guardian` -- `testAccountPinRejectionAndUnlock`: restricted profile
+  copy, wrong PIN `401` followed by `GET /auth/me` session probe without
+  sign-out, accepted PIN unlock and exact auth request order.
+- `devices` -- `testDevicesRenameMergeAndRevoke`: device rename, merge
+  confirmation, revoke, active-now metadata and authoritative refresh after
+  each mutation.
+- `a11y` -- `testAccessibilityLightRTLCapturesAndAudits`: populated light
+  theme Home/Libraries/Detail/Account/Preferences captures and audits at
+  Accessibility XL, followed by Arabic RTL populated captures/audits and a
+  restored light-theme check. Verifies boot requests and catalog reads.
+- `searcher` -- `testSearchFailureAndRetry`: injected search `422`, inline
+  error, Try again and recovered show result.
+- `partier` -- `testPartyLobbyJoinLivePresenceAndEndedStates`: Home live
+  room spotlight, live lobby presence, live join confirmation with injected
+  room-full `422`, accepted join, membership lost on the next detail poll,
+  ended on `404`, relaunch to the remaining lobby room, ready gate copy and
+  disabled Start watching, accepted ready, live Start and Leave. The
+  loopback fixture returns a finite empty room SSE stream so the lobby stays
+  deterministic; live room event sync remains covered by `MarinerKit`
+  (`PartyRoomStream`, `PartyTransportSync`, SSE parser) rather than this UI
+  journey.
+- `settings` -- `testPlaybackSettingsChaptersSpeedAndQuality`: adaptive HLS
+  ladder quality preferences, speed selection, text subtitle selection with
+  VTT cue, image-only disabled row, sync offset and reset state, embedded
+  chapters/current-chapter selection, pause/seek persistence, close-player
+  seek save and authenticated HLS resource/reader release checks.
+
+Every new journey signs in through the form, restores its isolated account
+by relaunch where applicable, signs out through Account and relaunches to
+check the signed-out state and preserved server address. `verify()` validates
+every exercised account in `--all` full runs, including exact session
+lifetimes, auth/theme/activity requests, credential isolation and each new
+account's server-side mutation, read and failure contracts.
+
 The journeys save named XCTest screenshot attachments: Sign in, Home, Movie,
 Libraries, More, Search, Show, Season, Account, Arabic Home, Sign In Error,
 Recovery Signed In, Title Error, Title Recovered, Sign In Landscape, Sign In
@@ -247,7 +316,27 @@ Player Landscape, Player Preparation Failed, Adaptive Player Paused, Adaptive
 Player Landscape, Password Rejected, Password
 Session Retained, Expiring Account Signed In, Session Expired, Second Account
 Signed In, Second Account Restored, Theme Engine Disabled, Theme Picker, Light
-Theme Selected and Light Theme Restored. Inspect
+Theme Selected, Light Theme Restored, Favorites, Favorites Sorted, Genres,
+Genre Browse, People Grid, People List, Person Credits List, Person Filtered
+Empty, Collections Overview, Collections Renamed, Add To Collection Error,
+Add To Collection Selected, Collection Detail List, Collection Detail,
+Collection Delete Confirmation, Collections After Delete, Smart Playlist
+Editor, Smart Playlists Populated, Smart Playlist Detail, Smart Playlist List,
+Smart Playlists Empty, Downloads Manager, Downloads Refresh Error, Download
+Delete Confirmation, Downloads Manager Updated, Download Options Original
+Recommended, Download Options Copy Recommended, Original Download Error,
+Download Options Copy Details, Download Queued, Preferences Registry,
+Preferences Next Up Disabled, Preference Rolled Back, Preferences Reset,
+Account Stats Error, Account Stats Loaded, Avatar Picker, Account Profile
+Updated, PIN Rejected, PIN Unlocked, Devices, Devices Updated, Accessibility
+Light Home, Accessibility Light Libraries, Accessibility Light Detail,
+Accessibility Light Account, Accessibility Light Settings, Accessibility RTL
+Home, Accessibility RTL Libraries, Accessibility RTL Detail, Accessibility
+RTL Account, Search Error, Search Recovered, Playback Settings, Playback
+Subtitles Chapter, Playback Settings Persisted, Party Home Spotlight, Party
+Live Lobby, Join Live Confirmation, Join Live Error, Party Live Member, Party
+Membership Lost, Party Ended, Party Home Lobby Spotlight, Party Ready Gate,
+Party Everyone Ready, Party Started Live. Inspect
 `.build/verify-logs/ui-test-xcodebuild.log` and the result bundle under
 `.build/DerivedDataUI/Logs/Test/` for failures and attachments. Export
 attachments from a result bundle with
