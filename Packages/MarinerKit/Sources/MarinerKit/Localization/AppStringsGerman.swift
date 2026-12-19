@@ -514,6 +514,7 @@ extension AppStrings {
             playbackSpeedFormat: "%@×",
             quality: "Qualität",
             qualityDirectNote: "Direktwiedergabe nutzt die Originaldatei. Qualitätseinstellungen werden nicht angewendet.",
+            qualityFallbackNote: "Dein Gerät konnte die Datei nicht direkt abspielen. Der Server wandelt sie jetzt in ein kompatibles Format um.",
             qualityAdaptiveNote: "Adaptives Streaming wählt die Qualität für Ihre Verbindung. Ihre Einstellung leitet den Player, der sich bei Bedarf weiter anpassen kann.",
             qualityOfflineNote: "Diese heruntergeladene Kopie wird in ihrer gespeicherten Qualität wiedergegeben.",
             qualityUnavailableNote: "Qualitätseinstellungen sind für diesen Stream nicht verfügbar.",

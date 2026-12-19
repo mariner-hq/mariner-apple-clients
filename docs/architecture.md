@@ -254,6 +254,19 @@ decided by pure, tested logic in `PlaybackPlanner`:
 AVFoundation controls downstream redirects and subrequests; propagation via
 the undocumented `AVURLAssetHTTPHeaderFieldsKey` requires device validation.
 Source generations reject stale events and late HLS registrations are released.
+Failed solo direct playback falls back once per direct source failure to a fresh
+HLS session anchored at the current content position (capped one second before
+the end), preserving pause/play intent, speed, volume and duration, cancelling
+with teardown or item replacement, fencing stale registrations and failures, and
+never falling back for offline, party or unauthorized sources. The player
+reports the fallback as adaptive mode with a localized fallback explanation; if
+the fallback fails, the error panel keeps Retry and Close, and Retry mints a
+fresh anchored HLS session instead of looping through direct playback.
+`PlaybackPreferences` clamps volume and next-up wait bounds and normalizes
+unknown one-of values to the WebUI defaults. Playback preferences are read when
+an item loads; the server viewer-scoped `/api/v1/events` stream has no
+preference-change event, so external changes are not pushed live and the player
+adds no polling or background refresh.
 Resume writes are serialized, coalescing intermediate ticks every 5 seconds while
 playing plus on end/close (server enforces the ignore floor and 95% completion
 threshold). Player state is owned by `PlayerModel`; `PlayerControlsView` and

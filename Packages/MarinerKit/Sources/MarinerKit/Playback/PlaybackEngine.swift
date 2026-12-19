@@ -24,6 +24,9 @@ public final class PlaybackEngine {
     /// was minted. This is a request only: the server session response carries
     /// no burn-in acknowledgement.
     public internal(set) var requestedBurnSubtitleTrackId: String?
+    /// True once a failed solo direct source has switched to adaptive HLS.
+    /// Reset for a new item load, offline or party source.
+    public internal(set) var didFallBackToHLS = false
 
     public var onPresentationChanged: (() -> Void)?
     public var onPlaybackEnded: (() -> Void)?
@@ -51,18 +54,24 @@ public final class PlaybackEngine {
     @ObservationIgnored var tornDown = false
     @ObservationIgnored var burnSwitchGeneration = 0
     @ObservationIgnored var isBurnSwitchInFlight = false
+    @ObservationIgnored let fallsBackToHLSOnDirectFailure: Bool
+    @ObservationIgnored var fallbackTask: Task<Void, Never>?
+    @ObservationIgnored var directFallbackToken = 0
+    @ObservationIgnored var directFallbackUsed = false
 
     public init(
         player: any PlaybackPlayer,
         service: (any PlaybackService)? = nil,
         recordsProgress: Bool = true,
-        clientSessionId: String = UUID().uuidString
+        clientSessionId: String = UUID().uuidString,
+        fallsBackToHLSOnDirectFailure: Bool = false
     ) {
         self.player = player
         self.audio = PlaybackAudioController(player: player)
         self.service = service
         self.recordsProgress = recordsProgress
         self.clientSessionId = clientSessionId
+        self.fallsBackToHLSOnDirectFailure = fallsBackToHLSOnDirectFailure
     }
 
     public var audioState: PlaybackAudioState {
@@ -131,6 +140,7 @@ public final class PlaybackEngine {
     }
 
     public func cleanup(endSession: Bool) async {
+        cancelDirectFallback()
         burnSwitchGeneration += 1
         isBurnSwitchInFlight = false
         requestedBurnSubtitleTrackId = nil
@@ -158,6 +168,7 @@ public final class PlaybackEngine {
         guard !tornDown else { return nil }
         tornDown = true
         interrupted = false
+        cancelDirectFallback()
         burnSwitchGeneration += 1
         isBurnSwitchInFlight = false
         requestedBurnSubtitleTrackId = nil
@@ -177,6 +188,9 @@ public final class PlaybackEngine {
     }
 
     private func resetForLoad(itemId: String) {
+        cancelDirectFallback()
+        didFallBackToHLS = false
+        directFallbackUsed = false
         tornDown = false
         interrupted = false
         didReachEnd = false
@@ -321,6 +335,7 @@ public final class PlaybackEngine {
     }
 
     private func failPlayback(message: String?) {
+        if beginDirectFallbackIfNeeded() { return }
         isPlaying = false
         isBuffering = false
         transition(.fail(message ?? strings.player.playbackFailed))
@@ -495,6 +510,7 @@ public final class PlaybackEngine {
             isBuffering = false
             transition(.unauthorized(mariner.localizedDescription))
         } else {
+            if beginDirectFallbackIfNeeded() { return }
             isPlaying = false
             isBuffering = false
             transition(.fail(error.localizedDescription))
@@ -503,6 +519,7 @@ public final class PlaybackEngine {
 
     public func fail(message: String) {
         guard !tornDown else { return }
+        if beginDirectFallbackIfNeeded() { return }
         isPlaying = false
         isBuffering = false
         transition(.fail(message))
@@ -513,6 +530,8 @@ public final class PlaybackEngine {
     }
 
     public func endRoom() {
+        cancelDirectFallback()
+        didFallBackToHLS = false
         burnSwitchGeneration += 1
         isBurnSwitchInFlight = false
         requestedBurnSubtitleTrackId = nil

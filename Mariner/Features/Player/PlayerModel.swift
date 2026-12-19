@@ -150,7 +150,8 @@ final class PlayerModel {
         let engine = PlaybackEngine(
             player: player,
             service: nil,
-            recordsProgress: true
+            recordsProgress: true,
+            fallsBackToHLSOnDirectFailure: true
         )
         let subtitles = PlayerSubtitleSession()
         playbackPlayer = player
@@ -351,6 +352,24 @@ final class PlayerModel {
                     savedState: nil,
                     resumeStore: nil
                 )
+            }
+        } else if engine.didFallBackToHLS || plan?.mode == .hls {
+            let generation = loadGeneration
+            do {
+                try await engine.retryWithFreshHLS()
+                guard isCurrent(generation) else { return }
+                if engine.didFallBackToHLS {
+                    plan = PlaybackPlan(mode: .hls, reason: .playbackError)
+                }
+                subtitleSession.allowsImageBurnInSelection = engine.sourceKind == .hls
+                if extrasTask == nil {
+                    startExtras(itemId: itemId, client: client)
+                }
+            } catch is CancellationError {
+                // View went away while retrying.
+            } catch {
+                guard isCurrent(generation) else { return }
+                engine.fail(error)
             }
         } else {
             await load(itemId: itemId, client: client)
@@ -650,6 +669,10 @@ final class PlayerModel {
     }
 
     private func presentationChanged() {
+        if engine.didFallBackToHLS, plan?.mode == .direct {
+            plan = PlaybackPlan(mode: .hls, reason: .playbackError)
+        }
+        subtitleSession.allowsImageBurnInSelection = engine.sourceKind == .hls
         if didFinish, isPlaying || position < duration {
             clearOffer()
             didFinish = false

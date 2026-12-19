@@ -58,4 +58,43 @@ struct PreferencesTests {
         #expect(settings.preferForced)
         #expect(settings.homeOrdering == "recent")
     }
+
+    @Test("clamps numeric bounds and normalizes unknown playback preference values")
+    func normalizesPlaybackSettings() throws {
+        let json = """
+        {"preferences":[
+          {"key":"playback.autoplay_next","value":"yes","source":"profile","kind":"bool","section":"playback","options":[],"hidden":false},
+          {"key":"playback.next_up_wait","value":99,"source":"profile","kind":"int","section":"playback","options":[],"hidden":false,"min":0,"max":30},
+          {"key":"playback.on_finish","value":"unknown","source":"profile","kind":"oneof","section":"playback","options":["stay","home","details"],"hidden":false},
+          {"key":"playback.resume_behaviour","value":"sometimes","source":"profile","kind":"oneof","section":"playback","options":["ask","resume","restart"],"hidden":false},
+          {"key":"playback.default_volume","value":140,"source":"profile","kind":"percent","section":"playback","options":[],"hidden":false},
+          {"key":"subtitles.default_mode","value":"when_missing","source":"profile","kind":"oneof","section":"subtitles","options":["off","always","foreign_audio"],"hidden":false}
+        ]}
+        """
+        let snapshot = try decoder.decode(PreferencesResponse.self, from: Data(json.utf8))
+        let settings = PlaybackPreferences(response: snapshot)
+        #expect(settings.autoplayNext)
+        #expect(settings.nextUpWait == 30)
+        #expect(settings.onFinish == "stay")
+        #expect(settings.resumeBehaviour == "ask")
+        #expect(settings.defaultVolume == 100)
+        #expect(settings.subtitleDefaultMode == "always")
+
+        let lowJSON = """
+        {"preferences":[
+          {"key":"playback.next_up_wait","value":-5,"source":"profile","kind":"int","section":"playback","options":[],"hidden":false,"min":0,"max":30},
+          {"key":"playback.on_finish","value":"details","source":"profile","kind":"oneof","section":"playback","options":["stay","home","details"],"hidden":false},
+          {"key":"playback.resume_behaviour","value":"resume","source":"profile","kind":"oneof","section":"playback","options":["ask","resume","restart"],"hidden":false},
+          {"key":"playback.default_volume","value":-10,"source":"profile","kind":"percent","section":"playback","options":[],"hidden":false},
+          {"key":"subtitles.default_mode","value":"foreign_audio","source":"profile","kind":"oneof","section":"subtitles","options":["off","always","foreign_audio"],"hidden":false}
+        ]}
+        """
+        let lowSnapshot = try decoder.decode(PreferencesResponse.self, from: Data(lowJSON.utf8))
+        let low = PlaybackPreferences(response: lowSnapshot)
+        #expect(low.nextUpWait == 0)
+        #expect(low.onFinish == "details")
+        #expect(low.resumeBehaviour == "resume")
+        #expect(low.defaultVolume == 0)
+        #expect(low.subtitleDefaultMode == "foreign_audio")
+    }
 }

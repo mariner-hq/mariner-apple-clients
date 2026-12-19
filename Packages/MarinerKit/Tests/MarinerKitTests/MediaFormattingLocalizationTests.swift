@@ -134,6 +134,7 @@ struct MediaFormattingLocalizationTests {
             #expect(!strings.player.quality.isEmpty)
             #expect(!strings.player.qualityDirectNote.isEmpty)
             #expect(!strings.player.qualityAdaptiveNote.isEmpty)
+            #expect(!strings.player.qualityFallbackNote.isEmpty)
             #expect(!strings.player.qualityOfflineNote.isEmpty)
             #expect(!strings.player.qualityUnavailableNote.isEmpty)
             #expect(!strings.player.qualityAutomatic.isEmpty)
