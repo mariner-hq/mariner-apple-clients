@@ -586,6 +586,20 @@
     "created_at": 1,
     "updated_at": 2
   },
+  "SubtitleCandidate": {
+    "provider": "opensubtitles",
+    "provider_file_id": "file-42",
+    "language": "en",
+    "format": "srt",
+    "title": "English",
+    "release_name": "Blue.Hour.2024.1080p.WEB-DL",
+    "hearing_impaired": true,
+    "forced": false,
+    "downloads": 1200,
+    "fps": 23.976,
+    "uploader": "sample",
+    "year": 2024
+  },
   "SubtitleTrack": {
     "burnable": true,
     "forced": true,
@@ -636,7 +650,8 @@
     "resolution_width": 1,
     "video_codec": "sample",
     "video_pix_fmt": "sample",
-    "video_profile": "sample"
+    "video_profile": "sample",
+    "video_frame_rate": 23.976
   },
   "ThemeCapabilities": {
     "showRatingText": true

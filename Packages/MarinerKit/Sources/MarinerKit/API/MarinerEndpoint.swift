@@ -28,6 +28,10 @@ enum MarinerEndpoint: Sendable, Equatable {
     case originalDownload(itemId: String)
     case subtitles(itemId: String)
     case subtitle(itemId: String, trackId: String)
+    case subtitleSearch(itemId: String)
+    case subtitlePreview(itemId: String)
+    case subtitleDownload(itemId: String)
+    case deleteSubtitle(itemId: String, trackId: String)
     case markers(itemId: String)
     case trickplayManifest(itemId: String)
     case trickplaySprite(itemId: String)
@@ -83,6 +87,7 @@ enum MarinerEndpoint: Sendable, Equatable {
         case .login, .logout, .browse, .browseFavorites, .createCollection,
              .addCollectionItem, .pinOverride, .createSmartPlaylist,
              .requestDownload, .cancelDownload, .retryDownload, .createParty,
+             .subtitlePreview, .subtitleDownload,
              .joinParty, .leaveParty, .setPartyReady, .startParty,
              .sendPartyChat, .controlParty, .mergeDevice, .revokeDevice:
             return "POST"
@@ -92,7 +97,8 @@ enum MarinerEndpoint: Sendable, Equatable {
              .updateProfile, .changePassword, .updateSmartPlaylist:
             return "PUT"
         case .deletePreference, .deleteCollection, .removeCollectionItem,
-             .deleteSmartPlaylist, .deleteDownload, .endHlsSession:
+             .deleteSmartPlaylist, .deleteDownload, .endHlsSession,
+             .deleteSubtitle:
             return "DELETE"
         case .renameDevice:
             return "PATCH"
@@ -128,7 +134,10 @@ enum MarinerEndpoint: Sendable, Equatable {
         case .downloadFile: return "/api/v1/downloads/{id}/file"
         case .originalDownload: return "/api/v1/items/{id}/download/original"
         case .subtitles: return "/api/v1/items/{id}/subtitles"
-        case .subtitle: return "/api/v1/items/{id}/subtitles/{track_id}"
+        case .subtitleSearch: return "/api/v1/items/{id}/subtitles/search"
+        case .subtitlePreview: return "/api/v1/items/{id}/subtitles/preview"
+        case .subtitleDownload: return "/api/v1/items/{id}/subtitles/download"
+        case .subtitle, .deleteSubtitle: return "/api/v1/items/{id}/subtitles/{track_id}"
         case .markers: return "/api/v1/items/{item_id}/markers"
         case .trickplayManifest: return "/api/v1/items/{item_id}/trickplay"
         case .trickplaySprite: return "/api/v1/items/{item_id}/trickplay/sprite.jpg"
@@ -203,8 +212,14 @@ enum MarinerEndpoint: Sendable, Equatable {
         case let .originalDownload(itemId):
             return "api/v1/items/\(Self.component(itemId))/download/original"
         case let .subtitles(itemId): return "api/v1/items/\(Self.component(itemId))/subtitles"
-        case let .subtitle(itemId, trackId):
+        case let .subtitle(itemId, trackId), let .deleteSubtitle(itemId, trackId):
             return "api/v1/items/\(Self.component(itemId))/subtitles/\(Self.component(trackId))"
+        case let .subtitleSearch(itemId):
+            return "api/v1/items/\(Self.component(itemId))/subtitles/search"
+        case let .subtitlePreview(itemId):
+            return "api/v1/items/\(Self.component(itemId))/subtitles/preview"
+        case let .subtitleDownload(itemId):
+            return "api/v1/items/\(Self.component(itemId))/subtitles/download"
         case let .markers(itemId): return "api/v1/items/\(Self.component(itemId))/markers"
         case let .trickplayManifest(itemId): return "api/v1/items/\(Self.component(itemId))/trickplay"
         case let .trickplaySprite(itemId):
@@ -278,6 +293,9 @@ enum MarinerEndpoint: Sendable, Equatable {
         .themes, .setTheme, .downloadFile(downloadId: "sample"),
         .originalDownload(itemId: "sample"),
         .subtitles(itemId: "sample"), .subtitle(itemId: "sample", trackId: "sample"),
+        .subtitleSearch(itemId: "sample"), .subtitlePreview(itemId: "sample"),
+        .subtitleDownload(itemId: "sample"),
+        .deleteSubtitle(itemId: "sample", trackId: "sample"),
         .markers(itemId: "sample"), .trickplayManifest(itemId: "sample"),
         .trickplaySprite(itemId: "sample"), .nextUp(itemId: "sample"), .localeBoot,
         .preferences, .setPreference(key: "sample"), .deletePreference(key: "sample"),

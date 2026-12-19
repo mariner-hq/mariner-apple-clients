@@ -583,6 +583,38 @@ extension AppStrings {
             trickplayGenerated: "تم إنشاء الصور المصغّرة",
             trickplayFailed: "فشل إنشاء الصور المصغّرة",
             trickplayBatchProgress: "تقدّم إنشاء الصور المصغّرة"
+        ),
+        subtitles: Subtitles(
+            heading: "الترجمة",
+            available: "المسارات المتاحة",
+            findOnline: "البحث عن ترجمات عبر الإنترنت",
+            searching: "جارٍ البحث…",
+            none: "لا مسارات ترجمة لهذا العنوان بعد.",
+            noneFound: "لم يُعثر على ترجمات لهذا العنوان.",
+            noLanguageResults: "لا نتائج بهذه اللغة.",
+            allLanguages: "جميع اللغات",
+            disabled: "تنزيل الترجمات غير مفعّل.",
+            perfectMatch: "تطابق مثالي",
+            searchFailed: "البحث عن الترجمات غير متاح.",
+            download: "تنزيل",
+            downloading: "جارٍ التنزيل…",
+            preview: "معاينة",
+            previewing: "جارٍ تحميل المعاينة…",
+            previewFailed: "فشلت المعاينة. حاول مرة أخرى.",
+            downloadFailed: "فشل التنزيل. حاول مرة أخرى.",
+            remove: "إزالة",
+            removeTrackFormat: "إزالة %@",
+            removeFailed: "تعذّر إزالة الترجمة. حاول مرة أخرى.",
+            notSupported: "غير مدعوم",
+            sdH: "SDH",
+            forced: "إجباري",
+            downloads: "تنزيلات",
+            fps: "إطار/ث",
+            tracksFailed: "تعذّر تحميل الترجمات. حاول مرة أخرى.",
+            quotaExceeded: "بلغت حد تنزيل الترجمات لهذا العنوان. أزل ترجمة منزّلة وحاول مرة أخرى.",
+            removeConfirm: "إزالة هذه الترجمة المنزّلة من هذا العنوان؟",
+            creditPrefix: "ترجمات مقدّمة من",
+            creditLinkLabel: "OpenSubtitles.com"
         )
     )
 }

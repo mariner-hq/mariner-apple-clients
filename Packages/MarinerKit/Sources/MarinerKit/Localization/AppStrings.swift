@@ -612,6 +612,39 @@ public struct AppStrings: Sendable {
 
     public let common: Common
     public let tabs: Tabs
+    public struct Subtitles: Sendable {
+        public let heading: String
+        public let available: String
+        public let findOnline: String
+        public let searching: String
+        public let none: String
+        public let noneFound: String
+        public let noLanguageResults: String
+        public let allLanguages: String
+        public let disabled: String
+        public let perfectMatch: String
+        public let searchFailed: String
+        public let download: String
+        public let downloading: String
+        public let preview: String
+        public let previewing: String
+        public let previewFailed: String
+        public let downloadFailed: String
+        public let remove: String
+        public let removeTrackFormat: String
+        public let removeFailed: String
+        public let notSupported: String
+        public let sdH: String
+        public let forced: String
+        public let downloads: String
+        public let fps: String
+        public let tracksFailed: String
+        public let quotaExceeded: String
+        public let removeConfirm: String
+        public let creditPrefix: String
+        public let creditLinkLabel: String
+    }
+
     public let libraryTypes: LibraryTypes
     public let login: Login
     public let home: Home
@@ -635,6 +668,7 @@ public struct AppStrings: Sendable {
     public let player: Player
     public let errors: Errors
     public let activityEvents: ActivityEvents
+    public let subtitles: Subtitles
 
     public func welcome(_ name: String) -> String {
         String(format: home.welcomeBackFormat, name)
@@ -729,6 +763,10 @@ public struct AppStrings: Sendable {
 
     public func subtitleOffset(_ value: String) -> String {
         String(format: player.subtitleOffsetFormat, value)
+    }
+
+    public func removeTrack(_ label: String) -> String {
+        String(format: subtitles.removeTrackFormat, label)
     }
 
     public func selected(_ name: String) -> String {

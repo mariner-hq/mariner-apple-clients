@@ -583,6 +583,38 @@ extension AppStrings {
             trickplayGenerated: "Vorschaubilder erzeugt",
             trickplayFailed: "Erzeugung der Vorschaubilder fehlgeschlagen",
             trickplayBatchProgress: "Fortschritt der Vorschaubilderzeugung"
+        ),
+        subtitles: Subtitles(
+            heading: "Untertitel",
+            available: "Verfügbare Spuren",
+            findOnline: "Untertitel online suchen",
+            searching: "Wird gesucht…",
+            none: "Noch keine Untertitelspuren für diesen Titel.",
+            noneFound: "Keine Untertitel für diesen Titel gefunden.",
+            noLanguageResults: "Keine Ergebnisse in dieser Sprache.",
+            allLanguages: "Alle Sprachen",
+            disabled: "Untertitel-Downloads sind nicht aktiviert.",
+            perfectMatch: "Perfekte Übereinstimmung",
+            searchFailed: "Untertitelsuche ist nicht verfügbar.",
+            download: "Herunterladen",
+            downloading: "Wird heruntergeladen…",
+            preview: "Vorschau",
+            previewing: "Vorschau wird geladen…",
+            previewFailed: "Vorschau fehlgeschlagen. Versuche es erneut.",
+            downloadFailed: "Download fehlgeschlagen. Versuche es erneut.",
+            remove: "Entfernen",
+            removeTrackFormat: "%@ entfernen",
+            removeFailed: "Untertitel konnte nicht entfernt werden. Versuche es erneut.",
+            notSupported: "Nicht unterstützt",
+            sdH: "SDH",
+            forced: "Erzwungen",
+            downloads: "Downloads",
+            fps: "fps",
+            tracksFailed: "Untertitel konnten nicht geladen werden. Versuche es erneut.",
+            quotaExceeded: "Für diesen Titel wurde das Limit für Untertitel-Downloads erreicht. Entferne einen heruntergeladenen Untertitel und versuche es erneut.",
+            removeConfirm: "Diesen heruntergeladenen Untertitel von diesem Titel entfernen?",
+            creditPrefix: "Untertitel bereitgestellt von",
+            creditLinkLabel: "OpenSubtitles.com"
         )
     )
 }

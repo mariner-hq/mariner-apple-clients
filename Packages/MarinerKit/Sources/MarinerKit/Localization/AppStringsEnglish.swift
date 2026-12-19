@@ -583,6 +583,38 @@ extension AppStrings {
             trickplayGenerated: "Thumbnails generated",
             trickplayFailed: "Thumbnail generation failed",
             trickplayBatchProgress: "Thumbnail generation progress"
+        ),
+        subtitles: Subtitles(
+            heading: "Subtitles",
+            available: "Available tracks",
+            findOnline: "Find subtitles online",
+            searching: "Searching…",
+            none: "No subtitle tracks for this title yet.",
+            noneFound: "No subtitles were found for this title.",
+            noLanguageResults: "No results in this language.",
+            allLanguages: "All languages",
+            disabled: "Subtitle downloads are not enabled.",
+            perfectMatch: "Perfect match",
+            searchFailed: "Subtitle search is unavailable.",
+            download: "Download",
+            downloading: "Downloading…",
+            preview: "Preview",
+            previewing: "Loading preview…",
+            previewFailed: "Preview failed. Try again.",
+            downloadFailed: "Download failed. Try again.",
+            remove: "Remove",
+            removeTrackFormat: "Remove %@",
+            removeFailed: "Couldn't remove the subtitle. Try again.",
+            notSupported: "Not supported",
+            sdH: "SDH",
+            forced: "Forced",
+            downloads: "downloads",
+            fps: "fps",
+            tracksFailed: "Could not load subtitles. Try again.",
+            quotaExceeded: "You have reached the subtitle download limit for this item. Remove a downloaded subtitle and try again.",
+            removeConfirm: "Remove this downloaded subtitle from this item?",
+            creditPrefix: "Subtitles provided by",
+            creditLinkLabel: "OpenSubtitles.com"
         )
     )
 }

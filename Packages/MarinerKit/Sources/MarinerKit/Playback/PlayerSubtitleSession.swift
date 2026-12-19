@@ -63,8 +63,16 @@ public final class PlayerSubtitleSession {
     @ObservationIgnored private var position: Double = 0
     @ObservationIgnored private var hasManualSelection = false
     @ObservationIgnored private var automaticPreference = SubtitleSelectionPreference()
+    @ObservationIgnored private var trackSource: (any SubtitleFetching)?
+    @ObservationIgnored private var trackRefreshObserver: NSObjectProtocol?
 
     public init() {}
+
+    isolated deinit {
+        if let trackRefreshObserver {
+            NotificationCenter.default.removeObserver(trackRefreshObserver)
+        }
+    }
 
     public var effectiveSubtitleTrack: SubtitleTrack? {
         guard !isTextOverlaySuppressed else { return nil }
@@ -104,6 +112,11 @@ public final class PlayerSubtitleSession {
         isTextOverlaySuppressed = false
         discoveryState = .idle
         cueLoadState = .idle
+        trackSource = nil
+        if let trackRefreshObserver {
+            NotificationCenter.default.removeObserver(trackRefreshObserver)
+            self.trackRefreshObserver = nil
+        }
     }
 
     public func setTextOverlaySuppressed(_ suppressed: Bool) {
@@ -148,6 +161,7 @@ public final class PlayerSubtitleSession {
         let discoveryToken = discoveryGeneration
         selectionGeneration += 1
         automaticPreference = preference
+        trackSource = source
         discoveryState = .loading
         defer {
             if discoveryToken == discoveryGeneration, discoveryState == .loading {
@@ -167,6 +181,7 @@ public final class PlayerSubtitleSession {
             ), !Task.isCancelled else { return .stale }
             tracks = loaded
             discoveryState = .loaded
+            observeTrackChanges(for: itemId)
             if let selectedSubtitleId,
                !loaded.contains(where: { $0.id == selectedSubtitleId && isSelectable($0) })
             {
@@ -308,6 +323,103 @@ public final class PlayerSubtitleSession {
             discoveryToken: discoveryToken
         ), !Task.isCancelled else { return .stale }
         return mapCueOutcome(outcome)
+    }
+
+    /// Reloads the track list after the detail subtitle manager downloads or
+    /// deletes a track, without restarting playback. The current manual or
+    /// automatic selection is preserved when it still points at a selectable
+    /// track; only a changed effective selection reloads cues. Background
+    /// refresh failures leave the existing list and selection intact.
+    @discardableResult
+    public func refreshTracks() async -> SubtitleLoadOutcome {
+        guard let itemID, let source = trackSource, !Task.isCancelled else { return .stale }
+        let itemToken = itemGeneration
+        discoveryGeneration += 1
+        let discoveryToken = discoveryGeneration
+        let previousResolvedID = resolvedTextTrack?.id
+        do {
+            let loaded = try await source.subtitles(itemId: itemID)
+            guard current(
+                itemID: itemID,
+                itemToken: itemToken,
+                discoveryToken: discoveryToken
+            ), !Task.isCancelled else { return .stale }
+            tracks = loaded
+            discoveryState = .loaded
+            if let selectedSubtitleId,
+               !loaded.contains(where: { $0.id == selectedSubtitleId && isSelectable($0) })
+            {
+                hasManualSelection = false
+            }
+            if !hasManualSelection {
+                selectedSubtitleId = SubtitleSelection.selectTrack(
+                    from: loaded,
+                    preference: automaticPreference
+                )?.id
+            }
+            let resolvedID = resolvedTextTrack?.id
+            if resolvedID == previousResolvedID, cueLoadState == .loaded {
+                return .loaded
+            }
+            let cueOutcome = await reloadCues(
+                itemId: itemID,
+                source: source,
+                itemToken: itemToken,
+                discoveryToken: discoveryToken
+            )
+            guard current(
+                itemID: itemID,
+                itemToken: itemToken,
+                discoveryToken: discoveryToken
+            ), !Task.isCancelled else { return .stale }
+            switch cueOutcome {
+            case .unauthorized:
+                return .unauthorized
+            case .staleItem:
+                return .stale
+            case .loaded, .failed, .superseded:
+                return .loaded
+            }
+        } catch MarinerError.unauthorized {
+            guard current(
+                itemID: itemID,
+                itemToken: itemToken,
+                discoveryToken: discoveryToken
+            ), !Task.isCancelled else { return .stale }
+            onUnauthorized?()
+            return .unauthorized
+        } catch is CancellationError {
+            return .stale
+        } catch {
+            guard current(
+                itemID: itemID,
+                itemToken: itemToken,
+                discoveryToken: discoveryToken
+            ), !Task.isCancelled else { return .stale }
+            return .failed
+        }
+    }
+
+    private func observeTrackChanges(for itemId: String) {
+        if let trackRefreshObserver {
+            NotificationCenter.default.removeObserver(trackRefreshObserver)
+            self.trackRefreshObserver = nil
+        }
+        let itemToken = itemGeneration
+        trackRefreshObserver = NotificationCenter.default.addObserver(
+            forName: .subtitleTracksDidChange,
+            object: nil,
+            queue: .main
+        ) { [weak self] notification in
+            guard let changed = notification.object as? String, changed == itemId else { return }
+            Task { @MainActor [weak self] in
+                guard let self,
+                      self.itemID == itemId,
+                      self.itemGeneration == itemToken
+                else { return }
+                await self.refreshTracks()
+            }
+        }
     }
 
     /// Retries whichever stage failed: discovery after a failed track list, or

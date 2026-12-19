@@ -583,6 +583,38 @@ extension AppStrings {
             trickplayGenerated: "Miniaturas geradas",
             trickplayFailed: "Falha ao gerar miniaturas",
             trickplayBatchProgress: "Progresso da geração de miniaturas"
+        ),
+        subtitles: Subtitles(
+            heading: "Legendas",
+            available: "Faixas disponíveis",
+            findOnline: "Encontrar legendas online",
+            searching: "Pesquisando…",
+            none: "Ainda não há faixas de legenda para este título.",
+            noneFound: "Nenhuma legenda encontrada para este título.",
+            noLanguageResults: "Nenhum resultado neste idioma.",
+            allLanguages: "Todos os idiomas",
+            disabled: "Os downloads de legendas não estão ativados.",
+            perfectMatch: "Correspondência perfeita",
+            searchFailed: "A busca de legendas está indisponível.",
+            download: "Baixar",
+            downloading: "Baixando…",
+            preview: "Pré-visualizar",
+            previewing: "Carregando pré-visualização…",
+            previewFailed: "A pré-visualização falhou. Tente novamente.",
+            downloadFailed: "O download falhou. Tente novamente.",
+            remove: "Remover",
+            removeTrackFormat: "Remover %@",
+            removeFailed: "Não foi possível remover a legenda. Tente novamente.",
+            notSupported: "Não suportado",
+            sdH: "SDH",
+            forced: "Forçadas",
+            downloads: "downloads",
+            fps: "fps",
+            tracksFailed: "Não foi possível carregar as legendas. Tente novamente.",
+            quotaExceeded: "Você atingiu o limite de downloads de legendas para este título. Remova uma legenda baixada e tente novamente.",
+            removeConfirm: "Remover esta legenda baixada deste título?",
+            creditPrefix: "Legendas fornecidas por",
+            creditLinkLabel: "OpenSubtitles.com"
         )
     )
 }

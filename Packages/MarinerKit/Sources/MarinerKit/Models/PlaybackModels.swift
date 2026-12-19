@@ -10,6 +10,9 @@ public struct TechnicalSummary: Decodable, Sendable, Hashable {
     public let resolutionWidth: Int?
     public let resolutionHeight: Int?
     public let durationSeconds: Double?
+    /// Average frame rate of the primary video stream, used to rank provider
+    /// subtitle candidates by timing proximity.
+    public let videoFrameRate: Double?
 
     public init(
         container: String? = nil,
@@ -19,7 +22,8 @@ public struct TechnicalSummary: Decodable, Sendable, Hashable {
         videoProfile: String? = nil,
         resolutionWidth: Int? = nil,
         resolutionHeight: Int? = nil,
-        durationSeconds: Double? = nil
+        durationSeconds: Double? = nil,
+        videoFrameRate: Double? = nil
     ) {
         self.container = container
         self.videoCodec = videoCodec
@@ -29,6 +33,7 @@ public struct TechnicalSummary: Decodable, Sendable, Hashable {
         self.resolutionWidth = resolutionWidth
         self.resolutionHeight = resolutionHeight
         self.durationSeconds = durationSeconds
+        self.videoFrameRate = videoFrameRate
     }
 }
 

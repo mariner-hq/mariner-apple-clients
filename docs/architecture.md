@@ -152,6 +152,7 @@ Decisions behind this layout are recorded in `.agents/decisions/` (read the
 | `GET /api/v1/items/{id}/stream` | direct-play source (HTTP Range) for natively supported containers/codecs |
 | `GET /api/v1/items/{id}/hls` + `DELETE /api/v1/hls/{session_id}` | adaptive transcode session start/poll/end for everything else |
 | `GET /api/v1/items/{id}/subtitles` + `/subtitles/{track_id}` | track discovery and WebVTT text for the custom subtitle overlay |
+| `GET /subtitles/search` + `POST /subtitles/preview` + `POST /subtitles/download` + `DELETE /subtitles/{track_id}` | provider subtitle candidates, readable preview without saving, explicit download and downloaded-track deletion from detail management |
 | `GET /api/v1/items/{id}/markers` | chapters, intro/credits skip windows; polls while analysis is pending |
 | `GET /api/v1/items/{id}/trickplay` + sprite | seek preview manifest and sprite sheet (404 triggers generation polling) |
 | `GET /api/v1/items/{id}/next-up` | next episode suggestion (204 = none) |
@@ -262,7 +263,14 @@ The WebUI only lowercases `audio_tracks[0].language` (for example `ENG` becomes
 `eng`), matches `track.language` exactly and does not convert ISO 639-2 codes
 to ISO 639-1; the session mirrors that normalization. A forced text track
 remains visible when subtitles are off only after its WebVTT cues load, so the
-settings never claim forced subtitles are visible after a cue failure.
+settings never claim forced subtitles are visible after a cue failure. A
+successful detail-manager download or delete posts `.subtitleTracksDidChange`
+with the item id (and calls the manager callback); `PlayerSubtitleSession`
+refreshes that item's track list in place, preserving the current selection and
+only reloading cues when the effective track changes. `SubtitleManagerStore`
+fences track loads, search, preview, download and delete by account namespace,
+item generation and per-operation token, maps 404/422 search states and the
+download 429 quota, and only deletes tracks whose source is `downloaded`.
 Non-servable tracks are categorized as image-only PGS/DVD tracks or unsupported
 non-image formats and shown in separate honest settings groups. In solo HLS,
 an explicit selection of a track the server marked burnable and is an image
