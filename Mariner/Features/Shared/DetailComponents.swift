@@ -18,6 +18,7 @@ struct DetailHeroView<Actions: View>: View {
     let title: String
     let eyebrow: String?
     let badge: String?
+    let secondaryBadge: String?
     let metadata: [String]
     let overview: String?
     let backdropPath: String?
@@ -32,6 +33,7 @@ struct DetailHeroView<Actions: View>: View {
         title: String,
         eyebrow: String? = nil,
         badge: String? = nil,
+        secondaryBadge: String? = nil,
         metadata: [String] = [],
         overview: String? = nil,
         backdropPath: String? = nil,
@@ -42,6 +44,7 @@ struct DetailHeroView<Actions: View>: View {
         self.title = title
         self.eyebrow = eyebrow
         self.badge = badge
+        self.secondaryBadge = secondaryBadge
         self.metadata = metadata
         self.overview = overview
         self.backdropPath = backdropPath
@@ -136,21 +139,16 @@ struct DetailHeroView<Actions: View>: View {
                 .foregroundStyle(MarinerPalette.textFoam)
                 .accessibilityAddTraits(.isHeader)
                 .fixedSize(horizontal: false, vertical: true)
-            if let badge = badge?.trimmedNonEmpty {
-                Text(badge)
-                    .font(MarinerTypography.footnoteSemibold)
-                    .foregroundStyle(MarinerPalette.warning)
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, MarinerSpacing.sm)
-                    .padding(.vertical, 4)
-                    .background(
-                        Capsule().fill(MarinerPalette.warning.opacity(0.14))
-                    )
-                    .overlay(
-                        Capsule().stroke(MarinerPalette.warning.opacity(0.45), lineWidth: 1)
-                    )
-                    .accessibilityLabel(badge)
+            if let badge = badge?.trimmedNonEmpty,
+               let secondary = secondaryBadge?.trimmedNonEmpty {
+                FlowLayout(spacing: 8) {
+                    badgePill(badge, emphasized: true)
+                    badgePill(secondary, emphasized: false)
+                }
+            } else if let badge = badge?.trimmedNonEmpty {
+                badgePill(badge, emphasized: true)
+            } else if let secondary = secondaryBadge?.trimmedNonEmpty {
+                badgePill(secondary, emphasized: false)
             }
             if !metadata.isEmpty {
                 Text(MediaFormatting.metadataLine(metadata, locale: locale))
@@ -160,6 +158,32 @@ struct DetailHeroView<Actions: View>: View {
             }
         }
     }
+
+    private func badgePill(_ text: String, emphasized: Bool) -> some View {
+        Text(text)
+            .font(MarinerTypography.footnoteSemibold)
+            .foregroundStyle(emphasized ? MarinerPalette.warning : MarinerPalette.onSurfaceVariant)
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, MarinerSpacing.sm)
+            .padding(.vertical, 4)
+            .background(
+                Capsule().fill(
+                    emphasized
+                        ? MarinerPalette.warning.opacity(0.14)
+                        : MarinerPalette.surfaceContainerHigh
+                )
+            )
+            .overlay(
+                Capsule().stroke(
+                    emphasized
+                        ? MarinerPalette.warning.opacity(0.45)
+                        : MarinerPalette.outlineVariant.opacity(0.8),
+                    lineWidth: 1
+                )
+            )
+            .accessibilityLabel(text)
+    }
 }
 
 extension DetailHeroView where Actions == EmptyView {
@@ -167,6 +191,7 @@ extension DetailHeroView where Actions == EmptyView {
         title: String,
         eyebrow: String? = nil,
         badge: String? = nil,
+        secondaryBadge: String? = nil,
         metadata: [String] = [],
         overview: String? = nil,
         backdropPath: String? = nil,
@@ -177,6 +202,7 @@ extension DetailHeroView where Actions == EmptyView {
             title: title,
             eyebrow: eyebrow,
             badge: badge,
+            secondaryBadge: secondaryBadge,
             metadata: metadata,
             overview: overview,
             backdropPath: backdropPath,
@@ -402,6 +428,8 @@ struct CastCrewSectionView: View {
     let client: MarinerClient
     @Environment(\.viewerNavigation) private var navigation
     @Environment(\.marinerLayout) private var layout
+    @State private var castExpanded = false
+    @State private var crewExpanded = false
 
     var body: some View {
         if cast.isEmpty && crew.isEmpty {
@@ -409,7 +437,10 @@ struct CastCrewSectionView: View {
         } else {
             VStack(alignment: .leading, spacing: layout.density.detailSpacing - 2) {
                 if !cast.isEmpty {
-                    MediaRowView(title: strings.detail.cast, items: Array(cast.prefix(16))) { member in
+                    MediaRowView(
+                        title: strings.detail.cast,
+                        items: CreditSectionPolicy.visibleCast(cast, expanded: castExpanded)
+                    ) { member in
                         if navigation == .full, let id = member.personId.trimmedNonEmpty {
                             ArtworkLink(value: .person(id: id, name: member.name)) {
                                 CastCardView(member: member, client: client)
@@ -419,34 +450,87 @@ struct CastCrewSectionView: View {
                             CastCardView(member: member, client: client)
                         }
                     }
+                    if CreditSectionPolicy.showsCastToggle(count: cast.count) {
+                        ExpandToggleButton(expanded: castExpanded) {
+                            castExpanded.toggle()
+                        }
+                        .padding(.horizontal, layout.density.screenMargin)
+                    }
                 }
 
                 if !crew.isEmpty {
                     DetailSectionView(title: strings.detail.crew) {
-                        DetailCardView {
-                            VStack(alignment: .leading, spacing: 10) {
-                                ForEach(Array(crew.prefix(8).enumerated()), id: \.element.id) { index, member in
-                                    if index > 0 {
-                                        Divider().overlay(MarinerPalette.outlineVariant.opacity(0.35))
+                        VStack(alignment: .leading, spacing: MarinerSpacing.sm) {
+                            DetailCardView {
+                                VStack(alignment: .leading, spacing: 10) {
+                                    let visibleCrew = CreditSectionPolicy.visibleCrew(
+                                        crew,
+                                        expanded: crewExpanded
+                                    )
+                                    ForEach(Array(visibleCrew.enumerated()), id: \.element.id) { index, member in
+                                        if index > 0 {
+                                            Divider().overlay(MarinerPalette.outlineVariant.opacity(0.35))
+                                        }
+                                        crewRow(member)
                                     }
-                                    HStack(alignment: .firstTextBaseline, spacing: 10) {
-                                        Text(member.name)
-                                            .font(.subheadline.weight(.medium))
-                                            .foregroundStyle(MarinerPalette.textFoam)
-                                            .lineLimit(1)
-                                        Spacer(minLength: 8)
-                                        Text(member.job)
-                                            .font(.caption)
-                                            .foregroundStyle(MarinerPalette.textMuted)
-                                            .multilineTextAlignment(.trailing)
-                                    }
+                                }
+                            }
+                            if CreditSectionPolicy.showsCrewToggle(count: crew.count) {
+                                ExpandToggleButton(expanded: crewExpanded) {
+                                    crewExpanded.toggle()
                                 }
                             }
                         }
                     }
                 }
             }
+            .onChange(of: cast) { _, _ in castExpanded = false }
+            .onChange(of: crew) { _, _ in crewExpanded = false }
         }
+    }
+
+    @ViewBuilder
+    private func crewRow(_ member: CrewSummary) -> some View {
+        if navigation == .full, let id = member.personId.trimmedNonEmpty {
+            ArtworkLink(value: .person(id: id, name: member.name)) {
+                crewRowContent(member)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(strings.openPerson(member.name))
+        } else {
+            crewRowContent(member)
+                .accessibilityElement(children: .combine)
+        }
+    }
+
+    private func crewRowContent(_ member: CrewSummary) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Text(member.name)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(MarinerPalette.textFoam)
+                .lineLimit(1)
+            Spacer(minLength: 8)
+            Text(member.job)
+                .font(.caption)
+                .foregroundStyle(MarinerPalette.textMuted)
+                .multilineTextAlignment(.trailing)
+        }
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+}
+
+private struct ExpandToggleButton: View {
+    @MarinerStrings private var strings
+    let expanded: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(expanded ? strings.detail.showLess : strings.detail.showMore)
+        }
+        .buttonStyle(SecondaryButtonStyle())
+        .accessibilityLabel(expanded ? strings.detail.showLess : strings.detail.showMore)
     }
 }
 

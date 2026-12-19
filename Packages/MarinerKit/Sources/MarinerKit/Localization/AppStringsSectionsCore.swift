@@ -156,5 +156,22 @@ extension AppStrings {
         public let seasonsCountMany: String
         public let episodesCountOne: String
         public let episodesCountMany: String
+        public let runtimeLabel: String
+        public let rating: String
+        public let ratingValueFormat: String
+        public let voteCountOne: String
+        public let voteCountMany: String
+        public let marinerScore: String
+        public let marinerScoreValueFormat: String
+        public let container: String
+        public let budget: String
+        public let revenue: String
+        public let originalLanguage: String
+        public let originalCountry: String
+        public let metadataProvider: String
+        public let customized: String
+        public let showMore: String
+        public let showLess: String
+        public let openPersonFormat: String
     }
 }

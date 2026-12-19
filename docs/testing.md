@@ -93,6 +93,7 @@ reviewed, not machine-enforced.
   - Session/network store suites -- sign-in/persist/sign-out, invalid address rejection, restore, validation refresh, expiry clearing, offline retention including resume removal and retired write rejection, store load/outcome behavior.
   - `MarinerPaletteTests` -- hex parity of every baseline token with `themes/mariner-dark.json` and locked theme-independent media subtitle tokens (white/yellow text, opaque/translucent backings, contrast bounds).
   - `BrowseAndDetailModelTests` -- browse pages, TV entry subtrees, item/show/season detail decoding, browse request encoding, formatting helpers.
+  - `ItemDetailMetadataTests` -- additive `MediaItem` path/provider/needs-review/overrides decoding with legacy defaults, conditional detail rows from verified metadata and probe summaries, six-locale rating/votes/Mariner score labels, probe runtime/container/currency/language/region/provider formatting and cast/crew collapse limits at 16/8.
   - `LibraryBrowseTests` -- video library exclusions, section library scoping and fallback resolution, verified `kind in` text-list filter encoding, pinned base-filter composition across paging/filters/sorts, and six-locale show-count copy.
   - `NetworkClientCatalogTests` -- shows list query scoping (`library_id`, `limit`), show/season routes and related endpoint request shapes.
   - Store suites -- `BrowseStore` cursor/offset pagination/dedupe/filters, `ItemDetailStore` favorite rollback/auth expiry, `SeasonDetailStore`, preferences, downloads, parties, account, devices and supporting stores.

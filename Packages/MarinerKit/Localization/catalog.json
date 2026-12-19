@@ -585,6 +585,74 @@
               [
                 "episodesCountMany",
                 "%d episodes"
+              ],
+              [
+                "runtimeLabel",
+                "Runtime"
+              ],
+              [
+                "rating",
+                "Rating"
+              ],
+              [
+                "ratingValueFormat",
+                "%@ / 10"
+              ],
+              [
+                "voteCountOne",
+                "1 vote"
+              ],
+              [
+                "voteCountMany",
+                "%@ votes"
+              ],
+              [
+                "marinerScore",
+                "Mariner score"
+              ],
+              [
+                "marinerScoreValueFormat",
+                "%@ / 100"
+              ],
+              [
+                "container",
+                "Container"
+              ],
+              [
+                "budget",
+                "Budget"
+              ],
+              [
+                "revenue",
+                "Revenue"
+              ],
+              [
+                "originalLanguage",
+                "Original language"
+              ],
+              [
+                "originalCountry",
+                "Country of origin"
+              ],
+              [
+                "metadataProvider",
+                "Metadata provider"
+              ],
+              [
+                "customized",
+                "Customized"
+              ],
+              [
+                "showMore",
+                "Show more"
+              ],
+              [
+                "showLess",
+                "Show less"
+              ],
+              [
+                "openPersonFormat",
+                "View %@"
               ]
             ]
           }
@@ -4028,6 +4096,74 @@
               [
                 "episodesCountMany",
                 "%d épisodes"
+              ],
+              [
+                "runtimeLabel",
+                "Durée"
+              ],
+              [
+                "rating",
+                "Note"
+              ],
+              [
+                "ratingValueFormat",
+                "%@ / 10"
+              ],
+              [
+                "voteCountOne",
+                "1 vote"
+              ],
+              [
+                "voteCountMany",
+                "%@ votes"
+              ],
+              [
+                "marinerScore",
+                "Score Mariner"
+              ],
+              [
+                "marinerScoreValueFormat",
+                "%@ / 100"
+              ],
+              [
+                "container",
+                "Conteneur"
+              ],
+              [
+                "budget",
+                "Budget"
+              ],
+              [
+                "revenue",
+                "Recettes"
+              ],
+              [
+                "originalLanguage",
+                "Langue originale"
+              ],
+              [
+                "originalCountry",
+                "Pays d'origine"
+              ],
+              [
+                "metadataProvider",
+                "Source des métadonnées"
+              ],
+              [
+                "customized",
+                "Personnalisé"
+              ],
+              [
+                "showMore",
+                "Afficher plus"
+              ],
+              [
+                "showLess",
+                "Afficher moins"
+              ],
+              [
+                "openPersonFormat",
+                "Voir %@"
               ]
             ]
           }
@@ -7471,6 +7607,74 @@
               [
                 "episodesCountMany",
                 "%d Folgen"
+              ],
+              [
+                "runtimeLabel",
+                "Laufzeit"
+              ],
+              [
+                "rating",
+                "Bewertung"
+              ],
+              [
+                "ratingValueFormat",
+                "%@ / 10"
+              ],
+              [
+                "voteCountOne",
+                "1 Stimme"
+              ],
+              [
+                "voteCountMany",
+                "%@ Stimmen"
+              ],
+              [
+                "marinerScore",
+                "Mariner-Punktzahl"
+              ],
+              [
+                "marinerScoreValueFormat",
+                "%@ / 100"
+              ],
+              [
+                "container",
+                "Container"
+              ],
+              [
+                "budget",
+                "Budget"
+              ],
+              [
+                "revenue",
+                "Einspielergebnis"
+              ],
+              [
+                "originalLanguage",
+                "Originalsprache"
+              ],
+              [
+                "originalCountry",
+                "Herkunftsland"
+              ],
+              [
+                "metadataProvider",
+                "Metadatenquelle"
+              ],
+              [
+                "customized",
+                "Angepasst"
+              ],
+              [
+                "showMore",
+                "Mehr anzeigen"
+              ],
+              [
+                "showLess",
+                "Weniger anzeigen"
+              ],
+              [
+                "openPersonFormat",
+                "%@ ansehen"
               ]
             ]
           }
@@ -10914,6 +11118,74 @@
               [
                 "episodesCountMany",
                 "%d حلقات"
+              ],
+              [
+                "runtimeLabel",
+                "المدة"
+              ],
+              [
+                "rating",
+                "التقييم"
+              ],
+              [
+                "ratingValueFormat",
+                "%@ / 10"
+              ],
+              [
+                "voteCountOne",
+                "صوت واحد"
+              ],
+              [
+                "voteCountMany",
+                "%@ من الأصوات"
+              ],
+              [
+                "marinerScore",
+                "نتيجة Mariner"
+              ],
+              [
+                "marinerScoreValueFormat",
+                "%@ / 100"
+              ],
+              [
+                "container",
+                "الحاوية"
+              ],
+              [
+                "budget",
+                "الميزانية"
+              ],
+              [
+                "revenue",
+                "الإيرادات"
+              ],
+              [
+                "originalLanguage",
+                "اللغة الأصلية"
+              ],
+              [
+                "originalCountry",
+                "بلد المنشأ"
+              ],
+              [
+                "metadataProvider",
+                "مصدر البيانات الوصفية"
+              ],
+              [
+                "customized",
+                "مخصص"
+              ],
+              [
+                "showMore",
+                "عرض المزيد"
+              ],
+              [
+                "showLess",
+                "عرض أقل"
+              ],
+              [
+                "openPersonFormat",
+                "عرض %@"
               ]
             ]
           }
@@ -14357,6 +14629,74 @@
               [
                 "episodesCountMany",
                 "%d episodios"
+              ],
+              [
+                "runtimeLabel",
+                "Duración"
+              ],
+              [
+                "rating",
+                "Valoración"
+              ],
+              [
+                "ratingValueFormat",
+                "%@ / 10"
+              ],
+              [
+                "voteCountOne",
+                "1 voto"
+              ],
+              [
+                "voteCountMany",
+                "%@ votos"
+              ],
+              [
+                "marinerScore",
+                "Puntuación Mariner"
+              ],
+              [
+                "marinerScoreValueFormat",
+                "%@ / 100"
+              ],
+              [
+                "container",
+                "Contenedor"
+              ],
+              [
+                "budget",
+                "Presupuesto"
+              ],
+              [
+                "revenue",
+                "Ingresos"
+              ],
+              [
+                "originalLanguage",
+                "Idioma original"
+              ],
+              [
+                "originalCountry",
+                "País de origen"
+              ],
+              [
+                "metadataProvider",
+                "Proveedor de metadatos"
+              ],
+              [
+                "customized",
+                "Personalizado"
+              ],
+              [
+                "showMore",
+                "Mostrar más"
+              ],
+              [
+                "showLess",
+                "Mostrar menos"
+              ],
+              [
+                "openPersonFormat",
+                "Ver %@"
               ]
             ]
           }
@@ -17800,6 +18140,74 @@
               [
                 "episodesCountMany",
                 "%d episódios"
+              ],
+              [
+                "runtimeLabel",
+                "Duração"
+              ],
+              [
+                "rating",
+                "Avaliação"
+              ],
+              [
+                "ratingValueFormat",
+                "%@ / 10"
+              ],
+              [
+                "voteCountOne",
+                "1 voto"
+              ],
+              [
+                "voteCountMany",
+                "%@ votos"
+              ],
+              [
+                "marinerScore",
+                "Pontuação Mariner"
+              ],
+              [
+                "marinerScoreValueFormat",
+                "%@ / 100"
+              ],
+              [
+                "container",
+                "Contêiner"
+              ],
+              [
+                "budget",
+                "Orçamento"
+              ],
+              [
+                "revenue",
+                "Receita"
+              ],
+              [
+                "originalLanguage",
+                "Idioma original"
+              ],
+              [
+                "originalCountry",
+                "País de origem"
+              ],
+              [
+                "metadataProvider",
+                "Provedor de metadados"
+              ],
+              [
+                "customized",
+                "Personalizado"
+              ],
+              [
+                "showMore",
+                "Mostrar mais"
+              ],
+              [
+                "showLess",
+                "Mostrar menos"
+              ],
+              [
+                "openPersonFormat",
+                "Ver %@"
               ]
             ]
           }

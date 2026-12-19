@@ -252,6 +252,8 @@ private struct ItemDetailContent: View {
             DetailHeroView(
                 title: item.displayTitle,
                 eyebrow: item.showTitle,
+                badge: item.needsReview ? strings.detail.needsReviewBadge : nil,
+                secondaryBadge: item.hasOverrides ? strings.detail.customized : nil,
                 metadata: item.detailMetadata(showingRating: showsRating, locale: locale),
                 overview: item.overview,
                 backdropPath: item.backdropUrl,
@@ -320,7 +322,7 @@ private struct ItemDetailContent: View {
                 DetailSectionView(title: strings.detail.details) {
                     DetailCardView {
                         VStack(alignment: .leading, spacing: 10) {
-                            ForEach(Array(detailRows.enumerated()), id: \.offset) { index, row in
+                            ForEach(Array(detailRows.enumerated()), id: \.element.id) { index, row in
                                 if index > 0 {
                                     Divider().overlay(MarinerPalette.outlineVariant.opacity(0.35))
                                 }
@@ -350,28 +352,13 @@ private struct ItemDetailContent: View {
         return strings.party.start
     }
 
-    private var detailRows: [(label: String, value: String)] {
-        var rows: [(String, String)] = []
-        if let tagline = item.tagline?.trimmedNonEmpty {
-            rows.append((strings.detail.tagline, tagline))
-        }
-        if let releaseDate = item.releaseDate?.trimmedNonEmpty {
-            rows.append((strings.detail.released, releaseDate))
-        }
-        if let status = item.status?.trimmedNonEmpty {
-            rows.append((strings.detail.status, status))
-        }
-        if let code = MediaFormatting.episodeCode(
-            season: item.seasonNumber,
-            episode: item.episodeNumber,
+    private var detailRows: [DetailMetadataRow] {
+        ItemDetailMetadata.rows(
+            item: item,
+            technicalSummary: technicalInfo?.summary,
+            strings: strings,
             locale: locale
-        ) {
-            rows.append((strings.detail.episode, code))
-        }
-        if let companies = item.companies?.map(\.name), !companies.isEmpty {
-            rows.append((strings.detail.studio, companies.joined(separator: ", ")))
-        }
-        return rows
+        )
     }
 }
 
@@ -449,10 +436,9 @@ private struct PlaybackInfoSectionView: View {
         if let width = summary.resolutionWidth, let height = summary.resolutionHeight {
             parts.append("\(width)x\(height)")
         }
-        if let duration = summary.durationSeconds, duration > 0 {
-            if let runtime = MediaFormatting.runtimeText(minutes: Int(duration / 60), locale: locale) {
-                parts.append(runtime)
-            }
+        if let minutes = MediaFormatting.probeRuntimeMinutes(seconds: summary.durationSeconds),
+           let runtime = MediaFormatting.runtimeText(minutes: minutes, locale: locale) {
+            parts.append(runtime)
         }
         return parts.isEmpty ? nil : MediaFormatting.metadataLine(parts, locale: locale)
     }

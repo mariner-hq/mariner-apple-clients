@@ -154,7 +154,24 @@ extension AppStrings {
         seasonsCountOne: "1 saison",
         seasonsCountMany: "%d saisons",
         episodesCountOne: "1 épisode",
-        episodesCountMany: "%d épisodes"
+        episodesCountMany: "%d épisodes",
+        runtimeLabel: "Durée",
+        rating: "Note",
+        ratingValueFormat: "%@ / 10",
+        voteCountOne: "1 vote",
+        voteCountMany: "%@ votes",
+        marinerScore: "Score Mariner",
+        marinerScoreValueFormat: "%@ / 100",
+        container: "Conteneur",
+        budget: "Budget",
+        revenue: "Recettes",
+        originalLanguage: "Langue originale",
+        originalCountry: "Pays d'origine",
+        metadataProvider: "Source des métadonnées",
+        customized: "Personnalisé",
+        showMore: "Afficher plus",
+        showLess: "Afficher moins",
+        openPersonFormat: "Voir %@"
     )
 
     static let frenchMore = More(

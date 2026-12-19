@@ -70,6 +70,16 @@ Decisions behind this layout are recorded in `.agents/decisions/` (read the
   rows open episode detail with a separate accessible Play action; missing
   sources (`missing_since`) offer no playback target. Show/source model
   decoding defaults absent `needs_review` to false for older servers.
+- **Item detail metadata and credits.** `ItemDetailMetadata.rows` derives
+  localized detail rows from verified `ItemResponse` metadata and the probe
+  summary: probe runtime, rating/votes, Mariner score, path-derived container,
+  budget, revenue, language, country and metadata provider; absent fields stay
+  hidden. `MediaItem` decodes additive `path`, `provider`, `needs_review` and
+  `has_overrides` with legacy defaults, and the hero shows pending-review and
+  customized badges only when true. `CreditSectionPolicy` collapses cast
+  beyond 16 and crew beyond 8; `CastCrewSectionView` provides localized
+  accessible expand/collapse controls and person links for cast and crew in
+  full navigation.
 - **Server state lives in a store.** `HomeStore` (in `MarinerKit/Stores`) owns
   the single `GET /api/v1/home` request; Home and Libraries read from it,
   avoiding per-card network fan-out. The Libraries overview reads the

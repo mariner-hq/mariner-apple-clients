@@ -350,4 +350,111 @@ public enum MediaFormatting {
         let result = letters.joined().uppercased()
         return result.isEmpty ? "?" : result
     }
+
+    /// Probe duration rounded to minutes like the WebUI sidebar. Returns nil
+    /// for missing, non-positive or non-finite durations.
+    public static func probeRuntimeMinutes(seconds: Double?) -> Int? {
+        guard let seconds, seconds.isFinite, seconds > 0 else { return nil }
+        let minutes = (seconds / 60).rounded()
+        guard let value = Int(exactly: minutes), value > 0 else { return nil }
+        return value
+    }
+
+    /// Upper-cased media container extension derived from the item path, or
+    /// nil when the path has no usable extension.
+    public static func containerLabel(path: String?) -> String? {
+        guard let path = path?.trimmedNonEmpty else { return nil }
+        let components = path.split(whereSeparator: { $0 == "/" || $0 == "\\" })
+        guard let last = components.last,
+              let dot = last.lastIndex(of: "."),
+              dot != last.startIndex
+        else { return nil }
+        let extensionText = String(last[last.index(after: dot)...])
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return extensionText.isEmpty ? nil : extensionText.uppercased()
+    }
+
+    /// Localized rating with optional vote count, for example
+    /// "8.1 / 10 (1,200 votes)".
+    public static func ratingVotesText(
+        rating: Double?,
+        voteCount: Int?,
+        locale: Locale
+    ) -> String? {
+        guard let rating, rating.isFinite else { return nil }
+        let strings = strings(for: locale)
+        let value = strings.ratingValue(rating, locale: locale)
+        guard let voteCount, voteCount >= 0 else { return value }
+        return "\(value) (\(strings.voteCount(voteCount, locale: locale)))"
+    }
+
+    /// Localized 0...100 Mariner score rounded to a whole number.
+    public static func marinerScoreText(_ score: Double?, locale: Locale) -> String? {
+        guard let score, score.isFinite else { return nil }
+        guard let rounded = Int(exactly: score.rounded()) else { return nil }
+        return strings(for: locale).marinerScoreValue(rounded, locale: locale)
+    }
+
+    /// Localized USD amount matching the WebUI: compact above one million,
+    /// standard below. Null stays absent.
+    public static func currencyText(_ value: Int?, locale: Locale) -> String? {
+        guard let value else { return nil }
+        if value.magnitude >= 1_000_000 {
+            return value.formatted(
+                .currency(code: "USD")
+                    .notation(.compactName)
+                    .precision(.fractionLength(0...1))
+                    .locale(locale)
+            )
+        }
+        return value.formatted(
+            .currency(code: "USD")
+                .precision(.fractionLength(0...2))
+                .locale(locale)
+        )
+    }
+
+    /// Viewer-locale language name for a BCP 47-ish code, falling back to the
+    /// server value when the locale has no display name.
+    public static func languageName(_ code: String?, locale: Locale) -> String? {
+        guard let code = code?.trimmedNonEmpty else { return nil }
+        return locale.localizedString(forLanguageCode: code)?.trimmedNonEmpty ?? code
+    }
+
+    /// Viewer-locale region name for an uppercase country/region code,
+    /// falling back to the normalized code.
+    public static func regionName(_ code: String?, locale: Locale) -> String? {
+        guard let code = code?.trimmedNonEmpty else { return nil }
+        let normalized = code.uppercased()
+        return locale.localizedString(forRegionCode: normalized)?.trimmedNonEmpty ?? normalized
+    }
+
+    /// Metadata provider display name matching the WebUI's known provider map
+    /// and title-cased fallback.
+    public static func providerName(_ provider: String?) -> String? {
+        guard let provider = provider?.trimmedNonEmpty else { return nil }
+        if let known = providerLabels[provider.lowercased()] { return known }
+        return provider
+            .split(whereSeparator: \.isWhitespace)
+            .map { word -> String in
+                let lower = word.lowercased()
+                if lower == "tv" { return "TV" }
+                guard let first = word.first else { return String(word) }
+                return String(first).uppercased() + word.dropFirst().lowercased()
+            }
+            .joined(separator: " ")
+    }
+
+    private static func strings(for locale: Locale) -> AppStrings {
+        let appLocale = LocaleResolver.matchLocale(locale.identifier) ?? .en
+        return AppStrings.forLocale(appLocale)
+    }
+
+    private static let providerLabels: [String: String] = [
+        "tmdb": "TMDb",
+        "itunes": "iTunes",
+        "tvmaze": "TVmaze",
+        "tvdb": "TVDB",
+        "musicbrainz": "MusicBrainz",
+    ]
 }

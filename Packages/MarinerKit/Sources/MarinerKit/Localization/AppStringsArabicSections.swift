@@ -154,7 +154,24 @@ extension AppStrings {
         seasonsCountOne: "موسم واحد",
         seasonsCountMany: "%d مواسم",
         episodesCountOne: "حلقة واحدة",
-        episodesCountMany: "%d حلقات"
+        episodesCountMany: "%d حلقات",
+        runtimeLabel: "المدة",
+        rating: "التقييم",
+        ratingValueFormat: "%@ / 10",
+        voteCountOne: "صوت واحد",
+        voteCountMany: "%@ من الأصوات",
+        marinerScore: "نتيجة Mariner",
+        marinerScoreValueFormat: "%@ / 100",
+        container: "الحاوية",
+        budget: "الميزانية",
+        revenue: "الإيرادات",
+        originalLanguage: "اللغة الأصلية",
+        originalCountry: "بلد المنشأ",
+        metadataProvider: "مصدر البيانات الوصفية",
+        customized: "مخصص",
+        showMore: "عرض المزيد",
+        showLess: "عرض أقل",
+        openPersonFormat: "عرض %@"
     )
 
     static let arabicMore = More(

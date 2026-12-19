@@ -141,6 +141,8 @@ public struct TrailerSummary: Decodable, Sendable, Hashable {
 public struct MediaItem: Decodable, Sendable, Hashable, Identifiable {
     public let id: String
     public let libraryId: String
+    public let path: String?
+    public let provider: String?
     public let title: String?
     public let year: Int?
     public let overview: String?
@@ -173,6 +175,17 @@ public struct MediaItem: Decodable, Sendable, Hashable, Identifiable {
     public let revenue: Int?
     public let companies: [CompanySummary]?
     public let trailers: [TrailerSummary]?
+    public let needsReview: Bool
+    public let hasOverrides: Bool
+
+    private enum CodingKeys: String, CodingKey {
+        case id, libraryId, path, provider, title, year, overview, posterUrl, backdropUrl
+        case positionSeconds, durationSeconds, episodeNumber, seasonNumber, showTitle, seasonId
+        case albumId, contentRating, runtime, missingSince, favorited, genres, cast, crew
+        case tagline, releaseDate, voteAverage, voteCount, marinerScore, marinerPopularity
+        case originalLanguage, originalCountry, status, budget, revenue, companies, trailers
+        case needsReview, hasOverrides
+    }
 
     public init(
         id: String,
@@ -208,10 +221,16 @@ public struct MediaItem: Decodable, Sendable, Hashable, Identifiable {
         budget: Int? = nil,
         revenue: Int? = nil,
         companies: [CompanySummary]? = nil,
-        trailers: [TrailerSummary]? = nil
+        trailers: [TrailerSummary]? = nil,
+        path: String? = nil,
+        provider: String? = nil,
+        needsReview: Bool = false,
+        hasOverrides: Bool = false
     ) {
         self.id = id
         self.libraryId = libraryId
+        self.path = path
+        self.provider = provider
         self.title = title
         self.year = year
         self.overview = overview
@@ -244,6 +263,53 @@ public struct MediaItem: Decodable, Sendable, Hashable, Identifiable {
         self.revenue = revenue
         self.companies = companies
         self.trailers = trailers
+        self.needsReview = needsReview
+        self.hasOverrides = hasOverrides
+    }
+
+    /// Decodes the additive metadata fields defensively so older server
+    /// responses without `path`, `provider`, `needs_review` or
+    /// `has_overrides` keep loading with empty/default values.
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        libraryId = try container.decode(String.self, forKey: .libraryId)
+        path = try container.decodeIfPresent(String.self, forKey: .path)
+        provider = try container.decodeIfPresent(String.self, forKey: .provider)
+        title = try container.decodeIfPresent(String.self, forKey: .title)
+        year = try container.decodeIfPresent(Int.self, forKey: .year)
+        overview = try container.decodeIfPresent(String.self, forKey: .overview)
+        posterUrl = try container.decodeIfPresent(String.self, forKey: .posterUrl)
+        backdropUrl = try container.decodeIfPresent(String.self, forKey: .backdropUrl)
+        positionSeconds = try container.decodeIfPresent(Double.self, forKey: .positionSeconds)
+        durationSeconds = try container.decodeIfPresent(Double.self, forKey: .durationSeconds)
+        episodeNumber = try container.decodeIfPresent(Int.self, forKey: .episodeNumber)
+        seasonNumber = try container.decodeIfPresent(Int.self, forKey: .seasonNumber)
+        showTitle = try container.decodeIfPresent(String.self, forKey: .showTitle)
+        seasonId = try container.decodeIfPresent(String.self, forKey: .seasonId)
+        albumId = try container.decodeIfPresent(String.self, forKey: .albumId)
+        contentRating = try container.decodeIfPresent(String.self, forKey: .contentRating)
+        runtime = try container.decodeIfPresent(Int.self, forKey: .runtime)
+        missingSince = try container.decodeIfPresent(Int.self, forKey: .missingSince)
+        favorited = try container.decode(Bool.self, forKey: .favorited)
+        genres = try container.decodeIfPresent([GenreSummary].self, forKey: .genres)
+        cast = try container.decodeIfPresent([CastSummary].self, forKey: .cast)
+        crew = try container.decodeIfPresent([CrewSummary].self, forKey: .crew)
+        tagline = try container.decodeIfPresent(String.self, forKey: .tagline)
+        releaseDate = try container.decodeIfPresent(String.self, forKey: .releaseDate)
+        voteAverage = try container.decodeIfPresent(Double.self, forKey: .voteAverage)
+        voteCount = try container.decodeIfPresent(Int.self, forKey: .voteCount)
+        marinerScore = try container.decodeIfPresent(Double.self, forKey: .marinerScore)
+        marinerPopularity = try container.decodeIfPresent(Double.self, forKey: .marinerPopularity)
+        originalLanguage = try container.decodeIfPresent(String.self, forKey: .originalLanguage)
+        originalCountry = try container.decodeIfPresent(String.self, forKey: .originalCountry)
+        status = try container.decodeIfPresent(String.self, forKey: .status)
+        budget = try container.decodeIfPresent(Int.self, forKey: .budget)
+        revenue = try container.decodeIfPresent(Int.self, forKey: .revenue)
+        companies = try container.decodeIfPresent([CompanySummary].self, forKey: .companies)
+        trailers = try container.decodeIfPresent([TrailerSummary].self, forKey: .trailers)
+        needsReview = try container.decodeIfPresent(Bool.self, forKey: .needsReview) ?? false
+        hasOverrides = try container.decodeIfPresent(Bool.self, forKey: .hasOverrides) ?? false
     }
 
     public var displayTitle: String {

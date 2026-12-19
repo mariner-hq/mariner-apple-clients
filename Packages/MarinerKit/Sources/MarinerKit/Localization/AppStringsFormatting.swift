@@ -189,7 +189,7 @@ extension AppStrings {
         case "standard": account.kindStandard
         case "kid": account.kindKid
         case "grandparent": account.kindGrandparent
-        default: rawKind
+        default: rawKind.capitalized
         }
     }
 
@@ -202,5 +202,28 @@ extension AppStrings {
         case .es: .spanish
         case .pt: .portuguese
         }
+    }
+
+    /// Localized rating such as "8.1 / 10" or "8,1 / 10".
+    public func ratingValue(_ rating: Double, locale: Locale) -> String {
+        let value = rating.formatted(.number.precision(.fractionLength(1)).locale(locale))
+        return String(format: detail.ratingValueFormat, value)
+    }
+
+    /// Localized vote count such as "1,200 votes" or "1 vote".
+    public func voteCount(_ count: Int, locale: Locale) -> String {
+        if count == 1 { return detail.voteCountOne }
+        let value = count.formatted(.number.locale(locale))
+        return String(format: detail.voteCountMany, value)
+    }
+
+    /// Localized 0...100 Mariner score such as "85 / 100".
+    public func marinerScoreValue(_ score: Int, locale: Locale) -> String {
+        String(format: detail.marinerScoreValueFormat, localizedInteger(score, locale: locale))
+    }
+
+    /// Accessible person link label such as "View Ada Lovelace".
+    public func openPerson(_ name: String) -> String {
+        String(format: detail.openPersonFormat, name)
     }
 }
