@@ -817,6 +817,22 @@
               [
                 "emptyMessage",
                 "Library, playback and account events will appear here."
+              ],
+              [
+                "markAllRead",
+                "Mark all read"
+              ],
+              [
+                "unread",
+                "Unread"
+              ],
+              [
+                "unreadCountOneFormat",
+                "Activity (%d unread)"
+              ],
+              [
+                "unreadCountFormat",
+                "Activity (%d unread)"
               ]
             ]
           }
@@ -1932,6 +1948,90 @@
               ]
             ]
           }
+        ],
+        [
+          "activityEvents",
+          {
+            "type": "ActivityEvents",
+            "fields": [
+              [
+                "libraryScanned",
+                "Library scanned"
+              ],
+              [
+                "settingsUpdated",
+                "Settings updated"
+              ],
+              [
+                "sessionRevoked",
+                "Session revoked"
+              ],
+              [
+                "backupCreated",
+                "Backup created"
+              ],
+              [
+                "backupRestored",
+                "Backup restored"
+              ],
+              [
+                "scanScheduleUpdated",
+                "Scan schedule updated"
+              ],
+              [
+                "scheduledTaskUpdated",
+                "Scheduled task updated"
+              ],
+              [
+                "jobUpdated",
+                "Job queue updated"
+              ],
+              [
+                "itemMetadataUpdated",
+                "Item metadata updated"
+              ],
+              [
+                "downloadUpdated",
+                "Download updated"
+              ],
+              [
+                "enrichmentProgress",
+                "Enrichment progress"
+              ],
+              [
+                "probeBatchProgress",
+                "Probing progress"
+              ],
+              [
+                "streamStarted",
+                "Playback started"
+              ],
+              [
+                "scanStarted",
+                "Scan started"
+              ],
+              [
+                "scanWalkProgress",
+                "Scanning files"
+              ],
+              [
+                "scanCompleted",
+                "Scan completed"
+              ],
+              [
+                "trickplayGenerated",
+                "Thumbnails generated"
+              ],
+              [
+                "trickplayFailed",
+                "Thumbnail generation failed"
+              ],
+              [
+                "trickplayBatchProgress",
+                "Thumbnail generation progress"
+              ]
+            ]
+          }
         ]
       ]
     },
@@ -2752,6 +2852,22 @@
               [
                 "emptyMessage",
                 "Les événements de bibliothèque, lecture et compte apparaîtront ici."
+              ],
+              [
+                "markAllRead",
+                "Tout marquer comme lu"
+              ],
+              [
+                "unread",
+                "Non lu"
+              ],
+              [
+                "unreadCountOneFormat",
+                "Activité (%d non lu)"
+              ],
+              [
+                "unreadCountFormat",
+                "Activité (%d non lus)"
               ]
             ]
           }
@@ -3867,6 +3983,90 @@
               ]
             ]
           }
+        ],
+        [
+          "activityEvents",
+          {
+            "type": "ActivityEvents",
+            "fields": [
+              [
+                "libraryScanned",
+                "Bibliothèque analysée"
+              ],
+              [
+                "settingsUpdated",
+                "Paramètres mis à jour"
+              ],
+              [
+                "sessionRevoked",
+                "Session révoquée"
+              ],
+              [
+                "backupCreated",
+                "Sauvegarde créée"
+              ],
+              [
+                "backupRestored",
+                "Sauvegarde restaurée"
+              ],
+              [
+                "scanScheduleUpdated",
+                "Planification des analyses mise à jour"
+              ],
+              [
+                "scheduledTaskUpdated",
+                "Tâche planifiée mise à jour"
+              ],
+              [
+                "jobUpdated",
+                "File de tâches mise à jour"
+              ],
+              [
+                "itemMetadataUpdated",
+                "Métadonnées d'un élément mises à jour"
+              ],
+              [
+                "downloadUpdated",
+                "Téléchargement mis à jour"
+              ],
+              [
+                "enrichmentProgress",
+                "Progression de l'enrichissement"
+              ],
+              [
+                "probeBatchProgress",
+                "Progression de l'analyse technique"
+              ],
+              [
+                "streamStarted",
+                "Lecture démarrée"
+              ],
+              [
+                "scanStarted",
+                "Analyse démarrée"
+              ],
+              [
+                "scanWalkProgress",
+                "Analyse des fichiers"
+              ],
+              [
+                "scanCompleted",
+                "Analyse terminée"
+              ],
+              [
+                "trickplayGenerated",
+                "Vignettes générées"
+              ],
+              [
+                "trickplayFailed",
+                "Échec de la génération des vignettes"
+              ],
+              [
+                "trickplayBatchProgress",
+                "Progression de la génération des vignettes"
+              ]
+            ]
+          }
         ]
       ]
     },
@@ -4687,6 +4887,22 @@
               [
                 "emptyMessage",
                 "Bibliotheks-, Wiedergabe- und Kontoereignisse erscheinen hier."
+              ],
+              [
+                "markAllRead",
+                "Alle als gelesen markieren"
+              ],
+              [
+                "unread",
+                "Ungelesen"
+              ],
+              [
+                "unreadCountOneFormat",
+                "Aktivität (%d ungelesen)"
+              ],
+              [
+                "unreadCountFormat",
+                "Aktivität (%d ungelesen)"
               ]
             ]
           }
@@ -5802,6 +6018,90 @@
               ]
             ]
           }
+        ],
+        [
+          "activityEvents",
+          {
+            "type": "ActivityEvents",
+            "fields": [
+              [
+                "libraryScanned",
+                "Mediathek gescannt"
+              ],
+              [
+                "settingsUpdated",
+                "Einstellungen aktualisiert"
+              ],
+              [
+                "sessionRevoked",
+                "Sitzung widerrufen"
+              ],
+              [
+                "backupCreated",
+                "Sicherung erstellt"
+              ],
+              [
+                "backupRestored",
+                "Sicherung wiederhergestellt"
+              ],
+              [
+                "scanScheduleUpdated",
+                "Scan-Zeitplan aktualisiert"
+              ],
+              [
+                "scheduledTaskUpdated",
+                "Geplante Aufgabe aktualisiert"
+              ],
+              [
+                "jobUpdated",
+                "Auftragswarteschlange aktualisiert"
+              ],
+              [
+                "itemMetadataUpdated",
+                "Metadaten des Eintrags aktualisiert"
+              ],
+              [
+                "downloadUpdated",
+                "Download aktualisiert"
+              ],
+              [
+                "enrichmentProgress",
+                "Fortschritt der Metadaten-Anreicherung"
+              ],
+              [
+                "probeBatchProgress",
+                "Fortschritt der technischen Analyse"
+              ],
+              [
+                "streamStarted",
+                "Wiedergabe gestartet"
+              ],
+              [
+                "scanStarted",
+                "Scan gestartet"
+              ],
+              [
+                "scanWalkProgress",
+                "Dateien werden gescannt"
+              ],
+              [
+                "scanCompleted",
+                "Scan abgeschlossen"
+              ],
+              [
+                "trickplayGenerated",
+                "Vorschaubilder erzeugt"
+              ],
+              [
+                "trickplayFailed",
+                "Erzeugung der Vorschaubilder fehlgeschlagen"
+              ],
+              [
+                "trickplayBatchProgress",
+                "Fortschritt der Vorschaubilderzeugung"
+              ]
+            ]
+          }
         ]
       ]
     },
@@ -6622,6 +6922,22 @@
               [
                 "emptyMessage",
                 "ستظهر هنا أحداث المكتبة والتشغيل والحساب."
+              ],
+              [
+                "markAllRead",
+                "تعليم الكل كمقروء"
+              ],
+              [
+                "unread",
+                "غير مقروء"
+              ],
+              [
+                "unreadCountOneFormat",
+                "النشاط (غير المقروء: %d)"
+              ],
+              [
+                "unreadCountFormat",
+                "النشاط (غير المقروء: %d)"
               ]
             ]
           }
@@ -7737,6 +8053,90 @@
               ]
             ]
           }
+        ],
+        [
+          "activityEvents",
+          {
+            "type": "ActivityEvents",
+            "fields": [
+              [
+                "libraryScanned",
+                "تم فحص المكتبة"
+              ],
+              [
+                "settingsUpdated",
+                "تم تحديث الإعدادات"
+              ],
+              [
+                "sessionRevoked",
+                "تم إلغاء الجلسة"
+              ],
+              [
+                "backupCreated",
+                "تم إنشاء نسخة احتياطية"
+              ],
+              [
+                "backupRestored",
+                "تمت استعادة نسخة احتياطية"
+              ],
+              [
+                "scanScheduleUpdated",
+                "تم تحديث جدول الفحص"
+              ],
+              [
+                "scheduledTaskUpdated",
+                "تم تحديث المهمة المجدولة"
+              ],
+              [
+                "jobUpdated",
+                "تم تحديث قائمة المهام"
+              ],
+              [
+                "itemMetadataUpdated",
+                "تم تحديث بيانات العنصر الوصفية"
+              ],
+              [
+                "downloadUpdated",
+                "تم تحديث التنزيل"
+              ],
+              [
+                "enrichmentProgress",
+                "تقدّم الإثراء"
+              ],
+              [
+                "probeBatchProgress",
+                "تقدّم تحليل الوسائط"
+              ],
+              [
+                "streamStarted",
+                "بدأ التشغيل"
+              ],
+              [
+                "scanStarted",
+                "بدأ الفحص"
+              ],
+              [
+                "scanWalkProgress",
+                "جارٍ فحص الملفات"
+              ],
+              [
+                "scanCompleted",
+                "اكتمل الفحص"
+              ],
+              [
+                "trickplayGenerated",
+                "تم إنشاء الصور المصغّرة"
+              ],
+              [
+                "trickplayFailed",
+                "فشل إنشاء الصور المصغّرة"
+              ],
+              [
+                "trickplayBatchProgress",
+                "تقدّم إنشاء الصور المصغّرة"
+              ]
+            ]
+          }
         ]
       ]
     },
@@ -8557,6 +8957,22 @@
               [
                 "emptyMessage",
                 "Los eventos de biblioteca, reproducción y cuenta aparecerán aquí."
+              ],
+              [
+                "markAllRead",
+                "Marcar todo como leído"
+              ],
+              [
+                "unread",
+                "No leído"
+              ],
+              [
+                "unreadCountOneFormat",
+                "Actividad (%d sin leer)"
+              ],
+              [
+                "unreadCountFormat",
+                "Actividad (%d sin leer)"
               ]
             ]
           }
@@ -9672,6 +10088,90 @@
               ]
             ]
           }
+        ],
+        [
+          "activityEvents",
+          {
+            "type": "ActivityEvents",
+            "fields": [
+              [
+                "libraryScanned",
+                "Biblioteca escaneada"
+              ],
+              [
+                "settingsUpdated",
+                "Ajustes actualizados"
+              ],
+              [
+                "sessionRevoked",
+                "Sesión revocada"
+              ],
+              [
+                "backupCreated",
+                "Copia de seguridad creada"
+              ],
+              [
+                "backupRestored",
+                "Copia de seguridad restaurada"
+              ],
+              [
+                "scanScheduleUpdated",
+                "Programación de escaneo actualizada"
+              ],
+              [
+                "scheduledTaskUpdated",
+                "Tarea programada actualizada"
+              ],
+              [
+                "jobUpdated",
+                "Cola de trabajos actualizada"
+              ],
+              [
+                "itemMetadataUpdated",
+                "Metadatos del elemento actualizados"
+              ],
+              [
+                "downloadUpdated",
+                "Descarga actualizada"
+              ],
+              [
+                "enrichmentProgress",
+                "Progreso del enriquecimiento"
+              ],
+              [
+                "probeBatchProgress",
+                "Progreso del sondeo técnico"
+              ],
+              [
+                "streamStarted",
+                "Reproducción iniciada"
+              ],
+              [
+                "scanStarted",
+                "Escaneo iniciado"
+              ],
+              [
+                "scanWalkProgress",
+                "Escaneando archivos"
+              ],
+              [
+                "scanCompleted",
+                "Escaneo completado"
+              ],
+              [
+                "trickplayGenerated",
+                "Miniaturas generadas"
+              ],
+              [
+                "trickplayFailed",
+                "Error al generar miniaturas"
+              ],
+              [
+                "trickplayBatchProgress",
+                "Progreso de generación de miniaturas"
+              ]
+            ]
+          }
         ]
       ]
     },
@@ -10492,6 +10992,22 @@
               [
                 "emptyMessage",
                 "Eventos de biblioteca, reprodução e conta aparecerão aqui."
+              ],
+              [
+                "markAllRead",
+                "Marcar tudo como lido"
+              ],
+              [
+                "unread",
+                "Não lido"
+              ],
+              [
+                "unreadCountOneFormat",
+                "Atividade (%d não lido)"
+              ],
+              [
+                "unreadCountFormat",
+                "Atividade (%d não lidos)"
               ]
             ]
           }
@@ -11604,6 +12120,90 @@
               [
                 "keychainSaveFormat",
                 "Não foi possível salvar sua sessão com segurança (erro do Keychain %d)."
+              ]
+            ]
+          }
+        ],
+        [
+          "activityEvents",
+          {
+            "type": "ActivityEvents",
+            "fields": [
+              [
+                "libraryScanned",
+                "Biblioteca escaneada"
+              ],
+              [
+                "settingsUpdated",
+                "Configurações atualizadas"
+              ],
+              [
+                "sessionRevoked",
+                "Sessão revogada"
+              ],
+              [
+                "backupCreated",
+                "Backup criado"
+              ],
+              [
+                "backupRestored",
+                "Backup restaurado"
+              ],
+              [
+                "scanScheduleUpdated",
+                "Agendamento de varredura atualizado"
+              ],
+              [
+                "scheduledTaskUpdated",
+                "Tarefa agendada atualizada"
+              ],
+              [
+                "jobUpdated",
+                "Fila de trabalhos atualizada"
+              ],
+              [
+                "itemMetadataUpdated",
+                "Metadados do item atualizados"
+              ],
+              [
+                "downloadUpdated",
+                "Download atualizado"
+              ],
+              [
+                "enrichmentProgress",
+                "Progresso do enriquecimento"
+              ],
+              [
+                "probeBatchProgress",
+                "Progresso da análise técnica"
+              ],
+              [
+                "streamStarted",
+                "Reprodução iniciada"
+              ],
+              [
+                "scanStarted",
+                "Varredura iniciada"
+              ],
+              [
+                "scanWalkProgress",
+                "Escaneando arquivos"
+              ],
+              [
+                "scanCompleted",
+                "Varredura concluída"
+              ],
+              [
+                "trickplayGenerated",
+                "Miniaturas geradas"
+              ],
+              [
+                "trickplayFailed",
+                "Falha ao gerar miniaturas"
+              ],
+              [
+                "trickplayBatchProgress",
+                "Progresso da geração de miniaturas"
               ]
             ]
           }

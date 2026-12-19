@@ -32,7 +32,7 @@ struct ActivityView: View {
     @MarinerStrings private var strings
     let client: MarinerClient
     @Environment(SessionStore.self) private var session
-    @State private var store = ActivityStore()
+    @Environment(ActivityStore.self) private var store
 
     private var presentation: ActivityPresentation {
         ActivityPresentation(
@@ -51,7 +51,8 @@ struct ActivityView: View {
         }
         .marinerScreenBackground()
         .marinerDetailChrome(title: strings.activity.title)
-        .task { await store.load(client: client) }
+        .task { await store.loadIfNeeded(client: client) }
+        .refreshable { await store.refresh(client: client) }
         .onChange(of: store.authExpired) { _, expired in
             if expired { session.handleUnauthorized(for: client) }
         }
@@ -82,21 +83,45 @@ struct ActivityView: View {
     @ViewBuilder
     private var entriesContent: some View {
         VStack(spacing: 8) {
-            ForEach(store.entries) { entry in
-                HStack(alignment: .top, spacing: 12) {
-                    Image(systemName: iconName(entry.eventName))
+            if store.unreadCount > 0 {
+                HStack {
+                    Spacer(minLength: 0)
+                    Button(strings.activity.markAllRead, action: store.markAllRead)
+                        .font(.subheadline.weight(.semibold))
                         .foregroundStyle(MarinerPalette.accent)
+                        .frame(minHeight: 44)
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(strings.activity.markAllRead)
+                }
+            }
+            ForEach(store.entries) { entry in
+                let unread = store.isUnread(entry)
+                HStack(alignment: .top, spacing: 12) {
+                    Image(systemName: iconName(entry.kind))
+                        .foregroundStyle(unread ? MarinerPalette.accent : MarinerPalette.textMuted)
                         .frame(width: 36, height: 36)
                         .background(
                             RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                .fill(MarinerPalette.accent.opacity(0.12))
+                                .fill(
+                                    unread
+                                        ? MarinerPalette.accent.opacity(0.12)
+                                        : MarinerPalette.surfaceContainerHigh
+                                )
                         )
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(entry.readableName)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(MarinerPalette.textFoam)
-                            .lineLimit(2)
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            Text(strings.activityLabel(for: entry))
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(MarinerPalette.textFoam)
+                                .fixedSize(horizontal: false, vertical: true)
+                            if unread {
+                                Image(systemName: "circle.fill")
+                                    .font(.caption2)
+                                    .foregroundStyle(MarinerPalette.accent)
+                                    .accessibilityLabel(strings.activity.unread)
+                            }
+                        }
                         Text(entry.createdDate, style: .relative)
                             .font(.caption)
                             .foregroundStyle(MarinerPalette.textMuted)
@@ -134,12 +159,14 @@ struct ActivityView: View {
         }
     }
 
-    private func iconName(_ eventName: String) -> String {
-        if eventName.hasPrefix("library") || eventName.hasPrefix("scan") { return "books.vertical.fill" }
-        if eventName.hasPrefix("download") { return "arrow.down.circle.fill" }
-        if eventName.hasPrefix("party") { return "person.3.fill" }
-        if eventName.hasPrefix("playback") || eventName.hasPrefix("stream") { return "play.circle.fill" }
-        if eventName.hasPrefix("metadata") || eventName.hasPrefix("enrich") { return "sparkles" }
-        return "bell.fill"
+    private func iconName(_ kind: ActivityKind) -> String {
+        switch kind {
+        case .playback: "play.circle.fill"
+        case .scan: "books.vertical.fill"
+        case .download: "arrow.down.circle.fill"
+        case .party: "person.3.fill"
+        case .enrich: "sparkles"
+        case .unknown: "bell.fill"
+        }
     }
 }

@@ -204,7 +204,11 @@ extension AppStrings {
             title: "Activity",
             couldNotLoad: "Could not load activity",
             emptyTitle: "No activity yet",
-            emptyMessage: "Library, playback and account events will appear here."
+            emptyMessage: "Library, playback and account events will appear here.",
+            markAllRead: "Mark all read",
+            unread: "Unread",
+            unreadCountOneFormat: "Activity (%d unread)",
+            unreadCountFormat: "Activity (%d unread)"
         ),
         tour: Tour(
             title: "Welcome to Mariner",
@@ -483,6 +487,27 @@ extension AppStrings {
             requestFailedFormat: "Request failed with status %d.",
             sessionNotSaved: "Signed in, but this device could not remember your session.",
             keychainSaveFormat: "Could not save your session securely (Keychain error %d)."
+        ),
+        activityEvents: ActivityEvents(
+            libraryScanned: "Library scanned",
+            settingsUpdated: "Settings updated",
+            sessionRevoked: "Session revoked",
+            backupCreated: "Backup created",
+            backupRestored: "Backup restored",
+            scanScheduleUpdated: "Scan schedule updated",
+            scheduledTaskUpdated: "Scheduled task updated",
+            jobUpdated: "Job queue updated",
+            itemMetadataUpdated: "Item metadata updated",
+            downloadUpdated: "Download updated",
+            enrichmentProgress: "Enrichment progress",
+            probeBatchProgress: "Probing progress",
+            streamStarted: "Playback started",
+            scanStarted: "Scan started",
+            scanWalkProgress: "Scanning files",
+            scanCompleted: "Scan completed",
+            trickplayGenerated: "Thumbnails generated",
+            trickplayFailed: "Thumbnail generation failed",
+            trickplayBatchProgress: "Thumbnail generation progress"
         )
     )
 }

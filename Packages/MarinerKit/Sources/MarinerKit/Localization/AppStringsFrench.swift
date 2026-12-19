@@ -204,7 +204,11 @@ extension AppStrings {
             title: "Activité",
             couldNotLoad: "Impossible de charger l'activité",
             emptyTitle: "Aucune activité",
-            emptyMessage: "Les événements de bibliothèque, lecture et compte apparaîtront ici."
+            emptyMessage: "Les événements de bibliothèque, lecture et compte apparaîtront ici.",
+            markAllRead: "Tout marquer comme lu",
+            unread: "Non lu",
+            unreadCountOneFormat: "Activité (%d non lu)",
+            unreadCountFormat: "Activité (%d non lus)"
         ),
         tour: Tour(
             title: "Bienvenue sur Mariner",
@@ -483,6 +487,27 @@ extension AppStrings {
             requestFailedFormat: "Échec de la requête (statut %d).",
             sessionNotSaved: "Connexion réussie, mais cet appareil n’a pas pu mémoriser votre session.",
             keychainSaveFormat: "Impossible d’enregistrer votre session en toute sécurité (erreur Keychain %d)."
+        ),
+        activityEvents: ActivityEvents(
+            libraryScanned: "Bibliothèque analysée",
+            settingsUpdated: "Paramètres mis à jour",
+            sessionRevoked: "Session révoquée",
+            backupCreated: "Sauvegarde créée",
+            backupRestored: "Sauvegarde restaurée",
+            scanScheduleUpdated: "Planification des analyses mise à jour",
+            scheduledTaskUpdated: "Tâche planifiée mise à jour",
+            jobUpdated: "File de tâches mise à jour",
+            itemMetadataUpdated: "Métadonnées d'un élément mises à jour",
+            downloadUpdated: "Téléchargement mis à jour",
+            enrichmentProgress: "Progression de l'enrichissement",
+            probeBatchProgress: "Progression de l'analyse technique",
+            streamStarted: "Lecture démarrée",
+            scanStarted: "Analyse démarrée",
+            scanWalkProgress: "Analyse des fichiers",
+            scanCompleted: "Analyse terminée",
+            trickplayGenerated: "Vignettes générées",
+            trickplayFailed: "Échec de la génération des vignettes",
+            trickplayBatchProgress: "Progression de la génération des vignettes"
         )
     )
 }

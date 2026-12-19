@@ -59,6 +59,7 @@ struct MainTabView: View {
     @MarinerStrings private var strings
     @State private var home = HomeStore()
     @State private var onboarding = OnboardingStore()
+    @State private var activity = ActivityStore()
     let downloads: DownloadsStore
     @AppStorage("mariner.selectedTab") private var selectedTab = 0
 
@@ -108,6 +109,7 @@ struct MainTabView: View {
         .tint(MarinerPalette.accent)
         .environment(\.viewerNavigation, navSet)
         .environment(home)
+        .environment(activity)
         .environment(downloads)
         .task {
             await home.load(client: session.client)

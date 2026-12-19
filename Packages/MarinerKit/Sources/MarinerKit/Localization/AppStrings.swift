@@ -190,6 +190,32 @@ public struct AppStrings: Sendable {
         public let couldNotLoad: String
         public let emptyTitle: String
         public let emptyMessage: String
+        public let markAllRead: String
+        public let unread: String
+        public let unreadCountOneFormat: String
+        public let unreadCountFormat: String
+    }
+
+    public struct ActivityEvents: Sendable {
+        public let libraryScanned: String
+        public let settingsUpdated: String
+        public let sessionRevoked: String
+        public let backupCreated: String
+        public let backupRestored: String
+        public let scanScheduleUpdated: String
+        public let scheduledTaskUpdated: String
+        public let jobUpdated: String
+        public let itemMetadataUpdated: String
+        public let downloadUpdated: String
+        public let enrichmentProgress: String
+        public let probeBatchProgress: String
+        public let streamStarted: String
+        public let scanStarted: String
+        public let scanWalkProgress: String
+        public let scanCompleted: String
+        public let trickplayGenerated: String
+        public let trickplayFailed: String
+        public let trickplayBatchProgress: String
     }
 
     public struct Collections: Sendable {
@@ -533,6 +559,7 @@ public struct AppStrings: Sendable {
     public let account: Account
     public let player: Player
     public let errors: Errors
+    public let activityEvents: ActivityEvents
 
     public func welcome(_ name: String) -> String {
         String(format: home.welcomeBackFormat, name)

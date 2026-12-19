@@ -204,7 +204,11 @@ extension AppStrings {
             title: "النشاط",
             couldNotLoad: "تعذّر تحميل النشاط",
             emptyTitle: "لا يوجد نشاط بعد",
-            emptyMessage: "ستظهر هنا أحداث المكتبة والتشغيل والحساب."
+            emptyMessage: "ستظهر هنا أحداث المكتبة والتشغيل والحساب.",
+            markAllRead: "تعليم الكل كمقروء",
+            unread: "غير مقروء",
+            unreadCountOneFormat: "النشاط (غير المقروء: %d)",
+            unreadCountFormat: "النشاط (غير المقروء: %d)"
         ),
         tour: Tour(
             title: "مرحباً بك في مارينر",
@@ -483,6 +487,27 @@ extension AppStrings {
             requestFailedFormat: "فشل الطلب (الحالة %d).",
             sessionNotSaved: "تم تسجيل الدخول، لكن هذا الجهاز لم يتمكن من تذكر جلستك.",
             keychainSaveFormat: "تعذّر حفظ جلستك بأمان (خطأ Keychain %d)."
+        ),
+        activityEvents: ActivityEvents(
+            libraryScanned: "تم فحص المكتبة",
+            settingsUpdated: "تم تحديث الإعدادات",
+            sessionRevoked: "تم إلغاء الجلسة",
+            backupCreated: "تم إنشاء نسخة احتياطية",
+            backupRestored: "تمت استعادة نسخة احتياطية",
+            scanScheduleUpdated: "تم تحديث جدول الفحص",
+            scheduledTaskUpdated: "تم تحديث المهمة المجدولة",
+            jobUpdated: "تم تحديث قائمة المهام",
+            itemMetadataUpdated: "تم تحديث بيانات العنصر الوصفية",
+            downloadUpdated: "تم تحديث التنزيل",
+            enrichmentProgress: "تقدّم الإثراء",
+            probeBatchProgress: "تقدّم تحليل الوسائط",
+            streamStarted: "بدأ التشغيل",
+            scanStarted: "بدأ الفحص",
+            scanWalkProgress: "جارٍ فحص الملفات",
+            scanCompleted: "اكتمل الفحص",
+            trickplayGenerated: "تم إنشاء الصور المصغّرة",
+            trickplayFailed: "فشل إنشاء الصور المصغّرة",
+            trickplayBatchProgress: "تقدّم إنشاء الصور المصغّرة"
         )
     )
 }

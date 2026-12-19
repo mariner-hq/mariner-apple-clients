@@ -4,6 +4,7 @@ import SwiftUI
 struct DestinationRow: View {
     let title: String
     let icon: String
+    var badgeCount: Int = 0
     @Environment(\.marinerLayout) private var layout
 
     var body: some View {
@@ -16,7 +17,17 @@ struct DestinationRow: View {
                 .font(MarinerTypography.bodyMedium)
                 .foregroundStyle(MarinerPalette.textFoam)
                 .multilineTextAlignment(.leading)
-            Spacer(minLength: 0)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            if badgeCount > 0 {
+                Text("\(badgeCount)")
+                    .font(MarinerTypography.footnoteSemibold)
+                    .foregroundStyle(MarinerPalette.onPrimary)
+                    .padding(.horizontal, MarinerSpacing.sm)
+                    .frame(minHeight: 24)
+                    .background(Capsule().fill(MarinerPalette.accent))
+                    .accessibilityHidden(true)
+            }
             Image(systemName: "chevron.forward")
                 .font(MarinerTypography.footnoteSemibold)
                 .foregroundStyle(MarinerPalette.textMuted)
