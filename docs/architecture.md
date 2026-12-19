@@ -83,7 +83,19 @@ Decisions behind this layout are recorded in `.agents/decisions/` (read the
   `@MainActor @Observable` stores in `MarinerKit/Stores` so pagination, stale
   response guards, rollback, account isolation and session-expiry handling are
   tested without UI and reusable on macOS/tvOS. Screens send intents to stores
-  and render state; feature views avoid direct client mutations.
+  and render state; feature views avoid direct client mutations. `AccountStore`
+  exposes stats loading and error channels while preserving loaded stats on
+  refresh failures, so the watch stats card renders loading, error, retry and
+  empty states instead of disappearing. `PreferencesStore` follows server
+  section order (including unknown sections and keys), keeps hidden and
+  onboarding preferences out of the visible list, overlays optimistic writes
+  that roll back on failure with per-row errors, and disables dependent rows
+  such as next-up wait while autoplay is off. `DevicesStore` fences duplicate
+  in-flight mutations and refreshes the authoritative server listing after
+  rename, merge and revoke. About & Credits lists the verified TMDb, TVmaze
+  CC BY-SA 4.0 and provider notices with their links and the MIT OR Apache-2.0
+  license statement, and community support shows informational cards with only
+  the verified GitHub Sponsors link.
 - **Session state lives at the session boundary.** `SessionStore` owns
   token/device/user, validates once per launch, and exposes
   `handleUnauthorized(for:)` for 401s from the originating client.

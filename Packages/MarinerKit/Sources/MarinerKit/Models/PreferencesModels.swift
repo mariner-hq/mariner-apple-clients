@@ -87,6 +87,8 @@ public struct PreferenceValue: Decodable, Sendable, Hashable, Identifiable {
 
     public var id: String { key }
 
+    public var isProfileSourced: Bool { source == "profile" }
+
     public var boolValue: Bool? {
         if case let .bool(value) = value { return value }
         return nil

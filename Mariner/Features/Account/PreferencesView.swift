@@ -2,21 +2,23 @@ import MarinerKit
 import SwiftUI
 
 /// Profile preferences rendered from the server registry: section, label,
-/// control kind and bounds all come from `/api/v1/me/preferences`.
+/// hint, control kind, options, bounds and source all come from
+/// `/api/v1/me/preferences`.
 struct PreferencesView: View {
     @MarinerStrings private var strings
     let client: MarinerClient
     @Environment(SessionStore.self) private var session
+    @Environment(\.marinerLayout) private var layout
     @State private var store = PreferencesStore()
-
-    private let sections = ["interface", "playback", "subtitles", "accessibility", "discovery"]
 
     var body: some View {
         ScrollView {
             content
-                .padding(.horizontal, MarinerSpacing.xl)
+                .padding(.horizontal, layout.density.screenMargin)
                 .padding(.top, MarinerSpacing.sm)
                 .padding(.bottom, 32)
+                .frame(maxWidth: 680)
+                .frame(maxWidth: .infinity)
         }
         .scrollIndicators(.hidden)
         .marinerScreenBackground()
@@ -40,19 +42,21 @@ struct PreferencesView: View {
             )
         } else {
             VStack(alignment: .leading, spacing: 22) {
-                if let error = store.errorMessage {
+                if let error = store.errorMessage, !store.hasRowErrors {
                     Text(error)
                         .font(.footnote)
                         .foregroundStyle(MarinerPalette.error)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                let autoplayOff = store.preferences.first(where: { $0.key == "playback.autoplay_next" })?.boolValue == false
-                ForEach(sections, id: \.self) { section in
+                ForEach(store.sections, id: \.self) { section in
                     let items = store.preferences(in: section)
                     if !items.isEmpty {
                         VStack(alignment: .leading, spacing: 10) {
                             Text(strings.preferenceSectionTitle(section))
                                 .font(MarinerTypography.sectionTitle)
                                 .foregroundStyle(MarinerPalette.textFoam)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .accessibilityAddTraits(.isHeader)
                             VStack(spacing: 0) {
                                 ForEach(Array(items.enumerated()), id: \.element.id) { index, pref in
                                     if index > 0 {
@@ -61,7 +65,8 @@ struct PreferencesView: View {
                                     PreferenceRow(
                                         pref: pref,
                                         isSaving: store.savingKeys.contains(pref.key),
-                                        isDisabled: autoplayOff && pref.key == "playback.next_up_wait",
+                                        isDisabled: store.isDisabled(pref),
+                                        errorMessage: store.rowError(for: pref.key),
                                         onChange: { value in
                                             Task { await store.set(pref, value: value, client: client) }
                                         },
@@ -69,7 +74,7 @@ struct PreferencesView: View {
                                             Task { await store.reset(pref, client: client) }
                                         }
                                     )
-                                    .padding(.horizontal, MarinerSpacing.compact)
+                                    .padding(.horizontal, layout.density.cardPadding)
                                     .padding(.vertical, MarinerSpacing.ten)
                                 }
                             }
@@ -94,31 +99,67 @@ private struct PreferenceRow: View {
     let pref: PreferenceValue
     let isSaving: Bool
     let isDisabled: Bool
+    let errorMessage: String?
     let onChange: (JSONValue) -> Void
     let onReset: () -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var label: String {
+        strings.preferenceKeyLabel(pref.key)
+    }
+
+    private var controlsDisabled: Bool {
+        isSaving || isDisabled
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(strings.preferenceKeyLabel(pref.key))
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(MarinerPalette.textFoam)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 8)
-                if pref.source == "profile" {
-                    Button(strings.preferences.reset, action: onReset)
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(MarinerPalette.accent)
-                        .frame(minHeight: 44)
-                        .disabled(isSaving)
-                        .accessibilityLabel(strings.preferences.reset)
+            let header = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+                : AnyLayout(HStackLayout(alignment: .top, spacing: 8))
+            header {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(label)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(MarinerPalette.textFoam)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let hint = strings.preferenceHint(pref.key) {
+                        Text(hint)
+                            .font(.caption)
+                            .foregroundStyle(MarinerPalette.textMuted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Text(strings.preferenceSourceLabel(pref.source))
+                        .font(.caption2)
+                        .foregroundStyle(MarinerPalette.textMuted)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let errorMessage {
+                        Text(errorMessage)
+                            .font(.caption)
+                            .foregroundStyle(MarinerPalette.error)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
+                if !typeSize.isAccessibilitySize {
+                    Spacer(minLength: 8)
+                }
+                resetButton
             }
             control
-                .disabled(isSaving || isDisabled)
-                .opacity(isSaving || isDisabled ? 0.6 : 1)
+                .disabled(controlsDisabled)
+                .opacity(controlsDisabled ? 0.6 : 1)
         }
         .padding(.vertical, 2)
+    }
+
+    private var resetButton: some View {
+        Button(strings.preferences.reset, action: onReset)
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(MarinerPalette.accent)
+            .frame(minWidth: 44, minHeight: 44)
+            .disabled(controlsDisabled)
+            .opacity(controlsDisabled ? 0.5 : 1)
+            .accessibilityLabel(String(format: strings.preferences.resetNamedFormat, label))
     }
 
     @ViewBuilder
@@ -133,7 +174,8 @@ private struct PreferenceRow: View {
             }
             .labelsHidden()
             .tint(MarinerPalette.accent)
-            .accessibilityLabel(strings.preferenceKeyLabel(pref.key))
+            .frame(minHeight: 44)
+            .accessibilityLabel(label)
 
         case "percent":
             VStack(alignment: .leading, spacing: 4) {
@@ -146,6 +188,8 @@ private struct PreferenceRow: View {
                     step: 1
                 )
                 .tint(MarinerPalette.accent)
+                .accessibilityLabel(label)
+                .accessibilityValue(String(format: strings.preferences.percentFormat, pref.intValue ?? 0))
                 Text(String(format: strings.preferences.percentFormat, pref.intValue ?? 0))
                     .font(.caption)
                     .foregroundStyle(MarinerPalette.textMuted)
@@ -153,17 +197,21 @@ private struct PreferenceRow: View {
             }
 
         case "int":
+            let lower = pref.min ?? 0
+            let upper = max(pref.max ?? 100, lower)
             VStack(alignment: .leading, spacing: 4) {
                 Slider(
                     value: Binding(
-                        get: { Double(pref.intValue ?? pref.min ?? 0) },
+                        get: { Double(pref.intValue ?? lower) },
                         set: { onChange(.number($0.rounded())) }
                     ),
-                    in: Double(pref.min ?? 0)...Double(max(pref.max ?? 30, pref.min ?? 0)),
+                    in: Double(lower)...Double(upper),
                     step: 1
                 )
                 .tint(MarinerPalette.accent)
-                Text(String(format: strings.preferences.secondsFormat, pref.intValue ?? 0))
+                .accessibilityLabel(label)
+                .accessibilityValue(String(format: strings.preferences.secondsFormat, pref.intValue ?? lower))
+                Text(String(format: strings.preferences.secondsFormat, pref.intValue ?? lower))
                     .font(.caption)
                     .foregroundStyle(MarinerPalette.textMuted)
                     .monospacedDigit()
@@ -171,57 +219,95 @@ private struct PreferenceRow: View {
 
         case "language":
             Menu {
-                Button(strings.preferences.matchDevice) { onChange(.string("")) }
-                ForEach(AppLocale.allCases, id: \.self) { locale in
-                    Button(locale.nativeName) { onChange(.string(locale.rawValue)) }
+                if pref.key == "interface.language" {
+                    Button(strings.preferences.matchDevice) { onChange(.string("")) }
+                    ForEach(AppLocale.allCases, id: \.self) { locale in
+                        Button(locale.nativeName) { onChange(.string(locale.rawValue)) }
+                    }
+                } else {
+                    Button(strings.preferenceLanguageLabel("")) { onChange(.string("")) }
+                    ForEach(AppStrings.preferenceLanguageCodes, id: \.self) { code in
+                        Button(strings.preferenceLanguageLabel(code)) { onChange(.string(code)) }
+                    }
                 }
             } label: {
                 HStack {
                     Text(languageLabel)
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(MarinerPalette.accent)
+                        .multilineTextAlignment(.leading)
                     Spacer(minLength: 8)
                     Image(systemName: "chevron.up.chevron.down")
                         .font(.caption)
                         .foregroundStyle(MarinerPalette.textMuted)
+                        .accessibilityHidden(true)
                 }
                 .frame(minHeight: 44)
             }
+            .accessibilityLabel(label)
+            .accessibilityValue(languageLabel)
 
         case "oneof":
-            Menu {
-                ForEach(pref.options, id: \.self) { option in
-                    Button(strings.preferenceOptionLabel(key: pref.key, option: option)) {
-                        onChange(.string(option))
+            let options = effectiveOptions
+            if options.isEmpty {
+                readOnlyValue
+            } else {
+                Menu {
+                    ForEach(options, id: \.self) { option in
+                        Button(strings.preferenceOptionLabel(key: pref.key, option: option)) {
+                            onChange(.string(option))
+                        }
                     }
+                } label: {
+                    HStack {
+                        Text(strings.preferenceOptionLabel(
+                            key: pref.key,
+                            option: pref.stringValue ?? options.first ?? ""
+                        ))
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(MarinerPalette.accent)
+                        .multilineTextAlignment(.leading)
+                        Spacer(minLength: 8)
+                        Image(systemName: "chevron.up.chevron.down")
+                            .font(.caption)
+                            .foregroundStyle(MarinerPalette.textMuted)
+                            .accessibilityHidden(true)
+                    }
+                    .frame(minHeight: 44)
                 }
-            } label: {
-                HStack {
-                    Text(strings.preferenceOptionLabel(
-                        key: pref.key,
-                        option: pref.stringValue ?? pref.options.first ?? ""
-                    ))
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(MarinerPalette.accent)
-                    Spacer(minLength: 8)
-                    Image(systemName: "chevron.up.chevron.down")
-                        .font(.caption)
-                        .foregroundStyle(MarinerPalette.textMuted)
-                }
-                .frame(minHeight: 44)
+                .accessibilityLabel(label)
+                .accessibilityValue(strings.preferenceOptionLabel(
+                    key: pref.key,
+                    option: pref.stringValue ?? options.first ?? ""
+                ))
             }
 
         default:
-            Text(pref.stringValue ?? "")
-                .font(.caption)
-                .foregroundStyle(MarinerPalette.textMuted)
+            readOnlyValue
         }
     }
 
+    private var effectiveOptions: [String] {
+        if !pref.options.isEmpty { return pref.options }
+        if let value = pref.stringValue, !value.isEmpty { return [value] }
+        return []
+    }
+
+    private var readOnlyValue: some View {
+        Text(pref.stringValue ?? "")
+            .font(.caption)
+            .foregroundStyle(MarinerPalette.textMuted)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
     private var languageLabel: String {
-        guard let raw = pref.stringValue, !raw.isEmpty, let locale = AppLocale(rawValue: raw) else {
-            return strings.preferences.matchDevice
+        let raw = pref.stringValue ?? ""
+        if pref.key == "interface.language" {
+            guard !raw.isEmpty, let locale = AppLocale(rawValue: raw) else {
+                return strings.preferences.matchDevice
+            }
+            return locale.nativeName
         }
-        return locale.nativeName
+        return strings.preferenceLanguageLabel(raw)
     }
 }

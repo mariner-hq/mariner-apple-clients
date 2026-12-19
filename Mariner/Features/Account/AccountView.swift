@@ -45,9 +45,17 @@ struct AccountView: View {
                         restrictionCard
                     }
 
-                    if let stats = account.stats {
-                        AccountStatsCard(stats: stats)
-                    }
+                    AccountStatsCard(
+                        stats: account.stats,
+                        isLoading: account.isLoadingStats,
+                        errorMessage: account.statsError,
+                        onRetry: {
+                            Task {
+                                guard store.isCurrent(session.client) else { return }
+                                await account.loadStats(client: session.client)
+                            }
+                        }
+                    )
 
                     VStack(spacing: 0) {
                         NavigationLink {
@@ -151,14 +159,20 @@ struct AccountView: View {
 
     private var easyReadingCard: some View {
         Toggle(isOn: $easyReading) {
-            HStack(spacing: MarinerSpacing.md) {
+            HStack(alignment: .top, spacing: MarinerSpacing.md) {
                 Image(systemName: "textformat.size")
                     .frame(width: 32)
                     .foregroundStyle(MarinerPalette.accent)
                     .accessibilityHidden(true)
-                Text(strings.meta.easyReading)
-                    .font(MarinerTypography.bodyMedium)
-                    .foregroundStyle(MarinerPalette.textFoam)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(strings.meta.easyReading)
+                        .font(MarinerTypography.bodyMedium)
+                        .foregroundStyle(MarinerPalette.textFoam)
+                    Text(strings.meta.easyReadingHint)
+                        .font(.caption)
+                        .foregroundStyle(MarinerPalette.textMuted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
         }
         .tint(MarinerPalette.accent)

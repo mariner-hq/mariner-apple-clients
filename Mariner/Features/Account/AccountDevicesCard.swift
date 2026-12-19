@@ -12,6 +12,7 @@ struct AccountDevicesCard: View {
     @State private var renamingDevice: UserDevice?
     @State private var renameDeviceName = ""
     @State private var mergePair: MergePair?
+    @Environment(\.locale) private var locale
 
     private struct MergePair: Identifiable {
         let id: String
@@ -24,14 +25,39 @@ struct AccountDevicesCard: View {
             Text(strings.account.devicesTitle)
                 .font(MarinerTypography.sectionTitle)
                 .foregroundStyle(MarinerPalette.textFoam)
-            if let errorMessage = store.errorMessage {
+                .accessibilityAddTraits(.isHeader)
+
+            if let errorMessage = store.errorMessage, !store.devices.isEmpty {
                 Text(errorMessage)
                     .font(.footnote)
                     .foregroundStyle(MarinerPalette.error)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            if store.devices.isEmpty, !didLoad || store.isLoading {
-                ProgressView()
-                    .tint(MarinerPalette.accent)
+            if store.devices.isEmpty {
+                if !didLoad || (store.isLoading && store.errorMessage == nil) {
+                    ProgressView()
+                        .tint(MarinerPalette.accent)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.vertical, MarinerSpacing.xs)
+                } else if let errorMessage = store.errorMessage {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(errorMessage)
+                            .font(.footnote)
+                            .foregroundStyle(MarinerPalette.error)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Button {
+                            Task { await reload() }
+                        } label: {
+                            Text(strings.common.tryAgain)
+                        }
+                        .buttonStyle(SecondaryButtonStyle())
+                    }
+                } else {
+                    Text(strings.account.devicesEmpty)
+                        .font(.subheadline)
+                        .foregroundStyle(MarinerPalette.textMuted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             } else {
                 VStack(spacing: 0) {
                     ForEach(Array(store.devices.enumerated()), id: \.element.id) { index, device in
@@ -91,19 +117,39 @@ struct AccountDevicesCard: View {
     }
 
     private func row(_ device: UserDevice) -> some View {
-        HStack(alignment: .top, spacing: 10) {
+        let isBusy = store.isMutating(id: device.id)
+        return HStack(alignment: .top, spacing: 10) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(device.displayName)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(MarinerPalette.textFoam)
-                Text(String(format: strings.account.sessionCountFormat, device.activeSessionCount))
-                    .font(.caption)
-                    .foregroundStyle(MarinerPalette.textMuted)
-                Text(device.lastSeenDate, style: .relative)
-                    .font(.caption)
-                    .foregroundStyle(MarinerPalette.textMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let hardware = device.platformBrowserText {
+                    Text(hardware)
+                        .font(.caption)
+                        .foregroundStyle(MarinerPalette.textMuted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                TimelineView(.periodic(from: .now, by: 30)) { context in
+                    let lastActive = device.lastActiveText(
+                        strings: strings,
+                        now: context.date,
+                        locale: locale
+                    )
+                    Text("\(lastActive) · \(String(format: strings.account.sessionCountFormat, device.activeSessionCount))")
+                        .font(.caption)
+                        .foregroundStyle(MarinerPalette.textMuted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             Spacer(minLength: 8)
+            if isBusy {
+                ProgressView()
+                    .controlSize(.small)
+                    .tint(MarinerPalette.accent)
+                    .frame(width: 44, height: 44)
+                    .accessibilityLabel(strings.common.loading)
+            }
             Menu {
                 Button {
                     renameDeviceName = device.name ?? device.displayName
@@ -111,6 +157,7 @@ struct AccountDevicesCard: View {
                 } label: {
                     Label(strings.account.renameDevice, systemImage: "pencil")
                 }
+                .disabled(isBusy)
                 let others = store.devices.filter { $0.id != device.id }
                 if !others.isEmpty {
                     Menu {
@@ -126,21 +173,32 @@ struct AccountDevicesCard: View {
                     } label: {
                         Label(strings.account.mergeInto, systemImage: "arrow.triangle.merge")
                     }
+                    .disabled(isBusy)
                 }
                 Button(role: .destructive) {
                     Task { await revoke(device) }
                 } label: {
-                    Label(strings.account.revokeDevice, systemImage: "xmark.circle")
+                    Label(
+                        isBusy ? strings.account.revokingDevice : strings.account.revokeDevice,
+                        systemImage: "xmark.circle"
+                    )
                 }
+                .disabled(isBusy)
             } label: {
                 Image(systemName: "ellipsis")
                     .frame(width: 44, height: 44)
                     .foregroundStyle(MarinerPalette.textMuted)
             }
-            .accessibilityLabel(device.displayName)
+            .disabled(isBusy)
+            .accessibilityLabel(String(format: strings.account.deviceActionsFormat, device.displayName))
         }
         .padding(.horizontal, MarinerSpacing.compact)
         .padding(.vertical, MarinerSpacing.ten)
+    }
+
+    private func reload() async {
+        await store.load(client: client)
+        didLoad = true
     }
 
     private func saveRename() {
