@@ -381,6 +381,8 @@ struct RuleClauseEditorView: View {
             personControl
         } else if clause.field == .providerScore {
             providerScoreControl
+        } else if spec.valueKind == .number || spec.valueKind == .float {
+            numericInput
         } else {
             switch clause.value {
             case .bool(let flag):
@@ -437,6 +439,37 @@ struct RuleClauseEditorView: View {
                     providerScoreControl
                 case .bool:
                     boolControl(false)
+                }
+            }
+        }
+    }
+
+    /// One stable numeric field identity across empty and populated clause
+    /// states so typing keeps focus while every keystroke recompiles the draft.
+    private var numericInput: some View {
+        let decimal = spec.valueKind == .float
+        let initial: String
+        switch clause.value {
+        case let .number(number):
+            initial = String(number)
+        case let .float(number):
+            initial = formatRuleNumber(number)
+        default:
+            initial = ""
+        }
+        return numberField(initial: initial, decimal: decimal) { text in
+            if decimal {
+                if let parsed = Double(text), parsed.isFinite,
+                   isValidNumber(parsed, field: clause.field) {
+                    update { $0.value = .float(parsed) }
+                } else {
+                    update { $0.value = .empty(.float) }
+                }
+            } else {
+                if let parsed = Int(text), isValidNumber(Double(parsed), field: clause.field) {
+                    update { $0.value = .number(parsed) }
+                } else {
+                    update { $0.value = .empty(.number) }
                 }
             }
         }

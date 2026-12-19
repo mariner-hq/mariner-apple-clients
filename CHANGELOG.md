@@ -4,7 +4,7 @@ All notable changes to Mariner for Apple platforms are documented here. The
 format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the
 project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.0.0] - 2026-12-19
 
 ### Added
 
@@ -108,6 +108,14 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   of the session-expiry notice.
 - TLS handshake failure against a plain-HTTP server explains the `http://`
   hint.
+- Smart playlist group removal drops the nested group identified by its group
+  id, and numeric rule editors keep one field identity while typing so values
+  do not lose focus between keystrokes.
+- Watch-party lobby polling preserves a join-live action error until the next
+  action or explicit clear instead of erasing it during a detail refresh.
+- Preferences shows a localized empty state when no visible settings are
+  exposed and centers loading/failure/empty states; subtitle style choices
+  stay legible on one line at normal text sizes.
 
 ## [0.1.0]: 2026-12-17
 

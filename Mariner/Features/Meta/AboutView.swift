@@ -143,7 +143,7 @@ struct AboutView: View {
                 licenseCard
                 sourcesSection
 
-                Text(strings.version(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.1.0"))
+                Text(strings.version(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0"))
                     .font(.caption)
                     .foregroundStyle(MarinerPalette.textMuted)
             }

@@ -93,6 +93,41 @@ struct ViewRenderingTests {
         #expect(!lobby.isStandaloneState)
     }
 
+    @Test("preferences presentation has honest loading, failure, empty and populated states")
+    func preferencesPresentation() {
+        let loading = PreferencesPresentation(
+            isLoading: true,
+            hasPreferences: false,
+            errorMessage: nil
+        )
+        #expect(loading == .loading)
+        #expect(loading.isStandaloneState)
+
+        let failed = PreferencesPresentation(
+            isLoading: false,
+            hasPreferences: false,
+            errorMessage: "Offline"
+        )
+        #expect(failed == .failed("Offline"))
+        #expect(failed.isStandaloneState)
+
+        let empty = PreferencesPresentation(
+            isLoading: false,
+            hasPreferences: false,
+            errorMessage: nil
+        )
+        #expect(empty == .empty)
+        #expect(empty.isStandaloneState)
+
+        let populated = PreferencesPresentation(
+            isLoading: false,
+            hasPreferences: true,
+            errorMessage: nil
+        )
+        #expect(populated == .populated)
+        #expect(!populated.isStandaloneState)
+    }
+
     @Test("activity presentation keeps entries visible across pagination failures")
     func activityPresentation() {
         let loading = ActivityPresentation(

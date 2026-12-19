@@ -1,6 +1,30 @@
 import MarinerKit
 import SwiftUI
 
+enum PreferencesPresentation: Equatable {
+    case loading
+    case failed(String)
+    case empty
+    case populated
+
+    init(isLoading: Bool, hasPreferences: Bool, errorMessage: String?) {
+        if hasPreferences {
+            self = .populated
+        } else if let errorMessage {
+            self = .failed(errorMessage)
+        } else if isLoading {
+            self = .loading
+        } else {
+            self = .empty
+        }
+    }
+
+    var isStandaloneState: Bool {
+        if case .populated = self { return false }
+        return true
+    }
+}
+
 /// Profile preferences rendered from the server registry: section, label,
 /// hint, control kind, options, bounds and source all come from
 /// `/api/v1/me/preferences`.
@@ -11,8 +35,16 @@ struct PreferencesView: View {
     @Environment(\.marinerLayout) private var layout
     @State private var store = PreferencesStore()
 
+    private var presentation: PreferencesPresentation {
+        PreferencesPresentation(
+            isLoading: store.isLoading,
+            hasPreferences: !store.visiblePreferences.isEmpty,
+            errorMessage: store.errorMessage
+        )
+    }
+
     var body: some View {
-        ScrollView {
+        MarinerStateScrollView(isStandaloneState: presentation.isStandaloneState) {
             content
                 .padding(.horizontal, layout.density.screenMargin)
                 .padding(.top, MarinerSpacing.sm)
@@ -20,7 +52,6 @@ struct PreferencesView: View {
                 .frame(maxWidth: 680)
                 .frame(maxWidth: .infinity)
         }
-        .scrollIndicators(.hidden)
         .marinerScreenBackground()
         .marinerDetailChrome(title: strings.preferences.title)
         .task { await store.load(client: client) }
@@ -31,16 +62,22 @@ struct PreferencesView: View {
 
     @ViewBuilder
     private var content: some View {
-        if store.isLoading && store.preferences.isEmpty {
+        switch presentation {
+        case .loading:
             LoadingStateView(label: strings.common.loading)
-        } else if let error = store.errorMessage, store.preferences.isEmpty {
+        case let .failed(error):
             MarinerMessageView(
                 title: strings.preferences.couldNotLoad,
                 message: error,
                 actionTitle: strings.common.tryAgain,
                 action: { Task { await store.load(client: client) } }
             )
-        } else {
+        case .empty:
+            MarinerMessageView(
+                title: strings.preferences.emptyTitle,
+                message: strings.preferences.emptyMessage
+            )
+        case .populated:
             VStack(alignment: .leading, spacing: 22) {
                 if let error = store.errorMessage, !store.hasRowErrors {
                     Text(error)

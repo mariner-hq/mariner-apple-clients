@@ -202,7 +202,6 @@ public final class PartiesStore {
             return
         case let .fresh(fresh):
             detail = fresh
-            actionError = nil
         case .unauthorized:
             loadState.authExpired = true
         case .gone:

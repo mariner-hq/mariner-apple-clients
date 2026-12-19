@@ -132,6 +132,8 @@ extension AppStrings {
     static let germanPreferences = Preferences(
         title: "Einstellungen",
         couldNotLoad: "Einstellungen konnten nicht geladen werden",
+        emptyTitle: "Keine Einstellungen zu ändern",
+        emptyMessage: "Für dieses Konto sind noch keine Einstellungen verfügbar.",
         reset: "Zurücksetzen",
         sectionInterface: "Oberfläche",
         sectionPlayback: "Wiedergabe",

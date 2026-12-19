@@ -140,7 +140,7 @@ reviewed, not machine-enforced.
   - `MarinerTests` (simulator) -- `PlayerModel` local playback network isolation across ticks, retry, end and dismissal, offline resume prompt/start state with duplicate-tap and removed-copy fencing, current-copy saved-state validation, mismatched saved-state rejection, missing explicit-copy localized unavailability without online fallback, deterministic prompt-dismissal write isolation, offline speed controls, item-scoped subtitle selection state and Now Playing rate reporting, `ImageRenderer` snapshots for English/Arabic RTL, Dynamic Type/Easy Reading, GeometryReader/card components, accessibility labels and shared message states. Onboarding snapshots render the save-in-progress and retryable failed-save tour states across all six locales.
   - `PlaybackEngineTests`, `PlaybackStateMachineTests`, `PlaybackSourceAndResumeTests`, `PlaybackProgressRecorderTests`, `PartyPlaybackSyncTests`, `PartyRoomStreamTests` -- fake-driven playback engine, media-item-validated source/resume planning, HLS ownership, offline network isolation, local offline resume seek/throttled/final progress without server writes, prompt-dismissal progress isolation, online progress reporting, party drift/resync/reconnect/end and auth expiry.
   - `PlaybackDirectFallbackTests` -- failed solo direct playback falls back once to a fresh anchored HLS session preserving paused/playing intent, rate, volume, quality caps and audio reset; fallback failure stops without looping and retains retry context; an HLS failure after fallback never loops; cancellation releases late session registrations; stale fallback failures cannot fail replacement sources; offline, party and unauthorized failures never fall back; and fresh HLS retry preserves initial failure anchor and volume.
-  - `ResponsiveLayoutTests` -- verify usable column widths and single-column fallback for narrow windows, keyboard-reduced phone heights and accessibility text. `ResponsiveAuthRenderingTests` renders sign-in and onboarding across phone and iPad sizes, Arabic RTL and Easy Reading. `ViewRenderingTests` covers search tab/presentation states alongside palette, card and message rendering. Check focus, mirroring and rotation continuity interactively.
+  - `ResponsiveLayoutTests` -- verify usable column widths and single-column fallback for narrow windows, keyboard-reduced phone heights and accessibility text. `ResponsiveAuthRenderingTests` renders sign-in and onboarding across phone and iPad sizes, Arabic RTL and Easy Reading. `ViewRenderingTests` covers search tab/presentation states, activity and preferences presentation states alongside palette, card and message rendering. Check focus, mirroring and rotation continuity interactively.
   - `ThemeLayoutRolesTests` -- semantic resolution for every server theme layout role and capability; `ThemeLayoutRenderingTests` -- SwiftUI environment layout rendering.
   - `ContractTests` -- checked-in OpenAPI manifest and DTO fixtures including additive `TechnicalInfo.audio_tracks`/`AudioTrack`, unread optional `LibraryResponse.language` contract; `PerformanceTests` -- deterministic benchmark-style bounds and store state helpers.
   - `CollectionsAndActivityTests` -- collection summaries with membership probe and activity feed decoding.
@@ -148,13 +148,13 @@ reviewed, not machine-enforced.
   - `DownloadsTests` -- download records/progress, options tiers/codecs/original, recommendation rules against verified technical summaries, burnable/servable subtitle choice labels, manager waiting/format/size/expiry metadata, safe temporary filenames, authenticated original-file staging with validation and cleanup, dialog store supplemental loading and cancellation, download manager refresh-error preservation and active polling stop, offline folder mapping, account-isolated per-download resume persistence, thresholds, protected atomic replacement, malformed entry ignoring, copy deletion with resume-destination validation and stale delete/resave generation fencing, purge/sign-out rejection and interrupted replacement recovery.
   - `BrowseFilterTests` -- all 13 sort fields and both directions, compound token normalization and request encoding, every filter value type and clause matrix validation, AND/OR groups, server depth/width/list/range limits, persisted JSON decoding and unknown-rule preservation, clause removal, deterministic filter and sort drafts with validation/reset/applied count, six-locale labels, and `PeopleSearchStore` debounce, stale-result fencing and auth mapping.
   - `PartyAndPlaylistTests` -- room SSE event parsing, party detail merging/chat dedupe, saved filter decoding, smart playlist request encoding, and preservation of unknown, nested OR, malformed and duplicate saved rules while absorbing extended provider-score and range clauses.
-  - `SmartPlaylistRuleTests` -- full server field/operator/value vocabulary encoding and parsing, recursive AND/OR group compilation with empty-clause dropping, opaque rule and root-clause preservation, multi-key sort editing with unfamiliar tokens, id-resolving localized rule summaries, person id extraction, merged overview sorting, preview request encoding and store fencing, lookup person search/name resolution, and smart playlist detail/collection mutation error preservation.
+  - `SmartPlaylistRuleTests` -- full server field/operator/value vocabulary encoding and parsing, recursive AND/OR group compilation with empty-clause dropping, nested group removal by group id, opaque rule and root-clause preservation, multi-key sort editing with unfamiliar tokens, id-resolving localized rule summaries, person id extraction, merged overview sorting, preview request encoding and store fencing, lookup person search/name resolution, and smart playlist detail/collection mutation error preservation.
   - Viewer management network tests -- profile update, password change and PIN override (rejection, expired bearer, failed validation and no credential replay), stats and device revocation.
   - Account, device and preference store ownership tests hold replies behind barriers to verify cancellation, overlapping writes, authoritative device refreshes and stale authorization handling.
   - `AccountViewerParityModelTests` and `PreferencesRegistryParityTests` -- avatar manifest keys and localized labels, stats loading/error/empty channels with preserved data, device platform/browser labels and the 90-second active-now window, duplicate-mutation fencing and authoritative revoke refresh superseding stale listings, server-ordered preference sections with raw unknown label/hint/option/source fallbacks, localized hints and language labels in six locales, optimistic write overlay and rollback with per-row errors, dependent-row disabling while autoplay is off, slider drafts that commit the latest drag or accessibility adjustment, and coalesced drag-like and rapid-tap writes that keep the latest value or roll back to the last confirmed snapshot.
   - Collections/activity/smart playlist network test -- collection CRUD + item/show membership, activity feed, smart playlist CRUD and items.
   - Party network test -- list/create/join/ready/start/chat/control/leave and SSE event stream parsing.
-  - Store tests for `PreferencesStore`, `DownloadsStore` (local file materialize/delete) and `PartiesStore` (lobby actions).
+  - Store tests for `PreferencesStore`, `DownloadsStore` (local file materialize/delete) and `PartiesStore` (lobby actions, including polling that preserves an action error until the next action).
 
 When adding a client method: add a fixture decode test + a request/response
 test in the `Network` suite. When adding a pure view-model rule: put it in
@@ -239,8 +239,10 @@ refresh, relaunches, and asserts the profile override selection and light
 theme remain. Both theme accounts have exact ordered boot, catalog and
 selection request assertions.
 
-The suite now contains 24 independent journeys. The added journey accounts
-and exact fixture contracts are:
+The suite contains 24 independent journeys. All 24 pass together on iPhone;
+focused checks also passed on iPad Air 11-inch (M4) (session, accessibility
+light/RTL and landscape rotation) and iPhone SE (3rd generation) (session).
+The added journey accounts and exact fixture contracts are:
 
 - `discovery` -- `testFavoritesGenresAndPeopleDirectory`: favorites sort,
   genre artwork/card, genre browse, and people multi-role filters, sort and
@@ -283,13 +285,14 @@ and exact fixture contracts are:
 - `a11y` -- `testAccessibilityLightRTLCapturesAndAudits`: populated light
   theme Home/Libraries/Detail/Account/Preferences captures and audits at
   Accessibility XL, followed by Arabic RTL populated captures/audits and a
-  restored light-theme check. Verifies boot requests and catalog reads.
+  restored light-theme check. Verifies boot requests and catalog reads; the
+  populated Preferences capture waits for the registry rows before auditing.
 - `searcher` -- `testSearchFailureAndRetry`: injected search `422`, inline
   error, Try again and recovered show result.
 - `partier` -- `testPartyLobbyJoinLivePresenceAndEndedStates`: Home live
   room spotlight, live lobby presence, live join confirmation with injected
-  room-full `422`, accepted join, membership lost on the next detail poll,
-  ended on `404`, relaunch to the remaining lobby room, ready gate copy and
+  room-full `422`, accepted join, membership retained across a detail poll,
+  membership lost on a subsequent poll, ended on `404`, relaunch to the remaining lobby room, ready gate copy and
   disabled Start watching, accepted ready, live Start and Leave. The
   loopback fixture returns a finite empty room SSE stream so the lobby stays
   deterministic; live room event sync remains covered by `MarinerKit`

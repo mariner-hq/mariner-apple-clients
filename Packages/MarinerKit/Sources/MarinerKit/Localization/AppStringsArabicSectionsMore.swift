@@ -132,6 +132,8 @@ extension AppStrings {
     static let arabicPreferences = Preferences(
         title: "التفضيلات",
         couldNotLoad: "تعذّر تحميل التفضيلات",
+        emptyTitle: "لا توجد تفضيلات لتغييرها",
+        emptyMessage: "لا تتوفر أي إعدادات لهذا الحساب بعد.",
         reset: "إعادة التعيين",
         sectionInterface: "الواجهة",
         sectionPlayback: "التشغيل",

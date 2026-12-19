@@ -46,7 +46,8 @@ final class SessionUITests: XCTestCase {
         requireElement(homeTab)
         dismissPasswordPromptIfPresent(in: app)
         ensureSelected(homeTab)
-        requireElement(app.staticTexts["No libraries yet"])
+        requireElement(app.staticTexts["Your library is waiting"])
+        requireElement(app.staticTexts["When the server owner adds a library, your media will show up here."])
         requireElement(app.staticTexts["Welcome back, Fixture Viewer"])
         // Relaunch before navigation so the system Save Password sheet cannot
         // intercept tab gestures. Only authenticated /auth/me returns this name.
@@ -560,9 +561,19 @@ final class SessionUITests: XCTestCase {
         let sort = app.buttons["Sort titles"]
         requireElement(sort)
         sort.tap()
-        let titleAsc = app.buttons["Title A-Z"]
-        requireElement(titleAsc)
-        titleAsc.tap()
+        let primaryField = app.buttons["Sort by"]
+        requireElement(primaryField)
+        primaryField.tap()
+        let titleField = app.buttons["Title"]
+        requireElement(titleField)
+        titleField.tap()
+        let descending = app.buttons["Descending"]
+        requireElement(descending)
+        descending.tap()
+        requireElement(app.buttons["Ascending"])
+        let applySort = app.buttons["Apply"]
+        reveal(applySort, in: app, maxSwipes: 16)
+        applySort.tap()
         waitUntil { dune.exists && interstellar.exists && dune.frame.minX < interstellar.frame.minX }
         capture("Favorites Sorted")
         app.navigationBars.buttons.firstMatch.tap()
@@ -575,8 +586,9 @@ final class SessionUITests: XCTestCase {
         scienceFiction.tap()
         requireElement(app.buttons.containing(NSPredicate(format: "label CONTAINS 'Dune: Part Two'")).firstMatch)
         requireElement(app.buttons.containing(NSPredicate(format: "label CONTAINS 'Interstellar'")).firstMatch)
-        requireElement(text(containing: "2 titles", in: app))
+        requireElement(text(containing: "2 items", in: app))
         capture("Genre Browse")
+        app.navigationBars.buttons.firstMatch.tap()
         app.navigationBars.buttons.firstMatch.tap()
         let people = app.buttons["People"]
         requireElement(people)
@@ -654,10 +666,14 @@ final class SessionUITests: XCTestCase {
         waitUntil { dune.exists && interstellar.exists && interstellar.frame.minX < dune.frame.minX }
         filters.tap()
         requireElement(app.buttons["Apply"])
-        let rating = app.buttons["8+"]
-        requireElement(rating)
-        rating.tap()
-        app.buttons["Apply"].tap()
+        let ratingFrom = app.textFields["Rating, From"]
+        requireElement(ratingFrom)
+        reveal(ratingFrom, in: app, maxSwipes: 12)
+        ratingFrom.tap()
+        ratingFrom.typeText("8")
+        let applyFilters = app.buttons["Apply"]
+        reveal(applyFilters, in: app, maxSwipes: 30)
+        applyFilters.tap()
         requireElement(text(containing: "No matches", in: app))
         requireElement(text(containing: "Nothing in these credits matches your filters.", in: app))
         capture("Person Filtered Empty")
@@ -891,6 +907,9 @@ final class SessionUITests: XCTestCase {
         reveal(downloads, in: app)
         downloads.tap()
         requireElement(app.buttons["Cancel, Arrival"])
+        requireElement(text(containing: "Downloads refresh unavailable", in: app))
+        capture("Downloads Refresh Error")
+        XCTAssertTrue(text(containing: "Downloads refresh unavailable", in: app).waitForNonExistence(timeout: 15))
         requireElement(text(containing: "Preparing", in: app))
         requireElement(text(containing: "720P", in: app))
         requireElement(text(containing: "MP4 · H264", in: app))
@@ -900,10 +919,6 @@ final class SessionUITests: XCTestCase {
         requireElement(text(containing: "Expires", in: app))
         requireElement(text(containing: "Transcode failed", in: app))
         capture("Downloads Manager")
-        requireElement(text(containing: "Downloads refresh unavailable", in: app))
-        requireElement(app.buttons["Cancel, Arrival"])
-        capture("Downloads Refresh Error")
-        XCTAssertTrue(text(containing: "Downloads refresh unavailable", in: app).waitForNonExistence(timeout: 10))
         let cancelArrival = app.buttons["Cancel, Arrival"]
         reveal(cancelArrival, in: app)
         cancelArrival.tap()
@@ -1043,6 +1058,10 @@ final class SessionUITests: XCTestCase {
         waitUntil { (preferForced.value as? String) == "1" && preferForced.isEnabled }
         XCTAssertTrue(text(containing: "Preferences are temporarily unavailable", in: app).waitForNonExistence(timeout: 5))
         let reset = app.buttons["Reset Next-up prompt delay to default"]
+        for _ in 0..<20 {
+            if reset.exists && reset.isHittable { break }
+            app.swipeDown()
+        }
         reveal(reset, in: app, maxSwipes: 16)
         requireElement(reset)
         reset.tap()
@@ -1235,11 +1254,19 @@ final class SessionUITests: XCTestCase {
         reveal(light, in: app, maxSwipes: 30)
         capture("Accessibility Light Account")
         try auditDescriptions(app)
+        // The theme picker sits below Preferences; scroll back to the top
+        // before opening the settings destination.
+        for _ in 0..<12 {
+            let preferences = app.buttons["Preferences"]
+            if preferences.exists && preferences.isHittable { break }
+            app.swipeDown()
+        }
         let preferences = app.buttons["Preferences"]
         requireElement(preferences)
         reveal(preferences, in: app, maxSwipes: 30)
         preferences.tap()
         requireElement(app.navigationBars["Preferences"])
+        requireElement(app.staticTexts["Interface language"])
         capture("Accessibility Light Settings")
         try auditDescriptions(app)
         app.navigationBars.buttons.firstMatch.tap()
@@ -1369,7 +1396,9 @@ final class SessionUITests: XCTestCase {
         XCTAssertEqual(opening.value as? String, "Current chapter")
         let relay = app.buttons["Relay, 0:20"]
         requireElement(relay)
-        requireElement(app.buttons["Docking, 0:40"])
+        let docking = app.buttons["Docking, 0:40"]
+        reveal(docking, in: app, maxSwipes: 16)
+        requireElement(docking)
         capture("Playback Settings")
         relay.tap()
         XCTAssertTrue(app.navigationBars["Playback settings"].waitForNonExistence(timeout: 5))
@@ -1531,6 +1560,13 @@ final class SessionUITests: XCTestCase {
             button.tap()
             return
         }
+        if label == "Cancel" {
+            let dismissRegion = app.otherElements["PopoverDismissRegion"]
+            if dismissRegion.waitForExistence(timeout: 2) {
+                dismissRegion.tap()
+                return
+            }
+        }
         XCTFail("Missing confirmation button: \(label)")
     }
 
@@ -1659,9 +1695,26 @@ final class SessionUITests: XCTestCase {
 
     private func dismissPasswordPromptIfPresent(in app: XCUIApplication) {
         let notNow = app.buttons["Not Now"]
-        if notNow.waitForExistence(timeout: 5) {
-            notNow.tap()
-            XCTAssertTrue(notNow.waitForNonExistence(timeout: 5))
+        guard notNow.waitForExistence(timeout: 5) else { return }
+        // A rejected attempt and the successful sign-in can queue more than one
+        // system Save Password sheet; dismiss each instance patiently.
+        for _ in 0..<3 {
+            guard notNow.exists else { return }
+            if notNow.isHittable {
+                notNow.tap()
+            } else {
+                let frame = notNow.frame
+                app.coordinate(withNormalizedOffset: .zero)
+                    .withOffset(CGVector(dx: frame.midX, dy: frame.midY))
+                    .tap()
+            }
+            if notNow.waitForNonExistence(timeout: 4) { return }
+        }
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let springNotNow = springboard.buttons["Not Now"]
+        if springNotNow.waitForExistence(timeout: 2) {
+            springNotNow.tap()
+            _ = springNotNow.waitForNonExistence(timeout: 4)
         }
     }
 

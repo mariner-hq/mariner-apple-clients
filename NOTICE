@@ -76,6 +76,10 @@ guidelines prohibit using its logos outside approved badges.
 
 Provider logo assets
 --------------------
-The Apple client does not bundle provider logos. The server repository
-([mariner-hq/mariner](https://github.com/mariner-hq/mariner)) bundles the
-provider logo assets and records their SHA-256 digests in its own NOTICE.
+The Apple client bundles the approved provider logo assets used by About &
+Credits in `Mariner/Resources/Assets.xcassets/Provider*.imageset`: TMDb,
+TheTVDB, TVmaze, SubDL, MusicBrainz and Wikipedia. They mirror the server
+repository's provider logo assets
+([mariner-hq/mariner](https://github.com/mariner-hq/mariner)), which records
+their SHA-256 digests in its own NOTICE. OpenSubtitles and iTunes have no
+bundled logo asset.

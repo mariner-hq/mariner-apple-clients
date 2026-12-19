@@ -720,7 +720,12 @@ public struct SmartPlaylistDraft: Sendable {
 
     private static func remove(id: UUID, from node: inout SmartPlaylistRuleNode) {
         guard case var .group(group) = node.kind else { return }
-        group.children.removeAll { $0.id == id }
+        // Group editors identify a nested group by its group id, while clause
+        // and opaque editors identify nodes by the node id.
+        group.children.removeAll { child in
+            if case let .group(nested) = child.kind, nested.id == id { return true }
+            return child.id == id
+        }
         for index in group.children.indices {
             remove(id: id, from: &group.children[index])
         }

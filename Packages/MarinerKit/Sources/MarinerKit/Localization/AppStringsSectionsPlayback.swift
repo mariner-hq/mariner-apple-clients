@@ -68,6 +68,8 @@ extension AppStrings {
     public struct Preferences: Sendable {
         public let title: String
         public let couldNotLoad: String
+        public let emptyTitle: String
+        public let emptyMessage: String
         public let reset: String
         public let sectionInterface: String
         public let sectionPlayback: String

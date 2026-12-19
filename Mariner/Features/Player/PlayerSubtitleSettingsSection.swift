@@ -688,6 +688,8 @@ struct PlayerSubtitleSettingsSection: View {
                 Text(label)
                     .font(MarinerTypography.subheadlineSemibold)
                     .foregroundStyle(selected ? MarinerPalette.onPrimary : MarinerPalette.textFoam)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                    .minimumScaleFactor(dynamicTypeSize.isAccessibilitySize ? 1 : 0.8)
                     .fixedSize(horizontal: false, vertical: true)
                 if selected {
                     Image(systemName: "checkmark")

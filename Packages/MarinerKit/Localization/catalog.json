@@ -2527,6 +2527,14 @@
                 "Could not load preferences"
               ],
               [
+                "emptyTitle",
+                "No preferences to change"
+              ],
+              [
+                "emptyMessage",
+                "There are no settings to change for this account yet."
+              ],
+              [
                 "reset",
                 "Reset"
               ],
@@ -6472,6 +6480,14 @@
               [
                 "couldNotLoad",
                 "Impossible de charger les préférences"
+              ],
+              [
+                "emptyTitle",
+                "Aucune préférence à modifier"
+              ],
+              [
+                "emptyMessage",
+                "Aucun réglage n'est disponible pour ce compte pour le moment."
               ],
               [
                 "reset",
@@ -10421,6 +10437,14 @@
                 "Einstellungen konnten nicht geladen werden"
               ],
               [
+                "emptyTitle",
+                "Keine Einstellungen zu ändern"
+              ],
+              [
+                "emptyMessage",
+                "Für dieses Konto sind noch keine Einstellungen verfügbar."
+              ],
+              [
                 "reset",
                 "Zurücksetzen"
               ],
@@ -14366,6 +14390,14 @@
               [
                 "couldNotLoad",
                 "تعذّر تحميل التفضيلات"
+              ],
+              [
+                "emptyTitle",
+                "لا توجد تفضيلات لتغييرها"
+              ],
+              [
+                "emptyMessage",
+                "لا تتوفر أي إعدادات لهذا الحساب بعد."
               ],
               [
                 "reset",
@@ -18315,6 +18347,14 @@
                 "No se pudieron cargar las preferencias"
               ],
               [
+                "emptyTitle",
+                "No hay preferencias que cambiar"
+              ],
+              [
+                "emptyMessage",
+                "Todavía no hay ajustes disponibles para esta cuenta."
+              ],
+              [
                 "reset",
                 "Restablecer"
               ],
@@ -22260,6 +22300,14 @@
               [
                 "couldNotLoad",
                 "Não foi possível carregar as preferências"
+              ],
+              [
+                "emptyTitle",
+                "Nenhuma preferência para alterar"
+              ],
+              [
+                "emptyMessage",
+                "Ainda não há configurações disponíveis para esta conta."
               ],
               [
                 "reset",

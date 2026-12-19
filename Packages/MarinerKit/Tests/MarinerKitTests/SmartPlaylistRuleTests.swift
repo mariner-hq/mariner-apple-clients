@@ -198,6 +198,16 @@ struct SmartPlaylistRuleModelTests {
         #expect(nested["children"]?.arrayValue?.first?.objectValue?["field"]?.stringValue == "year")
     }
 
+    @Test("removing a nested group by its group id drops that group and its clauses")
+    func removesNestedGroup() throws {
+        var draft = SmartPlaylistDraft(nil)
+        let nested = try #require(innerGroupIDs(in: draft).first)
+        draft.removeNode(id: nested)
+        let remaining = try innerGroupIDs(in: draft)
+        #expect(remaining.isEmpty)
+        #expect(draft.compiledRules == nil)
+    }
+
     @Test("unfamiliar stored rules survive an unrelated edit and untouched rules stay exact")
     func preservesUnfamiliarRules() throws {
         let stored = try jsonValue("""

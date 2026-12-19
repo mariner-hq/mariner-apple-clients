@@ -539,6 +539,25 @@ struct FeatureStoreTests {
         #expect(store.authExpired)
     }
 
+    @Test("PartiesStore polling preserves an action error until the next action")
+    func partiesStorePollPreservesActionError() async throws {
+        let lobby = #"{"id":"p1","item_id":"m1","item_title":"Arrival","poster_url":"/art.jpg","state":"live","created_by":{"user_id":"u1","display_name":"Nour","avatar_key":null},"seats":[{"user_id":"u1","display_name":"Nour","ready":true,"connected":true,"avatar_key":null}],"duration_seconds":6960,"recent_chat":[],"transport":null}"#
+        let stub = StubSession { _ in .init(json: lobby) }
+        defer { stub.invalidate() }
+
+        let store = PartiesStore()
+        await store.loadDetail(id: "p1", client: client(stub))
+        stub.setHandler { _ in
+            .init(status: 422, json: #"{"code":"invalid","message":"Room is full"}"#)
+        }
+        await store.join(id: "p1", client: client(stub))
+        #expect(store.actionError == "Room is full")
+
+        stub.setHandler { _ in .init(json: lobby) }
+        await store.refreshDetail(id: "p1", client: client(stub))
+        #expect(store.actionError == "Room is full")
+    }
+
     @Test("PartiesStore marks an initially missing room ended")
     func partiesStoreLoadMissingRoom() async {
         let stub = StubSession { _ in

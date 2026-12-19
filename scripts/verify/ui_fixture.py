@@ -534,7 +534,7 @@ def accounts():
                 ("GET", "/api/v1/auth/me", 200),
                 ("GET", "/api/v1/auth/me", 200),
             ],
-            state=dict(),
+            state=dict(preferences=preference_state()),
         ),
         "searcher": Account(
             "searcher", "search123", "Search Viewer", "Restored Search Viewer",
@@ -552,6 +552,7 @@ def accounts():
             state=dict(
                 rooms={"matinee": party_matinee(), "rehearsal": party_rehearsal()},
                 matinee_stage="open", join_attempts=0, party_actions=[],
+                matinee_transitions=[], matinee_member_held=0,
                 party_detail_statuses={"matinee": [], "rehearsal": []},
                 party_events_requests=0, party_list_requests=0,
             ),
@@ -787,8 +788,8 @@ class Fixture(HTTPServer):
                 )
         elif account.username == "downloader":
             statuses = state["download_get_statuses"]
-            equal(statuses[:3], [200, 422, 200], "download refresh statuses")
-            if any(status != 200 for status in statuses[3:]):
+            equal(statuses[:4], [200, 422, 422, 200], "download refresh statuses")
+            if any(status != 200 for status in statuses[4:]):
                 raise RuntimeError(
                     f"Unexpected download refresh failures for downloader: {statuses}"
                 )
@@ -897,8 +898,11 @@ class Fixture(HTTPServer):
                 ("start", "rehearsal", 200),
                 ("leave", "rehearsal", 204),
             ], "party actions")
-            equal(state["party_detail_statuses"]["matinee"], [200, 200, 404],
-                  "matinee detail statuses")
+            statuses = state["party_detail_statuses"]["matinee"]
+            if not statuses or statuses[-1] != 404 or any(s != 200 for s in statuses[:-1]):
+                raise RuntimeError(f"Unexpected matinee detail statuses: {statuses}")
+            equal(state["matinee_transitions"],
+                  ["member", "member", "lost", "gone"], "matinee transitions")
             rehearsal = state["party_detail_statuses"]["rehearsal"]
             if not rehearsal or any(status != 200 for status in rehearsal):
                 raise RuntimeError(f"Unexpected rehearsal detail statuses: {rehearsal}")
@@ -1309,6 +1313,7 @@ class Handler(BaseHTTPRequestHandler):
                             connected=True, avatar_key=None,
                         ))
                     state["matinee_stage"] = "joined"
+                    state["matinee_member_held"] = 0
                     state["party_actions"].append(("join", party_id, 200))
                     return self.reply(room)
                 return self.reply(room)
@@ -1584,8 +1589,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.serve_movie(
                 url.path.removeprefix(self.server.settings_hls_path + "/"), "settings"
             )
-        # Image, boot script and subtitle text requests carry the bearer token alone.
+        # Image, avatar, boot script and subtitle text requests carry the bearer token alone.
         resource = (self.path.startswith("/api/v1/images/")
+                    or self.path.startswith("/avatars/")
                     or self.path in ("/api/v1/locale/boot.js", "/api/v1/theme/boot.js")
                     or re.fullmatch(r"/api/v1/items/\d+/subtitles/[^/?]+", url.path))
         account = self.account(requires_device=not resource)
@@ -1878,7 +1884,7 @@ class Handler(BaseHTTPRequestHandler):
             if "download_get_statuses" not in state:
                 return self.reply([])
             statuses = state["download_get_statuses"]
-            failure = len(statuses) == 1
+            failure = len(statuses) in (1, 2)
             status = 422 if failure else 200
             statuses.append(status)
             if failure:
@@ -1960,7 +1966,18 @@ class Handler(BaseHTTPRequestHandler):
                     statuses["matinee"].append(404)
                     return self.reply(dict(code="not_found", message="party not found"), 404)
                 if stage == "joined":
+                    state["matinee_stage"] = "member"
+                    state.setdefault("matinee_transitions", []).append("member")
+                    statuses["matinee"].append(200)
+                    return self.reply(state["rooms"][party_id])
+                if stage == "member":
+                    if state.get("matinee_member_held", 0) == 0:
+                        state["matinee_member_held"] = 1
+                        state.setdefault("matinee_transitions", []).append("member")
+                        statuses["matinee"].append(200)
+                        return self.reply(state["rooms"][party_id])
                     state["matinee_stage"] = "lost"
+                    state.setdefault("matinee_transitions", []).append("lost")
                     room = state["rooms"][party_id]
                     room["seats"] = [seat for seat in room["seats"]
                                      if seat["user_id"] != f"u-{account.username}"]
@@ -1968,6 +1985,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self.reply(room)
                 if stage == "lost":
                     state["matinee_stage"] = "gone"
+                    state.setdefault("matinee_transitions", []).append("gone")
                     state["rooms"].pop(party_id, None)
                     statuses["matinee"].append(404)
                     return self.reply(dict(code="not_found", message="party not found"), 404)

@@ -132,6 +132,8 @@ extension AppStrings {
     static let spanishPreferences = Preferences(
         title: "Preferencias",
         couldNotLoad: "No se pudieron cargar las preferencias",
+        emptyTitle: "No hay preferencias que cambiar",
+        emptyMessage: "Todavía no hay ajustes disponibles para esta cuenta.",
         reset: "Restablecer",
         sectionInterface: "Interfaz",
         sectionPlayback: "Reproducción",
