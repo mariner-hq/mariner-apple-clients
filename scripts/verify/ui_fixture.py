@@ -164,6 +164,14 @@ class Handler(BaseHTTPRequestHandler):
         return account
 
     def do_POST(self):
+        if self.path == "/api/v1/browse":
+            if self.account() is None:
+                return self.reply(dict(code="unauthorized", message="authentication required"), 401)
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            if body.get("scope") != {"kind": "genre", "id": "sf"} or body.get("limit") != 24:
+                return self.send_error(400, "Unexpected related movie scope")
+            entries = [dict(kind="movie", item=movie) for movie in self.server.movies]
+            return self.reply(dict(items=entries, total=len(entries), offset=0, limit=24))
         if self.path == "/api/v1/auth/login":
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             username = body.get("username")
@@ -241,6 +249,10 @@ class Handler(BaseHTTPRequestHandler):
             query = parse_qs(url.query).get("q", [""])[0].lower()
             results = [dict(kind="tv", show=self.server.show, seasons=[])] if query == "orbit" else []
             return self.reply(dict(items=results, total=len(results), offset=0, limit=20, people=[]))
+        if url.path == "/api/v1/shows":
+            if parse_qs(url.query) != {"library_id": ["series"], "limit": ["21"]}:
+                return self.send_error(400, "Unexpected related show scope")
+            return self.reply([self.server.show])
         if url.path == "/api/v1/shows/orbit":
             return self.reply(dict(show=self.server.show, seasons=[self.server.season], cast=[], crew=[],
                                    companies=[], trailers=[], genres=[]))
