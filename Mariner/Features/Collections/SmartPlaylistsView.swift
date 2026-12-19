@@ -391,7 +391,7 @@ struct RuleClauseEditorView: View {
                 }
             case .number(let number):
                 numberField(initial: String(number), decimal: false) { text in
-                    if let parsed = Int(text), isValidNumber(parsed, field: clause.field) {
+                    if let parsed = Int(text), isValidNumber(Double(parsed), field: clause.field) {
                         update { $0.value = .number(parsed) }
                     } else {
                         update { $0.value = .empty(.number) }
