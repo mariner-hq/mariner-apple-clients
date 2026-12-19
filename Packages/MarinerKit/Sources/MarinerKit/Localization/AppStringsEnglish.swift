@@ -61,7 +61,11 @@ extension AppStrings {
             upNext: "Up next",
             myFavorites: "My favorites",
             loadingAccessibility: "Loading your home",
-            spotlight: "Home spotlight"
+            spotlight: "Home spotlight",
+            watchTogether: "Watch together",
+            roomInvitation: "Make it a movie night",
+            openRoom: "Open room",
+            roomHostFormat: "%@ · %d viewers"
         ),
         libraries: Libraries(
             title: "Libraries",
@@ -130,7 +134,8 @@ extension AppStrings {
             episodeNumberFormat: "E%d",
             episodeCodeFormat: "S%@ E%@",
             trailers: "Trailers",
-            playback: "Playback"
+            playback: "Playback",
+            sourceUnavailable: "This title isn't available on the server right now. Downloaded copies can still play from Downloads."
         ),
         more: More(
             search: "Search",
@@ -269,7 +274,8 @@ extension AppStrings {
             pausedByFormat: "%@ paused",
             youPaused: "You paused",
             pausedTitle: "Paused",
-            resumeTogether: "Resume together"
+            resumeTogether: "Resume together",
+            joinWatchingFormat: "Join (%d watching)"
         ),
         downloads: Downloads(
             title: "Downloads",

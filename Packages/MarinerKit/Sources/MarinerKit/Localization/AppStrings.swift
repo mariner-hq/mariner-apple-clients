@@ -121,6 +121,7 @@ public struct AppStrings: Sendable {
         public let youPaused: String
         public let pausedTitle: String
         public let resumeTogether: String
+        public let joinWatchingFormat: String
     }
 
     public struct SmartPlaylists: Sendable {
@@ -287,6 +288,10 @@ public struct AppStrings: Sendable {
         public let myFavorites: String
         public let loadingAccessibility: String
         public let spotlight: String
+        public let watchTogether: String
+        public let roomInvitation: String
+        public let openRoom: String
+        public let roomHostFormat: String
     }
 
     public struct Libraries: Sendable {
@@ -359,6 +364,7 @@ public struct AppStrings: Sendable {
         public let episodeCodeFormat: String
         public let trailers: String
         public let playback: String
+        public let sourceUnavailable: String
     }
 
     public struct Account: Sendable {
@@ -645,6 +651,14 @@ public struct AppStrings: Sendable {
 
     public func partyStartedBy(_ name: String) -> String {
         String(format: party.startedByFormat, name)
+    }
+
+    public func partyJoinWatching(_ count: Int) -> String {
+        String(format: party.joinWatchingFormat, count)
+    }
+
+    public func homeRoomHost(_ host: String, _ count: Int) -> String {
+        String(format: home.roomHostFormat, host, count)
     }
 
     public func downloadStatus(_ status: String) -> String {

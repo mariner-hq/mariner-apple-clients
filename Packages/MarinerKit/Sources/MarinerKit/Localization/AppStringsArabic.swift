@@ -61,7 +61,11 @@ extension AppStrings {
             upNext: "التالي",
             myFavorites: "مفضلتي",
             loadingAccessibility: "جارٍ تحميل الرئيسية",
-            spotlight: "أبرز المحتوى في الرئيسية"
+            spotlight: "أبرز المحتوى في الرئيسية",
+            watchTogether: "المشاهدة معًا",
+            roomInvitation: "اجعلها ليلة سينما",
+            openRoom: "فتح الغرفة",
+            roomHostFormat: "%@ · %d مشاهدين"
         ),
         libraries: Libraries(
             title: "المكتبات",
@@ -130,7 +134,8 @@ extension AppStrings {
             episodeNumberFormat: "ح%d",
             episodeCodeFormat: "م%@ ح%@",
             trailers: "الإعلانات",
-            playback: "التشغيل"
+            playback: "التشغيل",
+            sourceUnavailable: "هذا العنوان غير متاح على الخادم الآن. يمكن تشغيل النسخ التي تم تنزيلها من التنزيلات."
         ),
         more: More(
             search: "بحث",
@@ -269,7 +274,8 @@ extension AppStrings {
             pausedByFormat: "%@ أوقف مؤقتاً",
             youPaused: "أوقفت مؤقتاً",
             pausedTitle: "متوقف مؤقتاً",
-            resumeTogether: "استئناف معاً"
+            resumeTogether: "استئناف معاً",
+            joinWatchingFormat: "انضم (%d مشاهدين)"
         ),
         downloads: Downloads(
             title: "التنزيلات",

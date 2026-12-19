@@ -6,6 +6,19 @@ struct HomeView: View {
     let store: HomeStore
     let client: MarinerClient
     let displayName: String
+    @Environment(SessionStore.self) private var session
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.viewerNavigation) private var navigation
+    @Environment(\.marinerLayout) private var layout
+    @State private var partyDiscovery = PartyDiscoveryStore()
+    @State private var partyStore = PartiesStore()
+    @State private var isVisible = false
+    @AppStorage("mariner.selectedTab") private var selectedTab = 0
+
+    private var pollsPartyDiscovery: Bool {
+        isVisible && selectedTab == 0 && scenePhase == .active
+            && navigation == .full && layout.hero.showsSpotlight
+    }
 
     var body: some View {
         NavigationStack {
@@ -20,13 +33,27 @@ struct HomeView: View {
             .toolbar(.hidden, for: .navigationBar)
             .marinerDestinations(client: client)
             .refreshable {
-                await store.refresh(client: client)
+                async let feed: Void = store.refresh(client: client)
+                async let parties: Void = partyDiscovery.refresh(client: client)
+                _ = await (feed, parties)
             }
             .task {
                 await store.load(client: client)
             }
             .onReceive(NotificationCenter.default.publisher(for: .homeFeedDidChange)) { _ in
                 Task { await store.refresh(client: client) }
+            }
+            .onAppear { isVisible = true }
+            .onDisappear { isVisible = false }
+            .task(id: pollsPartyDiscovery) {
+                guard pollsPartyDiscovery else { return }
+                await partyDiscovery.monitor(client: client)
+            }
+            .onChange(of: partyDiscovery.authExpired) { _, expired in
+                if expired { session.handleUnauthorized(for: client) }
+            }
+            .onChange(of: partyStore.authExpired) { _, expired in
+                if expired { session.handleUnauthorized(for: client) }
             }
         }
     }
@@ -47,7 +74,13 @@ struct HomeView: View {
             )
             .padding(.top, 48)
         case let .loaded(feed):
-            HomeFeedView(feed: feed, client: client, displayName: displayName)
+            HomeFeedView(
+                feed: feed,
+                client: client,
+                displayName: displayName,
+                discovery: partyDiscovery,
+                partyStore: partyStore
+            )
         }
     }
 }
@@ -97,11 +130,14 @@ private struct HomeFeedView: View {
     let feed: HomeResponse
     let client: MarinerClient
     let displayName: String
+    let discovery: PartyDiscoveryStore
+    let partyStore: PartiesStore
     @Environment(\.viewerNavigation) private var navigation
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.marinerLayout) private var layout
     @Environment(\.marinerShowsRatingText) private var showsRating
     @Environment(\.locale) private var locale
+    @State private var partyDestination: HomePartyDestination?
 
     private var railWidth: CGFloat {
         sizeClass == .regular && !layout.cards.usesLandscapeAspect ? 156 : layout.cards.railCardWidth
@@ -121,11 +157,36 @@ private struct HomeFeedView: View {
         let lead = layout.hero.showsSpotlight && feed.hasLibraries && feed.hasItems
             ? spotlight(selection)
             : nil
+        let together = HomeTogether.spotlight(
+            selection: selection,
+            parties: discovery.summaries,
+            partiesAvailable: discovery.isAvailable,
+            showsSpotlight: layout.hero.showsSpotlight,
+            fullNavigation: navigation == .full
+        )
+        let showsTogether = together != .hidden
         let showsRows = hasRows(in: feed)
         let cinematic = lead != nil && layout.hero == .cinema && layout.chrome.showsBackdropArtwork
         VStack(alignment: .leading, spacing: layout.density.sectionSpacing) {
             if !cinematic {
                 masthead(overArt: false)
+            }
+
+            if let lead {
+                SpotlightCardView(
+                    label: lead.label, title: lead.title, subtitle: lead.subtitle,
+                    overview: lead.overview, artPath: lead.artPath,
+                    progress: lead.progress, client: client,
+                    destination: lead.route, playableID: lead.playableID, duration: lead.duration
+                )
+                .overlay(alignment: .top) {
+                    if cinematic { masthead(overArt: true) }
+                }
+            }
+
+            if showsTogether {
+                togetherSpotlight(together)
+                    .padding(.horizontal, layout.density.screenMargin)
             }
 
             if !feed.hasLibraries {
@@ -138,26 +199,49 @@ private struct HomeFeedView: View {
                     title: strings.home.gettingReadyTitle,
                     message: strings.home.gettingReadyMessage
                 )
-            } else if lead == nil && !showsRows {
+            } else if lead == nil && !showsRows && !showsTogether {
                 MarinerMessageView(
                     title: strings.home.nothingTitle,
                     message: strings.home.nothingMessage
                 )
             } else {
-                if let lead {
-                    SpotlightCardView(
-                        label: lead.label, title: lead.title, subtitle: lead.subtitle,
-                        overview: lead.overview, artPath: lead.artPath,
-                        progress: lead.progress, client: client,
-                        destination: lead.route, playableID: lead.playableID, duration: lead.duration
-                    )
-                    .overlay(alignment: .top) {
-                        if cinematic { masthead(overArt: true) }
-                    }
-                }
-
                 rows(feed, selection)
             }
+        }
+        .sheet(item: $partyDestination, onDismiss: {
+            Task { await discovery.refresh(client: client) }
+        }) { destination in
+            NavigationStack {
+                PartyLobbyView(partyId: destination.id, client: client)
+                    .marinerDestinations(client: client)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func togetherSpotlight(_ presentation: HomeTogetherSpotlight) -> some View {
+        switch presentation {
+        case .hidden:
+            EmptyView()
+        case let .room(room):
+            TogetherRoomSpotlightView(room: room, client: client)
+        case let .invite(itemId, title, posterUrl):
+            TogetherInviteSpotlightView(
+                title: title,
+                posterUrl: posterUrl,
+                client: client,
+                isCreating: partyStore.isActing,
+                errorMessage: partyStore.actionError,
+                onCreate: { startParty(itemId: itemId) }
+            )
+        }
+    }
+
+    private func startParty(itemId: String) {
+        Task {
+            guard let detail = await partyStore.create(itemId: itemId, client: client) else { return }
+            discovery.apply(detail, client: client)
+            partyDestination = HomePartyDestination(id: detail.id)
         }
     }
 
@@ -343,4 +427,161 @@ private struct SpotlightData {
     let route: AppRoute
     var playableID: String?
     var duration: Double?
+}
+
+private struct HomePartyDestination: Identifiable {
+    let id: String
+}
+
+/// Compact secondary watch-together card below the cinematic primary Home
+/// spotlight. Glass themes layer artwork under a scrim; flat and simple themes
+/// stay on a semantic surface.
+private struct TogetherSpotlightCard<Content: View>: View {
+    @MarinerStrings private var strings
+    let posterUrl: String?
+    let client: MarinerClient
+    @ViewBuilder let content: () -> Content
+    @Environment(\.marinerLayout) private var layout
+
+    private var usesArtwork: Bool {
+        let simple = layout.hero == .simple || layout.chrome.usesSolidChrome
+        return !simple && posterUrl?.trimmedNonEmpty != nil
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: MarinerSpacing.sm) {
+            HStack(spacing: 6) {
+                Image(systemName: "person.2.fill")
+                    .font(.caption)
+                    .accessibilityHidden(true)
+                Text(strings.home.watchTogether.uppercased())
+                    .font(.caption.weight(.bold))
+                    .tracking(1.0)
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(MarinerPalette.accent)
+            content()
+        }
+        .padding(layout.density.cardPadding)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background {
+            if usesArtwork, let poster = posterUrl?.trimmedNonEmpty {
+                RemoteImage(path: poster, client: client)
+                    .overlay(
+                        LinearGradient(
+                            colors: [
+                                MarinerPalette.overlayScrim.opacity(0.58),
+                                MarinerPalette.overlayScrim.opacity(0.88)
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
+            } else {
+                MarinerPalette.surfaceContainer
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: MarinerRadius.large, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: MarinerRadius.large, style: .continuous)
+                .stroke(
+                    MarinerPalette.outlineVariant.opacity(layout.chrome.usesSolidChrome ? 0.55 : 0.35),
+                    lineWidth: layout.focus.borderWidth
+                )
+        )
+    }
+}
+
+private struct TogetherRoomSpotlightView: View {
+    @MarinerStrings private var strings
+    let room: PartySummary
+    let client: MarinerClient
+    @Environment(\.marinerLayout) private var layout
+
+    var body: some View {
+        TogetherSpotlightCard(posterUrl: room.posterUrl, client: client) {
+            VStack(alignment: .leading, spacing: MarinerSpacing.sm) {
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(room.isLive ? MarinerPalette.accent : MarinerPalette.textMuted)
+                        .frame(width: 7, height: 7)
+                        .accessibilityHidden(true)
+                    Text(room.isLive ? strings.party.live : strings.party.lobby)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(MarinerPalette.textFoam)
+                }
+                .accessibilityElement(children: .combine)
+
+                Text(room.itemTitle)
+                    .font(MarinerTypography.heading)
+                    .foregroundStyle(MarinerPalette.textFoam)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(strings.homeRoomHost(room.createdByName, room.seatCount))
+                    .font(.caption)
+                    .foregroundStyle(MarinerPalette.textMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+                NavigationLink(value: AppRoute.party(id: room.id)) {
+                    HStack(spacing: 6) {
+                        Text(strings.home.openRoom)
+                        Image(systemName: "arrow.up.right")
+                            .accessibilityHidden(true)
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(SecondaryButtonStyle())
+                .accessibilityLabel("\(strings.home.openRoom), \(room.itemTitle)")
+            }
+        }
+    }
+}
+
+private struct TogetherInviteSpotlightView: View {
+    @MarinerStrings private var strings
+    let title: String
+    let posterUrl: String?
+    let client: MarinerClient
+    let isCreating: Bool
+    let errorMessage: String?
+    let onCreate: () -> Void
+
+    var body: some View {
+        TogetherSpotlightCard(posterUrl: posterUrl, client: client) {
+            VStack(alignment: .leading, spacing: MarinerSpacing.sm) {
+                Text(strings.home.roomInvitation)
+                    .font(MarinerTypography.heading)
+                    .foregroundStyle(MarinerPalette.textFoam)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+                Text(title)
+                    .font(MarinerTypography.subheadline)
+                    .foregroundStyle(MarinerPalette.onSurfaceVariant)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button(action: onCreate) {
+                    HStack(spacing: 8) {
+                        if isCreating {
+                            ProgressView()
+                                .controlSize(.small)
+                                .tint(MarinerPalette.textFoam)
+                        } else {
+                            Image(systemName: "person.2.fill")
+                        }
+                        Text(strings.party.start)
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(SecondaryButtonStyle())
+                .disabled(isCreating)
+                .accessibilityLabel(strings.party.start)
+                if let errorMessage, !errorMessage.isEmpty {
+                    Text(errorMessage)
+                        .font(.caption)
+                        .foregroundStyle(MarinerPalette.error)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityLabel(errorMessage)
+                }
+            }
+        }
+    }
 }

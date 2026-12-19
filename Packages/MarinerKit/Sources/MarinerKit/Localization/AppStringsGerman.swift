@@ -61,7 +61,11 @@ extension AppStrings {
             upNext: "Als Nächstes",
             myFavorites: "Meine Favoriten",
             loadingAccessibility: "Startseite wird geladen",
-            spotlight: "Startseiten-Highlight"
+            spotlight: "Startseiten-Highlight",
+            watchTogether: "Zusammen schauen",
+            roomInvitation: "Mach einen Filmabend daraus",
+            openRoom: "Raum öffnen",
+            roomHostFormat: "%@ · %d Zuschauer"
         ),
         libraries: Libraries(
             title: "Mediatheken",
@@ -130,7 +134,8 @@ extension AppStrings {
             episodeNumberFormat: "E%d",
             episodeCodeFormat: "S%@ E%@",
             trailers: "Trailer",
-            playback: "Wiedergabe"
+            playback: "Wiedergabe",
+            sourceUnavailable: "Dieser Titel ist auf dem Server gerade nicht verfügbar. Heruntergeladene Kopien lassen sich weiterhin über Downloads abspielen."
         ),
         more: More(
             search: "Suche",
@@ -269,7 +274,8 @@ extension AppStrings {
             pausedByFormat: "%@ hat pausiert",
             youPaused: "Du hast pausiert",
             pausedTitle: "Pausiert",
-            resumeTogether: "Gemeinsam fortsetzen"
+            resumeTogether: "Gemeinsam fortsetzen",
+            joinWatchingFormat: "Beitreten (%d schauen zu)"
         ),
         downloads: Downloads(
             title: "Downloads",

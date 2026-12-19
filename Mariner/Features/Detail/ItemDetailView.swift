@@ -7,13 +7,16 @@ struct ItemDetailView: View {
     let itemId: String
     let client: MarinerClient
     @Environment(SessionStore.self) private var session
+    @Environment(HomeStore.self) private var homeStore: HomeStore?
+    @Environment(DownloadsStore.self) private var downloads
     @Environment(\.marinerShowsRatingText) private var showsRating
     @State private var store = ItemDetailStore()
     @State private var showCollectionsSheet = false
     @State private var showDownloadSheet = false
     @State private var downloadTitle = ""
     @State private var partyStore = PartiesStore()
-    @State private var createdParty: PartyDetail?
+    @State private var discovery = PartyDiscoveryStore()
+    @State private var partyDestination: ItemDetailPartyDestination?
     @State private var partyError: String?
 
     private var isStandaloneState: Bool {
@@ -32,6 +35,12 @@ struct ItemDetailView: View {
         .task(id: itemId) {
             await store.load(itemId: itemId, client: client)
         }
+        .task(id: itemId) {
+            await discovery.refresh(client: client)
+        }
+        .task(id: itemId) {
+            await downloads.restoreLocalCopies()
+        }
         .onChange(of: store.authExpired) { _, expired in
             if expired {
                 session.handleUnauthorized(for: client)
@@ -40,15 +49,20 @@ struct ItemDetailView: View {
         .onChange(of: partyStore.authExpired) { _, expired in
             if expired { session.handleUnauthorized(for: client) }
         }
+        .onChange(of: discovery.authExpired) { _, expired in
+            if expired { session.handleUnauthorized(for: client) }
+        }
         .sheet(isPresented: $showCollectionsSheet) {
             AddToCollectionView(target: .item(itemId), client: client)
         }
         .sheet(isPresented: $showDownloadSheet) {
             DownloadOptionsView(itemId: itemId, title: downloadTitle, client: client)
         }
-        .sheet(item: $createdParty) { party in
+        .sheet(item: $partyDestination, onDismiss: {
+            Task { await discovery.refresh(client: client) }
+        }) { destination in
             NavigationStack {
-                PartyLobbyView(partyId: party.id, client: client)
+                PartyLobbyView(partyId: destination.id, client: client)
                     .marinerDestinations(client: client)
             }
         }
@@ -93,6 +107,8 @@ struct ItemDetailView: View {
                 technicalInfo: store.technicalInfo,
                 technicalError: store.technicalInfoError,
                 refreshError: store.errorMessage,
+                eligibility: eligibility(for: item),
+                existingParty: discovery.party(forItem: itemId),
                 showsRating: showsRating,
                 isFavorite: store.isFavorite,
                 isUpdatingFavorite: store.isUpdatingFavorite,
@@ -109,15 +125,7 @@ struct ItemDetailView: View {
                     downloadTitle = title
                     showDownloadSheet = true
                 },
-                onWatchTogether: {
-                    Task {
-                        if let party = await partyStore.create(itemId: itemId, client: client) {
-                            createdParty = party
-                        } else {
-                            partyError = partyStore.actionError ?? strings.party.actionFailed
-                        }
-                    }
-                },
+                onWatchTogether: { handleTogetherAction() },
                 onToggleFavorite: {
                     Task {
                         await store.toggleFavorite(client: client)
@@ -129,6 +137,39 @@ struct ItemDetailView: View {
             )
         }
     }
+
+    private func libraryType(for item: MediaItem) -> String? {
+        guard case let .loaded(feed) = homeStore?.state else { return nil }
+        return feed.libraries.first { $0.id == item.libraryId }?.type
+    }
+
+    private func eligibility(for item: MediaItem) -> ItemActionEligibility {
+        ItemActionEligibility(
+            item: item,
+            libraryType: libraryType(for: item),
+            hasLocalCopy: downloads.localURL(for: item.id) != nil
+        )
+    }
+
+    private func handleTogetherAction() {
+        if let party = discovery.party(forItem: itemId) {
+            partyDestination = ItemDetailPartyDestination(id: party.id)
+            return
+        }
+        partyError = nil
+        Task {
+            if let party = await partyStore.create(itemId: itemId, client: client) {
+                discovery.apply(party, client: client)
+                partyDestination = ItemDetailPartyDestination(id: party.id)
+            } else {
+                partyError = partyStore.actionError ?? strings.party.actionFailed
+            }
+        }
+    }
+}
+
+private struct ItemDetailPartyDestination: Identifiable {
+    let id: String
 }
 
 private struct ItemDetailContent: View {
@@ -137,6 +178,8 @@ private struct ItemDetailContent: View {
     let technicalInfo: TechnicalInfo?
     let technicalError: String?
     let refreshError: String?
+    let eligibility: ItemActionEligibility
+    let existingParty: PartySummary?
     let showsRating: Bool
     let isFavorite: Bool
     let isUpdatingFavorite: Bool
@@ -181,23 +224,39 @@ private struct ItemDetailContent: View {
                         WatchTimeline(fraction: progress, duration: item.durationSeconds,
                                       label: strings.home.continueWatching)
                     }
-                    NavigationLink(value: AppRoute.player(item.id)) {
-                        MediaActionLabel(title: strings.common.play, symbol: "play.fill")
+                    if eligibility.isMissing {
+                        SourceUnavailableStatus()
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(strings.playNamed(item.displayTitle))
+                    if eligibility.canPlay {
+                        NavigationLink(value: AppRoute.player(item.id)) {
+                            MediaActionLabel(
+                                title: eligibility.playsOfflineCopyOnly
+                                    ? strings.downloads.playOffline
+                                    : strings.common.play,
+                                symbol: "play.fill"
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(strings.playNamed(item.displayTitle))
+                    }
                     LazyVGrid(columns: actionColumns, spacing: 12) {
                         FavoriteButton(isFavorite: isFavorite, isUpdating: isUpdatingFavorite, action: onToggleFavorite)
-                        if navigation == .full {
+                        if navigation == .full && eligibility.canDownload {
                             DetailActionButton(title: strings.downloads.download, icon: "arrow.down.circle") {
                                 onDownload(item.displayTitle)
                             }
                         }
-                        DetailActionButton(title: strings.collections.addToCollection, icon: "rectangle.stack.badge.plus",
-                                           perform: onAddToCollection)
-                        if navigation == .full {
-                            DetailActionButton(title: strings.party.start, icon: "person.2", busy: isCreatingParty,
-                                               perform: onWatchTogether)
+                        if eligibility.canAddToCollection {
+                            DetailActionButton(title: strings.collections.addToCollection, icon: "rectangle.stack.badge.plus",
+                                               perform: onAddToCollection)
+                        }
+                        if navigation == .full && eligibility.canTogether {
+                            DetailActionButton(
+                                title: partyTitle,
+                                icon: existingParty == nil ? "person.2" : "person.2.fill",
+                                busy: existingParty == nil && isCreatingParty,
+                                perform: onWatchTogether
+                            )
                         }
                     }
                 }
@@ -234,6 +293,13 @@ private struct ItemDetailContent: View {
         }
     }
 
+    private var partyTitle: String {
+        if let existingParty {
+            return strings.partyJoinWatching(existingParty.seatCount)
+        }
+        return strings.party.start
+    }
+
     private var detailRows: [(label: String, value: String)] {
         var rows: [(String, String)] = []
         if let tagline = item.tagline?.trimmedNonEmpty {
@@ -256,6 +322,33 @@ private struct ItemDetailContent: View {
             rows.append((strings.detail.studio, companies.joined(separator: ", ")))
         }
         return rows
+    }
+}
+
+private struct SourceUnavailableStatus: View {
+    @MarinerStrings private var strings
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: MarinerSpacing.sm) {
+            HStack(alignment: .top, spacing: MarinerSpacing.sm) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundStyle(MarinerPalette.warning)
+                    .accessibilityHidden(true)
+                Text(strings.detail.sourceUnavailable)
+                    .font(.footnote)
+                    .foregroundStyle(MarinerPalette.onSurfaceVariant)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel(strings.detail.sourceUnavailable)
+            NavigationLink(value: AppRoute.downloads) {
+                Label(strings.downloads.title, systemImage: "arrow.down.circle")
+                    .frame(minHeight: 44)
+            }
+            .buttonStyle(SecondaryButtonStyle())
+            .accessibilityLabel(strings.downloads.title)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
