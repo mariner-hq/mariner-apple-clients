@@ -156,16 +156,11 @@ struct MoreView: View {
         VStack(spacing: 0) {
             ForEach(destinations) { destination in
                 NavigationLink(value: destination.route) {
-                    DestinationRow(title: destination.title, icon: destination.systemImage)
-                        .overlay(alignment: .trailing) {
-                            if destination.route == .activity, activity.unreadCount > 0 {
-                                Image(systemName: "circle.fill")
-                                    .font(.caption2)
-                                    .foregroundStyle(MarinerPalette.accent)
-                                    .padding(.trailing, 28)
-                                    .accessibilityHidden(true)
-                            }
-                        }
+                    DestinationRow(
+                        title: destination.title,
+                        icon: destination.systemImage,
+                        badgeCount: destination.route == .activity ? activity.unreadCount : 0
+                    )
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(accessibilityLabel(for: destination))

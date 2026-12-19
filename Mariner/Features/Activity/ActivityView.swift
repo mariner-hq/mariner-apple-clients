@@ -114,7 +114,7 @@ struct ActivityView: View {
                             Text(strings.activityLabel(for: entry))
                                 .font(.subheadline.weight(.semibold))
                                 .foregroundStyle(MarinerPalette.textFoam)
-                                .lineLimit(2)
+                                .fixedSize(horizontal: false, vertical: true)
                             if unread {
                                 Image(systemName: "circle.fill")
                                     .font(.caption2)
@@ -122,15 +122,9 @@ struct ActivityView: View {
                                     .accessibilityLabel(strings.activity.unread)
                             }
                         }
-                        if entry.createdAt == 0 {
-                            Text(strings.activity.now)
-                                .font(.caption)
-                                .foregroundStyle(MarinerPalette.textMuted)
-                        } else {
-                            Text(entry.createdDate, style: .relative)
-                                .font(.caption)
-                                .foregroundStyle(MarinerPalette.textMuted)
-                        }
+                        Text(entry.createdDate, style: .relative)
+                            .font(.caption)
+                            .foregroundStyle(MarinerPalette.textMuted)
                     }
                     Spacer(minLength: 0)
                 }
@@ -170,9 +164,9 @@ struct ActivityView: View {
         case .playback: "play.circle.fill"
         case .scan: "books.vertical.fill"
         case .download: "arrow.down.circle.fill"
-        case .favorite: "heart.fill"
+        case .party: "person.3.fill"
         case .enrich: "sparkles"
-        case .share: "square.and.arrow.up"
+        case .unknown: "bell.fill"
         }
     }
 }

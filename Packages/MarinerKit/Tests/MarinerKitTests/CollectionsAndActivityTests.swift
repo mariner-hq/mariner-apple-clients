@@ -100,7 +100,7 @@ struct CollectionsAndActivityTests {
         #expect(entry.kind == .scan)
     }
 
-    @Test("maps activity icons from the Web event catalog with a neutral fallback")
+    @Test("maps activity icons from the Web event catalog with useful fallbacks")
     func mapsActivityKinds() {
         let cases: [(String, ActivityKind)] = [
             ("stream.started", .playback),
@@ -114,9 +114,14 @@ struct CollectionsAndActivityTests {
             ("trickplay.generated", .enrich),
             ("trickplay.failed", .enrich),
             ("trickplay.batch_progress", .enrich),
-            ("settings.updated", .scan),
-            ("download.updated", .scan),
-            ("playback.first_light", .scan),
+            ("download.updated", .download),
+            ("party.ready", .party),
+            ("playback.first_light", .playback),
+            ("library.scan_02", .scan),
+            ("metadata.refresh", .enrich),
+            ("settings.updated", .unknown),
+            ("backup.created", .unknown),
+            ("custom.event", .unknown),
         ]
         for (event, kind) in cases {
             let entry = ActivityEntry(

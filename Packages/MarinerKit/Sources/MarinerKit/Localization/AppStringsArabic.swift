@@ -206,7 +206,6 @@ extension AppStrings {
             emptyTitle: "لا يوجد نشاط بعد",
             emptyMessage: "ستظهر هنا أحداث المكتبة والتشغيل والحساب.",
             markAllRead: "تعليم الكل كمقروء",
-            now: "الآن",
             unread: "غير مقروء",
             unreadCountOneFormat: "النشاط (غير المقروء: %d)",
             unreadCountFormat: "النشاط (غير المقروء: %d)"

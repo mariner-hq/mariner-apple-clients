@@ -1,15 +1,15 @@
 import Foundation
 
 /// Display category for an activity event, mirroring the Web feed's event
-/// catalog. Unknown event names use the neutral scan category so future server
-/// events never lose their icon.
+/// catalog with useful prefix fallbacks for unknown names and a neutral
+/// fallback so future server events never lose their icon.
 public enum ActivityKind: String, Sendable, Hashable {
     case playback
     case scan
     case download
-    case favorite
+    case party
     case enrich
-    case share
+    case unknown
 
     public init(eventName: String) {
         switch eventName {
@@ -21,7 +21,19 @@ public enum ActivityKind: String, Sendable, Hashable {
              "trickplay.generated", "trickplay.failed", "trickplay.batch_progress":
             self = .enrich
         default:
-            self = .scan
+            if eventName.hasPrefix("party") {
+                self = .party
+            } else if eventName.hasPrefix("download") {
+                self = .download
+            } else if eventName.hasPrefix("playback") || eventName.hasPrefix("stream") {
+                self = .playback
+            } else if eventName.hasPrefix("library") || eventName.hasPrefix("scan") {
+                self = .scan
+            } else if eventName.hasPrefix("metadata") || eventName.hasPrefix("enrich") {
+                self = .enrich
+            } else {
+                self = .unknown
+            }
         }
     }
 }

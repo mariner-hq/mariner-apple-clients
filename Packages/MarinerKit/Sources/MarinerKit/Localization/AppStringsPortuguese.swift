@@ -206,7 +206,6 @@ extension AppStrings {
             emptyTitle: "Ainda sem atividade",
             emptyMessage: "Eventos de biblioteca, reprodução e conta aparecerão aqui.",
             markAllRead: "Marcar tudo como lido",
-            now: "Agora mesmo",
             unread: "Não lido",
             unreadCountOneFormat: "Atividade (%d não lido)",
             unreadCountFormat: "Atividade (%d não lidos)"

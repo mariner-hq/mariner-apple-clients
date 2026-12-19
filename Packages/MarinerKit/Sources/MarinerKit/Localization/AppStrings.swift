@@ -191,7 +191,6 @@ public struct AppStrings: Sendable {
         public let emptyTitle: String
         public let emptyMessage: String
         public let markAllRead: String
-        public let now: String
         public let unread: String
         public let unreadCountOneFormat: String
         public let unreadCountFormat: String

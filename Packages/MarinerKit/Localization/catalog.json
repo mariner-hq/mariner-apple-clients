@@ -823,10 +823,6 @@
                 "Mark all read"
               ],
               [
-                "now",
-                "Just now"
-              ],
-              [
                 "unread",
                 "Unread"
               ],
@@ -2860,10 +2856,6 @@
               [
                 "markAllRead",
                 "Tout marquer comme lu"
-              ],
-              [
-                "now",
-                "À l'instant"
               ],
               [
                 "unread",
@@ -4901,10 +4893,6 @@
                 "Alle als gelesen markieren"
               ],
               [
-                "now",
-                "Gerade eben"
-              ],
-              [
                 "unread",
                 "Ungelesen"
               ],
@@ -6938,10 +6926,6 @@
               [
                 "markAllRead",
                 "تعليم الكل كمقروء"
-              ],
-              [
-                "now",
-                "الآن"
               ],
               [
                 "unread",
@@ -8979,10 +8963,6 @@
                 "Marcar todo como leído"
               ],
               [
-                "now",
-                "Ahora mismo"
-              ],
-              [
                 "unread",
                 "No leído"
               ],
@@ -11016,10 +10996,6 @@
               [
                 "markAllRead",
                 "Marcar tudo como lido"
-              ],
-              [
-                "now",
-                "Agora mesmo"
               ],
               [
                 "unread",

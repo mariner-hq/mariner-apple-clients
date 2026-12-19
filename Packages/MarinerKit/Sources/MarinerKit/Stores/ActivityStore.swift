@@ -19,10 +19,16 @@ public final class ActivityStore {
     public var loadMoreError: String? { loadState.loadMoreError }
     public var authExpired: Bool { loadState.authExpired }
 
+    private struct NewestBoundary: Sendable {
+        var createdAt: Int
+        var ids: Set<String>
+    }
+
     private let perPage: Int
     private var page = 0
     private var pagination = StorePagination()
-    @ObservationIgnored private var seenIDs: Set<String> = []
+    @ObservationIgnored private var boundary: NewestBoundary?
+    @ObservationIgnored private var loadWaiters: [UUID: CheckedContinuation<Void, Never>] = [:]
 
     public init(perPage: Int = 50) {
         self.perPage = perPage
@@ -33,7 +39,7 @@ public final class ActivityStore {
     }
 
     public var unreadCount: Int {
-        entries.reduce(0) { $0 + (unreadIDs.contains($1.id) ? 1 : 0) }
+        unreadIDs.count
     }
 
     public func isUnread(_ entry: ActivityEntry) -> Bool {
@@ -41,14 +47,20 @@ public final class ActivityStore {
     }
 
     /// Loads the first page when the shared store has no completed load yet.
-    /// Re-entering the screen after a successful load never repeats requests.
+    /// Re-entering the screen after a successful load never repeats requests;
+    /// an immediately reclaimed slot waits for a cancelled load to settle and
+    /// then recovers with a fresh request.
     public func loadIfNeeded(client: MarinerClient) async {
-        guard !hasLoaded, !isLoading else { return }
+        guard !hasLoaded, !Task.isCancelled else { return }
+        if isLoading {
+            await waitForActiveLoad()
+        }
+        guard !hasLoaded, !isLoading, !Task.isCancelled else { return }
         await load(client: client)
     }
 
     /// Replaces the first page with a fresh server read. Existing entries stay
-    /// visible on failure; newly seen IDs after the baseline become unread.
+    /// visible on failure; new arrivals after the baseline become unread.
     public func refresh(client: MarinerClient) async {
         await load(client: client)
     }
@@ -58,21 +70,23 @@ public final class ActivityStore {
         let outcome = await StoreOperation.cancellable {
             try await client.activityFeed(page: 0, perPage: perPage)
         }
-        if loadState.finishRequest(id), let response = outcome?.applyPrimary(to: &loadState) {
-            let responseIDs = Set(response.items.map(\.id))
-            if hasLoaded {
-                let arriving = responseIDs.subtracting(seenIDs)
-                unreadIDs.formIntersection(responseIDs)
-                unreadIDs.formUnion(arriving)
-            } else {
-                unreadIDs.removeAll()
+        if loadState.finishRequest(id) {
+            if let response = outcome?.applyPrimary(to: &loadState) {
+                if hasLoaded {
+                    unreadIDs.formUnion(arrivals(in: response.items).map(\.id))
+                } else {
+                    unreadIDs.removeAll()
+                }
+                updateBoundary(with: response.items)
+                var unique: [ActivityEntry] = []
+                StorePagination.appendUnique(response.items, to: &unique) { $0.id }
+                page = 0
+                entries = unique
+                total = response.total
+                hasLoaded = true
+                pagination.replace(count: response.items.count, total: response.total)
             }
-            seenIDs.formUnion(responseIDs)
-            page = 0
-            entries = response.items
-            total = response.total
-            hasLoaded = true
-            pagination.replace(count: entries.count, total: total)
+            notifyLoadFinished()
         }
     }
 
@@ -83,16 +97,61 @@ public final class ActivityStore {
             try await client.activityFeed(page: nextPage, perPage: perPage)
         }
         if loadState.finishRequest(id), let response = outcome?.applyLoadMore(to: &loadState) {
+            updateBoundary(with: response.items)
             page = nextPage
             StorePagination.appendUnique(response.items, to: &entries) { $0.id }
-            seenIDs.formUnion(response.items.map(\.id))
             pagination.advance(count: response.items.count, total: response.total)
-            total = response.items.isEmpty ? entries.count : response.total
+            total = response.total
         }
     }
 
     public func markAllRead() {
         guard !unreadIDs.isEmpty else { return }
         unreadIDs.removeAll()
+    }
+
+    private func arrivals(in items: [ActivityEntry]) -> [ActivityEntry] {
+        guard let boundary else { return items }
+        return items.filter { item in
+            if item.createdAt > boundary.createdAt { return true }
+            if item.createdAt == boundary.createdAt { return !boundary.ids.contains(item.id) }
+            return false
+        }
+    }
+
+    private func updateBoundary(with items: [ActivityEntry]) {
+        guard let newest = items.map(\.createdAt).max() else { return }
+        let newestIDs = Set(items.filter { $0.createdAt == newest }.map(\.id))
+        guard var current = boundary else {
+            boundary = NewestBoundary(createdAt: newest, ids: newestIDs)
+            return
+        }
+        if newest > current.createdAt {
+            boundary = NewestBoundary(createdAt: newest, ids: newestIDs)
+        } else if newest == current.createdAt {
+            current.ids.formUnion(newestIDs)
+            boundary = current
+        }
+    }
+
+    private func waitForActiveLoad() async {
+        guard isLoading else { return }
+        let waiter = UUID()
+        await withCheckedContinuation { continuation in
+            if isLoading {
+                loadWaiters[waiter] = continuation
+            } else {
+                continuation.resume()
+            }
+        }
+    }
+
+    private func notifyLoadFinished() {
+        guard !loadWaiters.isEmpty else { return }
+        let waiters = loadWaiters
+        loadWaiters.removeAll()
+        for continuation in waiters.values {
+            continuation.resume()
+        }
     }
 }
