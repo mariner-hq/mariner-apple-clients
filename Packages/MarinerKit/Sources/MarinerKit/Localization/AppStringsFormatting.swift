@@ -146,8 +146,41 @@ extension AppStrings {
         String(format: account.versionFormat, version)
     }
 
+    /// Localized watch-time hint such as "45m left" or "noch 45 Min.".
+    /// Minutes are already rounded up like the WebUI `Math.ceil(remaining / 60)`.
+    public func homeMinutesLeft(minutes: Int?) -> String? {
+        guard let minutes, minutes > 0 else { return nil }
+        let days = minutes / 1_440
+        let hours = (minutes % 1_440) / 60
+        let remaining = minutes % 60
+        let duration: String
+        if days > 0 {
+            duration = hours > 0
+                ? "\(days)\(home.durationDayUnit) \(hours)\(home.durationHourUnit)"
+                : "\(days)\(home.durationDayUnit)"
+        } else if hours > 0 {
+            duration = remaining > 0
+                ? "\(hours)\(home.durationHourUnit) \(remaining)\(home.durationMinuteUnit)"
+                : "\(hours)\(home.durationHourUnit)"
+        } else {
+            duration = "\(remaining)\(home.durationMinuteUnit)"
+        }
+        return String(format: home.minutesLeftFormat, duration)
+    }
+
+    /// Watch-together room host line with localized singular, dual, few,
+    /// many and hundred forms matching the WebUI `roomHost` copy.
     public func homeRoomHost(_ host: String, _ count: Int) -> String {
-        String(format: home.roomHostFormat, host, count)
+        if count == 1 { return String(format: home.roomHostOneFormat, host) }
+        if count == 2 { return String(format: home.roomHostTwoFormat, host) }
+        let remainder = abs(count % 100)
+        if (3...10).contains(remainder) {
+            return String(format: home.roomHostFewFormat, host, count)
+        }
+        if (11...99).contains(remainder) {
+            return String(format: home.roomHostFormat, host, count)
+        }
+        return String(format: home.roomHostHundredFormat, host, count)
     }
 
     public func downloadStatus(_ status: String) -> String {

@@ -70,7 +70,22 @@ extension AppStrings {
         watchTogether: "المشاهدة معًا",
         roomInvitation: "اجعلها ليلة سينما",
         openRoom: "فتح الغرفة",
-        roomHostFormat: "%@ · %d مشاهدين"
+        roomHostFormat: "%@ · %d مشاهدًا",
+        resume: "استئناف",
+        minutesLeftFormat: "بقي %@",
+        durationDayUnit: "ي",
+        durationHourUnit: "س",
+        durationMinuteUnit: "د",
+        emptyTitle: "مكتبتك بانتظارك",
+        emptyAskOwner: "عندما يضيف مالك الخادم مكتبة، ستظهر وسائطك هنا.",
+        emptyNoItemsTitle: "لا شيء هنا بعد",
+        emptyNoItems: "المكتبات جاهزة. شغّل فحصًا لعرض وسائطك هنا.",
+        emptyNoArtTitle: "لا شيء جاهز للعرض بعد",
+        emptyNoArtViewerBody: "المكتبات جاهزة، لكن لا يوجد ما يمكن عرضه على الشاشة الرئيسية بعد. لا تعرض صفوف الرئيسية إلا العناوين التي تمتلك أعمالًا فنية وعنوانًا صالحًا. اطلب من المسؤول التحقق من صحة الوسائط ومصادر البيانات الوصفية. تتضمن أعداد العناصر ملفات قد يخفيها حد المحتوى الخاص بك.",
+        roomHostOneFormat: "%@ · مشاهد واحد",
+        roomHostTwoFormat: "%@ · مشاهدان",
+        roomHostFewFormat: "%@ · %d مشاهدين",
+        roomHostHundredFormat: "%@ · %d مشاهد"
     )
 
     static let arabicLibraries = Libraries(

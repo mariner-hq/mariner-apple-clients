@@ -100,14 +100,22 @@ struct HomeView: View {
             )
             .padding(.top, 48)
         case let .loaded(feed):
-            HomeFeedView(
-                feed: feed,
-                client: client,
-                displayName: displayName,
-                discovery: partyDiscovery,
-                partyStore: partyStore,
-                partyDestination: $partyDestination
-            )
+            VStack(alignment: .leading, spacing: layout.density.sectionSpacing) {
+                if let refreshError = store.refreshError {
+                    MarinerInlineErrorView(message: refreshError) {
+                        Task { await store.refresh(client: client) }
+                    }
+                    .padding(.horizontal, layout.density.screenMargin)
+                }
+                HomeFeedView(
+                    feed: feed,
+                    client: client,
+                    displayName: displayName,
+                    discovery: partyDiscovery,
+                    partyStore: partyStore,
+                    partyDestination: $partyDestination
+                )
+            }
         }
     }
 }
@@ -115,15 +123,31 @@ struct HomeView: View {
 private struct HomeLoadingView: View {
     @MarinerStrings private var strings
     @Environment(\.marinerLayout) private var layout
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @Environment(\.cinemaViewportHeight) private var viewportHeight
+
+    private var spotlightHeight: CGFloat {
+        if layout.hero == .cinema && layout.chrome.showsBackdropArtwork {
+            return HomeCinemaStageMetrics.artHeight(
+                viewportHeight: viewportHeight,
+                isCompactHeight: verticalSizeClass == .compact,
+                usesRegularWidth: sizeClass == .regular
+            )
+        }
+        return layout.hero.spotlightHeight ?? 168
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: layout.density.detailSpacing) {
             if layout.hero.showsSpotlight {
                 LinearGradient(colors: [MarinerPalette.surfaceContainerHigh, MarinerPalette.background],
                                startPoint: .top, endPoint: .bottom)
-                    .frame(height: layout.hero.spotlightHeight ?? 168)
+                    .frame(height: spotlightHeight)
                     .overlay {
-                        ProgressView().tint(MarinerPalette.accent)
+                        ProgressView()
+                            .tint(MarinerPalette.accent)
+                            .accessibilityHidden(true)
                     }
             }
             Capsule()
@@ -147,7 +171,7 @@ private struct HomeLoadingView: View {
             .clipped()
 
         }
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel(strings.home.loadingAccessibility)
     }
 }
@@ -170,14 +194,6 @@ private struct HomeFeedView: View {
         sizeClass == .regular && !layout.cards.usesLandscapeAspect ? 156 : layout.cards.railCardWidth
     }
 
-    private func hasRows(in feed: HomeResponse) -> Bool {
-        !feed.continueWatching.isEmpty
-            || !feed.upNext.isEmpty
-            || !feed.featured.isEmpty
-            || !feed.favorites.isEmpty
-            || !feed.recentlyAdded.isEmpty
-    }
-
     var body: some View {
         let feed = feed.videoFeed
         let selection = feed.spotlight(at: Date())
@@ -192,7 +208,7 @@ private struct HomeFeedView: View {
             fullNavigation: navigation == .full
         )
         let showsTogether = together != .hidden
-        let showsRows = hasRows(in: feed)
+        let emptyState = feed.viewerEmptyState
         let cinematic = lead != nil && layout.hero == .cinema && layout.chrome.showsBackdropArtwork
         VStack(alignment: .leading, spacing: layout.density.sectionSpacing) {
             if !cinematic {
@@ -204,7 +220,8 @@ private struct HomeFeedView: View {
                     label: lead.label, title: lead.title, subtitle: lead.subtitle,
                     overview: lead.overview, artPath: lead.artPath,
                     progress: lead.progress, client: client,
-                    destination: lead.route, playableID: lead.playableID, duration: lead.duration
+                    destination: lead.route, playableID: lead.playableID,
+                    playTitle: lead.playTitle, duration: lead.duration
                 )
                 .overlay(alignment: .top) {
                     if cinematic { masthead(overArt: true) }
@@ -216,20 +233,10 @@ private struct HomeFeedView: View {
                     .padding(.horizontal, layout.density.screenMargin)
             }
 
-            if !feed.hasLibraries {
+            if let emptyState {
                 MarinerMessageView(
-                    title: strings.home.noLibrariesTitle,
-                    message: strings.home.noLibrariesMessage
-                )
-            } else if !feed.hasItems {
-                MarinerMessageView(
-                    title: strings.home.gettingReadyTitle,
-                    message: strings.home.gettingReadyMessage
-                )
-            } else if lead == nil && !showsRows && !showsTogether {
-                MarinerMessageView(
-                    title: strings.home.nothingTitle,
-                    message: strings.home.nothingMessage
+                    title: emptyState.title(in: strings),
+                    message: emptyState.message(in: strings)
                 )
             } else {
                 rows(feed, selection)
@@ -301,18 +308,25 @@ private struct HomeFeedView: View {
         return MediaFormatting.metadataLine(fields, locale: locale).trimmedNonEmpty
     }
 
+    private func resumeSubtitle(_ item: MediaItem) -> String? {
+        let minutesLeft = item.remainingMinutesRoundedUp.flatMap { strings.homeMinutesLeft(minutes: $0) }
+        let parts = [metadata(item), minutesLeft].compactMap { $0?.trimmedNonEmpty }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
     private func spotlight(_ selection: HomeSpotlight) -> SpotlightData? {
         switch selection {
         case let .resume(item):
             return SpotlightData(
                 label: strings.home.continueWatching,
                 title: item.displayTitle,
-                subtitle: metadata(item),
+                subtitle: resumeSubtitle(item),
                 overview: item.overview,
                 artPath: item.backdropUrl ?? item.posterUrl,
                 progress: item.progressFraction,
                 route: AppRoute(item: item),
                 playableID: item.missingSince == nil && item.albumId == nil ? item.id : nil,
+                playTitle: strings.home.resume,
                 duration: item.durationSeconds
             )
         case let .next(item):
@@ -445,6 +459,7 @@ private struct SpotlightData {
     let progress: Double?
     let route: AppRoute
     var playableID: String?
+    var playTitle: String?
     var duration: Double?
 }
 

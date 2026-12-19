@@ -261,6 +261,66 @@
               [
                 "roomHostFormat",
                 "%@ · %d viewers"
+              ],
+              [
+                "resume",
+                "Resume"
+              ],
+              [
+                "minutesLeftFormat",
+                "%@ left"
+              ],
+              [
+                "durationDayUnit",
+                "d"
+              ],
+              [
+                "durationHourUnit",
+                "h"
+              ],
+              [
+                "durationMinuteUnit",
+                "m"
+              ],
+              [
+                "emptyTitle",
+                "Your library is waiting"
+              ],
+              [
+                "emptyAskOwner",
+                "When the server owner adds a library, your media will show up here."
+              ],
+              [
+                "emptyNoItemsTitle",
+                "Nothing here yet"
+              ],
+              [
+                "emptyNoItems",
+                "Libraries are set up. Run a scan to see your media here."
+              ],
+              [
+                "emptyNoArtTitle",
+                "Nothing ready to show yet"
+              ],
+              [
+                "emptyNoArtViewerBody",
+                "Libraries are set up, but there is nothing ready to show on the home screen yet. Home rows only show titles with artwork and a usable title. Ask your admin to check media health and metadata providers. Item counts include files your content limit may hide."
+              ],
+              [
+                "roomHostOneFormat",
+                "%@ · 1 viewer"
+              ],
+              [
+                "roomHostTwoFormat",
+                "%@ · 2 viewers"
+              ],
+              [
+                "roomHostFewFormat",
+                "%@ · %d viewers"
+              ],
+              [
+                "roomHostHundredFormat",
+                "%@ · %d viewers"
               ]
             ]
           }
@@ -3771,6 +3831,66 @@
               ],
               [
                 "roomHostFormat",
+                "%@ · %d spectateurs"
+              ],
+              [
+                "resume",
+                "Reprendre"
+              ],
+              [
+                "minutesLeftFormat",
+                "Il reste %@"
+              ],
+              [
+                "durationDayUnit",
+                "j"
+              ],
+              [
+                "durationHourUnit",
+                "h"
+              ],
+              [
+                "durationMinuteUnit",
+                "min"
+              ],
+              [
+                "emptyTitle",
+                "Votre bibliothèque vous attend"
+              ],
+              [
+                "emptyAskOwner",
+                "Lorsque le propriétaire du serveur ajoutera une bibliothèque, vos médias apparaîtront ici."
+              ],
+              [
+                "emptyNoItemsTitle",
+                "Rien ici pour l'instant"
+              ],
+              [
+                "emptyNoItems",
+                "Les bibliothèques sont configurées. Lancez une analyse pour voir vos médias ici."
+              ],
+              [
+                "emptyNoArtTitle",
+                "Rien à afficher pour l'instant"
+              ],
+              [
+                "emptyNoArtViewerBody",
+                "Les bibliothèques sont configurées, mais rien n'est encore prêt à afficher sur l'écran d'accueil. Les rangées de l'accueil n'affichent que les titres disposant d'une illustration et d'un titre exploitable. Demandez à votre administrateur de vérifier l'état des médias et les fournisseurs de métadonnées. Les nombres d'éléments incluent les fichiers que votre limite de contenu peut masquer."
+              ],
+              [
+                "roomHostOneFormat",
+                "%@ · 1 spectateur"
+              ],
+              [
+                "roomHostTwoFormat",
+                "%@ · 2 spectateurs"
+              ],
+              [
+                "roomHostFewFormat",
+                "%@ · %d spectateurs"
+              ],
+              [
+                "roomHostHundredFormat",
                 "%@ · %d spectateurs"
               ]
             ]
@@ -7283,6 +7403,66 @@
               [
                 "roomHostFormat",
                 "%@ · %d Zuschauer"
+              ],
+              [
+                "resume",
+                "Fortsetzen"
+              ],
+              [
+                "minutesLeftFormat",
+                "noch %@"
+              ],
+              [
+                "durationDayUnit",
+                " T"
+              ],
+              [
+                "durationHourUnit",
+                " Std."
+              ],
+              [
+                "durationMinuteUnit",
+                " Min."
+              ],
+              [
+                "emptyTitle",
+                "Deine Mediathek wartet"
+              ],
+              [
+                "emptyAskOwner",
+                "Sobald der Serverbesitzer eine Mediathek hinzufügt, erscheinen deine Medien hier."
+              ],
+              [
+                "emptyNoItemsTitle",
+                "Hier ist noch nichts"
+              ],
+              [
+                "emptyNoItems",
+                "Mediatheken sind eingerichtet. Starte einen Scan, um deine Medien hier zu sehen."
+              ],
+              [
+                "emptyNoArtTitle",
+                "Noch nichts anzeigebereit"
+              ],
+              [
+                "emptyNoArtViewerBody",
+                "Mediatheken sind eingerichtet, aber auf der Startseite ist noch nichts anzeigebereit. Die Startzeilen zeigen nur Titel mit Artwork und einem brauchbaren Titel. Bitte deinen Administrator, Medienzustand und Metadatenquellen zu prüfen. Die Eintragszahlen enthalten auch Dateien, die deine Inhaltsgrenze ausblenden könnte."
+              ],
+              [
+                "roomHostOneFormat",
+                "%@ · 1 Zuschauer"
+              ],
+              [
+                "roomHostTwoFormat",
+                "%@ · 2 Zuschauer"
+              ],
+              [
+                "roomHostFewFormat",
+                "%@ · %d Zuschauer"
+              ],
+              [
+                "roomHostHundredFormat",
+                "%@ · %d Zuschauer"
               ]
             ]
           }
@@ -10793,7 +10973,67 @@
               ],
               [
                 "roomHostFormat",
+                "%@ · %d مشاهدًا"
+              ],
+              [
+                "resume",
+                "استئناف"
+              ],
+              [
+                "minutesLeftFormat",
+                "بقي %@"
+              ],
+              [
+                "durationDayUnit",
+                "ي"
+              ],
+              [
+                "durationHourUnit",
+                "س"
+              ],
+              [
+                "durationMinuteUnit",
+                "د"
+              ],
+              [
+                "emptyTitle",
+                "مكتبتك بانتظارك"
+              ],
+              [
+                "emptyAskOwner",
+                "عندما يضيف مالك الخادم مكتبة، ستظهر وسائطك هنا."
+              ],
+              [
+                "emptyNoItemsTitle",
+                "لا شيء هنا بعد"
+              ],
+              [
+                "emptyNoItems",
+                "المكتبات جاهزة. شغّل فحصًا لعرض وسائطك هنا."
+              ],
+              [
+                "emptyNoArtTitle",
+                "لا شيء جاهز للعرض بعد"
+              ],
+              [
+                "emptyNoArtViewerBody",
+                "المكتبات جاهزة، لكن لا يوجد ما يمكن عرضه على الشاشة الرئيسية بعد. لا تعرض صفوف الرئيسية إلا العناوين التي تمتلك أعمالًا فنية وعنوانًا صالحًا. اطلب من المسؤول التحقق من صحة الوسائط ومصادر البيانات الوصفية. تتضمن أعداد العناصر ملفات قد يخفيها حد المحتوى الخاص بك."
+              ],
+              [
+                "roomHostOneFormat",
+                "%@ · مشاهد واحد"
+              ],
+              [
+                "roomHostTwoFormat",
+                "%@ · مشاهدان"
+              ],
+              [
+                "roomHostFewFormat",
                 "%@ · %d مشاهدين"
+              ],
+              [
+                "roomHostHundredFormat",
+                "%@ · %d مشاهد"
               ]
             ]
           }
@@ -14305,6 +14545,66 @@
               [
                 "roomHostFormat",
                 "%@ · %d espectadores"
+              ],
+              [
+                "resume",
+                "Reanudar"
+              ],
+              [
+                "minutesLeftFormat",
+                "quedan %@"
+              ],
+              [
+                "durationDayUnit",
+                "d"
+              ],
+              [
+                "durationHourUnit",
+                "h"
+              ],
+              [
+                "durationMinuteUnit",
+                "min"
+              ],
+              [
+                "emptyTitle",
+                "Tu biblioteca te espera"
+              ],
+              [
+                "emptyAskOwner",
+                "Cuando el dueño del servidor añada una biblioteca, tus medios aparecerán aquí."
+              ],
+              [
+                "emptyNoItemsTitle",
+                "Aquí no hay nada todavía"
+              ],
+              [
+                "emptyNoItems",
+                "Las bibliotecas están configuradas: ejecuta un escaneo para ver tus medios aquí."
+              ],
+              [
+                "emptyNoArtTitle",
+                "Aún no hay nada listo para mostrar"
+              ],
+              [
+                "emptyNoArtViewerBody",
+                "Las bibliotecas están configuradas, pero todavía no hay nada listo para mostrar en la pantalla de inicio. Las filas de inicio solo muestran títulos con ilustración y un título utilizable. Pide a tu administrador que revise la salud de medios y los proveedores de metadatos. Los recuentos de elementos incluyen archivos que tu límite de contenido puede ocultar."
+              ],
+              [
+                "roomHostOneFormat",
+                "%@ · 1 espectador"
+              ],
+              [
+                "roomHostTwoFormat",
+                "%@ · 2 espectadores"
+              ],
+              [
+                "roomHostFewFormat",
+                "%@ · %d espectadores"
+              ],
+              [
+                "roomHostHundredFormat",
+                "%@ · %d espectadores"
               ]
             ]
           }
@@ -17815,6 +18115,66 @@
               ],
               [
                 "roomHostFormat",
+                "%@ · %d espectadores"
+              ],
+              [
+                "resume",
+                "Retomar"
+              ],
+              [
+                "minutesLeftFormat",
+                "%@ restantes"
+              ],
+              [
+                "durationDayUnit",
+                "d"
+              ],
+              [
+                "durationHourUnit",
+                "h"
+              ],
+              [
+                "durationMinuteUnit",
+                "min"
+              ],
+              [
+                "emptyTitle",
+                "Sua biblioteca está esperando"
+              ],
+              [
+                "emptyAskOwner",
+                "Quando o dono do servidor adicionar uma biblioteca, sua mídia aparecerá aqui."
+              ],
+              [
+                "emptyNoItemsTitle",
+                "Nada aqui ainda"
+              ],
+              [
+                "emptyNoItems",
+                "As bibliotecas estão configuradas. Execute uma varredura para ver sua mídia aqui."
+              ],
+              [
+                "emptyNoArtTitle",
+                "Nada pronto para mostrar ainda"
+              ],
+              [
+                "emptyNoArtViewerBody",
+                "As bibliotecas estão configuradas, mas ainda não há nada pronto para mostrar na tela inicial. As fileiras da tela inicial só mostram títulos com arte e um título utilizável. Peça ao administrador para verificar a saúde da mídia e os provedores de metadados. As contagens de itens incluem arquivos que seu limite de conteúdo pode ocultar."
+              ],
+              [
+                "roomHostOneFormat",
+                "%@ · 1 espectador"
+              ],
+              [
+                "roomHostTwoFormat",
+                "%@ · 2 espectadores"
+              ],
+              [
+                "roomHostFewFormat",
+                "%@ · %d espectadores"
+              ],
+              [
+                "roomHostHundredFormat",
                 "%@ · %d espectadores"
               ]
             ]

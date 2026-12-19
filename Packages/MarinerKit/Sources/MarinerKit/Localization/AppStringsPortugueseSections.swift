@@ -70,7 +70,22 @@ extension AppStrings {
         watchTogether: "Assistir juntos",
         roomInvitation: "Que tal uma noite de cinema?",
         openRoom: "Abrir sala",
-        roomHostFormat: "%@ · %d espectadores"
+        roomHostFormat: "%@ · %d espectadores",
+        resume: "Retomar",
+        minutesLeftFormat: "%@ restantes",
+        durationDayUnit: "d",
+        durationHourUnit: "h",
+        durationMinuteUnit: "min",
+        emptyTitle: "Sua biblioteca está esperando",
+        emptyAskOwner: "Quando o dono do servidor adicionar uma biblioteca, sua mídia aparecerá aqui.",
+        emptyNoItemsTitle: "Nada aqui ainda",
+        emptyNoItems: "As bibliotecas estão configuradas. Execute uma varredura para ver sua mídia aqui.",
+        emptyNoArtTitle: "Nada pronto para mostrar ainda",
+        emptyNoArtViewerBody: "As bibliotecas estão configuradas, mas ainda não há nada pronto para mostrar na tela inicial. As fileiras da tela inicial só mostram títulos com arte e um título utilizável. Peça ao administrador para verificar a saúde da mídia e os provedores de metadados. As contagens de itens incluem arquivos que seu limite de conteúdo pode ocultar.",
+        roomHostOneFormat: "%@ · 1 espectador",
+        roomHostTwoFormat: "%@ · 2 espectadores",
+        roomHostFewFormat: "%@ · %d espectadores",
+        roomHostHundredFormat: "%@ · %d espectadores"
     )
 
     static let portugueseLibraries = Libraries(

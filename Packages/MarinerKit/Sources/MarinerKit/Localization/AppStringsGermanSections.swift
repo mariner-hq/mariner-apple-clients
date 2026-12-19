@@ -70,7 +70,22 @@ extension AppStrings {
         watchTogether: "Zusammen schauen",
         roomInvitation: "Mach einen Filmabend daraus",
         openRoom: "Raum öffnen",
-        roomHostFormat: "%@ · %d Zuschauer"
+        roomHostFormat: "%@ · %d Zuschauer",
+        resume: "Fortsetzen",
+        minutesLeftFormat: "noch %@",
+        durationDayUnit: " T",
+        durationHourUnit: " Std.",
+        durationMinuteUnit: " Min.",
+        emptyTitle: "Deine Mediathek wartet",
+        emptyAskOwner: "Sobald der Serverbesitzer eine Mediathek hinzufügt, erscheinen deine Medien hier.",
+        emptyNoItemsTitle: "Hier ist noch nichts",
+        emptyNoItems: "Mediatheken sind eingerichtet. Starte einen Scan, um deine Medien hier zu sehen.",
+        emptyNoArtTitle: "Noch nichts anzeigebereit",
+        emptyNoArtViewerBody: "Mediatheken sind eingerichtet, aber auf der Startseite ist noch nichts anzeigebereit. Die Startzeilen zeigen nur Titel mit Artwork und einem brauchbaren Titel. Bitte deinen Administrator, Medienzustand und Metadatenquellen zu prüfen. Die Eintragszahlen enthalten auch Dateien, die deine Inhaltsgrenze ausblenden könnte.",
+        roomHostOneFormat: "%@ · 1 Zuschauer",
+        roomHostTwoFormat: "%@ · 2 Zuschauer",
+        roomHostFewFormat: "%@ · %d Zuschauer",
+        roomHostHundredFormat: "%@ · %d Zuschauer"
     )
 
     static let germanLibraries = Libraries(
