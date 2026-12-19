@@ -324,6 +324,9 @@ public struct AppStrings: Sendable {
         public let couldNotLoad: String
         public let emptyTitle: String
         public let emptyMessage: String
+        public let emptyAction: String
+        public let noMatchesTitle: String
+        public let noMatchesBody: String
     }
 
     public struct LibraryTypes: Sendable {
@@ -414,6 +417,79 @@ public struct AppStrings: Sendable {
         public let decadeFormat: String
         public let clearAll: String
         public let apply: String
+        public let sortPrimary: String
+        public let sortThenBy: String
+        public let sortAscending: String
+        public let sortDescending: String
+        public let addTiebreaker: String
+        public let removeSort: String
+        public let sortFieldTitle: String
+        public let sortFieldAdded: String
+        public let sortFieldUpdated: String
+        public let sortFieldYear: String
+        public let sortFieldReleaseDate: String
+        public let sortFieldRating: String
+        public let sortFieldPopularity: String
+        public let sortFieldMarinerScore: String
+        public let sortFieldRuntime: String
+        public let sortFieldSize: String
+        public let sortFieldEpisodeCount: String
+        public let sortFieldSeasonCount: String
+        public let sortFieldNextAirDate: String
+        public let appliedCountFormat: String
+        public let matchConjunction: String
+        public let matchAll: String
+        public let matchAny: String
+        public let noFilters: String
+        public let filterMetadata: String
+        public let filterGenre: String
+        public let filterYear: String
+        public let filterRating: String
+        public let filterMarinerScore: String
+        public let marinerScoreMin: String
+        public let marinerScoreMax: String
+        public let filterContentRating: String
+        public let filterLibrary: String
+        public let filterPerson: String
+        public let filterPersonPlaceholder: String
+        public let filterProviderScore: String
+        public let filterMore: String
+        public let filterTitle: String
+        public let filterTitleValue: String
+        public let filterCompany: String
+        public let filterCompanyValue: String
+        public let filterNetwork: String
+        public let filterNetworkValue: String
+        public let filterLanguage: String
+        public let filterLanguageValue: String
+        public let filterCountry: String
+        public let filterCountryValue: String
+        public let filterUnmatched: String
+        public let filterMatchedOrArt: String
+        public let scoreMetricLabel: String
+        public let scoreThresholdLabel: String
+        public let scoreProviderTmdb: String
+        public let scoreProviderTvdb: String
+        public let scoreMetricUser: String
+        public let scoreMetricCritic: String
+        public let scoreMetricPopularity: String
+        public let rangeFrom: String
+        public let rangeTo: String
+        public let min: String
+        public let max: String
+        public let filterGenericChipFormat: String
+        public let filterTitleChipFormat: String
+        public let filterYearFromFormat: String
+        public let filterYearToFormat: String
+        public let filterRatingMinFormat: String
+        public let filterRatingMaxFormat: String
+        public let filterProviderScoreChipFormat: String
+        public let removeFilterNamedFormat: String
+        public let validationNumberFormat: String
+        public let validationWholeNumberFormat: String
+        public let validationRangeFormat: String
+        public let validationProviderScore: String
+        public let validationGeneric: String
     }
 
     public struct Detail: Sendable {
@@ -596,6 +672,14 @@ public struct AppStrings: Sendable {
         public let subtitleUnsupportedHint: String
     }
 
+    public struct ItemActions: Sendable {
+        public let play: String
+        public let download: String
+        public let moreActionsFormat: String
+        public let downloadNamedFormat: String
+        public let addToCollectionNamedFormat: String
+    }
+
     public struct Errors: Sendable {
         public let invalidServerAddress: String
         public let invalidResponse: String
@@ -673,212 +757,7 @@ public struct AppStrings: Sendable {
     public let errors: Errors
     public let activityEvents: ActivityEvents
     public let subtitles: Subtitles
-
-    public func welcome(_ name: String) -> String {
-        String(format: home.welcomeBackFormat, name)
-    }
-
-    public func seasonNumber(_ number: Int) -> String {
-        String(format: common.seasonNumberFormat, number)
-    }
-
-    public func itemCount(_ count: Int) -> String {
-        String(format: count == 1 ? libraries.itemCountOne : libraries.itemCountMany, count)
-    }
-
-    public func titlesCount(_ count: Int) -> String {
-        String(format: count == 1 ? browse.itemCountOne : browse.itemCountMany, count)
-    }
-
-    public func showCount(_ count: Int) -> String {
-        String(format: count == 1 ? libraries.showsCountOne : libraries.showsCountMany, count)
-    }
-
-    public func loadingLibrary(_ name: String) -> String {
-        String(format: browse.loadingFormat, name)
-    }
-
-    public func playNamed(_ title: String) -> String {
-        String(format: detail.playNamedFormat, title)
-    }
-
-    public func openDetails(_ title: String) -> String {
-        String(format: detail.detailsNamedFormat, title)
-    }
-
-    public func seasonsCount(_ count: Int) -> String {
-        String(format: count == 1 ? detail.seasonsCountOne : detail.seasonsCountMany, count)
-    }
-
-    public func episodesCount(_ count: Int) -> String {
-        String(format: count == 1 ? detail.episodesCountOne : detail.episodesCountMany, count)
-    }
-
-    public func episodeNumber(_ number: Int) -> String {
-        String(format: detail.episodeNumberFormat, number)
-    }
-
-    public func episodeNumber(_ number: Int, locale: Locale) -> String {
-        let localized = localizedInteger(number, locale: locale)
-        return detail.episodeNumberFormat.replacingOccurrences(of: "%d", with: localized)
-    }
-
-    public func episodeCode(season: Int, episode: Int, locale: Locale) -> String {
-        String(
-            format: detail.episodeCodeFormat,
-            localizedInteger(season, locale: locale),
-            localizedInteger(episode, locale: locale)
-        )
-    }
-
-    private func localizedInteger(_ value: Int, locale: Locale) -> String {
-        value.formatted(.number.grouping(.never).locale(locale))
-    }
-
-    public func playbackMode(_ label: String) -> String {
-        String(format: player.playbackModeFormat, label)
-    }
-
-    public func chapterNumber(_ number: Int) -> String {
-        String(format: player.chapterNumberFormat, number)
-    }
-
-    public func chapterNumber(_ number: Int, locale: Locale) -> String {
-        let localized = localizedInteger(number, locale: locale)
-        return player.chapterNumberFormat.replacingOccurrences(of: "%d", with: localized)
-    }
-
-    public func audioOptionNumber(_ number: Int, locale: Locale) -> String {
-        let localized = localizedInteger(number, locale: locale)
-        return player.audioOptionNumberFormat.replacingOccurrences(of: "%d", with: localized)
-    }
-
-    public func playbackSpeedValue(_ value: String) -> String {
-        String(format: player.playbackSpeedFormat, value)
-    }
-
-    public func qualityUpTo(_ label: String) -> String {
-        String(format: player.qualityUpToFormat, label)
-    }
-
-    public func qualityPreferredBitrate(_ value: String) -> String {
-        String(format: player.qualityPreferredBitrateFormat, value)
-    }
-
-    public func subtitleSyncHint(_ offset: String) -> String {
-        String(format: player.subtitleSyncHintFormat, offset)
-    }
-
-    public func subtitleOffset(_ value: String) -> String {
-        String(format: player.subtitleOffsetFormat, value)
-    }
-
-    public func removeTrack(_ label: String) -> String {
-        String(format: subtitles.removeTrackFormat, label)
-    }
-
-    public func selected(_ name: String) -> String {
-        String(format: common.selectedFormat, name)
-    }
-
-    public func requestFailed(status: Int) -> String {
-        String(format: errors.requestFailedFormat, status)
-    }
-
-    public func keychainSave(status: Int32) -> String {
-        String(format: errors.keychainSaveFormat, Int(status))
-    }
-
-    public func version(_ version: String) -> String {
-        String(format: account.versionFormat, version)
-    }
-
-    public func creditCount(_ count: Int) -> String {
-        String(format: count == 1 ? people.creditCountOne : people.creditCountMany, count)
-    }
-
-    public func suggestion(_ text: String) -> String {
-        String(format: search.suggestionFormat, text)
-    }
-
-    public func searchResultCount(_ count: Int) -> String {
-        String(format: count == 1 ? search.resultCountOne : search.resultCountMany, count)
-    }
-
-    public func searchTabEmptyTitle(_ label: String) -> String {
-        String(format: search.tabEmptyTitleFormat, label)
-    }
-
-    public func searchTabEmptyYetTitle(_ label: String) -> String {
-        String(format: search.tabEmptyYetTitleFormat, label)
-    }
-
-    public func searchPeopleMatched(_ count: Int) -> String {
-        String(format: count == 1 ? search.noMediaFoundBodyOne : search.noMediaFoundBodyMany, count)
-    }
-
-    public func partySeatsReady(_ ready: Int, _ present: Int) -> String {
-        String(format: party.seatsReadyFormat, ready, present)
-    }
-
-    public func partyWatching(_ count: Int) -> String {
-        String(format: party.watchingFormat, count)
-    }
-
-    public func partyStartedBy(_ name: String) -> String {
-        String(format: party.startedByFormat, name)
-    }
-
-    public func partyJoinWatching(_ count: Int) -> String {
-        String(format: party.joinWatchingFormat, count)
-    }
-
-    public func homeRoomHost(_ host: String, _ count: Int) -> String {
-        String(format: home.roomHostFormat, host, count)
-    }
-
-    public func downloadStatus(_ status: String) -> String {
-        switch status {
-        case "queued": downloads.statusQueued
-        case "waiting": downloads.statusWaiting
-        case "preparing": downloads.statusPreparing
-        case "ready": downloads.statusReady
-        case "failed": downloads.statusFailed
-        case "cancelled": downloads.statusCancelled
-        default: status.capitalized
-        }
-    }
-
-    public func downloadTierOption(_ tier: DownloadTier) -> String {
-        String(format: downloads.tierOptionFormat, tier.name, tier.resolutionLabel, tier.videoBitrateKbps)
-    }
-
-    public func downloadCodecLabel(_ codec: DownloadCodec) -> String {
-        codec.isH264
-            ? downloads.codecH264
-            : String(format: downloads.codecOtherFormat, codec.label)
-    }
-
-    public func downloadEstimatedSize(_ size: String) -> String {
-        String(format: downloads.estimatedFormat, size)
-    }
-
-    public func downloadExpiresOn(_ date: String) -> String {
-        String(format: downloads.expiresOnFormat, date)
-    }
-
-    public func downloadDeleteTitle(_ title: String) -> String {
-        String(format: downloads.deleteTitleFormat, title)
-    }
-
-    public func profileKind(_ rawKind: String) -> String {
-        switch rawKind {
-        case "standard": account.kindStandard
-        case "kid": account.kindKid
-        case "grandparent": account.kindGrandparent
-        default: rawKind.capitalized
-        }
-    }
+    public let itemActions: ItemActions
 
     public static func forLocale(_ locale: AppLocale) -> AppStrings {
         switch locale {

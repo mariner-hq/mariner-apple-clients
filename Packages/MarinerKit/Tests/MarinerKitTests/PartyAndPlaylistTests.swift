@@ -117,3 +117,65 @@ struct PartyAndPlaylistTests {
         }
     }
 }
+
+@Suite("Saved rule preservation")
+struct SavedRulePreservationTests {
+    private let decoder: JSONDecoder = {
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        return decoder
+    }()
+
+    @Test("editing absorbed rules preserves unknown, OR, malformed and duplicate rules")
+    func preservesUnknownRules() throws {
+        let json = """
+        {"id":"p","name":"Films","sorts":"provider_score_desc,runtime_asc,title_asc",
+         "rules":{"kind":"group","conjunction":"and","children":[
+           {"kind":"clause","field":"provider_score","operator":"lte","value":{"type":"provider_score","value":{"provider":"tvdb","metric":"popularity","threshold":70}}},
+           {"kind":"clause","field":"kind","operator":"eq","value":{"type":"text","value":"movie"}},
+           {"kind":"clause","field":"rating","operator":"lte","value":{"type":"number","value":9}},
+           {"kind":"clause","field":"future_field","operator":"eq","value":{"type":"text","value":"keep"}},
+           {"kind":"group","conjunction":"or","children":[
+             {"kind":"clause","field":"rating","operator":"gte","value":{"type":"float","value":8.5}},
+             {"kind":"clause","field":"watched","operator":"eq","value":{"type":"bool","value":true}}
+           ]},
+           {"kind":"clause","field":"provider_score","operator":"gte","value":{"type":"provider_score","value":{"provider":"tmdb","metric":"unknown_metric","threshold":80}}},
+           {"kind":"clause","field":"kind","operator":"in","value":{"type":"text_list","value":["movie","tv"]}}
+         ]}}
+        """
+        let playlist = try decoder.decode(SmartPlaylist.self, from: Data(json.utf8))
+        var draft = SmartPlaylistDraft(playlist)
+        #expect(draft.filter.providerScore == BrowseProviderScoreFilter(
+            provider: "tvdb",
+            metric: "popularity",
+            threshold: 70,
+            op: .lte
+        ))
+        #expect(draft.filter.kind == "movie")
+        #expect(draft.filter.ratingMax == 9)
+        #expect(draft.filter.kinds.isEmpty)
+        #expect(draft.retainedRuleCount == 4)
+        #expect(draft.rules == playlist.rules)
+        #expect(draft.sorts == ["provider_score_desc", "runtime_asc", "title_asc"])
+
+        draft.filter.watched = false
+        let children = BrowseFilter.conjuncts(draft.rules)
+        #expect(children.count == 4 + draft.filter.clauseCount)
+        let originalChildren = BrowseFilter.conjuncts(playlist.rules)
+        #expect(children[0] == originalChildren[3])
+        #expect(children[1] == originalChildren[4])
+        #expect(children[2] == originalChildren[5])
+        #expect(children[3] == originalChildren[6])
+        let watchedClause = try #require(BrowseFilter(watched: false).node?.jsonValue)
+        #expect(children.contains(watchedClause))
+        #expect(draft.rules != playlist.rules)
+
+        draft.filter = BrowseFilter()
+        let retainedOnly = BrowseFilter.conjuncts(draft.rules)
+        #expect(retainedOnly.count == 4)
+        #expect(retainedOnly[0] == originalChildren[3])
+        #expect(retainedOnly[1] == originalChildren[4])
+        #expect(retainedOnly[2] == originalChildren[5])
+        #expect(retainedOnly[3] == originalChildren[6])
+    }
+}

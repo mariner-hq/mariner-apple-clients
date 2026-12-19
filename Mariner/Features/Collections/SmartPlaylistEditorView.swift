@@ -109,7 +109,7 @@ struct SmartPlaylistEditorView: View {
             }
         }
         .sheet(isPresented: $showFilters) {
-            BrowseFilterSheet(filter: draft.filter) { updated in
+            BrowseFilterSheet(filter: draft.filter, client: client) { updated in
                 draft.filter = updated
             }
         }
@@ -127,31 +127,11 @@ struct SmartPlaylistEditorView: View {
     }
 
     private var filterSummary: String {
-        let filter = draft.filter
         var parts: [String] = []
         if draft.retainedRuleCount > 0 {
             parts.append("\(strings.browse.filters): \(draft.retainedRuleCount)")
         }
-        if let kind = filter.kind {
-            switch kind {
-            case "movie": parts.append(strings.libraryTypes.movie)
-            case "tv": parts.append(strings.libraryTypes.tv)
-            case "music": parts.append(strings.libraryTypes.music)
-            default: parts.append(kind.capitalized)
-            }
-        }
-        if let watched = filter.watched {
-            parts.append(watched ? strings.browse.watched : strings.browse.unwatched)
-        }
-        if let days = filter.addedWithinDays {
-            parts.append(String(format: strings.browse.daysFormat, days))
-        }
-        if let rating = filter.minimumRating {
-            parts.append(String(format: strings.browse.ratingFormat, rating))
-        }
-        if let year = filter.minimumYear {
-            parts.append(String(format: strings.browse.decadeFormat, year))
-        }
+        parts.append(contentsOf: draft.filter.summaryLabels(strings: strings))
         return parts.isEmpty ? strings.browse.all : parts.joined(separator: " · ")
     }
 

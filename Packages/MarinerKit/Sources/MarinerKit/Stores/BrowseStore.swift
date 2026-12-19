@@ -11,7 +11,7 @@ public final class BrowseStore {
     /// Immutable surface constraint (for example a Movies/TV section's pinned
     /// kind membership) combined with the viewer's editable `filter`.
     public let baseFilter: BrowseFilterNode?
-    public private(set) var sort: BrowseSort
+    public private(set) var sorts: [BrowseSort]
     public private(set) var filter: BrowseFilter
     public private(set) var items: [LibraryEntry] = []
     public private(set) var total = 0
@@ -28,6 +28,11 @@ public final class BrowseStore {
     private let pageSize: Int
     private var pagination = StorePagination()
 
+    /// Primary sort compatibility view; the full ordered list is `sorts`.
+    public var sort: BrowseSort { sorts.first ?? .titleAsc }
+
+    public var appliedFilterCount: Int { filter.clauseCount }
+
     public init(
         scope: BrowseScope,
         sort: BrowseSort = .titleAsc,
@@ -36,10 +41,28 @@ public final class BrowseStore {
         pageSize: Int = 40
     ) {
         self.scope = scope
-        self.sort = sort
+        self.sorts = [sort]
         self.filter = filter
         self.baseFilter = baseFilter
         self.pageSize = pageSize
+    }
+
+    public convenience init(
+        scope: BrowseScope,
+        sorts: [BrowseSort],
+        filter: BrowseFilter = BrowseFilter(),
+        baseFilter: BrowseFilterNode? = nil,
+        pageSize: Int = 40
+    ) {
+        let normalized = BrowseSort.normalized(sorts, fallback: .titleAsc)
+        self.init(
+            scope: scope,
+            sort: normalized[0],
+            filter: filter,
+            baseFilter: baseFilter,
+            pageSize: pageSize
+        )
+        self.sorts = normalized
     }
 
     /// The complete server filter tree: the pinned surface clause first, then
@@ -69,7 +92,7 @@ public final class BrowseStore {
         guard let id = loadState.startRequest() else { return }
         let outcome = await StoreOperation.cancellable {
             try await client.browse(
-                BrowseRequest(scope: scope, sorts: [sort], limit: pageSize, filter: effectiveFilter)
+                BrowseRequest(scope: scope, sorts: sorts, limit: pageSize, filter: effectiveFilter)
             )
         }
         if loadState.finishRequest(id), let page = outcome?.applyPrimary(to: &loadState) {
@@ -82,8 +105,19 @@ public final class BrowseStore {
     }
 
     public func setSort(_ newSort: BrowseSort, client: MarinerClient) async {
-        guard newSort != sort, !Task.isCancelled else { return }
-        sort = newSort
+        guard !Task.isCancelled else { return }
+        let updated = BrowseSort.normalized([newSort] + sorts.dropFirst(), fallback: .titleAsc)
+        guard updated != sorts else { return }
+        sorts = updated
+        resetListing()
+        await load(client: client)
+    }
+
+    public func setSorts(_ newSorts: [BrowseSort], client: MarinerClient) async {
+        guard !Task.isCancelled else { return }
+        let updated = BrowseSort.normalized(newSorts, fallback: .titleAsc)
+        guard updated != sorts else { return }
+        sorts = updated
         resetListing()
         await load(client: client)
     }
@@ -108,7 +142,7 @@ public final class BrowseStore {
 
         let request = BrowseRequest(
             scope: scope,
-            sorts: [sort],
+            sorts: sorts,
             cursor: nextCursor,
             offset: nextCursor == nil ? pagination.offset : nil,
             limit: pageSize,

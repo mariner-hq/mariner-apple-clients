@@ -294,22 +294,22 @@
                 "itemCountMany",
                 "%d items"
               ],
-                [
-                  "browseAll",
-                  "Browse library"
-                ],
-                [
-                  "switcherLabel",
-                  "Choose a library"
-                ],
-                [
-                  "showsCountOne",
-                  "1 show"
-                ],
-                [
-                  "showsCountMany",
-                  "%d shows"
-                ]
+              [
+                "browseAll",
+                "Browse library"
+              ],
+              [
+                "switcherLabel",
+                "Choose a library"
+              ],
+              [
+                "showsCountOne",
+                "1 show"
+              ],
+              [
+                "showsCountMany",
+                "%d shows"
+              ]
             ]
           }
         ],
@@ -441,6 +441,298 @@
               [
                 "apply",
                 "Apply"
+              ],
+              [
+                "sortPrimary",
+                "Sort by"
+              ],
+              [
+                "sortThenBy",
+                "Then by"
+              ],
+              [
+                "sortAscending",
+                "Ascending"
+              ],
+              [
+                "sortDescending",
+                "Descending"
+              ],
+              [
+                "addTiebreaker",
+                "Add tiebreaker"
+              ],
+              [
+                "removeSort",
+                "Remove sort"
+              ],
+              [
+                "sortFieldTitle",
+                "Title"
+              ],
+              [
+                "sortFieldAdded",
+                "Date added"
+              ],
+              [
+                "sortFieldUpdated",
+                "Recently updated"
+              ],
+              [
+                "sortFieldYear",
+                "Year"
+              ],
+              [
+                "sortFieldReleaseDate",
+                "Release date"
+              ],
+              [
+                "sortFieldRating",
+                "Rating"
+              ],
+              [
+                "sortFieldPopularity",
+                "Popularity"
+              ],
+              [
+                "sortFieldMarinerScore",
+                "Mariner score"
+              ],
+              [
+                "sortFieldRuntime",
+                "Runtime"
+              ],
+              [
+                "sortFieldSize",
+                "File size"
+              ],
+              [
+                "sortFieldEpisodeCount",
+                "Episode count"
+              ],
+              [
+                "sortFieldSeasonCount",
+                "Season count"
+              ],
+              [
+                "sortFieldNextAirDate",
+                "Next air date"
+              ],
+              [
+                "appliedCountFormat",
+                "%d active"
+              ],
+              [
+                "matchConjunction",
+                "Match"
+              ],
+              [
+                "matchAll",
+                "Match all"
+              ],
+              [
+                "matchAny",
+                "Match any"
+              ],
+              [
+                "noFilters",
+                "No filters yet."
+              ],
+              [
+                "filterMetadata",
+                "Metadata"
+              ],
+              [
+                "filterGenre",
+                "Genre"
+              ],
+              [
+                "filterYear",
+                "Year"
+              ],
+              [
+                "filterRating",
+                "Rating"
+              ],
+              [
+                "filterMarinerScore",
+                "Mariner score"
+              ],
+              [
+                "marinerScoreMin",
+                "Min score"
+              ],
+              [
+                "marinerScoreMax",
+                "Max score"
+              ],
+              [
+                "filterContentRating",
+                "Content rating"
+              ],
+              [
+                "filterLibrary",
+                "Library"
+              ],
+              [
+                "filterPerson",
+                "Person"
+              ],
+              [
+                "filterPersonPlaceholder",
+                "Search people"
+              ],
+              [
+                "filterProviderScore",
+                "Provider score"
+              ],
+              [
+                "filterMore",
+                "Studio & origin"
+              ],
+              [
+                "filterTitle",
+                "Title"
+              ],
+              [
+                "filterTitleValue",
+                "Title contains"
+              ],
+              [
+                "filterCompany",
+                "Studio"
+              ],
+              [
+                "filterCompanyValue",
+                "Studio name"
+              ],
+              [
+                "filterNetwork",
+                "Network"
+              ],
+              [
+                "filterNetworkValue",
+                "Network name"
+              ],
+              [
+                "filterLanguage",
+                "Language"
+              ],
+              [
+                "filterLanguageValue",
+                "e.g. en"
+              ],
+              [
+                "filterCountry",
+                "Country"
+              ],
+              [
+                "filterCountryValue",
+                "e.g. US"
+              ],
+              [
+                "filterUnmatched",
+                "Unmatched without artwork"
+              ],
+              [
+                "filterMatchedOrArt",
+                "Has a provider or artwork"
+              ],
+              [
+                "scoreMetricLabel",
+                "Metric"
+              ],
+              [
+                "scoreThresholdLabel",
+                "Minimum"
+              ],
+              [
+                "scoreProviderTmdb",
+                "TMDb"
+              ],
+              [
+                "scoreProviderTvdb",
+                "TVDb"
+              ],
+              [
+                "scoreMetricUser",
+                "User rating"
+              ],
+              [
+                "scoreMetricCritic",
+                "Critic rating"
+              ],
+              [
+                "scoreMetricPopularity",
+                "Popularity"
+              ],
+              [
+                "rangeFrom",
+                "From"
+              ],
+              [
+                "rangeTo",
+                "To"
+              ],
+              [
+                "min",
+                "Min"
+              ],
+              [
+                "max",
+                "Max"
+              ],
+              [
+                "filterGenericChipFormat",
+                "%@: %@"
+              ],
+              [
+                "filterTitleChipFormat",
+                "Title contains “%@”"
+              ],
+              [
+                "filterYearFromFormat",
+                "Year ≥ %d"
+              ],
+              [
+                "filterYearToFormat",
+                "Year ≤ %d"
+              ],
+              [
+                "filterRatingMinFormat",
+                "Rating ≥ %@"
+              ],
+              [
+                "filterRatingMaxFormat",
+                "Rating ≤ %@"
+              ],
+              [
+                "filterProviderScoreChipFormat",
+                "Score: %@"
+              ],
+              [
+                "removeFilterNamedFormat",
+                "Remove filter: %@"
+              ],
+              [
+                "validationNumberFormat",
+                "Enter a valid number for %@."
+              ],
+              [
+                "validationWholeNumberFormat",
+                "Enter a whole number for %@."
+              ],
+              [
+                "validationRangeFormat",
+                "Enter a value between 0 and 100 for %@."
+              ],
+              [
+                "validationProviderScore",
+                "Enter a provider, metric and score between 0 and 100."
+              ],
+              [
+                "validationGeneric",
+                "This filter value is not valid."
               ]
             ]
           }
@@ -841,6 +1133,18 @@
               [
                 "emptyMessage",
                 "Tap the heart on a title to add it here."
+              ],
+              [
+                "emptyAction",
+                "Browse the library"
+              ],
+              [
+                "noMatchesTitle",
+                "No favorites match"
+              ],
+              [
+                "noMatchesBody",
+                "Try removing a filter or two."
               ]
             ]
           }
@@ -2476,6 +2780,34 @@
               ]
             ]
           }
+        ],
+        [
+          "itemActions",
+          {
+            "type": "ItemActions",
+            "fields": [
+              [
+                "play",
+                "Play"
+              ],
+              [
+                "download",
+                "Download"
+              ],
+              [
+                "moreActionsFormat",
+                "More actions for %@"
+              ],
+              [
+                "downloadNamedFormat",
+                "Download %@"
+              ],
+              [
+                "addToCollectionNamedFormat",
+                "Add %@ to a collection"
+              ]
+            ]
+          }
         ]
       ]
     },
@@ -2773,22 +3105,22 @@
                 "itemCountMany",
                 "%d éléments"
               ],
-                [
-                  "browseAll",
-                  "Parcourir la bibliothèque"
-                ],
-                [
-                  "switcherLabel",
-                  "Choisir une bibliothèque"
-                ],
-                [
-                  "showsCountOne",
-                  "1 série"
-                ],
-                [
-                  "showsCountMany",
-                  "%d séries"
-                ]
+              [
+                "browseAll",
+                "Parcourir la bibliothèque"
+              ],
+              [
+                "switcherLabel",
+                "Choisir une bibliothèque"
+              ],
+              [
+                "showsCountOne",
+                "1 série"
+              ],
+              [
+                "showsCountMany",
+                "%d séries"
+              ]
             ]
           }
         ],
@@ -2920,6 +3252,298 @@
               [
                 "apply",
                 "Appliquer"
+              ],
+              [
+                "sortPrimary",
+                "Trier par"
+              ],
+              [
+                "sortThenBy",
+                "Puis par"
+              ],
+              [
+                "sortAscending",
+                "Croissant"
+              ],
+              [
+                "sortDescending",
+                "Décroissant"
+              ],
+              [
+                "addTiebreaker",
+                "Ajouter un critère secondaire"
+              ],
+              [
+                "removeSort",
+                "Retirer le tri"
+              ],
+              [
+                "sortFieldTitle",
+                "Titre"
+              ],
+              [
+                "sortFieldAdded",
+                "Date d'ajout"
+              ],
+              [
+                "sortFieldUpdated",
+                "Mise à jour récente"
+              ],
+              [
+                "sortFieldYear",
+                "Année"
+              ],
+              [
+                "sortFieldReleaseDate",
+                "Date de sortie"
+              ],
+              [
+                "sortFieldRating",
+                "Note"
+              ],
+              [
+                "sortFieldPopularity",
+                "Popularité"
+              ],
+              [
+                "sortFieldMarinerScore",
+                "Score Mariner"
+              ],
+              [
+                "sortFieldRuntime",
+                "Durée"
+              ],
+              [
+                "sortFieldSize",
+                "Taille du fichier"
+              ],
+              [
+                "sortFieldEpisodeCount",
+                "Nombre d'épisodes"
+              ],
+              [
+                "sortFieldSeasonCount",
+                "Nombre de saisons"
+              ],
+              [
+                "sortFieldNextAirDate",
+                "Prochaine diffusion"
+              ],
+              [
+                "appliedCountFormat",
+                "%d actif(s)"
+              ],
+              [
+                "matchConjunction",
+                "Correspondance"
+              ],
+              [
+                "matchAll",
+                "Tout faire correspondre"
+              ],
+              [
+                "matchAny",
+                "Au moins un"
+              ],
+              [
+                "noFilters",
+                "Aucun filtre pour l'instant."
+              ],
+              [
+                "filterMetadata",
+                "Métadonnées"
+              ],
+              [
+                "filterGenre",
+                "Genre"
+              ],
+              [
+                "filterYear",
+                "Année"
+              ],
+              [
+                "filterRating",
+                "Note"
+              ],
+              [
+                "filterMarinerScore",
+                "Score Mariner"
+              ],
+              [
+                "marinerScoreMin",
+                "Score min"
+              ],
+              [
+                "marinerScoreMax",
+                "Score max"
+              ],
+              [
+                "filterContentRating",
+                "Classification"
+              ],
+              [
+                "filterLibrary",
+                "Bibliothèque"
+              ],
+              [
+                "filterPerson",
+                "Personne"
+              ],
+              [
+                "filterPersonPlaceholder",
+                "Rechercher des personnes"
+              ],
+              [
+                "filterProviderScore",
+                "Score du fournisseur"
+              ],
+              [
+                "filterMore",
+                "Studio et origine"
+              ],
+              [
+                "filterTitle",
+                "Titre"
+              ],
+              [
+                "filterTitleValue",
+                "Le titre contient"
+              ],
+              [
+                "filterCompany",
+                "Studio"
+              ],
+              [
+                "filterCompanyValue",
+                "Nom du studio"
+              ],
+              [
+                "filterNetwork",
+                "Chaîne"
+              ],
+              [
+                "filterNetworkValue",
+                "Nom de la chaîne"
+              ],
+              [
+                "filterLanguage",
+                "Langue"
+              ],
+              [
+                "filterLanguageValue",
+                "ex. en"
+              ],
+              [
+                "filterCountry",
+                "Pays"
+              ],
+              [
+                "filterCountryValue",
+                "ex. US"
+              ],
+              [
+                "filterUnmatched",
+                "Non associés sans illustration"
+              ],
+              [
+                "filterMatchedOrArt",
+                "A un fournisseur ou une illustration"
+              ],
+              [
+                "scoreMetricLabel",
+                "Critère"
+              ],
+              [
+                "scoreThresholdLabel",
+                "Minimum"
+              ],
+              [
+                "scoreProviderTmdb",
+                "TMDb"
+              ],
+              [
+                "scoreProviderTvdb",
+                "TVDb"
+              ],
+              [
+                "scoreMetricUser",
+                "Note utilisateur"
+              ],
+              [
+                "scoreMetricCritic",
+                "Note des critiques"
+              ],
+              [
+                "scoreMetricPopularity",
+                "Popularité"
+              ],
+              [
+                "rangeFrom",
+                "De"
+              ],
+              [
+                "rangeTo",
+                "À"
+              ],
+              [
+                "min",
+                "Min"
+              ],
+              [
+                "max",
+                "Max"
+              ],
+              [
+                "filterGenericChipFormat",
+                "%@ : %@"
+              ],
+              [
+                "filterTitleChipFormat",
+                "Titre contient « %@ »"
+              ],
+              [
+                "filterYearFromFormat",
+                "Année ≥ %d"
+              ],
+              [
+                "filterYearToFormat",
+                "Année ≤ %d"
+              ],
+              [
+                "filterRatingMinFormat",
+                "Note ≥ %@"
+              ],
+              [
+                "filterRatingMaxFormat",
+                "Note ≤ %@"
+              ],
+              [
+                "filterProviderScoreChipFormat",
+                "Score : %@"
+              ],
+              [
+                "removeFilterNamedFormat",
+                "Retirer le filtre : %@"
+              ],
+              [
+                "validationNumberFormat",
+                "Saisissez un nombre valide pour %@."
+              ],
+              [
+                "validationWholeNumberFormat",
+                "Saisissez un nombre entier pour %@."
+              ],
+              [
+                "validationRangeFormat",
+                "Saisissez une valeur entre 0 et 100 pour %@."
+              ],
+              [
+                "validationProviderScore",
+                "Saisissez un fournisseur, un critère et un score entre 0 et 100."
+              ],
+              [
+                "validationGeneric",
+                "Cette valeur de filtre n'est pas valide."
               ]
             ]
           }
@@ -3320,6 +3944,18 @@
               [
                 "emptyMessage",
                 "Touchez le cœur sur un titre pour l'ajouter ici."
+              ],
+              [
+                "emptyAction",
+                "Parcourir la bibliothèque"
+              ],
+              [
+                "noMatchesTitle",
+                "Aucun favori ne correspond"
+              ],
+              [
+                "noMatchesBody",
+                "Essayez de retirer un ou deux filtres."
               ]
             ]
           }
@@ -4955,6 +5591,34 @@
               ]
             ]
           }
+        ],
+        [
+          "itemActions",
+          {
+            "type": "ItemActions",
+            "fields": [
+              [
+                "play",
+                "Lire"
+              ],
+              [
+                "download",
+                "Télécharger"
+              ],
+              [
+                "moreActionsFormat",
+                "Plus d'actions pour %@"
+              ],
+              [
+                "downloadNamedFormat",
+                "Télécharger %@"
+              ],
+              [
+                "addToCollectionNamedFormat",
+                "Ajouter %@ à une collection"
+              ]
+            ]
+          }
         ]
       ]
     },
@@ -5252,22 +5916,22 @@
                 "itemCountMany",
                 "%d Einträge"
               ],
-                [
-                  "browseAll",
-                  "Bibliothek durchsuchen"
-                ],
-                [
-                  "switcherLabel",
-                  "Bibliothek auswählen"
-                ],
-                [
-                  "showsCountOne",
-                  "1 Serie"
-                ],
-                [
-                  "showsCountMany",
-                  "%d Serien"
-                ]
+              [
+                "browseAll",
+                "Bibliothek durchsuchen"
+              ],
+              [
+                "switcherLabel",
+                "Bibliothek auswählen"
+              ],
+              [
+                "showsCountOne",
+                "1 Serie"
+              ],
+              [
+                "showsCountMany",
+                "%d Serien"
+              ]
             ]
           }
         ],
@@ -5399,6 +6063,298 @@
               [
                 "apply",
                 "Anwenden"
+              ],
+              [
+                "sortPrimary",
+                "Sortieren nach"
+              ],
+              [
+                "sortThenBy",
+                "Dann nach"
+              ],
+              [
+                "sortAscending",
+                "Aufsteigend"
+              ],
+              [
+                "sortDescending",
+                "Absteigend"
+              ],
+              [
+                "addTiebreaker",
+                "Zweitkriterium hinzufügen"
+              ],
+              [
+                "removeSort",
+                "Sortierung entfernen"
+              ],
+              [
+                "sortFieldTitle",
+                "Titel"
+              ],
+              [
+                "sortFieldAdded",
+                "Hinzugefügt am"
+              ],
+              [
+                "sortFieldUpdated",
+                "Kürzlich aktualisiert"
+              ],
+              [
+                "sortFieldYear",
+                "Jahr"
+              ],
+              [
+                "sortFieldReleaseDate",
+                "Veröffentlichungsdatum"
+              ],
+              [
+                "sortFieldRating",
+                "Bewertung"
+              ],
+              [
+                "sortFieldPopularity",
+                "Beliebtheit"
+              ],
+              [
+                "sortFieldMarinerScore",
+                "Mariner-Punktzahl"
+              ],
+              [
+                "sortFieldRuntime",
+                "Laufzeit"
+              ],
+              [
+                "sortFieldSize",
+                "Dateigröße"
+              ],
+              [
+                "sortFieldEpisodeCount",
+                "Folgenzahl"
+              ],
+              [
+                "sortFieldSeasonCount",
+                "Staffelzahl"
+              ],
+              [
+                "sortFieldNextAirDate",
+                "Nächster Ausstrahlungstermin"
+              ],
+              [
+                "appliedCountFormat",
+                "%d aktiv"
+              ],
+              [
+                "matchConjunction",
+                "Übereinstimmung"
+              ],
+              [
+                "matchAll",
+                "Alle übereinstimmen"
+              ],
+              [
+                "matchAny",
+                "Mindestens eines"
+              ],
+              [
+                "noFilters",
+                "Noch keine Filter."
+              ],
+              [
+                "filterMetadata",
+                "Metadaten"
+              ],
+              [
+                "filterGenre",
+                "Genre"
+              ],
+              [
+                "filterYear",
+                "Jahr"
+              ],
+              [
+                "filterRating",
+                "Bewertung"
+              ],
+              [
+                "filterMarinerScore",
+                "Mariner-Punktzahl"
+              ],
+              [
+                "marinerScoreMin",
+                "Mindestwert"
+              ],
+              [
+                "marinerScoreMax",
+                "Höchstwert"
+              ],
+              [
+                "filterContentRating",
+                "Altersfreigabe"
+              ],
+              [
+                "filterLibrary",
+                "Mediathek"
+              ],
+              [
+                "filterPerson",
+                "Person"
+              ],
+              [
+                "filterPersonPlaceholder",
+                "Personen suchen"
+              ],
+              [
+                "filterProviderScore",
+                "Quellenwert"
+              ],
+              [
+                "filterMore",
+                "Studio & Herkunft"
+              ],
+              [
+                "filterTitle",
+                "Titel"
+              ],
+              [
+                "filterTitleValue",
+                "Titel enthält"
+              ],
+              [
+                "filterCompany",
+                "Studio"
+              ],
+              [
+                "filterCompanyValue",
+                "Studioname"
+              ],
+              [
+                "filterNetwork",
+                "Sender"
+              ],
+              [
+                "filterNetworkValue",
+                "Sendername"
+              ],
+              [
+                "filterLanguage",
+                "Sprache"
+              ],
+              [
+                "filterLanguageValue",
+                "z. B. de"
+              ],
+              [
+                "filterCountry",
+                "Land"
+              ],
+              [
+                "filterCountryValue",
+                "z. B. DE"
+              ],
+              [
+                "filterUnmatched",
+                "Nicht zugeordnet ohne Artwork"
+              ],
+              [
+                "filterMatchedOrArt",
+                "Hat Quelle oder Artwork"
+              ],
+              [
+                "scoreMetricLabel",
+                "Metrik"
+              ],
+              [
+                "scoreThresholdLabel",
+                "Minimum"
+              ],
+              [
+                "scoreProviderTmdb",
+                "TMDb"
+              ],
+              [
+                "scoreProviderTvdb",
+                "TVDb"
+              ],
+              [
+                "scoreMetricUser",
+                "Nutzerbewertung"
+              ],
+              [
+                "scoreMetricCritic",
+                "Kritikerbewertung"
+              ],
+              [
+                "scoreMetricPopularity",
+                "Beliebtheit"
+              ],
+              [
+                "rangeFrom",
+                "Von"
+              ],
+              [
+                "rangeTo",
+                "Bis"
+              ],
+              [
+                "min",
+                "Min."
+              ],
+              [
+                "max",
+                "Max."
+              ],
+              [
+                "filterGenericChipFormat",
+                "%@: %@"
+              ],
+              [
+                "filterTitleChipFormat",
+                "Titel enthält „%@“"
+              ],
+              [
+                "filterYearFromFormat",
+                "Jahr ≥ %d"
+              ],
+              [
+                "filterYearToFormat",
+                "Jahr ≤ %d"
+              ],
+              [
+                "filterRatingMinFormat",
+                "Bewertung ≥ %@"
+              ],
+              [
+                "filterRatingMaxFormat",
+                "Bewertung ≤ %@"
+              ],
+              [
+                "filterProviderScoreChipFormat",
+                "Quellenwert: %@"
+              ],
+              [
+                "removeFilterNamedFormat",
+                "Filter entfernen: %@"
+              ],
+              [
+                "validationNumberFormat",
+                "Gib eine gültige Zahl für %@ ein."
+              ],
+              [
+                "validationWholeNumberFormat",
+                "Gib eine ganze Zahl für %@ ein."
+              ],
+              [
+                "validationRangeFormat",
+                "Gib einen Wert zwischen 0 und 100 für %@ ein."
+              ],
+              [
+                "validationProviderScore",
+                "Gib einen Anbieter, eine Metrik und einen Wert zwischen 0 und 100 ein."
+              ],
+              [
+                "validationGeneric",
+                "Dieser Filterwert ist ungültig."
               ]
             ]
           }
@@ -5799,6 +6755,18 @@
               [
                 "emptyMessage",
                 "Tippe auf das Herz eines Titels, um ihn hier hinzuzufügen."
+              ],
+              [
+                "emptyAction",
+                "Mediathek durchsuchen"
+              ],
+              [
+                "noMatchesTitle",
+                "Keine Favoriten passen"
+              ],
+              [
+                "noMatchesBody",
+                "Versuche, ein oder zwei Filter zu entfernen."
               ]
             ]
           }
@@ -7434,6 +8402,34 @@
               ]
             ]
           }
+        ],
+        [
+          "itemActions",
+          {
+            "type": "ItemActions",
+            "fields": [
+              [
+                "play",
+                "Abspielen"
+              ],
+              [
+                "download",
+                "Herunterladen"
+              ],
+              [
+                "moreActionsFormat",
+                "Weitere Aktionen für %@"
+              ],
+              [
+                "downloadNamedFormat",
+                "%@ herunterladen"
+              ],
+              [
+                "addToCollectionNamedFormat",
+                "%@ zu einer Sammlung hinzufügen"
+              ]
+            ]
+          }
         ]
       ]
     },
@@ -7731,22 +8727,22 @@
                 "itemCountMany",
                 "%d عناصر"
               ],
-                [
-                  "browseAll",
-                  "تصفح المكتبة"
-                ],
-                [
-                  "switcherLabel",
-                  "اختر مكتبة"
-                ],
-                [
-                  "showsCountOne",
-                  "مسلسل واحد"
-                ],
-                [
-                  "showsCountMany",
-                  "%d مسلسلات"
-                ]
+              [
+                "browseAll",
+                "تصفح المكتبة"
+              ],
+              [
+                "switcherLabel",
+                "اختر مكتبة"
+              ],
+              [
+                "showsCountOne",
+                "مسلسل واحد"
+              ],
+              [
+                "showsCountMany",
+                "%d مسلسلات"
+              ]
             ]
           }
         ],
@@ -7878,6 +8874,298 @@
               [
                 "apply",
                 "تطبيق"
+              ],
+              [
+                "sortPrimary",
+                "ترتيب حسب"
+              ],
+              [
+                "sortThenBy",
+                "ثم حسب"
+              ],
+              [
+                "sortAscending",
+                "تصاعدي"
+              ],
+              [
+                "sortDescending",
+                "تنازلي"
+              ],
+              [
+                "addTiebreaker",
+                "إضافة ترتيب ثانوي"
+              ],
+              [
+                "removeSort",
+                "إزالة الترتيب"
+              ],
+              [
+                "sortFieldTitle",
+                "العنوان"
+              ],
+              [
+                "sortFieldAdded",
+                "تاريخ الإضافة"
+              ],
+              [
+                "sortFieldUpdated",
+                "آخر تحديث"
+              ],
+              [
+                "sortFieldYear",
+                "السنة"
+              ],
+              [
+                "sortFieldReleaseDate",
+                "تاريخ الإصدار"
+              ],
+              [
+                "sortFieldRating",
+                "التقييم"
+              ],
+              [
+                "sortFieldPopularity",
+                "الشعبية"
+              ],
+              [
+                "sortFieldMarinerScore",
+                "نتيجة Mariner"
+              ],
+              [
+                "sortFieldRuntime",
+                "المدة"
+              ],
+              [
+                "sortFieldSize",
+                "حجم الملف"
+              ],
+              [
+                "sortFieldEpisodeCount",
+                "عدد الحلقات"
+              ],
+              [
+                "sortFieldSeasonCount",
+                "عدد المواسم"
+              ],
+              [
+                "sortFieldNextAirDate",
+                "موعد العرض التالي"
+              ],
+              [
+                "appliedCountFormat",
+                "%d مفعّل"
+              ],
+              [
+                "matchConjunction",
+                "المطابقة"
+              ],
+              [
+                "matchAll",
+                "تطابق الكل"
+              ],
+              [
+                "matchAny",
+                "تطابق أي"
+              ],
+              [
+                "noFilters",
+                "لا توجد عوامل تصفية بعد."
+              ],
+              [
+                "filterMetadata",
+                "البيانات الوصفية"
+              ],
+              [
+                "filterGenre",
+                "التصنيف"
+              ],
+              [
+                "filterYear",
+                "السنة"
+              ],
+              [
+                "filterRating",
+                "التقييم"
+              ],
+              [
+                "filterMarinerScore",
+                "نتيجة Mariner"
+              ],
+              [
+                "marinerScoreMin",
+                "أدنى درجة"
+              ],
+              [
+                "marinerScoreMax",
+                "أعلى درجة"
+              ],
+              [
+                "filterContentRating",
+                "تصنيف المحتوى"
+              ],
+              [
+                "filterLibrary",
+                "المكتبة"
+              ],
+              [
+                "filterPerson",
+                "الشخص"
+              ],
+              [
+                "filterPersonPlaceholder",
+                "البحث عن أشخاص"
+              ],
+              [
+                "filterProviderScore",
+                "تقييم المزوّد"
+              ],
+              [
+                "filterMore",
+                "الاستوديو والبلد"
+              ],
+              [
+                "filterTitle",
+                "العنوان"
+              ],
+              [
+                "filterTitleValue",
+                "العنوان يحتوي"
+              ],
+              [
+                "filterCompany",
+                "الاستوديو"
+              ],
+              [
+                "filterCompanyValue",
+                "اسم الاستوديو"
+              ],
+              [
+                "filterNetwork",
+                "الشبكة"
+              ],
+              [
+                "filterNetworkValue",
+                "اسم الشبكة"
+              ],
+              [
+                "filterLanguage",
+                "اللغة"
+              ],
+              [
+                "filterLanguageValue",
+                "مثال: en"
+              ],
+              [
+                "filterCountry",
+                "البلد"
+              ],
+              [
+                "filterCountryValue",
+                "مثال: US"
+              ],
+              [
+                "filterUnmatched",
+                "غير مطابق وبلا أعمال فنية"
+              ],
+              [
+                "filterMatchedOrArt",
+                "لديه مصدر أو عمل فني"
+              ],
+              [
+                "scoreMetricLabel",
+                "المقياس"
+              ],
+              [
+                "scoreThresholdLabel",
+                "الحد الأدنى"
+              ],
+              [
+                "scoreProviderTmdb",
+                "TMDb"
+              ],
+              [
+                "scoreProviderTvdb",
+                "TVDb"
+              ],
+              [
+                "scoreMetricUser",
+                "تقييم المستخدمين"
+              ],
+              [
+                "scoreMetricCritic",
+                "تقييم النقاد"
+              ],
+              [
+                "scoreMetricPopularity",
+                "الشعبية"
+              ],
+              [
+                "rangeFrom",
+                "من"
+              ],
+              [
+                "rangeTo",
+                "إلى"
+              ],
+              [
+                "min",
+                "الأدنى"
+              ],
+              [
+                "max",
+                "الأقصى"
+              ],
+              [
+                "filterGenericChipFormat",
+                "%@: %@"
+              ],
+              [
+                "filterTitleChipFormat",
+                "العنوان يحتوي “%@”"
+              ],
+              [
+                "filterYearFromFormat",
+                "السنة ≥ %d"
+              ],
+              [
+                "filterYearToFormat",
+                "السنة ≤ %d"
+              ],
+              [
+                "filterRatingMinFormat",
+                "التقييم ≥ %@"
+              ],
+              [
+                "filterRatingMaxFormat",
+                "التقييم ≤ %@"
+              ],
+              [
+                "filterProviderScoreChipFormat",
+                "الدرجة: %@"
+              ],
+              [
+                "removeFilterNamedFormat",
+                "إزالة عامل التصفية: %@"
+              ],
+              [
+                "validationNumberFormat",
+                "أدخل رقمًا صالحًا لـ %@."
+              ],
+              [
+                "validationWholeNumberFormat",
+                "أدخل عددًا صحيحًا لـ %@."
+              ],
+              [
+                "validationRangeFormat",
+                "أدخل قيمة بين 0 و100 لـ %@."
+              ],
+              [
+                "validationProviderScore",
+                "أدخل مزوّدًا ومقياسًا ودرجة بين 0 و100."
+              ],
+              [
+                "validationGeneric",
+                "قيمة عامل التصفية هذه غير صالحة."
               ]
             ]
           }
@@ -8278,6 +9566,18 @@
               [
                 "emptyMessage",
                 "اضغط على القلب في أي عنوان لإضافته هنا."
+              ],
+              [
+                "emptyAction",
+                "تصفّح المكتبة"
+              ],
+              [
+                "noMatchesTitle",
+                "لا مفضلات مطابقة"
+              ],
+              [
+                "noMatchesBody",
+                "جرّب إزالة عامل تصفية أو اثنين."
               ]
             ]
           }
@@ -9913,6 +11213,34 @@
               ]
             ]
           }
+        ],
+        [
+          "itemActions",
+          {
+            "type": "ItemActions",
+            "fields": [
+              [
+                "play",
+                "تشغيل"
+              ],
+              [
+                "download",
+                "تنزيل"
+              ],
+              [
+                "moreActionsFormat",
+                "مزيد من الإجراءات لـ %@"
+              ],
+              [
+                "downloadNamedFormat",
+                "تنزيل %@"
+              ],
+              [
+                "addToCollectionNamedFormat",
+                "إضافة %@ إلى مجموعة"
+              ]
+            ]
+          }
         ]
       ]
     },
@@ -10210,22 +11538,22 @@
                 "itemCountMany",
                 "%d elementos"
               ],
-                [
-                  "browseAll",
-                  "Explorar biblioteca"
-                ],
-                [
-                  "switcherLabel",
-                  "Elegir una biblioteca"
-                ],
-                [
-                  "showsCountOne",
-                  "1 serie"
-                ],
-                [
-                  "showsCountMany",
-                  "%d series"
-                ]
+              [
+                "browseAll",
+                "Explorar biblioteca"
+              ],
+              [
+                "switcherLabel",
+                "Elegir una biblioteca"
+              ],
+              [
+                "showsCountOne",
+                "1 serie"
+              ],
+              [
+                "showsCountMany",
+                "%d series"
+              ]
             ]
           }
         ],
@@ -10357,6 +11685,298 @@
               [
                 "apply",
                 "Aplicar"
+              ],
+              [
+                "sortPrimary",
+                "Ordenar por"
+              ],
+              [
+                "sortThenBy",
+                "Luego por"
+              ],
+              [
+                "sortAscending",
+                "Ascendente"
+              ],
+              [
+                "sortDescending",
+                "Descendente"
+              ],
+              [
+                "addTiebreaker",
+                "Añadir criterio de desempate"
+              ],
+              [
+                "removeSort",
+                "Quitar orden"
+              ],
+              [
+                "sortFieldTitle",
+                "Título"
+              ],
+              [
+                "sortFieldAdded",
+                "Fecha de añadido"
+              ],
+              [
+                "sortFieldUpdated",
+                "Actualizado recientemente"
+              ],
+              [
+                "sortFieldYear",
+                "Año"
+              ],
+              [
+                "sortFieldReleaseDate",
+                "Fecha de estreno"
+              ],
+              [
+                "sortFieldRating",
+                "Valoración"
+              ],
+              [
+                "sortFieldPopularity",
+                "Popularidad"
+              ],
+              [
+                "sortFieldMarinerScore",
+                "Puntuación Mariner"
+              ],
+              [
+                "sortFieldRuntime",
+                "Duración"
+              ],
+              [
+                "sortFieldSize",
+                "Tamaño de archivo"
+              ],
+              [
+                "sortFieldEpisodeCount",
+                "Número de episodios"
+              ],
+              [
+                "sortFieldSeasonCount",
+                "Número de temporadas"
+              ],
+              [
+                "sortFieldNextAirDate",
+                "Próxima emisión"
+              ],
+              [
+                "appliedCountFormat",
+                "%d activo"
+              ],
+              [
+                "matchConjunction",
+                "Coincidencia"
+              ],
+              [
+                "matchAll",
+                "Coincidir con todo"
+              ],
+              [
+                "matchAny",
+                "Coincidir con cualquiera"
+              ],
+              [
+                "noFilters",
+                "Aún no hay filtros."
+              ],
+              [
+                "filterMetadata",
+                "Metadatos"
+              ],
+              [
+                "filterGenre",
+                "Género"
+              ],
+              [
+                "filterYear",
+                "Año"
+              ],
+              [
+                "filterRating",
+                "Valoración"
+              ],
+              [
+                "filterMarinerScore",
+                "Puntuación Mariner"
+              ],
+              [
+                "marinerScoreMin",
+                "Puntuación mínima"
+              ],
+              [
+                "marinerScoreMax",
+                "Puntuación máxima"
+              ],
+              [
+                "filterContentRating",
+                "Clasificación de contenido"
+              ],
+              [
+                "filterLibrary",
+                "Biblioteca"
+              ],
+              [
+                "filterPerson",
+                "Persona"
+              ],
+              [
+                "filterPersonPlaceholder",
+                "Buscar personas"
+              ],
+              [
+                "filterProviderScore",
+                "Puntuación del proveedor"
+              ],
+              [
+                "filterMore",
+                "Estudio y origen"
+              ],
+              [
+                "filterTitle",
+                "Título"
+              ],
+              [
+                "filterTitleValue",
+                "El título contiene"
+              ],
+              [
+                "filterCompany",
+                "Estudio"
+              ],
+              [
+                "filterCompanyValue",
+                "Nombre del estudio"
+              ],
+              [
+                "filterNetwork",
+                "Cadena"
+              ],
+              [
+                "filterNetworkValue",
+                "Nombre de la cadena"
+              ],
+              [
+                "filterLanguage",
+                "Idioma"
+              ],
+              [
+                "filterLanguageValue",
+                "p. ej., en"
+              ],
+              [
+                "filterCountry",
+                "País"
+              ],
+              [
+                "filterCountryValue",
+                "p. ej., US"
+              ],
+              [
+                "filterUnmatched",
+                "Sin coincidencia y sin ilustración"
+              ],
+              [
+                "filterMatchedOrArt",
+                "Tiene proveedor o ilustración"
+              ],
+              [
+                "scoreMetricLabel",
+                "Métrica"
+              ],
+              [
+                "scoreThresholdLabel",
+                "Mínimo"
+              ],
+              [
+                "scoreProviderTmdb",
+                "TMDb"
+              ],
+              [
+                "scoreProviderTvdb",
+                "TVDb"
+              ],
+              [
+                "scoreMetricUser",
+                "Valoración de usuarios"
+              ],
+              [
+                "scoreMetricCritic",
+                "Valoración de críticos"
+              ],
+              [
+                "scoreMetricPopularity",
+                "Popularidad"
+              ],
+              [
+                "rangeFrom",
+                "Desde"
+              ],
+              [
+                "rangeTo",
+                "Hasta"
+              ],
+              [
+                "min",
+                "Mín"
+              ],
+              [
+                "max",
+                "Máx"
+              ],
+              [
+                "filterGenericChipFormat",
+                "%@: %@"
+              ],
+              [
+                "filterTitleChipFormat",
+                "El título contiene “%@”"
+              ],
+              [
+                "filterYearFromFormat",
+                "Año ≥ %d"
+              ],
+              [
+                "filterYearToFormat",
+                "Año ≤ %d"
+              ],
+              [
+                "filterRatingMinFormat",
+                "Valoración ≥ %@"
+              ],
+              [
+                "filterRatingMaxFormat",
+                "Valoración ≤ %@"
+              ],
+              [
+                "filterProviderScoreChipFormat",
+                "Puntuación: %@"
+              ],
+              [
+                "removeFilterNamedFormat",
+                "Quitar filtro: %@"
+              ],
+              [
+                "validationNumberFormat",
+                "Introduce un número válido para %@."
+              ],
+              [
+                "validationWholeNumberFormat",
+                "Introduce un número entero para %@."
+              ],
+              [
+                "validationRangeFormat",
+                "Introduce un valor entre 0 y 100 para %@."
+              ],
+              [
+                "validationProviderScore",
+                "Introduce un proveedor, una métrica y una puntuación entre 0 y 100."
+              ],
+              [
+                "validationGeneric",
+                "Este valor de filtro no es válido."
               ]
             ]
           }
@@ -10757,6 +12377,18 @@
               [
                 "emptyMessage",
                 "Toca el corazón de un título para añadirlo aquí."
+              ],
+              [
+                "emptyAction",
+                "Explorar la biblioteca"
+              ],
+              [
+                "noMatchesTitle",
+                "Ningún favorito coincide"
+              ],
+              [
+                "noMatchesBody",
+                "Prueba a quitar uno o dos filtros."
               ]
             ]
           }
@@ -12392,6 +14024,34 @@
               ]
             ]
           }
+        ],
+        [
+          "itemActions",
+          {
+            "type": "ItemActions",
+            "fields": [
+              [
+                "play",
+                "Reproducir"
+              ],
+              [
+                "download",
+                "Descargar"
+              ],
+              [
+                "moreActionsFormat",
+                "Más acciones para %@"
+              ],
+              [
+                "downloadNamedFormat",
+                "Descargar %@"
+              ],
+              [
+                "addToCollectionNamedFormat",
+                "Añadir %@ a una colección"
+              ]
+            ]
+          }
         ]
       ]
     },
@@ -12689,22 +14349,22 @@
                 "itemCountMany",
                 "%d itens"
               ],
-                [
-                  "browseAll",
-                  "Explorar biblioteca"
-                ],
-                [
-                  "switcherLabel",
-                  "Escolher uma biblioteca"
-                ],
-                [
-                  "showsCountOne",
-                  "1 série"
-                ],
-                [
-                  "showsCountMany",
-                  "%d séries"
-                ]
+              [
+                "browseAll",
+                "Explorar biblioteca"
+              ],
+              [
+                "switcherLabel",
+                "Escolher uma biblioteca"
+              ],
+              [
+                "showsCountOne",
+                "1 série"
+              ],
+              [
+                "showsCountMany",
+                "%d séries"
+              ]
             ]
           }
         ],
@@ -12836,6 +14496,298 @@
               [
                 "apply",
                 "Aplicar"
+              ],
+              [
+                "sortPrimary",
+                "Ordenar por"
+              ],
+              [
+                "sortThenBy",
+                "Depois por"
+              ],
+              [
+                "sortAscending",
+                "Crescente"
+              ],
+              [
+                "sortDescending",
+                "Decrescente"
+              ],
+              [
+                "addTiebreaker",
+                "Adicionar critério de desempate"
+              ],
+              [
+                "removeSort",
+                "Remover ordenação"
+              ],
+              [
+                "sortFieldTitle",
+                "Título"
+              ],
+              [
+                "sortFieldAdded",
+                "Data de adição"
+              ],
+              [
+                "sortFieldUpdated",
+                "Atualizado recentemente"
+              ],
+              [
+                "sortFieldYear",
+                "Ano"
+              ],
+              [
+                "sortFieldReleaseDate",
+                "Data de lançamento"
+              ],
+              [
+                "sortFieldRating",
+                "Avaliação"
+              ],
+              [
+                "sortFieldPopularity",
+                "Popularidade"
+              ],
+              [
+                "sortFieldMarinerScore",
+                "Pontuação Mariner"
+              ],
+              [
+                "sortFieldRuntime",
+                "Duração"
+              ],
+              [
+                "sortFieldSize",
+                "Tamanho do arquivo"
+              ],
+              [
+                "sortFieldEpisodeCount",
+                "Número de episódios"
+              ],
+              [
+                "sortFieldSeasonCount",
+                "Número de temporadas"
+              ],
+              [
+                "sortFieldNextAirDate",
+                "Próxima data de exibição"
+              ],
+              [
+                "appliedCountFormat",
+                "%d ativo"
+              ],
+              [
+                "matchConjunction",
+                "Correspondência"
+              ],
+              [
+                "matchAll",
+                "Corresponder a tudo"
+              ],
+              [
+                "matchAny",
+                "Corresponder a qualquer"
+              ],
+              [
+                "noFilters",
+                "Nenhum filtro ainda."
+              ],
+              [
+                "filterMetadata",
+                "Metadados"
+              ],
+              [
+                "filterGenre",
+                "Gênero"
+              ],
+              [
+                "filterYear",
+                "Ano"
+              ],
+              [
+                "filterRating",
+                "Avaliação"
+              ],
+              [
+                "filterMarinerScore",
+                "Pontuação Mariner"
+              ],
+              [
+                "marinerScoreMin",
+                "Pontuação mínima"
+              ],
+              [
+                "marinerScoreMax",
+                "Pontuação máxima"
+              ],
+              [
+                "filterContentRating",
+                "Classificação indicativa"
+              ],
+              [
+                "filterLibrary",
+                "Biblioteca"
+              ],
+              [
+                "filterPerson",
+                "Pessoa"
+              ],
+              [
+                "filterPersonPlaceholder",
+                "Buscar pessoas"
+              ],
+              [
+                "filterProviderScore",
+                "Pontuação do provedor"
+              ],
+              [
+                "filterMore",
+                "Estúdio e origem"
+              ],
+              [
+                "filterTitle",
+                "Título"
+              ],
+              [
+                "filterTitleValue",
+                "Título contém"
+              ],
+              [
+                "filterCompany",
+                "Estúdio"
+              ],
+              [
+                "filterCompanyValue",
+                "Nome do estúdio"
+              ],
+              [
+                "filterNetwork",
+                "Emissora"
+              ],
+              [
+                "filterNetworkValue",
+                "Nome da emissora"
+              ],
+              [
+                "filterLanguage",
+                "Idioma"
+              ],
+              [
+                "filterLanguageValue",
+                "ex.: pt"
+              ],
+              [
+                "filterCountry",
+                "País"
+              ],
+              [
+                "filterCountryValue",
+                "ex.: BR"
+              ],
+              [
+                "filterUnmatched",
+                "Sem correspondência e sem arte"
+              ],
+              [
+                "filterMatchedOrArt",
+                "Tem provedor ou arte"
+              ],
+              [
+                "scoreMetricLabel",
+                "Métrica"
+              ],
+              [
+                "scoreThresholdLabel",
+                "Mínimo"
+              ],
+              [
+                "scoreProviderTmdb",
+                "TMDb"
+              ],
+              [
+                "scoreProviderTvdb",
+                "TVDb"
+              ],
+              [
+                "scoreMetricUser",
+                "Avaliação dos usuários"
+              ],
+              [
+                "scoreMetricCritic",
+                "Avaliação dos críticos"
+              ],
+              [
+                "scoreMetricPopularity",
+                "Popularidade"
+              ],
+              [
+                "rangeFrom",
+                "De"
+              ],
+              [
+                "rangeTo",
+                "Até"
+              ],
+              [
+                "min",
+                "Mín"
+              ],
+              [
+                "max",
+                "Máx"
+              ],
+              [
+                "filterGenericChipFormat",
+                "%@: %@"
+              ],
+              [
+                "filterTitleChipFormat",
+                "Título contém “%@”"
+              ],
+              [
+                "filterYearFromFormat",
+                "Ano ≥ %d"
+              ],
+              [
+                "filterYearToFormat",
+                "Ano ≤ %d"
+              ],
+              [
+                "filterRatingMinFormat",
+                "Avaliação ≥ %@"
+              ],
+              [
+                "filterRatingMaxFormat",
+                "Avaliação ≤ %@"
+              ],
+              [
+                "filterProviderScoreChipFormat",
+                "Pontuação: %@"
+              ],
+              [
+                "removeFilterNamedFormat",
+                "Remover filtro: %@"
+              ],
+              [
+                "validationNumberFormat",
+                "Insira um número válido para %@."
+              ],
+              [
+                "validationWholeNumberFormat",
+                "Insira um número inteiro para %@."
+              ],
+              [
+                "validationRangeFormat",
+                "Insira um valor entre 0 e 100 para %@."
+              ],
+              [
+                "validationProviderScore",
+                "Insira um provedor, uma métrica e uma pontuação entre 0 e 100."
+              ],
+              [
+                "validationGeneric",
+                "Este valor de filtro não é válido."
               ]
             ]
           }
@@ -13236,6 +15188,18 @@
               [
                 "emptyMessage",
                 "Toque no coração de um título para adicioná-lo aqui."
+              ],
+              [
+                "emptyAction",
+                "Explorar a biblioteca"
+              ],
+              [
+                "noMatchesTitle",
+                "Nenhum favorito corresponde"
+              ],
+              [
+                "noMatchesBody",
+                "Tente remover um ou dois filtros."
               ]
             ]
           }
@@ -14868,6 +16832,34 @@
               [
                 "creditLinkLabel",
                 "OpenSubtitles.com"
+              ]
+            ]
+          }
+        ],
+        [
+          "itemActions",
+          {
+            "type": "ItemActions",
+            "fields": [
+              [
+                "play",
+                "Assistir"
+              ],
+              [
+                "download",
+                "Baixar"
+              ],
+              [
+                "moreActionsFormat",
+                "Mais ações para %@"
+              ],
+              [
+                "downloadNamedFormat",
+                "Baixar %@"
+              ],
+              [
+                "addToCollectionNamedFormat",
+                "Adicionar %@ a uma coleção"
               ]
             ]
           }
