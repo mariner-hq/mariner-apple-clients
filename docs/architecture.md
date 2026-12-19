@@ -237,8 +237,13 @@ bottom anchor, available text height and width to video bounds, with semantic
 font fallbacks and clipping so large Dynamic Type cues cannot leave the video.
 Markers feed a skip pill and poll while analysis is pending,
 the trickplay manifest drives a cropped sprite preview above the scrubber
-(polling when generation is still pending), and next-up shows an optional
-end-of-episode card with Play next/Stay without forcing playback. The native
+(polling when generation is still pending). The solo next-up lookup runs
+independently of these extras. Finish routing waits for that lookup. A
+`NextUpOffer` starts at the end of playback, counts down the viewer's 0...30
+second wait only with autoplay enabled, and stops on Stay, replay, item
+replacement or teardown. Changing autoplay pauses the clock until the
+preference write is confirmed; a failed write leaves manual control.
+The native
 player settings sheet lists embedded chapters in start order with the current
 chapter highlighted, localized numbered fallback titles and accessible
 selection that seeks through the engine's content timeline (including HLS

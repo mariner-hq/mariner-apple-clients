@@ -42,8 +42,11 @@ final class PlayerModel {
     private(set) var plan: PlaybackPlan?
     private(set) var markers: MarkersResponse?
     private(set) var trickplay: TrickplayManifest?
-    private(set) var nextUp: MediaItem?
-    private(set) var nextUpDismissed = false
+    private var nextUp: MediaItem?
+    private var awaitingNextUp = false
+    @ObservationIgnored private var nextUpTask: Task<Void, Never>?
+    private(set) var nextOffer: NextUpOffer?
+    @ObservationIgnored private var countdownTask: Task<Void, Never>?
     private(set) var resumePromptPosition: Double?
     private(set) var didFinish = false
 
@@ -218,7 +221,7 @@ final class PlayerModel {
         markers = nil
         trickplay = nil
         nextUp = nil
-        nextUpDismissed = false
+        clearOffer()
         resumePromptPosition = nil
         didFinish = false
         pendingStartPlan = nil
@@ -300,6 +303,7 @@ final class PlayerModel {
     func tearDown() {
         guard !engine.isTornDown else { return }
         loadGeneration += 1
+        clearOffer()
         cancelExtras()
         subtitleSession.reset(itemID: nil)
         _ = engine.tearDown()
@@ -349,13 +353,44 @@ final class PlayerModel {
         engine.setQualityCap(cap)
     }
 
-    func dismissNextUp() {
-        nextUpDismissed = true
+    private func clearOffer() {
+        countdownTask?.cancel()
+        countdownTask = nil
+        nextOffer?.dismiss()
+        nextOffer = nil
     }
 
-    func playNext(client: MarinerClient) async {
-        guard !isOfflinePlayback, !engine.isTornDown, let next = nextUp else { return }
-        await load(itemId: next.id, client: client)
+    func dismissNextUp(_ offer: NextUpOffer) {
+        guard nextOffer === offer else { return }
+        clearOffer()
+    }
+
+    func playNext(_ offer: NextUpOffer) async {
+        guard nextOffer === offer, !isOfflinePlayback, !engine.isTornDown,
+              !authExpired, !Task.isCancelled, phase == .ready, let client else { return }
+        await load(itemId: offer.item.id, client: client)
+    }
+
+    func setAutoplay(_ enabled: Bool, for offer: NextUpOffer) {
+        guard nextOffer === offer, !offer.isSaving, let client else { return }
+        countdownTask?.cancel()
+        countdownTask = Task { [weak self] in
+            await offer.setAutoplay(enabled, client: client)
+            guard let self, self.nextOffer === offer, !Task.isCancelled else { return }
+            if offer.authExpired { self.engine.markAuthExpired() }
+            self.settings.autoplayNext = offer.autoplay
+            self.startCountdown(for: offer)
+        }
+    }
+
+    private func startCountdown(for offer: NextUpOffer) {
+        guard offer.remaining != nil else { return }
+        countdownTask = Task { [weak self] in
+            guard await offer.countDown(), let self, self.nextOffer === offer else { return }
+            // Preparing the next episode cancels outstanding timers, not this load.
+            self.countdownTask = nil
+            await self.playNext(offer)
+        }
     }
 
     func selectSubtitle(
@@ -423,17 +458,30 @@ final class PlayerModel {
     // MARK: - Callbacks
 
     private func playbackEnded() {
+        guard !didFinish else { return }
         didFinish = true
-        if !isOfflinePlayback, settings.autoplayNext, let next = nextUp, let activeClient = client {
-            let generation = loadGeneration
-            Task { [weak self] in
-                guard let self, self.isCurrent(generation) else { return }
-                await self.load(itemId: next.id, client: activeClient)
-            }
+        resolveFinish()
+    }
+
+    private func resolveFinish() {
+        guard didFinish, !awaitingNextUp else { return }
+        if !isOfflinePlayback, let nextUp {
+            let offer = NextUpOffer(item: nextUp, preferences: settings)
+            nextOffer = offer
+            startCountdown(for: offer)
         }
     }
 
+    var finishShouldDismiss: Bool {
+        guard didFinish, !awaitingNextUp, nextUp == nil, !authExpired else { return false }
+        return settings.onFinish == "home" || settings.onFinish == "details"
+    }
+
     private func presentationChanged() {
+        if didFinish, isPlaying || position < duration {
+            clearOffer()
+            didFinish = false
+        }
         updateActiveSubtitle()
         updateSystemNowPlaying()
     }
@@ -443,12 +491,20 @@ final class PlayerModel {
     private func startExtras(itemId: String, client: MarinerClient) {
         extrasTask?.cancel()
         let generation = loadGeneration
+        nextUpTask?.cancel()
+        awaitingNextUp = true
+        nextUpTask = Task { [weak self] in
+            await self?.loadNextUp(itemId: itemId, client: client, generation: generation)
+        }
         extrasTask = Task { [weak self] in
             await self?.loadExtras(itemId: itemId, client: client, generation: generation)
         }
     }
 
     private func cancelExtras() {
+        nextUpTask?.cancel()
+        nextUpTask = nil
+        awaitingNextUp = false
         extrasTask?.cancel()
         extrasTask = nil
         extrasPoller.cancel()
@@ -519,10 +575,14 @@ final class PlayerModel {
         } catch {
             // Trickplay is optional.
         }
+    }
 
-        guard !Task.isCancelled else { return }
+    private func loadNextUp(itemId: String, client: MarinerClient, generation: Int) async {
+        guard isCurrent(generation) else { return }
         do {
-            if let next = try await client.nextUp(itemId: itemId) {
+            if let next = try await client.nextUp(itemId: itemId),
+               next.id != itemId, next.id.trimmedNonEmpty != nil,
+               next.missingSince == nil, next.albumId == nil {
                 guard isCurrent(generation) else { return }
                 nextUp = next
             }
@@ -532,6 +592,9 @@ final class PlayerModel {
         } catch {
             // Next-up is optional.
         }
+        guard isCurrent(generation) else { return }
+        awaitingNextUp = false
+        resolveFinish()
     }
 
     private func updateActiveSubtitle() {

@@ -88,10 +88,8 @@ struct PlayerView: View {
                 session.handleUnauthorized(for: client)
             }
         }
-        .onChange(of: model.didFinish) { _, finished in
-            if finished, model.finishShouldDismiss {
-                close()
-            }
+        .onChange(of: model.finishShouldDismiss) { _, shouldDismiss in
+            if shouldDismiss { close() }
         }
     }
 
@@ -224,23 +222,25 @@ struct PlayerView: View {
 
     @ViewBuilder
     private var nextUpOverlay: some View {
-        if model.showsNextUp, let next = model.nextUp {
-            VStack {
-                Spacer()
+        if let offer = model.nextOffer, offer.remaining != 0 {
+            ScrollView {
                 NextUpCardView(
-                    item: next,
+                    offer: offer,
                     client: client,
-                    onPlay: { Task { await model.playNext(client: client) } },
-                    onDismiss: { model.dismissNextUp() }
+                    onAutoplay: { model.setAutoplay($0, for: offer) },
+                    onPlay: { Task { await model.playNext(offer) } },
+                    onDismiss: { model.dismissNextUp(offer) },
+                    onClose: close
                 )
-                .padding(.horizontal, layout.density.screenMargin)
-                .padding(.bottom, 165)
+                .frame(maxWidth: 480)
+                .padding(layout.density.screenMargin)
+                .frame(maxWidth: .infinity)
             }
+            .defaultScrollAnchor(.center, for: .alignment)
+            .scrollBounceBehavior(.basedOnSize)
+            .background(MarinerPalette.surfaceContainerLowest.opacity(reduceTransparency ? 1 : 0.72))
+            .accessibilityAddTraits(.isModal)
             .transition(layout.motion.allowsMotion && !reduceMotion ? .opacity : .identity)
-            .animation(
-                layout.motion.animation(.easeOut(duration: 0.2), reduceMotion: reduceMotion),
-                value: model.showsNextUp
-            )
         }
     }
 
