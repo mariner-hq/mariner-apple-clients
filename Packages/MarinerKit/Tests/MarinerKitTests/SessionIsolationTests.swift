@@ -136,6 +136,53 @@ struct SessionIsolationTests {
         #expect(!FileManager.default.fileExists(atPath: file.path))
     }
 
+    @Test("Sign-out removes offline resume data and a retired store cannot recreate it")
+    func offlineResumeSignOut() async throws {
+        let root = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let defaults = try #require(UserDefaults(suiteName: root.lastPathComponent))
+        let stub = StubSession { _ in .init(json: Self.auth) }
+        defer {
+            stub.invalidate()
+            defaults.removePersistentDomain(forName: root.lastPathComponent)
+            try? FileManager.default.removeItem(at: root)
+        }
+        let store = SessionStore(
+            persistence: InMemorySessionPersistence(),
+            session: stub.session,
+            offline: SessionDownloads(root: root, defaults: defaults)
+        )
+        try await store.signIn(serverAddress: "server.test", username: "viewer", password: "pass")
+        let first = try #require(store.downloads)
+        let folder = first.directory.appendingPathComponent("movie", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data("movie".utf8).write(to: folder.appendingPathComponent("d1.mp4"))
+        await first.restoreLocalCopies()
+        #expect(first.localDownloadID(for: "movie") == "d1")
+        #expect(await first.saveLocalResume(downloadID: "d1", itemID: "movie", position: 40, duration: 100))
+        let resume = folder.appendingPathComponent(OfflineRepository.resumeFileName(for: "d1"))
+        #expect(FileManager.default.fileExists(atPath: resume.path))
+        let active = try #require(store.currentSession)
+        store.handleUnauthorized(for: active.client)
+        #expect(first.isInvalidated)
+        #expect(!(await first.saveLocalResume(
+            downloadID: "d1", itemID: "movie", position: 60, duration: 100
+        )))
+        #expect(FileManager.default.fileExists(atPath: resume.path))
+        try await store.signIn(serverAddress: "server.test", username: "viewer", password: "pass")
+        let second = try #require(store.downloads)
+        await second.restoreLocalCopies()
+        #expect(second.localResume(for: "d1", itemID: "movie")?.positionSeconds == 40)
+        store.signOut()
+        await store.removalTask?.value
+        #expect(!store.offlineRemovalFailed)
+        #expect(!FileManager.default.fileExists(atPath: resume.path))
+        #expect(!FileManager.default.fileExists(atPath: second.directory.path))
+        #expect(!(await second.saveLocalResume(
+            downloadID: "d1", itemID: "movie", position: 60, duration: 100
+        )))
+        #expect(!FileManager.default.fileExists(atPath: second.directory.path))
+    }
+
     @Test("Artwork and API requests bypass cached responses; room streams outlive REST deadlines")
     func cacheIsolation() async throws {
         let url = try #require(URL(string: "https://server.test/mount"))

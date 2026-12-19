@@ -145,6 +145,49 @@ struct PlayerModelOfflineTests {
         #expect(!model.authExpired)
     }
 
+    @Test("offline saved state uses the shared resume prompt and starts locally")
+    func offlineResumePromptAndStart() async throws {
+        defer { try? FileManager.default.removeItem(at: url) }
+        try writeSilence()
+        let item = MediaItem(id: "offline-resume", libraryId: "downloads", title: "Resume", favorited: false)
+        let model = PlayerModel()
+        defer { model.tearDown() }
+
+        let saved = PlaybackState(
+            mediaItemId: item.id,
+            positionSeconds: 120,
+            durationSeconds: 600,
+            completed: false,
+            updatedAt: 1
+        )
+        await model.loadOffline(item: item, localURL: url, savedState: saved)
+        #expect(model.resumePromptPosition == 120)
+        #expect(model.position == 120)
+        #expect(model.duration == 600)
+        await model.restartFromPrompt()
+        #expect(model.resumePromptPosition == nil)
+        #expect(model.engine.sourceKind == .offline)
+        #expect(model.position == 0)
+
+        await model.loadOffline(item: item, localURL: url, savedState: saved)
+        #expect(model.resumePromptPosition == 120)
+        await model.resumeFromPrompt()
+        #expect(model.resumePromptPosition == nil)
+        #expect(model.engine.sourceKind == .offline)
+
+        let early = PlaybackState(
+            mediaItemId: item.id,
+            positionSeconds: 2,
+            durationSeconds: 4,
+            completed: false,
+            updatedAt: 2
+        )
+        await model.loadOffline(item: item, localURL: url, savedState: early)
+        #expect(model.resumePromptPosition == nil)
+        #expect(model.engine.sourceKind == .offline)
+        #expect(model.position == 2)
+    }
+
     @Test("Now Playing reports the selected speed and zero while paused")
     func nowPlayingRate() {
         let playing = PlayerSystemIntegration.nowPlayingInfo(

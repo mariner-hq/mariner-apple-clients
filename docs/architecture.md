@@ -289,8 +289,11 @@ events, the stream ends with an error so the room can refresh its snapshot.
 playback runs without a configured playback service: lifecycle changes,
 dismissal, retries, periodic time ticks and end events never read or write
 server progress or issue media requests, and a local session cannot mark the
-account expired. Online playback keeps serialized throttled reporting and
-resume state.
+account expired. Offline playback applies the same resume planner, prompt and
+preferences to a durable local position scoped to the exact saved download id;
+progress ticks and final positions persist locally through the account
+repository and never reach server progress. Online playback keeps serialized
+throttled reporting and resume state.
 Background audio is enabled by `UIBackgroundModes = audio` in `Info.plist`;
 PiP/AirPlay/remote behavior requires physical-device checks.
 
@@ -304,11 +307,18 @@ marker precedes backup cleanup. Reopening finishes committed cleanup or rolls
 an interrupted transaction back to the previous indexed copy; other saved
 download ids, unknown files and non-owned temporary entries stay intact, and
 malformed transactions with backups block further publishing until resolved.
-Files use backup exclusion and, on iOS, protection until first authentication.
-Expiry invalidates work; explicit sign-out also purges copies and offers retry
-if removal fails. UI callbacks identify the originating client so an earlier
-login cannot expire the current session. A pending Keychain deletion blocks
-stale restore.
+Each saved copy also owns an independent protected resume entry named by its
+download id inside the same account directory. Resume reads ignore missing,
+legacy or malformed entries; writes replace atomically, leave the previous
+entry intact if interrupted and clean up leftover staging files on reopen.
+Deleting one rendition removes only its resume, same-id replacement preserves
+it, and purge or sign-out removes all entries. A retired store or closed
+repository rejects late resume writes so a delayed player callback cannot
+recreate files. Files use backup exclusion and, on iOS, protection until first
+authentication. Expiry invalidates work; explicit sign-out also purges copies
+and offers retry if removal fails. UI callbacks identify the originating
+client so an earlier login cannot expire the current session. A pending
+Keychain deletion blocks stale restore.
 
 
 ## Localization

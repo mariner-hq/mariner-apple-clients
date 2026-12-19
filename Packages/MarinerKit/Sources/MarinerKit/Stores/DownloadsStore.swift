@@ -21,9 +21,14 @@ public final class DownloadsStore {
     private let repository: OfflineRepository
     private let userID: String?
     private var copies: [String: OfflineCopy] = [:]
+    private var resumes: [String: OfflineResumeRecord] = [:]
     private var remote: [DownloadItem] = []
     private var deleted: Set<String> = []
     private var revision = 0
+    /// Mirrors the server's ignore floor and completion threshold so local
+    /// resume playback matches online resume semantics.
+    private static let offlineResumeFloor = 0.05
+    private static let offlineResumeCompletion = 0.95
     @ObservationIgnored private var monitorTask: Task<Void, Never>?
     @ObservationIgnored private var restoration: Task<[OfflineCopy], Error>?
     @ObservationIgnored private var restored = false
@@ -89,6 +94,7 @@ public final class DownloadsStore {
         downloadingIds.removeAll()
         remote.removeAll()
         copies.removeAll()
+        resumes.removeAll()
         publish()
         isLoading = false
         isRefreshing = false
@@ -129,7 +135,10 @@ public final class DownloadsStore {
             let saved = try await task.value
             guard !isInvalidated, !restored else { return }
             restored = true
-            for copy in saved { copies[copy.item.id] = copy }
+            for copy in saved {
+                copies[copy.item.id] = copy
+                if let resume = copy.resume { resumes[copy.item.id] = resume }
+            }
             publish()
         } catch { report(error) }
         restoration = nil
@@ -144,6 +153,70 @@ public final class DownloadsStore {
     public func localTitle(for itemId: String, downloadID: String? = nil) -> String? {
         let url = localURL(for: itemId, downloadID: downloadID)
         return copies.values.first { $0.url == url }?.item.title
+    }
+
+    /// Resolves the saved download id that `localURL(for:downloadID:)` chose
+    /// so offline resume stays scoped to that exact rendition.
+    public func localDownloadID(for itemId: String, downloadID: String? = nil) -> String? {
+        if let downloadID {
+            guard let copy = copies[downloadID], copy.item.mediaItemId == itemId else { return nil }
+            return copy.item.id
+        }
+        guard let url = localFiles[itemId] else { return nil }
+        return copies.values.first { $0.url == url && $0.item.mediaItemId == itemId }?.item.id
+    }
+
+    public func localResume(for downloadID: String, itemID: String? = nil) -> PlaybackState? {
+        guard let copy = copies[downloadID],
+              itemID == nil || copy.item.mediaItemId == itemID,
+              let resume = resumes[downloadID],
+              resume.mediaItemId == copy.item.mediaItemId,
+              resume.downloadId == copy.item.id
+        else { return nil }
+        return resume.playbackState
+    }
+
+    /// Saves one download rendition's resume position locally without any
+    /// network request. Rejected after invalidation, purge or copy removal so
+    /// a late player callback cannot recreate files for a retired session.
+    @discardableResult
+    public func saveLocalResume(
+        downloadID: String,
+        itemID: String,
+        position: Double,
+        duration: Double
+    ) async -> Bool {
+        guard !isInvalidated,
+              let copy = copies[downloadID],
+              copy.item.mediaItemId == itemID,
+              position.isFinite,
+              duration.isFinite,
+              duration > 0,
+              position >= 0
+        else { return false }
+        let clamped = min(position, duration)
+        guard clamped >= duration * Self.offlineResumeFloor else { return false }
+        let record = OfflineResumeRecord(
+            downloadId: downloadID,
+            mediaItemId: itemID,
+            positionSeconds: clamped,
+            durationSeconds: duration,
+            completed: clamped >= duration * Self.offlineResumeCompletion,
+            updatedAt: Int(Date().timeIntervalSince1970)
+        )
+        do {
+            let saved = try await repository.saveResume(record, copy: copy)
+            guard !isInvalidated,
+                  copies[downloadID]?.item.mediaItemId == itemID
+            else { return false }
+            resumes[downloadID] = saved
+            return true
+        } catch {
+            if !(error is CancellationError) {
+                MarinerLog.downloads.error("Saving offline resume failed")
+            }
+            return false
+        }
     }
 
     public func isSaved(_ item: DownloadItem) -> Bool {
@@ -235,6 +308,7 @@ public final class DownloadsStore {
             }
             guard !isInvalidated else { return }
             copies[download.id] = nil
+            resumes[download.id] = nil
             publish()
         } catch { report(error) }
     }
@@ -262,6 +336,7 @@ public final class DownloadsStore {
             let copy = try await task.value
             guard !isInvalidated, accepts(item) else { return }
             copies[item.id] = copy
+            resumes[item.id] = copy.resume
             publish()
         } catch {
             if !deleted.contains(item.id) { report(error) }

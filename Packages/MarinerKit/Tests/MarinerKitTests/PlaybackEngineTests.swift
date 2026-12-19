@@ -615,4 +615,78 @@ struct PlaybackEngineTests {
         #expect(engine.position == 120)
         #expect(engine.duration == 600)
     }
+
+    @Test("offline resume seeks locally, throttles saves and persists final progress without network")
+    func offlineResumeAndLocalProgress() async throws {
+        let (engine, player, service) = makeEngine(recordsProgress: true)
+        service.saveError = MarinerError.unauthorized
+        let localURL = URL(fileURLWithPath: "/tmp/offline-resume.m4v")
+        player.assetDuration = 100
+        var saved: [(position: Double, duration: Double)] = []
+
+        await engine.prepareForLoad(itemId: "offline-resume")
+        await engine.startOffline(
+            url: localURL,
+            volume: nil,
+            resume: 40,
+            knownDuration: 100
+        ) { position, duration in
+            saved.append((position, duration))
+        }
+        #expect(engine.sourceKind == .offline)
+        #expect(engine.position == 40)
+        #expect(engine.duration == 100)
+        #expect(player.installed.first?.url == localURL)
+        #expect(player.installed.first?.headers.isEmpty == true)
+
+        await engine.handle(.itemStatus(.readyToPlay, message: nil))
+        #expect(player.seekCalls == [40])
+        #expect(player.playCalls == 1)
+        #expect(engine.phase == .ready)
+
+        await engine.handle(.timeControl(.playing))
+        await engine.handle(.timeMoved(45))
+        #expect(saved.map(\.position) == [45])
+        #expect(saved.first?.duration == 100)
+        await engine.handle(.timeMoved(48))
+        #expect(saved.count == 1)
+        await engine.handle(.timeMoved(50))
+        #expect(saved.map(\.position) == [45, 50])
+
+        await engine.seek(toContentSeconds: 70)
+        let teardown = engine.tearDown()
+        await teardown?.value
+        #expect(saved.map(\.position) == [45, 50, 70])
+        #expect(service.savedStates.isEmpty)
+        #expect(service.streamRequests.isEmpty)
+        #expect(service.startCalls.isEmpty)
+        #expect(service.endCalls.isEmpty)
+        #expect(!engine.authExpired)
+    }
+
+    @Test("offline start falls back to the saved known duration and skips seeking at zero")
+    func offlineKnownDurationFallback() async throws {
+        let (engine, player, service) = makeEngine(recordsProgress: true)
+        let localURL = URL(fileURLWithPath: "/tmp/offline-known.m4v")
+        player.assetDuration = nil
+        var saved: [(position: Double, duration: Double)] = []
+
+        await engine.prepareForLoad(itemId: "offline-known")
+        await engine.startOffline(
+            url: localURL,
+            volume: nil,
+            resume: 0,
+            knownDuration: 200
+        ) { position, duration in
+            saved.append((position, duration))
+        }
+        #expect(engine.duration == 200)
+        #expect(engine.position == 0)
+        await engine.handle(.itemStatus(.readyToPlay, message: nil))
+        #expect(player.seekCalls.isEmpty)
+        await engine.handle(.timeMoved(20))
+        #expect(saved.map(\.position) == [20])
+        #expect(service.savedStates.isEmpty)
+        #expect(!engine.authExpired)
+    }
 }

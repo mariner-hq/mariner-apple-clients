@@ -41,6 +41,7 @@ public final class PlaybackEngine {
     @ObservationIgnored private var pendingSeekThreshold: Double = 0
     @ObservationIgnored private var shouldPlayWhenReady = true
     @ObservationIgnored private var currentVolume: Float?
+    @ObservationIgnored private var offlineProgressHandler: (@MainActor (Double, Double) async throws -> Void)?
     @ObservationIgnored private var tornDown = false
 
     public init(
@@ -168,6 +169,7 @@ public final class PlaybackEngine {
         pendingSeekThreshold = 0
         shouldPlayWhenReady = true
         currentVolume = nil
+        offlineProgressHandler = nil
         resetQualityControls()
         transition(.beginLoading)
     }
@@ -311,7 +313,13 @@ public final class PlaybackEngine {
         )
     }
 
-    public func startOffline(url: URL, volume: Float?) async {
+    public func startOffline(
+        url: URL,
+        volume: Float?,
+        resume: Double = 0,
+        knownDuration: Double = 0,
+        saveProgress: (@MainActor (Double, Double) async throws -> Void)? = nil
+    ) async {
         guard !tornDown, !Task.isCancelled else { return }
         let generation = beginSource()
         resetQualityControls()
@@ -319,15 +327,18 @@ public final class PlaybackEngine {
         guard isCurrent(generation) else { return }
         if let loadedDuration, loadedDuration.isFinite, loadedDuration > 0 {
             duration = loadedDuration
+        } else {
+            duration = max(knownDuration.isFinite ? knownDuration : 0, 0)
         }
-        position = 0
+        position = clampedPosition(resume)
         windowStart = 0
         currentSessionId = nil
+        offlineProgressHandler = saveProgress
         let source = PlaybackSource.offline(url: url, contentDuration: duration)
         install(
             source: source,
             volume: volume,
-            pendingSeekContent: nil,
+            pendingSeekContent: position > 0 ? position : nil,
             pendingSeekThreshold: 0
         )
     }
@@ -385,6 +396,7 @@ public final class PlaybackEngine {
         self.source = source
         windowStart = source.windowStart
         duration = max(source.contentDuration, 0)
+        if source.kind != .offline { offlineProgressHandler = nil }
         if let sessionId = source.sessionId {
             currentSessionId = sessionId
         }
@@ -720,18 +732,24 @@ public final class PlaybackEngine {
     // MARK: - Progress
 
     private func recordProgress(final: Bool) -> Task<Void, Never>? {
-        // Local copies never report progress to the server, including ticks,
-        // ending, teardown and replacement. Online reporting is unchanged.
-        guard recordsProgress,
-              source?.kind != .offline,
-              duration > 0,
-              !itemId.isEmpty,
-              let service
-        else { return nil }
-        let save: @MainActor () async throws -> Void = { [itemId, position, duration] in
-            try await service.savePlaybackState(itemId: itemId, position: position, duration: duration)
+        // Local copies persist only through their injected local writer and
+        // never report progress to the server, including ticks, ending,
+        // teardown and replacement. Online reporting is unchanged.
+        guard recordsProgress, duration > 0, !itemId.isEmpty else { return nil }
+        let position = position
+        let duration = duration
+        let save: @MainActor () async throws -> Void
+        let unauthorized: @MainActor () -> Void
+        if source?.kind == .offline {
+            guard let offlineProgressHandler else { return nil }
+            save = { try await offlineProgressHandler(position, duration) }
+            unauthorized = {}
+        } else {
+            guard let service else { return nil }
+            let itemId = itemId
+            save = { try await service.savePlaybackState(itemId: itemId, position: position, duration: duration) }
+            unauthorized = { [weak self] in self?.markAuthExpired() }
         }
-        let unauthorized: @MainActor () -> Void = { [weak self] in self?.markAuthExpired() }
         if final {
             return progressRecorder.recordFinal(
                 position: position, duration: duration, save: save, onUnauthorized: unauthorized

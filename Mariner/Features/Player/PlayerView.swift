@@ -67,13 +67,23 @@ struct PlayerView: View {
             guard !Task.isCancelled, !downloads.isInvalidated else { return }
             if let localURL = downloads.localURL(for: itemId, downloadID: downloadID) {
                 let title = downloads.localTitle(for: itemId, downloadID: downloadID)
+                let localDownloadID = downloads.localDownloadID(for: itemId, downloadID: downloadID)
+                let savedState = localDownloadID.flatMap {
+                    downloads.localResume(for: $0, itemID: itemId)
+                }
                 let offlineItem = MediaItem(
                     id: itemId,
                     libraryId: "downloads",
                     title: title,
                     favorited: false
                 )
-                await model.loadOffline(item: offlineItem, localURL: localURL)
+                await model.loadOffline(
+                    item: offlineItem,
+                    localURL: localURL,
+                    downloadID: localDownloadID,
+                    savedState: savedState,
+                    resumeStore: downloads
+                )
             } else {
                 await model.load(itemId: itemId, client: client)
             }

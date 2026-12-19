@@ -68,8 +68,19 @@ final class PlayerModel {
     @ObservationIgnored private let extrasPoller = PlayerExtrasPoller()
     @ObservationIgnored private(set) var settings = PlaybackPreferences()
     @ObservationIgnored private var primaryAudioLanguage: String?
+    private struct PendingOfflineStart {
+        let item: MediaItem
+        let url: URL
+        let downloadID: String?
+        let store: DownloadsStore?
+        let knownDuration: Double
+    }
+
     @ObservationIgnored private var offlineItem: MediaItem?
     @ObservationIgnored private var offlineURL: URL?
+    @ObservationIgnored private var offlineDownloadID: String?
+    @ObservationIgnored private var offlineResumeStore: DownloadsStore?
+    @ObservationIgnored private var pendingOfflineStart: PendingOfflineStart?
     var isOfflinePlayback: Bool { offlineURL != nil }
     @ObservationIgnored private var pendingStartPlan: PlaybackPlan?
     @ObservationIgnored private var pendingStartClient: MarinerClient?
@@ -224,8 +235,11 @@ final class PlayerModel {
         pendingStartPlan = nil
         pendingStartClient = nil
         pendingStartDuration = 0
+        pendingOfflineStart = nil
         offlineItem = nil
         offlineURL = nil
+        offlineDownloadID = nil
+        offlineResumeStore = nil
         await engine.prepareForLoad(itemId: itemId)
         guard isCurrent(generation) else { return nil }
         // Keep the previous service only long enough for prepareForLoad to
@@ -247,6 +261,19 @@ final class PlayerModel {
 
     private func startPending(resume: Double) async {
         let generation = loadGeneration
+        if let pending = pendingOfflineStart, !engine.isTornDown {
+            resumePromptPosition = nil
+            pendingOfflineStart = nil
+            await startOfflinePlayback(
+                item: pending.item,
+                localURL: pending.url,
+                downloadID: pending.downloadID,
+                resumeStore: pending.store,
+                resume: resume,
+                knownDuration: pending.knownDuration
+            )
+            return
+        }
         guard let plan = pendingStartPlan, let client = pendingStartClient, !engine.isTornDown else { return }
         let knownDuration = pendingStartDuration
         resumePromptPosition = nil
@@ -274,7 +301,16 @@ final class PlayerModel {
     func retry(client: MarinerClient) async {
         guard !engine.isTornDown else { return }
         if let offlineItem, let offlineURL {
-            await loadOffline(item: offlineItem, localURL: offlineURL)
+            let downloadID = offlineDownloadID
+            let store = offlineResumeStore
+            let savedState = downloadID.flatMap { store?.localResume(for: $0, itemID: offlineItem.id) }
+            await loadOffline(
+                item: offlineItem,
+                localURL: offlineURL,
+                downloadID: downloadID,
+                savedState: savedState,
+                resumeStore: store
+            )
         } else {
             await load(itemId: itemId, client: client)
         }
@@ -282,17 +318,88 @@ final class PlayerModel {
 
     /// Plays a locally saved copy without touching the network. The engine has
     /// no service and no client is retained, so observers, ticks, dismissal and
-    /// retries stay on the local file.
-    func loadOffline(item: MediaItem, localURL: URL) async {
+    /// retries stay on the local file. A saved local resume position is applied
+    /// to the same prompt and preference rules as online playback.
+    func loadOffline(
+        item: MediaItem,
+        localURL: URL,
+        downloadID: String? = nil,
+        savedState: PlaybackState? = nil,
+        resumeStore: DownloadsStore? = nil
+    ) async {
         guard await prepare(itemId: item.id) != nil else { return }
         offlineItem = item
         offlineURL = localURL
+        offlineDownloadID = downloadID
+        offlineResumeStore = resumeStore
         self.item = item
         configureSystemIntegration()
+        let knownDuration = max(savedState?.durationSeconds ?? 0, item.durationSeconds ?? 0)
+        let decision = PlaybackResumePlanner.decide(
+            savedState: savedState,
+            knownDuration: knownDuration,
+            preferences: settings
+        )
+        if let prompt = decision.promptPosition {
+            resumePromptPosition = prompt
+            pendingOfflineStart = PendingOfflineStart(
+                item: item,
+                url: localURL,
+                downloadID: downloadID,
+                store: resumeStore,
+                knownDuration: knownDuration
+            )
+            engine.presentResumePrompt(
+                position: decision.startPosition,
+                duration: knownDuration
+            )
+            return
+        }
+        await startOfflinePlayback(
+            item: item,
+            localURL: localURL,
+            downloadID: downloadID,
+            resumeStore: resumeStore,
+            resume: decision.startPosition,
+            knownDuration: knownDuration
+        )
+    }
+
+    private func startOfflinePlayback(
+        item: MediaItem,
+        localURL: URL,
+        downloadID: String?,
+        resumeStore: DownloadsStore?,
+        resume: Double,
+        knownDuration: Double
+    ) async {
         await engine.startOffline(
             url: localURL,
-            volume: Float(settings.defaultVolume) / 100
+            volume: Float(settings.defaultVolume) / 100,
+            resume: resume,
+            knownDuration: knownDuration,
+            saveProgress: offlineProgressHandler(
+                itemID: item.id,
+                downloadID: downloadID,
+                store: resumeStore
+            )
         )
+    }
+
+    private func offlineProgressHandler(
+        itemID: String,
+        downloadID: String?,
+        store: DownloadsStore?
+    ) -> (@MainActor (Double, Double) async throws -> Void)? {
+        guard let downloadID, let store else { return nil }
+        return { position, duration in
+            _ = await store.saveLocalResume(
+                downloadID: downloadID,
+                itemID: itemID,
+                position: position,
+                duration: duration
+            )
+        }
     }
 
     /// Stops playback immediately and saves the final position, then releases
