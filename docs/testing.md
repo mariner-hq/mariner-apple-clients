@@ -158,15 +158,19 @@ without a developer team or provisioning profile (ADR-000).
 No existing simulator is erased. Test-only viewer credentials and per-run
 bearer and device tokens never require a Mariner installation.
 
-Each UI journey uses its own loopback fixture account with isolated bearer and
-device tokens, event history, home state and Activity feed. Every journey can
-run alone or in any order; each signs in through the real form, relaunches to
-prove restoration, signs out through Account and relaunches to prove the
+Each UI journey uses isolated loopback fixture accounts with distinct bearer
+and device tokens, event history, home state and Activity feed. Every journey
+can run alone or in any order; each signs in through the real form, relaunches
+to prove restoration, signs out through Account and relaunches to prove the
 signed-out state and preserved server address. Run one journey with
 `MARINER_UI_ONLY_TEST=testActivityPaginationFailureAndRetry bash scripts/verify/ui-test.sh`
-(replace the suffix with any `SessionUITests` method name). The fixture
-independently verifies the ordered authentication events, the injected failure
-and retry requests, and the Activity page requests for each exercised account.
+(replace the suffix with any `SessionUITests` method name). Single-test
+selection verifies only the accounts exercised by that journey, including
+journeys that switch or compare accounts. The fixture independently verifies
+the ordered authentication events, injected failure and retry requests,
+Activity page requests, device-credential mismatches, exact password-change
+and follow-up session probe requests, and theme boot, catalog and selection
+requests for each exercised account.
 
 `testViewerSession` enters a loopback address in the real login form, checks
 rejected credentials and successful sign-in, relaunches, opens Libraries and
@@ -178,7 +182,9 @@ app's embedded fallback and the fixture profile has completed onboarding.
 `testErrorRecovery` rejects a wrong password while keeping the nonsecret
 server and username input, recovers with the right password, then injects one
 recoverable authenticated movie-detail failure (`422`) after restore and
-proves the inline Try again action replaces the error with the loaded detail.
+proves the inline Try again action replaces the error with the loaded detail
+and the fixture's technical summary (Direct play, H264, AAC) without a
+supplemental technical-info error.
 `testSignInRotationPreservesInputAndKeyboard` types nonsecret server and
 username values plus a password, rotates to landscape and back, and asserts
 the values, secure field and keyboard survive both rotations before signing
@@ -188,14 +194,34 @@ and movie action survive landscape and portrait rotations. `testActivityPaginati
 loads the first 50 of 51 Activity entries, causes page 1 to return a
 non-transient `422`, asserts the inline error keeps the loaded rows and
 replaces Load more, then retries page 1 and asserts the final entry appears
-and pagination ends cleanly.
+and pagination ends cleanly. `testPasswordChangeRejectionRetainsSession`
+restores an account, submits a wrong current password in Account, and proves
+the fixture's `PUT /api/v1/me/password` `401` is followed by a successful
+`GET /api/v1/auth/me` probe, the inline invalid-password message appears,
+the session stays signed in, and a relaunch still restores that account.
+`testRestoreExpiryAllowsAnotherAccount` enters an account, relaunches so its
+`GET /api/v1/auth/me` returns `401`, checks the expired-session notice on the
+login screen, signs in a distinct second account with its own credentials,
+asserts the second identity, relaunches to restore it, and signs out;
+fixture checks reject cross-account device tokens and verify each account's
+events and auth requests. `testThemeEngineDisabledAndLightOverride` restores
+an account whose boot script disables the engine and asserts Account never
+shows the appearance picker or requests `/api/v1/themes` or
+`/api/v1/me/theme`; it then signs in an enabled account, selects Mariner
+Light from the catalog, asserts the `PUT /api/v1/me/theme` payload and boot
+refresh, relaunches, and asserts the profile override selection and light
+theme remain. Both theme accounts have exact ordered boot, catalog and
+selection request assertions.
 
 The journeys save named XCTest screenshot attachments: Sign in, Home, Movie,
 Libraries, More, Search, Show, Season, Account, Arabic Home, Sign In Error,
 Recovery Signed In, Title Error, Title Recovered, Sign In Landscape, Sign In
 Portrait Restored, Libraries Populated, Movie Before Rotation, Movie Landscape,
 Movie Portrait Restored, Libraries Restored, Activity Loaded, Activity
-Pagination Error and Activity Pagination Recovered. Inspect
+Pagination Error, Activity Pagination Recovered, Password Rejected, Password
+Session Retained, Expiring Account Signed In, Session Expired, Second Account
+Signed In, Second Account Restored, Theme Engine Disabled, Theme Picker, Light
+Theme Selected and Light Theme Restored. Inspect
 `.build/verify-logs/ui-test-xcodebuild.log` and the result bundle under
 `.build/DerivedDataUI/Logs/Test/` for failures and attachments. Export
 attachments from a result bundle with

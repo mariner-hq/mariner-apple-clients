@@ -170,6 +170,11 @@ final class SessionUITests: XCTestCase {
         requireElement(retry)
         retry.tap()
         requireElement(app.buttons["Play Dune: Part Two"])
+        requireElement(app.staticTexts["Playback"])
+        requireElement(app.staticTexts["Direct play"])
+        requireElement(text(containing: "H264", in: app))
+        requireElement(text(containing: "AAC", in: app))
+        XCTAssertFalse(app.staticTexts["Request failed with status 404."].exists)
         capture("Title Recovered")
         signOutAndVerify(app: app, context: context)
     }
@@ -312,6 +317,157 @@ final class SessionUITests: XCTestCase {
         signOutAndVerify(app: app, context: context)
     }
 
+    func testPasswordChangeRejectionRetainsSession() throws {
+        continueAfterFailure = false
+        let context = try launchContext()
+        let app = context.app
+        XCUIDevice.shared.orientation = .portrait
+        launchEnglish(app)
+        signIn(app, context: context, username: "password", password: "original123")
+        requireElement(tabButtons(app)["Home"].firstMatch)
+
+        app.terminate()
+        app.launch()
+        let tabs = tabButtons(app)
+        requireElement(tabs["Home"].firstMatch)
+        ensureSelected(tabs["Home"].firstMatch)
+        requireElement(app.buttons["Play Interstellar"])
+        select(tabs["Account"].firstMatch)
+        requireElement(app.staticTexts["Restored Password Viewer"])
+
+        let current = app.secureTextFields["Current password"]
+        let next = app.secureTextFields["New password"]
+        reveal(current, in: app, maxSwipes: 24)
+        current.tap()
+        dismissStrongPasswordOffer(in: app)
+        current.typeText("wrong-current\n")
+        reveal(next, in: app, maxSwipes: 6)
+        next.tap()
+        dismissStrongPasswordOffer(in: app)
+        next.typeText("replacement123\n")
+        let change = app.buttons["Change password"]
+        reveal(change, in: app, maxSwipes: 8)
+        change.tap()
+
+        requireElement(app.staticTexts["invalid username or password"])
+        requireElement(tabs["Account"].firstMatch)
+        XCTAssertTrue(tabs["Account"].firstMatch.isSelected)
+        XCTAssertFalse(app.buttons["Connect"].exists)
+        capture("Password Rejected")
+
+        app.terminate()
+        app.launch()
+        let restoredTabs = tabButtons(app)
+        requireElement(restoredTabs["Account"].firstMatch)
+        select(restoredTabs["Account"].firstMatch)
+        requireElement(app.staticTexts["Restored Password Viewer"])
+        capture("Password Session Retained")
+        signOutAndVerify(app: app, context: context)
+    }
+
+    func testRestoreExpiryAllowsAnotherAccount() throws {
+        continueAfterFailure = false
+        let context = try launchContext()
+        let app = context.app
+        XCUIDevice.shared.orientation = .portrait
+        launchEnglish(app)
+        signIn(app, context: context, username: "expiring", password: "expire123")
+        let tabs = tabButtons(app)
+        requireElement(tabs["Home"].firstMatch)
+        select(tabs["Account"].firstMatch)
+        requireElement(app.staticTexts["Expiring Viewer"])
+        requireElement(app.staticTexts["@expiring"])
+        capture("Expiring Account Signed In")
+
+        app.terminate()
+        app.launch()
+        requireElement(app.staticTexts["Your session is no longer valid. Sign in again."])
+        XCTAssertFalse(app.tabBars.firstMatch.exists)
+        let fields = requireLoginFields(in: app)
+        XCTAssertEqual(fields.server.value as? String, context.address)
+        capture("Session Expired")
+
+        fields.username.tap()
+        fields.username.typeText("successor")
+        fields.password.tap()
+        fields.password.typeText("success123\n")
+        dismissPasswordPromptIfPresent(in: app)
+        let nextTabs = tabButtons(app)
+        requireElement(nextTabs["Home"].firstMatch)
+        select(nextTabs["Account"].firstMatch)
+        requireElement(app.staticTexts["Second Viewer"])
+        requireElement(app.staticTexts["@successor"])
+        XCTAssertFalse(app.staticTexts["Expiring Viewer"].exists)
+        XCTAssertFalse(app.staticTexts["@expiring"].exists)
+        capture("Second Account Signed In")
+
+        app.terminate()
+        app.launch()
+        let restoredTabs = tabButtons(app)
+        requireElement(restoredTabs["Home"].firstMatch)
+        ensureSelected(restoredTabs["Home"].firstMatch)
+        requireElement(app.buttons["Play Interstellar"])
+        select(restoredTabs["Account"].firstMatch)
+        requireElement(app.staticTexts["Restored Second Viewer"])
+        requireElement(app.staticTexts["@successor"])
+        XCTAssertFalse(app.staticTexts["Expiring Viewer"].exists)
+        capture("Second Account Restored")
+        signOutAndVerify(app: app, context: context)
+    }
+
+    func testThemeEngineDisabledAndLightOverride() throws {
+        continueAfterFailure = false
+        let context = try launchContext()
+        let app = context.app
+        XCUIDevice.shared.orientation = .portrait
+        launchEnglish(app)
+        signIn(app, context: context, username: "unthemed", password: "unthemed123")
+        var tabs = tabButtons(app)
+        requireElement(tabs["Home"].firstMatch)
+        select(tabs["Account"].firstMatch)
+        requireElement(app.staticTexts["Disabled Theme Viewer"])
+        XCTAssertFalse(app.staticTexts["Appearance"].exists)
+        XCTAssertFalse(app.buttons["Server default"].exists)
+        XCTAssertFalse(app.buttons["Mariner Light"].exists)
+        capture("Theme Engine Disabled")
+
+        app.terminate()
+        app.launch()
+        tabs = tabButtons(app)
+        requireElement(tabs["Account"].firstMatch)
+        select(tabs["Account"].firstMatch)
+        requireElement(app.staticTexts["Restored Disabled Theme Viewer"])
+        XCTAssertFalse(app.staticTexts["Appearance"].exists)
+        XCTAssertFalse(app.buttons["Server default"].exists)
+        signOutAndVerify(app: app, context: context)
+
+        signIn(app, context: context, username: "themer", password: "themer123")
+        tabs = tabButtons(app)
+        requireElement(tabs["Home"].firstMatch)
+        select(tabs["Account"].firstMatch)
+        requireElement(app.staticTexts["Theme Viewer"])
+        requireElement(app.buttons["Server default, selected"])
+        let light = app.buttons["Mariner Light"]
+        requireElement(light)
+        reveal(light, in: app, maxSwipes: 20)
+        capture("Theme Picker")
+        light.tap()
+        requireElement(app.buttons["Mariner Light, selected"])
+        XCTAssertFalse(app.buttons["Server default, selected"].exists)
+        capture("Light Theme Selected")
+
+        app.terminate()
+        app.launch()
+        tabs = tabButtons(app)
+        requireElement(tabs["Account"].firstMatch)
+        select(tabs["Account"].firstMatch)
+        requireElement(app.staticTexts["Restored Theme Viewer"])
+        requireElement(app.buttons["Mariner Light, selected"])
+        XCTAssertFalse(app.buttons["Server default, selected"].exists)
+        capture("Light Theme Restored")
+        signOutAndVerify(app: app, context: context)
+    }
+
     private struct LaunchContext {
         let app: XCUIApplication
         let address: String
@@ -348,6 +504,21 @@ final class SessionUITests: XCTestCase {
         server.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: max(current.count, 1) + 1))
         server.typeText(address)
         XCTAssertEqual(server.value as? String, address)
+    }
+
+    private func signIn(
+        _ app: XCUIApplication,
+        context: LaunchContext,
+        username: String,
+        password: String
+    ) {
+        let fields = requireLoginFields(in: app)
+        fillServer(fields.server, address: context.address)
+        fields.username.tap()
+        fields.username.typeText(username)
+        fields.password.tap()
+        fields.password.typeText(password + "\n")
+        dismissPasswordPromptIfPresent(in: app)
     }
 
     private func signOutAndVerify(app: XCUIApplication, context: LaunchContext) {
@@ -414,6 +585,14 @@ final class SessionUITests: XCTestCase {
     private func ensureSelected(_ tab: XCUIElement) {
         if !tab.isSelected {
             select(tab)
+        }
+    }
+
+    private func dismissStrongPasswordOffer(in app: XCUIApplication) {
+        let offer = app.buttons["Fill Strong Password"]
+        if offer.waitForExistence(timeout: 3) {
+            app.buttons["Close"].firstMatch.tap()
+            XCTAssertTrue(offer.waitForNonExistence(timeout: 5))
         }
     }
 

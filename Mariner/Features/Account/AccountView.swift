@@ -355,9 +355,11 @@ struct AccountView: View {
                 .foregroundStyle(MarinerPalette.textFoam)
             MarinerField(label: strings.account.currentPassword) {
                 SecureField(strings.account.currentPassword, text: $currentPassword)
+                    .textContentType(.password)
             }
             MarinerField(label: strings.account.newPassword) {
                 SecureField(strings.account.newPassword, text: $newPassword)
+                    .textContentType(.newPassword)
             }
             if let passwordError = account.passwordError {
                 Text(passwordError)

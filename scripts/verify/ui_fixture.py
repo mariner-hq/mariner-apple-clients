@@ -9,8 +9,10 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs, urlsplit
 
 
-def viewer(name, username):
+def viewer(name, username, theme_id=None):
     profile = dict(id=f"p-{username}", display_name=name, kind="standard", created_at=1, updated_at=2)
+    if theme_id is not None:
+        profile["theme_id"] = theme_id
     return dict(id=f"u-{username}", username=username, display_name=name, is_admin=False,
                 profile=profile, created_at=1, updated_at=2)
 
@@ -26,10 +28,102 @@ def activity_entries():
     ]
 
 
+THEME_LAYOUT = dict(
+    nav="top", navSet="full", targets="standard", density="comfortable", content="wide",
+    hero="cinema", cards="poster", motion="full", chrome="glass", focus="subtle",
+    typeScale="standard",
+)
+DARK_TOKENS = {
+    "accent-sea-glass": "#14b8a6",
+    "background": "#131314",
+    "color-scheme": "dark",
+    "error": "#ffb4ab",
+    "maritime-inner": "#1a2235",
+    "maritime-outer": "#0b1220",
+    "on-media": "#f8fafc",
+    "on-primary": "#2a3040",
+    "on-surface": "#e5e2e3",
+    "on-surface-variant": "#c6c6cc",
+    "outline": "#909096",
+    "outline-variant": "#45474c",
+    "overlay-scrim": "rgba(0, 0, 0, 0.7)",
+    "primary-container": "#0b1220",
+    "surface-container": "#201f21",
+    "surface-container-high": "#2a2a2b",
+    "surface-container-highest": "#353436",
+    "surface-container-low": "#1b1b1d",
+    "surface-container-lowest": "#0e0e0f",
+    "surface-variant": "#353436",
+    "text-foam": "#f8fafc",
+    "text-muted": "#94a3b8",
+    "warning": "#fbbf24",
+}
+LIGHT_TOKENS = {
+    "accent-sea-glass": "#115e59",
+    "background": "#f8fafc",
+    "color-scheme": "light",
+    "error": "#b91c1c",
+    "maritime-inner": "#e2e8f0",
+    "maritime-outer": "#f8fafc",
+    "on-media": "#f8fafc",
+    "on-primary": "#ffffff",
+    "on-surface": "#0f172a",
+    "on-surface-variant": "#475569",
+    "outline": "#64748b",
+    "outline-variant": "#cbd5e1",
+    "overlay-scrim": "rgba(15, 23, 42, 0.65)",
+    "primary-container": "#ccfbf1",
+    "surface-container": "#f1f5f9",
+    "surface-container-high": "#e2e8f0",
+    "surface-container-highest": "#cbd5e1",
+    "surface-container-low": "#f8fafc",
+    "surface-container-lowest": "#ffffff",
+    "surface-variant": "#e2e8f0",
+    "text-foam": "#0f172a",
+    "text-muted": "#475569",
+    "warning": "#b45309",
+}
+THEME_CATALOG = [
+    dict(id="mariner-dark", name="Mariner Dark",
+         description="The default dark-first Mariner appearance.",
+         source="builtin", active=True),
+    dict(id="mariner-light", name="Mariner Light",
+         description="The Mariner palette on a calm light canvas.",
+         source="builtin", active=False),
+]
+
+
+def resolved_theme(theme_id):
+    if theme_id == "mariner-light":
+        return dict(
+            schema=1, id="mariner-light", name="Mariner Light",
+            description="The Mariner palette on a calm light canvas.",
+            tokens=LIGHT_TOKENS, layout=THEME_LAYOUT,
+            capabilities=dict(showRatingText=True),
+        )
+    return dict(
+        schema=1, id="mariner-dark", name="Mariner Dark",
+        description="The default dark-first Mariner appearance.",
+        tokens=DARK_TOKENS, layout=THEME_LAYOUT,
+        capabilities=dict(showRatingText=True),
+    )
+
+
+def boot_script(theme, engine_enabled):
+    payload = json.dumps(theme, separators=(",", ":"))
+    flag = "true" if engine_enabled else "false"
+    return (
+        f"(function(){{var t={payload};var r=document.documentElement;"
+        f"window.__MARINER_THEME_ENGINE__={flag};window.__MARINER_THEME__=t;}})();"
+    )
+
+
 class Account:
     def __init__(self, username, password, login_name, restored_name, expected_events,
                  *, activity=None, expected_activity_requests=None,
-                 fail_item_requests=None, fail_activity_pages=None):
+                 fail_item_requests=None, fail_activity_pages=None,
+                 restore_unauthorized=False, theme_engine=None,
+                 expected_auth_requests=None, expected_theme_requests=None):
         self.username = username
         self.home_requests = 0
         self.password = password
@@ -45,6 +139,14 @@ class Account:
         self.fail_item_requests = dict(fail_item_requests or {})
         self.failed_item_requests = 0
         self.fail_activity_pages = dict(fail_activity_pages or {})
+        self.restore_unauthorized = restore_unauthorized
+        self.token_expired = False
+        self.theme_engine = theme_engine
+        self.profile_theme_id = None
+        self.auth_requests = []
+        self.expected_auth_requests = expected_auth_requests
+        self.theme_requests = []
+        self.expected_theme_requests = expected_theme_requests
 
 
 def accounts():
@@ -73,6 +175,51 @@ def accounts():
             expected_activity_requests=[(0, 50), (1, 50), (1, 50)],
             fail_activity_pages={1: 1},
         ),
+        "password": Account(
+            "password", "original123", "Password Viewer", "Restored Password Viewer",
+            ["login", "restore", "restore", "restore", "logout"],
+            expected_auth_requests=[
+                ("GET", "/api/v1/auth/me", 200),
+                ("PUT", "/api/v1/me/password", 401),
+                ("GET", "/api/v1/auth/me", 200),
+                ("GET", "/api/v1/auth/me", 200),
+            ],
+        ),
+        "expiring": Account(
+            "expiring", "expire123", "Expiring Viewer", "Restored Expiring Viewer",
+            ["login", "expired"],
+            restore_unauthorized=True,
+            expected_auth_requests=[("GET", "/api/v1/auth/me", 401)],
+        ),
+        "successor": Account(
+            "successor", "success123", "Second Viewer", "Restored Second Viewer",
+            ["login", "restore", "logout"],
+            expected_auth_requests=[("GET", "/api/v1/auth/me", 200)],
+        ),
+        "unthemed": Account(
+            "unthemed", "unthemed123", "Disabled Theme Viewer", "Restored Disabled Theme Viewer",
+            ["login", "restore", "logout"],
+            theme_engine=False,
+            expected_auth_requests=[("GET", "/api/v1/auth/me", 200)],
+            expected_theme_requests=[
+                ("GET", "/api/v1/theme/boot.js", 200, None),
+                ("GET", "/api/v1/theme/boot.js", 200, None),
+            ],
+        ),
+        "themer": Account(
+            "themer", "themer123", "Theme Viewer", "Restored Theme Viewer",
+            ["login", "restore", "logout"],
+            theme_engine=True,
+            expected_auth_requests=[("GET", "/api/v1/auth/me", 200)],
+            expected_theme_requests=[
+                ("GET", "/api/v1/theme/boot.js", 200, None),
+                ("GET", "/api/v1/themes", 200, None),
+                ("PUT", "/api/v1/me/theme", 200, "mariner-light"),
+                ("GET", "/api/v1/theme/boot.js", 200, None),
+                ("GET", "/api/v1/theme/boot.js", 200, None),
+                ("GET", "/api/v1/themes", 200, None),
+            ],
+        ),
     }
 
 
@@ -80,6 +227,7 @@ class Fixture(HTTPServer):
     def __init__(self):
         super().__init__(("127.0.0.1", 0), Handler)
         self.accounts = accounts()
+        self.credential_mismatches = []
         self.art = {}
         if folder := os.getenv("MARINER_UI_ART"):
             self.art = {f"/api/v1/images/{n}": (Path(folder) / f"{n}.jpg").read_bytes()
@@ -97,6 +245,11 @@ class Fixture(HTTPServer):
                               cast=[dict(id="cast1", person_id="actor1", name="Matthew McConaughey",
                                          character_name="Cooper", billing_order=0, headshot_url="/api/v1/images/12")],
                               overview="A pilot leaves his family behind to cross a wormhole in search of a new home for humanity.")
+        self.technical_info = dict(
+            probe_state="ok",
+            summary=dict(container="mp4", video_codec="h264", audio_codec="aac",
+                         duration_seconds=3600, created_at=1, updated_at=2),
+        )
         self.show = dict(id="orbit", library_id="series", title="Far Orbit", year=2025,
                          backdrop_url="/api/v1/images/3", poster_url="/api/v1/images/1", average_runtime=48,
                          overview="An orbital survey crew receives a message from a station that went dark ten years ago.")
@@ -106,11 +259,16 @@ class Fixture(HTTPServer):
 
     def verify(self, only):
         exercised = [account for account in self.accounts.values()
-                     if account.events or account.activity_requests]
+                     if account.events or account.activity_requests
+                     or account.auth_requests or account.theme_requests]
         if not exercised:
             raise RuntimeError("No fixture account was exercised")
         if not only and len(exercised) != len(self.accounts):
             raise RuntimeError("Not every fixture account completed its journey")
+        if self.credential_mismatches:
+            raise RuntimeError(
+                f"Credential isolation violations: {self.credential_mismatches}"
+            )
         for account in exercised:
             if account.events != account.expected_events:
                 raise RuntimeError(
@@ -123,6 +281,16 @@ class Fixture(HTTPServer):
             if account.fail_item_requests and account.failed_item_requests != 1:
                 raise RuntimeError(
                     f"Unexpected item failures for {account.username}: {account.failed_item_requests}"
+                )
+            if (account.expected_auth_requests is not None
+                    and account.auth_requests != account.expected_auth_requests):
+                raise RuntimeError(
+                    f"Unexpected auth requests for {account.username}: {account.auth_requests}"
+                )
+            if (account.expected_theme_requests is not None
+                    and account.theme_requests != account.expected_theme_requests):
+                raise RuntimeError(
+                    f"Unexpected theme requests for {account.username}: {account.theme_requests}"
                 )
 
 
@@ -157,9 +325,11 @@ class Handler(BaseHTTPRequestHandler):
         )
         if account is None:
             return None
-        if requires_device and self.headers.get("X-Mariner-Device") != account.device:
+        device = self.headers.get("X-Mariner-Device")
+        if (requires_device or device is not None) and device != account.device:
+            self.server.credential_mismatches.append((account.username, self.command, urlsplit(self.path).path))
             return None
-        if "login" not in account.events or "logout" in account.events:
+        if "login" not in account.events or "logout" in account.events or account.token_expired:
             return None
         return account
 
@@ -174,7 +344,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(dict(code="unauthorized", message="invalid username or password"), 401)
             account.events.append("login")
             return self.reply(
-                dict(token=account.token, user=viewer(account.login_name, account.username)),
+                dict(token=account.token, user=viewer(
+                    account.login_name, account.username, account.profile_theme_id
+                )),
                 cookie=account.device,
             )
         if self.path == "/api/v1/auth/logout":
@@ -184,15 +356,70 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply("")
         self.send_error(404)
 
+    def do_PUT(self):
+        length = int(self.headers.get("Content-Length", "0"))
+        raw = self.rfile.read(length) if length else b"{}"
+        body = json.loads(raw)
+        if self.path == "/api/v1/me/password":
+            account = self.account()
+            if account is None:
+                return self.reply(dict(code="unauthorized", message="authentication required"), 401)
+            if account.username == "password" and body == {
+                "current_password": "wrong-current", "new_password": "replacement123"
+            }:
+                account.auth_requests.append(("PUT", self.path, 401))
+                return self.reply(
+                    dict(code="unauthorized", message="invalid username or password"), 401
+                )
+            account.auth_requests.append(("PUT", self.path, 400))
+            return self.send_error(400, "Unexpected password change request")
+        if self.path == "/api/v1/me/theme":
+            account = self.account()
+            if account is None:
+                return self.reply(dict(code="unauthorized", message="authentication required"), 401)
+            if not account.theme_engine or body != {"theme_id": "mariner-light"}:
+                account.theme_requests.append(("PUT", self.path, 400, None))
+                return self.send_error(400, "Unexpected theme selection request")
+            theme_id = body["theme_id"]
+            account.profile_theme_id = theme_id
+            account.theme_requests.append(("PUT", self.path, 200, theme_id))
+            name = (account.restored_name if "restore" in account.events
+                    else account.login_name)
+            return self.reply(viewer(name, account.username, account.profile_theme_id)["profile"])
+        self.send_error(404)
+
     def do_GET(self):
         # Image and boot script requests carry the bearer token alone.
-        resource = self.path in self.server.art or self.path == "/api/v1/locale/boot.js"
+        resource = (self.path.startswith("/api/v1/images/")
+                    or self.path in ("/api/v1/locale/boot.js", "/api/v1/theme/boot.js"))
         account = self.account(requires_device=not resource)
         if account is None:
             return self.reply(dict(code="unauthorized", message="authentication required"), 401)
         if self.path == "/api/v1/auth/me":
+            if account.restore_unauthorized:
+                account.token_expired = True
+                account.events.append("expired")
+                account.auth_requests.append(("GET", self.path, 401))
+                return self.reply(
+                    dict(code="unauthorized", message="authentication required"), 401
+                )
             account.events.append("restore")
-            return self.reply(viewer(account.restored_name, account.username))
+            account.auth_requests.append(("GET", self.path, 200))
+            return self.reply(
+                viewer(account.restored_name, account.username, account.profile_theme_id)
+            )
+        if self.path == "/api/v1/theme/boot.js":
+            if account.theme_engine is None:
+                self.send_error(404)
+                return
+            account.theme_requests.append(("GET", self.path, 200, None))
+            theme_id = account.profile_theme_id if account.theme_engine else None
+            return self.reply(boot_script(resolved_theme(theme_id), account.theme_engine))
+        if self.path == "/api/v1/themes":
+            if account.theme_engine is None:
+                return self.reply([])
+            account.theme_requests.append(("GET", self.path, 200, None))
+            return self.reply(THEME_CATALOG)
         if self.path == "/api/v1/home":
             # Optimistic session restoration loads Home concurrently with
             # /auth/me. Only the viewer journey needs an initial empty feed.
@@ -215,6 +442,8 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             return self.wfile.write(data)
         for movie in self.server.movies:
+            if self.path == "/api/v1/items/" + movie["id"] + "/technical-info":
+                return self.reply(self.server.technical_info)
             if self.path == "/api/v1/items/" + movie["id"]:
                 if account.fail_item_requests.get(movie["id"], 0) > 0:
                     account.fail_item_requests[movie["id"]] -= 1
@@ -257,7 +486,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/api/v1/me/preferences":
             return self.reply(dict(preferences=[dict(key="onboarding.tour_completed", value=True,
                 source="profile", kind="bool", section="onboarding", options=[], hidden=True)]))
-        if self.path in ("/api/v1/downloads", "/api/v1/me/devices", "/api/v1/themes"):
+        if self.path in ("/api/v1/downloads", "/api/v1/me/devices"):
             return self.reply([])
         if self.path == "/api/v1/me/stats":
             months = [dict(month=f"2026-{n:02d}", watched_seconds=hours * 3600)
@@ -268,7 +497,7 @@ class Handler(BaseHTTPRequestHandler):
             payload = dict(serverDefault="en", acceptLanguage=self.headers.get("Accept-Language", ""),
                            profileLanguage="")
             return self.reply("window.__MARINER_LOCALE__=" + json.dumps(payload) + ";")
-        # Exercise the embedded theme fallback.
+        # Legacy fixture accounts exercise the embedded theme fallback.
         self.send_error(404)
 
 
