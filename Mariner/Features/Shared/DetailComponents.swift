@@ -298,46 +298,70 @@ struct GenreChipRow: View {
     }
 }
 
-/// Related titles rail for detail pages. The row hides when empty and keeps a
-/// failed load retryable inline without blocking primary content.
+/// Related titles rail for detail pages. The section owns its store, reloads
+/// when the typed source changes, hides empty rows, keeps failures retryable
+/// inline and routes session expiry through the shared session handler.
 struct RelatedTitlesSectionView: View {
     @MarinerStrings private var strings
-    let store: RelatedTitlesStore
+    let source: RelatedTitlesSource
     let client: MarinerClient
-    let onRetry: () -> Void
+    @Environment(SessionStore.self) private var session
     @Environment(\.marinerLayout) private var layout
+    @Environment(\.locale) private var locale
+    @State private var store = RelatedTitlesStore()
 
     var body: some View {
-        if store.items.isEmpty {
-            if let error = store.errorMessage {
-                VStack(alignment: .leading, spacing: layout.density.rowSpacing) {
-                    Text(strings.detail.related)
-                        .font(MarinerTypography.itemTitle)
-                        .accessibilityAddTraits(.isHeader)
-                        .foregroundStyle(MarinerPalette.textFoam)
-                    MarinerInlineErrorView(message: error, retry: onRetry)
-                }
-                .padding(.horizontal, layout.density.screenMargin)
+        content
+            .task(id: source) {
+                await store.load(source, client: client)
             }
-        } else {
-            VStack(alignment: .leading, spacing: layout.density.rowSpacing) {
+            .onChange(of: store.authExpired) { _, expired in
+                if expired { session.handleUnauthorized(for: client) }
+            }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        if store.matches(source, client: client) {
+            if store.items.isEmpty {
                 if let error = store.errorMessage {
-                    MarinerInlineErrorView(message: error, retry: onRetry)
-                        .padding(.horizontal, layout.density.screenMargin)
+                    errorSection(error)
                 }
-                MediaRowView(title: strings.detail.related, items: store.items) { title in
-                    ArtworkLink(value: AppRoute(related: title)) {
-                        PosterCardView(
-                            data: title.posterCardData(in: strings),
-                            client: client,
-                            inRail: true
-                        )
-                        .frame(width: layout.cards.railCardWidth, alignment: .leading)
+            } else {
+                VStack(alignment: .leading, spacing: layout.density.rowSpacing) {
+                    if let error = store.errorMessage {
+                        MarinerInlineErrorView(message: error, retry: retry)
+                            .padding(.horizontal, layout.density.screenMargin)
                     }
-                    .buttonStyle(.plain)
+                    MediaRowView(title: strings.detail.related, items: store.items) { title in
+                        ArtworkLink(value: AppRoute(related: title)) {
+                            PosterCardView(
+                                data: title.posterCardData(in: strings, locale: locale),
+                                client: client,
+                                inRail: true
+                            )
+                            .frame(width: layout.cards.railCardWidth, alignment: .leading)
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
             }
         }
+    }
+
+    private func errorSection(_ error: String) -> some View {
+        VStack(alignment: .leading, spacing: layout.density.rowSpacing) {
+            Text(strings.detail.related)
+                .font(MarinerTypography.itemTitle)
+                .accessibilityAddTraits(.isHeader)
+                .foregroundStyle(MarinerPalette.textFoam)
+            MarinerInlineErrorView(message: error, retry: retry)
+        }
+        .padding(.horizontal, layout.density.screenMargin)
+    }
+
+    private func retry() {
+        Task { await store.load(source, client: client, force: true) }
     }
 }
 

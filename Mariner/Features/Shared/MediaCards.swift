@@ -75,24 +75,24 @@ extension LibraryEntry {
 }
 
 extension RelatedTitle {
-    func posterCardData(in strings: AppStrings) -> PosterCardData {
+    func posterCardData(in strings: AppStrings, locale: Locale) -> PosterCardData {
+        let yearText = year?.formatted(.number.grouping(.never).locale(locale))
         let subtitle: String?
         switch kind {
         case .movie:
-            subtitle = year.map(String.init)
-        case .music:
-            subtitle = year.map(String.init) ?? strings.common.music
+            subtitle = yearText
         case .show:
-            subtitle = [strings.common.tv, year.map(String.init)]
-                .compactMap { $0 }
-                .joined(separator: " · ")
+            subtitle = MediaFormatting.metadataLine(
+                [strings.common.tv, yearText].compactMap { $0 },
+                locale: locale
+            )
         }
         return PosterCardData(
             id: id,
             title: title,
             subtitle: subtitle,
             artPath: posterUrl,
-            aspect: kind == .music ? 1 : 2.0 / 3.0,
+            aspect: 2.0 / 3.0,
             progress: nil
         )
     }

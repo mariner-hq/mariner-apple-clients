@@ -132,7 +132,6 @@ public struct SeasonDetail: Decodable, Sendable, Hashable {
 public struct RelatedTitle: Sendable, Hashable, Identifiable {
     public enum Kind: String, Sendable, Hashable {
         case movie
-        case music
         case show
     }
 

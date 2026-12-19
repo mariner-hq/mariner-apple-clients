@@ -48,6 +48,13 @@ private func relatedShowDetailJSON(showId: String, libraryId: String) -> String 
     #"{"show":{"id":"\#(showId)","library_id":"\#(libraryId)","title":"Current Show"},"seasons":[],"cast":[],"crew":[],"trailers":[],"companies":[],"genres":[]}"#
 }
 
+private func relatedQueryLibraryId(_ request: URLRequest) -> String? {
+    guard let url = request.url,
+          let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+    else { return nil }
+    return components.queryItems?.first(where: { $0.name == "library_id" })?.value
+}
+
 @Suite("Related titles store", .timeLimit(.minutes(1)))
 @MainActor
 struct RelatedTitlesStoreTests {
@@ -76,14 +83,22 @@ struct RelatedTitlesStoreTests {
         )
     }
 
-    @Test("movies filter same-genre movie entries, exclude the current title and preserve server order")
+    @Test("movies filter movie entries, exclude the current id, deduplicate and preserve server order")
     func movieRelatedItems() async throws {
         let log = RequestLog()
         let entries = [
             relatedEntry(kind: "music", id: "song-1"),
             relatedEntry(kind: "movie", id: "m1"),
             relatedEntry(kind: "tv", id: "show-1"),
-        ] + (1...25).map { index in
+            relatedEntry(
+                kind: "movie",
+                id: "m2",
+                title: "Related 1",
+                year: 2001,
+                posterUrl: "/poster-1"
+            ),
+            relatedEntry(kind: "movie", id: "m2", title: "Duplicate", year: 1999),
+        ] + (2...26).map { index in
             relatedEntry(
                 kind: "movie",
                 id: "m\(index + 1)",
@@ -99,13 +114,18 @@ struct RelatedTitlesStoreTests {
         defer { stub.invalidate() }
 
         let store = RelatedTitlesStore()
-        await store.load(item: movieItem(), client: client(stub))
+        let mariner = client(stub)
+        let source = RelatedTitlesSource.item(movieItem())
+        await store.load(source, client: mariner)
 
         #expect(store.hasLoaded)
         #expect(!store.isLoading && !store.authExpired)
         #expect(store.errorMessage == nil)
-        #expect(store.items.map(\.id) == (1...20).map { "m\($0 + 1)" })
+        #expect(store.items.map(\.id) == (2...21).map { "m\($0)" })
+        #expect(Set(store.items.map(\.id)).count == store.items.count)
+        #expect(!store.items.contains { $0.id == "song-1" })
         #expect(store.items.allSatisfy { $0.kind == .movie })
+        #expect(store.matches(source, client: mariner))
         let first = try #require(store.items.first)
         #expect(first.title == "Related 1")
         #expect(first.year == 2001)
@@ -124,40 +144,32 @@ struct RelatedTitlesStoreTests {
         #expect(body["limit"] as? Int == 24)
     }
 
-    @Test("music albums recommend only same-genre music tracks in server order")
-    func musicRelatedItems() async throws {
+    @Test("music sources never request and settle empty")
+    func musicSourcesNeverRequest() async {
         let log = RequestLog()
-        let entries = [
-            relatedEntry(kind: "music", id: "track-self"),
-            relatedEntry(kind: "movie", id: "film-1"),
-            relatedEntry(kind: "music", id: "track-2"),
-            relatedEntry(kind: "tv", id: "show-1"),
-            relatedEntry(kind: "music", id: "track-1"),
-        ]
         let stub = StubSession { request in
             log.append(request)
-            return .init(json: relatedPage(entries))
+            return .init(json: relatedPage([relatedEntry(kind: "music", id: "track-2")]))
         }
         defer { stub.invalidate() }
 
         let store = RelatedTitlesStore()
-        await store.load(
-            item: movieItem(
-                id: "track-self",
+        let mariner = client(stub)
+        let source = RelatedTitlesSource.item(
+            movieItem(
+                id: "track-1",
                 genres: [GenreSummary(id: "g2", name: "Jazz")],
                 albumId: "album-1"
-            ),
-            client: client(stub)
+            )
         )
+        await store.load(source, client: mariner)
 
-        #expect(store.items.map(\.id) == ["track-2", "track-1"])
-        #expect(store.items.map(\.kind) == [RelatedTitle.Kind.music, .music])
-        let request = try #require(log.requests.first)
-        let body = try #require(
-            JSONSerialization.jsonObject(with: requestBodyData(request)) as? [String: Any]
-        )
-        let scope = try #require(body["scope"] as? [String: Any])
-        #expect(scope["id"] as? String == "g2")
+        #expect(log.requests.isEmpty)
+        #expect(store.hasLoaded)
+        #expect(store.items.isEmpty)
+        #expect(store.errorMessage == nil)
+        #expect(!store.isLoading && !store.authExpired)
+        #expect(store.matches(source, client: mariner))
     }
 
     @Test("items without a genre skip the network and settle empty")
@@ -170,7 +182,8 @@ struct RelatedTitlesStoreTests {
         defer { stub.invalidate() }
 
         let store = RelatedTitlesStore()
-        await store.load(item: movieItem(genres: []), client: client(stub))
+        let mariner = client(stub)
+        await store.load(.item(movieItem(genres: [])), client: mariner)
 
         #expect(log.requests.isEmpty)
         #expect(store.hasLoaded)
@@ -179,18 +192,19 @@ struct RelatedTitlesStoreTests {
         #expect(!store.isLoading && !store.authExpired)
     }
 
-    @Test("mixed genre pages can settle empty when no entry matches the item kind")
+    @Test("musical and TV entries never appear in a movie row")
     func mixedKindsHideEmpty() async {
         let stub = StubSession { _ in
             .init(json: relatedPage([
                 relatedEntry(kind: "tv", id: "show-1"),
                 relatedEntry(kind: "music", id: "track-1"),
+                relatedEntry(kind: "music", id: "track-2"),
             ]))
         }
         defer { stub.invalidate() }
 
         let store = RelatedTitlesStore()
-        await store.load(item: movieItem(), client: client(stub))
+        await store.load(.item(movieItem()), client: client(stub))
 
         #expect(store.hasLoaded)
         #expect(store.items.isEmpty)
@@ -201,7 +215,9 @@ struct RelatedTitlesStoreTests {
     func episodeRelatedShows() async throws {
         let log = RequestLog()
         let shows = [relatedShowJSON("s1", title: "Current Show")] +
-            (2...22).map { relatedShowJSON("s\($0)", title: "Show \($0)", year: 2010 + $0) }
+            [relatedShowJSON("s2", title: "Show 2", year: 2012)] +
+            [relatedShowJSON("s2", title: "Duplicate", year: 1999)] +
+            (3...22).map { relatedShowJSON("s\($0)", title: "Show \($0)", year: 2010 + $0) }
         let stub = StubSession { request in
             log.append(request)
             let path = request.url?.path ?? ""
@@ -216,12 +232,14 @@ struct RelatedTitlesStoreTests {
         defer { stub.invalidate() }
 
         let store = RelatedTitlesStore()
+        let mariner = client(stub)
         await store.load(
-            item: movieItem(id: "ep1", libraryId: "lib-tv", seasonId: "sea1"),
-            client: client(stub)
+            .item(movieItem(id: "ep1", libraryId: "lib-tv", seasonId: "sea1")),
+            client: mariner
         )
 
         #expect(store.items.map(\.id) == (2...21).map { "s\($0)" })
+        #expect(Set(store.items.map(\.id)).count == store.items.count)
         #expect(store.items.allSatisfy { $0.kind == .show })
         #expect(store.items.first?.title == "Show 2")
         #expect(store.items.first?.year == 2012)
@@ -230,9 +248,9 @@ struct RelatedTitlesStoreTests {
         #expect(log.requests.count == 2)
         #expect(log.requests.map { $0.url?.path } == ["/api/v1/seasons/sea1", "/api/v1/shows"])
         let showsRequest = try #require(log.requests.last)
-        let components = try #require(URLComponents(url: showsRequest.url!, resolvingAgainstBaseURL: false))
-        #expect(components.queryItems?.first(where: { $0.name == "library_id" })?.value == "lib-tv")
-        #expect(components.queryItems?.first(where: { $0.name == "limit" })?.value == "21")
+        #expect(relatedQueryLibraryId(showsRequest) == "lib-tv")
+        let query = URLComponents(url: try #require(showsRequest.url), resolvingAgainstBaseURL: false)?.queryItems ?? []
+        #expect(query.first(where: { $0.name == "limit" })?.value == "21")
     }
 
     @Test("shows recommend other shows in the same library with a single request")
@@ -246,17 +264,20 @@ struct RelatedTitlesStoreTests {
         defer { stub.invalidate() }
 
         let store = RelatedTitlesStore()
+        let mariner = client(stub)
         let show = Show(id: "s1", libraryId: "lib-tv", title: "Current Show")
-        await store.load(show: show, client: client(stub))
+        let source = RelatedTitlesSource.show(show)
+        await store.load(source, client: mariner)
 
         #expect(store.items.map(\.id) == (2...21).map { "s\($0)" })
+        #expect(store.matches(source, client: mariner))
         #expect(log.requests.count == 1)
         let request = try #require(log.requests.first)
         #expect(request.httpMethod == "GET")
         #expect(request.url?.path == "/api/v1/shows")
-        let components = try #require(URLComponents(url: request.url!, resolvingAgainstBaseURL: false))
-        #expect(components.queryItems?.first(where: { $0.name == "library_id" })?.value == "lib-tv")
-        #expect(components.queryItems?.first(where: { $0.name == "limit" })?.value == "21")
+        #expect(relatedQueryLibraryId(request) == "lib-tv")
+        let query = URLComponents(url: try #require(request.url), resolvingAgainstBaseURL: false)?.queryItems ?? []
+        #expect(query.first(where: { $0.name == "limit" })?.value == "21")
     }
 
     @Test("seasons resolve their library from the show and exclude the current show")
@@ -277,19 +298,117 @@ struct RelatedTitlesStoreTests {
         defer { stub.invalidate() }
 
         let store = RelatedTitlesStore()
+        let mariner = client(stub)
         let season = SeasonDetail(
             season: Season(id: "sea1", showId: "s1", seasonNumber: 1),
             show: ShowSummary(id: "s1", title: "Current Show")
         )
-        await store.load(season: season, client: client(stub))
+        await store.load(.season(season), client: mariner)
 
         #expect(store.items.map(\.id) == (2...21).map { "s\($0)" })
         #expect(log.requests.count == 2)
         #expect(log.requests.map { $0.url?.path } == ["/api/v1/shows/s1", "/api/v1/shows"])
         let showsRequest = try #require(log.requests.last)
-        let components = try #require(URLComponents(url: showsRequest.url!, resolvingAgainstBaseURL: false))
-        #expect(components.queryItems?.first(where: { $0.name == "library_id" })?.value == "lib-tv")
-        #expect(components.queryItems?.first(where: { $0.name == "limit" })?.value == "21")
+        #expect(relatedQueryLibraryId(showsRequest) == "lib-tv")
+        let query = URLComponents(url: try #require(showsRequest.url), resolvingAgainstBaseURL: false)?.queryItems ?? []
+        #expect(query.first(where: { $0.name == "limit" })?.value == "21")
+    }
+
+    @Test("item cache key tracks namespace, genre and library changes on the same id")
+    func itemCacheIdentity() async {
+        let log = RequestLog()
+        let stub = StubSession { request in
+            log.append(request)
+            let body = (try? JSONSerialization.jsonObject(with: requestBodyData(request))) as? [String: Any]
+            let scope = body?["scope"] as? [String: Any]
+            let genre = scope?["id"] as? String ?? ""
+            let related: String
+            switch genre {
+            case "g1": related = "m2"
+            case "g2": related = "m3"
+            default: related = "m4"
+            }
+            return .init(json: relatedPage([relatedEntry(kind: "movie", id: related)]))
+        }
+        defer { stub.invalidate() }
+
+        let store = RelatedTitlesStore()
+        let mariner = client(stub)
+        let otherClient = client(stub)
+        let first = movieItem(
+            id: "m1",
+            libraryId: "lib-a",
+            genres: [GenreSummary(id: "g1", name: "Drama")]
+        )
+        await store.load(.item(first), client: mariner)
+        #expect(store.items.map(\.id) == ["m2"])
+        #expect(store.matches(.item(first), client: mariner))
+        #expect(!store.matches(.item(first), client: otherClient))
+
+        await store.load(.item(first), client: mariner)
+        #expect(log.requests.count == 1)
+
+        let changedGenre = movieItem(
+            id: "m1",
+            libraryId: "lib-a",
+            genres: [GenreSummary(id: "g2", name: "Comedy")]
+        )
+        await store.load(.item(changedGenre), client: mariner)
+        #expect(store.items.map(\.id) == ["m3"])
+        #expect(log.requests.count == 2)
+        #expect(store.matches(.item(changedGenre), client: mariner))
+        #expect(!store.matches(.item(first), client: mariner))
+
+        let changedLibrary = movieItem(
+            id: "m1",
+            libraryId: "lib-b",
+            genres: [GenreSummary(id: "g2", name: "Comedy")]
+        )
+        await store.load(.item(changedLibrary), client: mariner)
+        #expect(log.requests.count == 3)
+        #expect(store.matches(.item(changedLibrary), client: mariner))
+
+        await store.load(.item(changedLibrary), client: otherClient)
+        #expect(log.requests.count == 4)
+        #expect(store.matches(.item(changedLibrary), client: otherClient))
+        #expect(!store.matches(.item(changedLibrary), client: mariner))
+    }
+
+    @Test("show cache key tracks library changes and client namespace on the same id")
+    func showCacheIdentity() async {
+        let log = RequestLog()
+        let stub = StubSession { request in
+            log.append(request)
+            let library = relatedQueryLibraryId(request) ?? ""
+            let related = library == "lib-b" ? "sB" : "sA"
+            return .init(json: relatedShowsArray([
+                relatedShowJSON("s1"),
+                relatedShowJSON(related),
+            ]))
+        }
+        defer { stub.invalidate() }
+
+        let store = RelatedTitlesStore()
+        let mariner = client(stub)
+        let otherClient = client(stub)
+        let showA = Show(id: "s1", libraryId: "lib-a", title: "Current")
+        await store.load(.show(showA), client: mariner)
+        #expect(store.items.map(\.id) == ["sA"])
+        await store.load(.show(showA), client: mariner)
+        #expect(log.requests.count == 1)
+
+        let showB = Show(id: "s1", libraryId: "lib-b", title: "Current")
+        await store.load(.show(showB), client: mariner)
+        #expect(store.items.map(\.id) == ["sB"])
+        #expect(log.requests.count == 2)
+        #expect(log.requests.last.flatMap(relatedQueryLibraryId) == "lib-b")
+        #expect(store.matches(.show(showB), client: mariner))
+        #expect(!store.matches(.show(showA), client: mariner))
+
+        await store.load(.show(showB), client: otherClient)
+        #expect(log.requests.count == 3)
+        #expect(store.matches(.show(showB), client: otherClient))
+        #expect(!store.matches(.show(showB), client: mariner))
     }
 
     @Test("a failed related load stays retryable and clears on success")
@@ -306,13 +425,15 @@ struct RelatedTitlesStoreTests {
 
         let store = RelatedTitlesStore()
         let mariner = client(stub)
-        await store.load(item: movieItem(), client: mariner)
+        let source = RelatedTitlesSource.item(movieItem())
+        await store.load(source, client: mariner)
         #expect(store.items.isEmpty)
         #expect(!store.hasLoaded)
         #expect(store.errorMessage == "related busy")
         #expect(!store.isLoading && !store.authExpired)
+        #expect(store.matches(source, client: mariner))
 
-        await store.load(item: movieItem(), client: mariner)
+        await store.load(source, client: mariner)
         #expect(store.items.map(\.id) == ["m2"])
         #expect(store.hasLoaded)
         #expect(store.errorMessage == nil)
@@ -327,7 +448,8 @@ struct RelatedTitlesStoreTests {
 
         let store = RelatedTitlesStore()
         let mariner = client(stub)
-        await store.load(show: Show(id: "s1", libraryId: "lib-tv", title: "Current"), client: mariner)
+        let show = Show(id: "s1", libraryId: "lib-tv", title: "Current")
+        await store.load(.show(show), client: mariner)
         #expect(store.authExpired)
         #expect(store.errorMessage == MarinerError.unauthorized.localizedDescription)
         #expect(store.items.isEmpty)
@@ -336,7 +458,7 @@ struct RelatedTitlesStoreTests {
         stub.setHandler { _ in
             .init(json: relatedShowsArray([relatedShowJSON("s2")]))
         }
-        await store.load(show: Show(id: "s1", libraryId: "lib-tv", title: "Current"), client: mariner)
+        await store.load(.show(show), client: mariner)
         #expect(!store.authExpired)
         #expect(store.errorMessage == nil)
         #expect(store.items.map(\.id) == ["s2"])
@@ -358,10 +480,11 @@ struct RelatedTitlesStoreTests {
 
         let store = RelatedTitlesStore()
         let mariner = client(stub)
-        await store.load(item: movieItem(), client: mariner)
+        let source = RelatedTitlesSource.item(movieItem())
+        await store.load(source, client: mariner)
         #expect(store.items.map(\.id) == ["m2"])
 
-        let refresh = Task { await store.load(item: movieItem(), client: mariner, force: true) }
+        let refresh = Task { await store.load(source, client: mariner, force: true) }
         await barrier.waitForRequest()
         refresh.cancel()
         barrier.release()
@@ -371,6 +494,85 @@ struct RelatedTitlesStoreTests {
         #expect(store.hasLoaded)
         #expect(store.errorMessage == nil)
         #expect(!store.isLoading && !store.authExpired)
+    }
+
+    @Test("cancelling after the first episode request prevents the second request")
+    func cancelledEpisodeDoesNotIssueSecondRequest() async {
+        let log = RequestLog()
+        let barrier = ResponseBarrier()
+        let stub = StubSession { request in
+            log.append(request)
+            let path = request.url?.path ?? ""
+            if path == "/api/v1/seasons/sea1" {
+                return barrier.hold(.init(json: relatedSeasonDetailJSON(seasonId: "sea1", showId: "s1")))
+            }
+            return .init(json: relatedShowsArray([relatedShowJSON("s1"), relatedShowJSON("s2")]))
+        }
+        defer { stub.invalidate() }
+
+        let store = RelatedTitlesStore()
+        let mariner = client(stub)
+        let task = Task {
+            await store.load(
+                .item(movieItem(id: "ep1", libraryId: "lib-tv", seasonId: "sea1")),
+                client: mariner
+            )
+        }
+        await barrier.waitForRequest()
+        task.cancel()
+        barrier.release()
+        await task.value
+
+        #expect(log.requests.map { $0.url?.path } == ["/api/v1/seasons/sea1"])
+        #expect(store.items.isEmpty)
+        #expect(store.errorMessage == nil)
+        #expect(!store.isLoading && !store.authExpired)
+    }
+
+    @Test("superseding an episode load prevents its second request and stale row")
+    func supersededEpisodeDoesNotIssueSecondRequest() async {
+        let log = RequestLog()
+        let barrier = ResponseBarrier()
+        let stub = StubSession { request in
+            log.append(request)
+            let path = request.url?.path ?? ""
+            if path == "/api/v1/seasons/sea1" {
+                return barrier.hold(.init(json: relatedSeasonDetailJSON(seasonId: "sea1", showId: "s1")))
+            }
+            let library = relatedQueryLibraryId(request) ?? ""
+            if library == "lib-old" {
+                return .init(json: relatedShowsArray([relatedShowJSON("s1"), relatedShowJSON("old-result")]))
+            }
+            return .init(json: relatedShowsArray([relatedShowJSON("sNew"), relatedShowJSON("new-result")]))
+        }
+        defer { stub.invalidate() }
+
+        let store = RelatedTitlesStore()
+        let mariner = client(stub)
+        let oldTask = Task {
+            await store.load(
+                .item(movieItem(id: "ep-old", libraryId: "lib-old", seasonId: "sea1")),
+                client: mariner
+            )
+        }
+        await barrier.waitForRequest()
+        let newSource = RelatedTitlesSource.show(
+            Show(id: "sNew", libraryId: "lib-new", title: "New Show")
+        )
+        await store.load(newSource, client: mariner)
+        #expect(store.items.map(\.id) == ["new-result"])
+        #expect(store.matches(newSource, client: mariner))
+
+        barrier.release()
+        await oldTask.value
+
+        #expect(log.requests.map { $0.url?.path } == ["/api/v1/seasons/sea1", "/api/v1/shows"])
+        #expect(log.requests.compactMap(relatedQueryLibraryId) == ["lib-new"])
+        #expect(store.items.map(\.id) == ["new-result"])
+        #expect(store.matches(newSource, client: mariner))
+        #expect(!store.authExpired)
+        #expect(store.errorMessage == nil)
+        #expect(!store.isLoading)
     }
 
     @Test("a stale response from a previous title cannot replace or expire the current row",
@@ -395,15 +597,15 @@ struct RelatedTitlesStoreTests {
         let mariner = client(stub)
         let oldTask = Task {
             await store.load(
-                item: movieItem(id: "old", genres: [GenreSummary(id: "old-genre", name: "Old")]),
+                .item(movieItem(id: "old", genres: [GenreSummary(id: "old-genre", name: "Old")])),
                 client: mariner
             )
         }
         await barrier.waitForRequest()
-        await store.load(
-            item: movieItem(id: "new", genres: [GenreSummary(id: "new-genre", name: "New")]),
-            client: mariner
+        let newSource = RelatedTitlesSource.item(
+            movieItem(id: "new", genres: [GenreSummary(id: "new-genre", name: "New")])
         )
+        await store.load(newSource, client: mariner)
         #expect(store.items.map(\.id) == ["new-result"])
         #expect(!store.authExpired && store.errorMessage == nil)
 
@@ -413,5 +615,6 @@ struct RelatedTitlesStoreTests {
         #expect(!store.authExpired)
         #expect(store.errorMessage == nil)
         #expect(!store.isLoading)
+        #expect(store.matches(newSource, client: mariner))
     }
 }

@@ -9,7 +9,6 @@ struct ItemDetailView: View {
     @Environment(SessionStore.self) private var session
     @Environment(\.marinerShowsRatingText) private var showsRating
     @State private var store = ItemDetailStore()
-    @State private var relatedStore = RelatedTitlesStore()
     @State private var showCollectionsSheet = false
     @State private var showDownloadSheet = false
     @State private var downloadTitle = ""
@@ -33,17 +32,10 @@ struct ItemDetailView: View {
         .task(id: itemId) {
             await store.load(itemId: itemId, client: client)
         }
-        .task(id: store.state.value?.id) {
-            guard let item = store.state.value else { return }
-            await relatedStore.load(item: item, client: client)
-        }
         .onChange(of: store.authExpired) { _, expired in
             if expired {
                 session.handleUnauthorized(for: client)
             }
-        }
-        .onChange(of: relatedStore.authExpired) { _, expired in
-            if expired { session.handleUnauthorized(for: client) }
         }
         .onChange(of: partyStore.authExpired) { _, expired in
             if expired { session.handleUnauthorized(for: client) }
@@ -105,16 +97,9 @@ struct ItemDetailView: View {
                 isFavorite: store.isFavorite,
                 isUpdatingFavorite: store.isUpdatingFavorite,
                 isCreatingParty: partyStore.isActing,
-                relatedStore: relatedStore,
                 client: client,
                 onRetryRefresh: {
                     Task { await store.load(itemId: itemId, client: client, force: true) }
-                },
-                onRetryRelated: {
-                    Task {
-                        guard let item = store.state.value else { return }
-                        await relatedStore.load(item: item, client: client, force: true)
-                    }
                 },
                 onRetryTechnicalInfo: {
                     Task { await store.reloadTechnicalInfo(client: client) }
@@ -156,10 +141,8 @@ private struct ItemDetailContent: View {
     let isFavorite: Bool
     let isUpdatingFavorite: Bool
     let isCreatingParty: Bool
-    let relatedStore: RelatedTitlesStore
     let client: MarinerClient
     let onRetryRefresh: () -> Void
-    let onRetryRelated: () -> Void
     let onRetryTechnicalInfo: () -> Void
     let onAddToCollection: () -> Void
     let onDownload: (String) -> Void
@@ -249,11 +232,7 @@ private struct ItemDetailContent: View {
                 )
             }
 
-            RelatedTitlesSectionView(
-                store: relatedStore,
-                client: client,
-                onRetry: onRetryRelated
-            )
+            RelatedTitlesSectionView(source: .item(item), client: client)
         }
     }
 

@@ -119,7 +119,7 @@ reviewed, not machine-enforced.
   - `HomeSpotlightTests` -- playable resume ordering, up-next priority, UTC-day featured rotation and calendar boundaries, unplayable/music filtering, `videoFeed` row filtering and legacy accessors. `ContractTests` checks the availability fields.
   - `PartySSEParserTests` -- split UTF-8, line endings, multiline data, incomplete frames and recovery after malformed or oversized payloads.
   - `ActivityStore`/`OnboardingStore`/`ShowDetailStore` and supporting store tests -- pagination, tour persistence, show detail, devices, download options, genres, person detail.
-  - `RelatedTitlesStoreTests` -- movie/music genre filters and 24-fetch/20-row limits, current-title/containing-show exclusions, library show-list requests (limit 21), retry/auth/cancellation handling and stale-response fencing across item, show and season details.
+  - `RelatedTitlesStoreTests` -- movie-only genre filtering and 24-fetch/20-row limits with deduplication, music exclusion with zero requests and musical entries never surfacing, current-title/containing-show exclusions, library show-list requests (limit 21), namespace/genre/library cache identity, retry/auth/cancellation handling, no second request after cancellation or supersession, and stale-response fencing across item, show and season details.
   - `ServerAddressTests` and `RetryPolicy` tests -- cleartext warning classification, credential scoping and GET-only retries.
   - Artwork loading is off-main-actor with downsampling, cost-bounded cache and in-flight deduplication.
   - `PlaybackTimebaseTests` and `PlaybackProgressRecorder`/poller extraction keep playback helpers independent of SwiftUI views.

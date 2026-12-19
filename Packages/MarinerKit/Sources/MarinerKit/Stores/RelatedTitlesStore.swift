@@ -1,11 +1,18 @@
 import Foundation
 import Observation
 
-/// Loads the optional "More like this" row for item, show and season detail.
+/// The detail source that determines a related-titles row.
+public enum RelatedTitlesSource: Sendable, Hashable {
+    case item(MediaItem)
+    case show(Show)
+    case season(SeasonDetail)
+}
+
+/// Loads the optional "More like this" row for movie, show and season detail.
 /// Mirrors the server WebUI rules without blocking primary detail content:
-/// movies recommend same-genre movies, music recommends same-genre music,
-/// episodes/shows/seasons recommend other shows in the same library, and the
-/// current title never appears in its own row.
+/// movies recommend same-genre movies, episodes/shows/seasons recommend other
+/// shows in the same library, music is excluded, and the current title never
+/// appears in its own row.
 @MainActor
 @Observable
 public final class RelatedTitlesStore {
@@ -21,42 +28,33 @@ public final class RelatedTitlesStore {
     public var errorMessage: String? { loadState.errorMessage }
     public var authExpired: Bool { loadState.authExpired }
 
-    private var activeKey: String?
+    private var activeKey: CacheKey?
 
     public init() {}
 
-    public func load(item: MediaItem, client: MarinerClient, force: Bool = false) async {
-        let key = "item:\(item.id)"
-        if !force, activeKey == key, hasLoaded { return }
-        await load(key: key) {
-            try await Self.fetchRelated(item: item, client: client)
-        }
+    /// True when the store's current row belongs to this client's namespace
+    /// and query identity. Views use this to avoid showing a previous row
+    /// while a replacement source task is starting.
+    public func matches(_ source: RelatedTitlesSource, client: MarinerClient) -> Bool {
+        activeKey == Self.cacheKey(for: source, client: client)
     }
 
-    public func load(show: Show, client: MarinerClient, force: Bool = false) async {
-        let key = "show:\(show.id)"
+    public func load(
+        _ source: RelatedTitlesSource,
+        client: MarinerClient,
+        force: Bool = false
+    ) async {
+        let key = Self.cacheKey(for: source, client: client)
         if !force, activeKey == key, hasLoaded { return }
-        await load(key: key) {
-            try await Self.fetchRelated(show: show, client: client)
-        }
-    }
-
-    public func load(season: SeasonDetail, client: MarinerClient, force: Bool = false) async {
-        let key = "season:\(season.season.id)"
-        if !force, activeKey == key, hasLoaded { return }
-        await load(key: key) {
-            try await Self.fetchRelated(season: season, client: client)
-        }
-    }
-
-    private func load(key: String, operation: () async throws -> [RelatedTitle]) async {
         guard let requestId = loadState.startRequest() else { return }
         if activeKey != key {
             activeKey = key
             items = []
             hasLoaded = false
         }
-        let outcome = await StoreOperation.cancellable { try await operation() }
+        let outcome = await StoreOperation.cancellable {
+            try await self.fetch(source, client: client, requestId: requestId, key: key)
+        }
         guard loadState.finishRequest(requestId), activeKey == key else { return }
         guard let outcome else { return }
         if let value = outcome.applyPrimary(to: &loadState) {
@@ -65,50 +63,94 @@ public final class RelatedTitlesStore {
         }
     }
 
-    private static func fetchRelated(item: MediaItem, client: MarinerClient) async throws -> [RelatedTitle] {
-        if let seasonId = item.seasonId?.trimmedNonEmpty {
-            let season = try await client.season(id: seasonId)
-            return try await fetchShows(
-                libraryId: item.libraryId,
-                excludingShowId: season.show.id,
-                client: client
+    private func fetch(
+        _ source: RelatedTitlesSource,
+        client: MarinerClient,
+        requestId: UUID,
+        key: CacheKey
+    ) async throws -> [RelatedTitle] {
+        switch source {
+        case let .item(item):
+            // Music is explicitly excluded and never issues a related request.
+            if item.albumId != nil { return [] }
+            if let seasonId = item.seasonId?.trimmedNonEmpty {
+                try requireCurrent(requestId, key: key)
+                let season = try await client.season(id: seasonId)
+                guard let libraryId = item.libraryId.trimmedNonEmpty else { return [] }
+                try requireCurrent(requestId, key: key)
+                let shows = try await client.shows(libraryId: libraryId, limit: Self.showFetchLimit)
+                return Self.relatedShows(from: shows, excludingId: season.show.id)
+            }
+            guard let genreId = item.genres?.first?.id.trimmedNonEmpty else { return [] }
+            try requireCurrent(requestId, key: key)
+            let page = try await client.browse(
+                BrowseRequest(scope: .genre(id: genreId), limit: Self.genreFetchLimit)
+            )
+            return Self.relatedMovies(from: page.items, currentItemId: item.id)
+
+        case let .show(show):
+            guard let libraryId = show.libraryId.trimmedNonEmpty else { return [] }
+            try requireCurrent(requestId, key: key)
+            let shows = try await client.shows(libraryId: libraryId, limit: Self.showFetchLimit)
+            return Self.relatedShows(from: shows, excludingId: show.id)
+
+        case let .season(season):
+            guard let showId = season.show.id.trimmedNonEmpty else { return [] }
+            try requireCurrent(requestId, key: key)
+            let show = try await client.show(id: showId)
+            guard let libraryId = show.show.libraryId.trimmedNonEmpty else { return [] }
+            try requireCurrent(requestId, key: key)
+            let shows = try await client.shows(libraryId: libraryId, limit: Self.showFetchLimit)
+            return Self.relatedShows(from: shows, excludingId: show.show.id)
+        }
+    }
+
+    /// Stops a multi-step fetch before it issues another request after task
+    /// cancellation or a newer load that owns the store.
+    private func requireCurrent(_ requestId: UUID, key: CacheKey) throws {
+        guard !Task.isCancelled, loadState.owns(requestId), activeKey == key else {
+            throw CancellationError()
+        }
+    }
+
+    private static func cacheKey(
+        for source: RelatedTitlesSource,
+        client: MarinerClient
+    ) -> CacheKey {
+        let identity: CacheKey.Identity
+        switch source {
+        case let .item(item):
+            identity = .item(
+                id: item.id,
+                libraryId: item.libraryId.trimmedNonEmpty ?? "",
+                seasonId: item.seasonId?.trimmedNonEmpty,
+                albumId: item.albumId,
+                genreId: item.genres?.first?.id.trimmedNonEmpty
+            )
+        case let .show(show):
+            identity = .show(
+                id: show.id,
+                libraryId: show.libraryId.trimmedNonEmpty ?? ""
+            )
+        case let .season(season):
+            identity = .season(
+                id: season.season.id,
+                showId: season.show.id.trimmedNonEmpty ?? ""
             )
         }
-        guard let genreId = item.genres?.first?.id.trimmedNonEmpty else { return [] }
-        let page = try await client.browse(
-            BrowseRequest(scope: .genre(id: genreId), limit: genreFetchLimit)
-        )
-        return relatedItems(
-            from: page.items,
-            currentItemId: item.id,
-            isMusic: item.albumId != nil
-        )
+        return CacheKey(namespace: client.cacheNamespace, identity: identity)
     }
 
-    private static func fetchRelated(show: Show, client: MarinerClient) async throws -> [RelatedTitle] {
-        try await fetchShows(libraryId: show.libraryId, excludingShowId: show.id, client: client)
-    }
-
-    private static func fetchRelated(season: SeasonDetail, client: MarinerClient) async throws -> [RelatedTitle] {
-        let show = try await client.show(id: season.show.id)
-        return try await fetchShows(
-            libraryId: show.show.libraryId,
-            excludingShowId: show.show.id,
-            client: client
-        )
-    }
-
-    private static func fetchShows(
-        libraryId: String,
-        excludingShowId: String,
-        client: MarinerClient
-    ) async throws -> [RelatedTitle] {
-        guard let libraryId = libraryId.trimmedNonEmpty else { return [] }
-        let shows = try await client.shows(libraryId: libraryId, limit: showFetchLimit)
-        return shows
-            .filter { $0.id != excludingShowId }
-            .prefix(maxTitles)
-            .map { show in
+    private static func relatedShows(
+        from shows: [Show],
+        excludingId: String
+    ) -> [RelatedTitle] {
+        var seen = Set<String>()
+        var result: [RelatedTitle] = []
+        result.reserveCapacity(min(maxTitles, shows.count))
+        for show in shows {
+            guard show.id != excludingId, seen.insert(show.id).inserted else { continue }
+            result.append(
                 RelatedTitle(
                     id: show.id,
                     kind: .show,
@@ -116,37 +158,50 @@ public final class RelatedTitlesStore {
                     year: show.year,
                     posterUrl: show.posterUrl
                 )
-            }
+            )
+            if result.count == maxTitles { break }
+        }
+        return result
     }
 
-    private static func relatedItems(
+    private static func relatedMovies(
         from entries: [LibraryEntry],
-        currentItemId: String,
-        isMusic: Bool
+        currentItemId: String
     ) -> [RelatedTitle] {
-        Array(entries
-            .compactMap { entry -> RelatedTitle? in
-                let item: MediaItem
-                let kind: RelatedTitle.Kind
-                switch (entry, isMusic) {
-                case let (.movie(value), false):
-                    item = value
-                    kind = .movie
-                case let (.music(value), true):
-                    item = value
-                    kind = .music
-                default:
-                    return nil
-                }
-                guard item.id != currentItemId else { return nil }
-                return RelatedTitle(
+        var seen = Set<String>()
+        var result: [RelatedTitle] = []
+        result.reserveCapacity(min(maxTitles, entries.count))
+        for entry in entries {
+            guard case let .movie(item) = entry else { continue }
+            guard item.id != currentItemId, seen.insert(item.id).inserted else { continue }
+            result.append(
+                RelatedTitle(
                     id: item.id,
-                    kind: kind,
+                    kind: .movie,
                     title: item.displayTitle,
                     year: item.year,
                     posterUrl: item.posterUrl
                 )
-            }
-            .prefix(maxTitles))
+            )
+            if result.count == maxTitles { break }
+        }
+        return result
+    }
+
+    private struct CacheKey: Equatable, Sendable {
+        enum Identity: Equatable, Sendable {
+            case item(
+                id: String,
+                libraryId: String,
+                seasonId: String?,
+                albumId: String?,
+                genreId: String?
+            )
+            case show(id: String, libraryId: String)
+            case season(id: String, showId: String)
+        }
+
+        let namespace: UUID
+        let identity: Identity
     }
 }

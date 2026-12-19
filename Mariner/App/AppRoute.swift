@@ -57,7 +57,7 @@ extension AppRoute {
 
     init(related title: RelatedTitle) {
         switch title.kind {
-        case .movie, .music:
+        case .movie:
             self = .item(title.id)
         case .show:
             self = .show(title.id)
