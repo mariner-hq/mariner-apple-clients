@@ -311,13 +311,21 @@ struct RelatedTitlesSectionView: View {
     @State private var store = RelatedTitlesStore()
 
     var body: some View {
-        content
-            .task(id: source) {
+        // Keep the task mounted even when the optional row starts empty.
+        VStack(spacing: 0) { content }
+            .task(id: LoadID(namespace: client.cacheNamespace, source: source)) {
                 await store.load(source, client: client)
             }
             .onChange(of: store.authExpired) { _, expired in
-                if expired { session.handleUnauthorized(for: client) }
+                if expired, store.matches(source, client: client) {
+                    session.handleUnauthorized(for: client)
+                }
             }
+    }
+
+    private struct LoadID: Equatable {
+        let namespace: UUID
+        let source: RelatedTitlesSource
     }
 
     @ViewBuilder

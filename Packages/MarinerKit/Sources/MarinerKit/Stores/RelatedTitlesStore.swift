@@ -74,9 +74,9 @@ public final class RelatedTitlesStore {
             // Music is explicitly excluded and never issues a related request.
             if item.albumId != nil { return [] }
             if let seasonId = item.seasonId?.trimmedNonEmpty {
+                guard let libraryId = item.libraryId.trimmedNonEmpty else { return [] }
                 try requireCurrent(requestId, key: key)
                 let season = try await client.season(id: seasonId)
-                guard let libraryId = item.libraryId.trimmedNonEmpty else { return [] }
                 try requireCurrent(requestId, key: key)
                 let shows = try await client.shows(libraryId: libraryId, limit: Self.showFetchLimit)
                 return Self.relatedShows(from: shows, excludingId: season.show.id)
@@ -149,7 +149,8 @@ public final class RelatedTitlesStore {
         var result: [RelatedTitle] = []
         result.reserveCapacity(min(maxTitles, shows.count))
         for show in shows {
-            guard show.id != excludingId, seen.insert(show.id).inserted else { continue }
+            guard show.id.trimmedNonEmpty != nil, show.id != excludingId,
+                  seen.insert(show.id).inserted else { continue }
             result.append(
                 RelatedTitle(
                     id: show.id,
@@ -172,7 +173,8 @@ public final class RelatedTitlesStore {
         var result: [RelatedTitle] = []
         result.reserveCapacity(min(maxTitles, entries.count))
         for entry in entries {
-            guard case let .movie(item) = entry else { continue }
+            guard case let .movie(item) = entry, item.id.trimmedNonEmpty != nil,
+                  item.albumId == nil, item.seasonId == nil else { continue }
             guard item.id != currentItemId, seen.insert(item.id).inserted else { continue }
             result.append(
                 RelatedTitle(
