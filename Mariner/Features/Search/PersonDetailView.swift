@@ -38,17 +38,17 @@ struct PersonDetailView: View {
     @Environment(SessionStore.self) private var session
     @Environment(\.marinerLayout) private var layout
     @State private var personStore = PersonDetailStore()
-    @State private var credits: BrowseStore
+    @State private var isListView = false
+    @State private var showFilters = false
 
     init(personId: String, name: String, client: MarinerClient) {
         self.personId = personId
         self.name = name
         self.client = client
-        _credits = State(initialValue: BrowseStore(scope: .person(id: personId), sort: .titleAsc))
     }
 
     private var creditsPopulated: Bool {
-        !credits.items.isEmpty
+        !personStore.credits.isEmpty
     }
 
     private var presentation: PersonDetailPresentation {
@@ -62,9 +62,9 @@ struct PersonDetailView: View {
     private var creditsPresentation: ListStatePresentation {
         ListStatePresentation(
             hasItems: creditsPopulated,
-            hasLoaded: credits.hasLoaded,
-            isLoading: credits.isLoading,
-            errorMessage: credits.errorMessage
+            hasLoaded: personStore.creditsHasLoaded,
+            isLoading: personStore.creditsIsLoading,
+            errorMessage: personStore.creditsErrorMessage
         )
     }
 
@@ -78,13 +78,20 @@ struct PersonDetailView: View {
         }
         .marinerScreenBackground()
         .marinerDetailChrome(title: name)
-        .task {
-            await loadPage()
+        .task(id: personId) {
+            await personStore.loadPage(personId: personId, client: client)
+        }
+        .sheet(isPresented: $showFilters) {
+            BrowseFilterSheet(filter: personStore.creditFilter) { newFilter in
+                Task {
+                    await personStore.setCreditFilter(newFilter, personId: personId, client: client)
+                }
+            }
         }
         .onChange(of: personStore.authExpired) { _, expired in
             if expired { session.handleUnauthorized(for: client) }
         }
-        .onChange(of: credits.authExpired) { _, expired in
+        .onChange(of: personStore.creditsAuthExpired) { _, expired in
             if expired { session.handleUnauthorized(for: client) }
         }
     }
@@ -117,16 +124,13 @@ struct PersonDetailView: View {
         }
     }
 
+    @ViewBuilder
     private var header: some View {
-        HStack(alignment: .center, spacing: 16) {
-            RemoteImage(
-                path: personStore.person?.headshotUrl,
-                client: client,
-                placeholder: .initials(MediaFormatting.initials(for: personStore.person?.name ?? name))
-            )
-            .frame(width: 88, height: 88)
-            .clipShape(Circle())
-            .overlay(Circle().stroke(MarinerPalette.outlineVariant.opacity(0.4), lineWidth: 1))
+        let stack = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: MarinerSpacing.md))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: MarinerSpacing.lg))
+        stack {
+            PersonAvatarView(person: avatarPerson, client: client, size: 88)
             VStack(alignment: .leading, spacing: 4) {
                 Text(personStore.person?.name ?? name)
                     .font(MarinerTypography.itemTitle)
@@ -138,16 +142,80 @@ struct PersonDetailView: View {
                         .foregroundStyle(MarinerPalette.textMuted)
                 }
             }
-            Spacer(minLength: 0)
+            if !typeSize.isAccessibilitySize {
+                Spacer(minLength: 0)
+            }
         }
+    }
+
+    private var avatarPerson: Person {
+        personStore.person ?? Person(id: personId, name: name, creditCount: 0)
     }
 
     @ViewBuilder
     private var creditsContent: some View {
-        Text(strings.people.creditsTitle)
-            .font(MarinerTypography.sectionTitle)
-            .foregroundStyle(MarinerPalette.textFoam)
+        VStack(alignment: .leading, spacing: layout.density.rowSpacing) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(strings.people.creditsTitle)
+                    .font(MarinerTypography.sectionTitle)
+                    .foregroundStyle(MarinerPalette.textFoam)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 0)
+            }
+            creditsToolbar
+            creditsState
+        }
+    }
 
+    private var creditsToolbar: some View {
+        HStack(spacing: MarinerSpacing.sm) {
+            Spacer(minLength: 0)
+            Button {
+                showFilters = true
+            } label: {
+                Image(systemName: personStore.hasCreditFilters
+                      ? "line.3.horizontal.decrease.circle.fill"
+                      : "line.3.horizontal.decrease.circle")
+                    .frame(minWidth: 44, minHeight: 44)
+            }
+            .accessibilityLabel(strings.browse.filters)
+            Button {
+                isListView.toggle()
+            } label: {
+                Image(systemName: isListView ? "square.grid.2x2" : "list.bullet")
+                    .frame(minWidth: 44, minHeight: 44)
+            }
+            .accessibilityLabel(isListView ? strings.browse.gridView : strings.browse.listView)
+            sortMenu
+        }
+    }
+
+    private var sortMenu: some View {
+        Menu {
+            ForEach(BrowseSort.allCases) { option in
+                Button {
+                    Task {
+                        await personStore.setCreditSort(option, personId: personId, client: client)
+                    }
+                } label: {
+                    if option == personStore.creditSort {
+                        Label(option.displayLabel(in: strings), systemImage: "checkmark")
+                    } else {
+                        Text(option.displayLabel(in: strings))
+                    }
+                }
+            }
+        } label: {
+            Label(strings.browse.sort, systemImage: "arrow.up.arrow.down")
+                .labelStyle(.iconOnly)
+                .frame(minWidth: 44, minHeight: 44)
+        }
+        .accessibilityLabel(strings.browse.sortTitles)
+        .disabled(personStore.creditsIsLoading)
+    }
+
+    @ViewBuilder
+    private var creditsState: some View {
         switch creditsPresentation {
         case .loading:
             LoadingStateView(label: strings.common.loading)
@@ -156,13 +224,30 @@ struct PersonDetailView: View {
                 title: strings.people.couldNotLoad,
                 message: error,
                 actionTitle: strings.common.tryAgain,
-                action: { Task { await credits.load(client: client) } }
+                action: { Task { await personStore.loadCredits(personId: personId, client: client) } }
             )
         case .empty:
-            MarinerMessageView(
-                title: strings.people.emptyTitle,
-                message: strings.people.emptyMessage
-            )
+            if personStore.hasCreditFilters {
+                MarinerMessageView(
+                    title: strings.person.noMatchesTitle,
+                    message: strings.person.noMatchesBody,
+                    actionTitle: strings.browse.clearAll,
+                    action: {
+                        Task {
+                            await personStore.setCreditFilter(
+                                BrowseFilter(),
+                                personId: personId,
+                                client: client
+                            )
+                        }
+                    }
+                )
+            } else {
+                MarinerMessageView(
+                    title: strings.person.noCreditsTitle,
+                    message: strings.person.noCreditsBody
+                )
+            }
         case .populated:
             populatedCredits
         }
@@ -170,39 +255,55 @@ struct PersonDetailView: View {
 
     @ViewBuilder
     private var populatedCredits: some View {
-        if let error = credits.errorMessage {
+        if let error = personStore.creditsErrorMessage {
             MarinerInlineErrorView(message: error) {
-                Task { await credits.load(client: client) }
+                Task { await personStore.loadCredits(personId: personId, client: client) }
             }
         }
-        LazyVGrid(
-            columns: layout.posterColumns(at: typeSize),
-            alignment: .leading,
-            spacing: layout.density.gridSpacing
-        ) {
-            ForEach(credits.items) { entry in
-                ArtworkLink(value: AppRoute(entry: entry)) {
-                    PosterCardView(data: entry.posterCardData(in: strings), client: client)
+        if isListView {
+            LazyVStack(spacing: layout.density.rowSpacing) {
+                ForEach(personStore.credits) { entry in
+                    ArtworkLink(value: AppRoute(entry: entry)) {
+                        PosterListRowView(data: cardData(for: entry), client: client)
+                    }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
+            }
+        } else {
+            LazyVGrid(
+                columns: layout.posterColumns(at: typeSize),
+                alignment: .leading,
+                spacing: layout.density.gridSpacing
+            ) {
+                ForEach(personStore.credits) { entry in
+                    ArtworkLink(value: AppRoute(entry: entry)) {
+                        PosterCardView(data: cardData(for: entry), client: client)
+                    }
+                    .buttonStyle(.plain)
+                }
             }
         }
-        if let error = credits.loadMoreError {
+        if let error = personStore.creditsLoadMoreError {
             MarinerInlineErrorView(message: error) {
-                Task { await credits.loadMore(client: client) }
+                Task { await personStore.loadMoreCredits(personId: personId, client: client) }
             }
-        } else if credits.hasMore {
-            LoadMoreButton(isLoading: credits.isLoadingMore) {
-                Task { await credits.loadMore(client: client) }
+        } else if personStore.creditsHasMore {
+            LoadMoreButton(isLoading: personStore.creditsIsLoadingMore) {
+                Task { await personStore.loadMoreCredits(personId: personId, client: client) }
             }
             .frame(maxWidth: .infinity)
             .padding(.top, MarinerSpacing.xs)
         }
     }
 
+    private func cardData(for entry: LibraryEntry) -> PosterCardData {
+        entry.posterCardData(
+            in: strings,
+            subtitleOverride: entry.creditRole(forPersonId: personId)
+        )
+    }
+
     private func loadPage() async {
-        async let personTask = personStore.load(personId: personId, client: client)
-        async let creditsTask = credits.load(client: client)
-        _ = await (personTask, creditsTask)
+        await personStore.loadPage(personId: personId, client: client)
     }
 }

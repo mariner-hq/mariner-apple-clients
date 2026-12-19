@@ -184,7 +184,13 @@ extension AppStrings {
             title: "Genres",
             couldNotLoad: "Genres konnten nicht geladen werden",
             emptyTitle: "Noch keine Genres",
-            emptyMessage: "Genres erscheinen, sobald deine Mediathek angereichert wurde."
+            emptyMessage: "Genres erscheinen, sobald deine Mediathek angereichert wurde.",
+            countOne: "1 Genre",
+            countMany: "%d Genres",
+            noItemsTitle: "Keine Einträge gefunden",
+            noItemsBody: "In deiner Mediathek ist noch nichts mit diesem Genre versehen.",
+            noMatchesTitle: "Keine Treffer",
+            noMatchesBody: "In diesem Genre passt nichts zu deinen Filtern."
         ),
         people: People(
             title: "Personen",
@@ -200,7 +206,18 @@ extension AppStrings {
             writers: "Drehbuch",
             creditsTitle: "Credits",
             creditCountOne: "1 Credit",
-            creditCountMany: "%d Credits"
+            creditCountMany: "%d Credits",
+            countOne: "1 Person",
+            countMany: "%d Personen",
+            roleFilter: "Rolle",
+            noMatchesTitle: "Keine Personen passen",
+            noMatchesBody: "Versuche, einen Rollenfilter zu entfernen."
+        ),
+        person: Person(
+            noCreditsTitle: "Keine Mitwirkungen gefunden",
+            noCreditsBody: "Diese Person hat keine mitwirkenden Medien in deiner Mediathek.",
+            noMatchesTitle: "Keine Treffer",
+            noMatchesBody: "Keine dieser Mitwirkungen passt zu deinen Filtern."
         ),
         favorites: Favorites(
             title: "Favoriten",

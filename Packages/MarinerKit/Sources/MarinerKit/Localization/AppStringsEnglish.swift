@@ -184,7 +184,13 @@ extension AppStrings {
             title: "Genres",
             couldNotLoad: "Could not load genres",
             emptyTitle: "No genres yet",
-            emptyMessage: "Genres appear once your library is enriched."
+            emptyMessage: "Genres appear once your library is enriched.",
+            countOne: "1 genre",
+            countMany: "%d genres",
+            noItemsTitle: "No items found",
+            noItemsBody: "Nothing in your library is tagged with this genre yet.",
+            noMatchesTitle: "No matches",
+            noMatchesBody: "Nothing in this genre matches your filters."
         ),
         people: People(
             title: "People",
@@ -200,7 +206,18 @@ extension AppStrings {
             writers: "Writers",
             creditsTitle: "Credits",
             creditCountOne: "1 credit",
-            creditCountMany: "%d credits"
+            creditCountMany: "%d credits",
+            countOne: "1 person",
+            countMany: "%d people",
+            roleFilter: "Role",
+            noMatchesTitle: "No people match",
+            noMatchesBody: "Try removing a role filter."
+        ),
+        person: Person(
+            noCreditsTitle: "No credits found",
+            noCreditsBody: "This person has no credited media in your library.",
+            noMatchesTitle: "No matches",
+            noMatchesBody: "Nothing in these credits matches your filters."
         ),
         favorites: Favorites(
             title: "Favorites",

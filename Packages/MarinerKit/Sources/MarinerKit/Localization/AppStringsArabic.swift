@@ -184,7 +184,13 @@ extension AppStrings {
             title: "الأنواع",
             couldNotLoad: "تعذّر تحميل الأنواع",
             emptyTitle: "لا توجد أنواع بعد",
-            emptyMessage: "تظهر الأنواع بعد إثراء مكتبتك."
+            emptyMessage: "تظهر الأنواع بعد إثراء مكتبتك.",
+            countOne: "تصنيف واحد",
+            countMany: "%d تصنيفات",
+            noItemsTitle: "لا عناصر",
+            noItemsBody: "لا شيء في مكتبتك موسوم بهذا التصنيف بعد.",
+            noMatchesTitle: "لا نتائج",
+            noMatchesBody: "لا شيء في هذا التصنيف يطابق عوامل التصفية."
         ),
         people: People(
             title: "الأشخاص",
@@ -200,7 +206,18 @@ extension AppStrings {
             writers: "الكتّاب",
             creditsTitle: "الأعمال",
             creditCountOne: "عمل واحد",
-            creditCountMany: "%d أعمال"
+            creditCountMany: "%d أعمال",
+            countOne: "شخص واحد",
+            countMany: "%d أشخاص",
+            roleFilter: "الدور",
+            noMatchesTitle: "لا أشخاص مطابقون",
+            noMatchesBody: "جرّب إزالة عامل تصفية الدور."
+        ),
+        person: Person(
+            noCreditsTitle: "لا توجد أعمال مسجلة",
+            noCreditsBody: "ليس لهذا الشخص أي أعمال مسجلة في مكتبتك.",
+            noMatchesTitle: "لا نتائج",
+            noMatchesBody: "لا شيء في هذه الأعمال يطابق عوامل التصفية."
         ),
         favorites: Favorites(
             title: "المفضلة",

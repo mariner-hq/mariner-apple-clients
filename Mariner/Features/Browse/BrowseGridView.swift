@@ -133,12 +133,26 @@ struct BrowseGridView: View {
             )
         case .empty:
             MarinerMessageView(
-                title: strings.browse.nothingTitle,
-                message: strings.browse.nothingMessage
+                title: emptyTitle,
+                message: emptyMessage
             )
         case .populated:
             populatedContent
         }
+    }
+
+    private var emptyTitle: String {
+        if case .genre = scope {
+            return store.filter.isEmpty ? strings.genres.noItemsTitle : strings.genres.noMatchesTitle
+        }
+        return strings.browse.nothingTitle
+    }
+
+    private var emptyMessage: String {
+        if case .genre = scope {
+            return store.filter.isEmpty ? strings.genres.noItemsBody : strings.genres.noMatchesBody
+        }
+        return strings.browse.nothingMessage
     }
 
     @ViewBuilder
