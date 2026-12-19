@@ -25,14 +25,14 @@ hits=""
 while IFS= read -r file; do
   [ -n "$file" ] || continue
   case "$file" in
-    ./.git/*|./.build/*|*/DerivedData/*|*/xcuserdata/*) continue ;;
     *.png|*.jpg|*.jpeg|*.webp|*.woff2|*.pdf|*.gif|*.ico|*.zip|*.tar|*.gz) continue ;;
   esac
   found="$(grep -InE "$em_pattern" "$file" 2>/dev/null || true)"
   if [ -n "$found" ]; then
     hits+="${found}"$'\n'
   fi
-done < <(find . -type f | sort)
+done < <(find . \( -type d \( -name .git -o -name .build -o -name DerivedData -o -name xcuserdata \) -prune \) \
+  -o -type f -print | sort)
 
 if [ -n "$hits" ]; then
   printf '%s' "$hits" >&2
