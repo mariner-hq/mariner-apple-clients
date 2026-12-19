@@ -131,7 +131,13 @@ extension AppStrings {
             episodeCodeFormat: "T%@ E%@",
             trailers: "Tráilers",
             playback: "Reproducción",
-            related: "Más como esto"
+            related: "Más como esto",
+            detailsNamedFormat: "Abrir detalles de %@",
+            needsReviewBadge: "Coincidencia provisional · pendiente de revisión",
+            seasonsCountOne: "1 temporada",
+            seasonsCountMany: "%d temporadas",
+            episodesCountOne: "1 episodio",
+            episodesCountMany: "%d episodios"
         ),
         more: More(
             search: "Buscar",

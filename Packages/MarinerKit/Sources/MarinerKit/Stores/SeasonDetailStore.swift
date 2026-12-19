@@ -9,6 +9,7 @@ public final class SeasonDetailStore {
     public private(set) var episodes: [MediaItem] = []
     public private(set) var total = 0
     public private(set) var episodesError: String?
+    public private(set) var hasLoadedEpisodes = false
     private var loadState = StoreLoadState()
     public var isLoading: Bool { loadState.isLoading }
     public var isLoadingMore: Bool { loadState.isLoadingMore }
@@ -28,6 +29,17 @@ public final class SeasonDetailStore {
         pagination.hasMore
     }
 
+    /// Episode count only when a page has loaded successfully, so an error
+    /// state never renders a misleading zero.
+    public var episodeCount: Int? {
+        hasLoadedEpisodes ? total : nil
+    }
+
+    /// First episode of the loaded page whose source is still present.
+    public var firstPlayableEpisode: MediaItem? {
+        episodes.first { $0.missingSince == nil }
+    }
+
     public func load(seasonId: String, client: MarinerClient, force: Bool = false) async {
         if !force, loadedId == seasonId, case .loaded = state { return }
         let isNewSeason = loadedId != seasonId
@@ -41,6 +53,7 @@ public final class SeasonDetailStore {
             episodes = []
             total = 0
             episodesError = nil
+            hasLoadedEpisodes = false
             pagination = StorePagination()
             state = .loading
         } else if state.value == nil {
@@ -119,6 +132,7 @@ public final class SeasonDetailStore {
             StorePagination.appendUnique(page.items, to: &episodes) { $0.id }
             pagination.advance(count: page.items.count, total: page.total)
             total = page.items.isEmpty ? episodes.count : page.total
+            hasLoadedEpisodes = true
         }
     }
 
@@ -129,6 +143,7 @@ public final class SeasonDetailStore {
             loadState.authExpired = false
             episodes = page.items
             total = page.total
+            hasLoadedEpisodes = true
             pagination.replace(count: episodes.count, total: total)
             episodesError = nil
         case .unauthorized:

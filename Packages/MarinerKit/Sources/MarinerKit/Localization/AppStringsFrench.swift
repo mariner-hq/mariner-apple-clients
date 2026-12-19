@@ -131,7 +131,13 @@ extension AppStrings {
             episodeCodeFormat: "S%@ E%@",
             trailers: "Bandes-annonces",
             playback: "Lecture",
-            related: "Dans le même esprit"
+            related: "Dans le même esprit",
+            detailsNamedFormat: "Ouvrir les détails de %@",
+            needsReviewBadge: "Correspondance approximative · en attente de vérification",
+            seasonsCountOne: "1 saison",
+            seasonsCountMany: "%d saisons",
+            episodesCountOne: "1 épisode",
+            episodesCountMany: "%d épisodes"
         ),
         more: More(
             search: "Recherche",

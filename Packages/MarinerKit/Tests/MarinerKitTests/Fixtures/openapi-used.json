@@ -4553,6 +4553,7 @@
         "backdrop_url",
         "id",
         "name",
+        "needs_review",
         "overview",
         "poster_url",
         "season_number",
@@ -4561,6 +4562,7 @@
       ],
       "server_required": [
         "id",
+        "needs_review",
         "season_number",
         "show_id"
       ]
@@ -4610,6 +4612,7 @@
         "library_id",
         "mariner_popularity",
         "mariner_score",
+        "needs_review",
         "next_aired",
         "original_country",
         "original_language",
@@ -4623,6 +4626,7 @@
       "server_required": [
         "id",
         "library_id",
+        "needs_review",
         "title"
       ]
     },

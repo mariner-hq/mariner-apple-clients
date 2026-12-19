@@ -17,6 +17,7 @@ extension MediaFormatting {
 struct DetailHeroView<Actions: View>: View {
     let title: String
     let eyebrow: String?
+    let badge: String?
     let metadata: [String]
     let overview: String?
     let backdropPath: String?
@@ -30,6 +31,7 @@ struct DetailHeroView<Actions: View>: View {
     init(
         title: String,
         eyebrow: String? = nil,
+        badge: String? = nil,
         metadata: [String] = [],
         overview: String? = nil,
         backdropPath: String? = nil,
@@ -39,6 +41,7 @@ struct DetailHeroView<Actions: View>: View {
     ) {
         self.title = title
         self.eyebrow = eyebrow
+        self.badge = badge
         self.metadata = metadata
         self.overview = overview
         self.backdropPath = backdropPath
@@ -133,6 +136,22 @@ struct DetailHeroView<Actions: View>: View {
                 .foregroundStyle(MarinerPalette.textFoam)
                 .accessibilityAddTraits(.isHeader)
                 .fixedSize(horizontal: false, vertical: true)
+            if let badge = badge?.trimmedNonEmpty {
+                Text(badge)
+                    .font(MarinerTypography.footnoteSemibold)
+                    .foregroundStyle(MarinerPalette.warning)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, MarinerSpacing.sm)
+                    .padding(.vertical, 4)
+                    .background(
+                        Capsule().fill(MarinerPalette.warning.opacity(0.14))
+                    )
+                    .overlay(
+                        Capsule().stroke(MarinerPalette.warning.opacity(0.45), lineWidth: 1)
+                    )
+                    .accessibilityLabel(badge)
+            }
             if !metadata.isEmpty {
                 Text(MediaFormatting.metadataLine(metadata, locale: locale))
                     .font(.subheadline)
@@ -147,6 +166,7 @@ extension DetailHeroView where Actions == EmptyView {
     init(
         title: String,
         eyebrow: String? = nil,
+        badge: String? = nil,
         metadata: [String] = [],
         overview: String? = nil,
         backdropPath: String? = nil,
@@ -156,6 +176,7 @@ extension DetailHeroView where Actions == EmptyView {
         self.init(
             title: title,
             eyebrow: eyebrow,
+            badge: badge,
             metadata: metadata,
             overview: overview,
             backdropPath: backdropPath,
@@ -489,12 +510,14 @@ struct EpisodeRowView: View {
                 RemoteImage(path: item.backdropUrl ?? item.posterUrl, client: client)
                     .aspectRatio(16.0 / 9, contentMode: .fit)
                     .overlay {
-                        Image(systemName: "play.fill")
-                            .font(MarinerTypography.iconBody)
-                            .foregroundStyle(MarinerPalette.onMedia)
-                            .padding(MarinerSpacing.ten)
-                            .background(MarinerPalette.overlayScrim, in: Circle())
-                            .accessibilityHidden(true)
+                        if item.missingSince == nil {
+                            Image(systemName: "play.fill")
+                                .font(MarinerTypography.iconBody)
+                                .foregroundStyle(MarinerPalette.onMedia)
+                                .padding(MarinerSpacing.ten)
+                                .background(MarinerPalette.overlayScrim, in: Circle())
+                                .accessibilityHidden(true)
+                        }
                     }
                 if let progress = item.progressFraction {
                     ProgressLine(value: progress)

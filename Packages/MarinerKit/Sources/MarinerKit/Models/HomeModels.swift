@@ -322,6 +322,7 @@ public struct Show: Decodable, Sendable, Hashable, Identifiable {
     public let posterUrl: String?
     public let backdropUrl: String?
     public let contentRating: String?
+    public let needsReview: Bool
     public let status: String?
     public let originalLanguage: String?
     public let originalCountry: String?
@@ -333,6 +334,13 @@ public struct Show: Decodable, Sendable, Hashable, Identifiable {
     public let marinerScore: Double?
     public let marinerPopularity: Double?
 
+    private enum CodingKeys: String, CodingKey {
+        case id, libraryId, title, year, overview, posterUrl, backdropUrl
+        case contentRating, needsReview, status, originalLanguage, originalCountry
+        case originalNetwork, averageRuntime, firstAired, lastAired, nextAired
+        case marinerScore, marinerPopularity
+    }
+
     public init(
         id: String,
         libraryId: String,
@@ -342,6 +350,7 @@ public struct Show: Decodable, Sendable, Hashable, Identifiable {
         posterUrl: String? = nil,
         backdropUrl: String? = nil,
         contentRating: String? = nil,
+        needsReview: Bool = false,
         status: String? = nil,
         originalLanguage: String? = nil,
         originalCountry: String? = nil,
@@ -361,6 +370,7 @@ public struct Show: Decodable, Sendable, Hashable, Identifiable {
         self.posterUrl = posterUrl
         self.backdropUrl = backdropUrl
         self.contentRating = contentRating
+        self.needsReview = needsReview
         self.status = status
         self.originalLanguage = originalLanguage
         self.originalCountry = originalCountry
@@ -371,6 +381,31 @@ public struct Show: Decodable, Sendable, Hashable, Identifiable {
         self.nextAired = nextAired
         self.marinerScore = marinerScore
         self.marinerPopularity = marinerPopularity
+    }
+
+    /// Older server payloads predate `needs_review`; keep decoding them as
+    /// not needing review instead of rejecting the show.
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        libraryId = try container.decode(String.self, forKey: .libraryId)
+        title = try container.decode(String.self, forKey: .title)
+        year = try container.decodeIfPresent(Int.self, forKey: .year)
+        overview = try container.decodeIfPresent(String.self, forKey: .overview)
+        posterUrl = try container.decodeIfPresent(String.self, forKey: .posterUrl)
+        backdropUrl = try container.decodeIfPresent(String.self, forKey: .backdropUrl)
+        contentRating = try container.decodeIfPresent(String.self, forKey: .contentRating)
+        needsReview = try container.decodeIfPresent(Bool.self, forKey: .needsReview) ?? false
+        status = try container.decodeIfPresent(String.self, forKey: .status)
+        originalLanguage = try container.decodeIfPresent(String.self, forKey: .originalLanguage)
+        originalCountry = try container.decodeIfPresent(String.self, forKey: .originalCountry)
+        originalNetwork = try container.decodeIfPresent(String.self, forKey: .originalNetwork)
+        averageRuntime = try container.decodeIfPresent(Int.self, forKey: .averageRuntime)
+        firstAired = try container.decodeIfPresent(Int.self, forKey: .firstAired)
+        lastAired = try container.decodeIfPresent(Int.self, forKey: .lastAired)
+        nextAired = try container.decodeIfPresent(Int.self, forKey: .nextAired)
+        marinerScore = try container.decodeIfPresent(Double.self, forKey: .marinerScore)
+        marinerPopularity = try container.decodeIfPresent(Double.self, forKey: .marinerPopularity)
     }
 
     public var displayTitle: String {
@@ -389,12 +424,20 @@ public struct Show: Decodable, Sendable, Hashable, Identifiable {
         )
     }
 
-    public func detailMetadata(showingRating: Bool, locale: Locale) -> [String] {
+    public func detailMetadata(
+        showingRating: Bool,
+        locale: Locale,
+        seasonCount: Int? = nil
+    ) -> [String] {
         var parts: [String] = []
         if let year {
             parts.append(year.formatted(.number.grouping(.never).locale(locale)))
         }
         if showingRating, let contentRating = contentRating?.trimmedNonEmpty { parts.append(contentRating) }
+        if let seasonCount {
+            let appLocale = LocaleResolver.matchLocale(locale.identifier) ?? .en
+            parts.append(AppStrings.forLocale(appLocale).seasonsCount(seasonCount))
+        }
         if let status = status?.trimmedNonEmpty { parts.append(status) }
         if let runtime = MediaFormatting.runtimeText(minutes: averageRuntime, locale: locale) {
             parts.append(runtime)

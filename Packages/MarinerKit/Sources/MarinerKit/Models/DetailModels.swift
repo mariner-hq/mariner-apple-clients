@@ -11,6 +11,12 @@ public struct Season: Decodable, Sendable, Hashable, Identifiable {
     public let backdropUrl: String?
     public let year: Int?
     public let airDate: Int?
+    public let needsReview: Bool
+
+    private enum CodingKeys: String, CodingKey {
+        case id, showId, seasonNumber, name, overview
+        case posterUrl, backdropUrl, year, airDate, needsReview
+    }
 
     public init(
         id: String,
@@ -21,7 +27,8 @@ public struct Season: Decodable, Sendable, Hashable, Identifiable {
         posterUrl: String? = nil,
         backdropUrl: String? = nil,
         year: Int? = nil,
-        airDate: Int? = nil
+        airDate: Int? = nil,
+        needsReview: Bool = false
     ) {
         self.id = id
         self.showId = showId
@@ -32,6 +39,23 @@ public struct Season: Decodable, Sendable, Hashable, Identifiable {
         self.backdropUrl = backdropUrl
         self.year = year
         self.airDate = airDate
+        self.needsReview = needsReview
+    }
+
+    /// Older server payloads predate `needs_review`; keep decoding them as
+    /// not needing review instead of rejecting the season.
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        showId = try container.decode(String.self, forKey: .showId)
+        seasonNumber = try container.decode(Int.self, forKey: .seasonNumber)
+        name = try container.decodeIfPresent(String.self, forKey: .name)
+        overview = try container.decodeIfPresent(String.self, forKey: .overview)
+        posterUrl = try container.decodeIfPresent(String.self, forKey: .posterUrl)
+        backdropUrl = try container.decodeIfPresent(String.self, forKey: .backdropUrl)
+        year = try container.decodeIfPresent(Int.self, forKey: .year)
+        airDate = try container.decodeIfPresent(Int.self, forKey: .airDate)
+        needsReview = try container.decodeIfPresent(Bool.self, forKey: .needsReview) ?? false
     }
 
     public var displayTitle: String {
@@ -41,6 +65,18 @@ public struct Season: Decodable, Sendable, Hashable, Identifiable {
     public var detailMetadata: [String] {
         var parts: [String] = []
         if let year { parts.append(String(year)) }
+        return parts
+    }
+
+    public func detailMetadata(episodeCount: Int?, locale: Locale) -> [String] {
+        var parts: [String] = []
+        if let year {
+            parts.append(year.formatted(.number.grouping(.never).locale(locale)))
+        }
+        if let episodeCount {
+            let appLocale = LocaleResolver.matchLocale(locale.identifier) ?? .en
+            parts.append(AppStrings.forLocale(appLocale).episodesCount(episodeCount))
+        }
         return parts
     }
 }

@@ -525,6 +525,30 @@
               [
                 "related",
                 "More like this"
+              ],
+              [
+                "detailsNamedFormat",
+                "Open %@ details"
+              ],
+              [
+                "needsReviewBadge",
+                "Best-effort match · pending review"
+              ],
+              [
+                "seasonsCountOne",
+                "1 season"
+              ],
+              [
+                "seasonsCountMany",
+                "%d seasons"
+              ],
+              [
+                "episodesCountOne",
+                "1 episode"
+              ],
+              [
+                "episodesCountMany",
+                "%d episodes"
               ]
             ]
           }
@@ -2460,6 +2484,30 @@
               [
                 "related",
                 "Dans le même esprit"
+              ],
+              [
+                "detailsNamedFormat",
+                "Ouvrir les détails de %@"
+              ],
+              [
+                "needsReviewBadge",
+                "Correspondance approximative · en attente de vérification"
+              ],
+              [
+                "seasonsCountOne",
+                "1 saison"
+              ],
+              [
+                "seasonsCountMany",
+                "%d saisons"
+              ],
+              [
+                "episodesCountOne",
+                "1 épisode"
+              ],
+              [
+                "episodesCountMany",
+                "%d épisodes"
               ]
             ]
           }
@@ -4395,6 +4443,30 @@
               [
                 "related",
                 "Ähnliches"
+              ],
+              [
+                "detailsNamedFormat",
+                "Details zu %@ öffnen"
+              ],
+              [
+                "needsReviewBadge",
+                "Bestmögliche Zuordnung · Prüfung ausstehend"
+              ],
+              [
+                "seasonsCountOne",
+                "1 Staffel"
+              ],
+              [
+                "seasonsCountMany",
+                "%d Staffeln"
+              ],
+              [
+                "episodesCountOne",
+                "1 Folge"
+              ],
+              [
+                "episodesCountMany",
+                "%d Folgen"
               ]
             ]
           }
@@ -6330,6 +6402,30 @@
               [
                 "related",
                 "المزيد مثل هذا"
+              ],
+              [
+                "detailsNamedFormat",
+                "فتح تفاصيل %@"
+              ],
+              [
+                "needsReviewBadge",
+                "مطابقة تقديرية · بانتظار المراجعة"
+              ],
+              [
+                "seasonsCountOne",
+                "موسم واحد"
+              ],
+              [
+                "seasonsCountMany",
+                "%d مواسم"
+              ],
+              [
+                "episodesCountOne",
+                "حلقة واحدة"
+              ],
+              [
+                "episodesCountMany",
+                "%d حلقات"
               ]
             ]
           }
@@ -8265,6 +8361,30 @@
               [
                 "related",
                 "Más como esto"
+              ],
+              [
+                "detailsNamedFormat",
+                "Abrir detalles de %@"
+              ],
+              [
+                "needsReviewBadge",
+                "Coincidencia provisional · pendiente de revisión"
+              ],
+              [
+                "seasonsCountOne",
+                "1 temporada"
+              ],
+              [
+                "seasonsCountMany",
+                "%d temporadas"
+              ],
+              [
+                "episodesCountOne",
+                "1 episodio"
+              ],
+              [
+                "episodesCountMany",
+                "%d episodios"
               ]
             ]
           }
@@ -10200,6 +10320,30 @@
               [
                 "related",
                 "Mais como isto"
+              ],
+              [
+                "detailsNamedFormat",
+                "Abrir detalhes de %@"
+              ],
+              [
+                "needsReviewBadge",
+                "Correspondência aproximada · aguardando revisão"
+              ],
+              [
+                "seasonsCountOne",
+                "1 temporada"
+              ],
+              [
+                "seasonsCountMany",
+                "%d temporadas"
+              ],
+              [
+                "episodesCountOne",
+                "1 episódio"
+              ],
+              [
+                "episodesCountMany",
+                "%d episódios"
               ]
             ]
           }

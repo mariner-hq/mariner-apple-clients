@@ -131,7 +131,13 @@ extension AppStrings {
             episodeCodeFormat: "S%@ E%@",
             trailers: "Trailer",
             playback: "Wiedergabe",
-            related: "Ähnliches"
+            related: "Ähnliches",
+            detailsNamedFormat: "Details zu %@ öffnen",
+            needsReviewBadge: "Bestmögliche Zuordnung · Prüfung ausstehend",
+            seasonsCountOne: "1 Staffel",
+            seasonsCountMany: "%d Staffeln",
+            episodesCountOne: "1 Folge",
+            episodesCountMany: "%d Folgen"
         ),
         more: More(
             search: "Suche",

@@ -58,6 +58,17 @@ Decisions behind this layout are recorded in `.agents/decisions/` (read the
   in order over its response. A replacement read starts a fresh list of
   pending edits. Overlapping reads and writes track the authorization revision
   so late successes cannot clear a newer expiry or revive one after recovery.
+- **Show and season detail.** `ShowDetailStore` resolves the first present
+  episode across the show's seasons in a token-fenced lookup used by the hero
+  Play action, keeping the loaded show, seasons, collection action and
+  supporting detail intact when that lookup fails or expires. `SeasonDetailStore`
+  exposes the first present episode and a successfully loaded episode count.
+  Both screens render localized season/episode counts and `needs_review`
+  badges, keep content ratings gated by the viewer's shows-rating capability,
+  and send failed lookups through the shared session-expiry handler. Season
+  rows open episode detail with a separate accessible Play action; missing
+  sources (`missing_since`) offer no playback target. Show/source model
+  decoding defaults absent `needs_review` to false for older servers.
 - **Server state lives in a store.** `HomeStore` (in `MarinerKit/Stores`) owns
   the single `GET /api/v1/home` request; Home and Libraries read from it,
   avoiding per-card network fan-out. Server ordering is never re-ranked
