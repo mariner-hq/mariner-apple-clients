@@ -1,15 +1,26 @@
 import MarinerKit
 import SwiftUI
 
+/// How a browse listing names its matched rows.
+enum BrowseCountStyle {
+    case items
+    case shows
+}
+
 /// Reusable entry grid backed by `POST /api/v1/browse`, with sort control and
-/// cursor/offset pagination. Shared by libraries, genres and future scopes.
-struct BrowseGridView: View {
+/// cursor/offset pagination. Shared by libraries, sections, genres and future
+/// scopes.
+struct BrowseGridView<Header: View>: View {
     @MarinerStrings private var strings
     let scope: BrowseScope
     let title: String
     let client: MarinerClient
+    let section: LibrarySection?
+    let countStyle: BrowseCountStyle
     let onRemoveEntry: ((LibraryEntry) async -> Void)?
     let onDelete: (() -> Void)?
+    let header: Header
+    let showsHeader: Bool
     @Environment(SessionStore.self) private var session
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.marinerLayout) private var layout
@@ -22,15 +33,50 @@ struct BrowseGridView: View {
         title: String,
         initialSort: BrowseSort,
         client: MarinerClient,
+        section: LibrarySection? = nil,
+        countStyle: BrowseCountStyle = .items,
+        showsHeader: Bool = false,
         onRemoveEntry: ((LibraryEntry) async -> Void)? = nil,
-        onDelete: (() -> Void)? = nil
+        onDelete: (() -> Void)? = nil,
+        @ViewBuilder header: () -> Header
     ) {
         self.scope = scope
         self.title = title
         self.client = client
+        self.section = section
+        self.countStyle = countStyle
         self.onRemoveEntry = onRemoveEntry
         self.onDelete = onDelete
-        _store = State(initialValue: BrowseStore(scope: scope, sort: initialSort))
+        self.header = header()
+        self.showsHeader = showsHeader
+        _store = State(initialValue: BrowseStore(
+            scope: scope,
+            sort: initialSort,
+            baseFilter: section?.filterNode
+        ))
+    }
+
+    init(
+        scope: BrowseScope,
+        title: String,
+        initialSort: BrowseSort,
+        client: MarinerClient,
+        section: LibrarySection? = nil,
+        countStyle: BrowseCountStyle = .items,
+        onRemoveEntry: ((LibraryEntry) async -> Void)? = nil,
+        onDelete: (() -> Void)? = nil
+    ) where Header == EmptyView {
+        self.init(
+            scope: scope,
+            title: title,
+            initialSort: initialSort,
+            client: client,
+            section: section,
+            countStyle: countStyle,
+            onRemoveEntry: onRemoveEntry,
+            onDelete: onDelete,
+            header: { EmptyView() }
+        )
     }
 
     private var columns: [GridItem] {
@@ -47,12 +93,17 @@ struct BrowseGridView: View {
     }
 
     var body: some View {
-        MarinerStateScrollView(isStandaloneState: presentation.isStandaloneState) {
-            content
-                .padding(.horizontal, layout.density.screenMargin)
-                .padding(.top, MarinerSpacing.sm)
-                .padding(.bottom, 32)
-                .marinerContentWidth()
+        MarinerStateScrollView(isStandaloneState: presentation.isStandaloneState && !showsHeader) {
+            VStack(alignment: .leading, spacing: layout.density.rowSpacing) {
+                if showsHeader {
+                    header
+                }
+                content
+            }
+            .padding(.horizontal, layout.density.screenMargin)
+            .padding(.top, MarinerSpacing.sm)
+            .padding(.bottom, 32)
+            .marinerContentWidth()
         }
         .marinerScreenBackground()
         .marinerDetailChrome(title: title)
@@ -86,7 +137,7 @@ struct BrowseGridView: View {
             await store.load(client: client)
         }
         .sheet(isPresented: $showFilters) {
-            BrowseFilterSheet(filter: store.filter) { newFilter in
+            BrowseFilterSheet(filter: store.filter, section: section) { newFilter in
                 Task { await store.setFilter(newFilter, client: client) }
             }
         }
@@ -145,7 +196,7 @@ struct BrowseGridView: View {
     private var populatedContent: some View {
         VStack(alignment: .leading, spacing: layout.density.rowSpacing) {
             HStack {
-                Text(strings.itemCount(store.total))
+                Text(countStyle == .shows ? strings.showCount(store.total) : strings.itemCount(store.total))
                     .font(.caption)
                     .foregroundStyle(MarinerPalette.textMuted)
                 Spacer()
@@ -263,7 +314,7 @@ struct BrowseGridView: View {
 
     private var activeFilterChips: [(id: String, kind: FilterChipKind, label: String)] {
         var chips: [(id: String, kind: FilterChipKind, label: String)] = []
-        if let kind = store.filter.kind {
+        if let kind = store.filter.kind, section == nil {
             let label: String
             switch kind {
             case "movie": label = strings.libraryTypes.movie

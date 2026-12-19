@@ -1,7 +1,9 @@
 import MarinerKit
 import SwiftUI
 
-/// Build library covers from the existing feed, without a browse call per tile.
+/// Libraries tab overview: video-library covers with recent arrivals and
+/// entry into each library page, plus top-bar Movies and TV section links.
+/// Covers reuse the existing home feed, without a browse call per tile.
 struct LibrariesView: View {
     @MarinerStrings private var strings
     let store: HomeStore
@@ -20,12 +22,34 @@ struct LibrariesView: View {
             }
             .scrollIndicators(.hidden)
             .marinerScreenBackground()
-            .toolbar(.hidden, for: .navigationBar)
+            .marinerDetailChrome(title: "")
+            .toolbar {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    sectionLink(.movie)
+                    sectionLink(.tv)
+                }
+            }
             .marinerDestinations(client: client)
             .refreshable {
                 await store.refresh(client: client)
             }
         }
+    }
+
+    private func sectionLink(_ section: LibrarySection) -> some View {
+        let title: String = switch section {
+        case .movie: strings.libraryTypes.movie
+        case .tv: strings.libraryTypes.tv
+        }
+        return NavigationLink(value: AppRoute.librarySection(section)) {
+            Text(title)
+                .font(MarinerTypography.subheadlineSemibold)
+                .foregroundStyle(MarinerPalette.textFoam)
+                .padding(.horizontal, MarinerSpacing.sm)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel(title)
     }
 
     @ViewBuilder
@@ -50,7 +74,8 @@ struct LibrariesView: View {
                     actionTitle: strings.common.tryAgain,
                     action: { Task { await store.refresh(client: client) } }
                 )
-            case let .loaded(feed):
+            case let .loaded(rawFeed):
+                let feed = rawFeed.videoFeed
                 if feed.libraries.isEmpty {
                     MarinerMessageView(
                         title: strings.libraries.noLibrariesTitle,
@@ -141,6 +166,9 @@ private struct LibraryCover: View {
                     .accessibilityHidden(true)
             }
             Text(subtitle).font(MarinerTypography.subheadline)
+            Text(strings.libraries.browseAll)
+                .font(MarinerTypography.captionSemibold)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .foregroundStyle(hasCover ? MarinerPalette.onMedia : MarinerPalette.textFoam)
         .padding(layout.density.screenMargin)

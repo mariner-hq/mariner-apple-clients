@@ -34,6 +34,8 @@ public enum BrowseFilterValue: Encodable, Sendable, Hashable {
     case text(String)
     case number(Int)
     case bool(Bool)
+    /// Server membership filter value (`kind in ["movie", "tv"]`, `library in [...]`).
+    case textList([String])
 
     private enum CodingKeys: String, CodingKey {
         case type
@@ -51,6 +53,9 @@ public enum BrowseFilterValue: Encodable, Sendable, Hashable {
             try container.encode(value, forKey: .value)
         case let .bool(value):
             try container.encode("bool", forKey: .type)
+            try container.encode(value, forKey: .value)
+        case let .textList(value):
+            try container.encode("text_list", forKey: .type)
             try container.encode(value, forKey: .value)
         }
     }

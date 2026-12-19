@@ -72,7 +72,14 @@ Decisions behind this layout are recorded in `.agents/decisions/` (read the
   decoding defaults absent `needs_review` to false for older servers.
 - **Server state lives in a store.** `HomeStore` (in `MarinerKit/Stores`) owns
   the single `GET /api/v1/home` request; Home and Libraries read from it,
-  avoiding per-card network fan-out. Server ordering is never re-ranked
+  avoiding per-card network fan-out. The Libraries overview reads the
+  video-filtered feed (music libraries and entries stay excluded), links each
+  cover to its library page and exposes top-bar Movies and TV section entries.
+  `LibrarySection` derives the all-library browse query (`all` scope plus a
+  pinned `kind in [section]` filter) and library helpers resolve the switcher's
+  accessible video libraries through `HomeResponse`; `BrowseStore` combines an
+  immutable surface `baseFilter` with the viewer's editable chips across first
+  pages, paging and sort changes. Server ordering is never re-ranked
   client-side. `HomeResponse.spotlight(day:)` is the pure spotlight selection
   mirroring the server WebUI: playable continue watching, then playable up
   next, then an eligible featured entry rotated by UTC day, with music

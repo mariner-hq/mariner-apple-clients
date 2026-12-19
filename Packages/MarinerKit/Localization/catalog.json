@@ -293,7 +293,23 @@
               [
                 "itemCountMany",
                 "%d items"
-              ]
+              ],
+                [
+                  "browseAll",
+                  "Browse library"
+                ],
+                [
+                  "switcherLabel",
+                  "Choose a library"
+                ],
+                [
+                  "showsCountOne",
+                  "1 show"
+                ],
+                [
+                  "showsCountMany",
+                  "%d shows"
+                ]
             ]
           }
         ],
@@ -2756,7 +2772,23 @@
               [
                 "itemCountMany",
                 "%d éléments"
-              ]
+              ],
+                [
+                  "browseAll",
+                  "Parcourir la bibliothèque"
+                ],
+                [
+                  "switcherLabel",
+                  "Choisir une bibliothèque"
+                ],
+                [
+                  "showsCountOne",
+                  "1 série"
+                ],
+                [
+                  "showsCountMany",
+                  "%d séries"
+                ]
             ]
           }
         ],
@@ -5219,7 +5251,23 @@
               [
                 "itemCountMany",
                 "%d Einträge"
-              ]
+              ],
+                [
+                  "browseAll",
+                  "Bibliothek durchsuchen"
+                ],
+                [
+                  "switcherLabel",
+                  "Bibliothek auswählen"
+                ],
+                [
+                  "showsCountOne",
+                  "1 Serie"
+                ],
+                [
+                  "showsCountMany",
+                  "%d Serien"
+                ]
             ]
           }
         ],
@@ -7682,7 +7730,23 @@
               [
                 "itemCountMany",
                 "%d عناصر"
-              ]
+              ],
+                [
+                  "browseAll",
+                  "تصفح المكتبة"
+                ],
+                [
+                  "switcherLabel",
+                  "اختر مكتبة"
+                ],
+                [
+                  "showsCountOne",
+                  "مسلسل واحد"
+                ],
+                [
+                  "showsCountMany",
+                  "%d مسلسلات"
+                ]
             ]
           }
         ],
@@ -10145,7 +10209,23 @@
               [
                 "itemCountMany",
                 "%d elementos"
-              ]
+              ],
+                [
+                  "browseAll",
+                  "Explorar biblioteca"
+                ],
+                [
+                  "switcherLabel",
+                  "Elegir una biblioteca"
+                ],
+                [
+                  "showsCountOne",
+                  "1 serie"
+                ],
+                [
+                  "showsCountMany",
+                  "%d series"
+                ]
             ]
           }
         ],
@@ -12608,7 +12688,23 @@
               [
                 "itemCountMany",
                 "%d itens"
-              ]
+              ],
+                [
+                  "browseAll",
+                  "Explorar biblioteca"
+                ],
+                [
+                  "switcherLabel",
+                  "Escolher uma biblioteca"
+                ],
+                [
+                  "showsCountOne",
+                  "1 série"
+                ],
+                [
+                  "showsCountMany",
+                  "%d séries"
+                ]
             ]
           }
         ],

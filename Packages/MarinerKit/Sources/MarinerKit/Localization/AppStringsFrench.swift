@@ -73,7 +73,11 @@ extension AppStrings {
             noLibrariesTitle: "Aucune bibliothèque",
             noLibrariesMessage: "Ajoutez une bibliothèque dans l'application web Mariner pour commencer.",
             itemCountOne: "1 élément",
-            itemCountMany: "%d éléments"
+            itemCountMany: "%d éléments",
+            browseAll: "Parcourir la bibliothèque",
+            switcherLabel: "Choisir une bibliothèque",
+            showsCountOne: "1 série",
+            showsCountMany: "%d séries"
         ),
         browse: Browse(
             sort: "Trier",

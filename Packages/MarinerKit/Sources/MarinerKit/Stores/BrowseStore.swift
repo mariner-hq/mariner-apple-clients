@@ -8,6 +8,9 @@ import Observation
 @Observable
 public final class BrowseStore {
     public let scope: BrowseScope
+    /// Immutable surface constraint (for example a Movies/TV section's pinned
+    /// kind membership) combined with the viewer's editable `filter`.
+    public let baseFilter: BrowseFilterNode?
     public private(set) var sort: BrowseSort
     public private(set) var filter: BrowseFilter
     public private(set) var items: [LibraryEntry] = []
@@ -29,12 +32,29 @@ public final class BrowseStore {
         scope: BrowseScope,
         sort: BrowseSort = .titleAsc,
         filter: BrowseFilter = BrowseFilter(),
+        baseFilter: BrowseFilterNode? = nil,
         pageSize: Int = 40
     ) {
         self.scope = scope
         self.sort = sort
         self.filter = filter
+        self.baseFilter = baseFilter
         self.pageSize = pageSize
+    }
+
+    /// The complete server filter tree: the pinned surface clause first, then
+    /// the viewer's chips in an AND group when both exist.
+    private var effectiveFilter: BrowseFilterNode? {
+        switch (baseFilter, filter.node) {
+        case (nil, nil):
+            return nil
+        case let (base?, nil):
+            return base
+        case let (nil, user?):
+            return user
+        case let (base?, user?):
+            return .group(conjunction: "and", children: [base, user])
+        }
     }
 
     public var hasMore: Bool {
@@ -49,7 +69,7 @@ public final class BrowseStore {
         guard let id = loadState.startRequest() else { return }
         let outcome = await StoreOperation.cancellable {
             try await client.browse(
-                BrowseRequest(scope: scope, sorts: [sort], limit: pageSize, filter: filter.node)
+                BrowseRequest(scope: scope, sorts: [sort], limit: pageSize, filter: effectiveFilter)
             )
         }
         if loadState.finishRequest(id), let page = outcome?.applyPrimary(to: &loadState) {
@@ -92,7 +112,7 @@ public final class BrowseStore {
             cursor: nextCursor,
             offset: nextCursor == nil ? pagination.offset : nil,
             limit: pageSize,
-            filter: filter.node
+            filter: effectiveFilter
         )
         let outcome = await StoreOperation.cancellable { try await client.browse(request) }
         if loadState.finishRequest(id), let page = outcome?.applyLoadMore(to: &loadState) {
