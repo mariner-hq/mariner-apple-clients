@@ -14,6 +14,7 @@ struct BrowseGridView<Header: View>: View {
     @MarinerStrings private var strings
     let scope: BrowseScope
     let title: String
+    private let initialSort: BrowseSort
     let client: MarinerClient
     let section: LibrarySection?
     let countStyle: BrowseCountStyle
@@ -50,6 +51,7 @@ struct BrowseGridView<Header: View>: View {
     ) {
         self.scope = scope
         self.title = title
+        self.initialSort = initialSort
         self.client = client
         self.section = section
         self.countStyle = countStyle
@@ -129,21 +131,41 @@ struct BrowseGridView<Header: View>: View {
         (store.filter.genres + ["|"] + store.filter.people).joined(separator: ",")
     }
 
+    // Collection management adds a fourth toolbar action. Keep the name out
+    // of the crowded navigation bar so it can wrap even at accessibility sizes.
+    private var usesContentTitle: Bool {
+        !showsHeader && (onDelete != nil || typeSize.isAccessibilitySize)
+    }
+
     var body: some View {
-        MarinerStateScrollView(isStandaloneState: presentation.isStandaloneState && !showsHeader) {
-            VStack(alignment: .leading, spacing: layout.density.rowSpacing) {
-                if showsHeader {
-                    header
-                }
-                content
+        VStack(alignment: .leading, spacing: 0) {
+            if usesContentTitle {
+                Text(title)
+                    .font(.title2.bold())
+                    .foregroundStyle(MarinerPalette.textFoam)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, layout.density.screenMargin)
+                    .padding(.top, MarinerSpacing.sm)
+                    .padding(.bottom, MarinerSpacing.xs)
+                    .marinerContentWidth()
+                    .accessibilityAddTraits(.isHeader)
             }
-            .padding(.horizontal, layout.density.screenMargin)
-            .padding(.top, MarinerSpacing.sm)
-            .padding(.bottom, 32)
-            .marinerContentWidth()
+            MarinerStateScrollView(isStandaloneState: presentation.isStandaloneState && !showsHeader) {
+                VStack(alignment: .leading, spacing: layout.density.rowSpacing) {
+                    if showsHeader {
+                        header
+                    }
+                    content
+                }
+                .padding(.horizontal, layout.density.screenMargin)
+                .padding(.top, usesContentTitle ? MarinerSpacing.xs : MarinerSpacing.sm)
+                .padding(.bottom, 32)
+                .marinerContentWidth()
+            }
         }
         .marinerScreenBackground()
-        .marinerDetailChrome(title: title)
+        .marinerDetailChrome(title: usesContentTitle ? "" : title)
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 if let onDelete {
@@ -183,7 +205,7 @@ struct BrowseGridView<Header: View>: View {
             }
         }
         .sheet(isPresented: $showSort) {
-            BrowseSortSheet(sorts: store.sorts, defaultSort: .titleAsc) { newSorts in
+            BrowseSortSheet(sorts: store.sorts, defaultSort: initialSort) { newSorts in
                 Task { await store.setSorts(newSorts, client: client) }
             }
         }
@@ -252,13 +274,6 @@ struct BrowseGridView<Header: View>: View {
         return downloads?.localDownloadID(for: item.id)
     }
 
-    private func eligibility(for entry: LibraryEntry) -> MediaCardActionEligibility {
-        entry.cardActionEligibility(
-            libraryType: libraryType(for: entry),
-            hasLocalCopy: localDownloadID(for: entry) != nil
-        )
-    }
-
     @ViewBuilder
     private var content: some View {
         switch presentation {
@@ -272,10 +287,16 @@ struct BrowseGridView<Header: View>: View {
                 action: { Task { await store.load(client: client) } }
             )
         case .empty:
-            MarinerMessageView(
-                title: emptyTitle,
-                message: emptyMessage
-            )
+            if store.filter.isEmpty {
+                MarinerMessageView(title: emptyTitle, message: emptyMessage)
+            } else {
+                MarinerMessageView(
+                    title: noMatchesTitle,
+                    message: noMatchesMessage,
+                    actionTitle: strings.browse.clearAll,
+                    action: { Task { await store.setFilter(BrowseFilter(), client: client) } }
+                )
+            }
         case .populated:
             populatedContent
         }
@@ -283,18 +304,24 @@ struct BrowseGridView<Header: View>: View {
 
     private var emptyTitle: String {
         if let emptyTitleOverride { return emptyTitleOverride }
-        if case .genre = scope {
-            return store.filter.isEmpty ? strings.genres.noItemsTitle : strings.genres.noMatchesTitle
-        }
+        if case .genre = scope { return strings.genres.noItemsTitle }
         return strings.browse.nothingTitle
     }
 
     private var emptyMessage: String {
         if let emptyMessageOverride { return emptyMessageOverride }
-        if case .genre = scope {
-            return store.filter.isEmpty ? strings.genres.noItemsBody : strings.genres.noMatchesBody
-        }
+        if case .genre = scope { return strings.genres.noItemsBody }
         return strings.browse.nothingMessage
+    }
+
+    private var noMatchesTitle: String {
+        if case .genre = scope { return strings.genres.noMatchesTitle }
+        return strings.browse.noMatchesTitle
+    }
+
+    private var noMatchesMessage: String {
+        if case .genre = scope { return strings.genres.noMatchesBody }
+        return strings.browse.noMatchesBody
     }
 
     @ViewBuilder
@@ -375,7 +402,11 @@ struct BrowseGridView<Header: View>: View {
 
     @ViewBuilder
     private func cardOverlay(_ entry: LibraryEntry) -> some View {
-        let actionEligibility = eligibility(for: entry)
+        let downloadID = localDownloadID(for: entry)
+        let actionEligibility = entry.cardActionEligibility(
+            libraryType: libraryType(for: entry),
+            hasLocalCopy: downloadID != nil
+        )
         HStack(alignment: .top, spacing: 4) {
             if onRemoveEntry != nil {
                 removeButton(entry)
@@ -384,7 +415,7 @@ struct BrowseGridView<Header: View>: View {
                 ItemActionMenu(
                     subject: entry.actionMenuSubject,
                     eligibility: actionEligibility,
-                    localDownloadID: localDownloadID(for: entry),
+                    localDownloadID: downloadID,
                     client: client
                 )
             }

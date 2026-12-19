@@ -60,6 +60,7 @@ public final class SeasonDetailStore {
             state = .loading
         }
 
+        let authRevision = loadState.authRevision
         let detailOutcome = await StoreOperation.cancellable { try await client.season(id: seasonId) }
         guard loadState.owns(requestId) else { return }
         guard let detailOutcome else {
@@ -74,7 +75,7 @@ public final class SeasonDetailStore {
             }
             return
         }
-        if let detail = detailOutcome.applyPrimary(to: &loadState) {
+        if let detail = detailOutcome.applyPrimary(to: &loadState, since: authRevision) {
             let pageOutcome = await StoreOperation.cancellable {
                 try await client.seasonItems(id: seasonId, offset: 0, limit: pageSize)
             }
@@ -91,7 +92,7 @@ public final class SeasonDetailStore {
                 return
             }
             state = .loaded(detail)
-            applyPageOutcome(pageOutcome)
+            applyPageOutcome(pageOutcome, since: authRevision)
         } else {
             guard loadState.finishRequest(requestId) else { return }
             if preservesPreviousState {
@@ -108,6 +109,7 @@ public final class SeasonDetailStore {
         guard !loadState.isLoading, case .loaded = state, let seasonId = loadedId else { return }
         let previousLoadMoreError = loadState.loadMoreError
         guard let requestId = loadState.startRequest() else { return }
+        let authRevision = loadState.authRevision
         let outcome = await StoreOperation.cancellable {
             try await client.seasonItems(id: seasonId, offset: 0, limit: pageSize)
         }
@@ -116,7 +118,7 @@ public final class SeasonDetailStore {
             loadState.loadMoreError = previousLoadMoreError
             return
         }
-        applyPageOutcome(outcome)
+        applyPageOutcome(outcome, since: authRevision)
     }
 
     public func loadMore(client: MarinerClient) async {
@@ -136,18 +138,21 @@ public final class SeasonDetailStore {
         }
     }
 
-    private func applyPageOutcome(_ outcome: StoreOutcome<PaginatedMediaItems>?) {
+    private func applyPageOutcome(
+        _ outcome: StoreOutcome<PaginatedMediaItems>?,
+        since authRevision: UInt64
+    ) {
         guard let outcome else { return }
         switch outcome {
         case let .success(page):
-            loadState.authExpired = false
+            loadState.recordSuccess(since: authRevision)
             episodes = page.items
             total = page.total
             hasLoadedEpisodes = true
             pagination.replace(count: episodes.count, total: total)
             episodesError = nil
         case .unauthorized:
-            loadState.authExpired = true
+            loadState.recordExpiry()
             episodesError = StoreOutcome<PaginatedMediaItems>.unauthorizedMessage
         case let .failure(message):
             episodesError = message

@@ -108,6 +108,8 @@ extension AppStrings {
         couldNotLoad: "Diese Mediathek konnte nicht geladen werden",
         nothingTitle: "Hier ist noch nichts",
         nothingMessage: "Diese Mediathek hat keine anzuzeigenden Titel.",
+        noMatchesTitle: "Keine Treffer",
+        noMatchesBody: "Keine Titel entsprechen deinen Filtern.",
         itemCountOne: "1 Titel",
         itemCountMany: "%d Titel",
         titleAsc: "Titel A-Z",

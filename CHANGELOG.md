@@ -104,6 +104,15 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Filtered-empty browse and collection screens now explain that filters hid the
+  matches and offer a working Clear all action instead of claiming the library
+  or collection is empty; collection detail keeps its full title visible above
+  the content when the management toolbar is crowded.
+- Out-of-range registry numbers and oversized subtitle preview timestamps no
+  longer risk integer conversion traps, and a late detail refresh cannot clear
+  a newer session-expiry result.
+- Offline playback copies are indexed by preferred rendition, avoiding repeated
+  catalogue scans for card lookups while preserving explicit download IDs.
 - Rejected login now surfaces the server's invalid-credentials message instead
   of the session-expiry notice.
 - TLS handshake failure against a plain-HTTP server explains the `http://`

@@ -54,7 +54,7 @@ public enum JSONValue: Codable, Sendable, Hashable {
     }
 
     public var intValue: Int? {
-        if case let .number(value) = self { return Int(value) }
+        if case let .number(value) = self { return Int(exactly: value.rounded(.towardZero)) }
         return nil
     }
 
@@ -95,8 +95,7 @@ public struct PreferenceValue: Decodable, Sendable, Hashable, Identifiable {
     }
 
     public var intValue: Int? {
-        if case let .number(value) = value { return Int(value) }
-        return nil
+        value.intValue
     }
 
     public var stringValue: String? {
@@ -143,7 +142,9 @@ public struct PreferenceSliderDraft: Equatable, Sendable {
     }
 
     private static func clamp(_ rawValue: Double, to bounds: ClosedRange<Int>) -> Int {
-        let rounded = Int(rawValue.rounded())
+        guard let rounded = Int(exactly: rawValue.rounded()) else {
+            return rawValue > 0 ? bounds.upperBound : bounds.lowerBound
+        }
         return clamp(rounded, to: bounds)
     }
 

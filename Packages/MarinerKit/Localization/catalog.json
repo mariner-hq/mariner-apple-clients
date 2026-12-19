@@ -403,6 +403,14 @@
                 "This library has no titles to show."
               ],
               [
+                "noMatchesTitle",
+                "No matches"
+              ],
+              [
+                "noMatchesBody",
+                "No titles match your filters."
+              ],
+              [
                 "itemCountOne",
                 "1 title"
               ],
@@ -4356,6 +4364,14 @@
               [
                 "nothingMessage",
                 "Cette bibliothèque n'a aucun titre à afficher."
+              ],
+              [
+                "noMatchesTitle",
+                "Aucun résultat"
+              ],
+              [
+                "noMatchesBody",
+                "Aucun titre ne correspond à vos filtres."
               ],
               [
                 "itemCountOne",
@@ -8313,6 +8329,14 @@
                 "Diese Mediathek hat keine anzuzeigenden Titel."
               ],
               [
+                "noMatchesTitle",
+                "Keine Treffer"
+              ],
+              [
+                "noMatchesBody",
+                "Keine Titel entsprechen deinen Filtern."
+              ],
+              [
                 "itemCountOne",
                 "1 Titel"
               ],
@@ -12266,6 +12290,14 @@
               [
                 "nothingMessage",
                 "لا تحتوي هذه المكتبة على عناوين لعرضها."
+              ],
+              [
+                "noMatchesTitle",
+                "لا توجد نتائج"
+              ],
+              [
+                "noMatchesBody",
+                "لا توجد عناوين تطابق عوامل التصفية المحددة."
               ],
               [
                 "itemCountOne",
@@ -16223,6 +16255,14 @@
                 "Esta biblioteca no tiene títulos que mostrar."
               ],
               [
+                "noMatchesTitle",
+                "Sin resultados"
+              ],
+              [
+                "noMatchesBody",
+                "Ningún título coincide con tus filtros."
+              ],
+              [
                 "itemCountOne",
                 "1 título"
               ],
@@ -20176,6 +20216,14 @@
               [
                 "nothingMessage",
                 "Esta biblioteca não tem títulos para mostrar."
+              ],
+              [
+                "noMatchesTitle",
+                "Nenhum resultado"
+              ],
+              [
+                "noMatchesBody",
+                "Nenhum título corresponde aos seus filtros."
               ],
               [
                 "itemCountOne",

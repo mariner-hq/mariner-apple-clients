@@ -785,6 +785,10 @@ struct OfflineLifecycleTests {
         await store.save(new, client: client)
         #expect(store.localDownloadID(for: "m1", downloadID: "d1") == "d1")
         #expect(store.localDownloadID(for: "m1") == "d2")
+        #expect(store.localTitle(for: "m1") == "New")
+        #expect(store.localTitle(for: "m1", downloadID: "d1") == "Old")
+        #expect(store.localTitle(for: "other", downloadID: "d1") == nil)
+        #expect(store.localFiles["m1"] == store.localURL(for: "m1", downloadID: "d2"))
         #expect(await store.saveLocalResume(downloadID: "d1", itemID: "m1", position: 40, duration: 100))
         #expect(await store.saveLocalResume(downloadID: "d2", itemID: "m1", position: 70, duration: 100))
         #expect(store.localResume(for: "d1", itemID: "m1")?.positionSeconds == 40)
@@ -808,6 +812,8 @@ struct OfflineLifecycleTests {
         #expect(!FileManager.default.fileExists(atPath: resumeURL(for: "d1", in: folder).path))
         #expect(FileManager.default.fileExists(atPath: resumeURL(for: "d2", in: folder).path))
         await store.delete(new, client: client)
+        #expect(store.localDownloadID(for: "m1") == nil)
+        #expect(store.localFiles["m1"] == nil)
         #expect(!FileManager.default.fileExists(atPath: folder.path))
     }
 

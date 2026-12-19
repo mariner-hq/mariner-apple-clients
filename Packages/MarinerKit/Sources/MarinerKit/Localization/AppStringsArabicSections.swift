@@ -108,6 +108,8 @@ extension AppStrings {
         couldNotLoad: "تعذّر تحميل هذه المكتبة",
         nothingTitle: "لا يوجد شيء هنا بعد",
         nothingMessage: "لا تحتوي هذه المكتبة على عناوين لعرضها.",
+        noMatchesTitle: "لا توجد نتائج",
+        noMatchesBody: "لا توجد عناوين تطابق عوامل التصفية المحددة.",
         itemCountOne: "عنوان واحد",
         itemCountMany: "%d عنواناً",
         titleAsc: "العنوان أ-ي",

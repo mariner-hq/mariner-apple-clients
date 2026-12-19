@@ -477,6 +477,38 @@ struct DetailStateStoreTests {
         #expect(!store.isUpdatingFavorite)
     }
 
+    @Test("A late refresh success cannot clear a favorite mutation's 401")
+    func favoriteUnauthorizedSurvivesRefreshSuccess() async {
+        let barrier = ResponseBarrier()
+        let stub = StubSession { request in
+            if request.url?.path.hasSuffix("/technical-info") == true { return .init(json: technicalJSON) }
+            return .init(json: itemJSON("m1"))
+        }
+        defer { stub.invalidate() }
+        let store = ItemDetailStore()
+        let mariner = client(stub)
+        await store.load(itemId: "m1", client: mariner)
+        #expect(!store.authExpired)
+
+        stub.setHandler { request in
+            if request.url?.path.hasSuffix("/technical-info") == true { return .init(json: technicalJSON) }
+            if request.httpMethod == "PUT" {
+                return .init(status: 401, json: unauthorizedJSON)
+            }
+            return barrier.hold(.init(json: itemJSON("m1")))
+        }
+        let refresh = Task { await store.load(itemId: "m1", client: mariner, force: true) }
+        await barrier.waitForRequest()
+        await store.toggleFavorite(client: mariner)
+        #expect(store.authExpired)
+        #expect(!store.isFavorite)
+
+        barrier.release()
+        await refresh.value
+        #expect(store.authExpired)
+        #expect(store.state.value?.id == "m1")
+    }
+
     @Test("ItemDetailStore same-item refresh preserves a failed favorite mutation and error")
     func itemRefreshPreservesFavoriteError() async {
         let barrier = ResponseBarrier()

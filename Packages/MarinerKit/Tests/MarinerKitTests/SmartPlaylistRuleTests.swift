@@ -421,6 +421,13 @@ struct SmartPlaylistRuleModelTests {
         #expect(countDesc.map(\.name) == ["Alpha", "Beta", "Gamma"])
         #expect(CollectionOverviewSort.defaultSort.token == "name_asc")
         #expect(CollectionOverviewSortDirection.asc.flipped == .desc)
+
+        let sameRawId = CollectionOverview.items(
+            collections: [CollectionSummary(id: "same", name: "Same", itemCount: 1)],
+            playlists: [SmartPlaylist(id: "same", name: "Same", rules: .null, sorts: nil)]
+        )
+        let deterministic = CollectionOverview.sorted(sameRawId, by: .defaultSort)
+        #expect(deterministic.map(\.id) == ["collection:same", "smart:same"])
     }
 
     @Test("localized collection count and preview helpers interpolate")

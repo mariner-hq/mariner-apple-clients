@@ -254,7 +254,8 @@ The added journey accounts and exact fixture contracts are:
 - `curator` -- `testCollectionsOverviewCRUDAndPicker`: merged collections
   and smart playlist overview, create and rename, item-detail picker,
   injected first add failure with inline error, picker reload, collection
-  detail list toggle, remove, delete confirmation and authoritative
+  detail heading, filtered-empty recovery through Clear all, list toggle,
+  remove, delete confirmation and authoritative
   collection/items state.
 - `playlist` -- `testSmartPlaylistEditorAndDetail`: recursive editor
   rule/group add/remove, root AND/OR toggle, invalid Mariner score 150

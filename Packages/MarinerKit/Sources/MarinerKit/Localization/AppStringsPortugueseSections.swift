@@ -108,6 +108,8 @@ extension AppStrings {
         couldNotLoad: "Não foi possível carregar esta biblioteca",
         nothingTitle: "Nada por aqui ainda",
         nothingMessage: "Esta biblioteca não tem títulos para mostrar.",
+        noMatchesTitle: "Nenhum resultado",
+        noMatchesBody: "Nenhum título corresponde aos seus filtros.",
         itemCountOne: "1 título",
         itemCountMany: "%d títulos",
         titleAsc: "Título A-Z",

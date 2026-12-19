@@ -42,6 +42,7 @@ public final class ItemDetailStore {
 
         let favoriteAtStart = favoriteToken
         let mayRefreshFavorite = !isUpdatingFavorite
+        let authRevision = loadState.authRevision
         let technicalRequest = UUID()
         technicalToken = technicalRequest
         async let technicalOutcome = StoreOperation.cancellable {
@@ -52,7 +53,7 @@ public final class ItemDetailStore {
 
         let primarySucceeded: Bool
         if let itemOutcome {
-            if let item = itemOutcome.applyPrimary(to: &loadState) {
+            if let item = itemOutcome.applyPrimary(to: &loadState, since: authRevision) {
                 state = .loaded(item)
                 // Only a read that did not overlap a write is authoritative.
                 if mayRefreshFavorite && favoriteToken == favoriteAtStart {
@@ -111,7 +112,7 @@ public final class ItemDetailStore {
             break
         case .unauthorized:
             isFavorite = previous
-            loadState.authExpired = true
+            loadState.recordExpiry()
         case let .failure(message):
             isFavorite = previous
             favoriteError = message
@@ -130,7 +131,7 @@ public final class ItemDetailStore {
         guard technicalToken == token else { return }
         guard primarySucceeded else {
             if let outcome, outcome.isUnauthorized {
-                loadState.authExpired = true
+                loadState.recordExpiry()
             }
             return
         }
@@ -139,7 +140,7 @@ public final class ItemDetailStore {
             technicalInfo = info
             technicalInfoError = nil
         case .unauthorized?:
-            loadState.authExpired = true
+            loadState.recordExpiry()
             technicalInfoError = nil
         case let .failure(message)?:
             technicalInfoError = message

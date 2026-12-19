@@ -31,6 +31,22 @@ struct PreferencesTests {
         #expect(snapshot.preferences[3].boolValue == false)
     }
 
+    @Test("out-of-range registry numbers fall back without losing valid settings")
+    func oversizedPreferences() throws {
+        let json = """
+        {"preferences":[
+          {"key":"playback.next_up_wait","value":1e100,"source":"profile","kind":"int","section":"playback","options":[],"hidden":false},
+          {"key":"playback.default_volume","value":-1e100,"source":"profile","kind":"percent","section":"playback","options":[],"hidden":false},
+          {"key":"playback.autoplay_next","value":false,"source":"profile","kind":"bool","section":"playback","options":[],"hidden":false}
+        ]}
+        """
+        let snapshot = try decoder.decode(PreferencesResponse.self, from: Data(json.utf8))
+        #expect(PlaybackPreferences(response: snapshot) == PlaybackPreferences(autoplayNext: false))
+        var slider = PreferenceSliderDraft(initialValue: 50, bounds: 0...100)
+        #expect(slider.commit(1e100) == 100)
+        #expect(slider.commit(-1e100) == 0)
+    }
+
     @Test("derives playback settings from a registry snapshot")
     func derivesPlaybackSettings() throws {
         let json = """

@@ -42,13 +42,14 @@ public final class ShowDetailStore {
             state = .loading
         }
 
+        let authRevision = loadState.authRevision
         let outcome = await StoreOperation.cancellable { try await client.show(id: showId) }
         guard loadState.finishRequest(requestId) else { return }
         guard let outcome else {
             if state.value == nil { state = .idle }
             return
         }
-        if let detail = outcome.applyPrimary(to: &loadState) {
+        if let detail = outcome.applyPrimary(to: &loadState, since: authRevision) {
             state = .loaded(detail)
             let token = UUID()
             episodeLookupToken = token
@@ -119,7 +120,7 @@ public final class ShowDetailStore {
                     offset = nextOffset
                 case .unauthorized:
                     releaseLookupToken(token)
-                    loadState.authExpired = true
+                    loadState.recordExpiry()
                     return
                 case .failure:
                     releaseLookupToken(token)

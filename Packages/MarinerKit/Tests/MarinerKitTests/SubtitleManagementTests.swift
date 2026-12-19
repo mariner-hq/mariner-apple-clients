@@ -269,6 +269,11 @@ struct SubtitleManagementModelTests {
         #expect(readable.contains("01:01:01 --> 01:01:02"))
         #expect(!readable.contains("WEBVTT"))
         #expect(SubtitlePreviewText.readable("  plain text  ") == "plain text")
+
+        let huge = "WEBVTT\n\n9999999999:00:00.000 --> 9999999999:00:01.000\nBounded"
+        let bounded = SubtitlePreviewText.readable(huge)
+        #expect(bounded.contains("596523:14:07 --> 596523:14:07"))
+        #expect(bounded.contains("Bounded"))
     }
 }
 

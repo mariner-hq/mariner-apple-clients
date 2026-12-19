@@ -530,6 +530,9 @@ Background audio is enabled by `UIBackgroundModes = audio` in `Info.plist`;
 PiP/AirPlay/remote behavior requires physical-device checks.
 
 `SessionStore` owns one `DownloadsStore` per login, shared across windows.
+The store indexes the newest saved rendition by media item ID when publishing
+its snapshot. Cards and playback resolve the same copy without scanning the
+catalogue; an explicit download ID still selects that exact rendition.
 `OfflineRepository` restores local copies before network refresh and publishes
 validated staged files under account-scoped paths. Each publish runs as a
 per-item folder transaction replacing only that download id: previous media

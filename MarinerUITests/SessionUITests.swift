@@ -665,15 +665,7 @@ final class SessionUITests: XCTestCase {
         titleDesc.tap()
         waitUntil { dune.exists && interstellar.exists && interstellar.frame.minX < dune.frame.minX }
         filters.tap()
-        requireElement(app.buttons["Apply"])
-        let ratingFrom = app.textFields["Rating, From"]
-        requireElement(ratingFrom)
-        reveal(ratingFrom, in: app, maxSwipes: 12)
-        ratingFrom.tap()
-        ratingFrom.typeText("8")
-        let applyFilters = app.buttons["Apply"]
-        reveal(applyFilters, in: app, maxSwipes: 30)
-        applyFilters.tap()
+        applyMinimumRatingFilter(in: app)
         requireElement(text(containing: "No matches", in: app))
         requireElement(text(containing: "Nothing in these credits matches your filters.", in: app))
         capture("Person Filtered Empty")
@@ -683,6 +675,18 @@ final class SessionUITests: XCTestCase {
         requireElement(text(containing: "Dune: Part Two", in: app))
         requireElement(text(containing: "Interstellar", in: app))
         signOutAndVerify(app: app, context: context)
+    }
+
+    private func applyMinimumRatingFilter(in app: XCUIApplication) {
+        requireElement(app.buttons["Apply"])
+        let ratingFrom = app.textFields["Rating, From"]
+        requireElement(ratingFrom)
+        reveal(ratingFrom, in: app, maxSwipes: 12)
+        ratingFrom.tap()
+        ratingFrom.typeText("8")
+        let applyFilters = app.buttons["Apply"]
+        reveal(applyFilters, in: app, maxSwipes: 30)
+        applyFilters.tap()
     }
 
     func testCollectionsOverviewCRUDAndPicker() throws {
@@ -757,8 +761,16 @@ final class SessionUITests: XCTestCase {
         ).firstMatch
         requireElement(weekendCard)
         weekendCard.tap()
+        requireElement(app.staticTexts["Weekend"])
         requireElement(text(containing: "Dune: Part Two", in: app))
         requireElement(text(containing: "Interstellar", in: app))
+        requireElement(text(containing: "2 items", in: app))
+        app.buttons["Filters"].tap()
+        applyMinimumRatingFilter(in: app)
+        requireElement(app.staticTexts["No titles match your filters."])
+        XCTAssertFalse(app.staticTexts["This collection is empty"].exists)
+        capture("Collection Filtered Empty")
+        app.buttons["Clear all"].tap()
         requireElement(text(containing: "2 items", in: app))
         let detailList = app.buttons["List"]
         requireElement(detailList)

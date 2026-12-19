@@ -25,6 +25,8 @@ Point the [Mariner server](https://github.com/mariner-hq/mariner) at the folders
 
 **Pick up where you left off.** Play a video directly from the Home spotlight using your resume preferences, or open Details to download it, start a watch party or add it to a collection. Open recent arrivals directly from Libraries, browse featured titles before typing in Search, or tap a cast portrait to explore more of an actor's work.
 
+If filters hide every title in a library, genre or collection, tap **Clear all** to see the full list again.
+
 **One product, every screen.** The app shares its core with future Mac and Apple TV clients, so your server, account and library work the same wherever you watch.
 
 **Share one film, not the keys to your server.** The Mariner server supports expiring guest links so a friend can watch one title without an account. Guest links and OIDC sign-in are deferred from this first client release; the app stays an authenticated viewer for your own account.

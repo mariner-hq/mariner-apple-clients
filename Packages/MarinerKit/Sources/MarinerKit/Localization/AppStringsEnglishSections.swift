@@ -108,6 +108,8 @@ extension AppStrings {
         couldNotLoad: "Could not load this library",
         nothingTitle: "Nothing here yet",
         nothingMessage: "This library has no titles to show.",
+        noMatchesTitle: "No matches",
+        noMatchesBody: "No titles match your filters.",
         itemCountOne: "1 title",
         itemCountMany: "%d titles",
         titleAsc: "Title A-Z",

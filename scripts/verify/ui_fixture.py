@@ -739,6 +739,8 @@ class Fixture(HTTPServer):
             ], "collection mutations")
             equal(state["collection_detail_browses"], [
                 ("col-1", "title_asc", "none", 40, 200, 2),
+                ("col-1", "title_asc", "rating>=8", 40, 200, 0),
+                ("col-1", "title_asc", "none", 40, 200, 2),
                 ("col-1", "title_asc", "none", 40, 200, 1),
             ], "collection browse requests")
             at_least(state["collection_get_count"], 3, "collection reads")
@@ -1060,12 +1062,14 @@ class Handler(BaseHTTPRequestHandler):
                 ids = state.get("collection_items", {}).get(collection_id, [])
                 movies = [self.movie_by_id(item_id) for item_id in ids]
                 movies = [movie for movie in movies if movie is not None]
+                filter_sig = browse_filter_signature(body.get("filter"))
+                if filter_sig == "rating>=8":
+                    movies = [movie for movie in movies if (movie.get("rating") or 0) >= 8]
                 if token == "title_desc":
                     movies = sorted(movies, key=lambda item: item.get("title", ""), reverse=True)
                 else:
                     movies = sorted(movies, key=lambda item: item.get("title", ""))
                 entries = self.movie_entries(movies)
-                filter_sig = browse_filter_signature(body.get("filter"))
                 if "collection_detail_browses" in state:
                     state["collection_detail_browses"].append((
                         collection_id, token, filter_sig, limit, 200, len(entries)
@@ -2062,7 +2066,12 @@ def run():
                 })
             server.verify(only)
     finally:
-        simctl("delete", udid)
+        subprocess.run(
+            ["xcrun", "simctl", "delete", udid],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
 
 
 if __name__ == "__main__":

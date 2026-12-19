@@ -130,6 +130,6 @@ public enum CollectionOverview {
     ) -> ComparisonResult {
         let result = lhs.name.localizedStandardCompare(rhs.name)
         if result != .orderedSame { return result }
-        return lhs.rawId < rhs.rawId ? .orderedAscending : (lhs.rawId > rhs.rawId ? .orderedDescending : .orderedSame)
+        return lhs.id < rhs.id ? .orderedAscending : (lhs.id > rhs.id ? .orderedDescending : .orderedSame)
     }
 }

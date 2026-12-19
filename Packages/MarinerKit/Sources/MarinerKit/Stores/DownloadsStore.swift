@@ -23,6 +23,7 @@ public final class DownloadsStore {
     private let repository: OfflineRepository
     private let userID: String?
     private var copies: [String: OfflineCopy] = [:]
+    private var preferredDownloadIDs: [String: String] = [:]
     private var remote: [DownloadItem] = []
     private var deleted: Set<String> = []
     private var revision = 0
@@ -147,34 +148,31 @@ public final class DownloadsStore {
         restoration = nil
     }
 
+    private func localCopy(for itemId: String, downloadID: String?) -> OfflineCopy? {
+        guard let id = downloadID ?? preferredDownloadIDs[itemId],
+              let copy = copies[id], copy.item.mediaItemId == itemId else { return nil }
+        return copy
+    }
+
     public func localURL(for itemId: String, downloadID: String? = nil) -> URL? {
-        guard let downloadID else { return localFiles[itemId] }
-        guard let copy = copies[downloadID], copy.item.mediaItemId == itemId else { return nil }
-        return copy.url
+        localCopy(for: itemId, downloadID: downloadID)?.url
     }
 
     public func localTitle(for itemId: String, downloadID: String? = nil) -> String? {
-        let url = localURL(for: itemId, downloadID: downloadID)
-        return copies.values.first { $0.url == url }?.item.title
+        localCopy(for: itemId, downloadID: downloadID)?.item.title
     }
 
     /// Resolves the saved download id that `localURL(for:downloadID:)` chose
     /// so offline resume stays scoped to that exact rendition.
     public func localDownloadID(for itemId: String, downloadID: String? = nil) -> String? {
-        localPlaybackCopy(for: itemId, downloadID: downloadID)?.downloadID
+        localCopy(for: itemId, downloadID: downloadID)?.item.id
     }
 
     public func localPlaybackCopy(
         for itemId: String,
         downloadID: String? = nil
     ) -> OfflinePlaybackCopy? {
-        if let downloadID {
-            guard let copy = copies[downloadID], copy.item.mediaItemId == itemId else { return nil }
-            return makePlaybackCopy(copy)
-        }
-        guard let url = localFiles[itemId],
-              let copy = copies.values.first(where: { $0.url == url && $0.item.mediaItemId == itemId })
-        else { return nil }
+        guard let copy = localCopy(for: itemId, downloadID: downloadID) else { return nil }
         return makePlaybackCopy(copy)
     }
 
@@ -499,9 +497,14 @@ public final class DownloadsStore {
 
     private func publish() {
         let ids = Set(remote.map(\.id))
-        let saved = copies.values.sorted { $0.item.createdAt > $1.item.createdAt }
+        let saved = copies.values.sorted {
+            if $0.item.createdAt == $1.item.createdAt { return $0.item.id < $1.item.id }
+            return $0.item.createdAt > $1.item.createdAt
+        }
         items = remote + saved.map(\.item).filter { !ids.contains($0.id) }
-        localFiles = Dictionary(saved.map { ($0.item.mediaItemId, $0.url) }, uniquingKeysWith: { first, _ in first })
+        let preferred = Dictionary(saved.lazy.map { ($0.item.mediaItemId, $0) }, uniquingKeysWith: { first, _ in first })
+        preferredDownloadIDs = preferred.mapValues { $0.item.id }
+        localFiles = preferred.mapValues(\.url)
     }
 
     private func report(_ error: Error, fallback: String = AppLanguage.strings.downloads.downloadsFailed) {

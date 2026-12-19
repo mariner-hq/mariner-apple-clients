@@ -109,6 +109,8 @@ extension AppStrings {
         public let couldNotLoad: String
         public let nothingTitle: String
         public let nothingMessage: String
+        public let noMatchesTitle: String
+        public let noMatchesBody: String
         public let itemCountOne: String
         public let itemCountMany: String
         public let titleAsc: String

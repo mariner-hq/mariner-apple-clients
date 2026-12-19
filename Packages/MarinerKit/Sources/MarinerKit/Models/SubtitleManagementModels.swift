@@ -212,7 +212,7 @@ public enum SubtitlePreviewText {
 
     private static func timecode(_ seconds: Double) -> String {
         let clamped = max(0, seconds.isFinite ? seconds : 0)
-        let whole = Int(clamped)
+        let whole = Int(min(clamped.rounded(.towardZero), Double(Int32.max)))
         let hours = whole / 3600
         let minutes = (whole % 3600) / 60
         let remainder = whole % 60

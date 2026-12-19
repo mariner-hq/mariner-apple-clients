@@ -71,7 +71,7 @@ public final class PartiesStore {
             },
             onUnauthorized: { [weak self] in
                 guard let self, self.streamToken == token else { return }
-                self.loadState.authExpired = true
+                self.loadState.recordExpiry()
             },
             onAccessLost: { [weak self] in
                 guard let self, self.streamToken == token else { return }
@@ -161,8 +161,9 @@ public final class PartiesStore {
         guard !loadState.isLoading else { return }
         loadState.beginLoad()
         defer { loadState.finishLoad() }
+        let authRevision = loadState.authRevision
         let outcome = await StoreOperation.run { try await client.parties() }
-        if let value = outcome.applyPrimary(to: &loadState) {
+        if let value = outcome.applyPrimary(to: &loadState, since: authRevision) {
             summaries = value
         }
     }
@@ -172,6 +173,7 @@ public final class PartiesStore {
         loadState.beginLoad()
         defer { loadState.finishLoad() }
         let generation = beginDetailOperation()
+        let authRevision = loadState.authRevision
         let outcome = await fetchDetail(id: id, client: client)
         guard ownsDetail(generation) else { return }
         switch outcome {
@@ -179,11 +181,11 @@ public final class PartiesStore {
             return
         case let .fresh(fresh):
             endedReason = nil
-            loadState.authExpired = false
+            loadState.recordSuccess(since: authRevision)
             loadState.errorMessage = nil
             detail = fresh
         case .unauthorized:
-            loadState.authExpired = true
+            loadState.recordExpiry()
             loadState.errorMessage = MarinerError.unauthorized.localizedDescription
         case .gone:
             finishRoom(id: id, reason: Self.roomRemovedReason)
@@ -203,7 +205,7 @@ public final class PartiesStore {
         case let .fresh(fresh):
             detail = fresh
         case .unauthorized:
-            loadState.authExpired = true
+            loadState.recordExpiry()
         case .gone:
             finishRoom(id: id, reason: Self.roomRemovedReason)
         case .failure:
@@ -236,11 +238,14 @@ public final class PartiesStore {
         actionError = nil
         defer { isActing = false }
         let generation = beginDetailOperation()
+        let authRevision = loadState.authRevision
         let outcome = await StoreOperation.run {
             try await client.createParty(itemId: itemId)
         }
         guard ownsDetail(generation) else { return nil }
-        guard let created = outcome.applyMutation(to: &loadState) else { return nil }
+        guard let created = outcome.applyMutation(to: &loadState, since: authRevision) else {
+            return nil
+        }
         detail = created
         summaries.removeAll { $0.id == created.id }
         summaries.insert(
@@ -269,15 +274,16 @@ public final class PartiesStore {
         actionError = nil
         defer { isActing = false }
         let generation = beginDetailOperation()
+        let authRevision = loadState.authRevision
         let outcome = await StoreOperation.run { try await client.leaveParty(id: id) }
         guard ownsDetail(generation) else { return }
         switch outcome {
         case .success:
             detail = nil
             stopStream()
-            loadState.authExpired = false
+            loadState.recordSuccess(since: authRevision)
         case .unauthorized:
-            loadState.authExpired = true
+            loadState.recordExpiry()
         case let .failure(message):
             actionError = message
         }
@@ -294,30 +300,32 @@ public final class PartiesStore {
     public func sendChat(id: String, kind: PartyChatKind, body: String, client: MarinerClient) async {
         let trimmed = body.trimmingCharacters(in: .whitespacesAndNewlines)
         guard kind == .reaction || !trimmed.isEmpty else { return }
+        let authRevision = loadState.authRevision
         let outcome = await StoreOperation.run {
             try await client.sendPartyChat(id: id, kind: kind, body: kind == .text ? trimmed : body)
         }
         switch outcome {
         case .success:
             actionError = nil
-            loadState.authExpired = false
+            loadState.recordSuccess(since: authRevision)
         case .unauthorized:
-            loadState.authExpired = true
+            loadState.recordExpiry()
         case let .failure(message):
             actionError = message
         }
     }
 
     public func control(id: String, action: PartyControlAction, client: MarinerClient) async {
+        let authRevision = loadState.authRevision
         let outcome = await StoreOperation.run {
             try await client.controlParty(id: id, action: action)
         }
         switch outcome {
         case .success:
             actionError = nil
-            loadState.authExpired = false
+            loadState.recordSuccess(since: authRevision)
         case .unauthorized:
-            loadState.authExpired = true
+            loadState.recordExpiry()
         case let .failure(message):
             actionError = message
         }
@@ -329,14 +337,15 @@ public final class PartiesStore {
         actionError = nil
         defer { isActing = false }
         let generation = beginDetailOperation()
+        let authRevision = loadState.authRevision
         let outcome = await StoreOperation.run { try await action() }
         guard ownsDetail(generation) else { return }
         switch outcome {
         case let .success(detail):
             self.detail = detail
-            loadState.authExpired = false
+            loadState.recordSuccess(since: authRevision)
         case .unauthorized:
-            loadState.authExpired = true
+            loadState.recordExpiry()
         case let .failure(message):
             actionError = message
         }
