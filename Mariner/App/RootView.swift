@@ -60,8 +60,15 @@ struct MainTabView: View {
     @State private var home = HomeStore()
     @State private var onboarding = OnboardingStore()
     @State private var activity = ActivityStore()
+    @State private var partyDiscovery: PartyDiscoveryStore
     let downloads: DownloadsStore
     @AppStorage("mariner.selectedTab") private var selectedTab = 0
+
+    init(session: SessionStore.Session, downloads: DownloadsStore) {
+        self.session = session
+        self.downloads = downloads
+        _partyDiscovery = State(initialValue: PartyDiscoveryStore(client: session.client))
+    }
 
     private var navSet: MarinerNavSet {
         theme.navigationSet(profileKind: session.user.profile.kind)
@@ -111,6 +118,7 @@ struct MainTabView: View {
         .environment(home)
         .environment(activity)
         .environment(downloads)
+        .environment(partyDiscovery)
         .task {
             await home.load(client: session.client)
         }
@@ -147,6 +155,9 @@ struct MainTabView: View {
             if expired { store.handleUnauthorized(for: session.client) }
         }
         .onChange(of: onboarding.authExpired) { _, expired in
+            if expired { store.handleUnauthorized(for: session.client) }
+        }
+        .onChange(of: partyDiscovery.authExpired, initial: true) { _, expired in
             if expired { store.handleUnauthorized(for: session.client) }
         }
     }

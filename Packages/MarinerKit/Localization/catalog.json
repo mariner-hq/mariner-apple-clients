@@ -245,6 +245,22 @@
               [
                 "spotlight",
                 "Home spotlight"
+              ],
+              [
+                "watchTogether",
+                "Watch together"
+              ],
+              [
+                "roomInvitation",
+                "Make it a movie night"
+              ],
+              [
+                "openRoom",
+                "Open room"
+              ],
+              [
+                "roomHostFormat",
+                "%@ · %d viewers"
               ]
             ]
           }
@@ -525,7 +541,11 @@
               [
                 "related",
                 "More like this"
-              ]
+                ],
+                [
+                "sourceUnavailable",
+                "This title isn't available on the server right now. Downloaded copies can still play from Downloads."
+                ]
             ]
           }
         ],
@@ -1097,6 +1117,10 @@
               [
                 "resumeTogether",
                 "Resume together"
+              ],
+              [
+                "joinWatchingFormat",
+                "Join (%d watching)"
               ]
             ]
           }
@@ -2308,6 +2332,22 @@
               [
                 "spotlight",
                 "Sélection de l'accueil"
+              ],
+              [
+                "watchTogether",
+                "Regarder ensemble"
+              ],
+              [
+                "roomInvitation",
+                "Organisez une soirée cinéma"
+              ],
+              [
+                "openRoom",
+                "Ouvrir la salle"
+              ],
+              [
+                "roomHostFormat",
+                "%@ · %d spectateurs"
               ]
             ]
           }
@@ -2588,7 +2628,11 @@
               [
                 "related",
                 "Dans le même esprit"
-              ]
+                ],
+                [
+                "sourceUnavailable",
+                "Ce titre n'est pas disponible sur le serveur pour le moment. Les copies téléchargées restent lisibles depuis Téléchargements."
+                ]
             ]
           }
         ],
@@ -3160,6 +3204,10 @@
               [
                 "resumeTogether",
                 "Reprendre ensemble"
+              ],
+              [
+                "joinWatchingFormat",
+                "Rejoindre (%d spectateurs)"
               ]
             ]
           }
@@ -4371,6 +4419,22 @@
               [
                 "spotlight",
                 "Startseiten-Highlight"
+              ],
+              [
+                "watchTogether",
+                "Zusammen schauen"
+              ],
+              [
+                "roomInvitation",
+                "Mach einen Filmabend daraus"
+              ],
+              [
+                "openRoom",
+                "Raum öffnen"
+              ],
+              [
+                "roomHostFormat",
+                "%@ · %d Zuschauer"
               ]
             ]
           }
@@ -4651,7 +4715,11 @@
               [
                 "related",
                 "Ähnliches"
-              ]
+                ],
+                [
+                "sourceUnavailable",
+                "Dieser Titel ist auf dem Server gerade nicht verfügbar. Heruntergeladene Kopien lassen sich weiterhin über Downloads abspielen."
+                ]
             ]
           }
         ],
@@ -5223,6 +5291,10 @@
               [
                 "resumeTogether",
                 "Gemeinsam fortsetzen"
+              ],
+              [
+                "joinWatchingFormat",
+                "Beitreten (%d schauen zu)"
               ]
             ]
           }
@@ -6434,6 +6506,22 @@
               [
                 "spotlight",
                 "أبرز المحتوى في الرئيسية"
+              ],
+              [
+                "watchTogether",
+                "المشاهدة معًا"
+              ],
+              [
+                "roomInvitation",
+                "اجعلها ليلة سينما"
+              ],
+              [
+                "openRoom",
+                "فتح الغرفة"
+              ],
+              [
+                "roomHostFormat",
+                "%@ · %d مشاهدين"
               ]
             ]
           }
@@ -6714,7 +6802,11 @@
               [
                 "related",
                 "المزيد مثل هذا"
-              ]
+                ],
+                [
+                "sourceUnavailable",
+                "هذا العنوان غير متاح على الخادم الآن. يمكن تشغيل النسخ التي تم تنزيلها من التنزيلات."
+                ]
             ]
           }
         ],
@@ -7286,6 +7378,10 @@
               [
                 "resumeTogether",
                 "استئناف معاً"
+              ],
+              [
+                "joinWatchingFormat",
+                "انضم (%d مشاهدين)"
               ]
             ]
           }
@@ -8497,6 +8593,22 @@
               [
                 "spotlight",
                 "Destacado del inicio"
+              ],
+              [
+                "watchTogether",
+                "Ver juntos"
+              ],
+              [
+                "roomInvitation",
+                "Organiza una noche de cine"
+              ],
+              [
+                "openRoom",
+                "Abrir sala"
+              ],
+              [
+                "roomHostFormat",
+                "%@ · %d espectadores"
               ]
             ]
           }
@@ -8777,7 +8889,11 @@
               [
                 "related",
                 "Más como esto"
-              ]
+                ],
+                [
+                "sourceUnavailable",
+                "Este título no está disponible en el servidor ahora mismo. Las copias descargadas se pueden reproducir desde Descargas."
+                ]
             ]
           }
         ],
@@ -9349,6 +9465,10 @@
               [
                 "resumeTogether",
                 "Reanudar juntos"
+              ],
+              [
+                "joinWatchingFormat",
+                "Unirse (%d viendo)"
               ]
             ]
           }
@@ -10560,6 +10680,22 @@
               [
                 "spotlight",
                 "Destaque do início"
+              ],
+              [
+                "watchTogether",
+                "Assistir juntos"
+              ],
+              [
+                "roomInvitation",
+                "Que tal uma noite de cinema?"
+              ],
+              [
+                "openRoom",
+                "Abrir sala"
+              ],
+              [
+                "roomHostFormat",
+                "%@ · %d espectadores"
               ]
             ]
           }
@@ -10840,7 +10976,11 @@
               [
                 "related",
                 "Mais como isto"
-              ]
+                ],
+                [
+                "sourceUnavailable",
+                "Este título não está disponível no servidor no momento. As cópias baixadas ainda podem ser reproduzidas em Downloads."
+                ]
             ]
           }
         ],
@@ -11412,6 +11552,10 @@
               [
                 "resumeTogether",
                 "Retomar juntos"
+              ],
+              [
+                "joinWatchingFormat",
+                "Entrar (%d assistindo)"
               ]
             ]
           }

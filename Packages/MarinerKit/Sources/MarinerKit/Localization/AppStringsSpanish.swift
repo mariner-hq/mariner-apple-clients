@@ -61,7 +61,11 @@ extension AppStrings {
             upNext: "A continuación",
             myFavorites: "Mis favoritos",
             loadingAccessibility: "Cargando el inicio",
-            spotlight: "Destacado del inicio"
+            spotlight: "Destacado del inicio",
+            watchTogether: "Ver juntos",
+            roomInvitation: "Organiza una noche de cine",
+            openRoom: "Abrir sala",
+            roomHostFormat: "%@ · %d espectadores"
         ),
         libraries: Libraries(
             title: "Bibliotecas",
@@ -131,7 +135,8 @@ extension AppStrings {
             episodeCodeFormat: "T%@ E%@",
             trailers: "Tráilers",
             playback: "Reproducción",
-            related: "Más como esto"
+            related: "Más como esto",
+            sourceUnavailable: "Este título no está disponible en el servidor ahora mismo. Las copias descargadas se pueden reproducir desde Descargas."
         ),
         more: More(
             search: "Buscar",
@@ -274,7 +279,8 @@ extension AppStrings {
             pausedByFormat: "%@ puso en pausa",
             youPaused: "Has pausado",
             pausedTitle: "En pausa",
-            resumeTogether: "Reanudar juntos"
+            resumeTogether: "Reanudar juntos",
+            joinWatchingFormat: "Unirse (%d viendo)"
         ),
         downloads: Downloads(
             title: "Descargas",
