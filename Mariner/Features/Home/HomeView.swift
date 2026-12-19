@@ -10,14 +10,30 @@ struct HomeView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.viewerNavigation) private var navigation
     @Environment(\.marinerLayout) private var layout
-    @State private var partyDiscovery = PartyDiscoveryStore()
+    @Environment(PartyDiscoveryStore.self) private var partyDiscovery
     @State private var partyStore = PartiesStore()
     @State private var isVisible = false
+    @State private var partyDestination: HomePartyDestination?
     @AppStorage("mariner.selectedTab") private var selectedTab = 0
 
+    private var partyRefreshEligible: Bool {
+        PartyDiscoveryPolicy.homeEligible(
+            fullNavigation: navigation == .full,
+            showsSpotlight: layout.hero.showsSpotlight,
+            authExpired: partyDiscovery.authExpired
+        )
+    }
+
     private var pollsPartyDiscovery: Bool {
-        isVisible && selectedTab == 0 && scenePhase == .active
-            && navigation == .full && layout.hero.showsSpotlight
+        PartyDiscoveryPolicy.homePolling(
+            isVisible: isVisible,
+            selectedTab: selectedTab,
+            sceneActive: scenePhase == .active,
+            fullNavigation: navigation == .full,
+            showsSpotlight: layout.hero.showsSpotlight,
+            authExpired: partyDiscovery.authExpired,
+            sheetPresented: partyDestination != nil
+        )
     }
 
     var body: some View {
@@ -33,9 +49,13 @@ struct HomeView: View {
             .toolbar(.hidden, for: .navigationBar)
             .marinerDestinations(client: client)
             .refreshable {
-                async let feed: Void = store.refresh(client: client)
-                async let parties: Void = partyDiscovery.refresh(client: client)
-                _ = await (feed, parties)
+                if pollsPartyDiscovery {
+                    async let feed: Void = store.refresh(client: client)
+                    async let parties: Void = partyDiscovery.refresh(client: client)
+                    _ = await (feed, parties)
+                } else {
+                    await store.refresh(client: client)
+                }
             }
             .task {
                 await store.load(client: client)
@@ -49,11 +69,17 @@ struct HomeView: View {
                 guard pollsPartyDiscovery else { return }
                 await partyDiscovery.monitor(client: client)
             }
-            .onChange(of: partyDiscovery.authExpired) { _, expired in
-                if expired { session.handleUnauthorized(for: client) }
-            }
             .onChange(of: partyStore.authExpired) { _, expired in
                 if expired { session.handleUnauthorized(for: client) }
+            }
+            .sheet(item: $partyDestination, onDismiss: {
+                guard isVisible, scenePhase == .active, partyRefreshEligible else { return }
+                Task { await partyDiscovery.refresh(client: client) }
+            }) { destination in
+                NavigationStack {
+                    PartyLobbyView(partyId: destination.id, client: client)
+                        .marinerDestinations(client: client)
+                }
             }
         }
     }
@@ -79,7 +105,8 @@ struct HomeView: View {
                 client: client,
                 displayName: displayName,
                 discovery: partyDiscovery,
-                partyStore: partyStore
+                partyStore: partyStore,
+                partyDestination: $partyDestination
             )
         }
     }
@@ -132,12 +159,12 @@ private struct HomeFeedView: View {
     let displayName: String
     let discovery: PartyDiscoveryStore
     let partyStore: PartiesStore
+    @Binding var partyDestination: HomePartyDestination?
     @Environment(\.viewerNavigation) private var navigation
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.marinerLayout) private var layout
     @Environment(\.marinerShowsRatingText) private var showsRating
     @Environment(\.locale) private var locale
-    @State private var partyDestination: HomePartyDestination?
 
     private var railWidth: CGFloat {
         sizeClass == .regular && !layout.cards.usesLandscapeAspect ? 156 : layout.cards.railCardWidth
@@ -206,14 +233,6 @@ private struct HomeFeedView: View {
                 )
             } else {
                 rows(feed, selection)
-            }
-        }
-        .sheet(item: $partyDestination, onDismiss: {
-            Task { await discovery.refresh(client: client) }
-        }) { destination in
-            NavigationStack {
-                PartyLobbyView(partyId: destination.id, client: client)
-                    .marinerDestinations(client: client)
             }
         }
     }
@@ -434,54 +453,57 @@ private struct HomePartyDestination: Identifiable {
 }
 
 /// Compact secondary watch-together card below the cinematic primary Home
-/// spotlight. Glass themes layer artwork under a scrim; flat and simple themes
-/// stay on a semantic surface.
+/// spotlight. A restrained semantic surface card with a separate thumbnail
+/// keeps all text off artwork in both light and dark themes, and stacks for
+/// accessibility text sizes.
 private struct TogetherSpotlightCard<Content: View>: View {
     @MarinerStrings private var strings
     let posterUrl: String?
     let client: MarinerClient
     @ViewBuilder let content: () -> Content
     @Environment(\.marinerLayout) private var layout
+    @Environment(\.dynamicTypeSize) private var typeSize
 
-    private var usesArtwork: Bool {
-        let simple = layout.hero == .simple || layout.chrome.usesSolidChrome
-        return !simple && posterUrl?.trimmedNonEmpty != nil
+    private var stack: AnyLayout {
+        if typeSize.isAccessibilitySize {
+            return AnyLayout(VStackLayout(alignment: .leading, spacing: layout.density.rowSpacing))
+        }
+        return AnyLayout(HStackLayout(alignment: .top, spacing: layout.density.rowSpacing))
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: MarinerSpacing.sm) {
-            HStack(spacing: 6) {
-                Image(systemName: "person.2.fill")
-                    .font(.caption)
+        stack {
+            if let poster = posterUrl?.trimmedNonEmpty {
+                RemoteImage(path: poster, client: client)
+                    .frame(
+                        width: typeSize.isAccessibilitySize ? 88 : 64,
+                        height: typeSize.isAccessibilitySize ? 132 : 96
+                    )
+                    .modifier(ArtworkFrame())
                     .accessibilityHidden(true)
-                Text(strings.home.watchTogether.uppercased())
-                    .font(.caption.weight(.bold))
-                    .tracking(1.0)
-                Spacer(minLength: 0)
             }
-            .foregroundStyle(MarinerPalette.accent)
-            content()
+            VStack(alignment: .leading, spacing: MarinerSpacing.sm) {
+                HStack(alignment: .top, spacing: 6) {
+                    Image(systemName: "person.2.fill")
+                        .font(.caption)
+                        .accessibilityHidden(true)
+                    Text(strings.home.watchTogether.uppercased())
+                        .font(.caption.weight(.bold))
+                        .tracking(1.0)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                }
+                .foregroundStyle(MarinerPalette.accent)
+                content()
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(layout.density.cardPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background {
-            if usesArtwork, let poster = posterUrl?.trimmedNonEmpty {
-                RemoteImage(path: poster, client: client)
-                    .overlay(
-                        LinearGradient(
-                            colors: [
-                                MarinerPalette.overlayScrim.opacity(0.58),
-                                MarinerPalette.overlayScrim.opacity(0.88)
-                            ],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-            } else {
-                MarinerPalette.surfaceContainer
-            }
-        }
-        .clipShape(RoundedRectangle(cornerRadius: MarinerRadius.large, style: .continuous))
+        .background(
+            RoundedRectangle(cornerRadius: MarinerRadius.large, style: .continuous)
+                .fill(MarinerPalette.surfaceContainer)
+        )
         .overlay(
             RoundedRectangle(cornerRadius: MarinerRadius.large, style: .continuous)
                 .stroke(
@@ -496,7 +518,7 @@ private struct TogetherRoomSpotlightView: View {
     @MarinerStrings private var strings
     let room: PartySummary
     let client: MarinerClient
-    @Environment(\.marinerLayout) private var layout
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         TogetherSpotlightCard(posterUrl: room.posterUrl, client: client) {
@@ -509,21 +531,23 @@ private struct TogetherRoomSpotlightView: View {
                     Text(room.isLive ? strings.party.live : strings.party.lobby)
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(MarinerPalette.textFoam)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 .accessibilityElement(children: .combine)
 
                 Text(room.itemTitle)
                     .font(MarinerTypography.heading)
                     .foregroundStyle(MarinerPalette.textFoam)
-                    .lineLimit(2)
+                    .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
                     .fixedSize(horizontal: false, vertical: true)
                 Text(strings.homeRoomHost(room.createdByName, room.seatCount))
                     .font(.caption)
                     .foregroundStyle(MarinerPalette.textMuted)
                     .fixedSize(horizontal: false, vertical: true)
                 NavigationLink(value: AppRoute.party(id: room.id)) {
-                    HStack(spacing: 6) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text(strings.home.openRoom)
+                            .fixedSize(horizontal: false, vertical: true)
                         Image(systemName: "arrow.up.right")
                             .accessibilityHidden(true)
                     }
@@ -544,6 +568,7 @@ private struct TogetherInviteSpotlightView: View {
     let isCreating: Bool
     let errorMessage: String?
     let onCreate: () -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         TogetherSpotlightCard(posterUrl: posterUrl, client: client) {
@@ -556,10 +581,10 @@ private struct TogetherInviteSpotlightView: View {
                 Text(title)
                     .font(MarinerTypography.subheadline)
                     .foregroundStyle(MarinerPalette.onSurfaceVariant)
-                    .lineLimit(2)
+                    .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
                     .fixedSize(horizontal: false, vertical: true)
                 Button(action: onCreate) {
-                    HStack(spacing: 8) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
                         if isCreating {
                             ProgressView()
                                 .controlSize(.small)
@@ -568,6 +593,7 @@ private struct TogetherInviteSpotlightView: View {
                             Image(systemName: "person.2.fill")
                         }
                         Text(strings.party.start)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     .frame(maxWidth: .infinity)
                 }

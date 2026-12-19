@@ -9,15 +9,26 @@ struct ItemDetailView: View {
     @Environment(SessionStore.self) private var session
     @Environment(HomeStore.self) private var homeStore: HomeStore?
     @Environment(DownloadsStore.self) private var downloads
+    @Environment(PartyDiscoveryStore.self) private var discovery
+    @Environment(\.viewerNavigation) private var navigation
     @Environment(\.marinerShowsRatingText) private var showsRating
     @State private var store = ItemDetailStore()
     @State private var showCollectionsSheet = false
     @State private var showDownloadSheet = false
     @State private var downloadTitle = ""
     @State private var partyStore = PartiesStore()
-    @State private var discovery = PartyDiscoveryStore()
     @State private var partyDestination: ItemDetailPartyDestination?
     @State private var partyError: String?
+
+    private var partyDiscoveryKey: String? {
+        guard case let .loaded(item) = store.state else { return nil }
+        guard PartyDiscoveryPolicy.itemDetailEligible(
+            fullNavigation: navigation == .full,
+            authExpired: discovery.authExpired,
+            canTogether: eligibility(for: item).canTogether
+        ) else { return nil }
+        return "\(itemId)|\(item.id)"
+    }
 
     private var isStandaloneState: Bool {
         store.state.value == nil
@@ -35,7 +46,8 @@ struct ItemDetailView: View {
         .task(id: itemId) {
             await store.load(itemId: itemId, client: client)
         }
-        .task(id: itemId) {
+        .task(id: partyDiscoveryKey) {
+            guard partyDiscoveryKey != nil else { return }
             await discovery.refresh(client: client)
         }
         .task(id: itemId) {
@@ -49,9 +61,6 @@ struct ItemDetailView: View {
         .onChange(of: partyStore.authExpired) { _, expired in
             if expired { session.handleUnauthorized(for: client) }
         }
-        .onChange(of: discovery.authExpired) { _, expired in
-            if expired { session.handleUnauthorized(for: client) }
-        }
         .sheet(isPresented: $showCollectionsSheet) {
             AddToCollectionView(target: .item(itemId), client: client)
         }
@@ -59,6 +68,7 @@ struct ItemDetailView: View {
             DownloadOptionsView(itemId: itemId, title: downloadTitle, client: client)
         }
         .sheet(item: $partyDestination, onDismiss: {
+            guard partyDiscoveryKey != nil else { return }
             Task { await discovery.refresh(client: client) }
         }) { destination in
             NavigationStack {
@@ -108,6 +118,7 @@ struct ItemDetailView: View {
                 technicalError: store.technicalInfoError,
                 refreshError: store.errorMessage,
                 eligibility: eligibility(for: item),
+                offlineDownloadID: localDownloadID(for: item.id),
                 existingParty: discovery.party(forItem: itemId),
                 showsRating: showsRating,
                 isFavorite: store.isFavorite,
@@ -143,11 +154,18 @@ struct ItemDetailView: View {
         return feed.libraries.first { $0.id == item.libraryId }?.type
     }
 
+    private func localDownloadID(for itemId: String) -> String? {
+        downloads.items.first { download in
+            download.mediaItemId == itemId
+                && downloads.localURL(for: itemId, downloadID: download.id) != nil
+        }?.id
+    }
+
     private func eligibility(for item: MediaItem) -> ItemActionEligibility {
         ItemActionEligibility(
             item: item,
             libraryType: libraryType(for: item),
-            hasLocalCopy: downloads.localURL(for: item.id) != nil
+            hasLocalCopy: localDownloadID(for: item.id) != nil
         )
     }
 
@@ -179,6 +197,7 @@ private struct ItemDetailContent: View {
     let technicalError: String?
     let refreshError: String?
     let eligibility: ItemActionEligibility
+    let offlineDownloadID: String?
     let existingParty: PartySummary?
     let showsRating: Bool
     let isFavorite: Bool
@@ -225,19 +244,24 @@ private struct ItemDetailContent: View {
                                       label: strings.home.continueWatching)
                     }
                     if eligibility.isMissing {
-                        SourceUnavailableStatus()
+                        SourceUnavailableStatus(showsDownloadsLink: navigation == .full)
                     }
                     if eligibility.canPlay {
-                        NavigationLink(value: AppRoute.player(item.id)) {
-                            MediaActionLabel(
-                                title: eligibility.playsOfflineCopyOnly
-                                    ? strings.downloads.playOffline
-                                    : strings.common.play,
-                                symbol: "play.fill"
-                            )
+                        if eligibility.playsOfflineCopyOnly {
+                            if let offlineDownloadID {
+                                NavigationLink(value: AppRoute.offlinePlayer(itemId: item.id, downloadID: offlineDownloadID)) {
+                                    MediaActionLabel(title: strings.downloads.playOffline, symbol: "play.fill")
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel(strings.playNamed(item.displayTitle))
+                            }
+                        } else {
+                            NavigationLink(value: AppRoute.player(item.id)) {
+                                MediaActionLabel(title: strings.common.play, symbol: "play.fill")
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(strings.playNamed(item.displayTitle))
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(strings.playNamed(item.displayTitle))
                     }
                     LazyVGrid(columns: actionColumns, spacing: 12) {
                         FavoriteButton(isFavorite: isFavorite, isUpdating: isUpdatingFavorite, action: onToggleFavorite)
@@ -327,6 +351,7 @@ private struct ItemDetailContent: View {
 
 private struct SourceUnavailableStatus: View {
     @MarinerStrings private var strings
+    let showsDownloadsLink: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: MarinerSpacing.sm) {
@@ -341,12 +366,14 @@ private struct SourceUnavailableStatus: View {
             }
             .accessibilityElement(children: .combine)
             .accessibilityLabel(strings.detail.sourceUnavailable)
-            NavigationLink(value: AppRoute.downloads) {
-                Label(strings.downloads.title, systemImage: "arrow.down.circle")
-                    .frame(minHeight: 44)
+            if showsDownloadsLink {
+                NavigationLink(value: AppRoute.downloads) {
+                    Label(strings.downloads.title, systemImage: "arrow.down.circle")
+                        .frame(minHeight: 44)
+                }
+                .buttonStyle(SecondaryButtonStyle())
+                .accessibilityLabel(strings.downloads.title)
             }
-            .buttonStyle(SecondaryButtonStyle())
-            .accessibilityLabel(strings.downloads.title)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }

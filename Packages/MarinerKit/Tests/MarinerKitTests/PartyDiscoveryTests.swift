@@ -310,6 +310,88 @@ struct ItemActionEligibilityTests {
     }
 }
 
+@Suite("Party discovery gating")
+struct PartyDiscoveryPolicyTests {
+    @Test("Home polling stops when inactive, off-tab, behind a sheet or expired")
+    func homePollingGates() {
+        func polling(
+            visible: Bool = true,
+            tab: Int = 0,
+            active: Bool = true,
+            fullNavigation: Bool = true,
+            spotlight: Bool = true,
+            expired: Bool = false,
+            sheet: Bool = false
+        ) -> Bool {
+            PartyDiscoveryPolicy.homePolling(
+                isVisible: visible,
+                selectedTab: tab,
+                sceneActive: active,
+                fullNavigation: fullNavigation,
+                showsSpotlight: spotlight,
+                authExpired: expired,
+                sheetPresented: sheet
+            )
+        }
+        #expect(polling())
+        #expect(!polling(visible: false))
+        #expect(!polling(tab: 1))
+        #expect(!polling(active: false))
+        #expect(!polling(fullNavigation: false))
+        #expect(!polling(spotlight: false))
+        #expect(!polling(expired: true))
+        #expect(!polling(sheet: true))
+    }
+
+    @Test("Home pull refreshes require full navigation, spotlight and live auth")
+    func homeEligibleGates() {
+        #expect(PartyDiscoveryPolicy.homeEligible(
+            fullNavigation: true,
+            showsSpotlight: true,
+            authExpired: false
+        ))
+        #expect(!PartyDiscoveryPolicy.homeEligible(
+            fullNavigation: false,
+            showsSpotlight: true,
+            authExpired: false
+        ))
+        #expect(!PartyDiscoveryPolicy.homeEligible(
+            fullNavigation: true,
+            showsSpotlight: false,
+            authExpired: false
+        ))
+        #expect(!PartyDiscoveryPolicy.homeEligible(
+            fullNavigation: true,
+            showsSpotlight: true,
+            authExpired: true
+        ))
+    }
+
+    @Test("Detail discovery needs full navigation, live auth and an eligible item")
+    func detailEligibleGates() {
+        #expect(PartyDiscoveryPolicy.itemDetailEligible(
+            fullNavigation: true,
+            authExpired: false,
+            canTogether: true
+        ))
+        #expect(!PartyDiscoveryPolicy.itemDetailEligible(
+            fullNavigation: false,
+            authExpired: false,
+            canTogether: true
+        ))
+        #expect(!PartyDiscoveryPolicy.itemDetailEligible(
+            fullNavigation: true,
+            authExpired: true,
+            canTogether: true
+        ))
+        #expect(!PartyDiscoveryPolicy.itemDetailEligible(
+            fullNavigation: true,
+            authExpired: false,
+            canTogether: false
+        ))
+    }
+}
+
 @Suite("Party discovery store", .timeLimit(.minutes(1)))
 @MainActor
 struct PartyDiscoveryStoreTests {
@@ -327,9 +409,10 @@ struct PartyDiscoveryStoreTests {
             return .init(json: summaryListJSON)
         }
         defer { stub.invalidate() }
-        let store = PartyDiscoveryStore()
+        let mariner = client(stub)
+        let store = PartyDiscoveryStore(client: mariner)
         #expect(!store.hasLoaded && !store.isAvailable && store.activeRoom == nil)
-        await store.refresh(client: client(stub))
+        await store.refresh(client: mariner)
         #expect(store.hasLoaded && store.isAvailable && !store.isRefreshing)
         #expect(store.errorMessage == nil && !store.authExpired)
         #expect(store.summaries.count == 2)
@@ -346,7 +429,7 @@ struct PartyDiscoveryStoreTests {
         let stub = StubSession { _ in .init(json: liveOnlyJSON) }
         defer { stub.invalidate() }
         let mariner = client(stub)
-        let store = PartyDiscoveryStore()
+        let store = PartyDiscoveryStore(client: mariner)
         await store.refresh(client: mariner)
         #expect(store.activeRoom?.id == "p1")
 
@@ -388,12 +471,16 @@ struct PartyDiscoveryStoreTests {
         }
         defer { stub.invalidate() }
         let mariner = client(stub)
-        let store = PartyDiscoveryStore()
+        let store = PartyDiscoveryStore(client: mariner)
 
         let first = Task { await store.refresh(client: mariner) }
         await barrier.waitForRequest()
-        let second = Task { await store.refresh(client: mariner) }
-        while store.refreshCallCount < 2 { await Task.yield() }
+        let started = AsyncStream<Void>.makeStream()
+        let second = Task {
+            started.continuation.finish()
+            await store.refresh(client: mariner)
+        }
+        for await _ in started.stream {}
         #expect(log.requests.count == 1)
         #expect(store.isRefreshing)
 
@@ -405,14 +492,84 @@ struct PartyDiscoveryStoreTests {
         #expect(!store.isRefreshing)
     }
 
+    @Test("cancelling one caller keeps the shared refresh for the remaining caller")
+    func cancellationKeepsSharedWork() async {
+        let barrier = ResponseBarrier()
+        let log = RequestLog()
+        let stub = StubSession { request in
+            log.append(request)
+            return barrier.hold(.init(json: liveOnlyJSON))
+        }
+        defer {
+            barrier.release()
+            stub.invalidate()
+        }
+        let mariner = client(stub)
+        let store = PartyDiscoveryStore(client: mariner)
+
+        let first = Task { await store.refresh(client: mariner) }
+        await barrier.waitForRequest()
+        let started = AsyncStream<Void>.makeStream()
+        let second = Task {
+            started.continuation.finish()
+            await store.refresh(client: mariner)
+        }
+        for await _ in started.stream {}
+        first.cancel()
+        await first.value
+        #expect(log.requests.count == 1)
+        #expect(store.isRefreshing)
+
+        barrier.release()
+        await second.value
+        #expect(log.requests.count == 1)
+        #expect(store.activeRoom?.id == "p1")
+        #expect(!store.isRefreshing)
+    }
+
+    @Test("cancelling the final caller cancels the shared request and allows a retry")
+    func finalCancellationCancelsSharedWork() async {
+        let barrier = ResponseBarrier()
+        let log = RequestLog()
+        let stub = StubSession { request in
+            log.append(request)
+            return barrier.hold(.init(json: liveOnlyJSON))
+        }
+        defer {
+            barrier.release()
+            stub.invalidate()
+        }
+        let mariner = client(stub)
+        let store = PartyDiscoveryStore(client: mariner)
+
+        let task = Task { await store.refresh(client: mariner) }
+        await barrier.waitForRequest()
+        task.cancel()
+        await task.value
+        #expect(!store.isRefreshing)
+        #expect(store.activeRoom == nil)
+
+        barrier.release()
+        stub.setHandler { request in
+            log.append(request)
+            return .init(json: liveOnlyJSON)
+        }
+        await store.refresh(client: mariner)
+        #expect(store.activeRoom?.id == "p1")
+        #expect(!store.isRefreshing)
+    }
+
     @Test("apply keeps the returned room truthful and supersedes a stale refresh")
     func applySupersedesStaleRefresh() async {
         let oldList = #"[{"id":"p-old","item_id":"m1","item_title":"Old","poster_url":"/old.jpg","state":"lobby","seat_count":1,"created_by_name":"Nour","created_by_avatar_key":null},{"id":"p-other","item_id":"m2","item_title":"Other","poster_url":"/other.jpg","state":"lobby","seat_count":1,"created_by_name":"Nour","created_by_avatar_key":null}]"#
         let barrier = ResponseBarrier()
         let stub = StubSession { _ in barrier.hold(.init(json: oldList)) }
-        defer { stub.invalidate() }
+        defer {
+            barrier.release()
+            stub.invalidate()
+        }
         let mariner = client(stub)
-        let store = PartyDiscoveryStore()
+        let store = PartyDiscoveryStore(client: mariner)
 
         let stale = Task { await store.refresh(client: mariner) }
         await barrier.waitForRequest()
@@ -445,38 +602,80 @@ struct PartyDiscoveryStoreTests {
         #expect(store.activeRoom?.id == "p1")
     }
 
-    @Test("switching accounts resets state and ignores the old account's response")
+    @Test("rebinding fences old refreshes, applies and binds from the retired account")
     func accountIsolation() async {
         let oldBarrier = ResponseBarrier()
-        let oldStub = StubSession { _ in
-            oldBarrier.hold(.init(status: 401, json: #"{"code":"unauthorized","message":"expired"}"#))
+        let oldLog = RequestLog()
+        let oldStub = StubSession { request in
+            oldLog.append(request)
+            return oldBarrier.hold(.init(status: 401, json: #"{"code":"unauthorized","message":"expired"}"#))
         }
         let newStub = StubSession { _ in .init(json: summaryListJSON) }
         defer {
+            oldBarrier.release()
             oldStub.invalidate()
             newStub.invalidate()
         }
-        let store = PartyDiscoveryStore()
         let oldClient = client(oldStub, token: "old")
         let newClient = client(newStub, token: "new")
+        let store = PartyDiscoveryStore(client: oldClient)
 
         let oldTask = Task { await store.refresh(client: oldClient) }
         await oldBarrier.waitForRequest()
+        store.bind(to: newClient)
+        await oldTask.value
+        #expect(!store.isRefreshing)
         await store.refresh(client: newClient)
         #expect(store.activeRoom?.id == "p1")
         #expect(!store.authExpired)
 
-        oldBarrier.release()
-        await oldTask.value
+        let beforeApply = store.summaries
+        store.apply(partyDetail(id: "p-old", itemId: "m1"), client: oldClient)
+        #expect(store.summaries == beforeApply)
         #expect(store.activeRoom?.id == "p1")
+
+        let oldRequestCount = oldLog.requests.count
+        await store.refresh(client: oldClient)
+        #expect(oldLog.requests.count == oldRequestCount)
+        #expect(store.activeRoom?.id == "p1")
+
+        store.bind(to: oldClient)
+        await store.refresh(client: newClient)
+        #expect(store.activeRoom?.id == "p1")
+
+        oldBarrier.release()
         #expect(store.summaries.map(\.id) == ["p2", "p1"])
         #expect(!store.authExpired)
-        #expect(!store.isRefreshing)
+    }
+
+    @Test("newer auth expiry survives apply and an older client cannot clear it")
+    func expiryFencing() async {
+        let oldStub = StubSession { _ in .init(json: liveOnlyJSON) }
+        let newStub = StubSession { _ in
+            .init(status: 401, json: #"{"code":"unauthorized","message":"expired"}"#)
+        }
+        defer {
+            oldStub.invalidate()
+            newStub.invalidate()
+        }
+        let oldClient = client(oldStub, token: "old")
+        let newClient = client(newStub, token: "new")
+        let store = PartyDiscoveryStore(client: oldClient)
+        store.bind(to: newClient)
+        await store.refresh(client: newClient)
+        #expect(store.authExpired)
+
+        store.apply(partyDetail(id: "p-new", itemId: "m1"), client: newClient)
+        #expect(store.authExpired)
+        store.apply(partyDetail(id: "p-old", itemId: "m2"), client: oldClient)
+        #expect(store.authExpired)
+        await store.refresh(client: oldClient)
+        #expect(store.authExpired)
+        #expect(store.activeRoom == nil)
     }
 
     @Test("monitor records the active and idle intervals")
     func monitorIntervals() async {
-        var activeDelays: [Duration] = []
         let activeStub = StubSession { _ in .init(json: liveOnlyJSON) }
         let activeLog = RequestLog()
         activeStub.setHandler { request in
@@ -484,23 +683,46 @@ struct PartyDiscoveryStoreTests {
             return .init(json: liveOnlyJSON)
         }
         defer { activeStub.invalidate() }
-        let activeStore = PartyDiscoveryStore { delay in
+        let activeClient = client(activeStub)
+        var activeDelays: [Duration] = []
+        let activeStore = PartyDiscoveryStore(sleep: { delay in
             activeDelays.append(delay)
             throw CancellationError()
-        }
-        await activeStore.monitor(client: client(activeStub))
+        })
+        activeStore.bind(to: activeClient)
+        await activeStore.monitor(client: activeClient)
         #expect(activeDelays == [PartyDiscoveryStore.activePollInterval])
         #expect(activeLog.requests.count == 1)
 
-        var idleDelays: [Duration] = []
         let idleStub = StubSession { _ in .init(json: "[]") }
         defer { idleStub.invalidate() }
-        let idleStore = PartyDiscoveryStore { delay in
+        let idleClient = client(idleStub)
+        var idleDelays: [Duration] = []
+        let idleStore = PartyDiscoveryStore(sleep: { delay in
             idleDelays.append(delay)
             throw CancellationError()
-        }
-        await idleStore.monitor(client: client(idleStub))
+        })
+        idleStore.bind(to: idleClient)
+        await idleStore.monitor(client: idleClient)
         #expect(idleDelays == [PartyDiscoveryStore.idlePollInterval])
+    }
+
+    @Test("monitor stops on auth expiry without scheduling another poll")
+    func monitorStopsOnAuthExpiry() async {
+        let log = RequestLog()
+        let stub = StubSession { request in
+            log.append(request)
+            return .init(status: 401, json: #"{"code":"unauthorized","message":"expired"}"#)
+        }
+        defer { stub.invalidate() }
+        let mariner = client(stub)
+        var sleepCount = 0
+        let store = PartyDiscoveryStore(sleep: { _ in sleepCount += 1 })
+        store.bind(to: mariner)
+        await store.monitor(client: mariner)
+        #expect(store.authExpired)
+        #expect(log.requests.count == 1)
+        #expect(sleepCount == 0)
     }
 
     @Test("cancelling monitor stops polling before the next refresh")
@@ -512,16 +734,52 @@ struct PartyDiscoveryStoreTests {
             return .init(json: "[]")
         }
         defer { stub.invalidate() }
-        let store = PartyDiscoveryStore { _ in
+        let mariner = client(stub)
+        let store = PartyDiscoveryStore(sleep: { _ in
             entered.continuation.finish()
             try await Task.sleep(for: .seconds(60))
-        }
-        let task = Task { await store.monitor(client: client(stub)) }
+        })
+        store.bind(to: mariner)
+        let task = Task { await store.monitor(client: mariner) }
         for await _ in entered.stream {}
         #expect(log.requests.count == 1)
         task.cancel()
         await task.value
         #expect(task.isCancelled)
         #expect(log.requests.count == 1)
+    }
+
+    @Test("rebinding fences an old monitor before its next poll")
+    func rebindFencesMonitor() async {
+        let oldLog = RequestLog()
+        let oldStub = StubSession { request in
+            oldLog.append(request)
+            return .init(json: liveOnlyJSON)
+        }
+        let newStub = StubSession { _ in .init(json: summaryListJSON) }
+        defer {
+            oldStub.invalidate()
+            newStub.invalidate()
+        }
+        let sleeping = AsyncStream<Void>.makeStream()
+        let wake = AsyncStream<Void>.makeStream()
+        let oldClient = client(oldStub, token: "old")
+        let newClient = client(newStub, token: "new")
+        let store = PartyDiscoveryStore(sleep: { _ in
+            sleeping.continuation.finish()
+            for await _ in wake.stream {}
+        })
+        store.bind(to: oldClient)
+        let oldMonitor = Task { await store.monitor(client: oldClient) }
+        for await _ in sleeping.stream {}
+        store.bind(to: newClient)
+        wake.continuation.finish()
+        await oldMonitor.value
+        await store.monitor(client: oldClient)
+        #expect(oldLog.requests.count == 1)
+        #expect(store.activeRoom == nil)
+
+        await store.refresh(client: newClient)
+        #expect(store.activeRoom?.id == "p1")
     }
 }

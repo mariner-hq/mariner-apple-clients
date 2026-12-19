@@ -69,7 +69,7 @@ public enum HomeTogether {
         case let .featured(entry):
             guard case let .movie(movie) = entry else { return nil }
             item = movie
-        case .empty:
+        default:
             return nil
         }
         guard item.missingSince == nil, item.albumId == nil else { return nil }
@@ -77,9 +77,60 @@ public enum HomeTogether {
     }
 }
 
-/// Account-scoped discovery of visible watch parties for Home and item detail.
-/// The store shares one in-flight refresh, ignores late responses from another
-/// account or snapshot, and only polls while an owning view runs `monitor`.
+/// Surface gating shared by Home and item detail so polling and refreshes
+/// never run off-screen, in simplified navigation, on ineligible items, behind
+/// a presented party sheet, or after auth expiry.
+public enum PartyDiscoveryPolicy {
+    public static func homeEligible(
+        fullNavigation: Bool,
+        showsSpotlight: Bool,
+        authExpired: Bool
+    ) -> Bool {
+        fullNavigation && showsSpotlight && !authExpired
+    }
+
+    public static func homePolling(
+        isVisible: Bool,
+        selectedTab: Int,
+        sceneActive: Bool,
+        fullNavigation: Bool,
+        showsSpotlight: Bool,
+        authExpired: Bool,
+        sheetPresented: Bool
+    ) -> Bool {
+        isVisible && selectedTab == 0 && sceneActive && !sheetPresented
+            && homeEligible(
+                fullNavigation: fullNavigation,
+                showsSpotlight: showsSpotlight,
+                authExpired: authExpired
+            )
+    }
+
+    public static func itemDetailEligible(
+        fullNavigation: Bool,
+        authExpired: Bool,
+        canTogether: Bool
+    ) -> Bool {
+        fullNavigation && !authExpired && canTogether
+    }
+}
+
+@MainActor
+private final class ActiveRefresh {
+    let id: UUID
+    let task: Task<Void, Never>
+    var waiters: [UUID: CheckedContinuation<Void, Never>] = [:]
+
+    init(id: UUID, task: Task<Void, Never>) {
+        self.id = id
+        self.task = task
+    }
+}
+
+/// One account-bound discovery store shared by Home and item detail. It joins
+/// concurrent refreshes, cancels shared work only when the last waiter leaves,
+/// fences late writes and monitors after an account rebind, and never lets an
+/// older client rebind the store or clear a newer auth expiry.
 @MainActor
 @Observable
 public final class PartyDiscoveryStore {
@@ -108,33 +159,54 @@ public final class PartyDiscoveryStore {
         return PartyDiscoverySelection.party(forItem: itemId, in: summaries)
     }
 
-    /// Counts refresh callers, including those that join an in-flight request.
-    @ObservationIgnored private(set) var refreshCallCount = 0
-    @ObservationIgnored private var clientNamespace: UUID?
+    @ObservationIgnored private var boundNamespace: UUID?
+    @ObservationIgnored private var retiredNamespaces: Set<UUID> = []
     @ObservationIgnored private var generation: UInt64 = 0
-    @ObservationIgnored private var activeRefresh: (id: UUID, task: Task<Void, Never>)?
+    @ObservationIgnored private var authRevision: UInt64 = 0
+    @ObservationIgnored private var activeRefresh: ActiveRefresh?
     @ObservationIgnored private let sleep: @MainActor (Duration) async throws -> Void
 
-    public convenience init() {
+    public convenience init(client: MarinerClient) {
         self.init(sleep: { try await Task.sleep(for: $0) })
+        bind(to: client)
     }
 
     init(sleep: @escaping @MainActor (Duration) async throws -> Void) {
         self.sleep = sleep
     }
 
-    /// Fetches the visible party list, coalescing concurrent callers into one
-    /// request. A newer account or an applied snapshot supersedes an older
-    /// request so its result can never publish.
+    /// Binds the store to the signed-in account. Rebinding retires the current
+    /// account so a stale client can never switch the store back, and late
+    /// responses from the retired client are ignored.
+    public func bind(to client: MarinerClient) {
+        let namespace = client.cacheNamespace
+        if boundNamespace == namespace { return }
+        if retiredNamespaces.contains(namespace) { return }
+        if let previous = boundNamespace {
+            retiredNamespaces.insert(previous)
+        }
+        invalidateRefresh()
+        authRevision &+= 1
+        boundNamespace = namespace
+        summaries = []
+        hasLoaded = false
+        errorMessage = nil
+        authExpired = false
+    }
+
+    /// Fetches the visible party list for the bound account, coalescing
+    /// concurrent callers into one shared request. Cancelling one caller
+    /// detaches it without cancelling the shared request while other callers
+    /// remain; cancelling the final caller cancels the request.
     public func refresh(client: MarinerClient) async {
-        bind(client)
-        refreshCallCount += 1
+        guard !Task.isCancelled, isBound(to: client) else { return }
         if let active = activeRefresh {
-            await active.task.value
+            await awaitRefresh(active)
             return
         }
         let namespace = client.cacheNamespace
         let requestGeneration = generation
+        let requestAuthRevision = authRevision
         let id = UUID()
         isRefreshing = true
         let task = Task<Void, Never> { [weak self] in
@@ -142,27 +214,23 @@ public final class PartyDiscoveryStore {
             await self.performRefresh(
                 client: client,
                 namespace: namespace,
-                generation: requestGeneration
+                generation: requestGeneration,
+                authRevision: requestAuthRevision
             )
+            self.finishRefresh(id: id)
         }
-        activeRefresh = (id, task)
-        await withTaskCancellationHandler {
-            await task.value
-        } onCancel: {
-            task.cancel()
-        }
-        if activeRefresh?.id == id {
-            activeRefresh = nil
-            isRefreshing = false
-        }
+        let active = ActiveRefresh(id: id, task: task)
+        activeRefresh = active
+        await awaitRefresh(active)
     }
 
     /// Updates the snapshot from a real server response (for example the
     /// deduped room returned by create). Stale refreshes are cancelled and
     /// ignored, duplicate rows for the same item are replaced by the truthful
-    /// room state, and seat counts count connected seats like the server.
+    /// room state, and seat counts count connected seats like the server. A
+    /// newer auth expiry is never cleared.
     public func apply(_ detail: PartyDetail, client: MarinerClient) {
-        bind(client)
+        guard isBound(to: client) else { return }
         invalidateRefresh()
         let summary = PartySummary(
             id: detail.id,
@@ -177,16 +245,19 @@ public final class PartyDiscoveryStore {
         summaries.removeAll { $0.id == summary.id || $0.itemId == summary.itemId }
         summaries.insert(summary, at: 0)
         hasLoaded = true
-        errorMessage = nil
-        authExpired = false
+        if !authExpired {
+            errorMessage = nil
+        }
     }
 
-    /// Polls until the owning view cancels the task. Home runs this only while
-    /// visible, active, in full navigation and with a spotlight layout.
+    /// Polls while an owning view runs this task. It stops on cancellation,
+    /// rebinding away from the client, or auth expiry.
     public func monitor(client: MarinerClient) async {
+        guard isBound(to: client) else { return }
         while !Task.isCancelled {
+            guard isBound(to: client) else { return }
             await refresh(client: client)
-            guard !Task.isCancelled else { break }
+            guard !Task.isCancelled, isBound(to: client), !authExpired else { return }
             let interval = summaries.isEmpty ? Self.idlePollInterval : Self.activePollInterval
             do {
                 try await sleep(interval)
@@ -196,35 +267,87 @@ public final class PartyDiscoveryStore {
         }
     }
 
-    private func bind(_ client: MarinerClient) {
-        guard clientNamespace != client.cacheNamespace else { return }
-        invalidateRefresh()
-        generation &+= 1
-        clientNamespace = client.cacheNamespace
-        summaries = []
-        hasLoaded = false
-        errorMessage = nil
-        authExpired = false
+    private func isBound(to client: MarinerClient) -> Bool {
+        let namespace = client.cacheNamespace
+        if boundNamespace == nil && retiredNamespaces.isEmpty {
+            bind(to: client)
+        }
+        return boundNamespace == namespace
     }
 
     private func invalidateRefresh() {
-        activeRefresh?.task.cancel()
+        generation &+= 1
+        guard let active = activeRefresh else { return }
+        activeRefresh = nil
+        isRefreshing = false
+        active.task.cancel()
+        resume(active)
+    }
+
+    private func resume(_ active: ActiveRefresh) {
+        let waiting = active.waiters
+        active.waiters.removeAll()
+        for continuation in waiting.values {
+            continuation.resume()
+        }
+    }
+
+    private func finishRefresh(id: UUID) {
+        guard let active = activeRefresh, active.id == id else { return }
+        activeRefresh = nil
+        isRefreshing = false
+        resume(active)
+    }
+
+    private func awaitRefresh(_ active: ActiveRefresh) async {
+        let waiterID = UUID()
+        let refreshID = active.id
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                guard activeRefresh === active else {
+                    continuation.resume()
+                    return
+                }
+                active.waiters[waiterID] = continuation
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in
+                self?.cancelWaiter(waiterID, refreshID: refreshID)
+            }
+        }
+    }
+
+    private func cancelWaiter(_ waiterID: UUID, refreshID: UUID) {
+        guard let active = activeRefresh, active.id == refreshID else { return }
+        if let continuation = active.waiters.removeValue(forKey: waiterID) {
+            continuation.resume()
+        }
+        guard active.waiters.isEmpty else { return }
         activeRefresh = nil
         isRefreshing = false
         generation &+= 1
+        active.task.cancel()
     }
 
-    private func performRefresh(client: MarinerClient, namespace: UUID, generation: UInt64) async {
+    private func performRefresh(
+        client: MarinerClient,
+        namespace: UUID,
+        generation: UInt64,
+        authRevision: UInt64
+    ) async {
         let outcome = await StoreOperation.cancellable { try await client.parties() }
-        guard clientNamespace == namespace, self.generation == generation else { return }
+        guard boundNamespace == namespace, self.generation == generation else { return }
         guard let outcome else { return }
         switch outcome {
         case let .success(parties):
             summaries = parties
             hasLoaded = true
             errorMessage = nil
-            authExpired = false
+            if self.authRevision == authRevision {
+                authExpired = false
+            }
         case .unauthorized:
+            self.authRevision &+= 1
             authExpired = true
             errorMessage = MarinerError.unauthorized.localizedDescription
         case let .failure(message):
