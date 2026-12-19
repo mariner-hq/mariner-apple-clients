@@ -11,6 +11,7 @@ struct PartyLivePlayerView: View {
     @Environment(SessionStore.self) private var session
     @Environment(\.marinerLayout) private var layout
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @State private var model: PartyLivePlayerModel
     @State private var pip = PictureInPictureController()
     @State private var showChat = false
@@ -102,7 +103,7 @@ struct PartyLivePlayerView: View {
         .padding(layout.density.screenMargin)
         .background(
             RoundedRectangle(cornerRadius: MarinerRadius.large, style: .continuous)
-                .fill(panelFill)
+                .fill(MarinerPalette.surfaceContainer)
         )
     }
 
@@ -134,12 +135,12 @@ struct PartyLivePlayerView: View {
             } else {
                 Image(systemName: "pause.circle.fill")
                     .font(MarinerTypography.iconHero)
-                    .foregroundStyle(MarinerPalette.onMedia)
+                    .foregroundStyle(MarinerPalette.accent)
                     .accessibilityHidden(true)
             }
             Text(title)
                 .font(.headline)
-                .foregroundStyle(MarinerPalette.onMedia)
+                .foregroundStyle(MarinerPalette.textFoam)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
             Button {
@@ -165,7 +166,7 @@ struct PartyLivePlayerView: View {
         .frame(maxWidth: 320)
         .background(
             RoundedRectangle(cornerRadius: MarinerRadius.large, style: .continuous)
-                .fill(panelFill)
+                .fill(MarinerPalette.surfaceContainer)
         )
         .padding(.horizontal, layout.density.detailSpacing)
     }
@@ -185,7 +186,7 @@ struct PartyLivePlayerView: View {
         .padding(layout.density.detailSpacing)
         .background(
             RoundedRectangle(cornerRadius: MarinerRadius.large, style: .continuous)
-                .fill(panelFill)
+                .fill(MarinerPalette.surfaceContainer)
         )
         .padding(.horizontal, layout.density.detailSpacing)
     }
@@ -206,7 +207,7 @@ struct PartyLivePlayerView: View {
         .frame(maxWidth: 340)
         .background(
             RoundedRectangle(cornerRadius: MarinerRadius.large, style: .continuous)
-                .fill(panelFill)
+                .fill(MarinerPalette.surfaceContainer)
         )
         .padding(.horizontal, layout.density.detailSpacing)
     }
@@ -243,7 +244,7 @@ struct PartyLivePlayerView: View {
                             }
                             .padding(.horizontal, MarinerSpacing.md)
                             .padding(.vertical, MarinerSpacing.sm)
-                            .background(Capsule().fill(panelFill))
+                            .background(Capsule().fill(MarinerPalette.surfaceContainer))
                             .overlay(
                                 Capsule().stroke(MarinerPalette.outlineVariant.opacity(0.5), lineWidth: 1)
                             )
@@ -268,7 +269,7 @@ struct PartyLivePlayerView: View {
                     .padding(.vertical, 6)
                     .background(
                         RoundedRectangle(cornerRadius: MarinerRadius.small, style: .continuous)
-                            .fill(panelFill)
+                            .fill(MarinerPalette.surfaceContainer)
                     )
                     .padding(.horizontal, layout.density.screenMargin)
                     .padding(.bottom, MarinerSpacing.sm)
@@ -495,12 +496,14 @@ struct PartyLivePlayerView: View {
     }
 
     private var panelFill: Color {
-        layout.chrome.usesSolidChrome ? MarinerPalette.surfaceContainer : MarinerPalette.overlayScrim
+        layout.chrome.usesSolidChrome || reduceTransparency
+            ? MarinerPalette.mediaControlBacking
+            : MarinerPalette.overlayScrim
     }
 
     private var controlFill: Color {
-        layout.chrome.usesSolidChrome
-            ? MarinerPalette.surfaceContainerHigh
+        layout.chrome.usesSolidChrome || reduceTransparency
+            ? MarinerPalette.mediaControlBacking
             : MarinerPalette.overlayScrim.opacity(0.85)
     }
 
