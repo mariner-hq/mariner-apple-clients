@@ -63,3 +63,6 @@ enforced_by:
 - 2026-12-17 -- requests, responses, execution, downloads and sessions are
   separate client extensions. Retry only bodyless GETs, at most eight attempts
   with a 30-second backoff ceiling. Propagate cancellation as `CancellationError`.
+- 2026-12-18 -- artwork transfers stream under bounded byte ceilings (10 MiB
+  images, 32 MiB trickplay sheets) and cancel oversized responses instead of
+  buffering them.

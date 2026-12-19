@@ -126,6 +126,7 @@ DTO_SCHEMAS = {
     "ShowDetail": "ShowDetailResponse",
     "SeasonDetail": "SeasonDetailResponse",
     "TechnicalSummary": "TechnicalSummaryResponse",
+    "AudioTrack": "AudioTrackResponse",
     "TechnicalInfo": "TechnicalInfoResponse",
     "PlaybackState": "PlaybackStateResponse",
     "HlsSession": "HlsSessionResponse",

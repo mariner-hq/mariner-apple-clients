@@ -211,6 +211,23 @@ public enum MediaFormatting {
         return AppStrings.forLocale(appLocale).playbackSpeedValue(value)
     }
 
+    /// Localized subtitle sync offset label such as "0.0s", "+0.5s" or
+    /// "−1.0 s" with the locale's decimal separator and unit. Positive values
+    /// shift cues earlier.
+    public static func subtitleOffsetText(_ seconds: Double, locale: Locale) -> String {
+        let appLocale = LocaleResolver.matchLocale(locale.identifier) ?? .en
+        let clamped = SubtitleTiming.clamp(seconds)
+        let magnitude = abs(clamped).formatted(
+            .number
+                .precision(.fractionLength(1))
+                .locale(locale)
+        )
+        let value = AppStrings.forLocale(appLocale).subtitleOffset(magnitude)
+        if clamped > 0 { return "+" + value }
+        if clamped < 0 { return "−" + value }
+        return value
+    }
+
     /// Localized preferred resolution label such as "Prefer up to 720p".
     public static func qualityCapTitle(_ cap: PlaybackQualityCap, locale: Locale) -> String {
         let appLocale = LocaleResolver.matchLocale(locale.identifier) ?? .en

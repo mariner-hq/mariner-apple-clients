@@ -452,6 +452,43 @@ public struct AppStrings: Sendable {
         public let qualityAutomaticDescription: String
         public let qualityUpToFormat: String
         public let qualityPreferredBitrateFormat: String
+        public let noSubtitles: String
+        public let subtitlesOfflineNote: String
+        public let subtitleTextGroup: String
+        public let subtitleImageGroup: String
+        public let subtitleImageHint: String
+        public let subtitleImageOnly: String
+        public let subtitleNotSupported: String
+        public let subtitleForced: String
+        public let subtitleSdh: String
+        public let subtitleForcedWhileOff: String
+        public let subtitleSync: String
+        public let subtitleSyncHintFormat: String
+        public let subtitleSyncEarlier: String
+        public let subtitleSyncLater: String
+        public let subtitleSyncReset: String
+        public let subtitleOffsetFormat: String
+        public let subtitleStyle: String
+        public let subtitleSize: String
+        public let subtitleSizeSmall: String
+        public let subtitleSizeMedium: String
+        public let subtitleSizeLarge: String
+        public let subtitleColor: String
+        public let subtitleColorWhite: String
+        public let subtitleColorYellow: String
+        public let subtitleBackground: String
+        public let subtitleBackgroundTranslucent: String
+        public let subtitleBackgroundSolid: String
+        public let subtitleBackgroundNone: String
+        public let subtitlePosition: String
+        public let subtitlePositionLow: String
+        public let subtitlePositionHigh: String
+        public let subtitleLoading: String
+        public let subtitleDiscoveryFailed: String
+        public let subtitleCueLoading: String
+        public let subtitleCueFailed: String
+        public let subtitleUnsupportedGroup: String
+        public let subtitleUnsupportedHint: String
     }
 
     public struct Errors: Sendable {
@@ -565,6 +602,14 @@ public struct AppStrings: Sendable {
 
     public func qualityPreferredBitrate(_ value: String) -> String {
         String(format: player.qualityPreferredBitrateFormat, value)
+    }
+
+    public func subtitleSyncHint(_ offset: String) -> String {
+        String(format: player.subtitleSyncHintFormat, offset)
+    }
+
+    public func subtitleOffset(_ value: String) -> String {
+        String(format: player.subtitleOffsetFormat, value)
     }
 
     public func selected(_ name: String) -> String {

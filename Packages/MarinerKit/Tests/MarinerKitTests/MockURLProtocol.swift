@@ -9,18 +9,30 @@ final class MockURLProtocol: URLProtocol {
         let status: Int
         let headers: [String: String]
         let body: Data
+        let chunkSize: Int?
         var beforeDelivery: (@Sendable () async -> Void)?
 
-        init(status: Int = 200, headers: [String: String] = ["Content-Type": "application/json"], body: Data = Data()) {
+        init(
+            status: Int = 200,
+            headers: [String: String] = ["Content-Type": "application/json"],
+            body: Data = Data(),
+            chunkSize: Int? = nil
+        ) {
             self.status = status
             self.headers = headers
             self.body = body
+            self.chunkSize = chunkSize
         }
 
-        init(status: Int = 200, headers: [String: String] = ["Content-Type": "application/json"], json: String) {
+        init(
+            status: Int = 200,
+            headers: [String: String] = ["Content-Type": "application/json"],
+            json: String
+        ) {
             self.status = status
             self.headers = headers
             self.body = Data(json.utf8)
+            chunkSize = nil
         }
     }
 
@@ -115,7 +127,16 @@ final class MockURLProtocol: URLProtocol {
             headerFields: stub.headers
         )!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: stub.body)
+        if let chunkSize = stub.chunkSize, chunkSize > 0 {
+            var offset = 0
+            while offset < stub.body.count {
+                let end = min(offset + chunkSize, stub.body.count)
+                client?.urlProtocol(self, didLoad: stub.body.subdata(in: offset..<end))
+                offset = end
+            }
+        } else {
+            client?.urlProtocol(self, didLoad: stub.body)
+        }
         client?.urlProtocolDidFinishLoading(self)
     }
 

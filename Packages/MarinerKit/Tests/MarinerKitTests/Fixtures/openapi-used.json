@@ -3830,6 +3830,19 @@
         "total"
       ]
     },
+    "AudioTrack": {
+      "schema": "AudioTrackResponse",
+      "encoding": "snake_case",
+      "fields": [
+        "channels",
+        "codec",
+        "language",
+        "track_index"
+      ],
+      "server_required": [
+        "track_index"
+      ]
+    },
     "AuthResponse": {
       "schema": "AuthResponse",
       "encoding": "snake_case",
@@ -4695,10 +4708,12 @@
       "schema": "TechnicalInfoResponse",
       "encoding": "snake_case",
       "fields": [
+        "audio_tracks",
         "probe_state",
         "summary"
       ],
       "server_required": [
+        "audio_tracks",
         "probe_state"
       ]
     },

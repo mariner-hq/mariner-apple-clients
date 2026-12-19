@@ -1713,6 +1713,154 @@
               [
                 "qualityPreferredBitrateFormat",
                 "Prefer up to %@ Mbps"
+              ],
+              [
+                "noSubtitles",
+                "No subtitles available for this title"
+              ],
+              [
+                "subtitlesOfflineNote",
+                "Subtitles are not available for offline playback."
+              ],
+              [
+                "subtitleTextGroup",
+                "Text subtitles"
+              ],
+              [
+                "subtitleImageGroup",
+                "Image subtitles"
+              ],
+              [
+                "subtitleImageHint",
+                "Image-only tracks such as PGS or DVD cannot be shown as text, and this player does not burn them into the video."
+              ],
+              [
+                "subtitleImageOnly",
+                "Image-only track, not available here"
+              ],
+              [
+                "subtitleNotSupported",
+                "Unsupported subtitle format"
+              ],
+              [
+                "subtitleForced",
+                "Forced"
+              ],
+              [
+                "subtitleSdh",
+                "SDH"
+              ],
+              [
+                "subtitleForcedWhileOff",
+                "Forced subtitles stay visible while subtitles are off."
+              ],
+              [
+                "subtitleSync",
+                "Subtitle sync"
+              ],
+              [
+                "subtitleSyncHintFormat",
+                "Cues shifted %@ (use if subtitles drift)"
+              ],
+              [
+                "subtitleSyncEarlier",
+                "Earlier"
+              ],
+              [
+                "subtitleSyncLater",
+                "Later"
+              ],
+              [
+                "subtitleSyncReset",
+                "Reset"
+              ],
+              [
+                "subtitleOffsetFormat",
+                "%@s"
+              ],
+              [
+                "subtitleStyle",
+                "Subtitle style"
+              ],
+              [
+                "subtitleSize",
+                "Size"
+              ],
+              [
+                "subtitleSizeSmall",
+                "Small"
+              ],
+              [
+                "subtitleSizeMedium",
+                "Medium"
+              ],
+              [
+                "subtitleSizeLarge",
+                "Large"
+              ],
+              [
+                "subtitleColor",
+                "Text color"
+              ],
+              [
+                "subtitleColorWhite",
+                "White"
+              ],
+              [
+                "subtitleColorYellow",
+                "Yellow"
+              ],
+              [
+                "subtitleBackground",
+                "Background"
+              ],
+              [
+                "subtitleBackgroundTranslucent",
+                "Translucent"
+              ],
+              [
+                "subtitleBackgroundSolid",
+                "Solid"
+              ],
+              [
+                "subtitleBackgroundNone",
+                "None"
+              ],
+              [
+                "subtitlePosition",
+                "Position"
+              ],
+              [
+                "subtitlePositionLow",
+                "Low"
+              ],
+              [
+                "subtitlePositionHigh",
+                "High"
+              ],
+              [
+                "subtitleLoading",
+                "Loading subtitles..."
+              ],
+              [
+                "subtitleDiscoveryFailed",
+                "Could not load subtitles."
+              ],
+              [
+                "subtitleCueLoading",
+                "Loading subtitle track..."
+              ],
+              [
+                "subtitleCueFailed",
+                "Could not load this subtitle track."
+              ],
+              [
+                "subtitleUnsupportedGroup",
+                "Unsupported subtitles"
+              ],
+              [
+                "subtitleUnsupportedHint",
+                "This subtitle format cannot be shown in the player."
               ]
             ]
           }
@@ -3500,6 +3648,154 @@
               [
                 "qualityPreferredBitrateFormat",
                 "Préférer jusqu'à %@ Mbps"
+              ],
+              [
+                "noSubtitles",
+                "Aucun sous-titre disponible pour ce titre"
+              ],
+              [
+                "subtitlesOfflineNote",
+                "Les sous-titres ne sont pas disponibles pour la lecture hors ligne."
+              ],
+              [
+                "subtitleTextGroup",
+                "Sous-titres au format texte"
+              ],
+              [
+                "subtitleImageGroup",
+                "Sous-titres au format image"
+              ],
+              [
+                "subtitleImageHint",
+                "Les pistes image comme PGS ou DVD ne peuvent pas s’afficher en texte, et ce lecteur ne les incruste pas dans la vidéo."
+              ],
+              [
+                "subtitleImageOnly",
+                "Piste image, non disponible ici"
+              ],
+              [
+                "subtitleNotSupported",
+                "Format de sous-titre non pris en charge"
+              ],
+              [
+                "subtitleForced",
+                "Forcés"
+              ],
+              [
+                "subtitleSdh",
+                "SDH"
+              ],
+              [
+                "subtitleForcedWhileOff",
+                "Les sous-titres forcés restent visibles lorsque les sous-titres sont désactivés."
+              ],
+              [
+                "subtitleSync",
+                "Synchronisation des sous-titres"
+              ],
+              [
+                "subtitleSyncHintFormat",
+                "Décalage des sous-titres de %@ (à utiliser s’ils dérivent)"
+              ],
+              [
+                "subtitleSyncEarlier",
+                "Plus tôt"
+              ],
+              [
+                "subtitleSyncLater",
+                "Plus tard"
+              ],
+              [
+                "subtitleSyncReset",
+                "Réinitialiser"
+              ],
+              [
+                "subtitleOffsetFormat",
+                "%@ s"
+              ],
+              [
+                "subtitleStyle",
+                "Style des sous-titres"
+              ],
+              [
+                "subtitleSize",
+                "Taille"
+              ],
+              [
+                "subtitleSizeSmall",
+                "Petite"
+              ],
+              [
+                "subtitleSizeMedium",
+                "Moyenne"
+              ],
+              [
+                "subtitleSizeLarge",
+                "Grande"
+              ],
+              [
+                "subtitleColor",
+                "Couleur du texte"
+              ],
+              [
+                "subtitleColorWhite",
+                "Blanc"
+              ],
+              [
+                "subtitleColorYellow",
+                "Jaune"
+              ],
+              [
+                "subtitleBackground",
+                "Arrière-plan"
+              ],
+              [
+                "subtitleBackgroundTranslucent",
+                "Translucide"
+              ],
+              [
+                "subtitleBackgroundSolid",
+                "Opaque"
+              ],
+              [
+                "subtitleBackgroundNone",
+                "Aucun"
+              ],
+              [
+                "subtitlePosition",
+                "Position"
+              ],
+              [
+                "subtitlePositionLow",
+                "Basse"
+              ],
+              [
+                "subtitlePositionHigh",
+                "Haute"
+              ],
+              [
+                "subtitleLoading",
+                "Chargement des sous-titres..."
+              ],
+              [
+                "subtitleDiscoveryFailed",
+                "Impossible de charger les sous-titres."
+              ],
+              [
+                "subtitleCueLoading",
+                "Chargement de la piste de sous-titres..."
+              ],
+              [
+                "subtitleCueFailed",
+                "Impossible de charger cette piste de sous-titres."
+              ],
+              [
+                "subtitleUnsupportedGroup",
+                "Sous-titres non pris en charge"
+              ],
+              [
+                "subtitleUnsupportedHint",
+                "Ce format de sous-titres ne peut pas être affiché dans le lecteur."
               ]
             ]
           }
@@ -5287,6 +5583,154 @@
               [
                 "qualityPreferredBitrateFormat",
                 "Bevorzugen bis %@ Mbps"
+              ],
+              [
+                "noSubtitles",
+                "Keine Untertitel für diesen Titel verfügbar"
+              ],
+              [
+                "subtitlesOfflineNote",
+                "Untertitel sind bei der Offline-Wiedergabe nicht verfügbar."
+              ],
+              [
+                "subtitleTextGroup",
+                "Textbasierte Untertitel"
+              ],
+              [
+                "subtitleImageGroup",
+                "Bildbasierte Untertitel"
+              ],
+              [
+                "subtitleImageHint",
+                "Bildbasierte Spuren wie PGS oder DVD können nicht als Text angezeigt werden, und dieser Player brennt sie nicht ins Video ein."
+              ],
+              [
+                "subtitleImageOnly",
+                "Bildspur, hier nicht verfügbar"
+              ],
+              [
+                "subtitleNotSupported",
+                "Nicht unterstütztes Untertitelformat"
+              ],
+              [
+                "subtitleForced",
+                "Erzwungen"
+              ],
+              [
+                "subtitleSdh",
+                "SDH"
+              ],
+              [
+                "subtitleForcedWhileOff",
+                "Erzwungene Untertitel bleiben sichtbar, während Untertitel ausgeschaltet sind."
+              ],
+              [
+                "subtitleSync",
+                "Untertitel-Synchronisierung"
+              ],
+              [
+                "subtitleSyncHintFormat",
+                "Zeitpunkte um %@ verschoben (nutzen, falls Untertitel abweichen)"
+              ],
+              [
+                "subtitleSyncEarlier",
+                "Früher"
+              ],
+              [
+                "subtitleSyncLater",
+                "Später"
+              ],
+              [
+                "subtitleSyncReset",
+                "Zurücksetzen"
+              ],
+              [
+                "subtitleOffsetFormat",
+                "%@s"
+              ],
+              [
+                "subtitleStyle",
+                "Untertitelstil"
+              ],
+              [
+                "subtitleSize",
+                "Größe"
+              ],
+              [
+                "subtitleSizeSmall",
+                "Klein"
+              ],
+              [
+                "subtitleSizeMedium",
+                "Mittel"
+              ],
+              [
+                "subtitleSizeLarge",
+                "Groß"
+              ],
+              [
+                "subtitleColor",
+                "Textfarbe"
+              ],
+              [
+                "subtitleColorWhite",
+                "Weiß"
+              ],
+              [
+                "subtitleColorYellow",
+                "Gelb"
+              ],
+              [
+                "subtitleBackground",
+                "Hintergrund"
+              ],
+              [
+                "subtitleBackgroundTranslucent",
+                "Durchscheinend"
+              ],
+              [
+                "subtitleBackgroundSolid",
+                "Deckend"
+              ],
+              [
+                "subtitleBackgroundNone",
+                "Keine"
+              ],
+              [
+                "subtitlePosition",
+                "Position"
+              ],
+              [
+                "subtitlePositionLow",
+                "Unten"
+              ],
+              [
+                "subtitlePositionHigh",
+                "Oben"
+              ],
+              [
+                "subtitleLoading",
+                "Untertitel werden geladen..."
+              ],
+              [
+                "subtitleDiscoveryFailed",
+                "Untertitel konnten nicht geladen werden."
+              ],
+              [
+                "subtitleCueLoading",
+                "Untertitelspur wird geladen..."
+              ],
+              [
+                "subtitleCueFailed",
+                "Diese Untertitelspur konnte nicht geladen werden."
+              ],
+              [
+                "subtitleUnsupportedGroup",
+                "Nicht unterstützte Untertitel"
+              ],
+              [
+                "subtitleUnsupportedHint",
+                "Dieses Untertitelformat kann im Player nicht angezeigt werden."
               ]
             ]
           }
@@ -7074,6 +7518,154 @@
               [
                 "qualityPreferredBitrateFormat",
                 "تفضيل حتى %@ ميغابت/ث"
+              ],
+              [
+                "noSubtitles",
+                "لا ترجمات متاحة لهذا العنوان"
+              ],
+              [
+                "subtitlesOfflineNote",
+                "الترجمات غير متاحة للتشغيل دون اتصال."
+              ],
+              [
+                "subtitleTextGroup",
+                "ترجمات نصية"
+              ],
+              [
+                "subtitleImageGroup",
+                "ترجمات مصوّرة"
+              ],
+              [
+                "subtitleImageHint",
+                "لا يمكن عرض الترجمات المصوّرة مثل PGS أو DVD كنص، وهذا المشغّل لا يدمجها في الفيديو."
+              ],
+              [
+                "subtitleImageOnly",
+                "ترجمة مصوّرة، غير متاحة هنا"
+              ],
+              [
+                "subtitleNotSupported",
+                "صيغة ترجمة غير مدعومة"
+              ],
+              [
+                "subtitleForced",
+                "إجباري"
+              ],
+              [
+                "subtitleSdh",
+                "SDH"
+              ],
+              [
+                "subtitleForcedWhileOff",
+                "تبقى الترجمات الإجبارية ظاهرة بينما الترجمة متوقفة."
+              ],
+              [
+                "subtitleSync",
+                "مزامنة الترجمة"
+              ],
+              [
+                "subtitleSyncHintFormat",
+                "فرق التوقيت: %@. اضبطه إذا ظهرت الترجمة قبل الحوار أو بعده."
+              ],
+              [
+                "subtitleSyncEarlier",
+                "تقديم"
+              ],
+              [
+                "subtitleSyncLater",
+                "تأخير"
+              ],
+              [
+                "subtitleSyncReset",
+                "إعادة ضبط"
+              ],
+              [
+                "subtitleOffsetFormat",
+                "%@ ث"
+              ],
+              [
+                "subtitleStyle",
+                "نمط الترجمة"
+              ],
+              [
+                "subtitleSize",
+                "الحجم"
+              ],
+              [
+                "subtitleSizeSmall",
+                "صغير"
+              ],
+              [
+                "subtitleSizeMedium",
+                "متوسط"
+              ],
+              [
+                "subtitleSizeLarge",
+                "كبير"
+              ],
+              [
+                "subtitleColor",
+                "لون النص"
+              ],
+              [
+                "subtitleColorWhite",
+                "أبيض"
+              ],
+              [
+                "subtitleColorYellow",
+                "أصفر"
+              ],
+              [
+                "subtitleBackground",
+                "الخلفية"
+              ],
+              [
+                "subtitleBackgroundTranslucent",
+                "شبه شفافة"
+              ],
+              [
+                "subtitleBackgroundSolid",
+                "معتمة"
+              ],
+              [
+                "subtitleBackgroundNone",
+                "بلا خلفية"
+              ],
+              [
+                "subtitlePosition",
+                "الموضع"
+              ],
+              [
+                "subtitlePositionLow",
+                "منخفض"
+              ],
+              [
+                "subtitlePositionHigh",
+                "مرتفع"
+              ],
+              [
+                "subtitleLoading",
+                "جارٍ تحميل الترجمة..."
+              ],
+              [
+                "subtitleDiscoveryFailed",
+                "تعذّر تحميل الترجمة."
+              ],
+              [
+                "subtitleCueLoading",
+                "جارٍ تحميل مسار الترجمة..."
+              ],
+              [
+                "subtitleCueFailed",
+                "تعذّر تحميل مسار الترجمة هذا."
+              ],
+              [
+                "subtitleUnsupportedGroup",
+                "ترجمات غير مدعومة"
+              ],
+              [
+                "subtitleUnsupportedHint",
+                "لا يمكن عرض صيغة الترجمة هذه في المشغّل."
               ]
             ]
           }
@@ -8861,6 +9453,154 @@
               [
                 "qualityPreferredBitrateFormat",
                 "Preferir hasta %@ Mbps"
+              ],
+              [
+                "noSubtitles",
+                "No hay subtítulos disponibles para este título"
+              ],
+              [
+                "subtitlesOfflineNote",
+                "Los subtítulos no están disponibles para la reproducción sin conexión."
+              ],
+              [
+                "subtitleTextGroup",
+                "Subtítulos de texto"
+              ],
+              [
+                "subtitleImageGroup",
+                "Subtítulos de imagen"
+              ],
+              [
+                "subtitleImageHint",
+                "Las pistas de imagen como PGS o DVD no pueden mostrarse como texto, y este reproductor no las incrusta en el vídeo."
+              ],
+              [
+                "subtitleImageOnly",
+                "Pista de imagen, no disponible aquí"
+              ],
+              [
+                "subtitleNotSupported",
+                "Formato de subtítulo no compatible"
+              ],
+              [
+                "subtitleForced",
+                "Forzados"
+              ],
+              [
+                "subtitleSdh",
+                "SDH"
+              ],
+              [
+                "subtitleForcedWhileOff",
+                "Los subtítulos forzados siguen visibles aunque los subtítulos estén desactivados."
+              ],
+              [
+                "subtitleSync",
+                "Sincronización de subtítulos"
+              ],
+              [
+                "subtitleSyncHintFormat",
+                "Subtítulos desplazados %@ (úsalo si se desincronizan)"
+              ],
+              [
+                "subtitleSyncEarlier",
+                "Antes"
+              ],
+              [
+                "subtitleSyncLater",
+                "Después"
+              ],
+              [
+                "subtitleSyncReset",
+                "Restablecer"
+              ],
+              [
+                "subtitleOffsetFormat",
+                "%@ s"
+              ],
+              [
+                "subtitleStyle",
+                "Estilo de subtítulos"
+              ],
+              [
+                "subtitleSize",
+                "Tamaño"
+              ],
+              [
+                "subtitleSizeSmall",
+                "Pequeño"
+              ],
+              [
+                "subtitleSizeMedium",
+                "Mediano"
+              ],
+              [
+                "subtitleSizeLarge",
+                "Grande"
+              ],
+              [
+                "subtitleColor",
+                "Color del texto"
+              ],
+              [
+                "subtitleColorWhite",
+                "Blanco"
+              ],
+              [
+                "subtitleColorYellow",
+                "Amarillo"
+              ],
+              [
+                "subtitleBackground",
+                "Fondo"
+              ],
+              [
+                "subtitleBackgroundTranslucent",
+                "Translúcido"
+              ],
+              [
+                "subtitleBackgroundSolid",
+                "Sólido"
+              ],
+              [
+                "subtitleBackgroundNone",
+                "Ninguno"
+              ],
+              [
+                "subtitlePosition",
+                "Posición"
+              ],
+              [
+                "subtitlePositionLow",
+                "Abajo"
+              ],
+              [
+                "subtitlePositionHigh",
+                "Arriba"
+              ],
+              [
+                "subtitleLoading",
+                "Cargando subtítulos..."
+              ],
+              [
+                "subtitleDiscoveryFailed",
+                "No se han podido cargar los subtítulos."
+              ],
+              [
+                "subtitleCueLoading",
+                "Cargando pista de subtítulos..."
+              ],
+              [
+                "subtitleCueFailed",
+                "No se ha podido cargar esta pista de subtítulos."
+              ],
+              [
+                "subtitleUnsupportedGroup",
+                "Subtítulos no compatibles"
+              ],
+              [
+                "subtitleUnsupportedHint",
+                "Este formato de subtítulos no se puede mostrar en el reproductor."
               ]
             ]
           }
@@ -10648,6 +11388,154 @@
               [
                 "qualityPreferredBitrateFormat",
                 "Preferir até %@ Mbps"
+              ],
+              [
+                "noSubtitles",
+                "Nenhuma legenda disponível para este título"
+              ],
+              [
+                "subtitlesOfflineNote",
+                "As legendas não estão disponíveis para reprodução offline."
+              ],
+              [
+                "subtitleTextGroup",
+                "Legendas em texto"
+              ],
+              [
+                "subtitleImageGroup",
+                "Legendas em imagem"
+              ],
+              [
+                "subtitleImageHint",
+                "Legendas em imagem como PGS ou DVD não podem ser exibidas como texto, e este player não as incorpora ao vídeo."
+              ],
+              [
+                "subtitleImageOnly",
+                "Legenda em imagem, não disponível aqui"
+              ],
+              [
+                "subtitleNotSupported",
+                "Formato de legenda incompatível"
+              ],
+              [
+                "subtitleForced",
+                "Forçadas"
+              ],
+              [
+                "subtitleSdh",
+                "SDH"
+              ],
+              [
+                "subtitleForcedWhileOff",
+                "As legendas forçadas continuam visíveis enquanto as legendas estão desativadas."
+              ],
+              [
+                "subtitleSync",
+                "Sincronia das legendas"
+              ],
+              [
+                "subtitleSyncHintFormat",
+                "Legendas deslocadas em %@ (use se as legendas estiverem fora de sincronia)"
+              ],
+              [
+                "subtitleSyncEarlier",
+                "Antes"
+              ],
+              [
+                "subtitleSyncLater",
+                "Depois"
+              ],
+              [
+                "subtitleSyncReset",
+                "Redefinir"
+              ],
+              [
+                "subtitleOffsetFormat",
+                "%@s"
+              ],
+              [
+                "subtitleStyle",
+                "Estilo das legendas"
+              ],
+              [
+                "subtitleSize",
+                "Tamanho"
+              ],
+              [
+                "subtitleSizeSmall",
+                "Pequeno"
+              ],
+              [
+                "subtitleSizeMedium",
+                "Médio"
+              ],
+              [
+                "subtitleSizeLarge",
+                "Grande"
+              ],
+              [
+                "subtitleColor",
+                "Cor do texto"
+              ],
+              [
+                "subtitleColorWhite",
+                "Branco"
+              ],
+              [
+                "subtitleColorYellow",
+                "Amarelo"
+              ],
+              [
+                "subtitleBackground",
+                "Fundo"
+              ],
+              [
+                "subtitleBackgroundTranslucent",
+                "Translúcido"
+              ],
+              [
+                "subtitleBackgroundSolid",
+                "Sólido"
+              ],
+              [
+                "subtitleBackgroundNone",
+                "Nenhum"
+              ],
+              [
+                "subtitlePosition",
+                "Posição"
+              ],
+              [
+                "subtitlePositionLow",
+                "Baixo"
+              ],
+              [
+                "subtitlePositionHigh",
+                "Alto"
+              ],
+              [
+                "subtitleLoading",
+                "Carregando legendas..."
+              ],
+              [
+                "subtitleDiscoveryFailed",
+                "Não foi possível carregar as legendas."
+              ],
+              [
+                "subtitleCueLoading",
+                "Carregando faixa de legendas..."
+              ],
+              [
+                "subtitleCueFailed",
+                "Não foi possível carregar esta faixa de legendas."
+              ],
+              [
+                "subtitleUnsupportedGroup",
+                "Legendas incompatíveis"
+              ],
+              [
+                "subtitleUnsupportedHint",
+                "Este formato de legenda não pode ser exibido no player."
               ]
             ]
           }

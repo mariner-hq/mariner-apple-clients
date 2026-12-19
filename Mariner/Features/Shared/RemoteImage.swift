@@ -25,6 +25,13 @@ enum ArtworkRendition: String, Sendable, CaseIterable {
         case .sprite: nil // Trickplay coordinates refer to the original sheet.
         }
     }
+
+    var maxBytes: Int {
+        switch self {
+        case .card, .backdrop: MarinerClient.maxArtworkBytes
+        case .sprite: MarinerClient.maxSpriteBytes
+        }
+    }
 }
 
 struct ArtworkKey: Hashable, Sendable {
@@ -48,28 +55,101 @@ struct LoadedArtwork {
     let image: UIImage
 }
 
-/// Main-actor bookkeeping makes session invalidation synchronous. Network
-/// requests overlap; only the decoder serializes the memory-intensive work.
+private actor ArtworkWaiter {
+    private var continuation: CheckedContinuation<UIImage?, Never>?
+    private var finished = false
+    private var result: UIImage?
+
+    func wait() async -> UIImage? {
+        await withCheckedContinuation { continuation in
+            if finished {
+                continuation.resume(returning: result)
+            } else {
+                self.continuation = continuation
+            }
+        }
+    }
+
+    func resolve(_ image: UIImage?) {
+        guard !finished else { return }
+        finished = true
+        result = image
+        continuation?.resume(returning: image)
+        continuation = nil
+    }
+}
+
+@MainActor
+private final class ArtworkLoadJob {
+    let id = UUID()
+    let key: ArtworkKey
+    let loader: @Sendable () async throws -> Data
+    var task: Task<Void, Never>?
+    var waiters: [UUID: ArtworkWaiter] = [:]
+    var started = false
+
+    init(key: ArtworkKey, loader: @escaping @Sendable () async throws -> Data) {
+        self.key = key
+        self.loader = loader
+    }
+}
+
+/// Main-actor bookkeeping makes session invalidation synchronous. Network and
+/// decode work is both bounded by a small concurrency window and serialized at
+/// the decoder, so a grid of visible cards cannot launch an unbounded burst.
 @MainActor
 final class ArtworkImageLoader {
     static let shared = ArtworkImageLoader()
-    private let cache = NSCache<NSString, UIImage>()
-    private var inFlight: [ArtworkKey: Task<DecodedArtwork?, Never>] = [:]
-    private let decoder = ArtworkDecoder()
-    private var activeNamespace: UUID?
+    static let defaultMaxConcurrentLoads = 4
+    static let defaultMaxDecodedPixels = 64_000_000
+    private static let cacheCostLimit = 64 * 1024 * 1024
 
-    init(namespace: UUID? = nil) {
+    private let cache = NSCache<NSString, UIImage>()
+    private let decoder: ArtworkDecoder
+    private let maxConcurrentLoads: Int
+    private let onWaiterCountChange: (@MainActor @Sendable (ArtworkKey, Int) -> Void)?
+    private var activeNamespace: UUID?
+    private var pending: [ArtworkKey: ArtworkLoadJob] = [:]
+    private var running: [UUID: ArtworkLoadJob] = [:]
+    private var queue: [ArtworkLoadJob] = []
+
+    init(
+        namespace: UUID? = nil,
+        maxConcurrentLoads: Int = ArtworkImageLoader.defaultMaxConcurrentLoads,
+        maxDecodedPixels: Int = ArtworkImageLoader.defaultMaxDecodedPixels,
+        onWaiterCountChange: (@MainActor @Sendable (ArtworkKey, Int) -> Void)? = nil
+    ) {
         activeNamespace = namespace
+        self.maxConcurrentLoads = max(1, maxConcurrentLoads)
+        decoder = ArtworkDecoder(maxSourcePixels: maxDecodedPixels)
+        self.onWaiterCountChange = onWaiterCountChange
         cache.countLimit = 300
-        cache.totalCostLimit = 64 * 1024 * 1024
+        cache.totalCostLimit = Self.cacheCostLimit
     }
+
+    var activeLoadCount: Int { running.count }
+    var queuedLoadCount: Int { queue.count }
 
     func setSession(_ namespace: UUID?) {
         guard activeNamespace != namespace else { return }
         activeNamespace = namespace
-        for task in inFlight.values { task.cancel() }
-        inFlight.removeAll()
+        let pendingJobs = Array(pending.values)
+        pending.removeAll()
+        queue.removeAll()
         cache.removeAllObjects()
+        for job in pendingJobs {
+            let waiters = Array(job.waiters.values)
+            job.waiters.removeAll()
+            notifyWaiterCount(for: job.key)
+            for waiter in waiters {
+                Task { await waiter.resolve(nil) }
+            }
+        }
+        // Running jobs keep their slot until their task actually exits, even
+        // after cancellation, so old non-cooperative loads cannot widen the
+        // window for the next account. Their waiters were already released and
+        // their pending entry is gone, which fences all late callbacks.
+        for job in running.values { job.task?.cancel() }
     }
 
     func image(
@@ -78,42 +158,144 @@ final class ArtworkImageLoader {
     ) async -> UIImage? {
         guard activeNamespace == key.namespace, !Task.isCancelled else { return nil }
         if let cached = cache.object(forKey: key.storageKey) { return cached }
-        let task: Task<DecodedArtwork?, Never>
-        if let existing = inFlight[key] {
-            task = existing
+        let job: ArtworkLoadJob
+        if let existing = pending[key] {
+            job = existing
         } else {
-            task = Task(priority: .utility) { [decoder] in
-                do {
-                    try Task.checkCancellation()
-                    let data = try await loader()
-                    return await decoder.decode(data, maxPixel: key.rendition.maxPixel)
-                } catch {
-                    return nil
-                }
-            }
-            inFlight[key] = task
-        }
-        let result = await task.value
-        guard activeNamespace == key.namespace, !task.isCancelled else { return nil }
-        if inFlight[key] == task {
-            inFlight[key] = nil
-            if let result {
-                cache.setObject(result.image, forKey: key.storageKey, cost: result.cost)
+            job = ArtworkLoadJob(key: key, loader: loader)
+            pending[key] = job
+            if running.count < maxConcurrentLoads {
+                start(job)
+            } else {
+                queue.append(job)
             }
         }
-        return Task.isCancelled ? nil : result?.image
+        let waiterID = UUID()
+        let jobID = job.id
+        let waiter = ArtworkWaiter()
+        job.waiters[waiterID] = waiter
+        notifyWaiterCount(for: key)
+        let result = await withTaskCancellationHandler {
+            await waiter.wait()
+        } onCancel: {
+            Task { @MainActor [weak self] in
+                self?.waiterCancelled(jobID: jobID, waiterID: waiterID, key: key)
+            }
+        }
+        guard activeNamespace == key.namespace, !Task.isCancelled else { return nil }
+        return result
+    }
+
+    private func start(_ job: ArtworkLoadJob) {
+        job.started = true
+        let jobID = job.id
+        let key = job.key
+        let loader = job.loader
+        let decoder = decoder
+        running[jobID] = job
+        job.task = Task.detached(priority: .utility) { [weak self] in
+            let result = await Self.load(
+                key: key,
+                loader: loader,
+                decoder: decoder
+            )
+            await self?.finish(
+                jobID: jobID,
+                key: key,
+                outcome: Task.isCancelled ? nil : result
+            )
+        }
+    }
+
+    private func finish(jobID: UUID, key: ArtworkKey, outcome: DecodedArtwork?) {
+        guard let job = running.removeValue(forKey: jobID) else { return }
+        if pending[key]?.id == jobID {
+            pending[key] = nil
+            if let outcome, outcome.cost <= Self.cacheCostLimit {
+                cache.setObject(outcome.image, forKey: key.storageKey, cost: outcome.cost)
+            }
+            let image = outcome?.image
+            let waiters = Array(job.waiters.values)
+            job.waiters.removeAll()
+            notifyWaiterCount(for: key)
+            for waiter in waiters {
+                Task { await waiter.resolve(image) }
+            }
+        }
+        pump()
+    }
+
+    private func waiterCancelled(jobID: UUID, waiterID: UUID, key: ArtworkKey) {
+        guard let job = pending[key], job.id == jobID,
+              let waiter = job.waiters.removeValue(forKey: waiterID)
+        else { return }
+        if job.waiters.isEmpty {
+            pending[key] = nil
+            if job.started {
+                job.task?.cancel()
+            } else {
+                queue.removeAll { $0.id == jobID }
+            }
+        }
+        notifyWaiterCount(for: key)
+        Task { await waiter.resolve(nil) }
+    }
+
+    private func notifyWaiterCount(for key: ArtworkKey) {
+        onWaiterCountChange?(key, pending[key]?.waiters.count ?? 0)
+    }
+
+    private func pump() {
+        while running.count < maxConcurrentLoads, !queue.isEmpty {
+            let job = queue.removeFirst()
+            guard pending[job.key]?.id == job.id else { continue }
+            start(job)
+        }
+    }
+
+    private nonisolated static func load(
+        key: ArtworkKey,
+        loader: @escaping @Sendable () async throws -> Data,
+        decoder: ArtworkDecoder
+    ) async -> DecodedArtwork? {
+        do {
+            try Task.checkCancellation()
+            let data = try await loader()
+            try Task.checkCancellation()
+            guard !data.isEmpty, data.count <= key.rendition.maxBytes else { return nil }
+            return await decoder.decode(data, rendition: key.rendition)
+        } catch {
+            return nil
+        }
     }
 }
 
 private actor ArtworkDecoder {
-    func decode(_ data: Data, maxPixel: Int?) -> DecodedArtwork? {
-        guard !Task.isCancelled else { return nil }
+    private let maxSourcePixels: Int64
+
+    init(maxSourcePixels: Int) {
+        self.maxSourcePixels = Int64(max(maxSourcePixels, 0))
+    }
+
+    func decode(_ data: Data, rendition: ArtworkRendition) -> DecodedArtwork? {
+        guard !Task.isCancelled, !data.isEmpty else { return nil }
         let sourceOptions = [kCGImageSourceShouldCache: false] as CFDictionary
         guard let source = CGImageSourceCreateWithData(data as CFData, sourceOptions) else {
             return nil
         }
+        guard let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as NSDictionary?,
+              let widthNumber = properties[kCGImagePropertyPixelWidth] as? NSNumber,
+              let heightNumber = properties[kCGImagePropertyPixelHeight] as? NSNumber
+        else { return nil }
+        let width = widthNumber.int64Value
+        let height = heightNumber.int64Value
+        guard width > 0, height > 0 else { return nil }
+        let (pixels, overflow) = width.multipliedReportingOverflow(by: height)
+        guard !overflow, pixels > 0, pixels <= maxSourcePixels else { return nil }
+        guard !Task.isCancelled else { return nil }
+
         let cgImage: CGImage
-        if let maxPixel {
+        if let maxPixel = rendition.maxPixel {
             let options: [CFString: Any] = [
                 kCGImageSourceCreateThumbnailFromImageAlways: true,
                 kCGImageSourceCreateThumbnailWithTransform: true,

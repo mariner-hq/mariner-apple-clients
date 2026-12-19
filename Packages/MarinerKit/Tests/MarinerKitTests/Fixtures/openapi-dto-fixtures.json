@@ -13,6 +13,12 @@
     "items": [],
     "total": 1
   },
+  "AudioTrack": {
+    "channels": 2,
+    "codec": "aac",
+    "language": "eng",
+    "track_index": 1
+  },
   "AuthResponse": {
     "token": "sample",
     "user": {
@@ -593,6 +599,14 @@
     "track_index": 1
   },
   "TechnicalInfo": {
+    "audio_tracks": [
+      {
+        "channels": 2,
+        "codec": "aac",
+        "language": "eng",
+        "track_index": 1
+      }
+    ],
     "probe_state": "pending",
     "summary": {
       "audio_channels": 1,
