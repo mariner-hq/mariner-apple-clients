@@ -320,4 +320,12 @@ extension AppStrings {
         public let speedNote: String
         public let qualityNote: String
     }
+
+    public struct ItemActions: Sendable {
+        public let play: String
+        public let download: String
+        public let moreActionsFormat: String
+        public let downloadNamedFormat: String
+        public let addToCollectionNamedFormat: String
+    }
 }

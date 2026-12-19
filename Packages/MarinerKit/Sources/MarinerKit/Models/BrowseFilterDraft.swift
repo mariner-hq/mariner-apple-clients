@@ -163,6 +163,9 @@ public struct BrowseFilterDraft: Sendable, Equatable {
     }
 
     public var validationIssue: BrowseFilterValidationIssue? {
+        if let addedWithinDays, addedWithinDays <= 0 {
+            return .outOfRange(field: BrowseFilterField.addedWithinDays.rawValue)
+        }
         let wholeFields: [(String, String, Bool)] = [
             (yearFromText, BrowseFilterField.year.rawValue, false),
             (yearToText, BrowseFilterField.year.rawValue, false),

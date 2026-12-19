@@ -32,6 +32,7 @@ struct BrowseGridView<Header: View>: View {
     @State private var isListView = false
     @State private var showFilters = false
     @State private var showSort = false
+    @State private var chipLookup = SmartPlaylistLookupStore()
 
     init(
         scope: BrowseScope,
@@ -118,6 +119,16 @@ struct BrowseGridView<Header: View>: View {
         return names
     }
 
+    private var genreNames: [String: String] {
+        var names: [String: String] = [:]
+        for genre in chipLookup.genres { names[genre.id] = genre.name }
+        return names
+    }
+
+    private var chipLookupKey: String {
+        (store.filter.genres + ["|"] + store.filter.people).joined(separator: ",")
+    }
+
     var body: some View {
         MarinerStateScrollView(isStandaloneState: presentation.isStandaloneState && !showsHeader) {
             VStack(alignment: .leading, spacing: layout.density.rowSpacing) {
@@ -159,6 +170,13 @@ struct BrowseGridView<Header: View>: View {
         .task {
             await downloads?.restoreLocalCopies()
         }
+        .task(id: chipLookupKey) {
+            guard !store.filter.genres.isEmpty || !store.filter.people.isEmpty else { return }
+            if !store.filter.genres.isEmpty, chipLookup.genres.isEmpty {
+                await chipLookup.loadGenres(client: client)
+            }
+            await chipLookup.loadPersonNames(ids: store.filter.people, client: client)
+        }
         .sheet(isPresented: $showFilters) {
             BrowseFilterSheet(filter: store.filter, section: section, client: client) { newFilter in
                 Task { await store.setFilter(newFilter, client: client) }
@@ -173,6 +191,9 @@ struct BrowseGridView<Header: View>: View {
             if expired {
                 session.handleUnauthorized(for: client)
             }
+        }
+        .onChange(of: chipLookup.authExpired) { _, expired in
+            if expired { session.handleUnauthorized(for: client) }
         }
     }
 
@@ -295,6 +316,8 @@ struct BrowseGridView<Header: View>: View {
                 filter: store.filter,
                 hidesKind: section != nil,
                 libraryNames: libraryNames,
+                genreNames: genreNames,
+                personNames: chipLookup.personNames,
                 onRemove: { field, op in
                     let updated = store.filter.removingClause(field: field, op: op)
                     Task { await store.setFilter(updated, client: client) }

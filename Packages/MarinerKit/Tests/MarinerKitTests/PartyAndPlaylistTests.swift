@@ -117,7 +117,7 @@ struct SavedRulePreservationTests {
         return decoder
     }()
 
-    @Test("editing absorbed rules preserves unknown, OR, malformed and duplicate rules")
+    @Test("editing a known clause preserves unknown, OR, extended and unfamiliar sort rules")
     func preservesUnknownRules() throws {
         let json = """
         {"id":"p","name":"Films","sorts":"provider_score_desc,runtime_asc,title_asc",
@@ -136,37 +136,40 @@ struct SavedRulePreservationTests {
         """
         let playlist = try decoder.decode(SmartPlaylist.self, from: Data(json.utf8))
         var draft = SmartPlaylistDraft(playlist)
-        #expect(draft.filter.providerScore == BrowseProviderScoreFilter(
-            provider: "tvdb",
-            metric: "popularity",
-            threshold: 70,
-            op: .lte
-        ))
-        #expect(draft.filter.kind == "movie")
-        #expect(draft.filter.ratingMax == 9)
-        #expect(draft.filter.kinds.isEmpty)
-        #expect(draft.retainedRuleCount == 4)
         #expect(draft.rules == playlist.rules)
         #expect(draft.sorts == ["provider_score_desc", "runtime_asc", "title_asc"])
+        #expect(draft.sortRows.first?.isUnfamiliar == true)
 
-        draft.filter.watched = false
-        let children = BrowseFilter.conjuncts(draft.rules)
-        #expect(children.count == 4 + draft.filter.clauseCount)
-        let originalChildren = BrowseFilter.conjuncts(playlist.rules)
-        #expect(children[0] == originalChildren[3])
-        #expect(children[1] == originalChildren[4])
-        #expect(children[2] == originalChildren[5])
-        #expect(children[3] == originalChildren[6])
-        let watchedClause = try #require(BrowseFilter(watched: false).node?.jsonValue)
-        #expect(children.contains(watchedClause))
+        func firstClauseID(_ node: SmartPlaylistRuleNode) -> UUID? {
+            switch node.kind {
+            case .clause:
+                return node.id
+            case let .group(group):
+                for child in group.children {
+                    if let id = firstClauseID(child) { return id }
+                }
+                return nil
+            case .opaque:
+                return nil
+            }
+        }
+        let clauseID = try #require(firstClauseID(draft.root))
+        draft.updateClause(
+            id: clauseID,
+            clause: SmartPlaylistRuleClause(
+                field: .watched,
+                filterOperator: .eq,
+                value: .bool(false)
+            )
+        )
+        let compiled = try #require(draft.rules.objectValue)
+        let children = try #require(compiled["children"]?.arrayValue)
+        #expect(children.count == 7)
+        let originalChildren = try #require(BrowseFilter.conjuncts(playlist.rules).map(\.self) as [JSONValue]?)
+        #expect(children[3] == originalChildren[3])
+        #expect(children[4] == originalChildren[4])
+        #expect(children[6] == originalChildren[6])
         #expect(draft.rules != playlist.rules)
-
-        draft.filter = BrowseFilter()
-        let retainedOnly = BrowseFilter.conjuncts(draft.rules)
-        #expect(retainedOnly.count == 4)
-        #expect(retainedOnly[0] == originalChildren[3])
-        #expect(retainedOnly[1] == originalChildren[4])
-        #expect(retainedOnly[2] == originalChildren[5])
-        #expect(retainedOnly[3] == originalChildren[6])
+        #expect(draft.sorts == ["provider_score_desc", "runtime_asc", "title_asc"])
     }
 }

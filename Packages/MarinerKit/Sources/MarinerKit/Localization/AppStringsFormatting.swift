@@ -226,4 +226,24 @@ extension AppStrings {
     public func openPerson(_ name: String) -> String {
         String(format: detail.openPersonFormat, name)
     }
+
+    /// Accessible action-menu label naming the media subject.
+    public func moreActions(_ title: String) -> String {
+        String(format: itemActions.moreActionsFormat, title)
+    }
+
+    /// Accessible download label naming the media subject.
+    public func downloadNamed(_ title: String) -> String {
+        String(format: itemActions.downloadNamedFormat, title)
+    }
+
+    /// Accessible add-to-collection label naming the media subject.
+    public func addToCollectionNamed(_ title: String) -> String {
+        String(format: itemActions.addToCollectionNamedFormat, title)
+    }
+
+    /// Localized applied-filter count for filter toolbars and headers.
+    public func appliedFilterCount(_ count: Int) -> String {
+        String(format: browse.appliedCountFormat, count)
+    }
 }

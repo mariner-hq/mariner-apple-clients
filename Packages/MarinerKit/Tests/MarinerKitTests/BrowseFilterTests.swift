@@ -759,3 +759,44 @@ struct PeopleSearchStoreTests {
         #expect(store.errorMessage == nil)
     }
 }
+
+@Suite("Browse active filter chip names")
+struct BrowseChipLabelTests {
+    @Test("active chips resolve genre, library and person names instead of ids")
+    func namedChips() {
+        let filter = BrowseFilter(
+            genres: ["g1"],
+            libraries: ["lib1"],
+            people: ["p1"]
+        )
+        let chips = filter.chipItems(
+            strings: .english,
+            libraryNames: ["lib1": "Cinema"],
+            genreNames: ["g1": "Drama"],
+            personNames: ["p1": "Ada Lovelace"]
+        )
+        let labels = chips.map(\.label).joined(separator: " | ")
+        #expect(labels.contains("Drama"))
+        #expect(labels.contains("Cinema"))
+        #expect(labels.contains("Ada Lovelace"))
+        #expect(!labels.contains("g1"))
+        #expect(!labels.contains("lib1"))
+        #expect(!labels.contains("p1"))
+    }
+
+    @Test("filter draft rejects a non-positive added window and maps generic validation copy")
+    func draftAddedWindowAndValidationCopy() {
+        let draft = BrowseFilterDraft(filter: BrowseFilter(addedWithinDays: 0))
+        #expect(draft.validationIssue == .outOfRange(field: "added_within_days"))
+        #expect(draft.appliedFilter == nil)
+        #expect(
+            BrowseFilterValidationIssue.unsupportedOperator(field: "title", operator: "eq")
+                .localizedMessage(in: .english) == AppStrings.english.browse.validationGeneric
+        )
+        #expect(
+            BrowseFilterValidationIssue.notANumber(field: "year")
+                .localizedMessage(in: .english)
+                .contains(AppStrings.english.browse.filterYear)
+        )
+    }
+}

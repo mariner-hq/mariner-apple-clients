@@ -18,6 +18,7 @@ struct BrowseFilterSheet: View {
     @State private var draft: BrowseFilterDraft
     @State private var genres = GenresStore()
     @State private var peopleSearch = PeopleSearchStore()
+    @State private var nameLookup = SmartPlaylistLookupStore()
     @State private var personQuery = ""
     @State private var personNames: [String: String] = [:]
 
@@ -70,6 +71,10 @@ struct BrowseFilterSheet: View {
             guard let client else { return }
             await genres.load(client: client)
         }
+        .task(id: draft.people) {
+            guard let client, !draft.people.isEmpty else { return }
+            await nameLookup.loadPersonNames(ids: draft.people, client: client)
+        }
         .task(id: personQuery) {
             guard let client else { return }
             let trimmed = personQuery.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -89,6 +94,9 @@ struct BrowseFilterSheet: View {
             if expired, let client { session?.handleUnauthorized(for: client) }
         }
         .onChange(of: peopleSearch.authExpired) { _, expired in
+            if expired, let client { session?.handleUnauthorized(for: client) }
+        }
+        .onChange(of: nameLookup.authExpired) { _, expired in
             if expired, let client { session?.handleUnauthorized(for: client) }
         }
     }
@@ -396,7 +404,7 @@ struct BrowseFilterSheet: View {
     }
 
     private func selectedPersonChip(id: String) -> some View {
-        let name = personNames[id] ?? id
+        let name = personNames[id] ?? nameLookup.personNames[id] ?? id
         return Button {
             draft.togglePerson(id)
         } label: {

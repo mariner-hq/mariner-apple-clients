@@ -178,6 +178,7 @@ TYPE_FILES: tuple[tuple[str, tuple[str, ...]], ...] = (
         (
             "more", "search", "genres", "people", "person", "favorites",
             "collections", "activity", "tour", "smartPlaylists", "party",
+            "itemActions",
         ),
     ),
     (
@@ -236,6 +237,15 @@ def render_root_types(locale: dict) -> str:
 def generated_type_files(catalog: dict) -> dict[str, str]:
     locale = catalog["locales"][0]
     sections = section_map(locale)
+    assigned = [name for _, names in TYPE_FILES for name in names]
+    missing = sorted(set(sections) - set(assigned))
+    unknown = sorted(set(assigned) - set(sections))
+    duplicated = sorted({name for name in assigned if assigned.count(name) > 1})
+    if missing or unknown or duplicated:
+        raise ValueError(
+            f"TYPE_FILES must cover each catalog section exactly once: "
+            f"missing={missing} unknown={unknown} duplicated={duplicated}"
+        )
     outputs = {"Packages/MarinerKit/Sources/MarinerKit/Localization/AppStrings.swift": render_root_types(locale)}
     for filename, names in TYPE_FILES:
         outputs[f"Packages/MarinerKit/Sources/MarinerKit/Localization/{filename}"] = render_sections(sections, names)

@@ -12,6 +12,7 @@ struct FavoritesView: View {
     @Environment(\.locale) private var locale
     @AppStorage("mariner.selectedTab") private var selectedTab = 0
     @State private var store = FavoritesStore()
+    @State private var chipLookup = SmartPlaylistLookupStore()
     @State private var showFilters = false
     @State private var showSort = false
 
@@ -37,6 +38,16 @@ struct FavoritesView: View {
         return names
     }
 
+    private var genreNames: [String: String] {
+        var names: [String: String] = [:]
+        for genre in chipLookup.genres { names[genre.id] = genre.name }
+        return names
+    }
+
+    private var chipLookupKey: String {
+        (store.filter.genres + ["|"] + store.filter.people).joined(separator: ",")
+    }
+
     var body: some View {
         MarinerStateScrollView(isStandaloneState: presentation.isStandaloneState) {
             content
@@ -55,6 +66,13 @@ struct FavoritesView: View {
         }
         .task { await store.load(client: client) }
         .task { await downloads?.restoreLocalCopies() }
+        .task(id: chipLookupKey) {
+            guard !store.filter.genres.isEmpty || !store.filter.people.isEmpty else { return }
+            if !store.filter.genres.isEmpty, chipLookup.genres.isEmpty {
+                await chipLookup.loadGenres(client: client)
+            }
+            await chipLookup.loadPersonNames(ids: store.filter.people, client: client)
+        }
         .sheet(isPresented: $showFilters) {
             BrowseFilterSheet(filter: store.filter, client: client) { newFilter in
                 Task { await store.setFilter(newFilter, client: client) }
@@ -66,6 +84,9 @@ struct FavoritesView: View {
             }
         }
         .onChange(of: store.authExpired) { _, expired in
+            if expired { session.handleUnauthorized(for: client) }
+        }
+        .onChange(of: chipLookup.authExpired) { _, expired in
             if expired { session.handleUnauthorized(for: client) }
         }
     }
@@ -162,6 +183,8 @@ struct FavoritesView: View {
         ActiveFilterChipRow(
             filter: store.filter,
             libraryNames: libraryNames,
+            genreNames: genreNames,
+            personNames: chipLookup.personNames,
             onRemove: { field, op in
                 let updated = store.filter.removingClause(field: field, op: op)
                 Task { await store.setFilter(updated, client: client) }
