@@ -160,6 +160,14 @@ extension MarinerClient {
         _ = try await perform(request)
     }
 
+    /// `POST /api/v1/browse` with `scope: all` and `limit: 1` -- the live match
+    /// count for a draft smart-playlist rule tree and sort list.
+    public func smartPlaylistPreview(rules: JSONValue?, sorts: [String]) async throws -> Int {
+        let body = try encodeBody(SmartPlaylistPreviewRequest(rules: rules, sorts: sorts))
+        let request = try makeRequest(endpoint: .browse, body: body)
+        return try await send(request, as: PaginatedLibraryEntries.self).value.total
+    }
+
     /// `GET /api/v1/smart-playlists/{id}/items` -- paginated playlist results.
     public func smartPlaylistItems(
         id: String,

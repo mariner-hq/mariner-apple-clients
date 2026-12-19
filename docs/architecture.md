@@ -138,6 +138,22 @@ Decisions behind this layout are recorded in `.agents/decisions/` (read the
   filtered-empty and populated states. Settled query/scope pairs skip the
   debounce task on return from detail, while request ownership fences stale
   search and pagination responses.
+- **Collections and smart playlists.** The collections destination merges the
+  viewer's manual collections and smart playlists into one client-sorted card
+  overview (`CollectionOverview.sorted`, name/item-count, grid/list, count
+  header) while smart playlists keep a dedicated route for `More`. Collection
+  detail reuses the shared browse listing with filters, sort, view toggle and
+  pagination; collection and smart playlist detail both keep rendered results
+  and metadata when a refresh or page load fails and retry inline. The add-to-
+  collection picker keeps list data plus an inline mutation error while
+  populated. Smart playlist detail shows the auto-updating badge, localized
+  rule summary (genre, library and person ids resolved to names), count header
+  and view toggle. The editor edits the full recursive AND/OR rule tree over
+  every server field and value type (text, number, float, bool, text list,
+  provider score, plus person search), multi-key sorts, and preserves
+  unfamiliar stored rule nodes and sort tokens verbatim. The live match count
+  uses the verified `POST /api/v1/browse` preview query (`scope: all`,
+  `limit: 1`, reading `total`) with a debounced, request-owned preview store.
 - **Session state lives at the session boundary.** `SessionStore` owns
   token/device/user, validates once per launch, and exposes
   `handleUnauthorized(for:)` for 401s from the originating client.
@@ -194,7 +210,7 @@ Decisions behind this layout are recorded in `.agents/decisions/` (read the
 | `GET/PUT/DELETE /api/v1/me/preferences` | registry-driven preferences screen; `PlaybackPreferences` feeds player defaults |
 | `/api/v1/items/{id}/download` + `/download/original` + `/downloads` + `/{id}/cancel|retry|file` | download options, original-file share/save staging, preparation polling, local offline copies and offline playback |
 | `/api/v1/parties` + `/{id}` + `join|leave|ready|start|control|chat|events` | watch-party list/lobby, SSE room events, synced live party playback and room chat |
-| `/api/v1/smart-playlists` + `/{id}` + `/{id}/items` | smart playlist CRUD with shared filter chips/sort and paginated results |
+| `/api/v1/smart-playlists` + `/{id}` + `/{id}/items` | smart playlist CRUD with recursive rule editor, multi-key sorts, paginated results and `/browse` live match preview |
 | `onboarding.tour_completed` preference | account-scoped first-run welcome tour state |
 | `GET /api/v1/me/devices` + `PATCH /{id}` + `POST /{id}/merge` + `POST /{id}/revoke` | device list, rename, merge and per-device session revocation |
 | `GET /api/v1/.../images/{kind}` | authenticated artwork bytes; relative paths resolved against the server base URL |

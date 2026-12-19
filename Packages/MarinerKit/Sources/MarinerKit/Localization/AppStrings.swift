@@ -305,6 +305,113 @@ public struct AppStrings: Sendable {
         public let rename: String
         public let save: String
         public let cancel: String
+        public let countOne: String
+        public let countMany: String
+        public let newPlaylist: String
+        public let smart: String
+        public let addTo: String
+        public let noItemsTitle: String
+        public let noItemsBody: String
+        public let noMatchesTitle: String
+        public let removeItemFormat: String
+        public let autoUpdating: String
+        public let autoUpdatingTooltip: String
+        public let matchesEverything: String
+        public let newPlaylistTitle: String
+        public let editPlaylistTitle: String
+        public let builderHint: String
+        public let emptyRuleOptions: String
+        public let nameLabel: String
+        public let matchAll: String
+        public let matchAny: String
+        public let addRule: String
+        public let addGroup: String
+        public let removeGroup: String
+        public let savePlaylist: String
+        public let editPlaylist: String
+        public let saveFailed: String
+        public let previewOne: String
+        public let previewMany: String
+        public let previewLoading: String
+        public let previewFailed: String
+        public let ruleFieldFormat: String
+        public let ruleOperatorFormat: String
+        public let ruleValueFormat: String
+        public let removeRuleFormat: String
+        public let valuePlaceholder: String
+        public let ruleGroupToggleFormat: String
+        public let ruleRootToggle: String
+        public let watchedYes: String
+        public let watchedNo: String
+        public let personSearchPlaceholder: String
+        public let removePerson: String
+        public let removePersonFormat: String
+        public let ruleFieldTitle: String
+        public let ruleFieldKind: String
+        public let ruleFieldGenre: String
+        public let ruleFieldYear: String
+        public let ruleFieldRating: String
+        public let ruleFieldMarinerScore: String
+        public let ruleFieldRuntime: String
+        public let ruleFieldAdded: String
+        public let ruleFieldReleaseDate: String
+        public let ruleFieldAddedWithinDays: String
+        public let ruleFieldContentRating: String
+        public let ruleFieldLibrary: String
+        public let ruleFieldPerson: String
+        public let ruleFieldCompany: String
+        public let ruleFieldNetwork: String
+        public let ruleFieldOriginalLanguage: String
+        public let ruleFieldCountry: String
+        public let ruleFieldProviderScore: String
+        public let ruleFieldWatched: String
+        public let ruleFieldUnmatched: String
+        public let operatorContains: String
+        public let operatorIn: String
+        public let operatorNotIn: String
+        public let operatorEq: String
+        public let operatorNotEq: String
+        public let operatorGt: String
+        public let operatorGte: String
+        public let operatorLt: String
+        public let operatorLte: String
+        public let ruleWatched: String
+        public let ruleNotWatched: String
+        public let ruleAddedFormat: String
+        public let ruleFieldSummaryFormat: String
+        public let ruleFieldValueFormat: String
+        public let ruleConjunctionAnd: String
+        public let ruleConjunctionOr: String
+        public let ruleUnsupported: String
+        public let scoreProviderTmdb: String
+        public let scoreProviderTvdb: String
+        public let scoreMetricUser: String
+        public let scoreMetricPopularity: String
+        public let scoreMetricCritic: String
+        public let sortTitle: String
+        public let sortAdded: String
+        public let sortUpdated: String
+        public let sortYear: String
+        public let sortReleaseDate: String
+        public let sortRating: String
+        public let sortPopularity: String
+        public let sortMarinerScore: String
+        public let sortRuntime: String
+        public let sortSize: String
+        public let sortEpisodes: String
+        public let sortSeasons: String
+        public let sortNextAir: String
+        public let sortName: String
+        public let sortItemCount: String
+        public let sortAscending: String
+        public let sortDescending: String
+        public let sortPrimary: String
+        public let sortThenBy: String
+        public let addTiebreaker: String
+        public let removeSort: String
+        public let sortRatingHint: String
+        public let sortPopularityHint: String
+        public let sortMarinerScoreHint: String
     }
 
     public struct Search: Sendable {
@@ -735,6 +842,42 @@ public struct AppStrings: Sendable {
 
     public func showCount(_ count: Int) -> String {
         String(format: count == 1 ? libraries.showsCountOne : libraries.showsCountMany, count)
+    }
+
+    public func collectionCount(_ count: Int) -> String {
+        String(format: count == 1 ? collections.countOne : collections.countMany, count)
+    }
+
+    public func removeItemLabel(_ title: String) -> String {
+        String(format: collections.removeItemFormat, title)
+    }
+
+    public func smartPlaylistPreviewCount(_ count: Int) -> String {
+        String(format: count == 1 ? collections.previewOne : collections.previewMany, count)
+    }
+
+    public func ruleFieldLabel(_ number: Int) -> String {
+        String(format: collections.ruleFieldFormat, number)
+    }
+
+    public func ruleOperatorLabel(_ number: Int) -> String {
+        String(format: collections.ruleOperatorFormat, number)
+    }
+
+    public func ruleValueLabel(_ number: Int) -> String {
+        String(format: collections.ruleValueFormat, number)
+    }
+
+    public func removeRuleLabel(_ number: Int) -> String {
+        String(format: collections.removeRuleFormat, number)
+    }
+
+    public func groupToggleLabel(_ number: Int) -> String {
+        String(format: collections.ruleGroupToggleFormat, number)
+    }
+
+    public func removePersonNamed(_ name: String) -> String {
+        String(format: collections.removePersonFormat, name)
     }
 
     public func loadingLibrary(_ name: String) -> String {

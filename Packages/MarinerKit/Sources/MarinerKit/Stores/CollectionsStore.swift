@@ -5,6 +5,10 @@ import Observation
 @Observable
 public final class CollectionsStore {
     public private(set) var collections: [CollectionSummary] = []
+    public private(set) var hasLoaded = false
+    /// Failure from the most recent mutation, kept separate from load errors so
+    /// inline picker errors stay visible while the populated list remains.
+    public private(set) var mutationError: String?
 
     private enum Mutation {
         case create(CollectionSummary)
@@ -47,6 +51,7 @@ public final class CollectionsStore {
                 apply(mutation, to: &merged)
             }
             collections = merged
+            hasLoaded = true
         }
     }
 
@@ -54,11 +59,18 @@ public final class CollectionsStore {
     public func create(name: String, client: MarinerClient) async -> CollectionSummary? {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
+        mutationError = nil
+        loadState.errorMessage = nil
         let revision = loadState.authRevision
         let outcome = await StoreOperation.cancellable {
             try await client.createCollection(name: trimmed)
         }
-        guard let created = outcome?.applyMutation(to: &loadState, since: revision) else { return nil }
+        guard let outcome else { return nil }
+        guard let created = outcome.applyMutation(to: &loadState, since: revision) else {
+            captureMutationFailure(outcome)
+            return nil
+        }
+        mutationError = nil
         record(.create(created))
         return created
     }
@@ -66,6 +78,8 @@ public final class CollectionsStore {
     public func rename(_ collection: CollectionSummary, name: String, client: MarinerClient) async {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
+        mutationError = nil
+        loadState.errorMessage = nil
         renameSequence &+= 1
         let order = renameSequence
         let revision = loadState.authRevision
@@ -74,10 +88,14 @@ public final class CollectionsStore {
         }
         guard let outcome else { return }
         guard outcome.isUnauthorized || order >= (lastAppliedRename[collection.id] ?? 0) else { return }
-        guard let updated = outcome.applyMutation(to: &loadState, since: revision) else { return }
+        guard let updated = outcome.applyMutation(to: &loadState, since: revision) else {
+            captureMutationFailure(outcome)
+            return
+        }
         // The latest-started rename for an id owns its local result, so a late
         // older response cannot replace a newer name.
         lastAppliedRename[collection.id] = order
+        mutationError = nil
         record(.rename(updated))
     }
 
@@ -87,12 +105,18 @@ public final class CollectionsStore {
 
     @discardableResult
     public func delete(id: String, client: MarinerClient) async -> Bool {
+        mutationError = nil
         loadState.errorMessage = nil
         let revision = loadState.authRevision
         let outcome = await StoreOperation.cancellable {
             try await client.deleteCollection(id: id)
         }
-        guard outcome?.applyMutation(to: &loadState, since: revision) != nil else { return false }
+        guard let outcome else { return false }
+        guard outcome.applyMutation(to: &loadState, since: revision) != nil else {
+            captureMutationFailure(outcome)
+            return false
+        }
+        mutationError = nil
         lastAppliedRename[id] = nil
         record(.delete(id))
         return true
@@ -107,6 +131,7 @@ public final class CollectionsStore {
     ) async -> Bool {
         guard !loadState.isMutating else { return false }
         loadState.beginMutation()
+        mutationError = nil
         defer { loadState.finishMutation() }
         let revision = loadState.authRevision
         let outcome = await StoreOperation.cancellable {
@@ -121,7 +146,13 @@ public final class CollectionsStore {
                 }
             }
         }
-        return outcome?.applyMutation(to: &loadState, since: revision) != nil
+        guard let outcome else { return false }
+        guard outcome.applyMutation(to: &loadState, since: revision) != nil else {
+            captureMutationFailure(outcome)
+            return false
+        }
+        mutationError = nil
+        return true
     }
 
     /// Creates a collection and adds the target to it in one flow.
@@ -133,6 +164,7 @@ public final class CollectionsStore {
     ) async -> CollectionSummary? {
         guard !loadState.isMutating else { return nil }
         loadState.beginMutation()
+        mutationError = nil
         defer { loadState.finishMutation() }
         let revision = loadState.authRevision
         guard let created = await create(name: name, client: client), !authExpired else { return nil }
@@ -144,7 +176,12 @@ public final class CollectionsStore {
                 try await client.addCollectionShow(collectionId: created.id, showId: id)
             }
         }
-        guard outcome?.applyMutation(to: &loadState, since: revision) != nil else { return nil }
+        guard let outcome else { return nil }
+        guard outcome.applyMutation(to: &loadState, since: revision) != nil else {
+            captureMutationFailure(outcome)
+            return nil
+        }
+        mutationError = nil
         return created
     }
 
@@ -156,12 +193,28 @@ public final class CollectionsStore {
     ) async -> Bool {
         guard !loadState.isMutating else { return false }
         loadState.beginMutation()
+        mutationError = nil
         defer { loadState.finishMutation() }
         let revision = loadState.authRevision
         let outcome = await StoreOperation.cancellable {
             try await client.removeCollectionItem(collectionId: collectionId, itemId: itemId)
         }
-        return outcome?.applyMutation(to: &loadState, since: revision) != nil
+        guard let outcome else { return false }
+        guard outcome.applyMutation(to: &loadState, since: revision) != nil else {
+            captureMutationFailure(outcome)
+            return false
+        }
+        mutationError = nil
+        return true
+    }
+
+    private func captureMutationFailure<Value: Sendable>(_ outcome: StoreOutcome<Value>) {
+        if outcome.isUnauthorized {
+            mutationError = nil
+        } else {
+            mutationError = loadState.errorMessage
+            loadState.errorMessage = nil
+        }
     }
 
     private func record(_ mutation: Mutation) {

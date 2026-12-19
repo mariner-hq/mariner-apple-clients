@@ -905,6 +905,434 @@
               [
                 "cancel",
                 "Cancel"
+              ],
+              [
+                "countOne",
+                "1 collection"
+              ],
+              [
+                "countMany",
+                "%d collections"
+              ],
+              [
+                "newPlaylist",
+                "New smart playlist"
+              ],
+              [
+                "smart",
+                "Smart"
+              ],
+              [
+                "addTo",
+                "Add"
+              ],
+              [
+                "noItemsTitle",
+                "This collection is empty"
+              ],
+              [
+                "noItemsBody",
+                "Items you add to this collection will appear here."
+              ],
+              [
+                "noMatchesTitle",
+                "No items match these rules yet"
+              ],
+              [
+                "removeItemFormat",
+                "Remove %@"
+              ],
+              [
+                "autoUpdating",
+                "Auto-updating"
+              ],
+              [
+                "autoUpdatingTooltip",
+                "This list updates itself as your library changes"
+              ],
+              [
+                "matchesEverything",
+                "Matches every item"
+              ],
+              [
+                "newPlaylistTitle",
+                "New Smart Playlist"
+              ],
+              [
+                "editPlaylistTitle",
+                "Edit Smart Playlist"
+              ],
+              [
+                "builderHint",
+                "Choose what to include. Your playlist updates automatically as your library changes."
+              ],
+              [
+                "emptyRuleOptions",
+                "No values available for this filter yet."
+              ],
+              [
+                "nameLabel",
+                "Name"
+              ],
+              [
+                "matchAll",
+                "Match all"
+              ],
+              [
+                "matchAny",
+                "Match any"
+              ],
+              [
+                "addRule",
+                "Add rule"
+              ],
+              [
+                "addGroup",
+                "Add group"
+              ],
+              [
+                "removeGroup",
+                "Remove group"
+              ],
+              [
+                "savePlaylist",
+                "Save playlist"
+              ],
+              [
+                "editPlaylist",
+                "Edit"
+              ],
+              [
+                "saveFailed",
+                "Couldn't save"
+              ],
+              [
+                "previewOne",
+                "1 title matches"
+              ],
+              [
+                "previewMany",
+                "%d titles match"
+              ],
+              [
+                "previewLoading",
+                "Checking…"
+              ],
+              [
+                "previewFailed",
+                "Couldn't preview"
+              ],
+              [
+                "ruleFieldFormat",
+                "Rule %d field"
+              ],
+              [
+                "ruleOperatorFormat",
+                "Rule %d operator"
+              ],
+              [
+                "ruleValueFormat",
+                "Rule %d value"
+              ],
+              [
+                "removeRuleFormat",
+                "Remove rule %d"
+              ],
+              [
+                "valuePlaceholder",
+                "Value"
+              ],
+              [
+                "ruleGroupToggleFormat",
+                "Group %d match mode"
+              ],
+              [
+                "ruleRootToggle",
+                "Match mode"
+              ],
+              [
+                "watchedYes",
+                "Yes"
+              ],
+              [
+                "watchedNo",
+                "No"
+              ],
+              [
+                "personSearchPlaceholder",
+                "Search people…"
+              ],
+              [
+                "removePerson",
+                "Remove person"
+              ],
+              [
+                "removePersonFormat",
+                "Remove %@"
+              ],
+              [
+                "ruleFieldTitle",
+                "Title"
+              ],
+              [
+                "ruleFieldKind",
+                "Type"
+              ],
+              [
+                "ruleFieldGenre",
+                "Genre"
+              ],
+              [
+                "ruleFieldYear",
+                "Year"
+              ],
+              [
+                "ruleFieldRating",
+                "Rating"
+              ],
+              [
+                "ruleFieldMarinerScore",
+                "Mariner score"
+              ],
+              [
+                "ruleFieldRuntime",
+                "Runtime"
+              ],
+              [
+                "ruleFieldAdded",
+                "Date added"
+              ],
+              [
+                "ruleFieldReleaseDate",
+                "Release date"
+              ],
+              [
+                "ruleFieldAddedWithinDays",
+                "Added within"
+              ],
+              [
+                "ruleFieldContentRating",
+                "Content rating"
+              ],
+              [
+                "ruleFieldLibrary",
+                "Library"
+              ],
+              [
+                "ruleFieldPerson",
+                "Person"
+              ],
+              [
+                "ruleFieldCompany",
+                "Studio"
+              ],
+              [
+                "ruleFieldNetwork",
+                "Network"
+              ],
+              [
+                "ruleFieldOriginalLanguage",
+                "Language"
+              ],
+              [
+                "ruleFieldCountry",
+                "Country"
+              ],
+              [
+                "ruleFieldProviderScore",
+                "Provider score"
+              ],
+              [
+                "ruleFieldWatched",
+                "Watched"
+              ],
+              [
+                "ruleFieldUnmatched",
+                "Unmatched"
+              ],
+              [
+                "operatorContains",
+                "contains"
+              ],
+              [
+                "operatorIn",
+                "is any of"
+              ],
+              [
+                "operatorNotIn",
+                "is none of"
+              ],
+              [
+                "operatorEq",
+                "is"
+              ],
+              [
+                "operatorNotEq",
+                "is not"
+              ],
+              [
+                "operatorGt",
+                "greater than"
+              ],
+              [
+                "operatorGte",
+                "at least"
+              ],
+              [
+                "operatorLt",
+                "less than"
+              ],
+              [
+                "operatorLte",
+                "at most"
+              ],
+              [
+                "ruleWatched",
+                "Watched"
+              ],
+              [
+                "ruleNotWatched",
+                "Not watched"
+              ],
+              [
+                "ruleAddedFormat",
+                "Added within %d days"
+              ],
+              [
+                "ruleFieldSummaryFormat",
+                "%@ %@ %@"
+              ],
+              [
+                "ruleFieldValueFormat",
+                "%@ %@"
+              ],
+              [
+                "ruleConjunctionAnd",
+                "and"
+              ],
+              [
+                "ruleConjunctionOr",
+                "or"
+              ],
+              [
+                "ruleUnsupported",
+                "Unsupported rule"
+              ],
+              [
+                "scoreProviderTmdb",
+                "TMDb"
+              ],
+              [
+                "scoreProviderTvdb",
+                "TVDb"
+              ],
+              [
+                "scoreMetricUser",
+                "User rating"
+              ],
+              [
+                "scoreMetricPopularity",
+                "Popularity"
+              ],
+              [
+                "scoreMetricCritic",
+                "Critic rating"
+              ],
+              [
+                "sortTitle",
+                "Title"
+              ],
+              [
+                "sortAdded",
+                "Date added"
+              ],
+              [
+                "sortUpdated",
+                "Recently updated"
+              ],
+              [
+                "sortYear",
+                "Year"
+              ],
+              [
+                "sortReleaseDate",
+                "Release date"
+              ],
+              [
+                "sortRating",
+                "Rating"
+              ],
+              [
+                "sortPopularity",
+                "Popularity"
+              ],
+              [
+                "sortMarinerScore",
+                "Mariner score"
+              ],
+              [
+                "sortRuntime",
+                "Runtime"
+              ],
+              [
+                "sortSize",
+                "File size"
+              ],
+              [
+                "sortEpisodes",
+                "Episode count"
+              ],
+              [
+                "sortSeasons",
+                "Season count"
+              ],
+              [
+                "sortNextAir",
+                "Next air date"
+              ],
+              [
+                "sortName",
+                "Name"
+              ],
+              [
+                "sortItemCount",
+                "Item count"
+              ],
+              [
+                "sortAscending",
+                "Ascending"
+              ],
+              [
+                "sortDescending",
+                "Descending"
+              ],
+              [
+                "sortPrimary",
+                "Sort by"
+              ],
+              [
+                "sortThenBy",
+                "Then by"
+              ],
+              [
+                "addTiebreaker",
+                "Add tiebreaker"
+              ],
+              [
+                "removeSort",
+                "Remove sort"
+              ],
+              [
+                "sortRatingHint",
+                "User rating from the matched provider (0–10). Use Mariner score to compare across sources."
+              ],
+              [
+                "sortPopularityHint",
+                "A 0–100 attention score for how widely known a title is, normalized across sources. It is not a rating."
+              ],
+              [
+                "sortMarinerScoreHint",
+                "A 0–100 quality score blended from every source's rating, weighted by how many votes back each one. Populates after a library is enriched."
               ]
             ]
           }
@@ -1012,7 +1440,7 @@
               ],
               [
                 "emptyMessage",
-                "Create a smart playlist in the Mariner web app and it will appear here."
+                "Create a smart playlist to collect titles automatically from your library."
               ],
               [
                 "couldNotLoad",
@@ -3852,6 +4280,434 @@
               [
                 "cancel",
                 "Annuler"
+              ],
+              [
+                "countOne",
+                "1 collection"
+              ],
+              [
+                "countMany",
+                "%d collections"
+              ],
+              [
+                "newPlaylist",
+                "Nouvelle playlist intelligente"
+              ],
+              [
+                "smart",
+                "Intelligente"
+              ],
+              [
+                "addTo",
+                "Ajouter"
+              ],
+              [
+                "noItemsTitle",
+                "Cette collection est vide"
+              ],
+              [
+                "noItemsBody",
+                "Les éléments que vous ajoutez à cette collection apparaîtront ici."
+              ],
+              [
+                "noMatchesTitle",
+                "Aucun élément ne correspond encore à ces règles"
+              ],
+              [
+                "removeItemFormat",
+                "Retirer %@"
+              ],
+              [
+                "autoUpdating",
+                "Mise à jour automatique"
+              ],
+              [
+                "autoUpdatingTooltip",
+                "Cette liste se met à jour automatiquement à mesure que votre bibliothèque évolue"
+              ],
+              [
+                "matchesEverything",
+                "Correspond à tous les éléments"
+              ],
+              [
+                "newPlaylistTitle",
+                "Nouvelle playlist intelligente"
+              ],
+              [
+                "editPlaylistTitle",
+                "Modifier la playlist intelligente"
+              ],
+              [
+                "builderHint",
+                "Choisissez ce qu'elle doit inclure. Votre playlist se met à jour automatiquement à mesure que votre bibliothèque évolue."
+              ],
+              [
+                "emptyRuleOptions",
+                "Aucune valeur disponible pour ce filtre pour l'instant."
+              ],
+              [
+                "nameLabel",
+                "Nom"
+              ],
+              [
+                "matchAll",
+                "Tous les critères"
+              ],
+              [
+                "matchAny",
+                "Au moins un critère"
+              ],
+              [
+                "addRule",
+                "Ajouter une règle"
+              ],
+              [
+                "addGroup",
+                "Ajouter un groupe"
+              ],
+              [
+                "removeGroup",
+                "Supprimer le groupe"
+              ],
+              [
+                "savePlaylist",
+                "Enregistrer la playlist"
+              ],
+              [
+                "editPlaylist",
+                "Modifier"
+              ],
+              [
+                "saveFailed",
+                "Impossible d'enregistrer"
+              ],
+              [
+                "previewOne",
+                "1 titre correspond"
+              ],
+              [
+                "previewMany",
+                "%d titres correspondent"
+              ],
+              [
+                "previewLoading",
+                "Vérification…"
+              ],
+              [
+                "previewFailed",
+                "Impossible d'afficher l'aperçu"
+              ],
+              [
+                "ruleFieldFormat",
+                "Champ de la règle %d"
+              ],
+              [
+                "ruleOperatorFormat",
+                "Opérateur de la règle %d"
+              ],
+              [
+                "ruleValueFormat",
+                "Valeur de la règle %d"
+              ],
+              [
+                "removeRuleFormat",
+                "Supprimer la règle %d"
+              ],
+              [
+                "valuePlaceholder",
+                "Valeur"
+              ],
+              [
+                "ruleGroupToggleFormat",
+                "Mode de correspondance du groupe %d"
+              ],
+              [
+                "ruleRootToggle",
+                "Mode de correspondance"
+              ],
+              [
+                "watchedYes",
+                "Oui"
+              ],
+              [
+                "watchedNo",
+                "Non"
+              ],
+              [
+                "personSearchPlaceholder",
+                "Rechercher une personne…"
+              ],
+              [
+                "removePerson",
+                "Retirer la personne"
+              ],
+              [
+                "removePersonFormat",
+                "Retirer %@"
+              ],
+              [
+                "ruleFieldTitle",
+                "Titre"
+              ],
+              [
+                "ruleFieldKind",
+                "Type"
+              ],
+              [
+                "ruleFieldGenre",
+                "Genre"
+              ],
+              [
+                "ruleFieldYear",
+                "Année"
+              ],
+              [
+                "ruleFieldRating",
+                "Note"
+              ],
+              [
+                "ruleFieldMarinerScore",
+                "Score Mariner"
+              ],
+              [
+                "ruleFieldRuntime",
+                "Durée"
+              ],
+              [
+                "ruleFieldAdded",
+                "Date d'ajout"
+              ],
+              [
+                "ruleFieldReleaseDate",
+                "Date de sortie"
+              ],
+              [
+                "ruleFieldAddedWithinDays",
+                "Ajouté depuis moins de"
+              ],
+              [
+                "ruleFieldContentRating",
+                "Classification"
+              ],
+              [
+                "ruleFieldLibrary",
+                "Bibliothèque"
+              ],
+              [
+                "ruleFieldPerson",
+                "Personne"
+              ],
+              [
+                "ruleFieldCompany",
+                "Studio"
+              ],
+              [
+                "ruleFieldNetwork",
+                "Chaîne"
+              ],
+              [
+                "ruleFieldOriginalLanguage",
+                "Langue"
+              ],
+              [
+                "ruleFieldCountry",
+                "Pays"
+              ],
+              [
+                "ruleFieldProviderScore",
+                "Score du fournisseur"
+              ],
+              [
+                "ruleFieldWatched",
+                "Vu"
+              ],
+              [
+                "ruleFieldUnmatched",
+                "Non associé"
+              ],
+              [
+                "operatorContains",
+                "contient"
+              ],
+              [
+                "operatorIn",
+                "fait partie de"
+              ],
+              [
+                "operatorNotIn",
+                "ne fait pas partie de"
+              ],
+              [
+                "operatorEq",
+                "est"
+              ],
+              [
+                "operatorNotEq",
+                "n'est pas"
+              ],
+              [
+                "operatorGt",
+                "est supérieur à"
+              ],
+              [
+                "operatorGte",
+                "est au moins"
+              ],
+              [
+                "operatorLt",
+                "est inférieur à"
+              ],
+              [
+                "operatorLte",
+                "est au plus"
+              ],
+              [
+                "ruleWatched",
+                "Vu"
+              ],
+              [
+                "ruleNotWatched",
+                "Non vu"
+              ],
+              [
+                "ruleAddedFormat",
+                "Ajouté depuis moins de %d jours"
+              ],
+              [
+                "ruleFieldSummaryFormat",
+                "%@ %@ %@"
+              ],
+              [
+                "ruleFieldValueFormat",
+                "%@ %@"
+              ],
+              [
+                "ruleConjunctionAnd",
+                "et"
+              ],
+              [
+                "ruleConjunctionOr",
+                "ou"
+              ],
+              [
+                "ruleUnsupported",
+                "Règle non prise en charge"
+              ],
+              [
+                "scoreProviderTmdb",
+                "TMDb"
+              ],
+              [
+                "scoreProviderTvdb",
+                "TVDb"
+              ],
+              [
+                "scoreMetricUser",
+                "Note utilisateur"
+              ],
+              [
+                "scoreMetricPopularity",
+                "Popularité"
+              ],
+              [
+                "scoreMetricCritic",
+                "Note critique"
+              ],
+              [
+                "sortTitle",
+                "Titre"
+              ],
+              [
+                "sortAdded",
+                "Date d'ajout"
+              ],
+              [
+                "sortUpdated",
+                "Mise à jour récente"
+              ],
+              [
+                "sortYear",
+                "Année"
+              ],
+              [
+                "sortReleaseDate",
+                "Date de sortie"
+              ],
+              [
+                "sortRating",
+                "Note"
+              ],
+              [
+                "sortPopularity",
+                "Popularité"
+              ],
+              [
+                "sortMarinerScore",
+                "Score Mariner"
+              ],
+              [
+                "sortRuntime",
+                "Durée"
+              ],
+              [
+                "sortSize",
+                "Taille du fichier"
+              ],
+              [
+                "sortEpisodes",
+                "Nombre d'épisodes"
+              ],
+              [
+                "sortSeasons",
+                "Nombre de saisons"
+              ],
+              [
+                "sortNextAir",
+                "Prochaine diffusion"
+              ],
+              [
+                "sortName",
+                "Nom"
+              ],
+              [
+                "sortItemCount",
+                "Nombre d'éléments"
+              ],
+              [
+                "sortAscending",
+                "Croissant"
+              ],
+              [
+                "sortDescending",
+                "Décroissant"
+              ],
+              [
+                "sortPrimary",
+                "Trier par"
+              ],
+              [
+                "sortThenBy",
+                "Puis par"
+              ],
+              [
+                "addTiebreaker",
+                "Ajouter un critère secondaire"
+              ],
+              [
+                "removeSort",
+                "Retirer le tri"
+              ],
+              [
+                "sortRatingHint",
+                "La note de la source correspondante (0–10) : le score utilisateur d'un seul fournisseur. Utilisez le score Mariner pour comparer entre sources."
+              ],
+              [
+                "sortPopularityHint",
+                "Un indice d'attention de 0 à 100 indiquant à quel point un titre est connu, normalisé entre les sources. Ce n'est pas une note."
+              ],
+              [
+                "sortMarinerScoreHint",
+                "Un score de qualité de 0 à 100 calculé à partir des notes de toutes les sources, pondérées par leur nombre de votes. Rempli après l'enrichissement d'une bibliothèque."
               ]
             ]
           }
@@ -3959,7 +4815,7 @@
               ],
               [
                 "emptyMessage",
-                "Créez une liste intelligente dans l'application web Mariner et elle apparaîtra ici."
+                "Créez une liste intelligente pour regrouper automatiquement des titres de votre bibliothèque."
               ],
               [
                 "couldNotLoad",
@@ -6799,6 +7655,434 @@
               [
                 "cancel",
                 "Abbrechen"
+              ],
+              [
+                "countOne",
+                "1 Sammlung"
+              ],
+              [
+                "countMany",
+                "%d Sammlungen"
+              ],
+              [
+                "newPlaylist",
+                "Neue intelligente Playlist"
+              ],
+              [
+                "smart",
+                "Intelligent"
+              ],
+              [
+                "addTo",
+                "Hinzufügen"
+              ],
+              [
+                "noItemsTitle",
+                "Diese Sammlung ist leer"
+              ],
+              [
+                "noItemsBody",
+                "Einträge, die du dieser Sammlung hinzufügst, erscheinen hier."
+              ],
+              [
+                "noMatchesTitle",
+                "Noch keine Einträge erfüllen diese Regeln"
+              ],
+              [
+                "removeItemFormat",
+                "%@ entfernen"
+              ],
+              [
+                "autoUpdating",
+                "Automatisch aktualisiert"
+              ],
+              [
+                "autoUpdatingTooltip",
+                "Diese Liste aktualisiert sich automatisch, wenn sich deine Mediathek ändert"
+              ],
+              [
+                "matchesEverything",
+                "Trifft auf jeden Eintrag zu"
+              ],
+              [
+                "newPlaylistTitle",
+                "Neue intelligente Playlist"
+              ],
+              [
+                "editPlaylistTitle",
+                "Intelligente Playlist bearbeiten"
+              ],
+              [
+                "builderHint",
+                "Wähle aus, was enthalten sein soll. Deine Playlist aktualisiert sich automatisch, wenn sich deine Mediathek ändert."
+              ],
+              [
+                "emptyRuleOptions",
+                "Für diesen Filter sind noch keine Werte verfügbar."
+              ],
+              [
+                "nameLabel",
+                "Name"
+              ],
+              [
+                "matchAll",
+                "Alle erfüllen"
+              ],
+              [
+                "matchAny",
+                "Mindestens eine erfüllen"
+              ],
+              [
+                "addRule",
+                "Regel hinzufügen"
+              ],
+              [
+                "addGroup",
+                "Gruppe hinzufügen"
+              ],
+              [
+                "removeGroup",
+                "Gruppe entfernen"
+              ],
+              [
+                "savePlaylist",
+                "Playlist speichern"
+              ],
+              [
+                "editPlaylist",
+                "Bearbeiten"
+              ],
+              [
+                "saveFailed",
+                "Speichern fehlgeschlagen"
+              ],
+              [
+                "previewOne",
+                "1 Titel passt"
+              ],
+              [
+                "previewMany",
+                "%d Titel passen"
+              ],
+              [
+                "previewLoading",
+                "Wird geprüft…"
+              ],
+              [
+                "previewFailed",
+                "Vorschau fehlgeschlagen"
+              ],
+              [
+                "ruleFieldFormat",
+                "Feld für Regel %d"
+              ],
+              [
+                "ruleOperatorFormat",
+                "Operator für Regel %d"
+              ],
+              [
+                "ruleValueFormat",
+                "Wert für Regel %d"
+              ],
+              [
+                "removeRuleFormat",
+                "Regel %d entfernen"
+              ],
+              [
+                "valuePlaceholder",
+                "Wert"
+              ],
+              [
+                "ruleGroupToggleFormat",
+                "Vergleichsmodus für Gruppe %d"
+              ],
+              [
+                "ruleRootToggle",
+                "Vergleichsmodus"
+              ],
+              [
+                "watchedYes",
+                "Ja"
+              ],
+              [
+                "watchedNo",
+                "Nein"
+              ],
+              [
+                "personSearchPlaceholder",
+                "Personen suchen…"
+              ],
+              [
+                "removePerson",
+                "Person entfernen"
+              ],
+              [
+                "removePersonFormat",
+                "%@ entfernen"
+              ],
+              [
+                "ruleFieldTitle",
+                "Titel"
+              ],
+              [
+                "ruleFieldKind",
+                "Typ"
+              ],
+              [
+                "ruleFieldGenre",
+                "Genre"
+              ],
+              [
+                "ruleFieldYear",
+                "Jahr"
+              ],
+              [
+                "ruleFieldRating",
+                "Bewertung"
+              ],
+              [
+                "ruleFieldMarinerScore",
+                "Mariner-Punktzahl"
+              ],
+              [
+                "ruleFieldRuntime",
+                "Laufzeit"
+              ],
+              [
+                "ruleFieldAdded",
+                "Hinzugefügt am"
+              ],
+              [
+                "ruleFieldReleaseDate",
+                "Veröffentlichungsdatum"
+              ],
+              [
+                "ruleFieldAddedWithinDays",
+                "Hinzugefügt innerhalb"
+              ],
+              [
+                "ruleFieldContentRating",
+                "Altersfreigabe"
+              ],
+              [
+                "ruleFieldLibrary",
+                "Mediathek"
+              ],
+              [
+                "ruleFieldPerson",
+                "Person"
+              ],
+              [
+                "ruleFieldCompany",
+                "Studio"
+              ],
+              [
+                "ruleFieldNetwork",
+                "Sender"
+              ],
+              [
+                "ruleFieldOriginalLanguage",
+                "Sprache"
+              ],
+              [
+                "ruleFieldCountry",
+                "Land"
+              ],
+              [
+                "ruleFieldProviderScore",
+                "Quellenwert"
+              ],
+              [
+                "ruleFieldWatched",
+                "Angesehen"
+              ],
+              [
+                "ruleFieldUnmatched",
+                "Nicht zugeordnet"
+              ],
+              [
+                "operatorContains",
+                "enthält"
+              ],
+              [
+                "operatorIn",
+                "ist eines von"
+              ],
+              [
+                "operatorNotIn",
+                "ist keines von"
+              ],
+              [
+                "operatorEq",
+                "ist"
+              ],
+              [
+                "operatorNotEq",
+                "ist nicht"
+              ],
+              [
+                "operatorGt",
+                "größer als"
+              ],
+              [
+                "operatorGte",
+                "mindestens"
+              ],
+              [
+                "operatorLt",
+                "kleiner als"
+              ],
+              [
+                "operatorLte",
+                "höchstens"
+              ],
+              [
+                "ruleWatched",
+                "Angesehen"
+              ],
+              [
+                "ruleNotWatched",
+                "Nicht angesehen"
+              ],
+              [
+                "ruleAddedFormat",
+                "Hinzugefügt innerhalb von %d Tagen"
+              ],
+              [
+                "ruleFieldSummaryFormat",
+                "%@ %@ %@"
+              ],
+              [
+                "ruleFieldValueFormat",
+                "%@ %@"
+              ],
+              [
+                "ruleConjunctionAnd",
+                "und"
+              ],
+              [
+                "ruleConjunctionOr",
+                "oder"
+              ],
+              [
+                "ruleUnsupported",
+                "Nicht unterstützte Regel"
+              ],
+              [
+                "scoreProviderTmdb",
+                "TMDb"
+              ],
+              [
+                "scoreProviderTvdb",
+                "TVDb"
+              ],
+              [
+                "scoreMetricUser",
+                "Nutzerbewertung"
+              ],
+              [
+                "scoreMetricPopularity",
+                "Beliebtheit"
+              ],
+              [
+                "scoreMetricCritic",
+                "Kritikerbewertung"
+              ],
+              [
+                "sortTitle",
+                "Titel"
+              ],
+              [
+                "sortAdded",
+                "Hinzugefügt am"
+              ],
+              [
+                "sortUpdated",
+                "Kürzlich aktualisiert"
+              ],
+              [
+                "sortYear",
+                "Jahr"
+              ],
+              [
+                "sortReleaseDate",
+                "Veröffentlichungsdatum"
+              ],
+              [
+                "sortRating",
+                "Bewertung"
+              ],
+              [
+                "sortPopularity",
+                "Beliebtheit"
+              ],
+              [
+                "sortMarinerScore",
+                "Mariner-Punktzahl"
+              ],
+              [
+                "sortRuntime",
+                "Laufzeit"
+              ],
+              [
+                "sortSize",
+                "Dateigröße"
+              ],
+              [
+                "sortEpisodes",
+                "Folgenzahl"
+              ],
+              [
+                "sortSeasons",
+                "Staffelzahl"
+              ],
+              [
+                "sortNextAir",
+                "Nächster Ausstrahlungstermin"
+              ],
+              [
+                "sortName",
+                "Name"
+              ],
+              [
+                "sortItemCount",
+                "Anzahl der Einträge"
+              ],
+              [
+                "sortAscending",
+                "Aufsteigend"
+              ],
+              [
+                "sortDescending",
+                "Absteigend"
+              ],
+              [
+                "sortPrimary",
+                "Sortieren nach"
+              ],
+              [
+                "sortThenBy",
+                "Dann nach"
+              ],
+              [
+                "addTiebreaker",
+                "Zweitkriterium hinzufügen"
+              ],
+              [
+                "removeSort",
+                "Sortierung entfernen"
+              ],
+              [
+                "sortRatingHint",
+                "Die Bewertung der gefundenen Quelle (0–10): die Nutzerwertung eines einzelnen Anbieters. Verwende die Mariner-Punktzahl, um Quellen zu vergleichen."
+              ],
+              [
+                "sortPopularityHint",
+                "Ein Aufmerksamkeitswert von 0–100 dafür, wie bekannt ein Titel ist, über Quellen hinweg normalisiert. Das ist keine Bewertung."
+              ],
+              [
+                "sortMarinerScoreHint",
+                "Ein Qualitätswert von 0–100, zusammengesetzt aus den Bewertungen aller Quellen und danach gewichtet, wie viele Stimmen jede stützt. Wird befüllt, nachdem eine Mediathek angereichert wurde."
               ]
             ]
           }
@@ -6906,7 +8190,7 @@
               ],
               [
                 "emptyMessage",
-                "Erstelle eine intelligente Playlist in der Mariner-Web-App und sie erscheint hier."
+                "Erstelle eine intelligente Playlist, um Titel automatisch aus deiner Mediathek zu sammeln."
               ],
               [
                 "couldNotLoad",
@@ -9746,6 +11030,434 @@
               [
                 "cancel",
                 "إلغاء"
+              ],
+              [
+                "countOne",
+                "مجموعة واحدة"
+              ],
+              [
+                "countMany",
+                "%d مجموعات"
+              ],
+              [
+                "newPlaylist",
+                "قائمة تشغيل ذكية جديدة"
+              ],
+              [
+                "smart",
+                "ذكية"
+              ],
+              [
+                "addTo",
+                "إضافة"
+              ],
+              [
+                "noItemsTitle",
+                "هذه المجموعة فارغة"
+              ],
+              [
+                "noItemsBody",
+                "ستظهر هنا العناصر التي تضيفها إلى هذه المجموعة."
+              ],
+              [
+                "noMatchesTitle",
+                "لا عناصر تطابق هذه القواعد بعد"
+              ],
+              [
+                "removeItemFormat",
+                "إزالة %@"
+              ],
+              [
+                "autoUpdating",
+                "تتحدّث تلقائيًا"
+              ],
+              [
+                "autoUpdatingTooltip",
+                "تتحدّث هذه القائمة تلقائيًا مع تغيّر مكتبتك"
+              ],
+              [
+                "matchesEverything",
+                "يطابق كل العناصر"
+              ],
+              [
+                "newPlaylistTitle",
+                "قائمة تشغيل ذكية جديدة"
+              ],
+              [
+                "editPlaylistTitle",
+                "تعديل قائمة التشغيل الذكية"
+              ],
+              [
+                "builderHint",
+                "اختر ما تريد تضمينه. تتحدّث قائمة التشغيل تلقائيًا مع تغيّر مكتبتك."
+              ],
+              [
+                "emptyRuleOptions",
+                "لا توجد قيم متاحة لهذا العامل بعد."
+              ],
+              [
+                "nameLabel",
+                "الاسم"
+              ],
+              [
+                "matchAll",
+                "تطابق الكل"
+              ],
+              [
+                "matchAny",
+                "تطابق أي شرط"
+              ],
+              [
+                "addRule",
+                "إضافة قاعدة"
+              ],
+              [
+                "addGroup",
+                "إضافة مجموعة"
+              ],
+              [
+                "removeGroup",
+                "إزالة المجموعة"
+              ],
+              [
+                "savePlaylist",
+                "حفظ قائمة التشغيل"
+              ],
+              [
+                "editPlaylist",
+                "تعديل"
+              ],
+              [
+                "saveFailed",
+                "تعذّر الحفظ"
+              ],
+              [
+                "previewOne",
+                "عنوان واحد مطابق"
+              ],
+              [
+                "previewMany",
+                "%d عناوين مطابقة"
+              ],
+              [
+                "previewLoading",
+                "جارٍ التحقق…"
+              ],
+              [
+                "previewFailed",
+                "تعذّر المعاينة"
+              ],
+              [
+                "ruleFieldFormat",
+                "حقل القاعدة %d"
+              ],
+              [
+                "ruleOperatorFormat",
+                "معامل القاعدة %d"
+              ],
+              [
+                "ruleValueFormat",
+                "قيمة القاعدة %d"
+              ],
+              [
+                "removeRuleFormat",
+                "إزالة القاعدة %d"
+              ],
+              [
+                "valuePlaceholder",
+                "القيمة"
+              ],
+              [
+                "ruleGroupToggleFormat",
+                "وضع مطابقة المجموعة %d"
+              ],
+              [
+                "ruleRootToggle",
+                "وضع المطابقة"
+              ],
+              [
+                "watchedYes",
+                "نعم"
+              ],
+              [
+                "watchedNo",
+                "لا"
+              ],
+              [
+                "personSearchPlaceholder",
+                "ابحث عن أشخاص…"
+              ],
+              [
+                "removePerson",
+                "إزالة الشخص"
+              ],
+              [
+                "removePersonFormat",
+                "إزالة %@"
+              ],
+              [
+                "ruleFieldTitle",
+                "العنوان"
+              ],
+              [
+                "ruleFieldKind",
+                "النوع"
+              ],
+              [
+                "ruleFieldGenre",
+                "التصنيف"
+              ],
+              [
+                "ruleFieldYear",
+                "السنة"
+              ],
+              [
+                "ruleFieldRating",
+                "التقييم"
+              ],
+              [
+                "ruleFieldMarinerScore",
+                "نتيجة Mariner"
+              ],
+              [
+                "ruleFieldRuntime",
+                "المدة"
+              ],
+              [
+                "ruleFieldAdded",
+                "تاريخ الإضافة"
+              ],
+              [
+                "ruleFieldReleaseDate",
+                "تاريخ الإصدار"
+              ],
+              [
+                "ruleFieldAddedWithinDays",
+                "أُضيف خلال"
+              ],
+              [
+                "ruleFieldContentRating",
+                "تصنيف المحتوى"
+              ],
+              [
+                "ruleFieldLibrary",
+                "المكتبة"
+              ],
+              [
+                "ruleFieldPerson",
+                "الشخص"
+              ],
+              [
+                "ruleFieldCompany",
+                "الاستوديو"
+              ],
+              [
+                "ruleFieldNetwork",
+                "الشبكة"
+              ],
+              [
+                "ruleFieldOriginalLanguage",
+                "اللغة"
+              ],
+              [
+                "ruleFieldCountry",
+                "البلد"
+              ],
+              [
+                "ruleFieldProviderScore",
+                "تقييم المزوّد"
+              ],
+              [
+                "ruleFieldWatched",
+                "مُشاهد"
+              ],
+              [
+                "ruleFieldUnmatched",
+                "غير مطابق"
+              ],
+              [
+                "operatorContains",
+                "يحتوي"
+              ],
+              [
+                "operatorIn",
+                "أي من"
+              ],
+              [
+                "operatorNotIn",
+                "ليس أيًا من"
+              ],
+              [
+                "operatorEq",
+                "يساوي"
+              ],
+              [
+                "operatorNotEq",
+                "لا يساوي"
+              ],
+              [
+                "operatorGt",
+                "أكبر من"
+              ],
+              [
+                "operatorGte",
+                "على الأقل"
+              ],
+              [
+                "operatorLt",
+                "أقل من"
+              ],
+              [
+                "operatorLte",
+                "على الأكثر"
+              ],
+              [
+                "ruleWatched",
+                "مُشاهد"
+              ],
+              [
+                "ruleNotWatched",
+                "غير مُشاهد"
+              ],
+              [
+                "ruleAddedFormat",
+                "أُضيف خلال %d أيام"
+              ],
+              [
+                "ruleFieldSummaryFormat",
+                "%@ %@ %@"
+              ],
+              [
+                "ruleFieldValueFormat",
+                "%@ %@"
+              ],
+              [
+                "ruleConjunctionAnd",
+                "و"
+              ],
+              [
+                "ruleConjunctionOr",
+                "أو"
+              ],
+              [
+                "ruleUnsupported",
+                "قاعدة غير مدعومة"
+              ],
+              [
+                "scoreProviderTmdb",
+                "TMDb"
+              ],
+              [
+                "scoreProviderTvdb",
+                "TVDb"
+              ],
+              [
+                "scoreMetricUser",
+                "تقييم المستخدمين"
+              ],
+              [
+                "scoreMetricPopularity",
+                "الشعبية"
+              ],
+              [
+                "scoreMetricCritic",
+                "تقييم النقاد"
+              ],
+              [
+                "sortTitle",
+                "العنوان"
+              ],
+              [
+                "sortAdded",
+                "تاريخ الإضافة"
+              ],
+              [
+                "sortUpdated",
+                "آخر تحديث"
+              ],
+              [
+                "sortYear",
+                "السنة"
+              ],
+              [
+                "sortReleaseDate",
+                "تاريخ الإصدار"
+              ],
+              [
+                "sortRating",
+                "التقييم"
+              ],
+              [
+                "sortPopularity",
+                "الشعبية"
+              ],
+              [
+                "sortMarinerScore",
+                "نتيجة Mariner"
+              ],
+              [
+                "sortRuntime",
+                "المدة"
+              ],
+              [
+                "sortSize",
+                "حجم الملف"
+              ],
+              [
+                "sortEpisodes",
+                "عدد الحلقات"
+              ],
+              [
+                "sortSeasons",
+                "عدد المواسم"
+              ],
+              [
+                "sortNextAir",
+                "موعد العرض التالي"
+              ],
+              [
+                "sortName",
+                "الاسم"
+              ],
+              [
+                "sortItemCount",
+                "عدد العناصر"
+              ],
+              [
+                "sortAscending",
+                "تصاعدي"
+              ],
+              [
+                "sortDescending",
+                "تنازلي"
+              ],
+              [
+                "sortPrimary",
+                "ترتيب حسب"
+              ],
+              [
+                "sortThenBy",
+                "ثم حسب"
+              ],
+              [
+                "addTiebreaker",
+                "إضافة ترتيب ثانوي"
+              ],
+              [
+                "removeSort",
+                "إزالة الترتيب"
+              ],
+              [
+                "sortRatingHint",
+                "تقييم المصدر المطابق (من 0 إلى 10): درجة مستخدمي مزوّد واحد. استخدم نتيجة Mariner للمقارنة بين المصادر."
+              ],
+              [
+                "sortPopularityHint",
+                "درجة اهتمام من 0 إلى 100 لمدى شهرة العنوان، موحّدة عبر المصادر. وهي ليست تقييمًا."
+              ],
+              [
+                "sortMarinerScoreHint",
+                "تقييم من 100 يجمع تقييمات المصادر المختلفة ويعطي وزنًا أكبر للمصادر التي تضم أصواتًا أكثر. يظهر بعد جلب بيانات المكتبة."
               ]
             ]
           }
@@ -9853,7 +11565,7 @@
               ],
               [
                 "emptyMessage",
-                "أنشئ قائمة ذكية في تطبيق مارينر على الويب وستظهر هنا."
+                "أنشئ قائمة تشغيل ذكية لتجميع العناوين تلقائيًا من مكتبتك."
               ],
               [
                 "couldNotLoad",
@@ -12693,6 +14405,434 @@
               [
                 "cancel",
                 "Cancelar"
+              ],
+              [
+                "countOne",
+                "1 colección"
+              ],
+              [
+                "countMany",
+                "%d colecciones"
+              ],
+              [
+                "newPlaylist",
+                "Nueva lista inteligente"
+              ],
+              [
+                "smart",
+                "Inteligente"
+              ],
+              [
+                "addTo",
+                "Añadir"
+              ],
+              [
+                "noItemsTitle",
+                "Esta colección está vacía"
+              ],
+              [
+                "noItemsBody",
+                "Los elementos que añadas a esta colección aparecerán aquí."
+              ],
+              [
+                "noMatchesTitle",
+                "Aún no hay elementos que cumplan estas reglas"
+              ],
+              [
+                "removeItemFormat",
+                "Quitar %@"
+              ],
+              [
+                "autoUpdating",
+                "Actualización automática"
+              ],
+              [
+                "autoUpdatingTooltip",
+                "Esta lista se actualiza sola a medida que cambia tu biblioteca"
+              ],
+              [
+                "matchesEverything",
+                "Coincide con todos los elementos"
+              ],
+              [
+                "newPlaylistTitle",
+                "Nueva lista inteligente"
+              ],
+              [
+                "editPlaylistTitle",
+                "Editar lista inteligente"
+              ],
+              [
+                "builderHint",
+                "Elige qué incluir. Tu lista se actualiza automáticamente a medida que cambia tu biblioteca."
+              ],
+              [
+                "emptyRuleOptions",
+                "Aún no hay valores disponibles para este filtro."
+              ],
+              [
+                "nameLabel",
+                "Nombre"
+              ],
+              [
+                "matchAll",
+                "Cumplir todas"
+              ],
+              [
+                "matchAny",
+                "Cumplir alguna"
+              ],
+              [
+                "addRule",
+                "Añadir regla"
+              ],
+              [
+                "addGroup",
+                "Añadir grupo"
+              ],
+              [
+                "removeGroup",
+                "Quitar grupo"
+              ],
+              [
+                "savePlaylist",
+                "Guardar lista"
+              ],
+              [
+                "editPlaylist",
+                "Editar"
+              ],
+              [
+                "saveFailed",
+                "No se pudo guardar"
+              ],
+              [
+                "previewOne",
+                "1 título coincide"
+              ],
+              [
+                "previewMany",
+                "%d títulos coinciden"
+              ],
+              [
+                "previewLoading",
+                "Comprobando…"
+              ],
+              [
+                "previewFailed",
+                "No se pudo previsualizar"
+              ],
+              [
+                "ruleFieldFormat",
+                "Campo de la regla %d"
+              ],
+              [
+                "ruleOperatorFormat",
+                "Operador de la regla %d"
+              ],
+              [
+                "ruleValueFormat",
+                "Valor de la regla %d"
+              ],
+              [
+                "removeRuleFormat",
+                "Quitar regla %d"
+              ],
+              [
+                "valuePlaceholder",
+                "Valor"
+              ],
+              [
+                "ruleGroupToggleFormat",
+                "Modo de coincidencia del grupo %d"
+              ],
+              [
+                "ruleRootToggle",
+                "Modo de coincidencia"
+              ],
+              [
+                "watchedYes",
+                "Sí"
+              ],
+              [
+                "watchedNo",
+                "No"
+              ],
+              [
+                "personSearchPlaceholder",
+                "Buscar personas…"
+              ],
+              [
+                "removePerson",
+                "Quitar persona"
+              ],
+              [
+                "removePersonFormat",
+                "Quitar %@"
+              ],
+              [
+                "ruleFieldTitle",
+                "Título"
+              ],
+              [
+                "ruleFieldKind",
+                "Tipo"
+              ],
+              [
+                "ruleFieldGenre",
+                "Género"
+              ],
+              [
+                "ruleFieldYear",
+                "Año"
+              ],
+              [
+                "ruleFieldRating",
+                "Valoración"
+              ],
+              [
+                "ruleFieldMarinerScore",
+                "Puntuación Mariner"
+              ],
+              [
+                "ruleFieldRuntime",
+                "Duración"
+              ],
+              [
+                "ruleFieldAdded",
+                "Fecha de añadido"
+              ],
+              [
+                "ruleFieldReleaseDate",
+                "Fecha de estreno"
+              ],
+              [
+                "ruleFieldAddedWithinDays",
+                "Añadido en los últimos"
+              ],
+              [
+                "ruleFieldContentRating",
+                "Clasificación de contenido"
+              ],
+              [
+                "ruleFieldLibrary",
+                "Biblioteca"
+              ],
+              [
+                "ruleFieldPerson",
+                "Persona"
+              ],
+              [
+                "ruleFieldCompany",
+                "Estudio"
+              ],
+              [
+                "ruleFieldNetwork",
+                "Cadena"
+              ],
+              [
+                "ruleFieldOriginalLanguage",
+                "Idioma"
+              ],
+              [
+                "ruleFieldCountry",
+                "País"
+              ],
+              [
+                "ruleFieldProviderScore",
+                "Puntuación del proveedor"
+              ],
+              [
+                "ruleFieldWatched",
+                "Visto"
+              ],
+              [
+                "ruleFieldUnmatched",
+                "Sin coincidencia"
+              ],
+              [
+                "operatorContains",
+                "contiene"
+              ],
+              [
+                "operatorIn",
+                "es alguno de"
+              ],
+              [
+                "operatorNotIn",
+                "no es ninguno de"
+              ],
+              [
+                "operatorEq",
+                "es"
+              ],
+              [
+                "operatorNotEq",
+                "no es"
+              ],
+              [
+                "operatorGt",
+                "es mayor que"
+              ],
+              [
+                "operatorGte",
+                "es al menos"
+              ],
+              [
+                "operatorLt",
+                "es menor que"
+              ],
+              [
+                "operatorLte",
+                "es como máximo"
+              ],
+              [
+                "ruleWatched",
+                "Visto"
+              ],
+              [
+                "ruleNotWatched",
+                "No visto"
+              ],
+              [
+                "ruleAddedFormat",
+                "Añadido en los últimos %d días"
+              ],
+              [
+                "ruleFieldSummaryFormat",
+                "%@ %@ %@"
+              ],
+              [
+                "ruleFieldValueFormat",
+                "%@ %@"
+              ],
+              [
+                "ruleConjunctionAnd",
+                "y"
+              ],
+              [
+                "ruleConjunctionOr",
+                "o"
+              ],
+              [
+                "ruleUnsupported",
+                "Regla no compatible"
+              ],
+              [
+                "scoreProviderTmdb",
+                "TMDb"
+              ],
+              [
+                "scoreProviderTvdb",
+                "TVDb"
+              ],
+              [
+                "scoreMetricUser",
+                "Valoración de usuarios"
+              ],
+              [
+                "scoreMetricPopularity",
+                "Popularidad"
+              ],
+              [
+                "scoreMetricCritic",
+                "Valoración de críticos"
+              ],
+              [
+                "sortTitle",
+                "Título"
+              ],
+              [
+                "sortAdded",
+                "Fecha de añadido"
+              ],
+              [
+                "sortUpdated",
+                "Actualizado recientemente"
+              ],
+              [
+                "sortYear",
+                "Año"
+              ],
+              [
+                "sortReleaseDate",
+                "Fecha de estreno"
+              ],
+              [
+                "sortRating",
+                "Valoración"
+              ],
+              [
+                "sortPopularity",
+                "Popularidad"
+              ],
+              [
+                "sortMarinerScore",
+                "Puntuación Mariner"
+              ],
+              [
+                "sortRuntime",
+                "Duración"
+              ],
+              [
+                "sortSize",
+                "Tamaño de archivo"
+              ],
+              [
+                "sortEpisodes",
+                "Número de episodios"
+              ],
+              [
+                "sortSeasons",
+                "Número de temporadas"
+              ],
+              [
+                "sortNextAir",
+                "Próxima emisión"
+              ],
+              [
+                "sortName",
+                "Nombre"
+              ],
+              [
+                "sortItemCount",
+                "Número de elementos"
+              ],
+              [
+                "sortAscending",
+                "Ascendente"
+              ],
+              [
+                "sortDescending",
+                "Descendente"
+              ],
+              [
+                "sortPrimary",
+                "Ordenar por"
+              ],
+              [
+                "sortThenBy",
+                "Luego por"
+              ],
+              [
+                "addTiebreaker",
+                "Añadir criterio de desempate"
+              ],
+              [
+                "removeSort",
+                "Quitar orden"
+              ],
+              [
+                "sortRatingHint",
+                "La valoración de la fuente coincidente (0–10): la puntuación de usuario de un solo proveedor. Usa la puntuación Mariner para comparar entre fuentes."
+              ],
+              [
+                "sortPopularityHint",
+                "Una puntuación de atención de 0 a 100 sobre lo conocida que es una obra, normalizada entre fuentes. No es una valoración."
+              ],
+              [
+                "sortMarinerScoreHint",
+                "Una puntuación de calidad de 0 a 100 combinada a partir de la valoración de cada fuente, ponderada por cuántos votos respalda cada una. Se rellena después de enriquecer una biblioteca."
               ]
             ]
           }
@@ -12800,7 +14940,7 @@
               ],
               [
                 "emptyMessage",
-                "Crea una lista inteligente en la aplicación web de Mariner y aparecerá aquí."
+                "Crea una lista inteligente para reunir títulos automáticamente de tu biblioteca."
               ],
               [
                 "couldNotLoad",
@@ -15640,6 +17780,434 @@
               [
                 "cancel",
                 "Cancelar"
+              ],
+              [
+                "countOne",
+                "1 coleção"
+              ],
+              [
+                "countMany",
+                "%d coleções"
+              ],
+              [
+                "newPlaylist",
+                "Nova playlist inteligente"
+              ],
+              [
+                "smart",
+                "Inteligente"
+              ],
+              [
+                "addTo",
+                "Adicionar"
+              ],
+              [
+                "noItemsTitle",
+                "Esta coleção está vazia"
+              ],
+              [
+                "noItemsBody",
+                "Os itens que você adicionar a esta coleção aparecerão aqui."
+              ],
+              [
+                "noMatchesTitle",
+                "Nenhum item corresponde a estas regras ainda"
+              ],
+              [
+                "removeItemFormat",
+                "Remover %@"
+              ],
+              [
+                "autoUpdating",
+                "Atualização automática"
+              ],
+              [
+                "autoUpdatingTooltip",
+                "Esta lista se atualiza conforme sua biblioteca muda"
+              ],
+              [
+                "matchesEverything",
+                "Corresponde a todos os itens"
+              ],
+              [
+                "newPlaylistTitle",
+                "Nova playlist inteligente"
+              ],
+              [
+                "editPlaylistTitle",
+                "Editar playlist inteligente"
+              ],
+              [
+                "builderHint",
+                "Escolha o que incluir. Sua playlist é atualizada automaticamente conforme sua biblioteca muda."
+              ],
+              [
+                "emptyRuleOptions",
+                "Ainda não há valores disponíveis para este filtro."
+              ],
+              [
+                "nameLabel",
+                "Nome"
+              ],
+              [
+                "matchAll",
+                "Corresponder a todas"
+              ],
+              [
+                "matchAny",
+                "Corresponder a qualquer"
+              ],
+              [
+                "addRule",
+                "Adicionar regra"
+              ],
+              [
+                "addGroup",
+                "Adicionar grupo"
+              ],
+              [
+                "removeGroup",
+                "Remover grupo"
+              ],
+              [
+                "savePlaylist",
+                "Salvar playlist"
+              ],
+              [
+                "editPlaylist",
+                "Editar"
+              ],
+              [
+                "saveFailed",
+                "Não foi possível salvar"
+              ],
+              [
+                "previewOne",
+                "1 título corresponde"
+              ],
+              [
+                "previewMany",
+                "%d títulos correspondem"
+              ],
+              [
+                "previewLoading",
+                "Verificando…"
+              ],
+              [
+                "previewFailed",
+                "Não foi possível pré-visualizar"
+              ],
+              [
+                "ruleFieldFormat",
+                "Campo da regra %d"
+              ],
+              [
+                "ruleOperatorFormat",
+                "Operador da regra %d"
+              ],
+              [
+                "ruleValueFormat",
+                "Valor da regra %d"
+              ],
+              [
+                "removeRuleFormat",
+                "Remover regra %d"
+              ],
+              [
+                "valuePlaceholder",
+                "Valor"
+              ],
+              [
+                "ruleGroupToggleFormat",
+                "Modo de correspondência do grupo %d"
+              ],
+              [
+                "ruleRootToggle",
+                "Modo de correspondência"
+              ],
+              [
+                "watchedYes",
+                "Sim"
+              ],
+              [
+                "watchedNo",
+                "Não"
+              ],
+              [
+                "personSearchPlaceholder",
+                "Pesquisar pessoas…"
+              ],
+              [
+                "removePerson",
+                "Remover pessoa"
+              ],
+              [
+                "removePersonFormat",
+                "Remover %@"
+              ],
+              [
+                "ruleFieldTitle",
+                "Título"
+              ],
+              [
+                "ruleFieldKind",
+                "Tipo"
+              ],
+              [
+                "ruleFieldGenre",
+                "Gênero"
+              ],
+              [
+                "ruleFieldYear",
+                "Ano"
+              ],
+              [
+                "ruleFieldRating",
+                "Avaliação"
+              ],
+              [
+                "ruleFieldMarinerScore",
+                "Pontuação Mariner"
+              ],
+              [
+                "ruleFieldRuntime",
+                "Duração"
+              ],
+              [
+                "ruleFieldAdded",
+                "Data de adição"
+              ],
+              [
+                "ruleFieldReleaseDate",
+                "Data de lançamento"
+              ],
+              [
+                "ruleFieldAddedWithinDays",
+                "Adicionado há"
+              ],
+              [
+                "ruleFieldContentRating",
+                "Classificação indicativa"
+              ],
+              [
+                "ruleFieldLibrary",
+                "Biblioteca"
+              ],
+              [
+                "ruleFieldPerson",
+                "Pessoa"
+              ],
+              [
+                "ruleFieldCompany",
+                "Estúdio"
+              ],
+              [
+                "ruleFieldNetwork",
+                "Emissora"
+              ],
+              [
+                "ruleFieldOriginalLanguage",
+                "Idioma"
+              ],
+              [
+                "ruleFieldCountry",
+                "País"
+              ],
+              [
+                "ruleFieldProviderScore",
+                "Pontuação do provedor"
+              ],
+              [
+                "ruleFieldWatched",
+                "Assistido"
+              ],
+              [
+                "ruleFieldUnmatched",
+                "Sem correspondência"
+              ],
+              [
+                "operatorContains",
+                "contém"
+              ],
+              [
+                "operatorIn",
+                "é qualquer um de"
+              ],
+              [
+                "operatorNotIn",
+                "não é nenhum de"
+              ],
+              [
+                "operatorEq",
+                "é"
+              ],
+              [
+                "operatorNotEq",
+                "não é"
+              ],
+              [
+                "operatorGt",
+                "maior que"
+              ],
+              [
+                "operatorGte",
+                "pelo menos"
+              ],
+              [
+                "operatorLt",
+                "menor que"
+              ],
+              [
+                "operatorLte",
+                "no máximo"
+              ],
+              [
+                "ruleWatched",
+                "Assistido"
+              ],
+              [
+                "ruleNotWatched",
+                "Não assistido"
+              ],
+              [
+                "ruleAddedFormat",
+                "Adicionado há %d dias"
+              ],
+              [
+                "ruleFieldSummaryFormat",
+                "%@ %@ %@"
+              ],
+              [
+                "ruleFieldValueFormat",
+                "%@ %@"
+              ],
+              [
+                "ruleConjunctionAnd",
+                "e"
+              ],
+              [
+                "ruleConjunctionOr",
+                "ou"
+              ],
+              [
+                "ruleUnsupported",
+                "Regra não suportada"
+              ],
+              [
+                "scoreProviderTmdb",
+                "TMDb"
+              ],
+              [
+                "scoreProviderTvdb",
+                "TVDb"
+              ],
+              [
+                "scoreMetricUser",
+                "Avaliação dos usuários"
+              ],
+              [
+                "scoreMetricPopularity",
+                "Popularidade"
+              ],
+              [
+                "scoreMetricCritic",
+                "Avaliação da crítica"
+              ],
+              [
+                "sortTitle",
+                "Título"
+              ],
+              [
+                "sortAdded",
+                "Data de adição"
+              ],
+              [
+                "sortUpdated",
+                "Atualizado recentemente"
+              ],
+              [
+                "sortYear",
+                "Ano"
+              ],
+              [
+                "sortReleaseDate",
+                "Data de lançamento"
+              ],
+              [
+                "sortRating",
+                "Avaliação"
+              ],
+              [
+                "sortPopularity",
+                "Popularidade"
+              ],
+              [
+                "sortMarinerScore",
+                "Pontuação Mariner"
+              ],
+              [
+                "sortRuntime",
+                "Duração"
+              ],
+              [
+                "sortSize",
+                "Tamanho do arquivo"
+              ],
+              [
+                "sortEpisodes",
+                "Número de episódios"
+              ],
+              [
+                "sortSeasons",
+                "Número de temporadas"
+              ],
+              [
+                "sortNextAir",
+                "Próxima data de exibição"
+              ],
+              [
+                "sortName",
+                "Nome"
+              ],
+              [
+                "sortItemCount",
+                "Número de itens"
+              ],
+              [
+                "sortAscending",
+                "Crescente"
+              ],
+              [
+                "sortDescending",
+                "Decrescente"
+              ],
+              [
+                "sortPrimary",
+                "Ordenar por"
+              ],
+              [
+                "sortThenBy",
+                "Depois por"
+              ],
+              [
+                "addTiebreaker",
+                "Adicionar critério de desempate"
+              ],
+              [
+                "removeSort",
+                "Remover ordenação"
+              ],
+              [
+                "sortRatingHint",
+                "A avaliação da fonte correspondente (0–10): a nota dos usuários de um único provedor. Use a Pontuação Mariner para comparar entre fontes."
+              ],
+              [
+                "sortPopularityHint",
+                "Uma pontuação de atenção de 0 a 100 que indica o quão conhecido um título é, normalizada entre as fontes. Não é uma avaliação."
+              ],
+              [
+                "sortMarinerScoreHint",
+                "Uma pontuação de qualidade de 0 a 100 combinada a partir das avaliações de todas as fontes, ponderada pelo número de votos de cada uma. É preenchida após o enriquecimento da biblioteca."
               ]
             ]
           }
@@ -15747,7 +18315,7 @@
               ],
               [
                 "emptyMessage",
-                "Crie uma lista inteligente no aplicativo web do Mariner e ela aparecerá aqui."
+                "Crie uma playlist inteligente para reunir títulos automaticamente da sua biblioteca."
               ],
               [
                 "couldNotLoad",

@@ -6,6 +6,7 @@ import Observation
 @Observable
 public final class SmartPlaylistsStore {
     public private(set) var playlists: [SmartPlaylist] = []
+    public private(set) var hasLoaded = false
 
     private enum Mutation {
         case save(SmartPlaylist)
@@ -37,6 +38,7 @@ public final class SmartPlaylistsStore {
                 apply(mutation, to: &merged)
             }
             playlists = merged
+            hasLoaded = true
         }
     }
 

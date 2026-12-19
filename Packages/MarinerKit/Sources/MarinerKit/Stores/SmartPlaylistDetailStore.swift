@@ -2,7 +2,8 @@ import Foundation
 import Observation
 
 /// Paginated smart playlist results plus the playlist metadata needed by the
-/// detail screen's edit/delete actions.
+/// detail screen's edit/delete actions. Failed refreshes and page loads keep
+/// the current results and metadata visible.
 @MainActor
 @Observable
 public final class SmartPlaylistDetailStore {
@@ -10,12 +11,15 @@ public final class SmartPlaylistDetailStore {
     public private(set) var playlist: SmartPlaylist?
     public private(set) var items: [LibraryEntry] = []
     public private(set) var total = 0
+    public private(set) var hasLoaded = false
 
     private var loadState = StoreLoadState()
     private var pagination = StorePagination()
     public var isLoading: Bool { loadState.isLoading }
     public var isLoadingMore: Bool { loadState.isLoadingMore }
     public var errorMessage: String? { loadState.errorMessage ?? loadState.loadMoreError }
+    public var loadError: String? { loadState.errorMessage }
+    public var loadMoreError: String? { loadState.loadMoreError }
     public var authExpired: Bool { loadState.authExpired }
 
     public init(playlistId: String) {
@@ -37,6 +41,7 @@ public final class SmartPlaylistDetailStore {
         total = page.total
         pagination.replace(count: items.count, total: total)
         playlist = allPlaylists.first { $0.id == playlistId }
+        hasLoaded = true
     }
 
     public func loadMore(client: MarinerClient) async {

@@ -21,6 +21,8 @@ struct BrowseGridView<Header: View>: View {
     let onDelete: (() -> Void)?
     let header: Header
     let showsHeader: Bool
+    let emptyTitle: String?
+    let emptyMessage: String?
     @Environment(SessionStore.self) private var session
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.marinerLayout) private var layout
@@ -38,6 +40,8 @@ struct BrowseGridView<Header: View>: View {
         showsHeader: Bool = false,
         onRemoveEntry: ((LibraryEntry) async -> Void)? = nil,
         onDelete: (() -> Void)? = nil,
+        emptyTitle: String? = nil,
+        emptyMessage: String? = nil,
         @ViewBuilder header: () -> Header
     ) {
         self.scope = scope
@@ -47,6 +51,8 @@ struct BrowseGridView<Header: View>: View {
         self.countStyle = countStyle
         self.onRemoveEntry = onRemoveEntry
         self.onDelete = onDelete
+        self.emptyTitle = emptyTitle
+        self.emptyMessage = emptyMessage
         self.header = header()
         self.showsHeader = showsHeader
         _store = State(initialValue: BrowseStore(
@@ -64,7 +70,9 @@ struct BrowseGridView<Header: View>: View {
         section: LibrarySection? = nil,
         countStyle: BrowseCountStyle = .items,
         onRemoveEntry: ((LibraryEntry) async -> Void)? = nil,
-        onDelete: (() -> Void)? = nil
+        onDelete: (() -> Void)? = nil,
+        emptyTitle: String? = nil,
+        emptyMessage: String? = nil
     ) where Header == EmptyView {
         self.init(
             scope: scope,
@@ -75,6 +83,8 @@ struct BrowseGridView<Header: View>: View {
             countStyle: countStyle,
             onRemoveEntry: onRemoveEntry,
             onDelete: onDelete,
+            emptyTitle: emptyTitle,
+            emptyMessage: emptyMessage,
             header: { EmptyView() }
         )
     }
@@ -184,8 +194,8 @@ struct BrowseGridView<Header: View>: View {
             )
         case .empty:
             MarinerMessageView(
-                title: strings.browse.nothingTitle,
-                message: strings.browse.nothingMessage
+                title: emptyTitle ?? strings.browse.nothingTitle,
+                message: emptyMessage ?? strings.browse.nothingMessage
             )
         case .populated:
             populatedContent
@@ -305,7 +315,7 @@ struct BrowseGridView<Header: View>: View {
                 .frame(width: 44, height: 44)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(strings.collections.remove)
+        .accessibilityLabel(strings.removeItemLabel(entry.posterCardData(in: strings).title))
     }
 
     private enum FilterChipKind {
@@ -352,7 +362,7 @@ struct BrowseGridView<Header: View>: View {
     }
 }
 
-private struct BrowseListRow: View {
+struct BrowseListRow: View {
     let data: PosterCardData
     let client: MarinerClient
     @Environment(\.marinerLayout) private var layout

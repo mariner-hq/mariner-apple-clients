@@ -48,6 +48,7 @@
 		84F0921A810744E7AD71CA72 /* PlayerModelOfflineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 71EBE3A0C0FB8E614FFFBE08 /* PlayerModelOfflineTests.swift */; };
 		8FFCEB37F464384C4B126120 /* SnapshotRegressionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B074D2D6A7B038CC655E5B1 /* SnapshotRegressionTests.swift */; };
 		9165ACEA0DD9CC1E1D210063 /* PlayerModelTracks.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7A4FE3FE82AD0BD1F3A720D /* PlayerModelTracks.swift */; };
+		923747395F1270BCF0D8A567 /* SmartPlaylistRuleFields.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC10A8B6C759A0C1BA68D559 /* SmartPlaylistRuleFields.swift */; };
 		95AEFF62298CE3D1C94D49DC /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = FA25B3A6E46CBF5A5C1A25EC /* PrivacyInfo.xcprivacy */; };
 		96477A8FE37954CDD25818C0 /* GenresView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 70D3E34DD9E8B8D027E94521 /* GenresView.swift */; };
 		967D58C34D9FA9873E558A43 /* AccountDevicesCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = E40DFD4E1EA58E66BD1B01DD /* AccountDevicesCard.swift */; };
@@ -198,6 +199,7 @@
 		F50CA05FB5D87A85F1FD7531 /* EasyReadingModifier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EasyReadingModifier.swift; sourceTree = "<group>"; };
 		F7DAD9FDCB0B9C935E59C72A /* LibrariesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibrariesView.swift; sourceTree = "<group>"; };
 		FA25B3A6E46CBF5A5C1A25EC /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		FC10A8B6C759A0C1BA68D559 /* SmartPlaylistRuleFields.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SmartPlaylistRuleFields.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -490,6 +492,7 @@
 				4564E245EA48907C58029C66 /* CollectionDetailView.swift */,
 				C1D9B0196EF6B2C4A9010624 /* CollectionsView.swift */,
 				A7AC031F651267512F465A38 /* SmartPlaylistEditorView.swift */,
+				FC10A8B6C759A0C1BA68D559 /* SmartPlaylistRuleFields.swift */,
 				CFD815BB2B40F6F14969D328 /* SmartPlaylistsView.swift */,
 			);
 			path = Collections;
@@ -721,6 +724,7 @@
 				A7B3B8C79F3486BD442A697D /* SeasonDetailView.swift in Sources */,
 				DF33DD1BA7BA3EA2C06F7516 /* ShowDetailView.swift in Sources */,
 				E829AA19D164A653BCCB1257 /* SmartPlaylistEditorView.swift in Sources */,
+				923747395F1270BCF0D8A567 /* SmartPlaylistRuleFields.swift in Sources */,
 				A9EAE9B0EDDD1DFEBE2DC552 /* SmartPlaylistsView.swift in Sources */,
 				29FE74DA870A4698FFD474D0 /* SubtitleManagementRows.swift in Sources */,
 				B45CEB0C57BC4A65CFC72D45 /* SubtitleManagementSheet.swift in Sources */,
