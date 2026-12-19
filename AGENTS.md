@@ -148,6 +148,12 @@ Commands:
 - User-facing strings: keep them in the existing screens for now; a shared
   strings/i18n boundary and the server's locale bundles are a planned ADR
   milestone -- do not scatter hardcoded strings into shared `MarinerKit` models.
+- Localization: edit `Packages/MarinerKit/Localization/catalog.json` (all six
+  locales) and run `python3 scripts/localization/generate.py`. The
+  `AppStrings` type declarations, locale catalogues and section constants are
+  generated; never hand-edit generated `AppStrings*.swift` files. Hand-written
+  helpers live in `AppStringsFormatting.swift` or feature `AppStrings*.swift`
+  extensions.
 - No em dashes (ADR-009). Never use U+2014 or its HTML/numeric entity in code,
   comments, docs, scripts or templates anywhere in the repository. Use commas,
   colons, parentheses or `--` instead.
