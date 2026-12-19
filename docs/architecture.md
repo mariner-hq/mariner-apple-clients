@@ -181,6 +181,23 @@ Decisions behind this layout are recorded in `.agents/decisions/` (read the
   injects its bundle `CFBundleShortVersionString` through
   `MarinerClient.userAgent(version:)` when creating `SessionStore`, so request
   headers follow app releases while the shared package default stays `0.1`.
+- **Viewer realtime hints.** `SSEFrameParser` owns the shared bounded SSE
+  framing (LF/CRLF/lone CR, multiline data, `event:` fields, comments, bounded
+  line and event bytes, malformed/oversized frame discard) used by both
+  `PartySSEParser` and `MarinerClient.viewerEventStream()`. The viewer stream
+  is bearer-authenticated on `GET /api/v1/events`, maps 401 to session expiry
+  and 503 to `.unavailable(retryAfterSeconds:)`, drops malformed payloads and
+  reports the server's lagged `error` frame. `ViewerEventStream` reconnects
+  with bounded exponential backoff plus jitter, honors `Retry-After`, stops on
+  401 and marks unavailable when attempts are spent. `ViewerEventCoordinator`
+  runs one connection per signed-in shell only while the scene is active,
+  refreshes authoritative snapshots on reconnect (never on the initial open)
+  and routes invalidation hints through coalesced trailing refreshes:
+  `download.updated` to `DownloadsStore`, party presence to loaded eligible
+  `PartyDiscoveryStore`, scan and completed enrichment to a loaded `HomeStore`,
+  low-frequency activity events to a loaded `ActivityStore`, and
+  `session.revoked` to loaded devices. Unloaded stores are never fetched by
+  hints, and existing REST polling remains the fallback.
 
 ## Server contract used by the scaffold
 
@@ -213,6 +230,7 @@ Decisions behind this layout are recorded in `.agents/decisions/` (read the
 | `POST /api/v1/browse` `filter` | recursive clause/group filter tree built from browse filter chips |
 | `/api/v1/collections` + `/{id}` + `/{id}/items` | viewer collections CRUD and membership; collection items reuse browse scope |
 | `GET /api/v1/activity-feed` | paginated viewer activity entries |
+| `GET /api/v1/events` | bearer viewer-scoped SSE invalidation hints (`download.updated`, party presence, scan/enrichment, activity and admin events); 401, 503 with `Retry-After` |
 | `PUT /api/v1/me/profile` + `PUT /api/v1/me/password` | display-name update preserving avatar, and self-service password change |
 | `POST /api/v1/auth/pin-override` | session-scoped parental PIN unlock; wrong PIN mapped as credential error, never session expiry |
 | theme `layout.navSet` / profile kind | full tabs for standard profiles, simplified Home/Libraries/Favorites/Account tabs for kid/simple navigation |

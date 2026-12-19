@@ -224,6 +224,13 @@ public final class PartyDiscoveryStore {
         await awaitRefresh(active)
     }
 
+    /// Refreshes only a bound, already-loaded, live-auth discovery snapshot.
+    /// Realtime hints never start polling or bind a new account.
+    public func refreshIfLoaded(client: MarinerClient) async {
+        guard hasLoaded, !authExpired, !Task.isCancelled, isBound(to: client) else { return }
+        await refresh(client: client)
+    }
+
     /// Updates the snapshot from a real server response (for example the
     /// deduped room returned by create). Stale refreshes are cancelled and
     /// ignored, duplicate rows for the same item are replaced by the truthful

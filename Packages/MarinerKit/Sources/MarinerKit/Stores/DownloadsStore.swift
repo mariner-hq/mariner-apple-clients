@@ -30,6 +30,8 @@ public final class DownloadsStore {
     /// resume playback matches online resume semantics.
     private static let offlineResumeFloor = 0.05
     private static let offlineResumeCompletion = 0.95
+    @ObservationIgnored private var pendingEventRefresh = false
+    @ObservationIgnored private var syncWaiters: [UUID: CheckedContinuation<Void, Never>] = [:]
     @ObservationIgnored private var monitorTask: Task<Void, Never>?
     @ObservationIgnored private var restoration: Task<[OfflineCopy], Error>?
     @ObservationIgnored private var restored = false
@@ -98,10 +100,12 @@ public final class DownloadsStore {
         remote.removeAll()
         copies.removeAll()
         publish()
+        pendingEventRefresh = false
         isLoading = false
         isRefreshing = false
         errorMessage = nil
         authExpired = false
+        resumeSyncWaiters()
         Task { [repository] in await repository.close() }
     }
 
@@ -267,11 +271,53 @@ public final class DownloadsStore {
         await synchronize(client, refreshing: true)
     }
 
+    /// Authoritative refresh driven by realtime hints and stream reconnects.
+    /// A hint arriving while a refresh (for example active-download polling) is
+    /// already in flight waits and runs one trailing follow-up, preserving rows
+    /// and errors through the normal refresh path.
+    public func refreshIfActive(client: MarinerClient) async {
+        repeat {
+            guard !isInvalidated, !authExpired, !Task.isCancelled else { return }
+            if isLoading || isRefreshing {
+                pendingEventRefresh = true
+                await waitForSyncIdle()
+            } else {
+                pendingEventRefresh = false
+                await synchronize(client, refreshing: true)
+            }
+        } while pendingEventRefresh && !isInvalidated && !authExpired && !Task.isCancelled
+    }
+
+    private func waitForSyncIdle() async {
+        guard isLoading || isRefreshing else { return }
+        let waiter = UUID()
+        await withCheckedContinuation { continuation in
+            if isLoading || isRefreshing {
+                syncWaiters[waiter] = continuation
+            } else {
+                continuation.resume()
+            }
+        }
+    }
+
+    private func resumeSyncWaiters() {
+        guard !syncWaiters.isEmpty else { return }
+        let waiting = syncWaiters
+        syncWaiters.removeAll()
+        for continuation in waiting.values {
+            continuation.resume()
+        }
+    }
+
     private func synchronize(_ client: MarinerClient, refreshing: Bool) async {
         guard !isInvalidated, !isLoading, !isRefreshing else { return }
         isLoading = !refreshing
         isRefreshing = refreshing
-        defer { isLoading = false; isRefreshing = false }
+        defer {
+            isLoading = false
+            isRefreshing = false
+            resumeSyncWaiters()
+        }
         errorMessage = nil
         await restoreLocalCopies()
         let version = revision

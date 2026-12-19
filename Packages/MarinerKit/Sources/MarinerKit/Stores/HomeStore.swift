@@ -45,4 +45,11 @@ public final class HomeStore {
     public func refresh(client: MarinerClient) async {
         await load(client: client, force: true)
     }
+
+    /// Refreshes only a feed that has already loaded. Realtime hints must not
+    /// create the first Home request or replace the initial loading state.
+    public func refreshIfLoaded(client: MarinerClient) async {
+        guard case .loaded = state, !authExpired, !Task.isCancelled else { return }
+        await refresh(client: client)
+    }
 }

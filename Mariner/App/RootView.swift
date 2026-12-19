@@ -56,11 +56,14 @@ struct MainTabView: View {
     @Environment(SessionStore.self) private var store
     @Environment(ThemeStore.self) private var theme
     @Environment(LanguageStore.self) private var language
+    @Environment(\.scenePhase) private var scenePhase
     @MarinerStrings private var strings
     @State private var home = HomeStore()
     @State private var onboarding = OnboardingStore()
     @State private var activity = ActivityStore()
+    @State private var devices = DevicesStore()
     @State private var partyDiscovery: PartyDiscoveryStore
+    @State private var viewerEvents: ViewerEventCoordinator?
     let downloads: DownloadsStore
     @AppStorage("mariner.selectedTab") private var selectedTab = 0
 
@@ -72,6 +75,10 @@ struct MainTabView: View {
 
     private var navSet: MarinerNavSet {
         theme.navigationSet(profileKind: session.user.profile.kind)
+    }
+
+    private var viewerEventsActive: Bool {
+        scenePhase == .active && store.isCurrent(session.client)
     }
 
     var body: some View {
@@ -117,8 +124,34 @@ struct MainTabView: View {
         .environment(\.viewerNavigation, navSet)
         .environment(home)
         .environment(activity)
+        .environment(devices)
         .environment(downloads)
         .environment(partyDiscovery)
+        .task(id: viewerEventsActive) {
+            guard viewerEventsActive else {
+                viewerEvents?.stop()
+                return
+            }
+            let coordinator = viewerEvents ?? ViewerEventCoordinator(
+                client: session.client,
+                downloads: downloads,
+                home: home,
+                activity: activity,
+                partyDiscovery: partyDiscovery,
+                devices: devices,
+                isPartyEligible: {
+                    navSet == .full && theme.layout.hero.showsSpotlight
+                },
+                onUnauthorized: {
+                    store.handleUnauthorized(for: session.client)
+                }
+            )
+            viewerEvents = coordinator
+            coordinator.start()
+        }
+        .onDisappear {
+            viewerEvents?.stop()
+        }
         .task {
             await home.load(client: session.client)
         }
@@ -155,6 +188,12 @@ struct MainTabView: View {
             if expired { store.handleUnauthorized(for: session.client) }
         }
         .onChange(of: onboarding.authExpired) { _, expired in
+            if expired { store.handleUnauthorized(for: session.client) }
+        }
+        .onChange(of: activity.authExpired, initial: true) { _, expired in
+            if expired { store.handleUnauthorized(for: session.client) }
+        }
+        .onChange(of: devices.authExpired, initial: true) { _, expired in
             if expired { store.handleUnauthorized(for: session.client) }
         }
         .onChange(of: partyDiscovery.authExpired, initial: true) { _, expired in

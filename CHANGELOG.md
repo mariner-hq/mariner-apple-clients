@@ -57,6 +57,9 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Collections: list, create, rename, delete, browse grid and an add-to-collection
   sheet with membership toggle from item detail.
 - Activity feed page with paginated library, playback and account events.
+- Viewer-scoped realtime event stream with shared bounded SSE framing,
+  reconnect backoff and coalesced live refresh parity for downloads, Home,
+  Activity, party discovery and devices.
 - Account editing: display-name update, self-service password change, a
   watch-stats summary card, Easy Reading toggle and a device list with revoke.
 - Meta pages: About & Credits, Roadmap and Donate.
