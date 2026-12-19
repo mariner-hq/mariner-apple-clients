@@ -37,6 +37,8 @@ struct PartyLobbyView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var store = PartiesStore()
     @State private var showJoinLiveConfirm = false
+    @State private var lastItemId: String?
+    @State private var membershipLost = false
 
     private var presentation: PartyLobbyPresentation {
         PartyLobbyPresentation(
@@ -51,7 +53,14 @@ struct PartyLobbyView: View {
     }
 
     private var isMember: Bool {
-        store.detail?.seat(for: myUserId) != nil
+        guard !myUserId.isEmpty else { return false }
+        return store.detail?.seat(for: myUserId) != nil
+    }
+
+    /// A live lobby hub polls without opening the SSE, so viewing the room
+    /// hub does not arm the seat as watching.
+    private var shouldStream: Bool {
+        isMember && store.detail?.isLive != true
     }
 
     var body: some View {
@@ -66,9 +75,8 @@ struct PartyLobbyView: View {
         .task(id: partyId) {
             await store.loadDetail(id: partyId, client: client)
             guard !Task.isCancelled else { return }
-            if store.detail?.seat(for: myUserId) != nil {
-                store.startStream(id: partyId, viewerId: myUserId, client: client)
-            }
+            lastItemId = store.detail?.itemId ?? lastItemId
+            syncStream()
             while !Task.isCancelled && store.endedReason == nil {
                 do {
                     try await Task.sleep(for: .seconds(2))
@@ -78,33 +86,56 @@ struct PartyLobbyView: View {
                 guard !Task.isCancelled, store.endedReason == nil else { return }
                 if store.detail != nil && !store.isStreaming && !store.isLoading {
                     await store.refreshDetail(id: partyId, client: client)
+                    lastItemId = store.detail?.itemId ?? lastItemId
                 }
             }
         }
-        .onChange(of: isMember) { _, member in
+        .onChange(of: shouldStream) { _, _ in
+            syncStream()
+        }
+        .onChange(of: isMember) { wasMember, member in
             if member {
-                store.startStream(id: partyId, viewerId: myUserId, client: client)
-            } else {
-                store.stopStream()
+                membershipLost = false
+            } else if wasMember {
+                membershipLost = true
             }
         }
-        .onDisappear {
-            store.stopStream()
+        .onChange(of: store.detail?.itemId) { _, itemId in
+            if let itemId { lastItemId = itemId }
         }
         .onChange(of: store.authExpired) { _, expired in
             if expired { session.handleUnauthorized(for: client) }
         }
-        .confirmationDialog(
-            strings.party.joinLiveTitle,
-            isPresented: $showJoinLiveConfirm,
-            titleVisibility: .visible
-        ) {
-            Button(strings.party.joinLive) {
-                Task { await store.join(id: partyId, client: client) }
-            }
-            Button(strings.party.leave, role: .cancel) {}
-        } message: {
-            Text(strings.party.joinLiveBody)
+        .onDisappear {
+            store.stopStream()
+        }
+        .sheet(isPresented: $showJoinLiveConfirm) {
+            JoinLiveConfirmationSheet(
+                isBusy: store.isActing,
+                errorMessage: store.actionError,
+                cancel: {
+                    guard !store.isActing else { return }
+                    showJoinLiveConfirm = false
+                },
+                confirm: {
+                    Task {
+                        await store.join(id: partyId, client: client)
+                        if store.detail?.seat(for: myUserId) != nil
+                            || store.endedReason != nil
+                            || store.authExpired {
+                            showJoinLiveConfirm = false
+                        }
+                    }
+                }
+            )
+        }
+    }
+
+    private func syncStream() {
+        if shouldStream {
+            store.startStream(id: partyId, viewerId: myUserId, client: client)
+        } else if store.isStreaming {
+            store.stopStream()
         }
     }
 
@@ -112,10 +143,7 @@ struct PartyLobbyView: View {
     private var content: some View {
         switch presentation {
         case .ended:
-            MarinerMessageView(
-                title: strings.party.partyEnded,
-                message: strings.party.endedNote
-            )
+            endedState
         case let .failed(message):
             MarinerMessageView(
                 title: strings.party.couldNotLoad,
@@ -128,6 +156,22 @@ struct PartyLobbyView: View {
         case .lobby:
             if let detail = store.detail {
                 lobby(detail)
+            }
+        }
+    }
+
+    private var endedState: some View {
+        VStack(spacing: 0) {
+            MarinerMessageView(
+                title: strings.party.partyEnded,
+                message: strings.party.endedNote
+            )
+            if let lastItemId {
+                NavigationLink(value: AppRoute.item(lastItemId)) {
+                    Text(strings.party.backToTitle)
+                }
+                .buttonStyle(SecondaryButtonStyle())
+                .padding(.horizontal, 32)
             }
         }
     }
@@ -146,10 +190,8 @@ struct PartyLobbyView: View {
     private func lobby(_ detail: PartyDetail) -> some View {
         let mySeat = detail.seat(for: myUserId)
         let isMember = mySeat != nil
-        let presentSeats = detail.seats.filter { $0.connected || $0.userId == myUserId }
-        let readyCount = presentSeats.filter(\.ready).count
-        let presentCount = presentSeats.count
-        let everyoneReady = presentCount >= 2 && readyCount == presentCount
+        let gate = PartyPresence.readyGate(seats: detail.seats, viewerId: myUserId)
+        let watching = PartyPresence.watchingCount(seats: detail.seats)
 
         VStack(alignment: .leading, spacing: 18) {
             HStack(alignment: .top, spacing: 14) {
@@ -165,9 +207,18 @@ struct PartyLobbyView: View {
                         .font(MarinerTypography.sectionTitle)
                         .foregroundStyle(MarinerPalette.textFoam)
                         .fixedSize(horizontal: false, vertical: true)
-                    Text(strings.partyStartedBy(detail.createdBy.displayName))
-                        .font(.caption)
-                        .foregroundStyle(MarinerPalette.textMuted)
+                    HStack(spacing: 8) {
+                        PartyAvatarView(
+                            name: detail.createdBy.displayName,
+                            avatarKey: detail.createdBy.avatarKey,
+                            client: client,
+                            size: 28
+                        )
+                        Text(strings.partyStartedBy(detail.createdBy.displayName))
+                            .font(.caption)
+                            .foregroundStyle(MarinerPalette.textMuted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     HStack(spacing: 8) {
                         Text(detail.isLive ? strings.party.live : strings.party.lobby)
                             .font(.caption2.weight(.bold))
@@ -182,7 +233,6 @@ struct PartyLobbyView: View {
                                 )
                             )
                         if isMember {
-                            let watching = detail.seats.filter(\.connected).count
                             Text(strings.partyWatching(watching))
                                 .font(.caption)
                                 .foregroundStyle(MarinerPalette.textMuted)
@@ -192,6 +242,10 @@ struct PartyLobbyView: View {
                 Spacer(minLength: 0)
             }
 
+            if membershipLost && !isMember {
+                noticeRow(strings.party.notAMember, symbol: "person.crop.circle.badge.exclamationmark")
+            }
+
             VStack(spacing: 8) {
                 ForEach(detail.seats) { seat in
                     seatRow(seat, isMe: seat.userId == myUserId, isLive: detail.isLive)
@@ -199,17 +253,15 @@ struct PartyLobbyView: View {
             }
 
             if let actionError = store.actionError {
-                Text(actionError)
-                    .font(.footnote)
-                    .foregroundStyle(MarinerPalette.error)
+                noticeRow(actionError, symbol: "exclamationmark.triangle.fill", tint: MarinerPalette.error)
             }
 
             if isMember && !detail.isLive {
                 VStack(spacing: 10) {
                     Text(
-                        everyoneReady
+                        gate.everyoneReady
                             ? strings.party.everyoneReady
-                            : strings.partySeatsReady(readyCount, presentCount)
+                            : strings.partySeatsReady(gate.readyCount, gate.presentCount)
                     )
                     .font(.caption)
                     .foregroundStyle(MarinerPalette.textMuted)
@@ -222,6 +274,7 @@ struct PartyLobbyView: View {
                         } label: {
                             HStack(spacing: 6) {
                                 Image(systemName: mySeat.ready ? "checkmark" : "hand.raised.fill")
+                                    .accessibilityHidden(true)
                                 Text(mySeat.ready ? strings.party.ready : strings.party.markReady)
                             }
                         }
@@ -232,16 +285,23 @@ struct PartyLobbyView: View {
                     Button {
                         Task { await store.start(id: partyId, client: client) }
                     } label: {
-                        Text(strings.party.startWatching)
+                        HStack(spacing: 8) {
+                            if store.isActing {
+                                ProgressView()
+                                    .controlSize(.small)
+                                    .tint(MarinerPalette.onPrimary)
+                            }
+                            Text(strings.party.startWatching)
+                        }
                     }
                     .buttonStyle(PrimaryButtonStyle())
-                    .disabled(store.isActing || !everyoneReady)
+                    .disabled(store.isActing || !gate.everyoneReady)
 
-                    if presentCount < 2 {
+                    if gate.presentCount < 2 {
                         Text(strings.party.waitingForOthers)
                             .font(.caption)
                             .foregroundStyle(MarinerPalette.textMuted)
-                    } else if !everyoneReady {
+                    } else if !gate.everyoneReady {
                         Text(strings.party.waitingForReady)
                             .font(.caption)
                             .foregroundStyle(MarinerPalette.textMuted)
@@ -260,6 +320,7 @@ struct PartyLobbyView: View {
                     NavigationLink(value: AppRoute.partyPlayer(id: partyId)) {
                         HStack(spacing: 8) {
                             Image(systemName: "play.fill")
+                                .accessibilityHidden(true)
                             Text(strings.party.backToWatching)
                         }
                         .font(MarinerTypography.bodySemibold)
@@ -282,13 +343,21 @@ struct PartyLobbyView: View {
             if !isMember {
                 Button {
                     if detail.isLive {
+                        store.clearActionError()
                         showJoinLiveConfirm = true
                     } else {
                         Task { await store.join(id: partyId, client: client) }
                     }
                 } label: {
                     HStack(spacing: 8) {
-                        Image(systemName: "person.badge.plus")
+                        if store.isActing {
+                            ProgressView()
+                                .controlSize(.small)
+                                .tint(MarinerPalette.onPrimary)
+                        } else {
+                            Image(systemName: "person.badge.plus")
+                                .accessibilityHidden(true)
+                        }
                         Text(strings.party.join)
                     }
                 }
@@ -298,30 +367,70 @@ struct PartyLobbyView: View {
         }
     }
 
+    private func noticeRow(
+        _ text: String,
+        symbol: String,
+        tint: Color = MarinerPalette.warning
+    ) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: symbol)
+                .font(MarinerTypography.footnoteSemibold)
+                .foregroundStyle(tint)
+                .accessibilityHidden(true)
+            Text(text)
+                .font(MarinerTypography.footnote)
+                .foregroundStyle(MarinerPalette.textFoam)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(MarinerSpacing.md)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
+                .fill(tint.opacity(0.12))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
+                .stroke(tint.opacity(0.4), lineWidth: 1)
+        )
+        .accessibilityElement(children: .combine)
+    }
+
     private func seatRow(_ seat: PartySeat, isMe: Bool, isLive: Bool) -> some View {
-        let present = seat.connected || isMe
-        return HStack(spacing: 10) {
+        let present = PartyPresence.isPresent(seat, viewerId: myUserId)
+        return HStack(spacing: 12) {
+            PartyAvatarView(
+                name: seat.displayName,
+                avatarKey: seat.avatarKey,
+                client: client,
+                size: 38
+            )
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 5) {
                     Text(seat.displayName)
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(MarinerPalette.textFoam)
-                        .lineLimit(1)
+                        .fixedSize(horizontal: false, vertical: true)
                     if isMe {
                         Text("(\(strings.party.you))")
                             .font(.caption)
                             .foregroundStyle(MarinerPalette.textMuted)
                     }
                 }
-                Text(present ? strings.party.online : strings.party.away)
-                    .font(.caption2)
-                    .foregroundStyle(present ? MarinerPalette.accent : MarinerPalette.warning)
+                HStack(spacing: 4) {
+                    Image(systemName: present ? "dot.radiowaves.left.and.right" : "moon.fill")
+                        .font(.caption2)
+                        .accessibilityHidden(true)
+                    Text(present ? strings.party.online : strings.party.away)
+                        .font(.caption2)
+                }
+                .foregroundStyle(present ? MarinerPalette.accent : MarinerPalette.warning)
             }
             Spacer(minLength: 8)
             if !isLive {
                 HStack(spacing: 4) {
                     Image(systemName: seat.ready ? "checkmark.circle.fill" : "clock")
                         .font(.caption)
+                        .accessibilityHidden(true)
                     Text(seat.ready ? strings.party.ready : strings.party.waiting)
                         .font(.caption)
                 }
@@ -338,5 +447,76 @@ struct PartyLobbyView: View {
                 .stroke(MarinerPalette.outlineVariant.opacity(0.35), lineWidth: 1)
         )
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// Confirmation for joining an already-live room. Stays open with its typed
+/// error while the join request fails, and disables dismissal while in flight.
+private struct JoinLiveConfirmationSheet: View {
+    @MarinerStrings private var strings
+    @Environment(\.marinerLayout) private var layout
+    let isBusy: Bool
+    let errorMessage: String?
+    let cancel: () -> Void
+    let confirm: () -> Void
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: layout.density.detailSpacing) {
+                    Text(strings.party.joinLiveBody)
+                        .font(MarinerTypography.body)
+                        .foregroundStyle(MarinerPalette.textFoam)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let errorMessage {
+                        HStack(alignment: .top, spacing: 8) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .foregroundStyle(MarinerPalette.error)
+                                .accessibilityHidden(true)
+                            Text(errorMessage)
+                                .font(MarinerTypography.footnote)
+                                .foregroundStyle(MarinerPalette.error)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .accessibilityElement(children: .combine)
+                    }
+                    Button {
+                        confirm()
+                    } label: {
+                        HStack(spacing: 8) {
+                            if isBusy {
+                                ProgressView()
+                                    .controlSize(.small)
+                                    .tint(MarinerPalette.onPrimary)
+                            }
+                            Text(strings.party.joinLive)
+                        }
+                    }
+                    .buttonStyle(PrimaryButtonStyle())
+                    .disabled(isBusy)
+                    Button {
+                        cancel()
+                    } label: {
+                        Text(strings.party.cancel)
+                    }
+                    .buttonStyle(SecondaryButtonStyle())
+                    .frame(maxWidth: .infinity)
+                    .disabled(isBusy)
+                }
+                .padding(layout.density.screenMargin)
+            }
+            .marinerScreenBackground()
+            .navigationTitle(strings.party.joinLiveTitle)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(strings.party.cancel) { cancel() }
+                        .disabled(isBusy)
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+        .interactiveDismissDisabled(isBusy)
     }
 }

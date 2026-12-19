@@ -10,9 +10,14 @@ struct PartyLivePlayerView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(SessionStore.self) private var session
     @Environment(\.marinerLayout) private var layout
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var model: PartyLivePlayerModel
     @State private var pip = PictureInPictureController()
     @State private var showChat = false
+    @State private var showSettings = false
+    @State private var showLeaveConfirm = false
+    @State private var isLeaving = false
+    @State private var scrubValue: Double?
 
     init(partyId: String, client: MarinerClient) {
         self.partyId = partyId
@@ -40,7 +45,7 @@ struct PartyLivePlayerView: View {
                 if model.isBuffering {
                     bufferingOverlay
                 }
-                if !model.isPlaying && !model.isBuffering {
+                if !model.isPlaying && !model.isBuffering && !isLeaving {
                     pausedCard
                 }
                 playerControls
@@ -56,11 +61,32 @@ struct PartyLivePlayerView: View {
             pip.stop()
             Task { await model.leaveAndTearDown() }
         }
+        .onChange(of: showChat) { _, open in
+            model.setChatOpen(open)
+        }
         .onChange(of: model.authExpired) { _, expired in
             if expired { session.handleUnauthorized(for: client) }
         }
         .sheet(isPresented: $showChat) {
-            PartyChatView(model: model)
+            PartyChatView(
+                model: model,
+                myUserId: session.currentSession?.user.id ?? ""
+            )
+        }
+        .sheet(isPresented: $showSettings) {
+            PartySettingsSheet(model: model)
+        }
+        .confirmationDialog(
+            strings.party.leaveConfirmTitle,
+            isPresented: $showLeaveConfirm,
+            titleVisibility: .visible
+        ) {
+            Button(strings.party.leave, role: .destructive) {
+                leave()
+            }
+            Button(strings.party.cancel, role: .cancel) {}
+        } message: {
+            Text(strings.party.leaveConfirmBody)
         }
     }
 
@@ -98,23 +124,42 @@ struct PartyLivePlayerView: View {
             return String(format: strings.party.pausedByFormat, pausedBy.displayName)
         }()
         return VStack(spacing: 12) {
-            Image(systemName: "pause.circle.fill")
-                .font(MarinerTypography.iconHero)
-                .foregroundStyle(MarinerPalette.onMedia)
+            if let pausedBy {
+                PartyAvatarView(
+                    name: pausedBy.displayName,
+                    avatarKey: pausedBy.avatarKey,
+                    client: client,
+                    size: 44
+                )
+            } else {
+                Image(systemName: "pause.circle.fill")
+                    .font(MarinerTypography.iconHero)
+                    .foregroundStyle(MarinerPalette.onMedia)
+                    .accessibilityHidden(true)
+            }
             Text(title)
                 .font(.headline)
                 .foregroundStyle(MarinerPalette.onMedia)
                 .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
             Button {
                 Task { await model.togglePlayback() }
             } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: "play.fill")
+                    if model.controlPending {
+                        ProgressView()
+                            .controlSize(.small)
+                            .tint(MarinerPalette.onPrimary)
+                    } else {
+                        Image(systemName: "play.fill")
+                            .accessibilityHidden(true)
+                    }
                     Text(strings.party.resumeTogether)
                 }
             }
             .buttonStyle(PrimaryButtonStyle())
-            .frame(maxWidth: 220)
+            .frame(maxWidth: 240)
+            .disabled(model.controlPending)
         }
         .padding(layout.density.screenMargin)
         .frame(maxWidth: 320)
@@ -134,7 +179,7 @@ struct PartyLivePlayerView: View {
                 .font(.subheadline)
                 .foregroundStyle(MarinerPalette.textMuted)
                 .multilineTextAlignment(.center)
-            Button(strings.common.close, action: close)
+            Button(strings.common.close, action: closeWithoutLeave)
                 .buttonStyle(SecondaryButtonStyle())
         }
         .padding(layout.density.detailSpacing)
@@ -154,7 +199,7 @@ struct PartyLivePlayerView: View {
                 .font(.subheadline)
                 .foregroundStyle(MarinerPalette.textMuted)
                 .multilineTextAlignment(.center)
-            Button(strings.common.close, action: close)
+            Button(strings.common.close, action: closeWithoutLeave)
                 .buttonStyle(SecondaryButtonStyle())
         }
         .padding(layout.density.detailSpacing)
@@ -167,71 +212,236 @@ struct PartyLivePlayerView: View {
     }
 
     private var playerControls: some View {
-        VStack {
-            HStack(spacing: 10) {
-                Button(action: close) {
-                    Image(systemName: "xmark")
-                        .font(MarinerTypography.heading)
-                        .foregroundStyle(MarinerPalette.onMedia)
-                        .frame(width: 44, height: 44)
-                        .background(Circle().fill(controlFill))
-                }
-                .accessibilityLabel(strings.player.closePlayer)
+        VStack(spacing: 0) {
+            topBar
+                .padding(.horizontal, layout.density.screenMargin - 4)
+                .padding(.top, MarinerSpacing.md)
 
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(strings.party.live)
-                        .font(.caption2.weight(.bold))
-                        .foregroundStyle(MarinerPalette.accent)
-                    Text(model.detail?.itemTitle ?? "")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(MarinerPalette.onMedia)
-                        .lineLimit(1)
-                }
-                Spacer(minLength: 8)
-                if pip.isSupported {
-                    Button {
-                        pip.toggle()
-                    } label: {
-                        Image(systemName: pip.isActive ? "pip.exit" : "pip.enter")
-                            .font(MarinerTypography.bodySemibold)
-                            .foregroundStyle(MarinerPalette.onMedia)
-                            .frame(width: 44, height: 44)
-                            .background(Circle().fill(MarinerPalette.overlayScrim))
-                    }
-                    .accessibilityLabel(strings.player.pictureInPicture)
-                }
-                AirPlayRouteButton()
-                    .frame(width: 44, height: 44)
-                    .accessibilityLabel(strings.player.airPlay)
-                Button {
-                    showChat = true
-                } label: {
-                    Image(systemName: "bubble.left.and.bubble.right.fill")
-                        .font(MarinerTypography.bodySemibold)
-                        .foregroundStyle(MarinerPalette.onMedia)
-                        .frame(width: 44, height: 44)
-                        .background(Circle().fill(controlFill))
-                }
-                .accessibilityLabel(strings.party.chatTitle)
+            Spacer(minLength: 0)
+
+            if !reduceMotion && !model.visibleReactions.isEmpty {
+                PartyReactionFlyOver(reactions: model.visibleReactions)
+                    .padding(.bottom, MarinerSpacing.sm)
             }
-            .padding(.horizontal, layout.density.screenMargin - 4)
-            .padding(.top, MarinerSpacing.md)
 
-            Spacer()
+            if !model.toasts.isEmpty {
+                VStack(alignment: .trailing, spacing: MarinerSpacing.sm) {
+                    ForEach(model.toasts) { toast in
+                        Button {
+                            model.dismissToast(id: toast.id)
+                            showChat = true
+                        } label: {
+                            HStack(spacing: 8) {
+                                Image(systemName: "bubble.left.fill")
+                                    .font(MarinerTypography.captionSemibold)
+                                    .foregroundStyle(MarinerPalette.accent)
+                                    .accessibilityHidden(true)
+                                Text(strings.partyChatPreview(toast.displayName, toast.body))
+                                    .font(MarinerTypography.footnoteSemibold)
+                                    .foregroundStyle(MarinerPalette.textFoam)
+                                    .lineLimit(1)
+                            }
+                            .padding(.horizontal, MarinerSpacing.md)
+                            .padding(.vertical, MarinerSpacing.sm)
+                            .background(Capsule().fill(panelFill))
+                            .overlay(
+                                Capsule().stroke(MarinerPalette.outlineVariant.opacity(0.5), lineWidth: 1)
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .frame(maxWidth: 300, alignment: .trailing)
+                        .accessibilityLabel(strings.partyChatPreview(toast.displayName, toast.body))
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .padding(.horizontal, layout.density.screenMargin)
+                .padding(.bottom, MarinerSpacing.sm)
+            }
 
             if let error = model.actionError {
                 Text(error)
                     .font(.footnote)
                     .foregroundStyle(MarinerPalette.error)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, MarinerSpacing.compact)
                     .padding(.vertical, 6)
                     .background(
                         RoundedRectangle(cornerRadius: MarinerRadius.small, style: .continuous)
                             .fill(panelFill)
                     )
+                    .padding(.horizontal, layout.density.screenMargin)
+                    .padding(.bottom, MarinerSpacing.sm)
             }
 
-            HStack(spacing: 24) {
+            bottomControls
+                .padding(.horizontal, layout.density.screenMargin)
+                .padding(.bottom, MarinerSpacing.xxl)
+        }
+    }
+
+    private var topBar: some View {
+        HStack(spacing: 10) {
+            Button {
+                showLeaveConfirm = true
+            } label: {
+                Group {
+                    if isLeaving {
+                        ProgressView()
+                            .tint(MarinerPalette.onMedia)
+                    } else {
+                        Image(systemName: "xmark")
+                            .font(MarinerTypography.heading)
+                            .foregroundStyle(MarinerPalette.onMedia)
+                    }
+                }
+                .frame(width: 44, height: 44)
+                .background(Circle().fill(controlFill))
+            }
+            .disabled(isLeaving)
+            .accessibilityLabel(strings.party.leaveParty)
+
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text(strings.party.live)
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(MarinerPalette.accent)
+                    if model.isSynced {
+                        HStack(spacing: 4) {
+                            Circle()
+                                .fill(MarinerPalette.accent)
+                                .frame(width: 6, height: 6)
+                                .accessibilityHidden(true)
+                            Text(strings.party.synced)
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(MarinerPalette.onMedia)
+                        }
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Capsule().fill(controlFill))
+                        .accessibilityElement(children: .combine)
+                        .accessibilityLabel(strings.party.synced)
+                    }
+                }
+                Text(model.detail?.itemTitle ?? "")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(MarinerPalette.onMedia)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 6)
+
+            participantCluster
+
+            Button {
+                showChat = true
+            } label: {
+                Image(systemName: "bubble.left.and.bubble.right.fill")
+                    .font(MarinerTypography.bodySemibold)
+                    .foregroundStyle(MarinerPalette.onMedia)
+                    .frame(width: 44, height: 44)
+                    .background(Circle().fill(controlFill))
+                    .overlay(alignment: .topTrailing) {
+                        if model.unreadChatCount > 0 {
+                            Text("\(min(model.unreadChatCount, 99))")
+                                .font(MarinerTypography.caption2.weight(.bold))
+                                .foregroundStyle(MarinerPalette.onPrimary)
+                                .padding(.horizontal, 4)
+                                .frame(minWidth: 18, minHeight: 18)
+                                .background(Capsule().fill(MarinerPalette.accent))
+                                .offset(x: 2, y: -2)
+                                .accessibilityHidden(true)
+                        }
+                    }
+            }
+            .accessibilityLabel(
+                model.unreadChatCount > 0
+                    ? strings.partyChatOpenUnread(model.unreadChatCount)
+                    : strings.party.chatOpen
+            )
+
+            Button {
+                showSettings = true
+            } label: {
+                Image(systemName: "gearshape")
+                    .font(MarinerTypography.bodySemibold)
+                    .foregroundStyle(MarinerPalette.onMedia)
+                    .frame(width: 44, height: 44)
+                    .background(Circle().fill(controlFill))
+            }
+            .accessibilityLabel(strings.player.settings)
+        }
+    }
+
+    @ViewBuilder
+    private var participantCluster: some View {
+        if let detail = model.detail, detail.isLive {
+            HStack(spacing: 5) {
+                HStack(spacing: -8) {
+                    ForEach(Array(model.connectedSeats.prefix(4))) { seat in
+                        PartyAvatarView(
+                            name: seat.displayName,
+                            avatarKey: seat.avatarKey,
+                            client: client,
+                            size: 26
+                        )
+                        .overlay(Circle().stroke(MarinerPalette.surfaceContainerLowest, lineWidth: 1.5))
+                    }
+                }
+                HStack(spacing: 3) {
+                    Image(systemName: "person.2.fill")
+                        .font(.caption2)
+                        .accessibilityHidden(true)
+                    Text("\(model.watchingCount)")
+                        .font(.caption.weight(.semibold))
+                        .monospacedDigit()
+                }
+                .foregroundStyle(MarinerPalette.onMedia)
+                .padding(.horizontal, 7)
+                .frame(minHeight: 26)
+                .background(Capsule().fill(controlFill))
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(strings.partyWatching(model.watchingCount))
+        }
+    }
+
+    private var bottomControls: some View {
+        let total = max(model.duration, 0)
+        let current = scrubValue ?? min(max(model.position, 0), total > 0 ? total : max(model.position, 0))
+        return VStack(spacing: 8) {
+            Slider(
+                value: Binding(
+                    get: { scrubValue ?? min(max(model.position, 0), max(total, 1)) },
+                    set: { scrubValue = $0 }
+                ),
+                in: 0...max(total, 1),
+                onEditingChanged: { editing in
+                    if editing {
+                        scrubValue = min(max(model.position, 0), max(total, 1))
+                    } else {
+                        let target = scrubValue ?? model.position
+                        scrubValue = nil
+                        Task { await model.seek(to: target) }
+                    }
+                }
+            )
+            .tint(MarinerPalette.accent)
+            .disabled(total <= 0 || isLeaving)
+            .accessibilityLabel(strings.player.seek)
+            .accessibilityValue(
+                "\(MediaFormatting.clockText(seconds: current)) / \(MediaFormatting.clockText(seconds: total))"
+            )
+
+            HStack {
+                Text(MediaFormatting.clockText(seconds: current))
+                    .font(.caption.monospacedDigit())
+                Spacer()
+                Text(MediaFormatting.clockText(seconds: total))
+                    .font(.caption.monospacedDigit())
+            }
+            .foregroundStyle(MarinerPalette.onMedia.opacity(0.85))
+
+            HStack(spacing: 20) {
                 Button {
                     Task { await model.skip(by: -10) }
                 } label: {
@@ -262,16 +472,25 @@ struct PartyLivePlayerView: View {
                         .frame(width: 44, height: 44)
                 }
                 .accessibilityLabel(strings.player.goForward10)
-            }
 
-            Text("\(MediaFormatting.clockText(seconds: model.position)) / \(MediaFormatting.clockText(seconds: model.duration))")
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(MarinerPalette.onMedia)
-                .padding(.horizontal, MarinerSpacing.md)
-                .padding(.vertical, 5)
-                .background(Capsule().fill(MarinerPalette.overlayScrim))
-                .padding(.top, 6)
-                .padding(.bottom, MarinerSpacing.xxl)
+                Spacer(minLength: 0)
+
+                if pip.isSupported {
+                    Button {
+                        pip.toggle()
+                    } label: {
+                        Image(systemName: pip.isActive ? "pip.exit" : "pip.enter")
+                            .font(MarinerTypography.bodySemibold)
+                            .foregroundStyle(MarinerPalette.onMedia)
+                            .frame(width: 44, height: 44)
+                            .background(Circle().fill(controlFill))
+                    }
+                    .accessibilityLabel(strings.player.pictureInPicture)
+                }
+                AirPlayRouteButton()
+                    .frame(width: 44, height: 44)
+                    .accessibilityLabel(strings.player.airPlay)
+            }
         }
     }
 
@@ -285,136 +504,19 @@ struct PartyLivePlayerView: View {
             : MarinerPalette.overlayScrim.opacity(0.85)
     }
 
-    private func close() {
+    private func closeWithoutLeave() {
         Task {
             await model.leaveAndTearDown()
             dismiss()
         }
     }
-}
 
-/// Room chat sheet: message ring, text composer and the server's reaction strip.
-private struct PartyChatView: View {
-    @MarinerStrings private var strings
-    let model: PartyLivePlayerModel
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.marinerLayout) private var layout
-    @State private var draft = ""
-    @State private var isSending = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private let reactions = ["❤️", "🔥", "😂", "👍", "😮", "😢", "😍", "🙏", "🎉", "😅"]
-    private let columns = [GridItem(.adaptive(minimum: 44), spacing: 8)]
-
-    var body: some View {
-        NavigationStack {
-            VStack(spacing: 0) {
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 8) {
-                            ForEach(model.detail?.recentChat ?? []) { message in
-                                messageRow(message)
-                                    .id(message.id)
-                            }
-                        }
-                        .padding(MarinerSpacing.lg)
-                    }
-                    .onChange(of: model.detail?.recentChat.last?.id) { _, id in
-                        if let id {
-                            withAnimation(layout.motion.animation(.easeOut(duration: 0.2), reduceMotion: reduceMotion)) {
-                                proxy.scrollTo(id, anchor: .bottom)
-                            }
-                        }
-                    }
-                }
-                .scrollIndicators(.hidden)
-
-                LazyVGrid(columns: columns, spacing: 8) {
-                    ForEach(reactions, id: \.self) { emoji in
-                        Button(emoji) {
-                            Task { await model.sendReaction(emoji) }
-                        }
-                        .font(.title3)
-                        .frame(minHeight: 44)
-                        .accessibilityLabel(emoji)
-                    }
-                }
-                .padding(.horizontal, MarinerSpacing.md)
-                .padding(.vertical, 6)
-
-                HStack(spacing: 8) {
-                    TextField(strings.party.chatPlaceholder, text: $draft, axis: .vertical)
-                        .lineLimit(1...4)
-                        .textFieldStyle(.plain)
-                        .padding(.horizontal, MarinerSpacing.md)
-                        .padding(.vertical, MarinerSpacing.ten)
-                        .frame(minHeight: 44)
-                        .background(
-                            RoundedRectangle(cornerRadius: MarinerRadius.chip, style: .continuous)
-                                .fill(MarinerPalette.surfaceContainer)
-                        )
-                    Button {
-                        send()
-                    } label: {
-                        Text(strings.party.send)
-                    }
-                    .buttonStyle(SecondaryButtonStyle())
-                    .frame(width: 88)
-                    .disabled(isSending || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                }
-                .padding(MarinerSpacing.md)
-            }
-            .marinerScreenBackground()
-            .navigationTitle(strings.party.chatTitle)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button(strings.common.close) { dismiss() }
-                }
-            }
-        }
-        .presentationDetents([.medium, .large])
-    }
-
-    private func messageRow(_ message: PartyChatMessage) -> some View {
-        HStack(alignment: .top, spacing: 8) {
-            if message.kind == "reaction" {
-                Text(message.displayName)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(MarinerPalette.textMuted)
-                    .padding(.top, 1)
-                Text(message.body)
-                    .font(.title3)
-            } else {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(message.displayName)
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(MarinerPalette.accent)
-                    Text(message.body)
-                        .font(.subheadline)
-                        .foregroundStyle(MarinerPalette.textFoam)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(MarinerSpacing.ten)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: MarinerRadius.chip, style: .continuous)
-                .fill(MarinerPalette.surfaceContainer)
-        )
-        .accessibilityElement(children: .combine)
-    }
-
-    private func send() {
-        let text = draft
-        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !isSending else { return }
-        isSending = true
-        draft = ""
+    private func leave() {
+        guard !isLeaving else { return }
+        isLeaving = true
         Task {
-            await model.sendChat(text)
-            isSending = false
+            await model.leaveAndTearDown()
+            dismiss()
         }
     }
 }

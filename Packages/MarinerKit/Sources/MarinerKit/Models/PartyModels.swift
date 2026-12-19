@@ -118,7 +118,9 @@ public struct PartyDetail: Decodable, Sendable, Hashable, Identifiable {
         guard !recentChat.contains(where: { $0.id == message.id }) else { return self }
         var next = recentChat
         next.append(message)
-        if next.count > 100 { next.removeFirst(next.count - 100) }
+        if next.count > PartyChatPolicy.maxHistory {
+            next.removeFirst(next.count - PartyChatPolicy.maxHistory)
+        }
         return PartyDetail(
             id: id,
             itemId: itemId,

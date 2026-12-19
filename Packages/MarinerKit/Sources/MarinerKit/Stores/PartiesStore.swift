@@ -153,6 +153,10 @@ public final class PartiesStore {
         }
     }
 
+    public func clearActionError() {
+        actionError = nil
+    }
+
     public func load(client: MarinerClient) async {
         guard !loadState.isLoading else { return }
         loadState.beginLoad()
