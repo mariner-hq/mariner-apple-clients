@@ -94,4 +94,34 @@ public enum SubtitleSelection {
         }
         return tracks.first { $0.servable && $0.forced }
     }
+
+    /// A track may be sent as the server's HLS `subtitle_track_id` only when
+    /// the server marked it burnable, it is a non-servable bitmap track for the
+    /// current item and it has a usable identifier. Text tracks keep using the
+    /// WebVTT endpoint and are never burned in.
+    public static func isVerifiedBurnableImageTrack(
+        _ track: SubtitleTrack,
+        itemID: String
+    ) -> Bool {
+        guard itemID.trimmedNonEmpty != nil,
+              track.mediaItemId == itemID,
+              track.id.trimmedNonEmpty != nil
+        else { return false }
+        return track.burnable && track.subtitleKind == .image
+    }
+
+    /// The verified burn track id for an explicit subtitle selection, or nil
+    /// when the selection is Off, text or not a burnable image track for this
+    /// item. Automatic selection never chooses an image track.
+    public static func verifiedBurnTrackID(
+        selectedID: String?,
+        in tracks: [SubtitleTrack],
+        itemID: String
+    ) -> String? {
+        guard let selectedID,
+              let track = tracks.first(where: { $0.id == selectedID }),
+              isVerifiedBurnableImageTrack(track, itemID: itemID)
+        else { return nil }
+        return track.id
+    }
 }

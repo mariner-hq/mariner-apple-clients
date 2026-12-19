@@ -13,35 +13,41 @@ public final class PlaybackEngine {
     public private(set) var position: Double = 0
     public private(set) var duration: Double = 0
     public private(set) var isPlaying = false
-    public private(set) var isBuffering = false
+    public internal(set) var isBuffering = false
     public private(set) var authExpired = false
     public private(set) var windowStart: Double = 0
     public private(set) var currentSessionId: String?
     public private(set) var playbackRate: Double = 1
     public private(set) var availableQualityCaps: [PlaybackQualityCap] = []
     public private(set) var selectedQualityCap: PlaybackQualityCap?
+    /// The bitmap subtitle track id requested when the active solo HLS session
+    /// was minted. This is a request only: the server session response carries
+    /// no burn-in acknowledgement.
+    public private(set) var requestedBurnSubtitleTrackId: String?
 
     public var onPresentationChanged: (() -> Void)?
     public var onPlaybackEnded: (() -> Void)?
 
     @ObservationIgnored private let player: any PlaybackPlayer
-    @ObservationIgnored private var service: (any PlaybackService)?
+    @ObservationIgnored var service: (any PlaybackService)?
     @ObservationIgnored private let recordsProgress: Bool
     @ObservationIgnored private var clientSessionId: String
     @ObservationIgnored private let progressRecorder = PlaybackProgressRecorder()
     @ObservationIgnored private var machine = PlaybackStateMachine()
-    @ObservationIgnored private var source: PlaybackSource?
+    @ObservationIgnored var source: PlaybackSource?
     @ObservationIgnored private var reader: PlaybackHLSReader?
-    @ObservationIgnored private var sourceGeneration = 0
+    @ObservationIgnored var sourceGeneration = 0
     @ObservationIgnored private var interrupted = false
-    @ObservationIgnored private var didReachEnd = false
+    @ObservationIgnored var didReachEnd = false
     @ObservationIgnored private var initialSeekInFlight = false
-    @ObservationIgnored private var itemId = ""
+    @ObservationIgnored var itemId = ""
     @ObservationIgnored private var pendingSeekContentSeconds: Double = 0
     @ObservationIgnored private var pendingSeekThreshold: Double = 0
     @ObservationIgnored private var shouldPlayWhenReady = true
-    @ObservationIgnored private var currentVolume: Float?
-    @ObservationIgnored private var tornDown = false
+    @ObservationIgnored var currentVolume: Float?
+    @ObservationIgnored var tornDown = false
+    @ObservationIgnored var burnSwitchGeneration = 0
+    @ObservationIgnored var isBurnSwitchInFlight = false
 
     public init(
         player: any PlaybackPlayer,
@@ -113,12 +119,15 @@ public final class PlaybackEngine {
     }
 
     public func cleanup(endSession: Bool) async {
+        burnSwitchGeneration += 1
+        isBurnSwitchInFlight = false
+        requestedBurnSubtitleTrackId = nil
         await detach(endSession: endSession)?.value
     }
 
     /// Invalidate before any suspension. A previous DELETE or seek can then
     /// finish without clearing the replacement's state.
-    private func detach(endSession: Bool = true) -> Task<Void, Never>? {
+    func detach(endSession: Bool = true) -> Task<Void, Never>? {
         sourceGeneration += 1
         initialSeekInFlight = false
         player.eventHandler = nil
@@ -136,6 +145,9 @@ public final class PlaybackEngine {
         guard !tornDown else { return nil }
         tornDown = true
         interrupted = false
+        burnSwitchGeneration += 1
+        isBurnSwitchInFlight = false
+        requestedBurnSubtitleTrackId = nil
         let final = position > 0 ? recordProgress(final: true) : nil
         let release = detach()
         guard let final else { return release }
@@ -168,6 +180,9 @@ public final class PlaybackEngine {
         pendingSeekThreshold = 0
         shouldPlayWhenReady = true
         currentVolume = nil
+        requestedBurnSubtitleTrackId = nil
+        burnSwitchGeneration += 1
+        isBurnSwitchInFlight = false
         resetQualityControls()
         transition(.beginLoading)
     }
@@ -200,7 +215,7 @@ public final class PlaybackEngine {
         return sourceGeneration
     }
 
-    private func isCurrent(_ generation: Int) -> Bool {
+    func isCurrent(_ generation: Int) -> Bool {
         generation == sourceGeneration && !tornDown && !Task.isCancelled
     }
 
@@ -239,6 +254,9 @@ public final class PlaybackEngine {
             throw MarinerError.invalidServerAddress
         }
         guard !tornDown, !Task.isCancelled, self.itemId == itemId else { return }
+        burnSwitchGeneration += 1
+        isBurnSwitchInFlight = false
+        requestedBurnSubtitleTrackId = nil
         _ = beginSource()
         resetQualityControls()
         let total = max(knownDuration, 0)
@@ -261,6 +279,34 @@ public final class PlaybackEngine {
         knownDuration: Double,
         volume: Float?
     ) async throws {
+        try await startHls(itemId: itemId, resume: resume, knownDuration: knownDuration, volume: volume, subtitleTrackId: nil)
+    }
+
+    public func startHls(
+        itemId: String,
+        resume: Double,
+        knownDuration: Double,
+        volume: Float?,
+        subtitleTrackId: String?
+    ) async throws {
+        burnSwitchGeneration += 1
+        isBurnSwitchInFlight = false
+        try await loadHls(
+            itemId: itemId,
+            resume: resume,
+            knownDuration: knownDuration,
+            volume: volume,
+            subtitleTrackId: subtitleTrackId
+        )
+    }
+
+    func loadHls(
+        itemId: String,
+        resume: Double,
+        knownDuration: Double,
+        volume: Float?,
+        subtitleTrackId: String?
+    ) async throws {
         guard let service else {
             throw MarinerError.invalidServerAddress
         }
@@ -274,8 +320,13 @@ public final class PlaybackEngine {
         self.reader = reader
         let session: HlsSession
         let url: URL
+        let requestedBurn = subtitleTrackId?.trimmedNonEmpty
         do {
-            session = try await reader.start(itemId: itemId, resume: resume)
+            session = try await reader.start(
+                itemId: itemId,
+                resume: resume,
+                subtitleTrackId: requestedBurn
+            )
             guard isCurrent(generation) else { throw CancellationError() }
             updateQualityCaps(for: session)
             currentSessionId = session.sessionId
@@ -298,6 +349,7 @@ public final class PlaybackEngine {
             guard isCurrent(generation) else { return }
             throw error
         }
+        requestedBurnSubtitleTrackId = requestedBurn
         let source = PlaybackSource.hls(
             url: url,
             session: session,
@@ -313,6 +365,9 @@ public final class PlaybackEngine {
 
     public func startOffline(url: URL, volume: Float?) async {
         guard !tornDown, !Task.isCancelled else { return }
+        burnSwitchGeneration += 1
+        isBurnSwitchInFlight = false
+        requestedBurnSubtitleTrackId = nil
         let generation = beginSource()
         resetQualityControls()
         let loadedDuration = await player.assetDurationSeconds(for: url)
@@ -342,6 +397,9 @@ public final class PlaybackEngine {
             throw MarinerError.invalidServerAddress
         }
         guard !tornDown, !Task.isCancelled, phase != .ended else { return }
+        burnSwitchGeneration += 1
+        isBurnSwitchInFlight = false
+        requestedBurnSubtitleTrackId = nil
         let generation = beginSource()
         resetQualityControls()
         currentSessionId = session.sessionId
@@ -661,29 +719,6 @@ public final class PlaybackEngine {
         }
     }
 
-    private func restartHls(at contentPosition: Double) async {
-        guard source?.kind == .hls else { return }
-        let release = detach()
-        let generation = sourceGeneration
-        isBuffering = true
-        transition(.loading)
-        await release?.value
-        guard isCurrent(generation) else { return }
-        do {
-            try await startHls(
-                itemId: itemId,
-                resume: contentPosition,
-                knownDuration: duration,
-                volume: currentVolume
-            )
-        } catch is CancellationError {
-            // The view went away mid-restart.
-        } catch {
-            guard !tornDown, !Task.isCancelled else { return }
-            fail(error)
-        }
-    }
-
     // MARK: - Failure and auth
 
     public func fail(_ error: Error) {
@@ -712,6 +747,9 @@ public final class PlaybackEngine {
     }
 
     public func endRoom() {
+        burnSwitchGeneration += 1
+        isBurnSwitchInFlight = false
+        requestedBurnSubtitleTrackId = nil
         _ = detach()
         shouldPlayWhenReady = false
         transition(.end)
@@ -750,7 +788,7 @@ public final class PlaybackEngine {
         return min(nonnegative, duration)
     }
 
-    private func transition(_ event: PlaybackPhaseEvent) {
+    func transition(_ event: PlaybackPhaseEvent) {
         machine.apply(event)
         phase = machine.phase
         authExpired = machine.authExpired

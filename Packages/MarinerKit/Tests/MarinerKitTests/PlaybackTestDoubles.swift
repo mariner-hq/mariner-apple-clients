@@ -110,10 +110,11 @@ final class FakePlaybackService: PlaybackService {
     var headers: [String: String] = [:]
     var startResults: [Result<HlsSession, Error>] = []
     var startSuspension: PlaybackSuspension?
+    var startSuspensionsByCall: [Int: PlaybackSuspension] = [:]
     var playlistSuspension: PlaybackSuspension?
     var endSuspension: PlaybackSuspension?
     var saveSuspension: PlaybackSuspension?
-    var startCalls: [(itemId: String, startSeconds: Double, clientSessionId: String)] = []
+    var startCalls: [(itemId: String, startSeconds: Double, clientSessionId: String, subtitleTrackId: String?)] = []
     var waitPaths: [String] = []
     var waitError: Error?
     var resolvedBaseURL: URL? = URL(string: "http://mariner.test")
@@ -140,10 +141,29 @@ final class FakePlaybackService: PlaybackService {
         startSeconds: Double,
         clientSessionId: String
     ) async throws -> HlsSession {
-        startCalls.append((itemId, startSeconds, clientSessionId))
+        try await startHlsSession(
+            itemId: itemId,
+            startSeconds: startSeconds,
+            clientSessionId: clientSessionId,
+            subtitleTrackId: nil
+        )
+    }
+
+    func startHlsSession(
+        itemId: String,
+        startSeconds: Double,
+        clientSessionId: String,
+        subtitleTrackId: String?
+    ) async throws -> HlsSession {
+        let callIndex = startCalls.count
+        startCalls.append((itemId, startSeconds, clientSessionId, subtitleTrackId))
         guard !startResults.isEmpty else { throw MarinerError.invalidResponse }
         let result = startResults.removeFirst()
-        await startSuspension?.suspend()
+        if let suspension = startSuspensionsByCall[callIndex] {
+            await suspension.suspend()
+        } else {
+            await startSuspension?.suspend()
+        }
         return try result.get()
     }
 

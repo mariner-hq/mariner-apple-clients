@@ -277,6 +277,7 @@ struct CatalogClientTests {
         #expect(components.path == "/api/v1/items/m1/hls")
         #expect(components.queryItems?.first(where: { $0.name == "start_seconds" })?.value == "12.500")
         #expect(components.queryItems?.first(where: { $0.name == "client_session_id" })?.value == "client-1")
+        #expect(components.queryItems?.first(where: { $0.name == "subtitle_track_id" }) == nil)
 
         let data = try await client.fetchData(path: session.masterPlaylistUrl)
         #expect(String(data: data, encoding: .utf8) == "#EXTM3U")
@@ -286,6 +287,45 @@ struct CatalogClientTests {
         #expect(endRequest.httpMethod == "DELETE")
         #expect(endRequest.url?.path == "/api/v1/hls/sess1")
         #expect(URLComponents(url: endRequest.url!, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "client_session_id" })?.value == "client-1")
+    }
+
+    @Test("HLS burn-in overload includes only a verified subtitle_track_id query")
+    func hlsSessionBurnInQuery() async throws {
+        let log = RequestLog()
+        let stub = StubSession { request in
+            log.append(request)
+            return .init(json: #"{"session_id":"sess-burn","master_playlist_url":"/api/v1/hls/sess-burn/master.m3u8","active_tiers":["720p"],"duration_seconds":600,"start_seconds":42}"#)
+        }
+        defer { stub.invalidate() }
+
+        let client = MarinerClient(baseURL: baseURL, token: "t", session: stub.session)
+        _ = try await client.startHlsSession(
+            itemId: "m1",
+            startSeconds: 42,
+            clientSessionId: "client-burn",
+            subtitleTrackId: "pgs-track"
+        )
+        _ = try await client.startHlsSession(
+            itemId: "m1",
+            startSeconds: 42,
+            clientSessionId: "client-clear",
+            subtitleTrackId: "   "
+        )
+
+        #expect(log.requests.count == 2)
+        let burnComponents = try #require(
+            URLComponents(url: log.requests[0].url!, resolvingAgainstBaseURL: false)
+        )
+        #expect(burnComponents.path == "/api/v1/items/m1/hls")
+        #expect(burnComponents.queryItems?.first(where: { $0.name == "start_seconds" })?.value == "42.000")
+        #expect(burnComponents.queryItems?.first(where: { $0.name == "client_session_id" })?.value == "client-burn")
+        #expect(burnComponents.queryItems?.first(where: { $0.name == "subtitle_track_id" })?.value == "pgs-track")
+
+        let clearComponents = try #require(
+            URLComponents(url: log.requests[1].url!, resolvingAgainstBaseURL: false)
+        )
+        #expect(clearComponents.queryItems?.first(where: { $0.name == "subtitle_track_id" }) == nil)
+        #expect(clearComponents.queryItems?.first(where: { $0.name == "client_session_id" })?.value == "client-clear")
     }
 
     @Test("stream URL and media headers resolve the server contract")

@@ -14,9 +14,16 @@ final class PlaybackHLSReader {
         self.clientId = clientId
     }
 
-    func start(itemId: String, resume: Double) async throws -> HlsSession {
+    func start(
+        itemId: String,
+        resume: Double,
+        subtitleTrackId: String? = nil
+    ) async throws -> HlsSession {
         let session = try await service.startHlsSession(
-            itemId: itemId, startSeconds: resume, clientSessionId: clientId
+            itemId: itemId,
+            startSeconds: resume,
+            clientSessionId: clientId,
+            subtitleTrackId: subtitleTrackId
         )
         sessionId = session.sessionId
         if released || Task.isCancelled {

@@ -458,6 +458,13 @@ public struct AppStrings: Sendable {
         public let subtitleImageGroup: String
         public let subtitleImageHint: String
         public let subtitleImageOnly: String
+        public let subtitleImageBurnHint: String
+        public let subtitleBurnRequesting: String
+        public let subtitleBurnClearing: String
+        public let subtitleBurnRequested: String
+        public let subtitleBurnFailed: String
+        public let subtitleBurnClearFailed: String
+        public let subtitleBurnRevert: String
         public let subtitleNotSupported: String
         public let subtitleForced: String
         public let subtitleSdh: String
