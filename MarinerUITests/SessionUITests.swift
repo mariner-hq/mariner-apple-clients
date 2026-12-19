@@ -338,10 +338,12 @@ final class SessionUITests: XCTestCase {
         let next = app.secureTextFields["New password"]
         reveal(current, in: app, maxSwipes: 24)
         current.tap()
-        current.typeText("wrong-current")
+        dismissStrongPasswordOffer(in: app)
+        current.typeText("wrong-current\n")
         reveal(next, in: app, maxSwipes: 6)
         next.tap()
-        next.typeText("replacement123")
+        dismissStrongPasswordOffer(in: app)
+        next.typeText("replacement123\n")
         let change = app.buttons["Change password"]
         reveal(change, in: app, maxSwipes: 8)
         change.tap()
@@ -582,6 +584,14 @@ final class SessionUITests: XCTestCase {
     private func ensureSelected(_ tab: XCUIElement) {
         if !tab.isSelected {
             select(tab)
+        }
+    }
+
+    private func dismissStrongPasswordOffer(in app: XCUIApplication) {
+        let offer = app.buttons["Fill Strong Password"]
+        if offer.waitForExistence(timeout: 3) {
+            app.buttons["Close"].firstMatch.tap()
+            XCTAssertTrue(offer.waitForNonExistence(timeout: 5))
         }
     }
 

@@ -325,8 +325,9 @@ class Handler(BaseHTTPRequestHandler):
         )
         if account is None:
             return None
-        if requires_device and self.headers.get("X-Mariner-Device") != account.device:
-            self.server.credential_mismatches.append((account.username, "device"))
+        device = self.headers.get("X-Mariner-Device")
+        if (requires_device or device is not None) and device != account.device:
+            self.server.credential_mismatches.append((account.username, self.command, urlsplit(self.path).path))
             return None
         if "login" not in account.events or "logout" in account.events or account.token_expired:
             return None
@@ -389,7 +390,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         # Image and boot script requests carry the bearer token alone.
-        resource = (self.path in self.server.art
+        resource = (self.path.startswith("/api/v1/images/")
                     or self.path in ("/api/v1/locale/boot.js", "/api/v1/theme/boot.js"))
         account = self.account(requires_device=not resource)
         if account is None:
