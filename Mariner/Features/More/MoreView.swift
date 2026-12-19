@@ -7,6 +7,7 @@ struct MoreView: View {
     let client: MarinerClient
     @Environment(\.marinerLayout) private var layout
     @Environment(HomeStore.self) private var home
+    @Environment(ActivityStore.self) private var activity
     @Environment(\.layoutDirection) private var direction
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -156,9 +157,26 @@ struct MoreView: View {
             ForEach(destinations) { destination in
                 NavigationLink(value: destination.route) {
                     DestinationRow(title: destination.title, icon: destination.systemImage)
+                        .overlay(alignment: .trailing) {
+                            if destination.route == .activity, activity.unreadCount > 0 {
+                                Image(systemName: "circle.fill")
+                                    .font(.caption2)
+                                    .foregroundStyle(MarinerPalette.accent)
+                                    .padding(.trailing, 28)
+                                    .accessibilityHidden(true)
+                            }
+                        }
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(accessibilityLabel(for: destination))
             }
         }
+    }
+
+    private func accessibilityLabel(for destination: Destination) -> String {
+        guard destination.route == .activity, activity.unreadCount > 0 else {
+            return destination.title
+        }
+        return strings.activityUnreadCount(activity.unreadCount)
     }
 }

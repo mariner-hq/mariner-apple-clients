@@ -204,7 +204,12 @@ extension AppStrings {
             title: "Aktivität",
             couldNotLoad: "Aktivität konnte nicht geladen werden",
             emptyTitle: "Noch keine Aktivität",
-            emptyMessage: "Bibliotheks-, Wiedergabe- und Kontoereignisse erscheinen hier."
+            emptyMessage: "Bibliotheks-, Wiedergabe- und Kontoereignisse erscheinen hier.",
+            markAllRead: "Alle als gelesen markieren",
+            now: "Gerade eben",
+            unread: "Ungelesen",
+            unreadCountOneFormat: "Aktivität (%d ungelesen)",
+            unreadCountFormat: "Aktivität (%d ungelesen)"
         ),
         tour: Tour(
             title: "Willkommen bei Mariner",
@@ -483,6 +488,27 @@ extension AppStrings {
             requestFailedFormat: "Anfrage fehlgeschlagen (Status %d).",
             sessionNotSaved: "Angemeldet, aber dieses Gerät konnte deine Sitzung nicht speichern.",
             keychainSaveFormat: "Deine Sitzung konnte nicht sicher gespeichert werden (Keychain-Fehler %d)."
+        ),
+        activityEvents: ActivityEvents(
+            libraryScanned: "Mediathek gescannt",
+            settingsUpdated: "Einstellungen aktualisiert",
+            sessionRevoked: "Sitzung widerrufen",
+            backupCreated: "Sicherung erstellt",
+            backupRestored: "Sicherung wiederhergestellt",
+            scanScheduleUpdated: "Scan-Zeitplan aktualisiert",
+            scheduledTaskUpdated: "Geplante Aufgabe aktualisiert",
+            jobUpdated: "Auftragswarteschlange aktualisiert",
+            itemMetadataUpdated: "Metadaten des Eintrags aktualisiert",
+            downloadUpdated: "Download aktualisiert",
+            enrichmentProgress: "Fortschritt der Metadaten-Anreicherung",
+            probeBatchProgress: "Fortschritt der technischen Analyse",
+            streamStarted: "Wiedergabe gestartet",
+            scanStarted: "Scan gestartet",
+            scanWalkProgress: "Dateien werden gescannt",
+            scanCompleted: "Scan abgeschlossen",
+            trickplayGenerated: "Vorschaubilder erzeugt",
+            trickplayFailed: "Erzeugung der Vorschaubilder fehlgeschlagen",
+            trickplayBatchProgress: "Fortschritt der Vorschaubilderzeugung"
         )
     )
 }

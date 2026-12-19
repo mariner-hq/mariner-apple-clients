@@ -11,6 +11,13 @@ struct FeatureStoreTests {
         MarinerClient(baseURL: baseURL, token: "token", session: stub.session)
     }
 
+    private func activityJSON(_ ids: [String], total: Int) -> String {
+        let items = ids.enumerated().map { index, id in
+            #"{"id":"\#(id)","event_name":"library.scanned","event_data":{},"created_at":\#(1_700_000_000 + index)}"#
+        }.joined(separator: ",")
+        return #"{"items":[\#(items)],"total":\#(total)}"#
+    }
+
     @Test("PartiesStore creates, joins, starts and leaves a lobby")
     func partiesStore() async throws {
         let lobby = #"{"id":"p1","item_id":"m1","item_title":"Arrival","poster_url":"/art.jpg","state":"lobby","created_by":{"user_id":"u1","display_name":"Nour","avatar_key":null},"seats":[{"user_id":"u1","display_name":"Nour","ready":true,"connected":true,"avatar_key":null}],"duration_seconds":6960,"recent_chat":[],"transport":null}"#
@@ -172,6 +179,140 @@ struct FeatureStoreTests {
         #expect(store.hasLoaded)
         #expect(store.entries.isEmpty)
         #expect(store.errorMessage == nil)
+        #expect(!store.hasMore)
+    }
+
+    @Test("ActivityStore baseline is read and only later arrivals become unread")
+    func activityUnreadState() async {
+        let page0 = activityJSON(["a1", "a2"], total: 4)
+        let page1 = activityJSON(["a3", "a4"], total: 4)
+        let stub = StubSession { request in
+            let query = URLComponents(url: try #require(request.url), resolvingAgainstBaseURL: false)?.queryItems ?? []
+            let page = query.first(where: { $0.name == "page" })?.value ?? "0"
+            return .init(json: page == "0" ? page0 : page1)
+        }
+        defer { stub.invalidate() }
+        let store = ActivityStore(perPage: 2)
+        await store.load(client: client(stub))
+        #expect(store.entries.map(\.id) == ["a1", "a2"])
+        #expect(store.unreadCount == 0)
+        #expect(store.unreadIDs.isEmpty)
+
+        await store.loadMore(client: client(stub))
+        #expect(store.entries.map(\.id) == ["a1", "a2", "a3", "a4"])
+        #expect(store.unreadCount == 0)
+
+        let refreshed = activityJSON(["a5", "a1", "a2"], total: 5)
+        stub.setHandler { _ in .init(json: refreshed) }
+        await store.refresh(client: client(stub))
+        #expect(store.entries.map(\.id) == ["a5", "a1", "a2"])
+        #expect(store.unreadCount == 1)
+        #expect(store.isUnread(store.entries[0]))
+        #expect(!store.isUnread(store.entries[1]))
+
+        await store.refresh(client: client(stub))
+        #expect(store.unreadCount == 1)
+
+        store.markAllRead()
+        #expect(store.unreadCount == 0)
+        #expect(store.unreadIDs.isEmpty)
+
+        let next = activityJSON(["a6", "a5"], total: 6)
+        stub.setHandler { _ in .init(json: next) }
+        await store.refresh(client: client(stub))
+        #expect(store.unreadCount == 1)
+        #expect(store.isUnread(store.entries[0]))
+        #expect(!store.isUnread(store.entries[1]))
+
+        stub.setHandler { _ in .init(status: 503, json: #"{"code":"unavailable","message":"busy"}"#) }
+        await store.refresh(client: client(stub))
+        #expect(store.entries.map(\.id) == ["a6", "a5"])
+        #expect(store.unreadCount == 1)
+        #expect(store.errorMessage == "busy")
+    }
+
+    @Test("ActivityStore loads once for a shared session and refreshes on demand")
+    func activityLoadIfNeeded() async {
+        let log = RequestLog()
+        let response = activityJSON(["a1"], total: 1)
+        let stub = StubSession { request in
+            log.append(request)
+            return .init(json: response)
+        }
+        defer { stub.invalidate() }
+        let store = ActivityStore()
+        await store.loadIfNeeded(client: client(stub))
+        await store.loadIfNeeded(client: client(stub))
+        #expect(log.requests.count == 1)
+        #expect(store.hasLoaded)
+        await store.refresh(client: client(stub))
+        #expect(log.requests.count == 2)
+
+        let barrier = ResponseBarrier()
+        let concurrentLog = RequestLog()
+        let concurrentStub = StubSession { request in
+            concurrentLog.append(request)
+            return barrier.hold(.init(json: response))
+        }
+        defer { concurrentStub.invalidate() }
+        let concurrent = ActivityStore()
+        let first = Task { await concurrent.loadIfNeeded(client: client(concurrentStub)) }
+        await barrier.waitForRequest()
+        await concurrent.loadIfNeeded(client: client(concurrentStub))
+        barrier.release()
+        await first.value
+        #expect(concurrentLog.requests.count == 1)
+        #expect(concurrent.entries.map(\.id) == ["a1"])
+    }
+
+    @Test("ActivityStore keeps stable IDs across overlapping pages")
+    func activityOverlappingPages() async {
+        let page0 = activityJSON(["a1", "a2"], total: 3)
+        let page1 = activityJSON(["a2", "a3"], total: 3)
+        let stub = StubSession { request in
+            let query = URLComponents(url: try #require(request.url), resolvingAgainstBaseURL: false)?.queryItems ?? []
+            let page = query.first(where: { $0.name == "page" })?.value ?? "0"
+            return .init(json: page == "0" ? page0 : page1)
+        }
+        defer { stub.invalidate() }
+        let store = ActivityStore(perPage: 2)
+        await store.load(client: client(stub))
+        #expect(store.hasMore)
+        await store.loadMore(client: client(stub))
+        #expect(store.entries.map(\.id) == ["a1", "a2", "a3"])
+        #expect(store.total == 3)
+        #expect(!store.hasMore)
+    }
+
+    @Test("cancelled ActivityStore paging clears its flag and remains retryable")
+    func activityCancelledPaging() async {
+        let page0 = activityJSON(["a1"], total: 2)
+        let page1 = activityJSON(["a2"], total: 2)
+        let stub = StubSession { request in
+            let query = URLComponents(url: try #require(request.url), resolvingAgainstBaseURL: false)?.queryItems ?? []
+            let page = query.first(where: { $0.name == "page" })?.value ?? "0"
+            return .init(json: page == "0" ? page0 : page1)
+        }
+        defer { stub.invalidate() }
+        let store = ActivityStore(perPage: 1)
+        await store.load(client: client(stub))
+        #expect(store.hasMore)
+        let barrier = ResponseBarrier()
+        stub.setHandler { _ in barrier.hold(.init(json: page1)) }
+        let paging = Task { await store.loadMore(client: client(stub)) }
+        await barrier.waitForRequest()
+        paging.cancel()
+        barrier.release()
+        await paging.value
+        #expect(store.entries.map(\.id) == ["a1"])
+        #expect(!store.isLoadingMore && !store.isLoading)
+        #expect(store.errorMessage == nil && store.loadMoreError == nil)
+        #expect(store.hasMore)
+
+        stub.setHandler { _ in .init(json: page1) }
+        await store.loadMore(client: client(stub))
+        #expect(store.entries.map(\.id) == ["a1", "a2"])
+        #expect(store.unreadCount == 0)
         #expect(!store.hasMore)
     }
 

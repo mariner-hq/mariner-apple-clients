@@ -204,7 +204,12 @@ extension AppStrings {
             title: "Atividade",
             couldNotLoad: "Não foi possível carregar a atividade",
             emptyTitle: "Ainda sem atividade",
-            emptyMessage: "Eventos de biblioteca, reprodução e conta aparecerão aqui."
+            emptyMessage: "Eventos de biblioteca, reprodução e conta aparecerão aqui.",
+            markAllRead: "Marcar tudo como lido",
+            now: "Agora mesmo",
+            unread: "Não lido",
+            unreadCountOneFormat: "Atividade (%d não lido)",
+            unreadCountFormat: "Atividade (%d não lidos)"
         ),
         tour: Tour(
             title: "Bem-vindo ao Mariner",
@@ -483,6 +488,27 @@ extension AppStrings {
             requestFailedFormat: "A solicitação falhou (status %d).",
             sessionNotSaved: "Sessão iniciada, mas este dispositivo não conseguiu lembrar a sessão.",
             keychainSaveFormat: "Não foi possível salvar sua sessão com segurança (erro do Keychain %d)."
+        ),
+        activityEvents: ActivityEvents(
+            libraryScanned: "Biblioteca escaneada",
+            settingsUpdated: "Configurações atualizadas",
+            sessionRevoked: "Sessão revogada",
+            backupCreated: "Backup criado",
+            backupRestored: "Backup restaurado",
+            scanScheduleUpdated: "Agendamento de varredura atualizado",
+            scheduledTaskUpdated: "Tarefa agendada atualizada",
+            jobUpdated: "Fila de trabalhos atualizada",
+            itemMetadataUpdated: "Metadados do item atualizados",
+            downloadUpdated: "Download atualizado",
+            enrichmentProgress: "Progresso do enriquecimento",
+            probeBatchProgress: "Progresso da análise técnica",
+            streamStarted: "Reprodução iniciada",
+            scanStarted: "Varredura iniciada",
+            scanWalkProgress: "Escaneando arquivos",
+            scanCompleted: "Varredura concluída",
+            trickplayGenerated: "Miniaturas geradas",
+            trickplayFailed: "Falha ao gerar miniaturas",
+            trickplayBatchProgress: "Progresso da geração de miniaturas"
         )
     )
 }
