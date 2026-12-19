@@ -1806,6 +1806,34 @@
                 "subtitleImageOnly",
                 "Image-only track, not available here"
               ],
+                [
+                  "subtitleImageBurnHint",
+                  "Image-only tracks such as PGS or DVD cannot be shown as text. Select one to request burn-in into the adaptive stream."
+                ],
+                [
+                  "subtitleBurnRequesting",
+                  "Requesting subtitle burn-in..."
+                ],
+                [
+                  "subtitleBurnClearing",
+                  "Turning off burned-in subtitles..."
+                ],
+                [
+                  "subtitleBurnRequested",
+                  "Burn-in requested. The server does not confirm that this image track is burned into the video."
+                ],
+                [
+                  "subtitleBurnFailed",
+                  "Could not request burn-in for this image subtitle. Playback continues in the previous subtitle mode."
+                ],
+                [
+                  "subtitleBurnClearFailed",
+                  "Could not turn off burned-in subtitles. Playback continues with the previous burn-in."
+                ],
+                [
+                  "subtitleBurnRevert",
+                  "Revert subtitles"
+                ],
               [
                 "subtitleNotSupported",
                 "Unsupported subtitle format"
@@ -3893,6 +3921,34 @@
                 "subtitleImageOnly",
                 "Piste image, non disponible ici"
               ],
+                [
+                  "subtitleImageBurnHint",
+                  "Les pistes image comme PGS ou DVD ne peuvent pas s’afficher en texte. Sélectionnez-en une pour demander son incrustation dans le flux adaptatif."
+                ],
+                [
+                  "subtitleBurnRequesting",
+                  "Demande d’incrustation des sous-titres..."
+                ],
+                [
+                  "subtitleBurnClearing",
+                  "Désactivation des sous-titres incrustés..."
+                ],
+                [
+                  "subtitleBurnRequested",
+                  "Incrustation demandée. Le serveur ne confirme pas que cette piste image est incrustée dans la vidéo."
+                ],
+                [
+                  "subtitleBurnFailed",
+                  "Impossible de demander l’incrustation de ce sous-titre image. La lecture continue avec le mode de sous-titres précédent."
+                ],
+                [
+                  "subtitleBurnClearFailed",
+                  "Impossible de désactiver les sous-titres incrustés. La lecture continue avec l’incrustation précédente."
+                ],
+                [
+                  "subtitleBurnRevert",
+                  "Rétablir les sous-titres"
+                ],
               [
                 "subtitleNotSupported",
                 "Format de sous-titre non pris en charge"
@@ -5980,6 +6036,34 @@
                 "subtitleImageOnly",
                 "Bildspur, hier nicht verfügbar"
               ],
+                [
+                  "subtitleImageBurnHint",
+                  "Bildbasierte Spuren wie PGS oder DVD können nicht als Text angezeigt werden. Wähle eine aus, um das Einbrennen in den adaptiven Stream anzufordern."
+                ],
+                [
+                  "subtitleBurnRequesting",
+                  "Untertitel-Einbrennen wird angefordert..."
+                ],
+                [
+                  "subtitleBurnClearing",
+                  "Eingebrannte Untertitel werden ausgeschaltet..."
+                ],
+                [
+                  "subtitleBurnRequested",
+                  "Einbrennen angefordert. Der Server bestätigt nicht, dass diese Bildspur ins Video eingebrannt wird."
+                ],
+                [
+                  "subtitleBurnFailed",
+                  "Das Einbrennen dieses Bilduntertitels konnte nicht angefordert werden. Die Wiedergabe läuft im vorherigen Untertitelmodus weiter."
+                ],
+                [
+                  "subtitleBurnClearFailed",
+                  "Eingebrannte Untertitel konnten nicht ausgeschaltet werden. Die Wiedergabe läuft mit dem vorherigen Einbrennen weiter."
+                ],
+                [
+                  "subtitleBurnRevert",
+                  "Untertitel zurücksetzen"
+                ],
               [
                 "subtitleNotSupported",
                 "Nicht unterstütztes Untertitelformat"
@@ -8067,6 +8151,34 @@
                 "subtitleImageOnly",
                 "ترجمة مصوّرة، غير متاحة هنا"
               ],
+                [
+                  "subtitleImageBurnHint",
+                  "لا يمكن عرض الترجمات المصوّرة مثل PGS أو DVD كنص. اختر واحدة لطلب دمجها في البث التكيّفي."
+                ],
+                [
+                  "subtitleBurnRequesting",
+                  "جارٍ طلب دمج الترجمات..."
+                ],
+                [
+                  "subtitleBurnClearing",
+                  "جارٍ إيقاف الترجمات المدمجة..."
+                ],
+                [
+                  "subtitleBurnRequested",
+                  "تم طلب الدمج. لا يؤكد الخادم أن هذه الترجمة المصوّرة مدمجة في الفيديو."
+                ],
+                [
+                  "subtitleBurnFailed",
+                  "تعذّر طلب دمج هذه الترجمة المصوّرة. يستمر التشغيل بوضع الترجمات السابق."
+                ],
+                [
+                  "subtitleBurnClearFailed",
+                  "تعذّر إيقاف الترجمات المدمجة. يستمر التشغيل بالدمج السابق."
+                ],
+                [
+                  "subtitleBurnRevert",
+                  "استعادة الترجمات"
+                ],
               [
                 "subtitleNotSupported",
                 "صيغة ترجمة غير مدعومة"
@@ -10154,6 +10266,34 @@
                 "subtitleImageOnly",
                 "Pista de imagen, no disponible aquí"
               ],
+                [
+                  "subtitleImageBurnHint",
+                  "Las pistas de imagen como PGS o DVD no pueden mostrarse como texto. Selecciona una para solicitar su incrustación en el flujo adaptativo."
+                ],
+                [
+                  "subtitleBurnRequesting",
+                  "Solicitando la incrustación de subtítulos..."
+                ],
+                [
+                  "subtitleBurnClearing",
+                  "Desactivando los subtítulos incrustados..."
+                ],
+                [
+                  "subtitleBurnRequested",
+                  "Incrustación solicitada. El servidor no confirma que esta pista de imagen esté incrustada en el vídeo."
+                ],
+                [
+                  "subtitleBurnFailed",
+                  "No se pudo solicitar la incrustación de este subtítulo de imagen. La reproducción continúa con el modo de subtítulos anterior."
+                ],
+                [
+                  "subtitleBurnClearFailed",
+                  "No se pudieron desactivar los subtítulos incrustados. La reproducción continúa con la incrustación anterior."
+                ],
+                [
+                  "subtitleBurnRevert",
+                  "Revertir subtítulos"
+                ],
               [
                 "subtitleNotSupported",
                 "Formato de subtítulo no compatible"
@@ -12241,6 +12381,34 @@
                 "subtitleImageOnly",
                 "Legenda em imagem, não disponível aqui"
               ],
+                [
+                  "subtitleImageBurnHint",
+                  "As legendas em imagem como PGS ou DVD não podem ser exibidas como texto. Selecione uma para solicitar a incorporação ao stream adaptativo."
+                ],
+                [
+                  "subtitleBurnRequesting",
+                  "Solicitando a incorporação das legendas..."
+                ],
+                [
+                  "subtitleBurnClearing",
+                  "Desativando as legendas incorporadas..."
+                ],
+                [
+                  "subtitleBurnRequested",
+                  "Incorporação solicitada. O servidor não confirma que esta legenda em imagem foi incorporada ao vídeo."
+                ],
+                [
+                  "subtitleBurnFailed",
+                  "Não foi possível solicitar a incorporação desta legenda em imagem. A reprodução continua no modo de legendas anterior."
+                ],
+                [
+                  "subtitleBurnClearFailed",
+                  "Não foi possível desativar as legendas incorporadas. A reprodução continua com a incorporação anterior."
+                ],
+                [
+                  "subtitleBurnRevert",
+                  "Reverter legendas"
+                ],
               [
                 "subtitleNotSupported",
                 "Formato de legenda incompatível"

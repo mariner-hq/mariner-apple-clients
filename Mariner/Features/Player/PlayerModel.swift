@@ -69,7 +69,8 @@ final class PlayerModel {
 
     @ObservationIgnored let engine: PlaybackEngine
     @ObservationIgnored private let playbackPlayer: AVPlaybackPlayer
-    @ObservationIgnored let subtitleSession = PlayerSubtitleSession()
+    @ObservationIgnored let subtitleSession: PlayerSubtitleSession
+    @ObservationIgnored let burnInController: SubtitleBurnInController
     @ObservationIgnored var client: MarinerClient?
     @ObservationIgnored private var itemId = ""
     @ObservationIgnored private var loadGeneration = 0
@@ -151,8 +152,11 @@ final class PlayerModel {
             service: nil,
             recordsProgress: true
         )
+        let subtitles = PlayerSubtitleSession()
         playbackPlayer = player
         self.engine = engine
+        subtitleSession = subtitles
+        burnInController = SubtitleBurnInController(engine: engine, session: subtitles)
         engine.onPlaybackEnded = { [weak self] in
             self?.playbackEnded()
         }
@@ -162,7 +166,7 @@ final class PlayerModel {
         engine.onAudioSelectionChanged = { [weak self] in
             self?.audioSelectionChanged()
         }
-        subtitleSession.onUnauthorized = { [weak self] in
+        subtitles.onUnauthorized = { [weak self] in
             self?.engine.markAuthExpired()
         }
     }
@@ -218,6 +222,7 @@ final class PlayerModel {
                 volume: Float(settings.defaultVolume) / 100
             )
             guard isCurrent(generation) else { return }
+            subtitleSession.allowsImageBurnInSelection = engine.sourceKind == .hls
             startExtras(itemId: itemId, client: client)
         } catch is CancellationError {
             // The view went away mid-load; teardown owns cleanup.
@@ -237,6 +242,7 @@ final class PlayerModel {
         let generation = loadGeneration
         cancelExtras()
         cancelAudioPreferenceTask()
+        burnInController.reset()
         subtitleSession.reset(itemID: itemId)
         primaryAudioLanguage = nil
         lastSubtitleAudioLanguage = nil
@@ -313,6 +319,7 @@ final class PlayerModel {
                 volume: Float(settings.defaultVolume) / 100
             )
             guard isCurrent(generation) else { return }
+            subtitleSession.allowsImageBurnInSelection = engine.sourceKind == .hls
             startExtras(itemId: itemId, client: client)
         } catch is CancellationError {
             // View went away while starting.
@@ -427,6 +434,7 @@ final class PlayerModel {
         )
         offlineContext = context
         self.item = item
+        subtitleSession.allowsImageBurnInSelection = false
         configureSystemIntegration()
         let decision = PlaybackResumePlanner.decide(
             savedState: validState,
@@ -469,6 +477,7 @@ final class PlayerModel {
         clearOffer()
         cancelExtras()
         cancelAudioPreferenceTask()
+        burnInController.reset()
         subtitleSession.reset(itemID: nil)
         primaryAudioLanguage = nil
         lastSubtitleAudioLanguage = nil
@@ -498,8 +507,14 @@ final class PlayerModel {
     func tearDown() -> Task<Void, Never>? {
         guard !engine.isTornDown else { return nil }
         loadGeneration += 1
+        clearOffer()
         cancelExtras()
+        cancelAudioPreferenceTask()
+        burnInController.reset()
         subtitleSession.reset(itemID: nil)
+        primaryAudioLanguage = nil
+        lastSubtitleAudioLanguage = nil
+        hasPublishedSubtitleAudioLanguage = false
         let task = engine.tearDown()
         systemIntegration.stop()
         return task
@@ -609,7 +624,47 @@ final class PlayerModel {
               !engine.isTornDown,
               isCurrentSubtitleState(state)
         else { return }
-        _ = await subtitleSession.selectSubtitle(id, using: client)
+        _ = await burnInController.selectSubtitle(id, itemID: itemId, using: client)
+    }
+
+    var canBurnInImageSubtitles: Bool {
+        engine.sourceKind == .hls && !isOfflinePlayback
+    }
+
+    var requestedBurnSubtitleTrackId: String? {
+        engine.requestedBurnSubtitleTrackId
+    }
+
+    var isSubtitleBurnInPending: Bool { burnInController.isPending }
+
+    var pendingBurnSubtitleTrackId: String? { burnInController.pendingBurnTrackId }
+
+    var subtitleBurnFailure: SubtitleBurnInFailure? { burnInController.failure }
+
+    func canSelectSubtitleTrack(_ track: SubtitleTrack) -> Bool {
+        if track.servable { return true }
+        guard subtitleSession.allowsImageBurnInSelection,
+              canBurnInImageSubtitles
+        else { return false }
+        return SubtitleSelection.isVerifiedBurnableImageTrack(track, itemID: itemId)
+    }
+
+    func retrySubtitleBurn(client: MarinerClient, state: SubtitleState? = nil) async {
+        guard !isOfflinePlayback,
+              !Task.isCancelled,
+              !engine.isTornDown,
+              isCurrentSubtitleState(state)
+        else { return }
+        _ = await burnInController.retry(itemID: itemId, using: client)
+    }
+
+    func revertSubtitleBurn(client: MarinerClient, state: SubtitleState? = nil) async {
+        guard !isOfflinePlayback,
+              !Task.isCancelled,
+              !engine.isTornDown,
+              isCurrentSubtitleState(state)
+        else { return }
+        _ = await burnInController.revert(itemID: itemId, using: client)
     }
 
     /// Retries track discovery or the current subtitle track after its failure.

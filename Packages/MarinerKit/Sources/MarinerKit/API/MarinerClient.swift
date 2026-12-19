@@ -229,15 +229,36 @@ public struct MarinerClient: Sendable {
         startSeconds: Double,
         clientSessionId: String
     ) async throws -> HlsSession {
+        try await startHlsSession(
+            itemId: itemId,
+            startSeconds: startSeconds,
+            clientSessionId: clientSessionId,
+            subtitleTrackId: nil
+        )
+    }
+
+    /// `GET /api/v1/items/{id}/hls` -- starts an adaptive transcode session,
+    /// optionally requesting that one verified embedded bitmap subtitle track
+    /// be burned into the transcoded video. The session response does not
+    /// acknowledge burn-in, so callers must treat it as a request only.
+    public func startHlsSession(
+        itemId: String,
+        startSeconds: Double,
+        clientSessionId: String,
+        subtitleTrackId: String?
+    ) async throws -> HlsSession {
         let start = String(
             format: "%.3f",
             locale: Locale(identifier: "en_US_POSIX"),
             max(0, startSeconds)
         )
-        let query = [
+        var query = [
             URLQueryItem(name: "start_seconds", value: start),
             URLQueryItem(name: "client_session_id", value: clientSessionId),
         ]
+        if let trackId = subtitleTrackId?.trimmedNonEmpty {
+            query.append(URLQueryItem(name: "subtitle_track_id", value: trackId))
+        }
         let request = try makeRequest(
             endpoint: .startHlsSession(itemId: itemId),
             queryItems: query

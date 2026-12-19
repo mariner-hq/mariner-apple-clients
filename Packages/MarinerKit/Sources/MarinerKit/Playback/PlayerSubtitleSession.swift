@@ -45,6 +45,14 @@ public final class PlayerSubtitleSession {
     public private(set) var style: SubtitleStyle = .standard
     public private(set) var discoveryState: SubtitleDiscoveryState = .idle
     public private(set) var cueLoadState: SubtitleCueLoadState = .idle
+    /// True only for solo adaptive HLS playback, where an explicit verified
+    /// burnable bitmap track can be requested as the stream's burned-in
+    /// subtitles. Direct, offline and party playback keep this false.
+    public var allowsImageBurnInSelection = false
+    /// Suppresses text/forced rendering while a burn request is active or a
+    /// burn-to-text/Off reader re-mint is pending, so sidecar cues never draw
+    /// over still-burned video. Cues may still preload for the replacement.
+    public private(set) var isTextOverlaySuppressed = false
 
     @ObservationIgnored public var onUnauthorized: (@MainActor () -> Void)?
     @ObservationIgnored private var itemID: String?
@@ -59,6 +67,11 @@ public final class PlayerSubtitleSession {
     public init() {}
 
     public var effectiveSubtitleTrack: SubtitleTrack? {
+        guard !isTextOverlaySuppressed else { return nil }
+        return resolvedTextTrack
+    }
+
+    private var resolvedTextTrack: SubtitleTrack? {
         SubtitleSelection.effectiveTrack(selectedID: selectedSubtitleId, in: tracks)
     }
 
@@ -67,7 +80,8 @@ public final class PlayerSubtitleSession {
     /// forced track is visible.
     public var showsForcedTrackWhileOff: Bool {
         selectedSubtitleId == nil
-            && effectiveSubtitleTrack != nil
+            && !isTextOverlaySuppressed
+            && resolvedTextTrack != nil
             && cueLoadState == .loaded
     }
 
@@ -86,8 +100,16 @@ public final class PlayerSubtitleSession {
         position = 0
         hasManualSelection = false
         automaticPreference = SubtitleSelectionPreference()
+        allowsImageBurnInSelection = false
+        isTextOverlaySuppressed = false
         discoveryState = .idle
         cueLoadState = .idle
+    }
+
+    public func setTextOverlaySuppressed(_ suppressed: Bool) {
+        guard isTextOverlaySuppressed != suppressed else { return }
+        isTextOverlaySuppressed = suppressed
+        refreshActiveText()
     }
 
     public func updatePosition(_ seconds: Double) {
@@ -145,7 +167,9 @@ public final class PlayerSubtitleSession {
             ), !Task.isCancelled else { return .stale }
             tracks = loaded
             discoveryState = .loaded
-            if let selectedSubtitleId, !loaded.contains(where: { $0.id == selectedSubtitleId && $0.servable }) {
+            if let selectedSubtitleId,
+               !loaded.contains(where: { $0.id == selectedSubtitleId && isSelectable($0) })
+            {
                 hasManualSelection = false
             }
             if !hasManualSelection {
@@ -211,11 +235,25 @@ public final class PlayerSubtitleSession {
     ) async -> SubtitleLoadOutcome {
         guard let itemID, !Task.isCancelled else { return .stale }
         if let id {
-            let isKnownServable = tracks.contains { $0.id == id && $0.servable }
-            if !isKnownServable {
+            let track = tracks.first { $0.id == id }
+            let isKnownServable = track?.servable == true
+            let isKnownBurnableImage = track.map {
+                allowsImageBurnInSelection
+                    && SubtitleSelection.isVerifiedBurnableImageTrack($0, itemID: itemID)
+            } == true
+            if !isKnownServable && !isKnownBurnableImage {
                 guard discoveryState == .loading || discoveryState == .idle else {
                     return .stale
                 }
+                hasManualSelection = true
+                selectedSubtitleId = id
+                selectionGeneration += 1
+                cues = []
+                activeSubtitleText = nil
+                cueLoadState = .idle
+                return .loaded
+            }
+            if isKnownBurnableImage {
                 hasManualSelection = true
                 selectedSubtitleId = id
                 selectionGeneration += 1
@@ -319,7 +357,7 @@ public final class PlayerSubtitleSession {
             itemToken: itemToken,
             discoveryToken: discoveryToken
         ) else { return .staleItem }
-        guard let track = effectiveSubtitleTrack else {
+        guard let track = resolvedTextTrack else {
             cueLoadState = .idle
             return .loaded
         }
@@ -336,7 +374,7 @@ public final class PlayerSubtitleSession {
             }
             guard discoveryToken == discoveryGeneration,
                   selectionToken == selectionGeneration,
-                  effectiveSubtitleTrack?.id == track.id
+                  resolvedTextTrack?.id == track.id
             else { return .superseded }
             cues = WebVTT.parse(vtt)
             cueLoadState = .loaded
@@ -348,7 +386,7 @@ public final class PlayerSubtitleSession {
             }
             guard discoveryToken == discoveryGeneration,
                   selectionToken == selectionGeneration,
-                  effectiveSubtitleTrack?.id == track.id
+                  resolvedTextTrack?.id == track.id
             else { return .superseded }
             cues = []
             activeSubtitleText = nil
@@ -368,7 +406,7 @@ public final class PlayerSubtitleSession {
             }
             guard discoveryToken == discoveryGeneration,
                   selectionToken == selectionGeneration,
-                  effectiveSubtitleTrack?.id == track.id
+                  resolvedTextTrack?.id == track.id
             else { return .superseded }
             cues = []
             activeSubtitleText = nil
@@ -390,6 +428,12 @@ public final class PlayerSubtitleSession {
         }
     }
 
+    private func isSelectable(_ track: SubtitleTrack) -> Bool {
+        if track.servable { return true }
+        guard allowsImageBurnInSelection, let itemID else { return false }
+        return SubtitleSelection.isVerifiedBurnableImageTrack(track, itemID: itemID)
+    }
+
     private func current(
         itemID: String,
         itemToken: Int,
@@ -401,7 +445,9 @@ public final class PlayerSubtitleSession {
     }
 
     private func refreshActiveText() {
-        let text = SubtitleTiming.activeText(in: cues, at: position, offset: syncOffset)
+        let text = isTextOverlaySuppressed
+            ? nil
+            : SubtitleTiming.activeText(in: cues, at: position, offset: syncOffset)
         if text != activeSubtitleText {
             activeSubtitleText = text
         }

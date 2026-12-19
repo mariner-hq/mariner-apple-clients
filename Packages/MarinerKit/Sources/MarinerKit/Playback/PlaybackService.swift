@@ -16,6 +16,12 @@ public protocol PlaybackService: AnyObject {
         startSeconds: Double,
         clientSessionId: String
     ) async throws -> HlsSession
+    func startHlsSession(
+        itemId: String,
+        startSeconds: Double,
+        clientSessionId: String,
+        subtitleTrackId: String?
+    ) async throws -> HlsSession
     func waitForPlaylist(path: String) async throws
     func resolvedURL(forPath path: String) -> URL?
     func mediaRequestHeaders() -> [String: String]
@@ -29,8 +35,24 @@ public protocol PlaybackService: AnyObject {
 }
 
 public extension PlaybackService {
-    /// Preserve existing third-party conformers. The production adapter below
-    /// always derives authorization from the configured server scope.
+    /// Preserve existing third-party conformers. They keep the original start
+    /// signature and receive no burn-in request unless they implement the
+    /// additive overload.
+    func startHlsSession(
+        itemId: String,
+        startSeconds: Double,
+        clientSessionId: String,
+        subtitleTrackId: String?
+    ) async throws -> HlsSession {
+        try await startHlsSession(
+            itemId: itemId,
+            startSeconds: startSeconds,
+            clientSessionId: clientSessionId
+        )
+    }
+
+    /// The production adapter below always derives authorization from the
+    /// configured server scope.
     func mediaRequest(for url: URL) -> PlaybackMediaRequest {
         PlaybackMediaRequest(url: url, headers: mediaRequestHeaders())
     }
@@ -58,6 +80,20 @@ public final class ClientPlaybackService: PlaybackService {
             itemId: itemId,
             startSeconds: startSeconds,
             clientSessionId: clientSessionId
+        )
+    }
+
+    public func startHlsSession(
+        itemId: String,
+        startSeconds: Double,
+        clientSessionId: String,
+        subtitleTrackId: String?
+    ) async throws -> HlsSession {
+        try await client.startHlsSession(
+            itemId: itemId,
+            startSeconds: startSeconds,
+            clientSessionId: clientSessionId,
+            subtitleTrackId: subtitleTrackId
         )
     }
 
