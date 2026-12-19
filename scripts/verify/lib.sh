@@ -65,7 +65,7 @@ detect_scopes() {
         HAS_PROJECT=1
         HAS_APP=1
         ;;
-      Mariner/*|MarinerUITests/*|scripts/verify/ui-test.sh|scripts/verify/ui_fixture.py)
+      Mariner/*|MarinerUITests/*|scripts/verify/ui-test.sh|scripts/verify/ui_fixture.py|scripts/verify/PlaybackFixture.swift)
         HAS_APP=1
         ;;
       *)

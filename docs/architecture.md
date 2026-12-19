@@ -186,6 +186,16 @@ DTOs mirror the shapes used so far and omit unread fields deliberately.
 
 ## Playback
 
+Both solo and party models opt out of AVFoundation failure details at the
+`AVPlaybackPlayer` boundary. System errors can include private paths and media
+URLs; the engine supplies localized playback copy instead. Solo preparation,
+resume and failure panels provide an exit and scroll when space is limited.
+Audio-session category and activation work runs on a shared serial background
+queue so playback setup never blocks the main thread, while teardown and
+replacement stay ordered. Solid player chrome and Reduce Transparency controls
+use the opaque media backing token so `on-media` foregrounds remain readable
+on light themes.
+
 `PlayerView` is pushed outside the tab chrome and owns one `PlayerModel`
 (`@MainActor @Observable`) per open. Playback starts in one of two modes,
 decided by pure, tested logic in `PlaybackPlanner`:

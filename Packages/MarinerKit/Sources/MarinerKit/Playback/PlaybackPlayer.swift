@@ -78,7 +78,15 @@ public final class AVPlaybackPlayer: PlaybackPlayer {
     private let player = AVPlayer()
     private var preferredRate: Double = 1
 
-    public init() {}
+    private let includesFailureDetails: Bool
+
+    public init() { includesFailureDetails = true }
+
+    /// AVFoundation diagnostics can contain file paths and private media URLs.
+    /// Viewer-facing engines provide their own localized fallback for nil.
+    public init(includesFailureDetails: Bool) {
+        self.includesFailureDetails = includesFailureDetails
+    }
 
     public var avPlayer: AVPlayer { player }
     public var playbackRate: Double { preferredRate }
@@ -112,6 +120,7 @@ public final class AVPlaybackPlayer: PlaybackPlayer {
         // Queued observer callbacks must retain this installation's handler,
         // never look up the replacement item's handler when they run.
         let emit = eventHandler
+        let includesFailureDetails = self.includesFailureDetails
         bridge.observeItem(
             item,
             onStatus: { status, message in
@@ -126,13 +135,13 @@ public final class AVPlaybackPlayer: PlaybackPlayer {
                 @unknown default:
                     mapped = .unknown
                 }
-                emit?(.itemStatus(mapped, message: message))
+                emit?(.itemStatus(mapped, message: includesFailureDetails ? message : nil))
             },
             onEnd: {
                 emit?(.reachedEnd)
             },
             onFailure: { message in
-                emit?(.playbackFailed(message: message))
+                emit?(.playbackFailed(message: includesFailureDetails ? message : nil))
             }
         )
         bridge.observePlayer(

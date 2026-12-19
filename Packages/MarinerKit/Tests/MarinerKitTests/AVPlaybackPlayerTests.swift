@@ -210,7 +210,7 @@ struct AVPlaybackPlayerTests {
     func corruptMedia() async throws {
         defer { try? FileManager.default.removeItem(at: url) }
         try Data("invalid audio".utf8).write(to: url)
-        let player = AVPlaybackPlayer()
+        let player = AVPlaybackPlayer(includesFailureDetails: false)
         defer { player.clearItem() }
         #expect(await player.assetDurationSeconds(for: url) == nil)
         let (stream, output) = events()
@@ -221,8 +221,33 @@ struct AVPlaybackPlayerTests {
             if case .itemStatus(.failed, _) = $0 { return true }
             return false
         }
-        #expect(failure != nil)
+        #expect(failure == .itemStatus(.failed, message: nil))
         #expect(player.avPlayer.currentItem?.error != nil)
+    }
+
+    @Test("Viewer-facing playback failures never expose private media URLs")
+    func privatePlaybackFailure() async throws {
+        defer { try? FileManager.default.removeItem(at: url) }
+        try writeSilence()
+        let player = AVPlaybackPlayer(includesFailureDetails: false)
+        defer { player.clearItem() }
+        let (stream, output) = events()
+        defer { output.finish() }
+        player.eventHandler = { output.yield($0) }
+        player.install(url: url, headers: [:])
+        let current = try #require(player.avPlayer.currentItem)
+        let error = NSError(domain: "PlaybackTests", code: 1, userInfo: [
+            NSLocalizedDescriptionKey: "Failed to fetch https://media.test/private/movie"
+        ])
+        NotificationCenter.default.post(
+            name: .AVPlayerItemFailedToPlayToEndTime, object: current,
+            userInfo: [AVPlayerItemFailedToPlayToEndTimeErrorKey: error]
+        )
+        let failure = await stream.first { @Sendable in
+            if case .playbackFailed = $0 { return true }
+            return false
+        }
+        #expect(failure == .playbackFailed(message: nil))
     }
 
     @Test("Replacement drops queued status, end and failure events and scopes notifications to the current item")

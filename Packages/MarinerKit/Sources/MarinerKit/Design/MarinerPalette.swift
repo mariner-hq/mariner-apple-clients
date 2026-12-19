@@ -57,6 +57,10 @@ public enum MarinerPalette {
     public static var mediaSubtitleBackingOpaque: Color { Color(hex: 0x000000) }
     public static var mediaSubtitleBackingTranslucent: Color { Color(hex: 0x000000, opacity: 0.72) }
 
+    /// Solid video chrome still uses on-media foregrounds, including in
+    /// light themes. A general-purpose surface can be almost white.
+    public static var mediaControlBacking: Color { mediaSubtitleBackingOpaque }
+
     /// The maritime backdrop used on auth and empty surfaces.
     public static var maritimeGradient: LinearGradient {
         LinearGradient(

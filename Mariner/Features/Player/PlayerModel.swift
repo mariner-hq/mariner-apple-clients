@@ -126,7 +126,7 @@ final class PlayerModel {
     }
 
     init() {
-        let player = AVPlaybackPlayer()
+        let player = AVPlaybackPlayer(includesFailureDetails: false)
         let engine = PlaybackEngine(
             player: player,
             service: nil,

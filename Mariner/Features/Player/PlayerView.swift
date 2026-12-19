@@ -14,6 +14,7 @@ struct PlayerView: View {
     @Environment(\.marinerLayout) private var layout
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var model = PlayerModel()
     @State private var pip = PictureInPictureController()
     @ScaledMetric(relativeTo: .body) private var subtitleLowClearance: CGFloat = 140
@@ -29,20 +30,15 @@ struct PlayerView: View {
 
             switch model.phase {
             case .idle, .loading:
-                if let resumePosition = model.resumePromptPosition {
-                    resumePromptOverlay(position: resumePosition)
-                } else {
-                    loadingOverlay
+                playbackPanel {
+                    if let resumePosition = model.resumePromptPosition {
+                        resumePromptOverlay(position: resumePosition)
+                    } else {
+                        loadingOverlay
+                    }
                 }
             case let .failed(message):
-                errorOverlay(message: message)
-                PlayerControlsView(
-                    model: model,
-                    client: client,
-                    onClose: close,
-                    onTogglePiP: pip.isSupported ? { pip.toggle() } : nil,
-                    isPiPActive: pip.isActive
-                )
+                playbackPanel { errorOverlay(message: message) }
             case .ready:
                 subtitleOverlay
                 if model.isBuffering {
@@ -244,8 +240,29 @@ struct PlayerView: View {
         }
     }
 
+    private func playbackPanel<Content: View>(@ViewBuilder content: @escaping () -> Content) -> some View {
+        MarinerStateScrollView(isStandaloneState: true) {
+            VStack(spacing: MarinerSpacing.md) {
+                content()
+                Button(strings.player.closePlayer, action: close)
+                    .buttonStyle(SecondaryButtonStyle())
+                    .keyboardShortcut(.cancelAction)
+            }
+            .multilineTextAlignment(.center)
+            .padding(layout.density.detailSpacing)
+            .frame(maxWidth: 380)
+            .background(MarinerPalette.surfaceContainer, in: RoundedRectangle(
+                cornerRadius: MarinerRadius.large, style: .continuous
+            ))
+            .padding(layout.density.detailSpacing)
+        }
+    }
+
     private func resumePromptOverlay(position: Double) -> some View {
-        VStack(spacing: 14) {
+        let actions = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: MarinerSpacing.sm))
+            : AnyLayout(HStackLayout(spacing: MarinerSpacing.sm))
+        return VStack(spacing: 14) {
             Text(strings.common.play)
                 .font(.headline)
                 .foregroundStyle(MarinerPalette.textFoam)
@@ -253,7 +270,7 @@ struct PlayerView: View {
                 .font(MarinerTypography.clock)
                 .foregroundStyle(MarinerPalette.accent)
                 .monospacedDigit()
-            HStack(spacing: 12) {
+            actions {
                 Button(strings.player.startOver) {
                     Task { await model.restartFromPrompt() }
                 }
@@ -264,13 +281,6 @@ struct PlayerView: View {
                 .buttonStyle(PrimaryButtonStyle())
             }
         }
-        .padding(layout.density.detailSpacing)
-        .frame(maxWidth: 340)
-        .background(
-            RoundedRectangle(cornerRadius: MarinerRadius.large, style: .continuous)
-                .fill(panelFill)
-        )
-        .padding(.horizontal, layout.density.detailSpacing)
     }
 
     private var loadingOverlay: some View {
@@ -282,11 +292,6 @@ struct PlayerView: View {
                 .font(.subheadline)
                 .foregroundStyle(MarinerPalette.textMuted)
         }
-        .padding(layout.density.detailSpacing)
-        .background(
-            RoundedRectangle(cornerRadius: MarinerRadius.large, style: .continuous)
-                .fill(panelFill)
-        )
         .accessibilityElement(children: .combine)
         .accessibilityLabel(strings.player.preparingAccessibility)
     }
@@ -313,26 +318,16 @@ struct PlayerView: View {
                 .foregroundStyle(MarinerPalette.textMuted)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 12) {
-                Button(strings.common.tryAgain) {
-                    Task { await model.retry(client: client) }
-                }
-                .buttonStyle(SecondaryButtonStyle())
-                Button(strings.common.close, action: close)
-                    .buttonStyle(SecondaryButtonStyle())
+            Button(strings.common.tryAgain) {
+                Task { await model.retry(client: client) }
             }
+            .buttonStyle(PrimaryButtonStyle())
         }
-        .padding(layout.density.detailSpacing)
-        .frame(maxWidth: 360)
-        .background(
-            RoundedRectangle(cornerRadius: MarinerRadius.large, style: .continuous)
-                .fill(panelFill)
-        )
-        .padding(.horizontal, layout.density.detailSpacing)
     }
 
     private var panelFill: Color {
-        layout.chrome.usesSolidChrome ? MarinerPalette.surfaceContainer : MarinerPalette.overlayScrim
+        layout.chrome.usesSolidChrome || reduceTransparency
+            ? MarinerPalette.mediaControlBacking : MarinerPalette.overlayScrim
     }
 
     private func close() {

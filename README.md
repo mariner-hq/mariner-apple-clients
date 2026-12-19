@@ -49,6 +49,7 @@ Open `Mariner.xcodeproj` in Xcode 27 or newer and press **Run** (⌘R). On first
 - Direct play and adaptive HLS with resume, chapters, solo speed controls, markers, trickplay previews, next-up, background audio, lock-screen controls, AirPlay and Picture in Picture. Multi-tier solo HLS offers automatic quality or preferred resolution and bitrate limits.
 - Online solo playback supports text subtitles, including forced tracks and foreign-audio preferences. Adjust timing, size, color, background and position for the current session. Image-only tracks are identified but cannot yet be played.
 - At the end of an episode, play the next one, stay, close the player or change autoplay. A zero-second autoplay wait advances immediately.
+- Close the player during preparation or at the resume prompt. If playback fails, retry or close without navigating past inactive controls.
 - Find related movies by genre and other shows in the same library from title, show and season details.
 - Downloads with quality and codec options, preparation polling and account-scoped offline playback. Replacing a download preserves other saved versions of the same title.
 - Watch parties with lobbies, live playback, room sync, chat and reactions. Collections, smart playlists, search, genres, people, favorites and activity.

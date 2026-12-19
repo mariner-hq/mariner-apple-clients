@@ -17,6 +17,7 @@ struct PlayerControlsView: View {
     @State private var interaction = 0
     @State private var showsSettings = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
     @Environment(\.scenePhase) private var scenePhase
@@ -227,8 +228,8 @@ struct PlayerControlsView: View {
 
     @ViewBuilder
     private func chromeBarBackground(isTop: Bool) -> some View {
-        if layout.chrome.usesSolidChrome {
-            MarinerPalette.surfaceContainerLowest
+        if layout.chrome.usesSolidChrome || reduceTransparency {
+            MarinerPalette.mediaControlBacking
         } else {
             LinearGradient(
                 colors: isTop
@@ -241,8 +242,8 @@ struct PlayerControlsView: View {
     }
 
     private var controlFill: Color {
-        layout.chrome.usesSolidChrome
-            ? MarinerPalette.surfaceContainerHigh
+        layout.chrome.usesSolidChrome || reduceTransparency
+            ? MarinerPalette.mediaControlBacking
             : MarinerPalette.overlayScrim.opacity(0.75)
     }
 

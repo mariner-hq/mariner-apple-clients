@@ -80,6 +80,17 @@ struct MarinerPaletteTests {
         #expect(try hex(Color(hex: 0xFFFFFF)) == 0xFFFFFF)
     }
 
+    @Test("Solid player controls have an opaque backing with readable on-media text")
+    func solidMediaControls() throws {
+        let foreground = try rgba(MarinerPalette.onMedia)
+        let background = try rgba(MarinerPalette.mediaControlBacking)
+        #expect(abs(background.alpha - 1) < 0.001)
+        #expect(contrast(
+            relativeLuminance((foreground.red, foreground.green, foreground.blue)),
+            relativeLuminance((background.red, background.green, background.blue))
+        ) >= 7)
+    }
+
     @Test("media subtitle tokens are fixed, opaque-backed and contrast safe across themes")
     func mediaSubtitleTokens() throws {
         let light = try rgba(MarinerPalette.mediaSubtitleLight)

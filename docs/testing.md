@@ -21,7 +21,7 @@ Scopes are detected from changed paths (staged + unstaged + untracked):
 |---|---|
 | `.agents/**`, `docs/**`, `AGENTS.md`, `README.md`, `scripts/**` | `guards` (always) |
 | `Packages/MarinerKit/**` | `guards`, `kit-test`, `coverage` |
-| `Mariner/**`, `MarinerUITests/**`, `scripts/verify/ui-test.sh`, `scripts/verify/ui_fixture.py` | `guards`, `ios-build`, `ios-test`, `ui-test`, `release-build` |
+| `Mariner/**`, `MarinerUITests/**`, `scripts/verify/ui-test.sh`, `scripts/verify/ui_fixture.py`, `scripts/verify/PlaybackFixture.swift` | `guards`, `ios-build`, `ios-test`, `ui-test`, `release-build` |
 | `project.yml`, `Mariner.xcodeproj/**` | app gates plus `project-drift` |
 
 `--scope=kit|app|docs|all` forces a scope. `--only=` / `--skip=` override
@@ -150,6 +150,17 @@ test in the `Network` suite. When adding a pure view-model rule: put it in
 
 ## Native UI automation
 
+`testDirectPlaybackAndRotation` and `testAdaptivePlaybackAndRotation` use
+a one-minute moving H.264 pattern made by `scripts/verify/PlaybackFixture.swift`
+with AVFoundation on macOS 26+. The loopback server requires each account's
+bearer for media reads and its device token for progress writes. The direct
+journey first injects a failed item lookup and checks that Retry and Close
+are available without an unusable seek slider. Both journeys
+pause, seek, rotate in both directions and close the player. The fixture
+checks the saved seek and, for HLS, the authenticated master, variant, init
+and fragmented MP4 requests plus release of the original reader. This does
+not exercise a real server's transcode, redirects or physical-device routing.
+
 Run `bash scripts/verify/ui-test.sh` on a Mac with an installed iOS simulator
 runtime. CI runs it through `bash scripts/verify.sh --all`. Use the script
 rather than launching the `MarinerUITests` scheme directly: the runner checks
@@ -250,11 +261,12 @@ contrast, large text and physical-device interaction still need review.
 ## App / simulator checks
 
 `ios-build` proves compilation only. Before declaring a UI feature done, smoke
-test it. AVPlayer direct/HLS playback, actual ABR variant selection under a
+test it. Beyond the loopback playback journeys, real-server direct/HLS playback,
+actual ABR variant selection under a
 preferredMaximumResolution/preferredPeakBitRate preference, header propagation, background audio,
 AirPlay, Picture in Picture and lock-screen commands need a physical device,
 a real Mariner server with playable media and (for AirPlay) a receiver, so
-they remain manual release checks until a test fixture is available:
+they remain manual release checks:
 
 ```sh
 # open the project (choose an iPhone simulator and Run)

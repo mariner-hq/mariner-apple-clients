@@ -1,9 +1,12 @@
 """Run MarinerUITests with a disposable iPhone and a loopback-only Mariner fixture."""
 import json
 import os
+import re
 import secrets
 import subprocess
+import tempfile
 import threading
+import uuid
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs, urlsplit
@@ -151,6 +154,15 @@ class Account:
 
 def accounts():
     return {
+        "cinema": Account(
+            "cinema", "cinema123", "Cinema Viewer", "Restored Cinema Viewer",
+            ["login", "restore", "logout"],
+            fail_item_requests={"6": 1},
+        ),
+        "adaptive": Account(
+            "adaptive", "adaptive123", "Adaptive Viewer", "Restored Adaptive Viewer",
+            ["login", "restore", "logout"],
+        ),
         "viewer": Account(
             "viewer", "demo123", "Fixture Viewer", "Restored Viewer",
             ["rejected", "login", "restore", "restore", "logout"],
@@ -223,10 +235,46 @@ def accounts():
     }
 
 
+def playback_assets(only):
+    assets = {}
+    with tempfile.TemporaryDirectory() as folder:
+        root = Path(folder)
+        command = ["xcrun", "swift", "-swift-version", "6", "-warnings-as-errors",
+                   "scripts/verify/PlaybackFixture.swift"]
+        if not only or only == "testDirectPlaybackAndRotation":
+            path = root / "pattern.mp4"
+            subprocess.run([*command, str(path)], check=True, timeout=90)
+            assets["pattern.mp4"] = ("video/mp4", path.read_bytes())
+        if not only or only == "testAdaptivePlaybackAndRotation":
+            subprocess.run([*command, folder, "--hls"], check=True, timeout=90)
+            playlist = "application/vnd.apple.mpegurl"
+            assets["master.m3u8"] = (playlist, (
+                "#EXTM3U\n#EXT-X-VERSION:7\n"
+                "#EXT-X-STREAM-INF:BANDWIDTH=200000,RESOLUTION=320x180\nvideo.m3u8\n"
+            ).encode())
+            lines = ["#EXTM3U", "#EXT-X-VERSION:7", "#EXT-X-TARGETDURATION:4",
+                     "#EXT-X-PLAYLIST-TYPE:VOD", '#EXT-X-MAP:URI="init.mp4"']
+            assets["init.mp4"] = ("video/mp4", (root / "init.mp4").read_bytes())
+            for index in range(15):
+                name = f"segment_{index}.m4s"
+                lines.extend(["#EXTINF:4.000,", name])
+                assets[name] = ("video/iso.segment", (root / name).read_bytes())
+            lines.append("#EXT-X-ENDLIST")
+            assets["video.m3u8"] = (playlist, ("\n".join(lines) + "\n").encode())
+    return assets
+
+
 class Fixture(HTTPServer):
     def __init__(self):
         super().__init__(("127.0.0.1", 0), Handler)
         self.accounts = accounts()
+        self.assets = playback_assets(os.getenv("MARINER_UI_ONLY_TEST"))
+        self.media_requests = set()
+        self.saved_positions = {}
+        self.hls_id = str(uuid.uuid4())
+        self.hls_path = f"/api/v1/hls/{self.hls_id}"
+        self.hls_reader = None
+        self.hls_released = False
         self.credential_mismatches = []
         self.art = {}
         if folder := os.getenv("MARINER_UI_ART"):
@@ -265,6 +313,15 @@ class Fixture(HTTPServer):
             raise RuntimeError("No fixture account was exercised")
         if not only and len(exercised) != len(self.accounts):
             raise RuntimeError("Not every fixture account completed its journey")
+        for username in ("cinema", "adaptive"):
+            if self.accounts[username] in exercised and self.saved_positions.get(username, 0) < 9:
+                raise RuntimeError(f"Expected a saved forward seek for {username}")
+        if self.accounts["cinema"] in exercised and "pattern.mp4" not in self.media_requests:
+            raise RuntimeError("Expected authenticated direct playback")
+        if self.accounts["adaptive"] in exercised:
+            expected = {"master.m3u8", "video.m3u8", "init.mp4", "segment_0.m4s"}
+            if not self.hls_released or not expected.issubset(self.media_requests):
+                raise RuntimeError("Missing authenticated HLS resources or reader release")
         if self.credential_mismatches:
             raise RuntimeError(
                 f"Credential isolation violations: {self.credential_mismatches}"
@@ -368,12 +425,24 @@ class Handler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length", "0"))
         raw = self.rfile.read(length) if length else b"{}"
         body = json.loads(raw)
+        if self.path == "/api/v1/items/6/playback-state":
+            account = self.account()
+            if account is None or account.username not in ("cinema", "adaptive"):
+                return self.reply(dict(code="unauthorized", message="authentication required"), 401)
+            position = body.get("position_seconds")
+            if not isinstance(position, (float, int)) or not 0 <= position <= 60 or body.get("duration_seconds") != 60:
+                return self.send_error(422, "Unexpected playback position or duration")
+            if position < 3:
+                return self.reply("", 204)
+            self.server.saved_positions[account.username] = position
+            return self.reply(dict(media_item_id="6", position_seconds=position, duration_seconds=60,
+                                   completed=position >= 57, updated_at=1_700_000_001))
         if self.path == "/api/v1/me/password":
             account = self.account()
             if account is None:
                 return self.reply(dict(code="unauthorized", message="authentication required"), 401)
             if account.username == "password" and body == {
-                "current_password": "wrong-current", "new_password": "replacement123"
+                "current_password": "wrongcurrent123", "new_password": "replacement123"
             }:
                 account.auth_requests.append(("PUT", self.path, 401))
                 return self.reply(
@@ -396,13 +465,76 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(viewer(name, account.username, account.profile_theme_id)["profile"])
         self.send_error(404)
 
+    def do_DELETE(self):
+        url = urlsplit(self.path)
+        if (url.path != self.server.hls_path or not self.server.hls_reader
+                or self.server.hls_released or self.account() is not self.server.accounts["adaptive"]
+                or parse_qs(url.query) != {"client_session_id": [self.server.hls_reader]}):
+            return self.send_error(400, "Unexpected reader release")
+        self.server.hls_released = True
+        return self.reply("", 204)
+
+    def serve_movie(self, name, username):
+        if self.account(requires_device=False) is not self.server.accounts[username]:
+            self.server.credential_mismatches.append((username, self.command, urlsplit(self.path).path))
+            return self.reply(dict(code="unauthorized", message="authentication required"), 401)
+        if name not in self.server.assets:
+            return self.send_error(404)
+        mime, data = self.server.assets[name]
+        start, end = 0, len(data) - 1
+        requested = self.headers.get("Range")
+        if requested:
+            match = re.fullmatch(r"bytes=(\d+)-(\d*)", requested)
+            if not match:
+                return self.send_error(416)
+            start = int(match[1])
+            end = min(end, int(match[2] or end))
+            if start > end:
+                return self.send_error(416)
+        self.send_response(206 if requested else 200)
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Type", mime)
+        self.send_header("Content-Length", str(end - start + 1))
+        if requested:
+            self.send_header("Content-Range", f"bytes {start}-{end}/{len(data)}")
+        self.end_headers()
+        self.server.media_requests.add(name)
+        self.wfile.write(data[start:end + 1])
+
     def do_GET(self):
+        if self.path == "/api/v1/items/6/stream":
+            return self.serve_movie("pattern.mp4", "cinema")
+        url = urlsplit(self.path)
+        if url.path.startswith(self.server.hls_path + "/") and self.server.hls_reader:
+            return self.serve_movie(url.path.removeprefix(self.server.hls_path + "/"), "adaptive")
         # Image and boot script requests carry the bearer token alone.
         resource = (self.path.startswith("/api/v1/images/")
                     or self.path in ("/api/v1/locale/boot.js", "/api/v1/theme/boot.js"))
         account = self.account(requires_device=not resource)
         if account is None:
             return self.reply(dict(code="unauthorized", message="authentication required"), 401)
+        if account.username == "adaptive" and url.path == "/api/v1/items/6/hls":
+            query = parse_qs(url.query)
+            reader = query.get("client_session_id", [])
+            if self.server.hls_reader or len(reader) != 1 or query.get("start_seconds") != ["0.000"]:
+                return self.send_error(400, "Unexpected reader registration")
+            self.server.hls_reader = reader[0]
+            return self.reply(dict(session_id=self.server.hls_id, active_tiers=["source"],
+                                   master_playlist_url=self.server.hls_path + "/master.m3u8",
+                                   duration_seconds=60, start_seconds=0))
+        if account.username in ("cinema", "adaptive"):
+            if self.path == "/api/v1/items/6/technical-info":
+                return self.reply(dict(probe_state="ok", summary=dict(
+                    container="mp4" if account.username == "cinema" else "matroska",
+                    video_codec="h264", duration_seconds=60, created_at=1, updated_at=2)))
+            if self.path == "/api/v1/items/6/playback-state":
+                return self.reply(dict(code="not_found", message="No playback state"), 404)
+            if self.path == "/api/v1/items/6/next-up":
+                return self.reply("", 204)
+            if self.path == "/api/v1/items/6/subtitles":
+                return self.reply([])
+            if self.path == "/api/v1/items/6/markers":
+                return self.reply(dict(markers=[], analysis_status="completed"))
         if self.path == "/api/v1/auth/me":
             if account.restore_unauthorized:
                 account.token_expired = True
@@ -459,8 +591,9 @@ class Handler(BaseHTTPRequestHandler):
                     return self.reply(
                         dict(code="invalid", message="Title details are temporarily unavailable"), 422
                     )
+                if account.username in ("cinema", "adaptive") and movie["id"] == "6":
+                    return self.reply(dict(movie, duration_seconds=60, runtime=1, position_seconds=0))
                 return self.reply(movie)
-        url = urlsplit(self.path)
         if url.path == "/api/v1/activity-feed":
             query = parse_qs(url.query)
             page = int(query.get("page", ["0"])[0])

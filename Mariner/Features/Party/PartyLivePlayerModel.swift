@@ -38,7 +38,7 @@ final class PartyLivePlayerModel {
     init(partyId: String, client: MarinerClient) {
         self.partyId = partyId
         self.client = client
-        let player = AVPlaybackPlayer()
+        let player = AVPlaybackPlayer(includesFailureDetails: false)
         let engine = PlaybackEngine(
             player: player,
             service: ClientPlaybackService(client: client),

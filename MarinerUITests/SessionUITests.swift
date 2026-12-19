@@ -325,6 +325,68 @@ final class SessionUITests: XCTestCase {
         signOutAndVerify(app: app, context: context)
     }
 
+    func testDirectPlaybackAndRotation() throws {
+        try exercisePlayback(username: "cinema", mode: "Direct play")
+    }
+
+    func testAdaptivePlaybackAndRotation() throws {
+        try exercisePlayback(username: "adaptive", mode: "Adaptive stream")
+    }
+
+    private func exercisePlayback(username: String, mode: String) throws {
+        continueAfterFailure = false
+        let context = try launchContext()
+        let app = context.app
+        XCUIDevice.shared.orientation = .portrait
+        defer { XCUIDevice.shared.orientation = .portrait }
+        launchEnglish(app)
+        signIn(app, context: context, username: username, password: username + "123")
+        let home = tabButtons(app)["Home"].firstMatch
+        requireElement(home)
+        ensureSelected(home)
+        requireElement(app.buttons["Play Interstellar"])
+        app.terminate()
+        app.launch()
+        let launch = app.buttons["Play Interstellar"]
+        requireElement(launch)
+        launch.tap()
+        if username == "cinema" {
+            let retry = app.buttons["Try again"]
+            requireElement(retry)
+            XCTAssertTrue(app.buttons["Close player"].isHittable)
+            XCTAssertFalse(app.sliders["Seek"].exists)
+            capture("Player Preparation Failed")
+            retry.tap()
+        }
+        let pause = app.buttons["Pause"]
+        // Initial AVFoundation configuration can outlast an ordinary UI
+        // transition, especially for the first HLS asset on a fresh device.
+        XCTAssertTrue(pause.waitForExistence(timeout: 30))
+        pause.tap()
+        requireElement(app.staticTexts["Playback mode: \(mode)"])
+        requireElement(app.staticTexts["1:00"])
+        let forward = app.buttons["Go forward 10 seconds"]
+        requireElement(forward)
+        forward.tap()
+        let sought = app.staticTexts.matching(NSPredicate(format: "label MATCHES '0:1[0-9]'")).firstMatch
+        requireElement(sought)
+        let pausedTime = sought.label
+        capture("\(mode) Paused")
+        rotate(app, to: .landscapeLeft)
+        requireElement(app.staticTexts[pausedTime])
+        XCTAssertFalse(pause.exists)
+        XCTAssertTrue(app.buttons["Playback settings"].isHittable)
+        XCTAssertTrue(app.buttons["Close player"].isHittable)
+        XCTAssertTrue(app.sliders["Seek"].isHittable)
+        capture("\(mode) Landscape")
+        rotate(app, to: .portrait)
+        requireElement(app.staticTexts[pausedTime])
+        XCTAssertFalse(pause.exists)
+        app.buttons["Close player"].tap()
+        requireElement(launch)
+        signOutAndVerify(app: app, context: context)
+    }
+
     func testPasswordChangeRejectionRetainsSession() throws {
         continueAfterFailure = false
         let context = try launchContext()
@@ -348,11 +410,15 @@ final class SessionUITests: XCTestCase {
         reveal(current, in: app, maxSwipes: 24)
         current.tap()
         dismissStrongPasswordOffer(in: app)
-        current.typeText("wrong-current\n")
+        current.typeText("wrongcurrent123")
+        XCTAssertEqual((current.value as? String)?.count, "wrongcurrent123".count)
+        current.typeText("\n")
         reveal(next, in: app, maxSwipes: 6)
         next.tap()
         dismissStrongPasswordOffer(in: app)
-        next.typeText("replacement123\n")
+        next.typeText("replacement123")
+        XCTAssertEqual((next.value as? String)?.count, "replacement123".count)
+        next.typeText("\n")
         let change = app.buttons["Change password"]
         reveal(change, in: app, maxSwipes: 8)
         change.tap()

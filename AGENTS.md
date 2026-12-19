@@ -191,6 +191,8 @@ against `HEAD` (including staged/untracked) and runs the applicable gates;
 - `kit-test` -- `Packages/MarinerKit` Swift Testing suite (kit changes)
 - `ios-build` -- iOS simulator build, warnings treated as failures (app/project changes)
 - `ui-test` -- native UI flows and audits via `bash scripts/verify/ui-test.sh`.
+  The playback journey generates its own H.264 test pattern with AVFoundation
+  on macOS 26+ (`scripts/verify/PlaybackFixture.swift`).
   XCTest is reserved for XCUIApplication automation in `MarinerUITests/` (ADR-004).
 - `project-drift` -- regenerates `Mariner.xcodeproj` from `project.yml` and diffs (project changes; `--all`)
 - `--only=a,b`, `--skip=a,b`, `--list`, `--scope=kit|app|docs|all`, `--base=<ref>`

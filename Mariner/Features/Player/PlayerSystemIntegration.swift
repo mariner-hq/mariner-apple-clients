@@ -3,10 +3,43 @@ import Foundation
 import MediaPlayer
 import MarinerKit
 
+/// Serializes blocking AVAudioSession category and activation calls away from
+/// the main thread. Ordering is preserved, so teardown cannot be overtaken by
+/// an earlier activation.
+private final class PlayerAudioSession {
+    private static let queue = DispatchQueue(label: "com.mariner.audio-session")
+
+    func activate() {
+        Self.queue.async {
+            let session = AVAudioSession.sharedInstance()
+            do {
+                try session.setCategory(
+                    .playback,
+                    mode: .moviePlayback,
+                    options: [.allowAirPlay, .allowBluetoothA2DP]
+                )
+                try session.setActive(true)
+            } catch {
+                // Playback still works without the session configuration.
+            }
+        }
+    }
+
+    func deactivate() {
+        Self.queue.async {
+            try? AVAudioSession.sharedInstance().setActive(
+                false,
+                options: [.notifyOthersOnDeactivation]
+            )
+        }
+    }
+}
+
 /// Owns AVFoundation system integration for playback: audio session category
 /// and interruptions, lock-screen remote commands and Now Playing metadata.
 @MainActor
 final class PlayerSystemIntegration {
+    private let audioSession = PlayerAudioSession()
     private weak var engine: PlaybackEngine?
     private var generation = 0
     private var interruptionObserver: NSObjectProtocol?
@@ -31,17 +64,7 @@ final class PlayerSystemIntegration {
         self.onToggle = onToggle
         self.onSeek = onSeek
 
-        let session = AVAudioSession.sharedInstance()
-        do {
-            try session.setCategory(
-                .playback,
-                mode: .moviePlayback,
-                options: [.allowAirPlay, .allowBluetoothA2DP]
-            )
-            try session.setActive(true)
-        } catch {
-            // Playback still works without the session configuration.
-        }
+        audioSession.activate()
         player.allowsExternalPlayback = true
         configureRemoteCommands()
         observeInterruptions()
@@ -57,7 +80,7 @@ final class PlayerSystemIntegration {
             self.interruptionObserver = nil
         }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
-        try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
+        audioSession.deactivate()
     }
 
     func updateNowPlaying(
