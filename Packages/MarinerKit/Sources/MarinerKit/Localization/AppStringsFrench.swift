@@ -528,6 +528,38 @@ extension AppStrings {
             trickplayGenerated: "Vignettes générées",
             trickplayFailed: "Échec de la génération des vignettes",
             trickplayBatchProgress: "Progression de la génération des vignettes"
+        ),
+        subtitles: Subtitles(
+            heading: "Sous-titres",
+            available: "Pistes disponibles",
+            findOnline: "Chercher des sous-titres en ligne",
+            searching: "Recherche…",
+            none: "Aucune piste de sous-titres pour ce titre pour l'instant.",
+            noneFound: "Aucun sous-titre trouvé pour ce titre.",
+            noLanguageResults: "Aucun résultat dans cette langue.",
+            allLanguages: "Toutes les langues",
+            disabled: "Le téléchargement de sous-titres n'est pas activé.",
+            perfectMatch: "Correspondance parfaite",
+            searchFailed: "La recherche de sous-titres est indisponible.",
+            download: "Télécharger",
+            downloading: "Téléchargement…",
+            preview: "Aperçu",
+            previewing: "Chargement de l'aperçu…",
+            previewFailed: "Échec de l'aperçu. Réessayez.",
+            downloadFailed: "Échec du téléchargement. Réessayez.",
+            remove: "Retirer",
+            removeTrackFormat: "Retirer %@",
+            removeFailed: "Impossible de retirer le sous-titre. Réessayez.",
+            notSupported: "Non pris en charge",
+            sdH: "SDH",
+            forced: "Forcés",
+            downloads: "téléchargements",
+            fps: "i/s",
+            tracksFailed: "Impossible de charger les sous-titres. Réessayez.",
+            quotaExceeded: "Vous avez atteint la limite de téléchargement de sous-titres pour ce titre. Retirez un sous-titre téléchargé et réessayez.",
+            removeConfirm: "Retirer ce sous-titre téléchargé de ce titre ?",
+            creditPrefix: "Sous-titres fournis par",
+            creditLinkLabel: "OpenSubtitles.com"
         )
     )
 }

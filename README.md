@@ -45,7 +45,7 @@ Open `Mariner.xcodeproj` in Xcode 27 or newer and press **Run** (⌘R). On first
 **What works today:**
 
 - Sign-in with Keychain session restore. Home spotlights a playable Continue Watching title, then Up Next, then a daily Featured pick. Favorites and per-library Recently Added appear alongside authenticated artwork.
-- Libraries with paginated grids, sorting, grid/list toggle and filters. Item, show, season, person and genre pages include credits, trailers, technical info, favorite and collection actions where available.
+- Libraries with paginated grids, sorting, grid/list toggle and filters. Item, show, season, person and genre pages include credits, trailers, technical info, favorite and collection actions where available. Movie and TV item details include subtitle management: available tracks, provider search with language filters, readable previews without saving, explicit downloads with quota feedback and confirmed removal of downloaded tracks.
 - Direct play and adaptive HLS with resume, chapters, solo speed controls, markers, trickplay previews, next-up, background audio, lock-screen controls, AirPlay and Picture in Picture. Multi-tier solo HLS offers automatic quality or preferred resolution and bitrate limits.
 - Online solo playback supports text subtitles, including forced tracks and foreign-audio preferences. Adjust timing, size, color, background and position for the current session. Image-only tracks are identified but cannot yet be played.
 - At the end of an episode, play the next one, stay, close the player or change autoplay. A zero-second autoplay wait advances immediately.

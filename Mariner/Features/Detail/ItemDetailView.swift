@@ -15,6 +15,7 @@ struct ItemDetailView: View {
     @State private var store = ItemDetailStore()
     @State private var showCollectionsSheet = false
     @State private var showDownloadSheet = false
+    @State private var showSubtitlesSheet = false
     @State private var downloadTitle = ""
     @State private var partyStore = PartiesStore()
     @State private var partyDestination: ItemDetailPartyDestination?
@@ -66,6 +67,14 @@ struct ItemDetailView: View {
         }
         .sheet(isPresented: $showDownloadSheet) {
             DownloadOptionsView(itemId: itemId, title: downloadTitle, client: client)
+        }
+        .sheet(isPresented: $showSubtitlesSheet) {
+            SubtitleManagementSheet(
+                itemId: itemId,
+                itemTitle: store.state.value?.displayTitle ?? "",
+                itemFps: store.technicalInfo?.summary?.videoFrameRate,
+                client: client
+            )
         }
         .sheet(item: $partyDestination, onDismiss: {
             guard partyDiscoveryKey != nil else { return }
@@ -119,6 +128,7 @@ struct ItemDetailView: View {
                 refreshError: store.errorMessage,
                 eligibility: eligibility(for: item),
                 offlineDownloadID: localDownloadID(for: item.id),
+                canHaveSubtitles: canHaveSubtitles(for: item),
                 existingParty: discovery.party(forItem: itemId),
                 showsRating: showsRating,
                 isFavorite: store.isFavorite,
@@ -136,6 +146,7 @@ struct ItemDetailView: View {
                     downloadTitle = title
                     showDownloadSheet = true
                 },
+                onSubtitles: { showSubtitlesSheet = true },
                 onWatchTogether: { handleTogetherAction() },
                 onToggleFavorite: {
                     Task {
@@ -152,6 +163,13 @@ struct ItemDetailView: View {
     private func libraryType(for item: MediaItem) -> String? {
         guard case let .loaded(feed) = homeStore?.state else { return nil }
         return feed.libraries.first { $0.id == item.libraryId }?.type
+    }
+
+    private func canHaveSubtitles(for item: MediaItem) -> Bool {
+        if let type = libraryType(for: item) {
+            return type == "movie" || type == "tv"
+        }
+        return !eligibility(for: item).isMusic
     }
 
     private func localDownloadID(for itemId: String) -> String? {
@@ -198,6 +216,7 @@ private struct ItemDetailContent: View {
     let refreshError: String?
     let eligibility: ItemActionEligibility
     let offlineDownloadID: String?
+    let canHaveSubtitles: Bool
     let existingParty: PartySummary?
     let showsRating: Bool
     let isFavorite: Bool
@@ -208,6 +227,7 @@ private struct ItemDetailContent: View {
     let onRetryTechnicalInfo: () -> Void
     let onAddToCollection: () -> Void
     let onDownload: (String) -> Void
+    let onSubtitles: () -> Void
     let onWatchTogether: () -> Void
     let onToggleFavorite: () -> Void
     @Environment(\.marinerLayout) private var layout
@@ -265,6 +285,10 @@ private struct ItemDetailContent: View {
                     }
                     LazyVGrid(columns: actionColumns, spacing: 12) {
                         FavoriteButton(isFavorite: isFavorite, isUpdating: isUpdatingFavorite, action: onToggleFavorite)
+                        if canHaveSubtitles {
+                            DetailActionButton(title: strings.subtitles.heading, icon: "captions.bubble",
+                                               perform: onSubtitles)
+                        }
                         if navigation == .full && eligibility.canDownload {
                             DetailActionButton(title: strings.downloads.download, icon: "arrow.down.circle") {
                                 onDownload(item.displayTitle)

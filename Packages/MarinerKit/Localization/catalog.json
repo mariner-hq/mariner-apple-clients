@@ -2112,6 +2112,134 @@
               ]
             ]
           }
+        ],
+        [
+          "subtitles",
+          {
+            "type": "Subtitles",
+            "fields": [
+              [
+                "heading",
+                "Subtitles"
+              ],
+              [
+                "available",
+                "Available tracks"
+              ],
+              [
+                "findOnline",
+                "Find subtitles online"
+              ],
+              [
+                "searching",
+                "Searching…"
+              ],
+              [
+                "none",
+                "No subtitle tracks for this title yet."
+              ],
+              [
+                "noneFound",
+                "No subtitles were found for this title."
+              ],
+              [
+                "noLanguageResults",
+                "No results in this language."
+              ],
+              [
+                "allLanguages",
+                "All languages"
+              ],
+              [
+                "disabled",
+                "Subtitle downloads are not enabled."
+              ],
+              [
+                "perfectMatch",
+                "Perfect match"
+              ],
+              [
+                "searchFailed",
+                "Subtitle search is unavailable."
+              ],
+              [
+                "download",
+                "Download"
+              ],
+              [
+                "downloading",
+                "Downloading…"
+              ],
+              [
+                "preview",
+                "Preview"
+              ],
+              [
+                "previewing",
+                "Loading preview…"
+              ],
+              [
+                "previewFailed",
+                "Preview failed. Try again."
+              ],
+              [
+                "downloadFailed",
+                "Download failed. Try again."
+              ],
+              [
+                "remove",
+                "Remove"
+              ],
+              [
+                "removeTrackFormat",
+                "Remove %@"
+              ],
+              [
+                "removeFailed",
+                "Couldn't remove the subtitle. Try again."
+              ],
+              [
+                "notSupported",
+                "Not supported"
+              ],
+              [
+                "sdH",
+                "SDH"
+              ],
+              [
+                "forced",
+                "Forced"
+              ],
+              [
+                "downloads",
+                "downloads"
+              ],
+              [
+                "fps",
+                "fps"
+              ],
+              [
+                "tracksFailed",
+                "Could not load subtitles. Try again."
+              ],
+              [
+                "quotaExceeded",
+                "You have reached the subtitle download limit for this item. Remove a downloaded subtitle and try again."
+              ],
+              [
+                "removeConfirm",
+                "Remove this downloaded subtitle from this item?"
+              ],
+              [
+                "creditPrefix",
+                "Subtitles provided by"
+              ],
+              [
+                "creditLinkLabel",
+                "OpenSubtitles.com"
+              ]
+            ]
+          }
         ]
       ]
     },
@@ -4224,6 +4352,134 @@
               [
                 "trickplayBatchProgress",
                 "Progression de la génération des vignettes"
+              ]
+            ]
+          }
+        ],
+        [
+          "subtitles",
+          {
+            "type": "Subtitles",
+            "fields": [
+              [
+                "heading",
+                "Sous-titres"
+              ],
+              [
+                "available",
+                "Pistes disponibles"
+              ],
+              [
+                "findOnline",
+                "Chercher des sous-titres en ligne"
+              ],
+              [
+                "searching",
+                "Recherche…"
+              ],
+              [
+                "none",
+                "Aucune piste de sous-titres pour ce titre pour l'instant."
+              ],
+              [
+                "noneFound",
+                "Aucun sous-titre trouvé pour ce titre."
+              ],
+              [
+                "noLanguageResults",
+                "Aucun résultat dans cette langue."
+              ],
+              [
+                "allLanguages",
+                "Toutes les langues"
+              ],
+              [
+                "disabled",
+                "Le téléchargement de sous-titres n'est pas activé."
+              ],
+              [
+                "perfectMatch",
+                "Correspondance parfaite"
+              ],
+              [
+                "searchFailed",
+                "La recherche de sous-titres est indisponible."
+              ],
+              [
+                "download",
+                "Télécharger"
+              ],
+              [
+                "downloading",
+                "Téléchargement…"
+              ],
+              [
+                "preview",
+                "Aperçu"
+              ],
+              [
+                "previewing",
+                "Chargement de l'aperçu…"
+              ],
+              [
+                "previewFailed",
+                "Échec de l'aperçu. Réessayez."
+              ],
+              [
+                "downloadFailed",
+                "Échec du téléchargement. Réessayez."
+              ],
+              [
+                "remove",
+                "Retirer"
+              ],
+              [
+                "removeTrackFormat",
+                "Retirer %@"
+              ],
+              [
+                "removeFailed",
+                "Impossible de retirer le sous-titre. Réessayez."
+              ],
+              [
+                "notSupported",
+                "Non pris en charge"
+              ],
+              [
+                "sdH",
+                "SDH"
+              ],
+              [
+                "forced",
+                "Forcés"
+              ],
+              [
+                "downloads",
+                "téléchargements"
+              ],
+              [
+                "fps",
+                "i/s"
+              ],
+              [
+                "tracksFailed",
+                "Impossible de charger les sous-titres. Réessayez."
+              ],
+              [
+                "quotaExceeded",
+                "Vous avez atteint la limite de téléchargement de sous-titres pour ce titre. Retirez un sous-titre téléchargé et réessayez."
+              ],
+              [
+                "removeConfirm",
+                "Retirer ce sous-titre téléchargé de ce titre ?"
+              ],
+              [
+                "creditPrefix",
+                "Sous-titres fournis par"
+              ],
+              [
+                "creditLinkLabel",
+                "OpenSubtitles.com"
               ]
             ]
           }
@@ -6342,6 +6598,134 @@
               ]
             ]
           }
+        ],
+        [
+          "subtitles",
+          {
+            "type": "Subtitles",
+            "fields": [
+              [
+                "heading",
+                "Untertitel"
+              ],
+              [
+                "available",
+                "Verfügbare Spuren"
+              ],
+              [
+                "findOnline",
+                "Untertitel online suchen"
+              ],
+              [
+                "searching",
+                "Wird gesucht…"
+              ],
+              [
+                "none",
+                "Noch keine Untertitelspuren für diesen Titel."
+              ],
+              [
+                "noneFound",
+                "Keine Untertitel für diesen Titel gefunden."
+              ],
+              [
+                "noLanguageResults",
+                "Keine Ergebnisse in dieser Sprache."
+              ],
+              [
+                "allLanguages",
+                "Alle Sprachen"
+              ],
+              [
+                "disabled",
+                "Untertitel-Downloads sind nicht aktiviert."
+              ],
+              [
+                "perfectMatch",
+                "Perfekte Übereinstimmung"
+              ],
+              [
+                "searchFailed",
+                "Untertitelsuche ist nicht verfügbar."
+              ],
+              [
+                "download",
+                "Herunterladen"
+              ],
+              [
+                "downloading",
+                "Wird heruntergeladen…"
+              ],
+              [
+                "preview",
+                "Vorschau"
+              ],
+              [
+                "previewing",
+                "Vorschau wird geladen…"
+              ],
+              [
+                "previewFailed",
+                "Vorschau fehlgeschlagen. Versuche es erneut."
+              ],
+              [
+                "downloadFailed",
+                "Download fehlgeschlagen. Versuche es erneut."
+              ],
+              [
+                "remove",
+                "Entfernen"
+              ],
+              [
+                "removeTrackFormat",
+                "%@ entfernen"
+              ],
+              [
+                "removeFailed",
+                "Untertitel konnte nicht entfernt werden. Versuche es erneut."
+              ],
+              [
+                "notSupported",
+                "Nicht unterstützt"
+              ],
+              [
+                "sdH",
+                "SDH"
+              ],
+              [
+                "forced",
+                "Erzwungen"
+              ],
+              [
+                "downloads",
+                "Downloads"
+              ],
+              [
+                "fps",
+                "fps"
+              ],
+              [
+                "tracksFailed",
+                "Untertitel konnten nicht geladen werden. Versuche es erneut."
+              ],
+              [
+                "quotaExceeded",
+                "Für diesen Titel wurde das Limit für Untertitel-Downloads erreicht. Entferne einen heruntergeladenen Untertitel und versuche es erneut."
+              ],
+              [
+                "removeConfirm",
+                "Diesen heruntergeladenen Untertitel von diesem Titel entfernen?"
+              ],
+              [
+                "creditPrefix",
+                "Untertitel bereitgestellt von"
+              ],
+              [
+                "creditLinkLabel",
+                "OpenSubtitles.com"
+              ]
+            ]
+          }
         ]
       ]
     },
@@ -8454,6 +8838,134 @@
               [
                 "trickplayBatchProgress",
                 "تقدّم إنشاء الصور المصغّرة"
+              ]
+            ]
+          }
+        ],
+        [
+          "subtitles",
+          {
+            "type": "Subtitles",
+            "fields": [
+              [
+                "heading",
+                "الترجمة"
+              ],
+              [
+                "available",
+                "المسارات المتاحة"
+              ],
+              [
+                "findOnline",
+                "البحث عن ترجمات عبر الإنترنت"
+              ],
+              [
+                "searching",
+                "جارٍ البحث…"
+              ],
+              [
+                "none",
+                "لا مسارات ترجمة لهذا العنوان بعد."
+              ],
+              [
+                "noneFound",
+                "لم يُعثر على ترجمات لهذا العنوان."
+              ],
+              [
+                "noLanguageResults",
+                "لا نتائج بهذه اللغة."
+              ],
+              [
+                "allLanguages",
+                "جميع اللغات"
+              ],
+              [
+                "disabled",
+                "تنزيل الترجمات غير مفعّل."
+              ],
+              [
+                "perfectMatch",
+                "تطابق مثالي"
+              ],
+              [
+                "searchFailed",
+                "البحث عن الترجمات غير متاح."
+              ],
+              [
+                "download",
+                "تنزيل"
+              ],
+              [
+                "downloading",
+                "جارٍ التنزيل…"
+              ],
+              [
+                "preview",
+                "معاينة"
+              ],
+              [
+                "previewing",
+                "جارٍ تحميل المعاينة…"
+              ],
+              [
+                "previewFailed",
+                "فشلت المعاينة. حاول مرة أخرى."
+              ],
+              [
+                "downloadFailed",
+                "فشل التنزيل. حاول مرة أخرى."
+              ],
+              [
+                "remove",
+                "إزالة"
+              ],
+              [
+                "removeTrackFormat",
+                "إزالة %@"
+              ],
+              [
+                "removeFailed",
+                "تعذّر إزالة الترجمة. حاول مرة أخرى."
+              ],
+              [
+                "notSupported",
+                "غير مدعوم"
+              ],
+              [
+                "sdH",
+                "SDH"
+              ],
+              [
+                "forced",
+                "إجباري"
+              ],
+              [
+                "downloads",
+                "تنزيلات"
+              ],
+              [
+                "fps",
+                "إطار/ث"
+              ],
+              [
+                "tracksFailed",
+                "تعذّر تحميل الترجمات. حاول مرة أخرى."
+              ],
+              [
+                "quotaExceeded",
+                "بلغت حد تنزيل الترجمات لهذا العنوان. أزل ترجمة منزّلة وحاول مرة أخرى."
+              ],
+              [
+                "removeConfirm",
+                "إزالة هذه الترجمة المنزّلة من هذا العنوان؟"
+              ],
+              [
+                "creditPrefix",
+                "ترجمات مقدّمة من"
+              ],
+              [
+                "creditLinkLabel",
+                "OpenSubtitles.com"
               ]
             ]
           }
@@ -10572,6 +11084,134 @@
               ]
             ]
           }
+        ],
+        [
+          "subtitles",
+          {
+            "type": "Subtitles",
+            "fields": [
+              [
+                "heading",
+                "Subtítulos"
+              ],
+              [
+                "available",
+                "Pistas disponibles"
+              ],
+              [
+                "findOnline",
+                "Buscar subtítulos en línea"
+              ],
+              [
+                "searching",
+                "Buscando…"
+              ],
+              [
+                "none",
+                "Todavía no hay pistas de subtítulos para este título."
+              ],
+              [
+                "noneFound",
+                "No se encontraron subtítulos para este título."
+              ],
+              [
+                "noLanguageResults",
+                "No hay resultados en este idioma."
+              ],
+              [
+                "allLanguages",
+                "Todos los idiomas"
+              ],
+              [
+                "disabled",
+                "Las descargas de subtítulos no están activadas."
+              ],
+              [
+                "perfectMatch",
+                "Coincidencia perfecta"
+              ],
+              [
+                "searchFailed",
+                "La búsqueda de subtítulos no está disponible."
+              ],
+              [
+                "download",
+                "Descargar"
+              ],
+              [
+                "downloading",
+                "Descargando…"
+              ],
+              [
+                "preview",
+                "Vista previa"
+              ],
+              [
+                "previewing",
+                "Cargando vista previa…"
+              ],
+              [
+                "previewFailed",
+                "Error en la vista previa; inténtalo de nuevo."
+              ],
+              [
+                "downloadFailed",
+                "Error en la descarga; inténtalo de nuevo."
+              ],
+              [
+                "remove",
+                "Quitar"
+              ],
+              [
+                "removeTrackFormat",
+                "Quitar %@"
+              ],
+              [
+                "removeFailed",
+                "No se pudo quitar el subtítulo; inténtalo de nuevo."
+              ],
+              [
+                "notSupported",
+                "No compatible"
+              ],
+              [
+                "sdH",
+                "SDH"
+              ],
+              [
+                "forced",
+                "Forzados"
+              ],
+              [
+                "downloads",
+                "descargas"
+              ],
+              [
+                "fps",
+                "fps"
+              ],
+              [
+                "tracksFailed",
+                "No se pudieron cargar los subtítulos; inténtalo de nuevo."
+              ],
+              [
+                "quotaExceeded",
+                "Has alcanzado el límite de descargas de subtítulos para este título. Quita un subtítulo descargado e inténtalo de nuevo."
+              ],
+              [
+                "removeConfirm",
+                "¿Quitar este subtítulo descargado de este título?"
+              ],
+              [
+                "creditPrefix",
+                "Subtítulos proporcionados por"
+              ],
+              [
+                "creditLinkLabel",
+                "OpenSubtitles.com"
+              ]
+            ]
+          }
         ]
       ]
     },
@@ -12684,6 +13324,134 @@
               [
                 "trickplayBatchProgress",
                 "Progresso da geração de miniaturas"
+              ]
+            ]
+          }
+        ],
+        [
+          "subtitles",
+          {
+            "type": "Subtitles",
+            "fields": [
+              [
+                "heading",
+                "Legendas"
+              ],
+              [
+                "available",
+                "Faixas disponíveis"
+              ],
+              [
+                "findOnline",
+                "Encontrar legendas online"
+              ],
+              [
+                "searching",
+                "Pesquisando…"
+              ],
+              [
+                "none",
+                "Ainda não há faixas de legenda para este título."
+              ],
+              [
+                "noneFound",
+                "Nenhuma legenda encontrada para este título."
+              ],
+              [
+                "noLanguageResults",
+                "Nenhum resultado neste idioma."
+              ],
+              [
+                "allLanguages",
+                "Todos os idiomas"
+              ],
+              [
+                "disabled",
+                "Os downloads de legendas não estão ativados."
+              ],
+              [
+                "perfectMatch",
+                "Correspondência perfeita"
+              ],
+              [
+                "searchFailed",
+                "A busca de legendas está indisponível."
+              ],
+              [
+                "download",
+                "Baixar"
+              ],
+              [
+                "downloading",
+                "Baixando…"
+              ],
+              [
+                "preview",
+                "Pré-visualizar"
+              ],
+              [
+                "previewing",
+                "Carregando pré-visualização…"
+              ],
+              [
+                "previewFailed",
+                "A pré-visualização falhou. Tente novamente."
+              ],
+              [
+                "downloadFailed",
+                "O download falhou. Tente novamente."
+              ],
+              [
+                "remove",
+                "Remover"
+              ],
+              [
+                "removeTrackFormat",
+                "Remover %@"
+              ],
+              [
+                "removeFailed",
+                "Não foi possível remover a legenda. Tente novamente."
+              ],
+              [
+                "notSupported",
+                "Não suportado"
+              ],
+              [
+                "sdH",
+                "SDH"
+              ],
+              [
+                "forced",
+                "Forçadas"
+              ],
+              [
+                "downloads",
+                "downloads"
+              ],
+              [
+                "fps",
+                "fps"
+              ],
+              [
+                "tracksFailed",
+                "Não foi possível carregar as legendas. Tente novamente."
+              ],
+              [
+                "quotaExceeded",
+                "Você atingiu o limite de downloads de legendas para este título. Remova uma legenda baixada e tente novamente."
+              ],
+              [
+                "removeConfirm",
+                "Remover esta legenda baixada deste título?"
+              ],
+              [
+                "creditPrefix",
+                "Legendas fornecidas por"
+              ],
+              [
+                "creditLinkLabel",
+                "OpenSubtitles.com"
               ]
             ]
           }

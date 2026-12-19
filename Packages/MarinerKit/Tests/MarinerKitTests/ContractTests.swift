@@ -292,6 +292,7 @@ struct ContractTests {
         case "ShowDetail": _ = try snake.decode(ShowDetail.self, from: data)
         case "ShowSummary": _ = try snake.decode(ShowSummary.self, from: data)
         case "SmartPlaylist": _ = try snake.decode(SmartPlaylist.self, from: data)
+        case "SubtitleCandidate": _ = try snake.decode(SubtitleCandidate.self, from: data)
         case "SubtitleTrack": _ = try snake.decode(SubtitleTrack.self, from: data)
         case "TechnicalInfo": _ = try snake.decode(TechnicalInfo.self, from: data)
         case "TechnicalSummary": _ = try snake.decode(TechnicalSummary.self, from: data)

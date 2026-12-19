@@ -528,6 +528,38 @@ extension AppStrings {
             trickplayGenerated: "Miniaturas generadas",
             trickplayFailed: "Error al generar miniaturas",
             trickplayBatchProgress: "Progreso de generación de miniaturas"
+        ),
+        subtitles: Subtitles(
+            heading: "Subtítulos",
+            available: "Pistas disponibles",
+            findOnline: "Buscar subtítulos en línea",
+            searching: "Buscando…",
+            none: "Todavía no hay pistas de subtítulos para este título.",
+            noneFound: "No se encontraron subtítulos para este título.",
+            noLanguageResults: "No hay resultados en este idioma.",
+            allLanguages: "Todos los idiomas",
+            disabled: "Las descargas de subtítulos no están activadas.",
+            perfectMatch: "Coincidencia perfecta",
+            searchFailed: "La búsqueda de subtítulos no está disponible.",
+            download: "Descargar",
+            downloading: "Descargando…",
+            preview: "Vista previa",
+            previewing: "Cargando vista previa…",
+            previewFailed: "Error en la vista previa; inténtalo de nuevo.",
+            downloadFailed: "Error en la descarga; inténtalo de nuevo.",
+            remove: "Quitar",
+            removeTrackFormat: "Quitar %@",
+            removeFailed: "No se pudo quitar el subtítulo; inténtalo de nuevo.",
+            notSupported: "No compatible",
+            sdH: "SDH",
+            forced: "Forzados",
+            downloads: "descargas",
+            fps: "fps",
+            tracksFailed: "No se pudieron cargar los subtítulos; inténtalo de nuevo.",
+            quotaExceeded: "Has alcanzado el límite de descargas de subtítulos para este título. Quita un subtítulo descargado e inténtalo de nuevo.",
+            removeConfirm: "¿Quitar este subtítulo descargado de este título?",
+            creditPrefix: "Subtítulos proporcionados por",
+            creditLinkLabel: "OpenSubtitles.com"
         )
     )
 }
