@@ -201,6 +201,10 @@ struct ContractTests {
         let item = try snakeDecoder.decode(MediaItem.self, from: mediaData)
         #expect(item.id == "sample")
         #expect(item.favorited)
+        #expect(item.needsReview)
+        #expect(item.hasOverrides)
+        #expect(item.path == "/library/sample.mkv")
+        #expect(item.provider == "tmdb")
 
         let playlistData = try fixtureData("SmartPlaylist", from: fixtures)
         let playlist = try snakeDecoder.decode(SmartPlaylist.self, from: playlistData)

@@ -50,6 +50,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   pages, a dedicated sortable Favorites page, and a More tab entry point.
 - Detail completeness pass: external trailer links on item/show/season pages
   and a playback mode plus probed technical summary section on item detail.
+- Item detail metadata and credit parity: pending-review and customized
+  badges, verified metadata rows (rating/votes, Mariner score, probe runtime,
+  container, budget, revenue, language/country, provider), additive
+  `MediaItem` decoding, and expandable cast/crew with person links.
 - Collections: list, create, rename, delete, browse grid and an add-to-collection
   sheet with membership toggle from item detail.
 - Activity feed page with paginated library, playback and account events.
