@@ -1673,6 +1673,30 @@
               [
                 "easyReadingHint",
                 "Larger text and higher contrast."
+              ],
+              [
+                "tmdbLogoAlt",
+                "The Movie Database (TMDB) logo"
+              ],
+              [
+                "tvdbLogoAlt",
+                "TheTVDB logo"
+              ],
+              [
+                "tvmazeLogoAlt",
+                "TVmaze logo"
+              ],
+              [
+                "subdlLogoAlt",
+                "SubDL logo"
+              ],
+              [
+                "musicbrainzLogoAlt",
+                "MusicBrainz logo"
+              ],
+              [
+                "wikipediaLogoAlt",
+                "Wikipedia logo"
               ]
             ]
           }
@@ -4140,6 +4164,30 @@
               [
                 "easyReadingHint",
                 "Texte plus grand et contraste plus élevé."
+              ],
+              [
+                "tmdbLogoAlt",
+                "Logo The Movie Database (TMDB)"
+              ],
+              [
+                "tvdbLogoAlt",
+                "Logo TheTVDB"
+              ],
+              [
+                "tvmazeLogoAlt",
+                "Logo TVmaze"
+              ],
+              [
+                "subdlLogoAlt",
+                "Logo SubDL"
+              ],
+              [
+                "musicbrainzLogoAlt",
+                "Logo MusicBrainz"
+              ],
+              [
+                "wikipediaLogoAlt",
+                "Logo Wikipedia"
               ]
             ]
           }
@@ -6607,6 +6655,30 @@
               [
                 "easyReadingHint",
                 "Größerer Text und höherer Kontrast."
+              ],
+              [
+                "tmdbLogoAlt",
+                "Logo von The Movie Database (TMDB)"
+              ],
+              [
+                "tvdbLogoAlt",
+                "TheTVDB-Logo"
+              ],
+              [
+                "tvmazeLogoAlt",
+                "TVmaze-Logo"
+              ],
+              [
+                "subdlLogoAlt",
+                "SubDL-Logo"
+              ],
+              [
+                "musicbrainzLogoAlt",
+                "MusicBrainz-Logo"
+              ],
+              [
+                "wikipediaLogoAlt",
+                "Wikipedia-Logo"
               ]
             ]
           }
@@ -9074,6 +9146,30 @@
               [
                 "easyReadingHint",
                 "نص أكبر وتباين أعلى."
+              ],
+              [
+                "tmdbLogoAlt",
+                "شعار The Movie Database (TMDB)"
+              ],
+              [
+                "tvdbLogoAlt",
+                "شعار TheTVDB"
+              ],
+              [
+                "tvmazeLogoAlt",
+                "شعار TVmaze"
+              ],
+              [
+                "subdlLogoAlt",
+                "شعار SubDL"
+              ],
+              [
+                "musicbrainzLogoAlt",
+                "شعار MusicBrainz"
+              ],
+              [
+                "wikipediaLogoAlt",
+                "شعار Wikipedia"
               ]
             ]
           }
@@ -11541,6 +11637,30 @@
               [
                 "easyReadingHint",
                 "Texto más grande y mayor contraste."
+              ],
+              [
+                "tmdbLogoAlt",
+                "Logotipo de The Movie Database (TMDB)"
+              ],
+              [
+                "tvdbLogoAlt",
+                "Logotipo de TheTVDB"
+              ],
+              [
+                "tvmazeLogoAlt",
+                "Logotipo de TVmaze"
+              ],
+              [
+                "subdlLogoAlt",
+                "Logotipo de SubDL"
+              ],
+              [
+                "musicbrainzLogoAlt",
+                "Logotipo de MusicBrainz"
+              ],
+              [
+                "wikipediaLogoAlt",
+                "Logotipo de Wikipedia"
               ]
             ]
           }
@@ -14008,6 +14128,30 @@
               [
                 "easyReadingHint",
                 "Texto maior e contraste mais alto."
+              ],
+              [
+                "tmdbLogoAlt",
+                "Logotipo do The Movie Database (TMDB)"
+              ],
+              [
+                "tvdbLogoAlt",
+                "Logotipo do TheTVDB"
+              ],
+              [
+                "tvmazeLogoAlt",
+                "Logotipo do TVmaze"
+              ],
+              [
+                "subdlLogoAlt",
+                "Logotipo do SubDL"
+              ],
+              [
+                "musicbrainzLogoAlt",
+                "Logotipo do MusicBrainz"
+              ],
+              [
+                "wikipediaLogoAlt",
+                "Logotipo da Wikipedia"
               ]
             ]
           }

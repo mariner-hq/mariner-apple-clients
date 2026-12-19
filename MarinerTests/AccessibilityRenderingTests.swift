@@ -2,6 +2,7 @@ import Foundation
 import MarinerKit
 import SwiftUI
 import Testing
+import UIKit
 @testable import Mariner
 
 @Suite("Accessibility rendering")
@@ -119,6 +120,37 @@ struct AccessibilityRenderingTests {
             #expect(!catalog.account.avatarInitials.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             #expect(!catalog.account.avatarTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             #expect(!catalog.browse.sortTitles.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
+    }
+
+    @Test("provider logos are bundled and have localized alt text")
+    func providerLogosBundled() {
+        let assets = [
+            "ProviderTMDb",
+            "ProviderTVDB",
+            "ProviderTVmaze",
+            "ProviderSubDL",
+            "ProviderMusicBrainz",
+            "ProviderWikipedia",
+        ]
+        for asset in assets {
+            let image = UIImage(named: asset)
+            #expect(image != nil, "\(asset) should be bundled")
+            #expect((image?.size.width ?? 0) > 0 && (image?.size.height ?? 0) > 0, "\(asset) size")
+        }
+        for locale in AppLocale.allCases {
+            let meta = AppStrings.forLocale(locale).meta
+            let alts = [
+                meta.tmdbLogoAlt,
+                meta.tvdbLogoAlt,
+                meta.tvmazeLogoAlt,
+                meta.subdlLogoAlt,
+                meta.musicbrainzLogoAlt,
+                meta.wikipediaLogoAlt,
+            ]
+            for alt in alts {
+                #expect(!alt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, "\(locale.rawValue)")
+            }
         }
     }
 }

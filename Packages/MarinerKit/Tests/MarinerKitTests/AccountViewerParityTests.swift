@@ -27,6 +27,21 @@ private func parityAppliedJSON(key: String, value: String, source: String = "pro
     #"{"key":"\#(key)","value":\#(value),"source":"\#(source)","applied":true}"#
 }
 
+private func parityRequestBodyValue(_ request: URLRequest) -> Any? {
+    guard let object = try? JSONSerialization.jsonObject(with: requestBodyData(request)) as? [String: Any] else {
+        return nil
+    }
+    return object["value"]
+}
+
+private func parityAppliedNumberJSON(key: String, value: Int) -> String {
+    #"{"key":"\#(key)","value":\#(value),"source":"profile","applied":true}"#
+}
+
+private func parityAppliedBoolJSON(key: String, value: Bool) -> String {
+    #"{"key":"\#(key)","value":\#(value),"source":"profile","applied":true}"#
+}
+
 private func parityStatsJSON(
     completed: Int = 1,
     plays: Int = 1,
@@ -420,5 +435,194 @@ struct PreferencesRegistryParityTests {
         #expect(store.rowError(for: "playback.next_up_wait") == "reset rejected")
         #expect(store.visiblePreferences[1].intValue == 10)
         #expect(store.savingKeys.isEmpty)
+    }
+
+    @Test("coalesced writes keep the latest drag value and persist it after the held write")
+    func coalescedWritesKeepLatestValue() async throws {
+        let json = parityPreferencesJSON([
+            parityPreferenceJSON(
+                key: "playback.default_volume",
+                value: "55",
+                kind: "percent",
+                section: "playback"
+            ),
+        ])
+        let barrier = ResponseBarrier()
+        let log = RequestLog()
+        let stub = StubSession { _ in .init(json: json) }
+        defer { stub.invalidate() }
+        let mariner = try viewerTestClient(stub)
+        let store = PreferencesStore()
+        await store.load(client: mariner)
+        let volume = try #require(store.visiblePreferences.first)
+
+        stub.setHandler { request in
+            log.append(request)
+            let value = Int((parityRequestBodyValue(request) as? NSNumber)?.doubleValue ?? -1)
+            let response = parityAppliedNumberJSON(key: "playback.default_volume", value: value)
+            let writes = log.requests.filter { $0.httpMethod == "PUT" }.count
+            if writes == 1 {
+                return barrier.hold(.init(json: response))
+            }
+            return .init(json: response)
+        }
+        let first = Task {
+            await store.submit(volume, value: .number(20), client: mariner)
+        }
+        await barrier.waitForRequest()
+        await store.submit(volume, value: .number(40), client: mariner)
+        await store.submit(volume, value: .number(65), client: mariner)
+        #expect(store.savingKeys == ["playback.default_volume"])
+        #expect(store.preferences[0].intValue == 55)
+        #expect(store.visiblePreferences[0].intValue == 65)
+        #expect(store.visiblePreferences[0].source == "profile")
+        #expect(store.rowError(for: "playback.default_volume") == nil)
+        let heldWrites = log.requests.filter { $0.httpMethod == "PUT" }
+        #expect(heldWrites.count == 1)
+        #expect((parityRequestBodyValue(heldWrites[0]) as? NSNumber)?.doubleValue == 20)
+
+        barrier.release()
+        await first.value
+        let putWrites = log.requests.filter { $0.httpMethod == "PUT" }
+        #expect(putWrites.count == 2)
+        #expect(putWrites.compactMap { (parityRequestBodyValue($0) as? NSNumber)?.doubleValue } == [20, 65])
+        #expect(store.preferences[0].intValue == 65)
+        #expect(store.preferences[0].source == "profile")
+        #expect(store.visiblePreferences[0].intValue == 65)
+        #expect(store.savingKeys.isEmpty)
+        #expect(store.errorMessage == nil && !store.hasRowErrors && !store.authExpired)
+    }
+
+    @Test("a failed latest coalesced write rolls back to the last confirmed snapshot with a row error")
+    func coalescedWriteFailureRollsBackToConfirmed() async throws {
+        let json = parityPreferencesJSON([
+            parityPreferenceJSON(
+                key: "playback.default_volume",
+                value: "55",
+                kind: "percent",
+                section: "playback"
+            ),
+        ])
+        let barrier = ResponseBarrier()
+        let log = RequestLog()
+        let stub = StubSession { _ in .init(json: json) }
+        defer { stub.invalidate() }
+        let mariner = try viewerTestClient(stub)
+        let store = PreferencesStore()
+        await store.load(client: mariner)
+        let volume = try #require(store.visiblePreferences.first)
+
+        stub.setHandler { request in
+            log.append(request)
+            let writes = log.requests.filter { $0.httpMethod == "PUT" }.count
+            if writes == 1 {
+                return barrier.hold(.init(json: parityAppliedNumberJSON(
+                    key: "playback.default_volume",
+                    value: 20
+                )))
+            }
+            return .init(status: 422, json: viewerInvalidBody("volume rejected"))
+        }
+        let first = Task {
+            await store.submit(volume, value: .number(20), client: mariner)
+        }
+        await barrier.waitForRequest()
+        await store.submit(volume, value: .number(65), client: mariner)
+        #expect(store.visiblePreferences[0].intValue == 65)
+        #expect(store.preferences[0].intValue == 55)
+
+        barrier.release()
+        await first.value
+        #expect(log.requests.filter { $0.httpMethod == "PUT" }.count == 2)
+        #expect(store.preferences[0].intValue == 20)
+        #expect(store.preferences[0].source == "profile")
+        #expect(store.visiblePreferences[0].intValue == 20)
+        #expect(store.visiblePreferences[0].source == "profile")
+        #expect(store.rowError(for: "playback.default_volume") == "volume rejected")
+        #expect(store.errorMessage == "volume rejected")
+        #expect(store.savingKeys.isEmpty && !store.authExpired)
+    }
+
+    @Test("slider drafts track drag values, commit the latest, and persist accessibility adjustments")
+    func sliderDraftCommitsAccessibilityAdjustments() {
+        var draft = PreferenceSliderDraft(initialValue: 70, bounds: 0...100)
+        draft.drag(to: 64.2)
+        #expect(draft.value == 64)
+        #expect(draft.lastCommitted == 70)
+        draft.drag(to: 80)
+        #expect(draft.value == 80)
+        #expect(draft.lastCommitted == 70)
+        #expect(draft.commit(Double(draft.value)) == 80)
+        #expect(draft.value == 80 && draft.lastCommitted == 80)
+        #expect(draft.commit(80) == nil)
+
+        #expect(draft.commit(92.6) == 93)
+        #expect(draft.value == 93 && draft.lastCommitted == 93)
+        #expect(draft.commit(93) == nil)
+
+        draft.synchronize(with: 70)
+        #expect(draft.value == 70 && draft.lastCommitted == 70)
+        draft.drag(to: -5)
+        #expect(draft.value == 0)
+        draft.drag(to: 150)
+        #expect(draft.value == 100)
+        #expect(draft.commit(100) == 100)
+
+        let clamped = PreferenceSliderDraft(initialValue: 500, bounds: 0...30)
+        #expect(clamped.value == 30 && clamped.lastCommitted == 30)
+    }
+
+    @Test("rapid boolean taps coalesce to the latest intent while a write is held")
+    func rapidBooleanTapsCoalesce() async throws {
+        let json = parityPreferencesJSON([
+            parityPreferenceJSON(
+                key: "playback.autoplay_next",
+                value: "true",
+                kind: "bool",
+                section: "playback"
+            ),
+        ])
+        let barrier = ResponseBarrier()
+        let log = RequestLog()
+        let stub = StubSession { _ in .init(json: json) }
+        defer { stub.invalidate() }
+        let mariner = try viewerTestClient(stub)
+        let store = PreferencesStore()
+        await store.load(client: mariner)
+        let autoplay = try #require(store.visiblePreferences.first)
+
+        stub.setHandler { request in
+            log.append(request)
+            let writes = log.requests.filter { $0.httpMethod == "PUT" }.count
+            if writes == 1 {
+                return barrier.hold(.init(json: parityAppliedBoolJSON(
+                    key: "playback.autoplay_next",
+                    value: false
+                )))
+            }
+            return .init(json: parityAppliedBoolJSON(
+                key: "playback.autoplay_next",
+                value: true
+            ))
+        }
+        let first = Task {
+            await store.submit(autoplay, value: .bool(false), client: mariner)
+        }
+        await barrier.waitForRequest()
+        await store.submit(autoplay, value: .bool(true), client: mariner)
+        await store.submit(autoplay, value: .bool(false), client: mariner)
+        await store.submit(autoplay, value: .bool(true), client: mariner)
+        #expect(store.visiblePreferences[0].boolValue == true)
+        #expect(store.preferences[0].boolValue == true)
+
+        barrier.release()
+        await first.value
+        let writes = log.requests.filter { $0.httpMethod == "PUT" }
+        #expect(writes.count == 2)
+        #expect(writes.compactMap { parityRequestBodyValue($0) as? Bool } == [false, true])
+        #expect(store.preferences[0].boolValue == true)
+        #expect(store.visiblePreferences[0].boolValue == true)
+        #expect(store.preferences[0].source == "profile")
+        #expect(store.savingKeys.isEmpty && !store.hasRowErrors && !store.authExpired)
     }
 }

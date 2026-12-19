@@ -19,6 +19,8 @@ public final class PreferencesStore {
     /// Optimistic values shown while a write is in flight; confirmed server
     /// snapshots in `preferences` stay untouched until the write succeeds.
     private var optimisticValues: [String: PreferenceUpdate] = [:]
+    @ObservationIgnored private var activeSubmissions: Set<String> = []
+    @ObservationIgnored private var pendingValues: [String: JSONValue] = [:]
     public var isLoading: Bool { loadState.isLoading }
     public var errorMessage: String? { loadState.errorMessage }
     public var authExpired: Bool { loadState.authExpired }
@@ -111,6 +113,74 @@ public final class PreferencesStore {
         }
         optimisticValues[pref.key] = nil
         record(PreferenceUpdate(key: pref.key, value: applied.value, source: applied.source))
+    }
+
+    /// Coalescing write path for continuous and rapid controls. While a key
+    /// has a request in flight, newer values replace the queued latest value
+    /// and optimistically update the visible row; only the latest value is
+    /// written next, and a failed latest write rolls back to the last
+    /// confirmed server snapshot with a per-row error.
+    public func submit(_ pref: PreferenceValue, value: JSONValue, client: MarinerClient) async {
+        if savingKeys.contains(pref.key) {
+            guard activeSubmissions.contains(pref.key) else { return }
+            pendingValues[pref.key] = value
+            rowErrors[pref.key] = nil
+            loadState.errorMessage = nil
+            optimisticValues[pref.key] = PreferenceUpdate(
+                key: pref.key,
+                value: value,
+                source: "profile"
+            )
+            return
+        }
+        savingKeys.insert(pref.key)
+        activeSubmissions.insert(pref.key)
+        rowErrors[pref.key] = nil
+        loadState.errorMessage = nil
+        optimisticValues[pref.key] = PreferenceUpdate(
+            key: pref.key,
+            value: value,
+            source: "profile"
+        )
+        defer {
+            pendingValues[pref.key] = nil
+            optimisticValues[pref.key] = nil
+            activeSubmissions.remove(pref.key)
+            savingKeys.remove(pref.key)
+        }
+
+        var nextValue = value
+        while true {
+            optimisticValues[pref.key] = PreferenceUpdate(
+                key: pref.key,
+                value: nextValue,
+                source: "profile"
+            )
+            let revision = loadState.authRevision
+            let outcome = await StoreOperation.cancellable {
+                try await client.setPreference(key: pref.key, value: nextValue)
+            }
+            guard let outcome else { return }
+            guard let applied = outcome.applyMutation(to: &loadState, since: revision) else {
+                if loadState.authExpired { return }
+                if let queued = pendingValues[pref.key] {
+                    pendingValues[pref.key] = nil
+                    loadState.errorMessage = nil
+                    rowErrors[pref.key] = nil
+                    nextValue = queued
+                    continue
+                }
+                if let message = loadState.errorMessage {
+                    rowErrors[pref.key] = message
+                }
+                return
+            }
+            let queued = pendingValues[pref.key]
+            pendingValues[pref.key] = nil
+            record(PreferenceUpdate(key: pref.key, value: applied.value, source: applied.source))
+            guard let queued, queued != applied.value else { return }
+            nextValue = queued
+        }
     }
 
     public func reset(_ pref: PreferenceValue, client: MarinerClient) async {

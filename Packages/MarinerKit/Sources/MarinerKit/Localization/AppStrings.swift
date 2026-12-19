@@ -254,6 +254,12 @@ public struct AppStrings: Sendable {
         public let supportOpenCollectiveMonthly: String
         public let supportKofiOneOff: String
         public let easyReadingHint: String
+        public let tmdbLogoAlt: String
+        public let tvdbLogoAlt: String
+        public let tvmazeLogoAlt: String
+        public let subdlLogoAlt: String
+        public let musicbrainzLogoAlt: String
+        public let wikipediaLogoAlt: String
     }
 
     public struct Activity: Sendable {

@@ -17,6 +17,8 @@ struct AboutView: View {
     private struct ProviderNotice: Identifiable {
         let id: String
         let title: String
+        let logoAsset: String?
+        let logoAlt: String?
         let notice: String
         let note: String?
         let linkLabel: String
@@ -29,6 +31,8 @@ struct AboutView: View {
             ProviderNotice(
                 id: "tmdb",
                 title: strings.meta.tmdbHeading,
+                logoAsset: "ProviderTMDb",
+                logoAlt: strings.meta.tmdbLogoAlt,
                 notice: strings.meta.tmdbNotice,
                 note: nil,
                 linkLabel: strings.meta.tmdbLinkLabel,
@@ -38,6 +42,8 @@ struct AboutView: View {
             ProviderNotice(
                 id: "tvdb",
                 title: strings.meta.tvdbHeading,
+                logoAsset: "ProviderTVDB",
+                logoAlt: strings.meta.tvdbLogoAlt,
                 notice: strings.meta.tvdbNotice,
                 note: nil,
                 linkLabel: strings.meta.tvdbLinkLabel,
@@ -47,6 +53,8 @@ struct AboutView: View {
             ProviderNotice(
                 id: "tvmaze",
                 title: strings.meta.tvmazeHeading,
+                logoAsset: "ProviderTVmaze",
+                logoAlt: strings.meta.tvmazeLogoAlt,
                 notice: strings.meta.tvmazeNotice,
                 note: nil,
                 linkLabel: strings.meta.tvmazeLinkLabel,
@@ -56,6 +64,8 @@ struct AboutView: View {
             ProviderNotice(
                 id: "opensubtitles",
                 title: strings.meta.opensubtitlesHeading,
+                logoAsset: nil,
+                logoAlt: nil,
                 notice: strings.meta.opensubtitlesCreditPrefix,
                 note: nil,
                 linkLabel: strings.meta.opensubtitlesLinkLabel,
@@ -65,6 +75,8 @@ struct AboutView: View {
             ProviderNotice(
                 id: "subdl",
                 title: strings.meta.subdlHeading,
+                logoAsset: "ProviderSubDL",
+                logoAlt: strings.meta.subdlLogoAlt,
                 notice: strings.meta.subdlNotice,
                 note: nil,
                 linkLabel: strings.meta.subdlLinkLabel,
@@ -74,6 +86,8 @@ struct AboutView: View {
             ProviderNotice(
                 id: "musicbrainz",
                 title: strings.meta.musicbrainzHeading,
+                logoAsset: "ProviderMusicBrainz",
+                logoAlt: strings.meta.musicbrainzLogoAlt,
                 notice: strings.meta.musicbrainzNotice,
                 note: strings.meta.musicbrainzLogoNote,
                 linkLabel: strings.meta.musicbrainzLinkLabel,
@@ -83,6 +97,8 @@ struct AboutView: View {
             ProviderNotice(
                 id: "wikipedia",
                 title: strings.meta.wikipediaHeading,
+                logoAsset: "ProviderWikipedia",
+                logoAlt: strings.meta.wikipediaLogoAlt,
                 notice: strings.meta.wikipediaNotice,
                 note: strings.meta.wikipediaTrademark,
                 linkLabel: strings.meta.wikipediaLinkLabel,
@@ -92,6 +108,8 @@ struct AboutView: View {
             ProviderNotice(
                 id: "itunes",
                 title: strings.meta.itunesHeading,
+                logoAsset: nil,
+                logoAlt: nil,
                 notice: strings.meta.itunesNotice,
                 note: strings.meta.itunesTrademark,
                 linkLabel: strings.meta.itunesLinkLabel,
@@ -185,6 +203,9 @@ struct AboutView: View {
                     .font(MarinerTypography.heading)
                     .foregroundStyle(MarinerPalette.textFoam)
                     .fixedSize(horizontal: false, vertical: true)
+                if let asset = provider.logoAsset {
+                    ProviderLogoView(asset: asset, alt: provider.logoAlt ?? provider.title)
+                }
                 Text(provider.notice)
                     .font(.subheadline)
                     .foregroundStyle(MarinerPalette.onSurfaceVariant)
@@ -223,5 +244,21 @@ struct AboutView: View {
             .frame(minHeight: 44, alignment: .leading)
         }
         .accessibilityLabel(label)
+    }
+}
+
+/// Provider logo rendered from the bundled asset catalog with its localized
+/// logo alt text exposed to assistive technologies.
+private struct ProviderLogoView: View {
+    let asset: String
+    let alt: String
+
+    var body: some View {
+        Image(asset)
+            .resizable()
+            .scaledToFit()
+            .frame(maxWidth: 200, maxHeight: 44, alignment: .leading)
+            .accessibilityLabel(alt)
+            .padding(.vertical, 2)
     }
 }

@@ -418,7 +418,13 @@ extension AppStrings {
             supportCodeMonthly: "code · monthly",
             supportOpenCollectiveMonthly: "open collective · monthly",
             supportKofiOneOff: "ko-fi · one-off",
-            easyReadingHint: "Larger text and higher contrast."
+            easyReadingHint: "Larger text and higher contrast.",
+            tmdbLogoAlt: "The Movie Database (TMDB) logo",
+            tvdbLogoAlt: "TheTVDB logo",
+            tvmazeLogoAlt: "TVmaze logo",
+            subdlLogoAlt: "SubDL logo",
+            musicbrainzLogoAlt: "MusicBrainz logo",
+            wikipediaLogoAlt: "Wikipedia logo"
         ),
         account: Account(
             title: "Account",

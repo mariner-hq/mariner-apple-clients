@@ -53,7 +53,7 @@ Open `Mariner.xcodeproj` in Xcode 27 or newer and press **Run** (⌘R). On first
 - Find related movies by genre and other shows in the same library from title, show and season details.
 - Downloads with quality and codec options, preparation polling and account-scoped offline playback. Replacing a download preserves other saved versions of the same title.
 - Watch parties with lobbies, live playback, room sync, chat and reactions. Collections, smart playlists, search, genres, people, favorites and activity.
-- Account avatars, profile editing, registry-driven preferences, password change, watch stats, device rename/merge/revoke with active status, parental PIN unlock, themes, six locales (English, French, German, Arabic RTL, Spanish, Portuguese), Easy Reading, About & Credits provider notices and community support cards.
+- Account avatars, profile editing, registry-driven preferences, password change, watch stats, device rename/merge/revoke with active status, parental PIN unlock, themes, six locales (English, French, German, Arabic RTL, Spanish, Portuguese), Easy Reading, About & Credits provider logos and notices, and community support cards.
 
 Admin tools, music playback, guest links and OIDC are intentionally outside this first client release.
 

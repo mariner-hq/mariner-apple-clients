@@ -68,7 +68,7 @@ struct PreferencesView: View {
                                         isDisabled: store.isDisabled(pref),
                                         errorMessage: store.rowError(for: pref.key),
                                         onChange: { value in
-                                            Task { await store.set(pref, value: value, client: client) }
+                                            Task { await store.submit(pref, value: value, client: client) }
                                         },
                                         onReset: {
                                             Task { await store.reset(pref, client: client) }
@@ -178,44 +178,24 @@ private struct PreferenceRow: View {
             .accessibilityLabel(label)
 
         case "percent":
-            VStack(alignment: .leading, spacing: 4) {
-                Slider(
-                    value: Binding(
-                        get: { Double(pref.intValue ?? 0) },
-                        set: { onChange(.number($0.rounded())) }
-                    ),
-                    in: 0...100,
-                    step: 1
-                )
-                .tint(MarinerPalette.accent)
-                .accessibilityLabel(label)
-                .accessibilityValue(String(format: strings.preferences.percentFormat, pref.intValue ?? 0))
-                Text(String(format: strings.preferences.percentFormat, pref.intValue ?? 0))
-                    .font(.caption)
-                    .foregroundStyle(MarinerPalette.textMuted)
-                    .monospacedDigit()
-            }
+            PreferenceSlider(
+                label: label,
+                value: pref.intValue ?? 0,
+                bounds: 0...100,
+                valueText: { String(format: strings.preferences.percentFormat, $0) },
+                onCommit: { onChange(.number(Double($0))) }
+            )
 
         case "int":
             let lower = pref.min ?? 0
             let upper = max(pref.max ?? 100, lower)
-            VStack(alignment: .leading, spacing: 4) {
-                Slider(
-                    value: Binding(
-                        get: { Double(pref.intValue ?? lower) },
-                        set: { onChange(.number($0.rounded())) }
-                    ),
-                    in: Double(lower)...Double(upper),
-                    step: 1
-                )
-                .tint(MarinerPalette.accent)
-                .accessibilityLabel(label)
-                .accessibilityValue(String(format: strings.preferences.secondsFormat, pref.intValue ?? lower))
-                Text(String(format: strings.preferences.secondsFormat, pref.intValue ?? lower))
-                    .font(.caption)
-                    .foregroundStyle(MarinerPalette.textMuted)
-                    .monospacedDigit()
-            }
+            PreferenceSlider(
+                label: label,
+                value: pref.intValue ?? lower,
+                bounds: lower...upper,
+                valueText: { String(format: strings.preferences.secondsFormat, $0) },
+                onCommit: { onChange(.number(Double($0))) }
+            )
 
         case "language":
             Menu {
@@ -309,5 +289,71 @@ private struct PreferenceRow: View {
             return locale.nativeName
         }
         return strings.preferenceLanguageLabel(raw)
+    }
+}
+
+/// Slider that tracks the finger with a local draft and writes only the final
+/// value when editing ends, so in-flight saves never pin the thumb to the
+/// first intermediate value. Adjustments that arrive without an editing-end
+/// callback, such as VoiceOver increments, commit immediately through the
+/// coalescing store path. Server refreshes and failed-write rollbacks
+/// resynchronize the draft whenever the viewer is not dragging.
+private struct PreferenceSlider: View {
+    let label: String
+    let value: Int
+    let bounds: ClosedRange<Int>
+    let valueText: (Int) -> String
+    let onCommit: (Int) -> Void
+    @State private var draft: PreferenceSliderDraft
+    @State private var isEditing = false
+
+    init(
+        label: String,
+        value: Int,
+        bounds: ClosedRange<Int>,
+        valueText: @escaping (Int) -> String,
+        onCommit: @escaping (Int) -> Void
+    ) {
+        self.label = label
+        self.value = value
+        self.bounds = bounds
+        self.valueText = valueText
+        self.onCommit = onCommit
+        _draft = State(initialValue: PreferenceSliderDraft(initialValue: value, bounds: bounds))
+    }
+
+    var body: some View {
+        let current = draft.value
+        VStack(alignment: .leading, spacing: 4) {
+            Slider(
+                value: Binding(
+                    get: { Double(draft.value) },
+                    set: { newValue in
+                        if isEditing {
+                            draft.drag(to: newValue)
+                        } else if let committed = draft.commit(newValue) {
+                            onCommit(committed)
+                        }
+                    }
+                ),
+                in: Double(bounds.lowerBound)...Double(bounds.upperBound),
+                step: 1
+            ) { editing in
+                isEditing = editing
+                guard !editing, let committed = draft.commit(Double(draft.value)) else { return }
+                onCommit(committed)
+            }
+            .tint(MarinerPalette.accent)
+            .accessibilityLabel(label)
+            .accessibilityValue(valueText(current))
+            Text(valueText(current))
+                .font(.caption)
+                .foregroundStyle(MarinerPalette.textMuted)
+                .monospacedDigit()
+        }
+        .onChange(of: value) { _, newValue in
+            guard !isEditing else { return }
+            draft.synchronize(with: newValue)
+        }
     }
 }

@@ -90,12 +90,16 @@ Decisions behind this layout are recorded in `.agents/decisions/` (read the
   section order (including unknown sections and keys), keeps hidden and
   onboarding preferences out of the visible list, overlays optimistic writes
   that roll back on failure with per-row errors, and disables dependent rows
-  such as next-up wait while autoplay is off. `DevicesStore` fences duplicate
+  such as next-up wait while autoplay is off. Preference sliders hold a local
+  drag draft and commit once on editing end, accessibility adjustments without
+  an editing-end callback commit immediately, and the store coalesces ordered
+  same-key submissions so rapid writes keep the latest intent instead of
+  dropping inputs while a request is in flight. `DevicesStore` fences duplicate
   in-flight mutations and refreshes the authoritative server listing after
   rename, merge and revoke. About & Credits lists the verified TMDb, TVmaze
-  CC BY-SA 4.0 and provider notices with their links and the MIT OR Apache-2.0
-  license statement, and community support shows informational cards with only
-  the verified GitHub Sponsors link.
+  CC BY-SA 4.0 and provider notices with their approved bundled logos, links
+  and the MIT OR Apache-2.0 license statement, and community support shows
+  informational cards with only the verified GitHub Sponsors link.
 - **Session state lives at the session boundary.** `SessionStore` owns
   token/device/user, validates once per launch, and exposes
   `handleUnauthorized(for:)` for 401s from the originating client.

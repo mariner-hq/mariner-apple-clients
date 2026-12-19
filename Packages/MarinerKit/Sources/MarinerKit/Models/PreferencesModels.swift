@@ -104,6 +104,54 @@ public struct PreferenceValue: Decodable, Sendable, Hashable, Identifiable {
     }
 }
 
+/// Local slider state that tracks a drag without writing until editing ends,
+/// while allowing non-touch adjustments (VoiceOver increments, keyboard) to
+/// commit immediately and skipping duplicate commits.
+public struct PreferenceSliderDraft: Equatable, Sendable {
+    public let bounds: ClosedRange<Int>
+    public private(set) var value: Int
+    public private(set) var lastCommitted: Int
+
+    public init(initialValue: Int, bounds: ClosedRange<Int>) {
+        self.bounds = bounds
+        let clamped = Self.clamp(initialValue, to: bounds)
+        self.value = clamped
+        self.lastCommitted = clamped
+    }
+
+    /// Updates the visible draft value while the finger is dragging.
+    public mutating func drag(to rawValue: Double) {
+        value = Self.clamp(rawValue, to: bounds)
+    }
+
+    /// Commits the rounded, clamped draft when it differs from the last
+    /// committed or confirmed value; returns nil when nothing changed.
+    @discardableResult
+    public mutating func commit(_ rawValue: Double) -> Int? {
+        value = Self.clamp(rawValue, to: bounds)
+        guard value != lastCommitted else { return nil }
+        lastCommitted = value
+        return value
+    }
+
+    /// Resynchronizes the draft with a server or rollback value when the
+    /// viewer is not dragging.
+    public mutating func synchronize(with serverValue: Int) {
+        let clamped = Self.clamp(serverValue, to: bounds)
+        value = clamped
+        lastCommitted = clamped
+    }
+
+    private static func clamp(_ rawValue: Double, to bounds: ClosedRange<Int>) -> Int {
+        let rounded = Int(rawValue.rounded())
+        return clamp(rounded, to: bounds)
+    }
+
+    private static func clamp(_ value: Int, to bounds: ClosedRange<Int>) -> Int {
+        min(max(value, bounds.lowerBound), bounds.upperBound)
+    }
+}
+
 public struct PreferencesResponse: Decodable, Sendable, Hashable {
     public let preferences: [PreferenceValue]
 
