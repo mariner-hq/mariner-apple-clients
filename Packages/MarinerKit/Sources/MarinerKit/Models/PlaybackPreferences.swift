@@ -44,13 +44,13 @@ public struct PlaybackPreferences: Sendable, Equatable {
             case "playback.next_up_wait":
                 if let value = pref.intValue { nextUpWait = value }
             case "playback.on_finish":
-                if let value = pref.stringValue, !value.isEmpty { onFinish = value }
+                if let value = pref.stringValue { onFinish = value }
             case "playback.resume_behaviour":
-                if let value = pref.stringValue, !value.isEmpty { resumeBehaviour = value }
+                if let value = pref.stringValue { resumeBehaviour = value }
             case "playback.default_volume":
                 if let value = pref.intValue { defaultVolume = value }
             case "subtitles.default_mode":
-                if let value = pref.stringValue, !value.isEmpty { subtitleDefaultMode = value }
+                if let value = pref.stringValue { subtitleDefaultMode = value }
             case "subtitles.preferred_language":
                 if let value = pref.stringValue { preferredSubtitleLanguage = value }
             case "subtitles.prefer_forced":
@@ -60,6 +60,20 @@ public struct PlaybackPreferences: Sendable, Equatable {
             default:
                 break
             }
+        }
+        // Mirror the WebUI player preference reader: clamp numeric bounds and
+        // normalize unknown one-of values so malformed or newer values keep the
+        // documented defaults rather than changing playback behavior.
+        defaultVolume = min(100, max(0, defaultVolume))
+        nextUpWait = min(30, max(0, nextUpWait))
+        if onFinish != "home" && onFinish != "details" {
+            onFinish = "stay"
+        }
+        if resumeBehaviour != "resume" && resumeBehaviour != "restart" {
+            resumeBehaviour = "ask"
+        }
+        if subtitleDefaultMode != "off" && subtitleDefaultMode != "foreign_audio" {
+            subtitleDefaultMode = "always"
         }
     }
 }

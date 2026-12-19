@@ -66,13 +66,16 @@ struct PlayerSettingsSheet: View {
     }
 
     private var qualityExplanation: String {
+        if model.didFallBackToHLS {
+            return strings.player.qualityFallbackNote
+        }
         switch model.qualityPresentation {
         case .direct:
-            strings.player.qualityDirectNote
+            return strings.player.qualityDirectNote
         case .adaptive:
-            strings.player.qualityAdaptiveNote
+            return strings.player.qualityAdaptiveNote
         case .offline:
-            strings.player.qualityOfflineNote
+            return strings.player.qualityOfflineNote
         }
     }
 

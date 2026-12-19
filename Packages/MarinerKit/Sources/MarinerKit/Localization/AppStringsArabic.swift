@@ -452,6 +452,7 @@ extension AppStrings {
             playbackSpeedFormat: "%@×",
             quality: "الجودة",
             qualityDirectNote: "التشغيل المباشر يستخدم الملف الأصلي. لا تُطبَّق تفضيلات الجودة.",
+            qualityFallbackNote: "تعذّر تشغيل الملف مباشرةً على جهازك، لذا يحوّله الخادم إلى صيغة متوافقة.",
             qualityAdaptiveNote: "يختار البث التكيفي الجودة لاتصالك. يوجّه تفضيلك المشغّل، الذي يمكنه التكيّف عند الحاجة.",
             qualityOfflineNote: "تُشغَّل هذه النسخة المحمّلة بجودتها المحفوظة.",
             qualityUnavailableNote: "تفضيلات الجودة غير متاحة لهذا البث.",

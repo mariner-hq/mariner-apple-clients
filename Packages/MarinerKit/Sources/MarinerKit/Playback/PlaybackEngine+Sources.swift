@@ -51,6 +51,9 @@ extension PlaybackEngine {
             throw MarinerError.invalidServerAddress
         }
         guard !tornDown, !Task.isCancelled, self.itemId == itemId else { return }
+        cancelDirectFallback()
+        didFallBackToHLS = false
+        directFallbackUsed = false
         burnSwitchGeneration += 1
         isBurnSwitchInFlight = false
         requestedBurnSubtitleTrackId = nil
@@ -86,6 +89,8 @@ extension PlaybackEngine {
         volume: Float?,
         subtitleTrackId: String?
     ) async throws {
+        cancelDirectFallback()
+        directFallbackUsed = false
         burnSwitchGeneration += 1
         isBurnSwitchInFlight = false
         try await loadHls(
@@ -108,6 +113,7 @@ extension PlaybackEngine {
             throw MarinerError.invalidServerAddress
         }
         guard !tornDown, !Task.isCancelled, self.itemId == itemId else { return }
+        if let volume { currentVolume = volume }
         let generation = beginSource()
         availableQualityCaps = []
         // A shared session may be returned again before the previous reader's
@@ -141,6 +147,10 @@ extension PlaybackEngine {
                 self.reader = nil
                 currentSessionId = nil
                 availableQualityCaps = []
+                if !Task.isCancelled, !tornDown, !(error is CancellationError) {
+                    duration = max(duration > 0 ? duration : knownDuration, 0)
+                    position = clampedPosition(resume)
+                }
             }
             await reader.release()?.value
             guard isCurrent(generation) else { return }
@@ -168,6 +178,9 @@ extension PlaybackEngine {
         saveProgress: (@MainActor (Double, Double) async throws -> Void)? = nil
     ) async {
         guard !tornDown, !Task.isCancelled else { return }
+        cancelDirectFallback()
+        didFallBackToHLS = false
+        directFallbackUsed = false
         burnSwitchGeneration += 1
         isBurnSwitchInFlight = false
         requestedBurnSubtitleTrackId = nil
@@ -203,6 +216,9 @@ extension PlaybackEngine {
             throw MarinerError.invalidServerAddress
         }
         guard !tornDown, !Task.isCancelled, phase != .ended else { return }
+        cancelDirectFallback()
+        didFallBackToHLS = false
+        directFallbackUsed = false
         burnSwitchGeneration += 1
         isBurnSwitchInFlight = false
         requestedBurnSubtitleTrackId = nil
@@ -279,4 +295,97 @@ extension PlaybackEngine {
         }
     }
 
+    // MARK: - Direct failure fallback
+
+    func cancelDirectFallback() {
+        directFallbackToken += 1
+        fallbackTask?.cancel()
+        fallbackTask = nil
+    }
+
+    /// Starts one fresh solo HLS reader after the active direct source fails.
+    /// The failed direct source is invalidated synchronously so the phase moves
+    /// to loading without surfacing a terminal error or accepting late direct
+    /// events. Offline, party, unauthorized and already-replaced sources never
+    /// enter this path, and a direct source can trigger at most one fallback.
+    func beginDirectFallbackIfNeeded() -> Bool {
+        guard fallsBackToHLSOnDirectFailure,
+              !directFallbackUsed,
+              service != nil,
+              source?.kind == .direct,
+              !tornDown,
+              !Task.isCancelled,
+              !authExpired,
+              phase == .loading || phase == .ready
+        else { return false }
+        directFallbackUsed = true
+        directFallbackToken += 1
+        let token = directFallbackToken
+        let itemSnapshot = itemId
+        let anchor = fallbackAnchorPosition()
+        let durationSnapshot = max(duration, 0)
+        let volumeSnapshot = currentVolume
+        _ = detach()
+        isBuffering = true
+        transition(.loading)
+        didFallBackToHLS = true
+        burnSwitchGeneration += 1
+        isBurnSwitchInFlight = false
+        fallbackTask?.cancel()
+        fallbackTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                try await self.loadHls(
+                    itemId: itemSnapshot,
+                    resume: anchor,
+                    knownDuration: durationSnapshot,
+                    volume: volumeSnapshot,
+                    subtitleTrackId: nil
+                )
+                guard self.isCurrentFallback(token: token, itemId: itemSnapshot),
+                      self.source?.kind == .hls
+                else { return }
+                self.onPresentationChanged?()
+            } catch is CancellationError {
+                // Cancelled by teardown, item change or a newer source.
+            } catch {
+                guard self.isCurrentFallback(token: token, itemId: itemSnapshot) else { return }
+                self.fail(error)
+            }
+        }
+        return true
+    }
+
+    /// Mints a fresh solo HLS reader after a failed fallback or HLS source,
+    /// anchored at the current content position while preserving rate, volume
+    /// and play intent. The player's Retry action uses this instead of looping
+    /// back through a failed direct attempt.
+    public func retryWithFreshHLS() async throws {
+        guard !tornDown, !Task.isCancelled, !itemId.isEmpty else { return }
+        let anchor = fallbackAnchorPosition()
+        let durationSnapshot = max(duration, 0)
+        let volumeSnapshot = currentVolume
+        cancelDirectFallback()
+        burnSwitchGeneration += 1
+        isBurnSwitchInFlight = false
+        try await loadHls(
+            itemId: itemId,
+            resume: anchor,
+            knownDuration: durationSnapshot,
+            volume: volumeSnapshot,
+            subtitleTrackId: nil
+        )
+        guard !tornDown, !Task.isCancelled, source?.kind == .hls else { return }
+        onPresentationChanged?()
+    }
+
+    private func isCurrentFallback(token: Int, itemId: String) -> Bool {
+        token == directFallbackToken && !tornDown && self.itemId == itemId && !Task.isCancelled
+    }
+
+    private func fallbackAnchorPosition() -> Double {
+        let current = max(0, position.isFinite ? position : 0)
+        guard duration > 0 else { return current }
+        return min(current, max(0, duration - 1))
+    }
 }

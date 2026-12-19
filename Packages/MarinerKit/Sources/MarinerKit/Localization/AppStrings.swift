@@ -404,13 +404,13 @@ public struct AppStrings: Sendable {
         public let trailers: String
         public let playback: String
         public let related: String
-        public let sourceUnavailable: String
         public let detailsNamedFormat: String
         public let needsReviewBadge: String
         public let seasonsCountOne: String
         public let seasonsCountMany: String
         public let episodesCountOne: String
         public let episodesCountMany: String
+        public let sourceUnavailable: String
     }
 
     public struct Account: Sendable {
@@ -497,6 +497,7 @@ public struct AppStrings: Sendable {
         public let playbackSpeedFormat: String
         public let quality: String
         public let qualityDirectNote: String
+        public let qualityFallbackNote: String
         public let qualityAdaptiveNote: String
         public let qualityOfflineNote: String
         public let qualityUnavailableNote: String
@@ -600,21 +601,10 @@ public struct AppStrings: Sendable {
     public let errors: Errors
     public let activityEvents: ActivityEvents
 
-    public func welcome(_ name: String) -> String {
-        String(format: home.welcomeBackFormat, name)
-    }
-
-    public func seasonNumber(_ number: Int) -> String {
-        String(format: common.seasonNumberFormat, number)
-    }
-
-    public func itemCount(_ count: Int) -> String {
-        String(format: count == 1 ? libraries.itemCountOne : libraries.itemCountMany, count)
-    }
-
-    public func titlesCount(_ count: Int) -> String {
-        String(format: count == 1 ? browse.itemCountOne : browse.itemCountMany, count)
-    }
+    public func welcome(_ name: String) -> String { String(format: home.welcomeBackFormat, name) }
+    public func seasonNumber(_ number: Int) -> String { String(format: common.seasonNumberFormat, number) }
+    public func itemCount(_ count: Int) -> String { String(format: count == 1 ? libraries.itemCountOne : libraries.itemCountMany, count) }
+    public func titlesCount(_ count: Int) -> String { String(format: count == 1 ? browse.itemCountOne : browse.itemCountMany, count) }
 
     public func loadingLibrary(_ name: String) -> String {
         String(format: browse.loadingFormat, name)

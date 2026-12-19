@@ -164,6 +164,7 @@ public enum PlaybackReason: String, Sendable, Equatable {
     case containerUnsupported = "container_unsupported"
     case codecUnsupported = "codec_unsupported"
     case highBitDepth = "high_bit_depth"
+    case playbackError = "playback_error"
 }
 
 public struct PlaybackPlan: Sendable, Equatable {

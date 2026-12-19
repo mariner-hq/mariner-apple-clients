@@ -1807,6 +1807,10 @@
                 "Direct play uses the original file. Quality preferences do not apply."
               ],
               [
+                "qualityFallbackNote",
+                "Direct playback failed on your device, so the server switched to a safe conversion."
+              ],
+              [
                 "qualityAdaptiveNote",
                 "Adaptive streaming chooses quality for your connection. Your preference guides the player, which can still adapt when needed."
               ],
@@ -3996,6 +4000,10 @@
               [
                 "qualityDirectNote",
                 "La lecture directe utilise le fichier d'origine. Les préférences de qualité ne s'appliquent pas."
+              ],
+              [
+                "qualityFallbackNote",
+                "La lecture directe a échoué sur votre appareil. Le serveur convertit la vidéo dans un format compatible."
               ],
               [
                 "qualityAdaptiveNote",
@@ -6189,6 +6197,10 @@
                 "Direktwiedergabe nutzt die Originaldatei. Qualitätseinstellungen werden nicht angewendet."
               ],
               [
+                "qualityFallbackNote",
+                "Dein Gerät konnte die Datei nicht direkt abspielen. Der Server wandelt sie jetzt in ein kompatibles Format um."
+              ],
+              [
                 "qualityAdaptiveNote",
                 "Adaptives Streaming wählt die Qualität für Ihre Verbindung. Ihre Einstellung leitet den Player, der sich bei Bedarf weiter anpassen kann."
               ],
@@ -8378,6 +8390,10 @@
               [
                 "qualityDirectNote",
                 "التشغيل المباشر يستخدم الملف الأصلي. لا تُطبَّق تفضيلات الجودة."
+              ],
+              [
+                "qualityFallbackNote",
+                "تعذّر تشغيل الملف مباشرةً على جهازك، لذا يحوّله الخادم إلى صيغة متوافقة."
               ],
               [
                 "qualityAdaptiveNote",
@@ -10571,6 +10587,10 @@
                 "La reproducción directa usa el archivo original. Las preferencias de calidad no se aplican."
               ],
               [
+                "qualityFallbackNote",
+                "Tu dispositivo no ha podido reproducir el archivo directamente. El servidor lo convierte a un formato compatible."
+              ],
+              [
                 "qualityAdaptiveNote",
                 "El streaming adaptativo elige la calidad para tu conexión. Tu preferencia guía al reproductor, que aún puede adaptarse si es necesario."
               ],
@@ -12760,6 +12780,10 @@
               [
                 "qualityDirectNote",
                 "A reprodução direta usa o arquivo original. As preferências de qualidade não são aplicadas."
+              ],
+              [
+                "qualityFallbackNote",
+                "Não foi possível reproduzir o arquivo diretamente no seu dispositivo. O servidor está convertendo o vídeo para um formato compatível."
               ],
               [
                 "qualityAdaptiveNote",
