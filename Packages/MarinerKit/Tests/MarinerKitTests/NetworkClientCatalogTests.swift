@@ -254,7 +254,7 @@ struct CatalogClientTests {
             log.append(request)
             let path = request.url?.path ?? ""
             if path == "/api/v1/items/m1/hls" {
-                return .init(json: #"{"session_id":"sess1","master_playlist_url":"/api/v1/hls/sess1/master.m3u8","active_tiers":["1080p","720p"],"duration_seconds":3600,"start_seconds":12.5}"#)
+                return .init(json: #"{"session_id":"sess1","master_playlist_url":"/api/v1/hls/sess1/master.m3u8","active_tiers":["1080p","720p"],"duration_seconds":3600,"start_seconds":12.5,"delivered_mode":"sdr_tone_mapped"}"#)
             }
             if path == "/api/v1/hls/sess1/master.m3u8" {
                 return .init(status: 200, headers: ["Content-Type": "application/vnd.apple.mpegurl"], body: Data("#EXTM3U".utf8))
@@ -271,6 +271,7 @@ struct CatalogClientTests {
         #expect(session.sessionId == "sess1")
         #expect(session.activeTiers == ["1080p", "720p"])
         #expect(session.startSeconds == 12.5)
+        #expect(session.deliveredMode == "sdr_tone_mapped")
 
         let startRequest = try #require(log.requests.first)
         let components = try #require(URLComponents(url: startRequest.url!, resolvingAgainstBaseURL: false))
@@ -278,6 +279,7 @@ struct CatalogClientTests {
         #expect(components.queryItems?.first(where: { $0.name == "start_seconds" })?.value == "12.500")
         #expect(components.queryItems?.first(where: { $0.name == "client_session_id" })?.value == "client-1")
         #expect(components.queryItems?.first(where: { $0.name == "subtitle_track_id" }) == nil)
+        #expect(components.queryItems?.first(where: { $0.name == "hdr" }) == nil)
 
         let data = try await client.fetchData(path: session.masterPlaylistUrl)
         #expect(String(data: data, encoding: .utf8) == "#EXTM3U")
@@ -326,6 +328,38 @@ struct CatalogClientTests {
         )
         #expect(clearComponents.queryItems?.first(where: { $0.name == "subtitle_track_id" }) == nil)
         #expect(clearComponents.queryItems?.first(where: { $0.name == "client_session_id" })?.value == "client-clear")
+    }
+
+    @Test("HLS HDR opt-in sends hdr=true only when requested")
+    func hlsSessionHDRQuery() async throws {
+        let log = RequestLog()
+        let stub = StubSession { request in
+            log.append(request)
+            return .init(json: #"{"session_id":"sess-hdr","master_playlist_url":"/api/v1/hls/sess-hdr/master.m3u8","active_tiers":["1080p"],"duration_seconds":600,"start_seconds":42,"delivered_mode":"hdr10"}"#)
+        }
+        defer { stub.invalidate() }
+
+        let client = MarinerClient(baseURL: baseURL, token: "t", session: stub.session)
+        let hdrSession = try await client.startHlsSession(
+            itemId: "m1", startSeconds: 42, clientSessionId: "client-hdr",
+            subtitleTrackId: "pgs-track", hdr: true
+        )
+        #expect(hdrSession.deliveredMode == "hdr10")
+        let hdrURL = try #require(log.requests.first?.url)
+        let hdrComponents = try #require(
+            URLComponents(url: hdrURL, resolvingAgainstBaseURL: false)
+        )
+        #expect(hdrComponents.queryItems?.first(where: { $0.name == "hdr" })?.value == "true")
+
+        _ = try await client.startHlsSession(
+            itemId: "m1", startSeconds: 42, clientSessionId: "client-sdr",
+            subtitleTrackId: nil, hdr: false
+        )
+        let sdrURL = try #require(log.requests.last?.url)
+        let sdrComponents = try #require(
+            URLComponents(url: sdrURL, resolvingAgainstBaseURL: false)
+        )
+        #expect(sdrComponents.queryItems?.first(where: { $0.name == "hdr" }) == nil)
     }
 
     @Test("stream URL and media headers resolve the server contract")

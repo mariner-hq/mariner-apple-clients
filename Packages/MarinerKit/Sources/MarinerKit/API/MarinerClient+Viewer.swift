@@ -200,17 +200,27 @@ extension MarinerClient {
         let tier: String?
         let videoCodec: String?
         let subtitleTrackId: String?
+        let hdr: Bool?
     }
 
-    /// `POST /api/v1/items/{id}/download` -- enqueue a prepared copy.
+    /// `POST /api/v1/items/{id}/download` -- enqueue a prepared copy. `hdr`
+    /// requests the server 0.4.0 HDR/10-bit copy when available; false omits
+    /// the field so older servers receive the original body and default to
+    /// SDR tone mapping.
     public func requestDownload(
         itemId: String,
         tier: String? = nil,
         videoCodec: String? = nil,
-        subtitleTrackId: String? = nil
+        subtitleTrackId: String? = nil,
+        hdr: Bool = false
     ) async throws -> DownloadItem {
         let body = try encodeBody(
-            RequestDownloadBody(tier: tier, videoCodec: videoCodec, subtitleTrackId: subtitleTrackId)
+            RequestDownloadBody(
+                tier: tier,
+                videoCodec: videoCodec,
+                subtitleTrackId: subtitleTrackId,
+                hdr: hdr ? true : nil
+            )
         )
         let request = try makeRequest(
             endpoint: .requestDownload(itemId: itemId),

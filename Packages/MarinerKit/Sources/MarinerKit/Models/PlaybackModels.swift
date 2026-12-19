@@ -64,30 +64,54 @@ public struct TechnicalInfo: Decodable, Sendable, Hashable {
     public let probeState: String
     public let summary: TechnicalSummary?
     public let audioTracks: [AudioTrack]
+    /// Whether the primary video stream is HDR (PQ/HLG or Dolby Vision).
+    public let sourceHdr: Bool
+    /// Whether the primary video stream is higher than 8-bit depth.
+    public let highBitDepth: Bool
+    /// Whether the server has a passing HDR/10-bit output path.
+    public let hdrOutputAvailable: Bool
+    /// Best available HDR output codec (`hevc`/`av1`), when available.
+    public let hdrOutputCodec: String?
 
     private enum CodingKeys: String, CodingKey {
         case probeState
         case summary
         case audioTracks
+        case sourceHdr
+        case highBitDepth
+        case hdrOutputAvailable
+        case hdrOutputCodec
     }
 
     public init(
         probeState: String = "pending",
         summary: TechnicalSummary? = nil,
-        audioTracks: [AudioTrack] = []
+        audioTracks: [AudioTrack] = [],
+        sourceHdr: Bool = false,
+        highBitDepth: Bool = false,
+        hdrOutputAvailable: Bool = false,
+        hdrOutputCodec: String? = nil
     ) {
         self.probeState = probeState
         self.summary = summary
         self.audioTracks = audioTracks
+        self.sourceHdr = sourceHdr
+        self.highBitDepth = highBitDepth
+        self.hdrOutputAvailable = hdrOutputAvailable
+        self.hdrOutputCodec = hdrOutputCodec
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         probeState = try container.decode(String.self, forKey: .probeState)
         summary = try container.decodeIfPresent(TechnicalSummary.self, forKey: .summary)
-        // Older server responses did not include audio_tracks; treat the key
-        // as additive and default to an empty list.
+        // Older server responses did not include audio_tracks or the HDR
+        // capability fields; keep them additive and default safely to SDR.
         audioTracks = try container.decodeIfPresent([AudioTrack].self, forKey: .audioTracks) ?? []
+        sourceHdr = try container.decodeIfPresent(Bool.self, forKey: .sourceHdr) ?? false
+        highBitDepth = try container.decodeIfPresent(Bool.self, forKey: .highBitDepth) ?? false
+        hdrOutputAvailable = try container.decodeIfPresent(Bool.self, forKey: .hdrOutputAvailable) ?? false
+        hdrOutputCodec = try container.decodeIfPresent(String.self, forKey: .hdrOutputCodec)
     }
 
     /// Lowercased language of the primary (first) technical audio stream, used
@@ -139,19 +163,24 @@ public struct HlsSession: Decodable, Sendable, Hashable {
     public let activeTiers: [String]
     public let durationSeconds: Double
     public let startSeconds: Double
+    /// Dynamic range actually delivered by the server (`sdr`, `sdr_tone_mapped`,
+    /// `hdr10`, `hlg`, `sdr10`). Optional for servers before 0.4.0.
+    public let deliveredMode: String?
 
     public init(
         sessionId: String,
         masterPlaylistUrl: String,
         activeTiers: [String] = [],
         durationSeconds: Double,
-        startSeconds: Double
+        startSeconds: Double,
+        deliveredMode: String? = nil
     ) {
         self.sessionId = sessionId
         self.masterPlaylistUrl = masterPlaylistUrl
         self.activeTiers = activeTiers
         self.durationSeconds = durationSeconds
         self.startSeconds = startSeconds
+        self.deliveredMode = deliveredMode
     }
 }
 

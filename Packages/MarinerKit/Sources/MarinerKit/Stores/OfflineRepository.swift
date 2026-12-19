@@ -280,7 +280,8 @@ actor OfflineRepository {
             id: id, userId: userID ?? "", mediaItemId: media, title: name ?? media, status: "ready",
             tierName: "", container: url.pathExtension, videoCodec: "", audioCodec: "",
             estimatedBytes: size, createdAt: 0, deviceLabel: nil, error: nil, expiresAt: nil,
-            fileSize: size, jobId: nil, progress: nil, readyAt: nil, subtitleTrackId: nil, waitingReason: nil
+            fileSize: size, jobId: nil, progress: nil, readyAt: nil, subtitleTrackId: nil,
+            waitingReason: nil, hdr: nil, deliveredMode: nil
         )
     }
 

@@ -29,6 +29,9 @@ extension MarinerClient {
         request.setValue("no-store", forHTTPHeaderField: "Cache-Control")
         request.setValue(accept, forHTTPHeaderField: "Accept")
         request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        if let language = acceptLanguage.trimmedNonEmpty {
+            request.setValue(language, forHTTPHeaderField: "Accept-Language")
+        }
         if shouldAuthenticate(url), let token = token?.trimmedNonEmpty {
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }

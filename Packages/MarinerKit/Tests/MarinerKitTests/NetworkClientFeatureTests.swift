@@ -67,7 +67,12 @@ struct FeatureClientTests {
         }
         defer { stub.invalidate() }
 
-        let client = MarinerClient(baseURL: baseURL, token: "t", session: stub.session)
+        let client = MarinerClient(
+            baseURL: baseURL,
+            token: "t",
+            session: stub.session,
+            acceptLanguage: "fr-FR,fr;q=0.9"
+        )
         let payload = try await client.localeBoot()
         #expect(payload.serverDefault == "en")
         #expect(payload.acceptLanguage == "fr-FR,fr;q=0.9")
@@ -75,6 +80,41 @@ struct FeatureClientTests {
         let request = try #require(box.request)
         #expect(request.url?.path == "/api/v1/locale/boot.js")
         #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer t")
+        #expect(request.value(forHTTPHeaderField: "Accept-Language") == "fr-FR,fr;q=0.9")
+    }
+
+    @Test("download request sends hdr only on explicit opt-in and decodes delivered mode")
+    func downloadRequestHDR() async throws {
+        let log = RequestLog()
+        let response = #"{"id":"d1","user_id":"u1","media_item_id":"m1","title":"Arrival","status":"queued","tier_name":"1080p","container":"mp4","video_codec":"hevc","audio_codec":"aac","hdr":true,"delivered_mode":"hdr10","estimated_bytes":1,"created_at":1}"#
+        let stub = StubSession { request in
+            log.append(request)
+            return .init(json: response)
+        }
+        defer { stub.invalidate() }
+
+        let client = MarinerClient(baseURL: baseURL, token: "t", session: stub.session)
+        let requested = try await client.requestDownload(
+            itemId: "m1",
+            tier: "1080p",
+            videoCodec: "hevc",
+            subtitleTrackId: nil,
+            hdr: true
+        )
+        #expect(requested.hdr == true)
+        #expect(requested.deliveredMode == "hdr10")
+        let hdrRequest = try #require(log.requests.first)
+        let hdrBody = try #require(
+            JSONSerialization.jsonObject(with: requestBodyData(hdrRequest)) as? [String: Any]
+        )
+        #expect(hdrBody["hdr"] as? Bool == true)
+
+        _ = try await client.requestDownload(itemId: "m1", tier: "1080p", videoCodec: "h264")
+        let defaultRequest = try #require(log.requests.last)
+        let defaultBody = try #require(
+            JSONSerialization.jsonObject(with: requestBodyData(defaultRequest)) as? [String: Any]
+        )
+        #expect(defaultBody["hdr"] == nil)
     }
 
     @Test("preferences read, set and reset use the preferences routes")

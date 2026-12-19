@@ -24,6 +24,9 @@ public struct MarinerClient: Sendable {
     public let token: String?
     public let deviceToken: String?
     public let userAgent: String
+    /// Explicit device language list for server-side metadata localization and
+    /// locale boot resolution when no profile language override is stored.
+    public let acceptLanguage: String
     public let retryPolicy: RetryPolicy
     let session: URLSession
     let boundedTransport: MarinerBoundedTransport
@@ -56,6 +59,7 @@ public struct MarinerClient: Sendable {
         deviceToken: String? = nil,
         session: URLSession = .mariner(),
         userAgent: String = MarinerClient.defaultUserAgent,
+        acceptLanguage: String = Locale.preferredLanguages.joined(separator: ", "),
         retryPolicy: RetryPolicy = RetryPolicy()
     ) {
         let scope = ServerScope(baseURL)
@@ -65,6 +69,7 @@ public struct MarinerClient: Sendable {
         self.deviceToken = deviceToken
         self.session = session
         self.userAgent = userAgent
+        self.acceptLanguage = acceptLanguage
         self.retryPolicy = retryPolicy
         boundedTransport = MarinerBoundedTransport(configuration: session.configuration, scope: scope)
     }
@@ -77,6 +82,7 @@ public struct MarinerClient: Sendable {
             deviceToken: deviceToken,
             session: session,
             userAgent: userAgent,
+            acceptLanguage: acceptLanguage,
             retryPolicy: retryPolicy
         )
     }
@@ -247,6 +253,25 @@ public struct MarinerClient: Sendable {
         clientSessionId: String,
         subtitleTrackId: String?
     ) async throws -> HlsSession {
+        try await startHlsSession(
+            itemId: itemId,
+            startSeconds: startSeconds,
+            clientSessionId: clientSessionId,
+            subtitleTrackId: subtitleTrackId,
+            hdr: false
+        )
+    }
+
+    /// `GET /api/v1/items/{id}/hls` with the optional server 0.4.0 HDR/10-bit
+    /// opt-in. Omitted/false keeps the SDR tone-mapped default and sends no
+    /// extra query parameter, so servers before 0.4.0 see the original request.
+    public func startHlsSession(
+        itemId: String,
+        startSeconds: Double,
+        clientSessionId: String,
+        subtitleTrackId: String?,
+        hdr: Bool
+    ) async throws -> HlsSession {
         let start = String(
             format: "%.3f",
             locale: Locale(identifier: "en_US_POSIX"),
@@ -258,6 +283,9 @@ public struct MarinerClient: Sendable {
         ]
         if let trackId = subtitleTrackId?.trimmedNonEmpty {
             query.append(URLQueryItem(name: "subtitle_track_id", value: trackId))
+        }
+        if hdr {
+            query.append(URLQueryItem(name: "hdr", value: "true"))
         }
         let request = try makeRequest(
             endpoint: .startHlsSession(itemId: itemId),

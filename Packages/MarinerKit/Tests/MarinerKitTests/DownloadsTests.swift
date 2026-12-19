@@ -33,6 +33,27 @@ struct DownloadsTests {
         #expect(items[1].isReady)
         #expect(items[1].fileExtension == "mkv")
         #expect(items[1].createdDate == Date(timeIntervalSince1970: 1_700_000_100))
+        #expect(items[0].hdr == nil)
+        #expect(items[0].deliveredMode == nil)
+    }
+
+    @Test("decodes server 0.4.0 HDR download fields and keeps older payloads additive")
+    func decodesHDRDownloadFields() throws {
+        let json = """
+        {
+          "id":"d1","user_id":"u1","media_item_id":"m1","title":"Arrival","status":"ready",
+          "tier_name":"1080p","container":"mp4","video_codec":"hevc","audio_codec":"aac",
+          "hdr":true,"delivered_mode":"hdr10","estimated_bytes":1048576,"created_at":1700000000
+        }
+        """
+        let item = try decoder.decode(DownloadItem.self, from: Data(json.utf8))
+        #expect(item.hdr == true)
+        #expect(item.deliveredMode == "hdr10")
+
+        let options = try decoder.decode(DownloadOptions.self, from: Data("""
+        {"tiers":[],"codecs":[],"original":null,"hdr_available":true}
+        """.utf8))
+        #expect(options.supportsHDR)
     }
 
     @Test("decodes download options with tiers, codecs and original")
@@ -52,6 +73,7 @@ struct DownloadsTests {
         #expect(options.codecs[0].hardware)
         #expect(options.original?.filename == "arrival.mkv")
         #expect(options.original?.videoCodec == "hevc")
+        #expect(!options.supportsHDR)
     }
 
     @Test("offline layout maps items to safe folders and rejects traversal")

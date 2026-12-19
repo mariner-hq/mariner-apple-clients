@@ -104,6 +104,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- OpenAPI pin and DTO fixtures now track server 0.4.0, including backward
+  compatible HDR/10-bit technical, download and HLS delivery fields, optional
+  HDR request opt-in, and explicit `Accept-Language` propagation for localized
+  metadata.
 - Filtered-empty browse and collection screens now explain that filters hid the
   matches and offer a working Clear all action instead of claiming the library
   or collection is empty; collection detail keeps its full title visible above

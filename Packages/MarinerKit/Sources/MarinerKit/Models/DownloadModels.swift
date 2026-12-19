@@ -37,6 +37,12 @@ public struct DownloadItem: Codable, Sendable, Hashable, Identifiable {
     public let readyAt: Int?
     public let subtitleTrackId: String?
     public let waitingReason: String?
+    /// Whether HDR/10-bit output was requested. Optional for servers before
+    /// 0.4.0 and for older offline records.
+    public let hdr: Bool?
+    /// Dynamic range delivered by the server (`sdr`, `sdr_tone_mapped`,
+    /// `hdr10`, `hlg`, `sdr10`). Optional for the same compatibility reason.
+    public let deliveredMode: String?
 
     public var isActive: Bool {
         status == "queued" || status == "waiting" || status == "preparing"
@@ -145,6 +151,11 @@ public struct DownloadOptions: Decodable, Sendable, Hashable {
     public let tiers: [DownloadTier]
     public let codecs: [DownloadCodec]
     public let original: DownloadOriginal?
+    /// Whether the server can encode HDR/10-bit prepared copies. Optional for
+    /// servers before 0.4.0.
+    public let hdrAvailable: Bool?
+
+    public var supportsHDR: Bool { hdrAvailable == true }
 }
 
 /// One dialog choice: save the source as-is or prepare a server copy.

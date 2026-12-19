@@ -220,6 +220,10 @@ struct ContractTests {
         let technical = try snakeDecoder.decode(TechnicalInfo.self, from: techData)
         #expect(technical.probeState == "pending")
         #expect(technical.primaryAudioLanguage == "eng")
+        #expect(technical.sourceHdr)
+        #expect(technical.highBitDepth)
+        #expect(technical.hdrOutputAvailable)
+        #expect(technical.hdrOutputCodec == "hevc")
 
         let themeData = try fixtureData("ResolvedTheme", from: fixtures)
         let theme = try plainDecoder.decode(ResolvedTheme.self, from: themeData)

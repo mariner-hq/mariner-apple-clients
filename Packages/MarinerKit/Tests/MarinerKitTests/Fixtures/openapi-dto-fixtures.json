@@ -76,11 +76,13 @@
     "audio_codec": "sample",
     "container": "sample",
     "created_at": 1,
+    "delivered_mode": "hdr10",
     "device_label": "sample",
     "error": "sample",
     "estimated_bytes": 1,
     "expires_at": 1,
     "file_size": 1,
+    "hdr": true,
     "id": "sample",
     "job_id": "sample",
     "media_item_id": "sample",
@@ -102,6 +104,7 @@
   },
   "DownloadOptions": {
     "codecs": [],
+    "hdr_available": true,
     "original": {
       "audio_codec": "sample",
       "container": "sample",
@@ -147,6 +150,7 @@
   },
   "HlsSession": {
     "active_tiers": [],
+    "delivered_mode": "sdr_tone_mapped",
     "duration_seconds": 1.0,
     "master_playlist_url": "sample",
     "session_id": "sample",
@@ -631,7 +635,11 @@
         "track_index": 1
       }
     ],
+    "hdr_output_available": true,
+    "hdr_output_codec": "hevc",
+    "high_bit_depth": true,
     "probe_state": "pending",
+    "source_hdr": true,
     "summary": {
       "audio_channels": 1,
       "audio_codec": "sample",

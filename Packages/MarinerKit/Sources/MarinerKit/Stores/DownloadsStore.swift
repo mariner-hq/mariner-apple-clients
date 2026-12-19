@@ -335,14 +335,14 @@ public final class DownloadsStore {
     @discardableResult
     public func startDownload(
         itemId: String, title: String, tier: String?, videoCodec: String?,
-        subtitleTrackId: String? = nil, client: MarinerClient
+        subtitleTrackId: String? = nil, hdr: Bool = false, client: MarinerClient
     ) async -> DownloadItem? {
         guard !isInvalidated, !isStartingDownload else { return nil }
         isStartingDownload = true
         defer { isStartingDownload = false }
         return await update(client: client, fallback: AppLanguage.strings.downloads.actionFailed) {
             try await client.requestDownload(itemId: itemId, tier: tier, videoCodec: videoCodec,
-                                             subtitleTrackId: subtitleTrackId)
+                                             subtitleTrackId: subtitleTrackId, hdr: hdr)
         }
     }
 

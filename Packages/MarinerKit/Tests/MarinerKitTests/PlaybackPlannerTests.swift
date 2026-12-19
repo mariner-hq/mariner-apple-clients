@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import MarinerKit
 
@@ -19,6 +20,32 @@ struct PlaybackPlannerTests {
                 durationSeconds: 3600
             )
         )
+    }
+
+    @Test("technical info defaults missing 0.4.0 HDR fields and decodes present ones")
+    func technicalInfoHDRCompatibility() throws {
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        let legacy = try decoder.decode(
+            TechnicalInfo.self,
+            from: Data(#"{"probe_state":"pending"}"#.utf8)
+        )
+        #expect(!legacy.sourceHdr)
+        #expect(!legacy.highBitDepth)
+        #expect(!legacy.hdrOutputAvailable)
+        #expect(legacy.hdrOutputCodec == nil)
+
+        let current = try decoder.decode(
+            TechnicalInfo.self,
+            from: Data("""
+            {"probe_state":"ok","source_hdr":true,"high_bit_depth":true,
+             "hdr_output_available":true,"hdr_output_codec":"hevc"}
+            """.utf8)
+        )
+        #expect(current.sourceHdr)
+        #expect(current.highBitDepth)
+        #expect(current.hdrOutputAvailable)
+        #expect(current.hdrOutputCodec == "hevc")
     }
 
     @Test("mp4 h264/aac plays directly")

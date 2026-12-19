@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "openapi": "3.1.0",
-  "spec_version": "0.3.0",
+  "spec_version": "0.4.0",
   "source": "mariner/openapi/spec.json",
   "endpoints": [
     {
@@ -797,6 +797,14 @@
           "schema": {
             "type": "string"
           }
+        },
+        {
+          "in": "query",
+          "name": "hdr",
+          "required": false,
+          "schema": {
+            "type": "boolean"
+          }
         }
       ],
       "request": null,
@@ -927,6 +935,14 @@
           "schema": {
             "format": "double",
             "type": "number"
+          }
+        },
+        {
+          "in": "query",
+          "name": "hdr",
+          "required": false,
+          "schema": {
+            "type": "boolean"
           }
         }
       ],
@@ -4278,11 +4294,13 @@
         "audio_codec",
         "container",
         "created_at",
+        "delivered_mode",
         "device_label",
         "error",
         "estimated_bytes",
         "expires_at",
         "file_size",
+        "hdr",
         "id",
         "job_id",
         "media_item_id",
@@ -4300,7 +4318,9 @@
         "audio_codec",
         "container",
         "created_at",
+        "delivered_mode",
         "estimated_bytes",
+        "hdr",
         "id",
         "media_item_id",
         "status",
@@ -4315,11 +4335,13 @@
       "encoding": "snake_case",
       "fields": [
         "codecs",
+        "hdr_available",
         "original",
         "tiers"
       ],
       "server_required": [
         "codecs",
+        "hdr_available",
         "tiers"
       ]
     },
@@ -4404,6 +4426,7 @@
       "encoding": "snake_case",
       "fields": [
         "active_tiers",
+        "delivered_mode",
         "duration_seconds",
         "master_playlist_url",
         "session_id",
@@ -4411,6 +4434,7 @@
       ],
       "server_required": [
         "active_tiers",
+        "delivered_mode",
         "duration_seconds",
         "master_playlist_url",
         "session_id",
@@ -5082,12 +5106,19 @@
       "encoding": "snake_case",
       "fields": [
         "audio_tracks",
+        "hdr_output_available",
+        "hdr_output_codec",
+        "high_bit_depth",
         "probe_state",
+        "source_hdr",
         "summary"
       ],
       "server_required": [
         "audio_tracks",
-        "probe_state"
+        "hdr_output_available",
+        "high_bit_depth",
+        "probe_state",
+        "source_hdr"
       ]
     },
     "TechnicalSummary": {
@@ -5810,6 +5841,9 @@
           },
           "type": "array"
         },
+        "hdr_available": {
+          "type": "boolean"
+        },
         "original": {
           "oneOf": [
             {
@@ -5829,7 +5863,8 @@
       },
       "required": [
         "tiers",
-        "codecs"
+        "codecs",
+        "hdr_available"
       ],
       "type": "object"
     },
@@ -5917,6 +5952,9 @@
     },
     "DownloadRequest": {
       "properties": {
+        "hdr": {
+          "type": "boolean"
+        },
         "subtitle_track_id": {
           "type": [
             "string",
@@ -5950,6 +5988,9 @@
           "format": "int64",
           "type": "integer"
         },
+        "delivered_mode": {
+          "type": "string"
+        },
         "device_label": {
           "type": [
             "string",
@@ -5979,6 +6020,9 @@
             "integer",
             "null"
           ]
+        },
+        "hdr": {
+          "type": "boolean"
         },
         "id": {
           "type": "string"
@@ -6047,6 +6091,8 @@
         "container",
         "video_codec",
         "audio_codec",
+        "hdr",
+        "delivered_mode",
         "estimated_bytes",
         "created_at"
       ],
@@ -6152,6 +6198,9 @@
           },
           "type": "array"
         },
+        "delivered_mode": {
+          "type": "string"
+        },
         "duration_seconds": {
           "format": "double",
           "type": "number"
@@ -6172,7 +6221,8 @@
         "master_playlist_url",
         "active_tiers",
         "duration_seconds",
-        "start_seconds"
+        "start_seconds",
+        "delivered_mode"
       ],
       "type": "object"
     },
@@ -8070,6 +8120,18 @@
           },
           "type": "array"
         },
+        "hdr_output_available": {
+          "type": "boolean"
+        },
+        "hdr_output_codec": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "high_bit_depth": {
+          "type": "boolean"
+        },
         "probe_attempts": {
           "format": "int64",
           "type": "integer"
@@ -8082,6 +8144,9 @@
         },
         "probe_state": {
           "$ref": "#/components/schemas/ProbeStateResponse"
+        },
+        "source_hdr": {
+          "type": "boolean"
         },
         "subtitle_tracks": {
           "items": {
@@ -8102,6 +8167,9 @@
       },
       "required": [
         "probe_state",
+        "source_hdr",
+        "high_bit_depth",
+        "hdr_output_available",
         "probe_attempts",
         "audio_tracks",
         "subtitle_tracks"
@@ -8136,6 +8204,18 @@
             "null"
           ]
         },
+        "color_range": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "color_space": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "color_transfer": {
           "type": [
             "string",
@@ -8152,10 +8232,44 @@
           "format": "int64",
           "type": "integer"
         },
+        "dolby_vision_level": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "dolby_vision_profile": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "duration_seconds": {
           "format": "double",
           "type": [
             "number",
+            "null"
+          ]
+        },
+        "mastering_display": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "max_content_light_level": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "max_frame_average_light_level": {
+          "format": "int64",
+          "type": [
+            "integer",
             "null"
           ]
         },
