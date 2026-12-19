@@ -10,13 +10,13 @@ struct PartiesView: View {
     @State private var store = PartiesStore()
 
     var body: some View {
-        ScrollView {
+        MarinerStateScrollView(isStandaloneState: store.summaries.isEmpty) {
             content
                 .padding(.horizontal, MarinerSpacing.xl)
                 .padding(.top, MarinerSpacing.sm)
                 .padding(.bottom, 32)
+                .marinerContentWidth()
         }
-        .scrollIndicators(.hidden)
         .marinerScreenBackground()
         .marinerDetailChrome(title: strings.party.title)
         .task { await store.load(client: client) }

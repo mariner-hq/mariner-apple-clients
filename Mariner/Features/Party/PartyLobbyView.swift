@@ -69,6 +69,7 @@ struct PartyLobbyView: View {
                 .padding(.horizontal, MarinerSpacing.xl)
                 .padding(.top, MarinerSpacing.sm)
                 .padding(.bottom, 32)
+                .marinerContentWidth()
         }
         .marinerScreenBackground()
         .marinerDetailChrome(title: strings.party.title)
