@@ -23,8 +23,10 @@ public final class PlaybackEngine {
 
     public var onPresentationChanged: (() -> Void)?
     public var onPlaybackEnded: (() -> Void)?
+    public var onAudioSelectionChanged: (() -> Void)?
 
     @ObservationIgnored private let player: any PlaybackPlayer
+    @ObservationIgnored let audio: PlaybackAudioController
     @ObservationIgnored private var service: (any PlaybackService)?
     @ObservationIgnored private let recordsProgress: Bool
     @ObservationIgnored private var clientSessionId: String
@@ -51,9 +53,18 @@ public final class PlaybackEngine {
         clientSessionId: String = UUID().uuidString
     ) {
         self.player = player
+        self.audio = PlaybackAudioController(player: player)
         self.service = service
         self.recordsProgress = recordsProgress
         self.clientSessionId = clientSessionId
+    }
+
+    public var audioState: PlaybackAudioState {
+        PlaybackAudioState(
+            itemID: itemId,
+            sourceGeneration: sourceGeneration,
+            selectionRevision: audio.revision
+        )
     }
 
     public var sourceKind: PlaybackSourceKind? { source?.kind }
@@ -122,6 +133,7 @@ public final class PlaybackEngine {
     private func detach(endSession: Bool = true) -> Task<Void, Never>? {
         sourceGeneration += 1
         initialSeekInFlight = false
+        resetAudioSelection()
         player.eventHandler = nil
         player.clearItem()
         isPlaying = false
@@ -448,6 +460,10 @@ public final class PlaybackEngine {
             applyTimeControl(status)
         case let .timeMoved(seconds):
             await timeDidMove(to: seconds)
+        case let .audioSelectionChanged(snapshot):
+            handleAudioSelectionChanged(snapshot)
+        case let .audioSelectionApplyFailed(snapshot):
+            handleAudioSelectionApplyFailed(snapshot)
         }
     }
 
@@ -478,6 +494,21 @@ public final class PlaybackEngine {
         }
         isBuffering = false
         transition(.itemReady)
+        onPresentationChanged?()
+        await loadAudioSelectionIfNeeded(for: generation)
+    }
+
+    private func loadAudioSelectionIfNeeded(for generation: Int) async {
+        let loaded = await audio.loadIfNeeded(
+            generation: generation,
+            isEligible: isDirectOrOfflineAudioSource && (phase == .loading || phase == .ready),
+            stillCurrent: { [weak self] in
+                guard let self else { return false }
+                return generation == self.sourceGeneration && !self.isTornDown && !Task.isCancelled
+            }
+        )
+        guard loaded else { return }
+        onAudioSelectionChanged?()
         onPresentationChanged?()
     }
 

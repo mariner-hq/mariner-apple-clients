@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import Synchronization
 import Testing
 @testable import MarinerKit
 
@@ -19,6 +20,128 @@ struct AVPlaybackPlayerTests {
         let channel = try #require(buffer.floatChannelData)
         channel[0].update(repeating: 0, count: Int(buffer.frameLength))
         try file.write(from: buffer)
+    }
+
+    private func writeTone(to toneURL: URL, frequency: Double) throws {
+        let sampleRate = 44_100.0
+        let format = try #require(AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 1))
+        let file = try AVAudioFile(forWriting: toneURL, settings: format.settings)
+        let frames = AVAudioFrameCount(sampleRate / 2)
+        let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames))
+        buffer.frameLength = frames
+        let channel = try #require(buffer.floatChannelData)
+        for index in 0..<Int(frames) {
+            channel[0][index] = Float(
+                0.1 * sin(2 * Double.pi * frequency * Double(index) / sampleRate)
+            )
+        }
+        try file.write(from: buffer)
+    }
+
+    private func makeMultiAudioMovie() async throws -> (directory: URL, url: URL) {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("mariner-audio-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let englishURL = directory.appendingPathComponent("english.wav")
+        let frenchURL = directory.appendingPathComponent("french.wav")
+        try writeTone(to: englishURL, frequency: 440)
+        try writeTone(to: frenchURL, frequency: 660)
+        let movieURL = directory.appendingPathComponent("multi-audio.mp4")
+        let writer = try AVAssetWriter(outputURL: movieURL, fileType: .mp4)
+        let settings: [String: Any] = [
+            AVFormatIDKey: kAudioFormatMPEG4AAC,
+            AVSampleRateKey: 44_100.0,
+            AVNumberOfChannelsKey: 1,
+            AVEncoderBitRateKey: 64_000,
+        ]
+        let englishInput = AVAssetWriterInput(mediaType: .audio, outputSettings: settings)
+        englishInput.languageCode = "eng"
+        englishInput.extendedLanguageTag = "en"
+        englishInput.expectsMediaDataInRealTime = false
+        let frenchInput = AVAssetWriterInput(mediaType: .audio, outputSettings: settings)
+        frenchInput.languageCode = "fra"
+        frenchInput.extendedLanguageTag = "fr"
+        frenchInput.expectsMediaDataInRealTime = false
+        writer.add(englishInput)
+        writer.add(frenchInput)
+        let group = AVAssetWriterInputGroup(
+            inputs: [englishInput, frenchInput],
+            defaultInput: englishInput
+        )
+        guard writer.canAdd(group) else {
+            throw NSError(domain: "AVPlaybackPlayerTests", code: 1)
+        }
+        writer.add(group)
+        guard writer.startWriting() else {
+            throw writer.error ?? NSError(domain: "AVPlaybackPlayerTests", code: 2)
+        }
+        writer.startSession(atSourceTime: .zero)
+
+        let (englishReader, englishOutput) = try await audioReader(for: englishURL)
+        let (frenchReader, frenchOutput) = try await audioReader(for: frenchURL)
+        defer {
+            englishReader.cancelReading()
+            frenchReader.cancelReading()
+        }
+        var englishDone = false
+        var frenchDone = false
+        var spins = 0
+        while !englishDone || !frenchDone {
+            var progressed = false
+            if !englishDone, englishInput.isReadyForMoreMediaData {
+                if let sample = englishOutput.copyNextSampleBuffer() {
+                    guard englishInput.append(sample) else {
+                        throw writer.error ?? NSError(domain: "AVPlaybackPlayerTests", code: 3)
+                    }
+                    progressed = true
+                } else {
+                    englishInput.markAsFinished()
+                    englishDone = true
+                    progressed = true
+                }
+            }
+            if !frenchDone, frenchInput.isReadyForMoreMediaData {
+                if let sample = frenchOutput.copyNextSampleBuffer() {
+                    guard frenchInput.append(sample) else {
+                        throw writer.error ?? NSError(domain: "AVPlaybackPlayerTests", code: 4)
+                    }
+                    progressed = true
+                } else {
+                    frenchInput.markAsFinished()
+                    frenchDone = true
+                    progressed = true
+                }
+            }
+            if !progressed {
+                spins += 1
+                guard spins < 1_000 else {
+                    throw NSError(domain: "AVPlaybackPlayerTests", code: 5)
+                }
+                try await Task.sleep(for: .milliseconds(2))
+            }
+        }
+        await writer.finishWriting()
+        guard writer.status == .completed else {
+            throw writer.error ?? NSError(domain: "AVPlaybackPlayerTests", code: 6)
+        }
+        return (directory, movieURL)
+    }
+
+    private func audioReader(
+        for url: URL
+    ) async throws -> (AVAssetReader, AVAssetReaderTrackOutput) {
+        let asset = AVURLAsset(url: url)
+        guard let track = try await asset.loadTracks(withMediaType: .audio).first else {
+            throw NSError(domain: "AVPlaybackPlayerTests", code: 7)
+        }
+        let reader = try AVAssetReader(asset: asset)
+        let output = AVAssetReaderTrackOutput(track: track, outputSettings: nil)
+        output.alwaysCopiesSampleData = false
+        reader.add(output)
+        guard reader.startReading() else {
+            throw reader.error ?? NSError(domain: "AVPlaybackPlayerTests", code: 8)
+        }
+        return (reader, output)
     }
 
     // Await actual callbacks, with a bound only for missing-event failures.
@@ -280,6 +403,147 @@ struct AVPlaybackPlayerTests {
         center.post(name: .AVPlayerItemDidPlayToEndTime, object: current)
         #expect(await stream.first { @Sendable in $0 == .reachedEnd } != nil)
         #expect(stale.isEmpty)
+    }
+
+    @Test("Local media without alternate audible options exposes no selector")
+    func localAudioWithoutChoices() async throws {
+        defer { try? FileManager.default.removeItem(at: url) }
+        try writeSilence()
+        let player = AVPlaybackPlayer()
+        defer { player.clearItem() }
+        #expect(player.supportsAudioTrackSelection)
+        #expect(await player.loadAudioOptions() == nil)
+        #expect(player.selectAudioOption("missing") == .unavailable)
+
+        player.install(url: url, headers: [:])
+        if let snapshot = await player.loadAudioOptions() {
+            #expect(!snapshot.hasMeaningfulChoices)
+        }
+        #expect(player.selectAudioOption("missing") == .unavailable)
+
+        player.clearItem()
+        #expect(await player.loadAudioOptions() == nil)
+        #expect(player.selectAudioOption("missing") == .unavailable)
+    }
+
+    @Test("Real multi-audio local file applies selections and refreshes on external media selection")
+    func realMultiAudioSelection() async throws {
+        let fixture = try await makeMultiAudioMovie()
+        defer { try? FileManager.default.removeItem(at: fixture.directory) }
+        let player = AVPlaybackPlayer()
+        defer { player.clearItem() }
+        let (stream, output) = events()
+        defer { output.finish() }
+        player.eventHandler = { output.yield($0) }
+
+        player.install(url: fixture.url, headers: [:])
+        let ready = await stream.first { @Sendable event in
+            if case .itemStatus(.readyToPlay, _) = event { return true }
+            return false
+        }
+        #expect(ready != nil)
+
+        let snapshot = try #require(await player.loadAudioOptions())
+        #expect(snapshot.options.count == 2)
+        #expect(snapshot.hasMeaningfulChoices)
+        #expect(Set(snapshot.options.map(\.id)).count == 2)
+        #expect(snapshot.options.allSatisfy { UUID(uuidString: $0.id) != nil })
+        #expect(snapshot.options.map(\.languageCode) == ["en", "fr"])
+        let english = try #require(snapshot.options.first { $0.languageCode == "en" })
+        let french = try #require(snapshot.options.first { $0.languageCode == "fr" })
+        #expect(english.isDefault)
+        #expect(snapshot.selectedOptionID == english.id)
+
+        let outcome = player.selectAudioOption(french.id)
+        switch outcome {
+        case .applied(let applied):
+            #expect(applied.selectedOptionID == french.id)
+        case .pending(let current):
+            #expect(current.selectedOptionID == english.id)
+            let settled = await stream.first { @Sendable event in
+                if case .audioSelectionChanged(let updated) = event {
+                    return updated.selectedOptionID == french.id
+                }
+                return false
+            }
+            #expect(settled != nil)
+        case .notApplied, .unavailable:
+            Issue.record("Expected real multi-audio selection to apply")
+        }
+
+        let item = try #require(player.avPlayer.currentItem)
+        let group = try #require(try await item.asset.loadMediaSelectionGroup(for: .audible))
+        let englishOption = try #require(group.options.first { $0.extendedLanguageTag == "en" })
+        item.select(englishOption, in: group)
+        let external = await stream.first { @Sendable event in
+            if case .audioSelectionChanged(let updated) = event {
+                return updated.selectedOptionID == english.id
+                    && updated.options.map(\.id) == snapshot.options.map(\.id)
+            }
+            return false
+        }
+        #expect(external != nil)
+
+        player.clearItem()
+        #expect(await player.loadAudioOptions() == nil)
+        #expect(player.selectAudioOption(french.id) == .unavailable)
+    }
+
+    @Test("Media selection observer follows item identity and cleans up on replacement and invalidation")
+    func mediaSelectionObserverLifecycle() async throws {
+        let firstItem = AVPlayerItem(asset: AVMutableComposition())
+        let secondItem = AVPlayerItem(asset: AVMutableComposition())
+        let bridge = PlayerObservationBridge()
+        let firstEvents = Mutex(0)
+        let secondEvents = Mutex(0)
+        let firstSeen = AsyncStream<Void>.makeStream()
+        bridge.observeItem(
+            firstItem,
+            onStatus: { _, _ in },
+            onEnd: {},
+            onFailure: { _ in },
+            onMediaSelectionChange: {
+                firstEvents.withLock { $0 += 1 }
+                firstSeen.continuation.yield(())
+            }
+        )
+        NotificationCenter.default.post(
+            name: AVPlayerItem.mediaSelectionDidChangeNotification,
+            object: firstItem
+        )
+        var iterator = firstSeen.stream.makeAsyncIterator()
+        #expect(await iterator.next() != nil)
+        #expect(firstEvents.withLock { $0 } == 1)
+
+        bridge.observeItem(
+            secondItem,
+            onStatus: { _, _ in },
+            onEnd: {},
+            onFailure: { _ in },
+            onMediaSelectionChange: {
+                secondEvents.withLock { $0 += 1 }
+            }
+        )
+        NotificationCenter.default.post(
+            name: AVPlayerItem.mediaSelectionDidChangeNotification,
+            object: firstItem
+        )
+        NotificationCenter.default.post(
+            name: AVPlayerItem.mediaSelectionDidChangeNotification,
+            object: secondItem
+        )
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(firstEvents.withLock { $0 } == 1)
+        #expect(secondEvents.withLock { $0 } == 1)
+
+        bridge.invalidate()
+        NotificationCenter.default.post(
+            name: AVPlayerItem.mediaSelectionDidChangeNotification,
+            object: secondItem
+        )
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(secondEvents.withLock { $0 } == 1)
+        firstSeen.continuation.finish()
     }
 
     @Test("Switching players releases the first observer and dropping the bridge releases notification handlers")

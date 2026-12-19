@@ -18,12 +18,14 @@ public final class PlayerObservationBridge {
     private weak var observedPlayer: AVPlayer?
     private var endObserver: NSObjectProtocol?
     private var failObserver: NSObjectProtocol?
+    private var mediaSelectionObserver: NSObjectProtocol?
 
     public func observeItem(
         _ item: AVPlayerItem,
         onStatus: @escaping @MainActor (AVPlayerItem.Status, String?) -> Void,
         onEnd: @escaping @MainActor () -> Void,
-        onFailure: @escaping @MainActor (String?) -> Void
+        onFailure: @escaping @MainActor (String?) -> Void,
+        onMediaSelectionChange: @escaping @MainActor () -> Void = {}
     ) {
         invalidateItem()
         let generation = itemGeneration
@@ -54,6 +56,16 @@ public final class PlayerObservationBridge {
             Task { @MainActor [weak self] in
                 guard self?.itemGeneration == generation else { return }
                 onFailure(message)
+            }
+        }
+        mediaSelectionObserver = NotificationCenter.default.addObserver(
+            forName: AVPlayerItem.mediaSelectionDidChangeNotification,
+            object: item,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard self?.itemGeneration == generation else { return }
+                onMediaSelectionChange()
             }
         }
     }
@@ -111,6 +123,10 @@ public final class PlayerObservationBridge {
         if let failObserver {
             center.removeObserver(failObserver)
             self.failObserver = nil
+        }
+        if let mediaSelectionObserver {
+            center.removeObserver(mediaSelectionObserver)
+            self.mediaSelectionObserver = nil
         }
     }
 }

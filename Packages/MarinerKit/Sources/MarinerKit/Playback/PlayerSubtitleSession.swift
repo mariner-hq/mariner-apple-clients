@@ -54,6 +54,7 @@ public final class PlayerSubtitleSession {
     @ObservationIgnored private var cues: [VttCue] = []
     @ObservationIgnored private var position: Double = 0
     @ObservationIgnored private var hasManualSelection = false
+    @ObservationIgnored private var automaticPreference = SubtitleSelectionPreference()
 
     public init() {}
 
@@ -84,6 +85,7 @@ public final class PlayerSubtitleSession {
         cues = []
         position = 0
         hasManualSelection = false
+        automaticPreference = SubtitleSelectionPreference()
         discoveryState = .idle
         cueLoadState = .idle
     }
@@ -123,6 +125,7 @@ public final class PlayerSubtitleSession {
         discoveryGeneration += 1
         let discoveryToken = discoveryGeneration
         selectionGeneration += 1
+        automaticPreference = preference
         discoveryState = .loading
         defer {
             if discoveryToken == discoveryGeneration, discoveryState == .loading {
@@ -148,7 +151,7 @@ public final class PlayerSubtitleSession {
             if !hasManualSelection {
                 selectedSubtitleId = SubtitleSelection.selectTrack(
                     from: loaded,
-                    preference: preference
+                    preference: automaticPreference
                 )?.id
             }
             let cueOutcome = await reloadCues(
@@ -230,6 +233,42 @@ public final class PlayerSubtitleSession {
             itemToken: itemGeneration,
             discoveryToken: discoveryGeneration
         )
+        return mapCueOutcome(outcome)
+    }
+
+    /// Updates the automatic selection inputs (for example after a native
+    /// audio option changes the effective direct audio language). A manual
+    /// subtitle choice always wins; during discovery the new preference is
+    /// used when tracks arrive. When an automatic choice changes, its cues are
+    /// reloaded under the same item/discovery tokens as a normal selection.
+    @discardableResult
+    public func updatePreference(
+        _ preference: SubtitleSelectionPreference,
+        using source: some SubtitleFetching
+    ) async -> SubtitleLoadOutcome {
+        guard let itemID, !Task.isCancelled else { return .stale }
+        automaticPreference = preference
+        guard !hasManualSelection else { return .loaded }
+        guard discoveryState == .loaded, !tracks.isEmpty else { return .loaded }
+        let target = SubtitleSelection.selectTrack(
+            from: tracks,
+            preference: preference
+        )?.id
+        guard target != selectedSubtitleId else { return .loaded }
+        let itemToken = itemGeneration
+        let discoveryToken = discoveryGeneration
+        selectedSubtitleId = target
+        let outcome = await reloadCues(
+            itemId: itemID,
+            source: source,
+            itemToken: itemToken,
+            discoveryToken: discoveryToken
+        )
+        guard current(
+            itemID: itemID,
+            itemToken: itemToken,
+            discoveryToken: discoveryToken
+        ), !Task.isCancelled else { return .stale }
         return mapCueOutcome(outcome)
     }
 

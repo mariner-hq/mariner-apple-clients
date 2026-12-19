@@ -61,6 +61,11 @@ final class PlayerModel {
     var subtitleSyncOffset: Double { subtitleSession.syncOffset }
     var subtitleStyle: SubtitleStyle { subtitleSession.style }
     var subtitleState: SubtitleState { SubtitleState(itemID: itemId, generation: loadGeneration) }
+    var audioOptions: [PlaybackAudioOption] { engine.audioOptions }
+    var selectedAudioOptionID: String? { engine.selectedAudioOptionID }
+    var supportsAudioTrackSelection: Bool { engine.supportsAudioTrackSelection }
+    var audioSelectionApplyFailed: Bool { engine.audioSelectionApplyFailed }
+    var audioState: PlaybackAudioState { engine.audioState }
 
     @ObservationIgnored let engine: PlaybackEngine
     @ObservationIgnored private let playbackPlayer: AVPlaybackPlayer
@@ -83,6 +88,10 @@ final class PlayerModel {
 
     @ObservationIgnored private var offlineContext: OfflineContext?
     var isOfflinePlayback: Bool { offlineContext != nil || unavailableMessage != nil }
+    @ObservationIgnored private var lastSubtitleAudioLanguage: String?
+    @ObservationIgnored private var hasPublishedSubtitleAudioLanguage = false
+    @ObservationIgnored private var audioPreferenceRevision = 0
+    @ObservationIgnored private var audioPreferenceTask: Task<Void, Never>?
     @ObservationIgnored private var pendingStartPlan: PlaybackPlan?
     @ObservationIgnored private var pendingStartClient: MarinerClient?
     @ObservationIgnored private var pendingStartDuration: Double = 0
@@ -149,6 +158,9 @@ final class PlayerModel {
         }
         engine.onPresentationChanged = { [weak self] in
             self?.presentationChanged()
+        }
+        engine.onAudioSelectionChanged = { [weak self] in
+            self?.audioSelectionChanged()
         }
         subtitleSession.onUnauthorized = { [weak self] in
             self?.engine.markAuthExpired()
@@ -224,8 +236,11 @@ final class PlayerModel {
         loadGeneration += 1
         let generation = loadGeneration
         cancelExtras()
+        cancelAudioPreferenceTask()
         subtitleSession.reset(itemID: itemId)
         primaryAudioLanguage = nil
+        lastSubtitleAudioLanguage = nil
+        hasPublishedSubtitleAudioLanguage = false
         systemIntegration.stop()
         item = nil
         plan = nil
@@ -453,7 +468,11 @@ final class PlayerModel {
         loadGeneration += 1
         clearOffer()
         cancelExtras()
+        cancelAudioPreferenceTask()
         subtitleSession.reset(itemID: nil)
+        primaryAudioLanguage = nil
+        lastSubtitleAudioLanguage = nil
+        hasPublishedSubtitleAudioLanguage = false
         _ = engine.tearDown()
         systemIntegration.stop()
         engine.clearService()
@@ -463,7 +482,6 @@ final class PlayerModel {
         markers = nil
         trickplay = nil
         nextUp = nil
-        nextUpDismissed = false
         resumePromptPosition = nil
         didFinish = false
         pendingStartPlan = nil
@@ -537,6 +555,17 @@ final class PlayerModel {
         nextOffer = nil
     }
 
+    /// Applies a native audible option for direct or local offline playback.
+    /// The captured menu state rejects actions from an earlier item or option
+    /// load before they reach AVFoundation, and failures remain observable.
+    @discardableResult
+    func selectAudioOption(
+        _ id: String,
+        state: PlaybackAudioState
+    ) -> PlaybackAudioSelectionResult {
+        engine.selectAudioOption(id, state: state)
+    }
+
     func dismissNextUp(_ offer: NextUpOffer) {
         guard nextOffer === offer else { return }
         clearOffer()
@@ -604,8 +633,47 @@ final class PlayerModel {
     private var subtitlePreference: SubtitleSelectionPreference {
         SubtitleSelectionPreference(
             settings: settings,
-            audioLanguage: primaryAudioLanguage
+            audioLanguage: activeAudioLanguage
         )
+    }
+
+    /// Prefer the effective AVFoundation option for direct/offline playback.
+    /// An effective option with an unknown language stays unknown rather than
+    /// falling back to technical track zero; technical metadata only fills in
+    /// when AVFoundation exposes no effective option.
+    private var activeAudioLanguage: String? {
+        PlaybackAudioLanguage.subtitleAudioLanguage(
+            effectiveOption: engine.selectedAudioOption,
+            technicalPrimary: primaryAudioLanguage
+        )
+    }
+
+    private func cancelAudioPreferenceTask() {
+        audioPreferenceRevision += 1
+        audioPreferenceTask?.cancel()
+        audioPreferenceTask = nil
+    }
+
+    private func audioSelectionChanged() {
+        guard !isOfflinePlayback, let client, !engine.isTornDown else { return }
+        let language = activeAudioLanguage
+        guard !hasPublishedSubtitleAudioLanguage || language != lastSubtitleAudioLanguage else {
+            return
+        }
+        hasPublishedSubtitleAudioLanguage = true
+        lastSubtitleAudioLanguage = language
+        cancelAudioPreferenceTask()
+        let revision = audioPreferenceRevision
+        let generation = loadGeneration
+        let preference = subtitlePreference
+        audioPreferenceTask = Task { [weak self] in
+            guard let self, !Task.isCancelled, self.isCurrent(generation),
+                  self.audioPreferenceRevision == revision,
+                  !self.isOfflinePlayback,
+                  self.activeAudioLanguage == language
+            else { return }
+            _ = await self.subtitleSession.updatePreference(preference, using: client)
+        }
     }
 
     @discardableResult

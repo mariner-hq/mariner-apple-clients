@@ -1735,6 +1735,30 @@
                 "Prefer up to %@ Mbps"
               ],
               [
+                "audio",
+                "Audio"
+              ],
+              [
+                "audioDescription",
+                "Audio description"
+              ],
+              [
+                "audioOriginal",
+                "Original"
+              ],
+              [
+                "audioDefault",
+                "Default"
+              ],
+              [
+                "audioOptionNumberFormat",
+                "Audio option %d"
+              ],
+              [
+                "audioSelectionFailed",
+                "Could not switch audio track."
+              ],
+              [
                 "noSubtitles",
                 "No subtitles available for this title"
               ],
@@ -3772,6 +3796,30 @@
               [
                 "qualityPreferredBitrateFormat",
                 "Préférer jusqu'à %@ Mbps"
+              ],
+              [
+                "audio",
+                "Audio"
+              ],
+              [
+                "audioDescription",
+                "Audiodescription"
+              ],
+              [
+                "audioOriginal",
+                "Original"
+              ],
+              [
+                "audioDefault",
+                "Par défaut"
+              ],
+              [
+                "audioOptionNumberFormat",
+                "Option audio %d"
+              ],
+              [
+                "audioSelectionFailed",
+                "Impossible de changer de piste audio."
               ],
               [
                 "noSubtitles",
@@ -5813,6 +5861,30 @@
                 "Bevorzugen bis %@ Mbps"
               ],
               [
+                "audio",
+                "Tonspur"
+              ],
+              [
+                "audioDescription",
+                "Audiobeschreibung"
+              ],
+              [
+                "audioOriginal",
+                "Original"
+              ],
+              [
+                "audioDefault",
+                "Standard"
+              ],
+              [
+                "audioOptionNumberFormat",
+                "Tonspur-Option %d"
+              ],
+              [
+                "audioSelectionFailed",
+                "Tonspur konnte nicht gewechselt werden."
+              ],
+              [
                 "noSubtitles",
                 "Keine Untertitel für diesen Titel verfügbar"
               ],
@@ -7850,6 +7922,30 @@
               [
                 "qualityPreferredBitrateFormat",
                 "تفضيل حتى %@ ميغابت/ث"
+              ],
+              [
+                "audio",
+                "الصوت"
+              ],
+              [
+                "audioDescription",
+                "وصف صوتي"
+              ],
+              [
+                "audioOriginal",
+                "الأصلي"
+              ],
+              [
+                "audioDefault",
+                "افتراضي"
+              ],
+              [
+                "audioOptionNumberFormat",
+                "خيار الصوت %d"
+              ],
+              [
+                "audioSelectionFailed",
+                "تعذر تبديل المسار الصوتي."
               ],
               [
                 "noSubtitles",
@@ -9891,6 +9987,30 @@
                 "Preferir hasta %@ Mbps"
               ],
               [
+                "audio",
+                "Audio"
+              ],
+              [
+                "audioDescription",
+                "Audiodescripción"
+              ],
+              [
+                "audioOriginal",
+                "Original"
+              ],
+              [
+                "audioDefault",
+                "Predeterminada"
+              ],
+              [
+                "audioOptionNumberFormat",
+                "Opción de audio %d"
+              ],
+              [
+                "audioSelectionFailed",
+                "No se pudo cambiar la pista de audio."
+              ],
+              [
                 "noSubtitles",
                 "No hay subtítulos disponibles para este título"
               ],
@@ -11928,6 +12048,30 @@
               [
                 "qualityPreferredBitrateFormat",
                 "Preferir até %@ Mbps"
+              ],
+              [
+                "audio",
+                "Áudio"
+              ],
+              [
+                "audioDescription",
+                "Audiodescrição"
+              ],
+              [
+                "audioOriginal",
+                "Original"
+              ],
+              [
+                "audioDefault",
+                "Padrão"
+              ],
+              [
+                "audioOptionNumberFormat",
+                "Opção de áudio %d"
+              ],
+              [
+                "audioSelectionFailed",
+                "Não foi possível alternar a faixa de áudio."
               ],
               [
                 "noSubtitles",
