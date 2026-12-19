@@ -35,9 +35,11 @@ final class FakePlaybackPlayer: PlaybackPlayer {
     var isExternalPlaybackAllowed = false
     var supportsPlaybackRate = true
     var supportsPlaybackQualityPreference = true
+    var supportsAudioTrackSelection = true
     var assetDuration: Double?
     var seekSuspension: PlaybackSuspension?
     var durationSuspension: PlaybackSuspension?
+    var audioLoadSuspension: PlaybackSuspension?
     var installed: [(url: URL, headers: [String: String])] = []
     var playCalls = 0
     var pauseCalls = 0
@@ -52,6 +54,10 @@ final class FakePlaybackPlayer: PlaybackPlayer {
     var lastQualityPreference: PlaybackQualityCap? {
         qualityPreferences.last ?? nil
     }
+    var audioLoadRequests = 0
+    var audioOptionsResult: PlaybackAudioSelection?
+    var audioSelectionOutcomes: [PlaybackAudioApplyOutcome] = []
+    var audioSelectRequests: [String] = []
     var assetDurationRequests: [URL] = []
 
     func install(url: URL, headers: [String: String]) {
@@ -95,6 +101,28 @@ final class FakePlaybackPlayer: PlaybackPlayer {
 
     func applyPlaybackQualityPreference(_ cap: PlaybackQualityCap?) {
         qualityPreferences.append(cap)
+    }
+
+    func loadAudioOptions() async -> PlaybackAudioSelection? {
+        audioLoadRequests += 1
+        await audioLoadSuspension?.suspend()
+        return audioOptionsResult
+    }
+
+    func selectAudioOption(_ id: String) -> PlaybackAudioApplyOutcome {
+        audioSelectRequests.append(id)
+        if !audioSelectionOutcomes.isEmpty {
+            return audioSelectionOutcomes.removeFirst()
+        }
+        guard let snapshot = audioOptionsResult,
+              snapshot.options.contains(where: { $0.id == id })
+        else { return .unavailable }
+        let applied = PlaybackAudioSelection(
+            options: snapshot.options,
+            selectedOptionID: id
+        )
+        audioOptionsResult = applied
+        return .applied(applied)
     }
 
     func assetDurationSeconds(for url: URL) async -> Double? {

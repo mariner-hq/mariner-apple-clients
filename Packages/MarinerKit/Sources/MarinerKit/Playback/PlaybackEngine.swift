@@ -20,11 +20,14 @@ public final class PlaybackEngine {
     public private(set) var playbackRate: Double = 1
     public private(set) var availableQualityCaps: [PlaybackQualityCap] = []
     public private(set) var selectedQualityCap: PlaybackQualityCap?
+    public internal(set) var audioSelection: PlaybackAudioSelection = .empty
+    public internal(set) var audioSelectionRevision = 0
 
     public var onPresentationChanged: (() -> Void)?
     public var onPlaybackEnded: (() -> Void)?
+    public var onAudioSelectionChanged: (() -> Void)?
 
-    @ObservationIgnored private let player: any PlaybackPlayer
+    @ObservationIgnored let player: any PlaybackPlayer
     @ObservationIgnored private var service: (any PlaybackService)?
     @ObservationIgnored private let recordsProgress: Bool
     @ObservationIgnored private var clientSessionId: String
@@ -32,15 +35,16 @@ public final class PlaybackEngine {
     @ObservationIgnored private var machine = PlaybackStateMachine()
     @ObservationIgnored private var source: PlaybackSource?
     @ObservationIgnored private var reader: PlaybackHLSReader?
-    @ObservationIgnored private var sourceGeneration = 0
+    @ObservationIgnored var sourceGeneration = 0
     @ObservationIgnored private var interrupted = false
     @ObservationIgnored private var didReachEnd = false
     @ObservationIgnored private var initialSeekInFlight = false
-    @ObservationIgnored private var itemId = ""
+    @ObservationIgnored var itemId = ""
     @ObservationIgnored private var pendingSeekContentSeconds: Double = 0
     @ObservationIgnored private var pendingSeekThreshold: Double = 0
     @ObservationIgnored private var shouldPlayWhenReady = true
     @ObservationIgnored private var currentVolume: Float?
+    @ObservationIgnored var audioLoadAttemptGeneration: Int?
     @ObservationIgnored private var tornDown = false
 
     public init(
@@ -121,6 +125,7 @@ public final class PlaybackEngine {
     private func detach(endSession: Bool = true) -> Task<Void, Never>? {
         sourceGeneration += 1
         initialSeekInFlight = false
+        resetAudioSelection()
         player.eventHandler = nil
         player.clearItem()
         isPlaying = false
@@ -467,6 +472,7 @@ public final class PlaybackEngine {
         isBuffering = false
         transition(.itemReady)
         onPresentationChanged?()
+        await loadAudioSelectionIfNeeded(for: generation)
     }
 
     private func applyTimeControl(_ status: PlaybackPlayerTimeControlStatus) {

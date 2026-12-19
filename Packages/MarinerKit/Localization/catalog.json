@@ -1711,6 +1711,22 @@
                 "Prefer up to %@ Mbps"
               ],
               [
+                "audio",
+                "Audio"
+              ],
+              [
+                "audioDescription",
+                "Audio description"
+              ],
+              [
+                "audioOriginal",
+                "Original"
+              ],
+              [
+                "audioDefault",
+                "Default"
+              ],
+              [
                 "noSubtitles",
                 "No subtitles available for this title"
               ],
@@ -3640,6 +3656,22 @@
               [
                 "qualityPreferredBitrateFormat",
                 "Préférer jusqu'à %@ Mbps"
+              ],
+              [
+                "audio",
+                "Audio"
+              ],
+              [
+                "audioDescription",
+                "Audiodescription"
+              ],
+              [
+                "audioOriginal",
+                "Original"
+              ],
+              [
+                "audioDefault",
+                "Par défaut"
               ],
               [
                 "noSubtitles",
@@ -5573,6 +5605,22 @@
                 "Bevorzugen bis %@ Mbps"
               ],
               [
+                "audio",
+                "Tonspur"
+              ],
+              [
+                "audioDescription",
+                "Audiobeschreibung"
+              ],
+              [
+                "audioOriginal",
+                "Original"
+              ],
+              [
+                "audioDefault",
+                "Standard"
+              ],
+              [
                 "noSubtitles",
                 "Keine Untertitel für diesen Titel verfügbar"
               ],
@@ -7502,6 +7550,22 @@
               [
                 "qualityPreferredBitrateFormat",
                 "تفضيل حتى %@ ميغابت/ث"
+              ],
+              [
+                "audio",
+                "الصوت"
+              ],
+              [
+                "audioDescription",
+                "وصف صوتي"
+              ],
+              [
+                "audioOriginal",
+                "الأصلي"
+              ],
+              [
+                "audioDefault",
+                "افتراضي"
               ],
               [
                 "noSubtitles",
@@ -9435,6 +9499,22 @@
                 "Preferir hasta %@ Mbps"
               ],
               [
+                "audio",
+                "Audio"
+              ],
+              [
+                "audioDescription",
+                "Audiodescripción"
+              ],
+              [
+                "audioOriginal",
+                "Original"
+              ],
+              [
+                "audioDefault",
+                "Predeterminada"
+              ],
+              [
                 "noSubtitles",
                 "No hay subtítulos disponibles para este título"
               ],
@@ -11364,6 +11444,22 @@
               [
                 "qualityPreferredBitrateFormat",
                 "Preferir até %@ Mbps"
+              ],
+              [
+                "audio",
+                "Áudio"
+              ],
+              [
+                "audioDescription",
+                "Audiodescrição"
+              ],
+              [
+                "audioOriginal",
+                "Original"
+              ],
+              [
+                "audioDefault",
+                "Padrão"
               ],
               [
                 "noSubtitles",

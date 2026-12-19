@@ -451,6 +451,10 @@ public struct AppStrings: Sendable {
         public let qualityAutomaticDescription: String
         public let qualityUpToFormat: String
         public let qualityPreferredBitrateFormat: String
+        public let audio: String
+        public let audioDescription: String
+        public let audioOriginal: String
+        public let audioDefault: String
         public let noSubtitles: String
         public let subtitlesOfflineNote: String
         public let subtitleTextGroup: String

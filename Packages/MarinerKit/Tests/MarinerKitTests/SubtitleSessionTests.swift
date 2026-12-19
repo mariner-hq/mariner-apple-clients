@@ -1363,4 +1363,104 @@ struct PlayerSubtitleSessionTests {
         session.updatePosition(2)
         #expect(session.activeSubtitleText == "Forced again")
     }
+
+    @Test("foreign_audio realigns to active direct audio language without overriding manual choice")
+    func foreignAudioFollowsActiveAudioLanguage() async {
+        let session = PlayerSubtitleSession()
+        let source = FakeSubtitleSource()
+        let en = subtitleTrack(id: "en", language: "en")
+        let frDefault = subtitleTrack(id: "fr", language: "fr", isDefault: true)
+        source.subtitlesResult = .success([en, frDefault])
+        source.vttByTrack["en"] = vtt([("00:01.000", "00:03.000", "English")])
+        source.vttByTrack["fr"] = vtt([("00:01.000", "00:03.000", "Français")])
+        session.reset(itemID: "m1")
+
+        let initial = await session.loadTracks(
+            itemId: "m1",
+            using: source,
+            preference: SubtitleSelectionPreference(
+                mode: .foreignAudio,
+                preferredLanguage: "en",
+                audioLanguage: "ja"
+            )
+        )
+        #expect(initial == .loaded)
+        #expect(session.selectedSubtitleId == "en")
+        #expect(source.vttRequests == ["en"])
+        session.updatePosition(2)
+        #expect(session.activeSubtitleText == "English")
+
+        let aligned = await session.updatePreference(
+            SubtitleSelectionPreference(
+                mode: .foreignAudio,
+                preferredLanguage: "en",
+                audioLanguage: "en"
+            ),
+            using: source
+        )
+        #expect(aligned == .loaded)
+        #expect(session.selectedSubtitleId == "fr")
+        #expect(session.cueLoadState == .loaded)
+        #expect(source.vttRequests == ["en", "fr"])
+        session.updatePosition(2)
+        #expect(session.activeSubtitleText == "Français")
+
+        let manual = await session.selectSubtitle("en", using: source)
+        #expect(manual == .loaded)
+        #expect(session.selectedSubtitleId == "en")
+        let manualStillWins = await session.updatePreference(
+            SubtitleSelectionPreference(
+                mode: .foreignAudio,
+                preferredLanguage: "en",
+                audioLanguage: "ja"
+            ),
+            using: source
+        )
+        #expect(manualStillWins == .loaded)
+        #expect(session.selectedSubtitleId == "en")
+        #expect(session.cueLoadState == .loaded)
+        #expect(source.vttRequests == ["en", "fr", "en"])
+    }
+
+    @Test("an audio language change during discovery applies when tracks arrive")
+    func audioLanguageChangeDuringDiscovery() async {
+        let session = PlayerSubtitleSession()
+        let source = FakeSubtitleSource()
+        let en = subtitleTrack(id: "en", language: "en")
+        let frDefault = subtitleTrack(id: "fr", language: "fr", isDefault: true)
+        source.subtitlesResult = .success([en, frDefault])
+        source.vttByTrack["fr"] = vtt([("00:01.000", "00:03.000", "Français")])
+        let discovery = PlaybackSuspension()
+        source.subtitlesSuspension = discovery
+        session.reset(itemID: "m1")
+
+        let loading = Task {
+            await session.loadTracks(
+                itemId: "m1",
+                using: source,
+                preference: SubtitleSelectionPreference(
+                    mode: .foreignAudio,
+                    preferredLanguage: "en",
+                    audioLanguage: "ja"
+                )
+            )
+        }
+        await discovery.waitUntilSuspended()
+        let updated = await session.updatePreference(
+            SubtitleSelectionPreference(
+                mode: .foreignAudio,
+                preferredLanguage: "en",
+                audioLanguage: "en"
+            ),
+            using: source
+        )
+        #expect(updated == .loaded)
+        #expect(session.discoveryState == .loading)
+
+        discovery.resume()
+        let outcome = await loading.value
+        #expect(outcome == .loaded)
+        #expect(session.selectedSubtitleId == "fr")
+        #expect(source.vttRequests == ["fr"])
+    }
 }

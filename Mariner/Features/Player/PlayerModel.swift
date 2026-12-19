@@ -56,6 +56,10 @@ final class PlayerModel {
     var subtitleSyncOffset: Double { subtitleSession.syncOffset }
     var subtitleStyle: SubtitleStyle { subtitleSession.style }
     var subtitleState: SubtitleState { SubtitleState(itemID: itemId, generation: loadGeneration) }
+    var audioOptions: [PlaybackAudioOption] { engine.audioOptions }
+    var selectedAudioOptionID: String? { engine.selectedAudioOptionID }
+    var supportsAudioTrackSelection: Bool { engine.supportsAudioTrackSelection }
+    var audioState: PlaybackAudioState { engine.audioState }
 
     @ObservationIgnored let engine: PlaybackEngine
     @ObservationIgnored private let playbackPlayer: AVPlaybackPlayer
@@ -68,6 +72,7 @@ final class PlayerModel {
     @ObservationIgnored private let extrasPoller = PlayerExtrasPoller()
     @ObservationIgnored private(set) var settings = PlaybackPreferences()
     @ObservationIgnored private var primaryAudioLanguage: String?
+    @ObservationIgnored private var lastSubtitleAudioLanguage: String?
     @ObservationIgnored private var offlineItem: MediaItem?
     @ObservationIgnored private var offlineURL: URL?
     var isOfflinePlayback: Bool { offlineURL != nil }
@@ -136,6 +141,9 @@ final class PlayerModel {
         }
         engine.onPresentationChanged = { [weak self] in
             self?.presentationChanged()
+        }
+        engine.onAudioSelectionChanged = { [weak self] in
+            self?.audioSelectionChanged()
         }
         subtitleSession.onUnauthorized = { [weak self] in
             self?.engine.markAuthExpired()
@@ -212,6 +220,7 @@ final class PlayerModel {
         cancelExtras()
         subtitleSession.reset(itemID: itemId)
         primaryAudioLanguage = nil
+        lastSubtitleAudioLanguage = nil
         systemIntegration.stop()
         item = nil
         plan = nil
@@ -302,6 +311,8 @@ final class PlayerModel {
         loadGeneration += 1
         cancelExtras()
         subtitleSession.reset(itemID: nil)
+        primaryAudioLanguage = nil
+        lastSubtitleAudioLanguage = nil
         _ = engine.tearDown()
         systemIntegration.stop()
     }
@@ -349,6 +360,14 @@ final class PlayerModel {
         engine.setQualityCap(cap)
     }
 
+    /// Applies a native audible option for direct or local offline playback.
+    /// The captured menu state rejects actions from an earlier item or option
+    /// load before they reach AVFoundation.
+    @discardableResult
+    func selectAudioOption(_ id: String, state: PlaybackAudioState) -> Bool {
+        engine.selectAudioOption(id, state: state)
+    }
+
     func dismissNextUp() {
         nextUpDismissed = true
     }
@@ -392,8 +411,28 @@ final class PlayerModel {
     private var subtitlePreference: SubtitleSelectionPreference {
         SubtitleSelectionPreference(
             settings: settings,
-            audioLanguage: primaryAudioLanguage
+            audioLanguage: activeAudioLanguage
         )
+    }
+
+    /// Prefer the language read back from the effective AVFoundation audio
+    /// option for direct/offline playback; fall back to technical metadata when
+    /// AVFoundation has no reliable language or the source is adaptive.
+    private var activeAudioLanguage: String? {
+        engine.selectedAudioLanguage ?? primaryAudioLanguage
+    }
+
+    private func audioSelectionChanged() {
+        guard !isOfflinePlayback, let client, !engine.isTornDown else { return }
+        let language = activeAudioLanguage
+        guard language != lastSubtitleAudioLanguage else { return }
+        lastSubtitleAudioLanguage = language
+        let generation = loadGeneration
+        let preference = subtitlePreference
+        Task { [weak self] in
+            guard let self, self.isCurrent(generation), !self.isOfflinePlayback else { return }
+            _ = await self.subtitleSession.updatePreference(preference, using: client)
+        }
     }
 
     @discardableResult

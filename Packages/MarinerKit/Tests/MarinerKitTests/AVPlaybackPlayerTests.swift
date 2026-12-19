@@ -257,6 +257,27 @@ struct AVPlaybackPlayerTests {
         #expect(stale.isEmpty)
     }
 
+    @Test("Local media without alternate audible options exposes no selector")
+    func localAudioWithoutChoices() async throws {
+        defer { try? FileManager.default.removeItem(at: url) }
+        try writeSilence()
+        let player = AVPlaybackPlayer()
+        defer { player.clearItem() }
+        #expect(player.supportsAudioTrackSelection)
+        #expect(await player.loadAudioOptions() == nil)
+        #expect(player.selectAudioOption("missing") == .unavailable)
+
+        player.install(url: url, headers: [:])
+        if let snapshot = await player.loadAudioOptions() {
+            #expect(!snapshot.hasMeaningfulChoices)
+        }
+        #expect(player.selectAudioOption("missing") == .unavailable)
+
+        player.clearItem()
+        #expect(await player.loadAudioOptions() == nil)
+        #expect(player.selectAudioOption("missing") == .unavailable)
+    }
+
     @Test("Switching players releases the first observer and dropping the bridge releases notification handlers")
     func observerLifetime() {
         let first = AVPlayer()
