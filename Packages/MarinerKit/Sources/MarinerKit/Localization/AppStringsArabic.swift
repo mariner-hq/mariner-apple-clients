@@ -154,7 +154,20 @@ extension AppStrings {
             noResultsTitle: "لا نتائج",
             noResultsMessage: "جرّب عنواناً أو وصفاً أو اسماً مختلفاً.",
             people: "الأشخاص",
-            suggestionFormat: "هل تقصد \"%@\"؟"
+            suggestionFormat: "هل تقصد \"%@\"؟",
+            movies: "الأفلام",
+            tvShows: "المسلسلات",
+            resultCountOne: "نتيجة واحدة",
+            resultCountMany: "%d نتائج",
+            tabEmptyTitleFormat: "لا نتائج في %@",
+            tabEmptyBody: "لا توجد نتائج في هذا التبويب. جرّب تبويبًا آخر أو بحثًا مختلفًا.",
+            tabEmptyYetTitleFormat: "لا توجد نتائج في %@ بعد",
+            tabEmptyYetBody: "ما زالت نتائج إضافية قيد التحميل. تابع التصفح أو بدّل التبويبات.",
+            noMediaFoundTitle: "لم يُعثر على وسائط",
+            noMediaFoundBodyOne: "وجدنا شخصًا واحدًا. تحقق من تبويب الأشخاص.",
+            noMediaFoundBodyMany: "وجدنا %d أشخاص. تحقق من تبويب الأشخاص.",
+            viewPeople: "عرض الأشخاص",
+            showAllResults: "عرض كل النتائج"
         ),
         genres: Genres(
             title: "الأنواع",

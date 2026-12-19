@@ -154,7 +154,20 @@ extension AppStrings {
             noResultsTitle: "Keine Ergebnisse",
             noResultsMessage: "Versuche einen anderen Titel, eine Beschreibung oder einen Namen.",
             people: "Personen",
-            suggestionFormat: "Meintest du \"%@\"?"
+            suggestionFormat: "Meintest du \"%@\"?",
+            movies: "Filme",
+            tvShows: "Serien",
+            resultCountOne: "1 Ergebnis",
+            resultCountMany: "%d Ergebnisse",
+            tabEmptyTitleFormat: "Keine %@ gefunden",
+            tabEmptyBody: "In diesem Tab gibt es keine Treffer. Probiere einen anderen Tab oder eine andere Suche.",
+            tabEmptyYetTitleFormat: "Noch keine %@ gefunden",
+            tabEmptyYetBody: "Weitere Ergebnisse werden geladen. Schau weiter oder wechsle den Tab.",
+            noMediaFoundTitle: "Keine Medien gefunden",
+            noMediaFoundBodyOne: "1 Person gefunden. Sieh im Tab „Personen“ nach.",
+            noMediaFoundBodyMany: "%d Personen gefunden. Sieh im Tab „Personen“ nach.",
+            viewPeople: "Personen ansehen",
+            showAllResults: "Alle Ergebnisse anzeigen"
         ),
         genres: Genres(
             title: "Genres",
