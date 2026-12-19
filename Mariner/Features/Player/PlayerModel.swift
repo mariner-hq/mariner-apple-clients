@@ -72,13 +72,13 @@ final class PlayerModel {
     @ObservationIgnored let subtitleSession: PlayerSubtitleSession
     @ObservationIgnored let burnInController: SubtitleBurnInController
     @ObservationIgnored var client: MarinerClient?
-    @ObservationIgnored private var itemId = ""
-    @ObservationIgnored private var loadGeneration = 0
+    @ObservationIgnored var itemId = ""
+    @ObservationIgnored var loadGeneration = 0
     @ObservationIgnored private var extrasTask: Task<Void, Never>?
     @ObservationIgnored let systemIntegration = PlayerSystemIntegration()
     @ObservationIgnored private let extrasPoller = PlayerExtrasPoller()
     @ObservationIgnored private(set) var settings = PlaybackPreferences()
-    @ObservationIgnored private var primaryAudioLanguage: String?
+    @ObservationIgnored var primaryAudioLanguage: String?
     private struct OfflineContext {
         let item: MediaItem
         let localURL: URL
@@ -89,10 +89,10 @@ final class PlayerModel {
 
     @ObservationIgnored private var offlineContext: OfflineContext?
     var isOfflinePlayback: Bool { offlineContext != nil || unavailableMessage != nil }
-    @ObservationIgnored private var lastSubtitleAudioLanguage: String?
-    @ObservationIgnored private var hasPublishedSubtitleAudioLanguage = false
-    @ObservationIgnored private var audioPreferenceRevision = 0
-    @ObservationIgnored private var audioPreferenceTask: Task<Void, Never>?
+    @ObservationIgnored var lastSubtitleAudioLanguage: String?
+    @ObservationIgnored var hasPublishedSubtitleAudioLanguage = false
+    @ObservationIgnored var audioPreferenceRevision = 0
+    @ObservationIgnored var audioPreferenceTask: Task<Void, Never>?
     @ObservationIgnored private var pendingStartPlan: PlaybackPlan?
     @ObservationIgnored private var pendingStartClient: MarinerClient?
     @ObservationIgnored private var pendingStartDuration: Double = 0
@@ -232,7 +232,7 @@ final class PlayerModel {
         }
     }
 
-    private func isCurrent(_ generation: Int) -> Bool {
+    func isCurrent(_ generation: Int) -> Bool {
         generation == loadGeneration && !engine.isTornDown && !Task.isCancelled
     }
 
@@ -570,17 +570,6 @@ final class PlayerModel {
         nextOffer = nil
     }
 
-    /// Applies a native audible option for direct or local offline playback.
-    /// The captured menu state rejects actions from an earlier item or option
-    /// load before they reach AVFoundation, and failures remain observable.
-    @discardableResult
-    func selectAudioOption(
-        _ id: String,
-        state: PlaybackAudioState
-    ) -> PlaybackAudioSelectionResult {
-        engine.selectAudioOption(id, state: state)
-    }
-
     func dismissNextUp(_ offer: NextUpOffer) {
         guard nextOffer === offer else { return }
         clearOffer()
@@ -611,123 +600,6 @@ final class PlayerModel {
             // Preparing the next episode cancels outstanding timers, not this load.
             self.countdownTask = nil
             await self.playNext(offer)
-        }
-    }
-
-    func selectSubtitle(
-        _ id: String?,
-        client: MarinerClient,
-        state: SubtitleState? = nil
-    ) async {
-        guard !isOfflinePlayback,
-              !Task.isCancelled,
-              !engine.isTornDown,
-              isCurrentSubtitleState(state)
-        else { return }
-        _ = await burnInController.selectSubtitle(id, itemID: itemId, using: client)
-    }
-
-    var canBurnInImageSubtitles: Bool {
-        engine.sourceKind == .hls && !isOfflinePlayback
-    }
-
-    var requestedBurnSubtitleTrackId: String? {
-        engine.requestedBurnSubtitleTrackId
-    }
-
-    var isSubtitleBurnInPending: Bool { burnInController.isPending }
-
-    var pendingBurnSubtitleTrackId: String? { burnInController.pendingBurnTrackId }
-
-    var subtitleBurnFailure: SubtitleBurnInFailure? { burnInController.failure }
-
-    func canSelectSubtitleTrack(_ track: SubtitleTrack) -> Bool {
-        if track.servable { return true }
-        guard subtitleSession.allowsImageBurnInSelection,
-              canBurnInImageSubtitles
-        else { return false }
-        return SubtitleSelection.isVerifiedBurnableImageTrack(track, itemID: itemId)
-    }
-
-    func retrySubtitleBurn(client: MarinerClient, state: SubtitleState? = nil) async {
-        guard !isOfflinePlayback,
-              !Task.isCancelled,
-              !engine.isTornDown,
-              isCurrentSubtitleState(state)
-        else { return }
-        _ = await burnInController.retry(itemID: itemId, using: client)
-    }
-
-    func revertSubtitleBurn(client: MarinerClient, state: SubtitleState? = nil) async {
-        guard !isOfflinePlayback,
-              !Task.isCancelled,
-              !engine.isTornDown,
-              isCurrentSubtitleState(state)
-        else { return }
-        _ = await burnInController.revert(itemID: itemId, using: client)
-    }
-
-    /// Retries track discovery or the current subtitle track after its failure.
-    func retrySubtitles(client: MarinerClient, state: SubtitleState? = nil) async {
-        guard !isOfflinePlayback,
-              !Task.isCancelled,
-              !engine.isTornDown,
-              isCurrentSubtitleState(state)
-        else { return }
-        _ = await subtitleSession.retry(
-            using: client,
-            preference: subtitlePreference
-        )
-    }
-
-    func isCurrentSubtitleState(_ state: SubtitleState?) -> Bool {
-        guard let state else { return true }
-        return state == subtitleState
-    }
-
-    private var subtitlePreference: SubtitleSelectionPreference {
-        SubtitleSelectionPreference(
-            settings: settings,
-            audioLanguage: activeAudioLanguage
-        )
-    }
-
-    /// Prefer the effective AVFoundation option for direct/offline playback.
-    /// An effective option with an unknown language stays unknown rather than
-    /// falling back to technical track zero; technical metadata only fills in
-    /// when AVFoundation exposes no effective option.
-    private var activeAudioLanguage: String? {
-        PlaybackAudioLanguage.subtitleAudioLanguage(
-            effectiveOption: engine.selectedAudioOption,
-            technicalPrimary: primaryAudioLanguage
-        )
-    }
-
-    private func cancelAudioPreferenceTask() {
-        audioPreferenceRevision += 1
-        audioPreferenceTask?.cancel()
-        audioPreferenceTask = nil
-    }
-
-    private func audioSelectionChanged() {
-        guard !isOfflinePlayback, let client, !engine.isTornDown else { return }
-        let language = activeAudioLanguage
-        guard !hasPublishedSubtitleAudioLanguage || language != lastSubtitleAudioLanguage else {
-            return
-        }
-        hasPublishedSubtitleAudioLanguage = true
-        lastSubtitleAudioLanguage = language
-        cancelAudioPreferenceTask()
-        let revision = audioPreferenceRevision
-        let generation = loadGeneration
-        let preference = subtitlePreference
-        audioPreferenceTask = Task { [weak self] in
-            guard let self, !Task.isCancelled, self.isCurrent(generation),
-                  self.audioPreferenceRevision == revision,
-                  !self.isOfflinePlayback,
-                  self.activeAudioLanguage == language
-            else { return }
-            _ = await self.subtitleSession.updatePreference(preference, using: client)
         }
     }
 
