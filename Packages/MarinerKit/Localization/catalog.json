@@ -543,6 +543,10 @@
                 "More like this"
               ],
               [
+                "sourceUnavailable",
+                "This title isn't available on the server right now. Downloaded copies can still play from Downloads."
+              ],
+              [
                 "detailsNamedFormat",
                 "Open %@ details"
               ],
@@ -565,10 +569,6 @@
               [
                 "episodesCountMany",
                 "%d episodes"
-              ],
-              [
-                "sourceUnavailable",
-                "This title isn't available on the server right now. Downloaded copies can still play from Downloads."
               ]
             ]
           }
@@ -2734,6 +2734,10 @@
                 "Dans le même esprit"
               ],
               [
+                "sourceUnavailable",
+                "Ce titre n'est pas disponible sur le serveur pour le moment. Les copies téléchargées restent lisibles depuis Téléchargements."
+              ],
+              [
                 "detailsNamedFormat",
                 "Ouvrir les détails de %@"
               ],
@@ -2756,10 +2760,6 @@
               [
                 "episodesCountMany",
                 "%d épisodes"
-              ],
-              [
-                "sourceUnavailable",
-                "Ce titre n'est pas disponible sur le serveur pour le moment. Les copies téléchargées restent lisibles depuis Téléchargements."
               ]
             ]
           }
@@ -4925,6 +4925,10 @@
                 "Ähnliches"
               ],
               [
+                "sourceUnavailable",
+                "Dieser Titel ist auf dem Server gerade nicht verfügbar. Heruntergeladene Kopien lassen sich weiterhin über Downloads abspielen."
+              ],
+              [
                 "detailsNamedFormat",
                 "Details zu %@ öffnen"
               ],
@@ -4947,10 +4951,6 @@
               [
                 "episodesCountMany",
                 "%d Folgen"
-              ],
-              [
-                "sourceUnavailable",
-                "Dieser Titel ist auf dem Server gerade nicht verfügbar. Heruntergeladene Kopien lassen sich weiterhin über Downloads abspielen."
               ]
             ]
           }
@@ -7116,6 +7116,10 @@
                 "المزيد مثل هذا"
               ],
               [
+                "sourceUnavailable",
+                "هذا العنوان غير متاح على الخادم الآن. يمكن تشغيل النسخ التي تم تنزيلها من التنزيلات."
+              ],
+              [
                 "detailsNamedFormat",
                 "فتح تفاصيل %@"
               ],
@@ -7138,10 +7142,6 @@
               [
                 "episodesCountMany",
                 "%d حلقات"
-              ],
-              [
-                "sourceUnavailable",
-                "هذا العنوان غير متاح على الخادم الآن. يمكن تشغيل النسخ التي تم تنزيلها من التنزيلات."
               ]
             ]
           }
@@ -9307,6 +9307,10 @@
                 "Más como esto"
               ],
               [
+                "sourceUnavailable",
+                "Este título no está disponible en el servidor ahora mismo. Las copias descargadas se pueden reproducir desde Descargas."
+              ],
+              [
                 "detailsNamedFormat",
                 "Abrir detalles de %@"
               ],
@@ -9329,10 +9333,6 @@
               [
                 "episodesCountMany",
                 "%d episodios"
-              ],
-              [
-                "sourceUnavailable",
-                "Este título no está disponible en el servidor ahora mismo. Las copias descargadas se pueden reproducir desde Descargas."
               ]
             ]
           }
@@ -11498,6 +11498,10 @@
                 "Mais como isto"
               ],
               [
+                "sourceUnavailable",
+                "Este título não está disponível no servidor no momento. As cópias baixadas ainda podem ser reproduzidas em Downloads."
+              ],
+              [
                 "detailsNamedFormat",
                 "Abrir detalhes de %@"
               ],
@@ -11520,10 +11524,6 @@
               [
                 "episodesCountMany",
                 "%d episódios"
-              ],
-              [
-                "sourceUnavailable",
-                "Este título não está disponível no servidor no momento. As cópias baixadas ainda podem ser reproduzidas em Downloads."
               ]
             ]
           }

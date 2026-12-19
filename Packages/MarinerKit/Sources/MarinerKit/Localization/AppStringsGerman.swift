@@ -136,13 +136,13 @@ extension AppStrings {
             trailers: "Trailer",
             playback: "Wiedergabe",
             related: "Ähnliches",
+            sourceUnavailable: "Dieser Titel ist auf dem Server gerade nicht verfügbar. Heruntergeladene Kopien lassen sich weiterhin über Downloads abspielen.",
             detailsNamedFormat: "Details zu %@ öffnen",
             needsReviewBadge: "Bestmögliche Zuordnung · Prüfung ausstehend",
             seasonsCountOne: "1 Staffel",
             seasonsCountMany: "%d Staffeln",
             episodesCountOne: "1 Folge",
-            episodesCountMany: "%d Folgen",
-            sourceUnavailable: "Dieser Titel ist auf dem Server gerade nicht verfügbar. Heruntergeladene Kopien lassen sich weiterhin über Downloads abspielen."
+            episodesCountMany: "%d Folgen"
         ),
         more: More(
             search: "Suche",
