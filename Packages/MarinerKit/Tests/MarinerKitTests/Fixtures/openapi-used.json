@@ -230,6 +230,60 @@
     },
     {
       "method": "GET",
+      "path": "/api/v1/shows",
+      "operation_id": "list_shows",
+      "used_by": [
+        "shows"
+      ],
+      "parameters": [
+        {
+          "in": "query",
+          "name": "library_id",
+          "required": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "in": "query",
+          "name": "limit",
+          "required": false,
+          "schema": {
+            "format": "int64",
+            "type": "integer"
+          }
+        }
+      ],
+      "request": null,
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "items": {
+                  "$ref": "#/components/schemas/ShowResponse"
+                },
+                "type": "array"
+              }
+            }
+          }
+        },
+        "500": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        }
+      },
+      "success_statuses": [
+        "200"
+      ]
+    },
+    {
+      "method": "GET",
       "path": "/api/v1/shows/{id}",
       "operation_id": "get_show",
       "used_by": [

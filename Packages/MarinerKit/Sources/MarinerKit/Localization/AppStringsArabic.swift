@@ -130,7 +130,8 @@ extension AppStrings {
             episodeNumberFormat: "ح%d",
             episodeCodeFormat: "م%@ ح%@",
             trailers: "الإعلانات",
-            playback: "التشغيل"
+            playback: "التشغيل",
+            related: "المزيد مثل هذا"
         ),
         more: More(
             search: "بحث",

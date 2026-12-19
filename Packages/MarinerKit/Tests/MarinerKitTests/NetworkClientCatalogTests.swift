@@ -96,6 +96,44 @@ struct CatalogClientTests {
         #expect(box.request?.url?.path == "/api/v1/seasons/sea1")
     }
 
+    @Test("shows list encodes library scope and limit and decodes show summaries")
+    func showsList() async throws {
+        let log = RequestLog()
+        let stub = StubSession { request in
+            log.append(request)
+            return .init(json: """
+            [
+              {"id":"s1","library_id":"lib-tv","title":"Harbor Lights","year":2023,"poster_url":"/api/v1/shows/s1/images/poster","needs_review":false},
+              {"id":"s2","library_id":"lib-tv","title":"Second Show","year":2024}
+            ]
+            """)
+        }
+        defer { stub.invalidate() }
+
+        let client = MarinerClient(baseURL: baseURL, token: "t", session: stub.session)
+        let shows = try await client.shows(libraryId: "lib-tv", limit: 21)
+        #expect(shows.map(\.id) == ["s1", "s2"])
+        #expect(shows.first?.displayTitle == "Harbor Lights")
+        #expect(shows.first?.posterUrl == "/api/v1/shows/s1/images/poster")
+
+        let request = try #require(log.requests.first)
+        #expect(request.httpMethod == "GET")
+        let requestURL = try #require(request.url)
+        let components = try #require(URLComponents(url: requestURL, resolvingAgainstBaseURL: false))
+        #expect(components.path == "/api/v1/shows")
+        #expect(components.queryItems?.first(where: { $0.name == "library_id" })?.value == "lib-tv")
+        #expect(components.queryItems?.first(where: { $0.name == "limit" })?.value == "21")
+
+        _ = try await client.shows()
+        let unscoped = try #require(log.requests.last)
+        let unscopedURL = try #require(unscoped.url)
+        let unscopedComponents = try #require(
+            URLComponents(url: unscopedURL, resolvingAgainstBaseURL: false)
+        )
+        #expect(unscopedComponents.path == "/api/v1/shows")
+        #expect(unscopedComponents.queryItems?.isEmpty ?? true)
+    }
+
     @Test("season items sends pagination query parameters")
     func seasonItems() async throws {
         let box = RequestBox()

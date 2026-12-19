@@ -298,6 +298,81 @@ struct GenreChipRow: View {
     }
 }
 
+/// Related titles rail for detail pages. The section owns its store, reloads
+/// when the typed source changes, hides empty rows, keeps failures retryable
+/// inline and routes session expiry through the shared session handler.
+struct RelatedTitlesSectionView: View {
+    @MarinerStrings private var strings
+    let source: RelatedTitlesSource
+    let client: MarinerClient
+    @Environment(SessionStore.self) private var session
+    @Environment(\.marinerLayout) private var layout
+    @Environment(\.locale) private var locale
+    @State private var store = RelatedTitlesStore()
+
+    var body: some View {
+        // Keep the task mounted even when the optional row starts empty.
+        VStack(spacing: 0) { content }
+            .task(id: LoadID(namespace: client.cacheNamespace, source: source)) {
+                await store.load(source, client: client)
+            }
+            .onChange(of: store.authExpired) { _, expired in
+                if expired, store.matches(source, client: client) {
+                    session.handleUnauthorized(for: client)
+                }
+            }
+    }
+
+    private struct LoadID: Equatable {
+        let namespace: UUID
+        let source: RelatedTitlesSource
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        if store.matches(source, client: client) {
+            if store.items.isEmpty {
+                if let error = store.errorMessage {
+                    errorSection(error)
+                }
+            } else {
+                VStack(alignment: .leading, spacing: layout.density.rowSpacing) {
+                    if let error = store.errorMessage {
+                        MarinerInlineErrorView(message: error, retry: retry)
+                            .padding(.horizontal, layout.density.screenMargin)
+                    }
+                    MediaRowView(title: strings.detail.related, items: store.items) { title in
+                        ArtworkLink(value: AppRoute(related: title)) {
+                            PosterCardView(
+                                data: title.posterCardData(in: strings, locale: locale),
+                                client: client,
+                                inRail: true
+                            )
+                            .frame(width: layout.cards.railCardWidth, alignment: .leading)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+    }
+
+    private func errorSection(_ error: String) -> some View {
+        VStack(alignment: .leading, spacing: layout.density.rowSpacing) {
+            Text(strings.detail.related)
+                .font(MarinerTypography.itemTitle)
+                .accessibilityAddTraits(.isHeader)
+                .foregroundStyle(MarinerPalette.textFoam)
+            MarinerInlineErrorView(message: error, retry: retry)
+        }
+        .padding(.horizontal, layout.density.screenMargin)
+    }
+
+    private func retry() {
+        Task { await store.load(source, client: client, force: true) }
+    }
+}
+
 /// Aggregated cast and crew sections, reusable across item, show and season detail.
 struct CastCrewSectionView: View {
     @MarinerStrings private var strings

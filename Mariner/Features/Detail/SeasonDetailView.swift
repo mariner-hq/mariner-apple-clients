@@ -146,6 +146,8 @@ private struct SeasonDetailContent: View {
             TrailersSectionView(trailers: detail.trailers)
 
             CastCrewSectionView(cast: detail.cast, crew: detail.crew, client: client)
+
+            RelatedTitlesSectionView(source: .season(detail), client: client)
         }
     }
 }

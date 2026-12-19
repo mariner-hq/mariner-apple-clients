@@ -93,6 +93,7 @@ reviewed, not machine-enforced.
   - Session/network store suites -- sign-in/persist/sign-out, invalid address rejection, restore, validation refresh, expiry clearing, offline retention, store load/outcome behavior.
   - `MarinerPaletteTests` -- hex parity of every baseline token with `themes/mariner-dark.json` and locked theme-independent media subtitle tokens (white/yellow text, opaque/translucent backings, contrast bounds).
   - `BrowseAndDetailModelTests` -- browse pages, TV entry subtrees, item/show/season detail decoding, browse request encoding, formatting helpers.
+  - `NetworkClientCatalogTests` -- shows list query scoping (`library_id`, `limit`), show/season routes and related endpoint request shapes.
   - Store suites -- `BrowseStore` cursor/offset pagination/dedupe/filters, `ItemDetailStore` favorite rollback/auth expiry, `SeasonDetailStore`, preferences, downloads, parties, account, devices and supporting stores.
   - `PlaybackPlannerTests` -- direct-play container/codec/high-bit-depth rules, probe fallback, resume-position rules.
   - `AVPlaybackPlayerTests` -- generated silent WAV and corrupt local media exercise AVFoundation readiness, seeks, playback-rate pause/seek/resume behavior, native quality preference application/reset, time events, failures, observation replacement and teardown.
@@ -121,6 +122,7 @@ reviewed, not machine-enforced.
   - `HomeSpotlightTests` -- playable resume ordering, up-next priority, UTC-day featured rotation and calendar boundaries, unplayable/music filtering, `videoFeed` row filtering and legacy accessors. `ContractTests` checks the availability fields.
   - `PartySSEParserTests` -- split UTF-8, line endings, multiline data, incomplete frames and recovery after malformed or oversized payloads.
   - `ActivityStore`/`OnboardingStore`/`ShowDetailStore` and supporting store tests -- pagination, tour persistence, show detail, devices, download options, genres, person detail.
+  - `RelatedTitlesStoreTests` -- movie-only genre filtering and 24-fetch/20-row limits with deduplication, music exclusion with zero requests and musical entries never surfacing, current-title/containing-show exclusions, library show-list requests (limit 21), namespace/genre/library cache identity, retry/auth/cancellation handling, no second request after cancellation or supersession, and stale-response fencing across item, show and season details.
   - `ServerAddressTests` and `RetryPolicy` tests -- cleartext warning classification, credential scoping and GET-only retries.
   - Artwork transport tests -- streaming byte ceilings (declared, streamed, exact boundary), oversized status mapping, no retry on oversized success, bounded retry (including oversized transient error bodies), cancellation and a representative chunked 1 MiB transfer.
   - Artwork loading is off-main-actor with downsampling, source pixel limits, byte ceilings, a four-slot FIFO concurrency window, cost-bounded cache, rendition/account partitioning and in-flight deduplication.

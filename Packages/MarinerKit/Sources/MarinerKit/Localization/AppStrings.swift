@@ -359,6 +359,7 @@ public struct AppStrings: Sendable {
         public let episodeCodeFormat: String
         public let trailers: String
         public let playback: String
+        public let related: String
     }
 
     public struct Account: Sendable {

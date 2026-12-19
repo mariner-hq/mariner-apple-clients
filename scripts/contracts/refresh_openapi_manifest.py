@@ -34,6 +34,7 @@ USED_ENDPOINTS = [
     ("POST", "/api/v1/auth/logout", "logout"),
     ("POST", "/api/v1/browse", "browse"),
     ("GET", "/api/v1/items/{id}", "item"),
+    ("GET", "/api/v1/shows", "shows"),
     ("GET", "/api/v1/shows/{id}", "show"),
     ("GET", "/api/v1/seasons/{id}", "season"),
     ("GET", "/api/v1/seasons/{id}/items", "seasonItems"),

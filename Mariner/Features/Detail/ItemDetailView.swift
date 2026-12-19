@@ -231,6 +231,8 @@ private struct ItemDetailContent: View {
                     retry: onRetryTechnicalInfo
                 )
             }
+
+            RelatedTitlesSectionView(source: .item(item), client: client)
         }
     }
 

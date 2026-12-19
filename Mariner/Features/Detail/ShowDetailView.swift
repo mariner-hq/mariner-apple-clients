@@ -138,6 +138,8 @@ private struct ShowDetailContent: View {
             }
 
             CastCrewSectionView(cast: detail.cast, crew: detail.crew, client: client)
+
+            RelatedTitlesSectionView(source: .show(detail.show), client: client)
         }
     }
 }
