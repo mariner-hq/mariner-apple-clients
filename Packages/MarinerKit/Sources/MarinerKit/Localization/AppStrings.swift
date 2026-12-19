@@ -455,6 +455,8 @@ public struct AppStrings: Sendable {
         public let audioDescription: String
         public let audioOriginal: String
         public let audioDefault: String
+        public let audioOptionNumberFormat: String
+        public let audioSelectionFailed: String
         public let noSubtitles: String
         public let subtitlesOfflineNote: String
         public let subtitleTextGroup: String
@@ -593,6 +595,11 @@ public struct AppStrings: Sendable {
     public func chapterNumber(_ number: Int, locale: Locale) -> String {
         let localized = localizedInteger(number, locale: locale)
         return player.chapterNumberFormat.replacingOccurrences(of: "%d", with: localized)
+    }
+
+    public func audioOptionNumber(_ number: Int, locale: Locale) -> String {
+        let localized = localizedInteger(number, locale: locale)
+        return player.audioOptionNumberFormat.replacingOccurrences(of: "%d", with: localized)
     }
 
     public func playbackSpeedValue(_ value: String) -> String {

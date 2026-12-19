@@ -151,27 +151,44 @@ struct PlayerSettingsSheet: View {
     }
 
     private var audioSection: some View {
-        VStack(alignment: .leading, spacing: MarinerSpacing.sm) {
+        let presentations = MediaFormatting.audioOptionPresentations(
+            for: model.audioOptions,
+            locale: locale
+        )
+        return VStack(alignment: .leading, spacing: MarinerSpacing.sm) {
             Text(strings.player.audio)
                 .font(MarinerTypography.heading)
                 .foregroundStyle(MarinerPalette.textFoam)
                 .accessibilityAddTraits(.isHeader)
             LazyVStack(spacing: MarinerSpacing.xs + 2) {
                 ForEach(model.audioOptions) { option in
-                    audioOptionRow(option)
+                    audioOptionRow(
+                        option,
+                        presentation: presentations[option.id]
+                            ?? MediaFormatting.audioOptionPresentation(option, locale: locale)
+                    )
                 }
+            }
+            if model.audioSelectionApplyFailed {
+                Text(strings.player.audioSelectionFailed)
+                    .font(MarinerTypography.footnote)
+                    .foregroundStyle(MarinerPalette.error)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel(strings.player.audioSelectionFailed)
             }
         }
     }
 
-    private func audioOptionRow(_ option: PlaybackAudioOption) -> some View {
+    private func audioOptionRow(
+        _ option: PlaybackAudioOption,
+        presentation: PlaybackAudioOptionPresentation
+    ) -> some View {
         let selected = model.selectedAudioOptionID == option.id
-        let presentation = MediaFormatting.audioOptionPresentation(option, locale: locale)
         let state = model.audioState
         let primary = selected ? MarinerPalette.onPrimary : MarinerPalette.textFoam
         let secondary = selected ? MarinerPalette.onPrimary.opacity(0.9) : MarinerPalette.textMuted
         return Button {
-            _ = model.selectAudioOption(option.id, state: state)
+            model.selectAudioOption(option.id, state: state)
         } label: {
             HStack(alignment: .center, spacing: MarinerSpacing.md) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -219,23 +236,38 @@ struct PlayerSettingsSheet: View {
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
+    @ViewBuilder
     private func audioBadgeRow(_ badges: [String], selected: Bool) -> some View {
-        HStack(spacing: MarinerSpacing.xs) {
-            ForEach(badges, id: \.self) { badge in
-                Text(badge)
-                    .font(MarinerTypography.caption2)
-                    .foregroundStyle(selected ? MarinerPalette.onPrimary : MarinerPalette.textMuted)
-                    .padding(.horizontal, MarinerSpacing.xs)
-                    .padding(.vertical, 2)
-                    .background(
-                        Capsule().fill(
-                            selected
-                                ? MarinerPalette.onPrimary.opacity(0.16)
-                                : MarinerPalette.surfaceContainerHigh
-                        )
-                    )
+        if dynamicTypeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: MarinerSpacing.xs) {
+                ForEach(badges, id: \.self) { badge in
+                    audioBadge(badge, selected: selected)
+                }
+            }
+        } else {
+            FlowLayout(spacing: MarinerSpacing.xs) {
+                ForEach(badges, id: \.self) { badge in
+                    audioBadge(badge, selected: selected)
+                }
             }
         }
+    }
+
+    private func audioBadge(_ badge: String, selected: Bool) -> some View {
+        Text(badge)
+            .font(MarinerTypography.caption2)
+            .foregroundStyle(selected ? MarinerPalette.onPrimary : MarinerPalette.textMuted)
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, MarinerSpacing.xs)
+            .padding(.vertical, 2)
+            .background(
+                Capsule().fill(
+                    selected
+                        ? MarinerPalette.onPrimary.opacity(0.16)
+                        : MarinerPalette.surfaceContainerHigh
+                )
+            )
     }
 
     private var speedSection: some View {

@@ -1727,6 +1727,14 @@
                 "Default"
               ],
               [
+                "audioOptionNumberFormat",
+                "Audio option %d"
+              ],
+              [
+                "audioSelectionFailed",
+                "Could not switch audio track."
+              ],
+              [
                 "noSubtitles",
                 "No subtitles available for this title"
               ],
@@ -3672,6 +3680,14 @@
               [
                 "audioDefault",
                 "Par défaut"
+              ],
+              [
+                "audioOptionNumberFormat",
+                "Option audio %d"
+              ],
+              [
+                "audioSelectionFailed",
+                "Impossible de changer de piste audio."
               ],
               [
                 "noSubtitles",
@@ -5621,6 +5637,14 @@
                 "Standard"
               ],
               [
+                "audioOptionNumberFormat",
+                "Tonspur-Option %d"
+              ],
+              [
+                "audioSelectionFailed",
+                "Tonspur konnte nicht gewechselt werden."
+              ],
+              [
                 "noSubtitles",
                 "Keine Untertitel für diesen Titel verfügbar"
               ],
@@ -7566,6 +7590,14 @@
               [
                 "audioDefault",
                 "افتراضي"
+              ],
+              [
+                "audioOptionNumberFormat",
+                "خيار الصوت %d"
+              ],
+              [
+                "audioSelectionFailed",
+                "تعذر تبديل المسار الصوتي."
               ],
               [
                 "noSubtitles",
@@ -9515,6 +9547,14 @@
                 "Predeterminada"
               ],
               [
+                "audioOptionNumberFormat",
+                "Opción de audio %d"
+              ],
+              [
+                "audioSelectionFailed",
+                "No se pudo cambiar la pista de audio."
+              ],
+              [
                 "noSubtitles",
                 "No hay subtítulos disponibles para este título"
               ],
@@ -11460,6 +11500,14 @@
               [
                 "audioDefault",
                 "Padrão"
+              ],
+              [
+                "audioOptionNumberFormat",
+                "Opção de áudio %d"
+              ],
+              [
+                "audioSelectionFailed",
+                "Não foi possível alternar a faixa de áudio."
               ],
               [
                 "noSubtitles",

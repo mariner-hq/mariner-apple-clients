@@ -20,6 +20,8 @@ public enum PlaybackPlayerEvent: Equatable, Sendable {
     case reachedEnd
     case timeControl(PlaybackPlayerTimeControlStatus)
     case timeMoved(Double)
+    case audioSelectionChanged(PlaybackAudioSelection)
+    case audioSelectionApplyFailed(PlaybackAudioSelection)
 }
 
 /// Solo AVPlayer playback speeds offered by the player controls. Party
@@ -82,6 +84,13 @@ public extension PlaybackPlayer {
 /// observation bridge.
 @MainActor
 public final class AVPlaybackPlayer: PlaybackPlayer {
+    private struct LoadedAudioOption {
+        let model: PlaybackAudioOption
+        let option: AVMediaSelectionOption
+    }
+
+    private static let audioSelectionSettleTimeout = Duration.seconds(2)
+
     public var eventHandler: (@MainActor (PlaybackPlayerEvent) -> Void)?
     private let bridge = PlayerObservationBridge()
     private let player = AVPlayer()
@@ -89,8 +98,11 @@ public final class AVPlaybackPlayer: PlaybackPlayer {
     private var audioLoadGeneration = 0
     private var audioItem: AVPlayerItem?
     private var audioGroup: AVMediaSelectionGroup?
-    private var audioOptions: [PlaybackAudioOption] = []
+    private var audioOptions: [LoadedAudioOption] = []
     private var audioOptionsByID: [String: AVMediaSelectionOption] = [:]
+    private var audioSelection = PlaybackAudioSelection.empty
+    private var pendingAudioSelectionID: String?
+    private var pendingAudioTimeout: Task<Void, Never>?
 
     public init() {}
 
@@ -125,6 +137,7 @@ public final class AVPlaybackPlayer: PlaybackPlayer {
         let item = AVPlayerItem(asset: asset)
         player.replaceCurrentItem(with: item)
         player.defaultRate = Float(preferredRate)
+        let audioGeneration = audioLoadGeneration
         // Queued observer callbacks must retain this installation's handler,
         // never look up the replacement item's handler when they run.
         let emit = eventHandler
@@ -149,6 +162,13 @@ public final class AVPlaybackPlayer: PlaybackPlayer {
             },
             onFailure: { message in
                 emit?(.playbackFailed(message: message))
+            },
+            onMediaSelectionChange: { [weak self] in
+                self?.mediaSelectionDidChange(
+                    expectedItem: item,
+                    expectedGeneration: audioGeneration,
+                    emit: emit
+                )
             }
         )
         bridge.observePlayer(
@@ -245,24 +265,25 @@ public final class AVPlaybackPlayer: PlaybackPlayer {
         guard generation == audioLoadGeneration, player.currentItem === item else {
             return nil
         }
+        clearPendingAudioSelection()
         guard let group = loadedGroup else {
             audioItem = item
             audioGroup = nil
             audioOptions = []
             audioOptionsByID = [:]
+            audioSelection = .empty
             return .empty
         }
 
         let defaultOption = group.defaultOption
-        var options: [PlaybackAudioOption] = []
+        var loadedOptions: [LoadedAudioOption] = []
         var optionsByID: [String: AVMediaSelectionOption] = [:]
         let displayLocale = AppLanguage.locale.foundationLocale
         for mediaOption in group.options {
             guard mediaOption.isPlayable,
                   mediaOption.hasMediaCharacteristic(.audible)
             else { continue }
-            let id = Self.optionID(for: mediaOption)
-            guard optionsByID[id] == nil else { continue }
+            let id = UUID().uuidString
             let languageTag = mediaOption.extendedLanguageTag?.trimmedNonEmpty
                 ?? mediaOption.locale?.identifier.trimmedNonEmpty
             let languageCode = Self.normalizedLanguageCode(
@@ -280,15 +301,17 @@ public final class AVPlaybackPlayer: PlaybackPlayer {
                 isDefault: isDefault
             )
             optionsByID[id] = mediaOption
-            options.append(option)
+            loadedOptions.append(LoadedAudioOption(model: option, option: mediaOption))
         }
 
         audioItem = item
         audioGroup = group
-        audioOptions = options
+        audioOptions = loadedOptions
         audioOptionsByID = optionsByID
         let effective = item.currentMediaSelection.selectedMediaOption(in: group)
-        return selectionSnapshot(selected: effective)
+        let snapshot = selectionSnapshot(selected: effective)
+        audioSelection = snapshot
+        return snapshot
     }
 
     public func selectAudioOption(_ id: String) -> PlaybackAudioApplyOutcome {
@@ -297,14 +320,22 @@ public final class AVPlaybackPlayer: PlaybackPlayer {
               let group = audioGroup,
               let requested = audioOptionsByID[id]
         else { return .unavailable }
+        clearPendingAudioSelection()
         item.select(requested, in: group)
         let effective = item.currentMediaSelection.selectedMediaOption(in: group)
         let snapshot = selectionSnapshot(selected: effective)
+        audioSelection = snapshot
         guard let effective,
               Self.optionsMatch(effective, requested),
               snapshot.selectedOptionID == id
         else {
-            return .notApplied(snapshot)
+            pendingAudioSelectionID = id
+            scheduleAudioSelectionTimeout(
+                id: id,
+                generation: audioLoadGeneration,
+                emit: eventHandler
+            )
+            return .pending(snapshot)
         }
         return .applied(snapshot)
     }
@@ -320,20 +351,103 @@ public final class AVPlaybackPlayer: PlaybackPlayer {
 
     private func resetAudioSelection() {
         audioLoadGeneration += 1
+        clearPendingAudioSelection()
         audioItem = nil
         audioGroup = nil
         audioOptions = []
         audioOptionsByID = [:]
+        audioSelection = .empty
+    }
+
+    private func clearPendingAudioSelection() {
+        pendingAudioSelectionID = nil
+        pendingAudioTimeout?.cancel()
+        pendingAudioTimeout = nil
+    }
+
+    private func mediaSelectionDidChange(
+        expectedItem: AVPlayerItem,
+        expectedGeneration: Int,
+        emit: (@MainActor (PlaybackPlayerEvent) -> Void)?
+    ) {
+        guard audioLoadGeneration == expectedGeneration,
+              player.currentItem === expectedItem,
+              audioItem === expectedItem,
+              let group = audioGroup
+        else { return }
+        let effective = expectedItem.currentMediaSelection.selectedMediaOption(in: group)
+        let snapshot = selectionSnapshot(selected: effective)
+        if let pendingID = pendingAudioSelectionID {
+            if snapshot.selectedOptionID == pendingID {
+                clearPendingAudioSelection()
+                publishAudioSelection(snapshot, failed: false, emit: emit)
+            } else if snapshot != audioSelection {
+                clearPendingAudioSelection()
+                publishAudioSelection(snapshot, failed: true, emit: emit)
+            }
+        } else if snapshot != audioSelection {
+            publishAudioSelection(snapshot, failed: false, emit: emit)
+        }
+    }
+
+    private func scheduleAudioSelectionTimeout(
+        id: String,
+        generation: Int,
+        emit: (@MainActor (PlaybackPlayerEvent) -> Void)?
+    ) {
+        pendingAudioTimeout?.cancel()
+        pendingAudioTimeout = Task { [weak self] in
+            do {
+                try await Task.sleep(for: Self.audioSelectionSettleTimeout)
+            } catch {
+                return
+            }
+            guard !Task.isCancelled, let self else { return }
+            self.audioSelectionTimedOut(id: id, generation: generation, emit: emit)
+        }
+    }
+
+    private func audioSelectionTimedOut(
+        id: String,
+        generation: Int,
+        emit: (@MainActor (PlaybackPlayerEvent) -> Void)?
+    ) {
+        guard audioLoadGeneration == generation,
+              pendingAudioSelectionID == id,
+              let item = player.currentItem,
+              let audioItem, item === audioItem,
+              let group = audioGroup
+        else { return }
+        let effective = item.currentMediaSelection.selectedMediaOption(in: group)
+        let snapshot = selectionSnapshot(selected: effective)
+        clearPendingAudioSelection()
+        if snapshot.selectedOptionID == id {
+            publishAudioSelection(snapshot, failed: false, emit: emit)
+        } else {
+            publishAudioSelection(snapshot, failed: true, emit: emit)
+        }
+    }
+
+    private func publishAudioSelection(
+        _ snapshot: PlaybackAudioSelection,
+        failed: Bool,
+        emit: (@MainActor (PlaybackPlayerEvent) -> Void)?
+    ) {
+        audioSelection = snapshot
+        emit?(failed ? .audioSelectionApplyFailed(snapshot) : .audioSelectionChanged(snapshot))
     }
 
     private func selectionSnapshot(selected: AVMediaSelectionOption?) -> PlaybackAudioSelection {
         let selectedID = selected.flatMap { optionID(matching: $0) }
-        return PlaybackAudioSelection(options: audioOptions, selectedOptionID: selectedID)
+        return PlaybackAudioSelection(
+            options: audioOptions.map(\.model),
+            selectedOptionID: selectedID
+        )
     }
 
     private func optionID(matching option: AVMediaSelectionOption) -> String? {
-        for (id, candidate) in audioOptionsByID where Self.optionsMatch(option, candidate) {
-            return id
+        for entry in audioOptions where Self.optionsMatch(entry.option, option) {
+            return entry.model.id
         }
         return nil
     }
@@ -347,21 +461,6 @@ public final class AVPlaybackPlayer: PlaybackPlayer {
               let rhsObject = rhs.propertyList() as? NSObject
         else { return false }
         return lhsObject.isEqual(rhsObject)
-    }
-
-    private static func optionID(for option: AVMediaSelectionOption) -> String {
-        let propertyList = option.propertyList()
-        if PropertyListSerialization.propertyList(propertyList, isValidFor: .binary),
-           let data = try? PropertyListSerialization.data(
-               fromPropertyList: propertyList,
-               format: .binary,
-               options: 0
-           ) {
-            return data.base64EncodedString()
-        }
-        let tag = option.extendedLanguageTag ?? option.locale?.identifier ?? ""
-        let name = option.displayName(with: AppLanguage.locale.foundationLocale)
-        return "\(option.mediaType.rawValue)|\(tag)|\(name)"
     }
 
     private static func normalizedLanguageCode(

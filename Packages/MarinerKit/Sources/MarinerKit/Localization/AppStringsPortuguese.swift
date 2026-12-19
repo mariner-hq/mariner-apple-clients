@@ -432,6 +432,8 @@ extension AppStrings {
             audioDescription: "Audiodescrição",
             audioOriginal: "Original",
             audioDefault: "Padrão",
+            audioOptionNumberFormat: "Opção de áudio %d",
+            audioSelectionFailed: "Não foi possível alternar a faixa de áudio.",
             noSubtitles: "Nenhuma legenda disponível para este título",
             subtitlesOfflineNote: "As legendas não estão disponíveis para reprodução offline.",
             subtitleTextGroup: "Legendas em texto",

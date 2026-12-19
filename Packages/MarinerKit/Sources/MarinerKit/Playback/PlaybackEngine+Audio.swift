@@ -5,102 +5,72 @@ import Foundation
 public extension PlaybackEngine {
     /// Native audible options exposed by AVFoundation for the installed direct
     /// or local offline item. HLS, party and other sources stay hidden.
-    var audioOptions: [PlaybackAudioOption] { audioSelection.options }
-    var selectedAudioOptionID: String? { audioSelection.selectedOptionID }
+    var audioOptions: [PlaybackAudioOption] { audio.selection.options }
+    var selectedAudioOptionID: String? { audio.selection.selectedOptionID }
+    var selectedAudioOption: PlaybackAudioOption? { audio.selection.selectedOption }
     var supportsAudioTrackSelection: Bool {
-        guard player.supportsAudioTrackSelection,
+        guard audio.supportsNativeSelection,
               !isTornDown,
-              phase == .loading || phase == .ready,
-              isDirectOrOfflineAudioSource
+              isDirectOrOfflineAudioSource,
+              phase == .loading || phase == .ready
         else { return false }
-        return audioSelection.hasMeaningfulChoices
+        return audio.selection.hasMeaningfulChoices
     }
     /// Reliable language of the effective AVFoundation audio option for direct
     /// or local playback, used to align `foreign_audio` subtitle selection.
     var selectedAudioLanguage: String? {
         guard isDirectOrOfflineAudioSource else { return nil }
-        return audioSelection.selectedLanguageCode
+        return audio.selection.selectedLanguageCode
     }
-    var audioState: PlaybackAudioState {
-        PlaybackAudioState(
-            itemID: itemId,
-            sourceGeneration: sourceGeneration,
-            selectionRevision: audioSelectionRevision
-        )
-    }
+    var audioSelectionApplyFailed: Bool { audio.applyFailed }
 
     /// Applies a native audible option to the current direct or local offline
     /// item. A menu action captured for a previous item or option load is
-    /// rejected before reaching the player, and the effective option is read
-    /// back before state changes.
+    /// rejected before reaching the player; pending selections settle through
+    /// `mediaSelectionDidChangeNotification`, and failures stay visible.
     @discardableResult
     func selectAudioOption(
         _ id: String,
         state: PlaybackAudioState? = nil
-    ) -> Bool {
-        if let state, state != audioState { return false }
-        guard player.supportsAudioTrackSelection,
-              !isTornDown,
-              phase == .loading || phase == .ready,
-              isDirectOrOfflineAudioSource,
-              supportsAudioTrackSelection,
-              audioSelection.options.contains(where: { $0.id == id })
-        else { return false }
-        let outcome = player.selectAudioOption(id)
-        guard !isTornDown else { return false }
-        switch outcome {
-        case .applied(let snapshot):
-            audioSelection = snapshot
-            onAudioSelectionChanged?()
-            onPresentationChanged?()
-            return snapshot.selectedOptionID == id
-        case .notApplied(let snapshot):
-            audioSelection = snapshot
-            onAudioSelectionChanged?()
-            onPresentationChanged?()
-            return false
-        case .unavailable:
-            return false
+    ) -> PlaybackAudioSelectionResult {
+        if let state, state != audioState { return .stale }
+        guard supportsAudioTrackSelection, audio.containsOption(id) else {
+            return .unavailable
         }
+        let previousSelection = audio.selection
+        let previousFailure = audio.applyFailed
+        let result = audio.apply(audio.select(id), requestedID: id)
+        if audio.selection != previousSelection || audio.applyFailed != previousFailure {
+            onAudioSelectionChanged?()
+            onPresentationChanged?()
+        }
+        return result
     }
 }
 
 extension PlaybackEngine {
     func resetAudioSelection() {
-        audioLoadAttemptGeneration = nil
-        audioSelection = .empty
-        audioSelectionRevision += 1
+        audio.reset()
     }
 
-    func loadAudioSelectionIfNeeded(for generation: Int) async {
-        guard player.supportsAudioTrackSelection,
-              audioLoadAttemptGeneration != generation,
-              isDirectOrOfflineAudioSource,
-              audioGenerationCurrent(generation),
-              phase == .loading || phase == .ready
-        else { return }
-        audioLoadAttemptGeneration = generation
-        let snapshot = await player.loadAudioOptions()
-        guard audioGenerationCurrent(generation),
-              audioLoadAttemptGeneration == generation,
-              isDirectOrOfflineAudioSource
-        else { return }
-        audioSelection = snapshot ?? .empty
-        audioSelectionRevision += 1
+    func handleAudioSelectionChanged(_ snapshot: PlaybackAudioSelection) {
+        guard isDirectOrOfflineAudioSource, audio.applyChanged(snapshot) else { return }
         onAudioSelectionChanged?()
         onPresentationChanged?()
     }
 
-    private var isDirectOrOfflineAudioSource: Bool {
+    func handleAudioSelectionApplyFailed(_ snapshot: PlaybackAudioSelection) {
+        guard isDirectOrOfflineAudioSource, audio.applyFailure(snapshot) else { return }
+        onAudioSelectionChanged?()
+        onPresentationChanged?()
+    }
+
+    var isDirectOrOfflineAudioSource: Bool {
         switch sourceKind {
         case .direct, .offline:
             return true
         case .hls, .party, nil:
             return false
         }
-    }
-
-    private func audioGenerationCurrent(_ generation: Int) -> Bool {
-        generation == sourceGeneration && !isTornDown && !Task.isCancelled
     }
 }

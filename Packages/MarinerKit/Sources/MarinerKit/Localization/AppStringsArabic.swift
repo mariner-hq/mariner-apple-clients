@@ -432,6 +432,8 @@ extension AppStrings {
             audioDescription: "وصف صوتي",
             audioOriginal: "الأصلي",
             audioDefault: "افتراضي",
+            audioOptionNumberFormat: "خيار الصوت %d",
+            audioSelectionFailed: "تعذر تبديل المسار الصوتي.",
             noSubtitles: "لا ترجمات متاحة لهذا العنوان",
             subtitlesOfflineNote: "الترجمات غير متاحة للتشغيل دون اتصال.",
             subtitleTextGroup: "ترجمات نصية",

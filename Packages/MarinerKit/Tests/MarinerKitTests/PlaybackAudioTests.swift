@@ -1,4 +1,6 @@
 import Foundation
+import Observation
+import Synchronization
 import Testing
 @testable import MarinerKit
 
@@ -94,13 +96,13 @@ struct PlaybackAudioTests {
         #expect(audioChanges == 1)
 
         let state = engine.audioState
-        #expect(engine.selectAudioOption("fr", state: state))
+        #expect(engine.selectAudioOption("fr", state: state) == .applied)
         #expect(engine.selectedAudioOptionID == "fr")
         #expect(engine.selectedAudioLanguage == "fr")
         #expect(player.audioSelectRequests == ["fr"])
         #expect(audioChanges == 2)
 
-        #expect(!engine.selectAudioOption("missing", state: engine.audioState))
+        #expect(engine.selectAudioOption("missing", state: engine.audioState) == .unavailable)
         #expect(player.audioSelectRequests == ["fr"])
     }
 
@@ -134,7 +136,7 @@ struct PlaybackAudioTests {
         #expect(service.savedStates.isEmpty)
 
         let state = engine.audioState
-        #expect(engine.selectAudioOption("fr", state: state))
+        #expect(engine.selectAudioOption("fr", state: state) == .applied)
         await engine.handle(.timeMoved(10))
         #expect(engine.selectedAudioLanguage == "fr")
         #expect(service.mediaRequestURLs.isEmpty)
@@ -161,7 +163,7 @@ struct PlaybackAudioTests {
         #expect(!engine.supportsAudioTrackSelection)
         #expect(engine.audioOptions.isEmpty)
         #expect(engine.selectedAudioLanguage == nil)
-        #expect(!engine.selectAudioOption("fr"))
+        #expect(engine.selectAudioOption("fr") == .unavailable)
         #expect(player.audioSelectRequests.isEmpty)
 
         await engine.prepareForLoad(itemId: "party-audio")
@@ -178,7 +180,7 @@ struct PlaybackAudioTests {
         #expect(!engine.supportsAudioTrackSelection)
         #expect(engine.audioOptions.isEmpty)
         #expect(engine.selectedAudioLanguage == nil)
-        #expect(!engine.selectAudioOption("fr"))
+        #expect(engine.selectAudioOption("fr") == .unavailable)
         #expect(player.audioSelectRequests.isEmpty)
     }
 
@@ -194,7 +196,7 @@ struct PlaybackAudioTests {
         #expect(engine.audioOptions.count == 1)
         #expect(!engine.supportsAudioTrackSelection)
         #expect(engine.selectedAudioLanguage == "en")
-        #expect(!engine.selectAudioOption("en"))
+        #expect(engine.selectAudioOption("en") == .unavailable)
         #expect(player.audioSelectRequests.isEmpty)
 
         let missingSelection = PlaybackAudioSelection(
@@ -216,7 +218,7 @@ struct PlaybackAudioTests {
         #expect(player.audioLoadRequests == 0)
         #expect(!engine.supportsAudioTrackSelection)
         #expect(engine.audioOptions.isEmpty)
-        #expect(!engine.selectAudioOption("fr"))
+        #expect(engine.selectAudioOption("fr") == .unavailable)
         #expect(player.audioSelectRequests.isEmpty)
     }
 
@@ -271,10 +273,10 @@ struct PlaybackAudioTests {
         await engine.handle(.itemStatus(.readyToPlay, message: nil))
         let readyState = engine.audioState
         #expect(beforeReady != readyState)
-        #expect(!engine.selectAudioOption("fr", state: beforeReady))
+        #expect(engine.selectAudioOption("fr", state: beforeReady) == .stale)
         #expect(player.audioSelectRequests.isEmpty)
 
-        #expect(engine.selectAudioOption("fr", state: readyState))
+        #expect(engine.selectAudioOption("fr", state: readyState) == .applied)
         #expect(engine.selectedAudioOptionID == "fr")
         let firstItemState = engine.audioState
 
@@ -296,9 +298,9 @@ struct PlaybackAudioTests {
         #expect(engine.selectedAudioLanguage == "de")
 
         let newState = engine.audioState
-        #expect(!engine.selectAudioOption("fr", state: firstItemState))
+        #expect(engine.selectAudioOption("fr", state: firstItemState) == .stale)
         #expect(player.audioSelectRequests == ["fr"])
-        #expect(engine.selectAudioOption("es", state: newState))
+        #expect(engine.selectAudioOption("es", state: newState) == .applied)
         #expect(engine.selectedAudioOptionID == "es")
         #expect(engine.selectedAudioLanguage == "es")
         #expect(player.audioSelectRequests == ["fr", "es"])
@@ -321,12 +323,13 @@ struct PlaybackAudioTests {
             .unavailable,
         ]
         let state = engine.audioState
-        #expect(!engine.selectAudioOption("fr", state: state))
+        #expect(engine.selectAudioOption("fr", state: state) == .failed)
         #expect(engine.selectedAudioOptionID == "en")
         #expect(engine.selectedAudioLanguage == "en")
+        #expect(engine.audioSelectionApplyFailed)
         #expect(player.audioSelectRequests == ["fr"])
 
-        #expect(!engine.selectAudioOption("fr", state: state))
+        #expect(engine.selectAudioOption("fr", state: state) == .failed)
         #expect(engine.selectedAudioOptionID == "en")
         #expect(player.audioSelectRequests == ["fr", "fr"])
     }
@@ -372,5 +375,208 @@ struct PlaybackAudioTests {
         #expect(fallback.detail == nil)
         #expect(fallback.badges.isEmpty)
         #expect(fallback.accessibilityLabel == AppStrings.english.player.audio)
+    }
+
+    @Test("a pending selection settles from a media selection notification")
+    func pendingSelectionSettles() async throws {
+        let (engine, player, _) = makeEngine()
+        let snapshot = selection(selected: "en")
+        player.audioOptionsResult = snapshot
+        var audioChanges = 0
+        engine.onAudioSelectionChanged = { audioChanges += 1 }
+
+        try await startDirect(engine, itemId: "pending")
+        await engine.handle(.itemStatus(.readyToPlay, message: nil))
+        #expect(audioChanges == 1)
+
+        player.audioSelectionOutcomes = [.pending(snapshot)]
+        let state = engine.audioState
+        #expect(engine.selectAudioOption("fr", state: state) == .settling)
+        #expect(engine.selectedAudioOptionID == "en")
+        #expect(!engine.audioSelectionApplyFailed)
+        #expect(player.audioSelectRequests == ["fr"])
+
+        let settled = PlaybackAudioSelection(
+            options: snapshot.options,
+            selectedOptionID: "fr"
+        )
+        await engine.handle(.audioSelectionChanged(settled))
+        #expect(engine.selectedAudioOptionID == "fr")
+        #expect(engine.selectedAudioLanguage == "fr")
+        #expect(!engine.audioSelectionApplyFailed)
+        #expect(audioChanges == 2)
+    }
+
+    @Test("external media selection changes refresh state and genuine failures surface")
+    func externalMediaSelectionChange() async throws {
+        let (engine, player, _) = makeEngine()
+        let snapshot = selection(selected: "en")
+        player.audioOptionsResult = snapshot
+        try await startDirect(engine, itemId: "external")
+        await engine.handle(.itemStatus(.readyToPlay, message: nil))
+
+        let french = PlaybackAudioSelection(
+            options: snapshot.options,
+            selectedOptionID: "fr"
+        )
+        let english = PlaybackAudioSelection(
+            options: snapshot.options,
+            selectedOptionID: "en"
+        )
+        await engine.handle(.audioSelectionChanged(french))
+        #expect(engine.selectedAudioOptionID == "fr")
+        #expect(engine.selectedAudioLanguage == "fr")
+        #expect(!engine.audioSelectionApplyFailed)
+
+        await engine.handle(.audioSelectionApplyFailed(french))
+        #expect(engine.selectedAudioOptionID == "fr")
+        #expect(engine.audioSelectionApplyFailed)
+
+        await engine.handle(.audioSelectionChanged(english))
+        #expect(engine.selectedAudioOptionID == "en")
+        #expect(!engine.audioSelectionApplyFailed)
+
+        await engine.handle(.audioSelectionApplyFailed(english))
+        #expect(engine.audioSelectionApplyFailed)
+        player.audioOptionsResult = selection(
+            selected: "de",
+            options: [
+                audioOption("de", name: "German", language: "de", isDefault: true),
+                audioOption("es", name: "Spanish", language: "es"),
+            ]
+        )
+        try await startDirect(engine, itemId: "replacement")
+        #expect(!engine.audioSelectionApplyFailed)
+        #expect(engine.audioOptions.isEmpty)
+    }
+
+    @Test("adaptive sources ignore native audio events and failure state")
+    func adaptiveIgnoresNativeAudioEvents() async throws {
+        let (engine, player, service) = makeEngine()
+        let snapshot = selection(selected: "fr")
+        player.audioOptionsResult = snapshot
+        service.startResults = [.success(hlsSession(id: "hls-events"))]
+        await engine.prepareForLoad(itemId: "hls-events")
+        try await engine.startHls(
+            itemId: "hls-events",
+            resume: 0,
+            knownDuration: 600,
+            volume: nil
+        )
+        await engine.handle(.itemStatus(.readyToPlay, message: nil))
+        await engine.handle(.audioSelectionChanged(snapshot))
+        await engine.handle(.audioSelectionApplyFailed(snapshot))
+        #expect(!engine.supportsAudioTrackSelection)
+        #expect(engine.audioOptions.isEmpty)
+        #expect(engine.selectedAudioOptionID == nil)
+        #expect(engine.selectedAudioLanguage == nil)
+        #expect(!engine.audioSelectionApplyFailed)
+    }
+
+    @Test("an effective option with unknown language never falls back to technical track zero")
+    func unknownEffectiveAudioLanguage() async throws {
+        let commentary = PlaybackAudioOption(id: "commentary", displayName: "Commentary")
+        let french = PlaybackAudioOption(
+            id: "fr",
+            displayName: "French",
+            languageCode: "fr",
+            languageTag: "fr"
+        )
+        #expect(
+            PlaybackAudioLanguage.subtitleAudioLanguage(
+                effectiveOption: commentary,
+                technicalPrimary: "eng"
+            ) == nil
+        )
+        #expect(
+            PlaybackAudioLanguage.subtitleAudioLanguage(
+                effectiveOption: french,
+                technicalPrimary: "eng"
+            ) == "fr"
+        )
+        #expect(
+            PlaybackAudioLanguage.subtitleAudioLanguage(
+                effectiveOption: nil,
+                technicalPrimary: "ENG"
+            ) == "eng"
+        )
+
+        let (engine, player, _) = makeEngine()
+        player.audioOptionsResult = selection(
+            selected: "commentary",
+            options: [commentary, french]
+        )
+        try await startDirect(engine, itemId: "unknown-language")
+        await engine.handle(.itemStatus(.readyToPlay, message: nil))
+        let effective = try #require(engine.selectedAudioOption)
+        #expect(effective.id == "commentary")
+        #expect(effective.languageCode == nil)
+        #expect(engine.selectedAudioLanguage == nil)
+        #expect(
+            PlaybackAudioLanguage.subtitleAudioLanguage(
+                effectiveOption: effective,
+                technicalPrimary: "eng"
+            ) == nil
+        )
+    }
+
+    @Test("duplicate same-language option labels receive distinct localized ordinals")
+    func duplicateOptionLabels() throws {
+        let first = audioOption("a", name: "English", language: "en")
+        let second = audioOption("b", name: "English", language: "en")
+        let third = audioOption("c", name: "French", language: "fr")
+        let options = [first, second, third]
+        for locale in AppLocale.allCases {
+            let strings = AppStrings.forLocale(locale)
+            let presentations = MediaFormatting.audioOptionPresentations(
+                for: options,
+                locale: locale.foundationLocale
+            )
+            let p1 = try #require(presentations["a"])
+            let p2 = try #require(presentations["b"])
+            let p3 = try #require(presentations["c"])
+            let firstOrdinal = strings.audioOptionNumber(1, locale: locale.foundationLocale)
+            let secondOrdinal = strings.audioOptionNumber(2, locale: locale.foundationLocale)
+            let englishName = try #require(
+                first.localizedLanguageName(locale: locale.foundationLocale)
+            )
+            let frenchName = try #require(
+                third.localizedLanguageName(locale: locale.foundationLocale)
+            )
+            #expect(p1.accessibilityLabel != p2.accessibilityLabel)
+            #expect(p1.detail?.contains(firstOrdinal) == true)
+            #expect(p2.detail?.contains(secondOrdinal) == true)
+            #expect(p1.accessibilityLabel.contains(firstOrdinal))
+            #expect(p2.accessibilityLabel.contains(secondOrdinal))
+            #expect(p1.accessibilityLabel.contains(englishName))
+            #expect(p2.accessibilityLabel.contains(englishName))
+            #expect(p3.detail == nil || p3.detail == frenchName)
+            #expect(p3.accessibilityLabel.contains(frenchName))
+            #expect(!p3.accessibilityLabel.contains(firstOrdinal))
+        }
+    }
+
+    @Test("audio state changes are observable through the engine")
+    func audioStateObservation() async throws {
+        let (engine, player, _) = makeEngine()
+        let snapshot = selection(selected: "en")
+        player.audioOptionsResult = snapshot
+        try await startDirect(engine, itemId: "observed")
+        await engine.handle(.itemStatus(.readyToPlay, message: nil))
+
+        let changed = Mutex(false)
+        withObservationTracking {
+            _ = engine.audioOptions
+            _ = engine.selectedAudioOptionID
+        } onChange: {
+            changed.withLock { $0 = true }
+        }
+        let french = PlaybackAudioSelection(
+            options: snapshot.options,
+            selectedOptionID: "fr"
+        )
+        await engine.handle(.audioSelectionChanged(french))
+        #expect(changed.withLock { $0 })
+        #expect(engine.selectedAudioOptionID == "fr")
     }
 }

@@ -20,14 +20,13 @@ public final class PlaybackEngine {
     public private(set) var playbackRate: Double = 1
     public private(set) var availableQualityCaps: [PlaybackQualityCap] = []
     public private(set) var selectedQualityCap: PlaybackQualityCap?
-    public internal(set) var audioSelection: PlaybackAudioSelection = .empty
-    public internal(set) var audioSelectionRevision = 0
 
     public var onPresentationChanged: (() -> Void)?
     public var onPlaybackEnded: (() -> Void)?
     public var onAudioSelectionChanged: (() -> Void)?
 
-    @ObservationIgnored let player: any PlaybackPlayer
+    @ObservationIgnored private let player: any PlaybackPlayer
+    @ObservationIgnored let audio: PlaybackAudioController
     @ObservationIgnored private var service: (any PlaybackService)?
     @ObservationIgnored private let recordsProgress: Bool
     @ObservationIgnored private var clientSessionId: String
@@ -35,16 +34,15 @@ public final class PlaybackEngine {
     @ObservationIgnored private var machine = PlaybackStateMachine()
     @ObservationIgnored private var source: PlaybackSource?
     @ObservationIgnored private var reader: PlaybackHLSReader?
-    @ObservationIgnored var sourceGeneration = 0
+    @ObservationIgnored private var sourceGeneration = 0
     @ObservationIgnored private var interrupted = false
     @ObservationIgnored private var didReachEnd = false
     @ObservationIgnored private var initialSeekInFlight = false
-    @ObservationIgnored var itemId = ""
+    @ObservationIgnored private var itemId = ""
     @ObservationIgnored private var pendingSeekContentSeconds: Double = 0
     @ObservationIgnored private var pendingSeekThreshold: Double = 0
     @ObservationIgnored private var shouldPlayWhenReady = true
     @ObservationIgnored private var currentVolume: Float?
-    @ObservationIgnored var audioLoadAttemptGeneration: Int?
     @ObservationIgnored private var tornDown = false
 
     public init(
@@ -54,9 +52,18 @@ public final class PlaybackEngine {
         clientSessionId: String = UUID().uuidString
     ) {
         self.player = player
+        self.audio = PlaybackAudioController(player: player)
         self.service = service
         self.recordsProgress = recordsProgress
         self.clientSessionId = clientSessionId
+    }
+
+    public var audioState: PlaybackAudioState {
+        PlaybackAudioState(
+            itemID: itemId,
+            sourceGeneration: sourceGeneration,
+            selectionRevision: audio.revision
+        )
     }
 
     public var sourceKind: PlaybackSourceKind? { source?.kind }
@@ -441,6 +448,10 @@ public final class PlaybackEngine {
             applyTimeControl(status)
         case let .timeMoved(seconds):
             await timeDidMove(to: seconds)
+        case let .audioSelectionChanged(snapshot):
+            handleAudioSelectionChanged(snapshot)
+        case let .audioSelectionApplyFailed(snapshot):
+            handleAudioSelectionApplyFailed(snapshot)
         }
     }
 
@@ -473,6 +484,20 @@ public final class PlaybackEngine {
         transition(.itemReady)
         onPresentationChanged?()
         await loadAudioSelectionIfNeeded(for: generation)
+    }
+
+    private func loadAudioSelectionIfNeeded(for generation: Int) async {
+        let loaded = await audio.loadIfNeeded(
+            generation: generation,
+            isEligible: isDirectOrOfflineAudioSource && (phase == .loading || phase == .ready),
+            stillCurrent: { [weak self] in
+                guard let self else { return false }
+                return generation == self.sourceGeneration && !self.isTornDown && !Task.isCancelled
+            }
+        )
+        guard loaded else { return }
+        onAudioSelectionChanged?()
+        onPresentationChanged?()
     }
 
     private func applyTimeControl(_ status: PlaybackPlayerTimeControlStatus) {

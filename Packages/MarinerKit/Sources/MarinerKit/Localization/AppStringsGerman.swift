@@ -432,6 +432,8 @@ extension AppStrings {
             audioDescription: "Audiobeschreibung",
             audioOriginal: "Original",
             audioDefault: "Standard",
+            audioOptionNumberFormat: "Tonspur-Option %d",
+            audioSelectionFailed: "Tonspur konnte nicht gewechselt werden.",
             noSubtitles: "Keine Untertitel für diesen Titel verfügbar",
             subtitlesOfflineNote: "Untertitel sind bei der Offline-Wiedergabe nicht verfügbar.",
             subtitleTextGroup: "Textbasierte Untertitel",

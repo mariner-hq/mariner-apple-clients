@@ -1,9 +1,9 @@
 import Foundation
 
 /// One audible option AVFoundation actually exposes for the installed
-/// `AVPlayerItem`. Identity comes from `AVMediaSelectionOption.propertyList()`,
-/// never a technical track index, so menu actions stay tied to the option the
-/// system loaded for this item.
+/// `AVPlayerItem`. Identity is an ephemeral per-load token mapped to the real
+/// `AVMediaSelectionOption`, never a serialized property list or technical
+/// track index.
 public struct PlaybackAudioOption: Sendable, Hashable, Identifiable {
     public let id: String
     public let displayName: String
@@ -84,12 +84,39 @@ public struct PlaybackAudioSelection: Sendable, Equatable {
     }
 }
 
-/// Result of asking the player to apply an option. `.notApplied` carries the
-/// snapshot read back from `currentMediaSelection`, so callers never display a
-/// requested option as effective when AVFoundation reports another one.
+/// Resolves the audio language used by `foreign_audio` subtitles. Once an
+/// effective AVFoundation option exists, an unknown language stays unknown
+/// instead of falling back to technical track zero's language.
+public enum PlaybackAudioLanguage {
+    public static func subtitleAudioLanguage(
+        effectiveOption: PlaybackAudioOption?,
+        technicalPrimary: String?
+    ) -> String? {
+        if let effectiveOption {
+            return effectiveOption.languageCode?.trimmedNonEmpty?.lowercased()
+        }
+        return technicalPrimary?.trimmedNonEmpty?.lowercased()
+    }
+}
+
+/// Result of asking the player to apply an option. `.pending` means AVFoundation
+/// accepted the request and `mediaSelectionDidChangeNotification` will settle
+/// it; `.notApplied` carries the actual effective snapshot read back after a
+/// genuine failure.
 public enum PlaybackAudioApplyOutcome: Sendable, Equatable {
     case applied(PlaybackAudioSelection)
+    case pending(PlaybackAudioSelection)
     case notApplied(PlaybackAudioSelection)
+    case unavailable
+}
+
+/// Result surfaced to the player UI. Stale menu actions are ignored; genuine
+/// apply failures are observable and displayed by the settings sheet.
+public enum PlaybackAudioSelectionResult: Sendable, Equatable {
+    case applied
+    case settling
+    case failed
+    case stale
     case unavailable
 }
 
@@ -126,12 +153,69 @@ public struct PlaybackAudioOptionPresentation: Sendable, Equatable {
 }
 
 public extension MediaFormatting {
+    /// Presents one audible option in the active locale.
     static func audioOptionPresentation(
         _ option: PlaybackAudioOption,
         locale: Locale
     ) -> PlaybackAudioOptionPresentation {
         let appLocale = LocaleResolver.matchLocale(locale.identifier) ?? .en
+        return baseAudioOptionPresentation(
+            option,
+            locale: locale,
+            strings: AppStrings.forLocale(appLocale)
+        )
+    }
+
+    /// Presents the full option list, disambiguating options whose visible
+    /// labels and metadata collide (for example two English stereo tracks)
+    /// with a localized ordinal suffix.
+    static func audioOptionPresentations(
+        for options: [PlaybackAudioOption],
+        locale: Locale
+    ) -> [String: PlaybackAudioOptionPresentation] {
+        let appLocale = LocaleResolver.matchLocale(locale.identifier) ?? .en
         let strings = AppStrings.forLocale(appLocale)
+        let bases = options.map {
+            (
+                option: $0,
+                presentation: baseAudioOptionPresentation(
+                    $0,
+                    locale: locale,
+                    strings: strings
+                )
+            )
+        }
+        var counts: [String: Int] = [:]
+        for base in bases {
+            counts[base.presentation.accessibilityLabel, default: 0] += 1
+        }
+        var seen: [String: Int] = [:]
+        var result: [String: PlaybackAudioOptionPresentation] = [:]
+        for base in bases {
+            let key = base.presentation.accessibilityLabel
+            guard counts[key, default: 0] > 1 else {
+                result[base.option.id] = base.presentation
+                continue
+            }
+            let ordinal = (seen[key] ?? 0) + 1
+            seen[key] = ordinal
+            let ordinalLabel = strings.audioOptionNumber(ordinal, locale: locale)
+            let detail = base.presentation.detail.map { "\($0), \(ordinalLabel)" } ?? ordinalLabel
+            result[base.option.id] = PlaybackAudioOptionPresentation(
+                title: base.presentation.title,
+                detail: detail,
+                badges: base.presentation.badges,
+                accessibilityLabel: "\(key), \(ordinalLabel)"
+            )
+        }
+        return result
+    }
+
+    private static func baseAudioOptionPresentation(
+        _ option: PlaybackAudioOption,
+        locale: Locale,
+        strings: AppStrings
+    ) -> PlaybackAudioOptionPresentation {
         let language = option.localizedLanguageName(locale: locale)
         let title = option.displayName.trimmedNonEmpty ?? language ?? strings.player.audio
 

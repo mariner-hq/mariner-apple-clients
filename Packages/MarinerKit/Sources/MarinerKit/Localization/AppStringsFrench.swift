@@ -432,6 +432,8 @@ extension AppStrings {
             audioDescription: "Audiodescription",
             audioOriginal: "Original",
             audioDefault: "Par défaut",
+            audioOptionNumberFormat: "Option audio %d",
+            audioSelectionFailed: "Impossible de changer de piste audio.",
             noSubtitles: "Aucun sous-titre disponible pour ce titre",
             subtitlesOfflineNote: "Les sous-titres ne sont pas disponibles pour la lecture hors ligne.",
             subtitleTextGroup: "Sous-titres au format texte",

@@ -59,6 +59,7 @@ final class PlayerModel {
     var audioOptions: [PlaybackAudioOption] { engine.audioOptions }
     var selectedAudioOptionID: String? { engine.selectedAudioOptionID }
     var supportsAudioTrackSelection: Bool { engine.supportsAudioTrackSelection }
+    var audioSelectionApplyFailed: Bool { engine.audioSelectionApplyFailed }
     var audioState: PlaybackAudioState { engine.audioState }
 
     @ObservationIgnored let engine: PlaybackEngine
@@ -73,6 +74,9 @@ final class PlayerModel {
     @ObservationIgnored private(set) var settings = PlaybackPreferences()
     @ObservationIgnored private var primaryAudioLanguage: String?
     @ObservationIgnored private var lastSubtitleAudioLanguage: String?
+    @ObservationIgnored private var hasPublishedSubtitleAudioLanguage = false
+    @ObservationIgnored private var audioPreferenceRevision = 0
+    @ObservationIgnored private var audioPreferenceTask: Task<Void, Never>?
     @ObservationIgnored private var offlineItem: MediaItem?
     @ObservationIgnored private var offlineURL: URL?
     var isOfflinePlayback: Bool { offlineURL != nil }
@@ -218,9 +222,11 @@ final class PlayerModel {
         loadGeneration += 1
         let generation = loadGeneration
         cancelExtras()
+        cancelAudioPreferenceTask()
         subtitleSession.reset(itemID: itemId)
         primaryAudioLanguage = nil
         lastSubtitleAudioLanguage = nil
+        hasPublishedSubtitleAudioLanguage = false
         systemIntegration.stop()
         item = nil
         plan = nil
@@ -310,9 +316,11 @@ final class PlayerModel {
         guard !engine.isTornDown else { return }
         loadGeneration += 1
         cancelExtras()
+        cancelAudioPreferenceTask()
         subtitleSession.reset(itemID: nil)
         primaryAudioLanguage = nil
         lastSubtitleAudioLanguage = nil
+        hasPublishedSubtitleAudioLanguage = false
         _ = engine.tearDown()
         systemIntegration.stop()
     }
@@ -362,9 +370,12 @@ final class PlayerModel {
 
     /// Applies a native audible option for direct or local offline playback.
     /// The captured menu state rejects actions from an earlier item or option
-    /// load before they reach AVFoundation.
+    /// load before they reach AVFoundation, and failures remain observable.
     @discardableResult
-    func selectAudioOption(_ id: String, state: PlaybackAudioState) -> Bool {
+    func selectAudioOption(
+        _ id: String,
+        state: PlaybackAudioState
+    ) -> PlaybackAudioSelectionResult {
         engine.selectAudioOption(id, state: state)
     }
 
@@ -415,22 +426,41 @@ final class PlayerModel {
         )
     }
 
-    /// Prefer the language read back from the effective AVFoundation audio
-    /// option for direct/offline playback; fall back to technical metadata when
-    /// AVFoundation has no reliable language or the source is adaptive.
+    /// Prefer the effective AVFoundation option for direct/offline playback.
+    /// An effective option with an unknown language stays unknown rather than
+    /// falling back to technical track zero; technical metadata only fills in
+    /// when AVFoundation exposes no effective option.
     private var activeAudioLanguage: String? {
-        engine.selectedAudioLanguage ?? primaryAudioLanguage
+        PlaybackAudioLanguage.subtitleAudioLanguage(
+            effectiveOption: engine.selectedAudioOption,
+            technicalPrimary: primaryAudioLanguage
+        )
+    }
+
+    private func cancelAudioPreferenceTask() {
+        audioPreferenceRevision += 1
+        audioPreferenceTask?.cancel()
+        audioPreferenceTask = nil
     }
 
     private func audioSelectionChanged() {
         guard !isOfflinePlayback, let client, !engine.isTornDown else { return }
         let language = activeAudioLanguage
-        guard language != lastSubtitleAudioLanguage else { return }
+        guard !hasPublishedSubtitleAudioLanguage || language != lastSubtitleAudioLanguage else {
+            return
+        }
+        hasPublishedSubtitleAudioLanguage = true
         lastSubtitleAudioLanguage = language
+        cancelAudioPreferenceTask()
+        let revision = audioPreferenceRevision
         let generation = loadGeneration
         let preference = subtitlePreference
-        Task { [weak self] in
-            guard let self, self.isCurrent(generation), !self.isOfflinePlayback else { return }
+        audioPreferenceTask = Task { [weak self] in
+            guard let self, !Task.isCancelled, self.isCurrent(generation),
+                  self.audioPreferenceRevision == revision,
+                  !self.isOfflinePlayback,
+                  self.activeAudioLanguage == language
+            else { return }
             _ = await self.subtitleSession.updatePreference(preference, using: client)
         }
     }
