@@ -138,7 +138,8 @@ reviewed, not machine-enforced.
   - `DownloadsTests` -- download records/progress, options tiers/codecs/original, offline folder mapping.
   - `BrowseFilterTests` -- clause/group filter encoding and browse request filter inclusion.
   - `PartyAndPlaylistTests` -- room SSE event parsing, party detail merging/chat dedupe, saved filter decoding, smart playlist request encoding.
-  - Viewer management network tests -- profile update, password change (wrong current password, expired bearer, offline validation and no password replay), stats, devices/revoke, PIN override 401 mapping.
+  - Viewer management network tests -- profile update, password change and PIN override (rejection, expired bearer, failed validation and no credential replay), stats and device revocation.
+  - Account, device and preference store ownership tests hold replies behind barriers to verify cancellation, overlapping writes, authoritative device refreshes and stale authorization handling.
   - Collections/activity/smart playlist network test -- collection CRUD + item/show membership, activity feed, smart playlist CRUD and items.
   - Party network test -- list/create/join/ready/start/chat/control/leave and SSE event stream parsing.
   - Store tests for `PreferencesStore`, `DownloadsStore` (local file materialize/delete) and `PartiesStore` (lobby actions).

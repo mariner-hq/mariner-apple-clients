@@ -93,9 +93,9 @@ Decisions behind this layout are recorded in `.agents/decisions/` (read the
   own requests, responses, execution, downloads and session configuration.
   Cancellation stays typed. The client maps failures to `MarinerError` with plain-language
   messages, and decodes with `convertFromSnakeCase`. Login 401 surfaces the
-  server's invalid-credentials message. A password-change 401 can also mean
+  server's invalid-credentials message. A password-change or PIN override 401 can also mean
   session expiry, so the same client checks `GET /api/v1/auth/me` without
-  resending passwords. Success preserves the credential rejection; a second
+  resending passwords or PINs. Success preserves the credential rejection; a second
   401 indicates expiry. Other validation errors propagate without signing out.
   A TLS failure against a plain-HTTP server suggests `http://`. The app target
   injects its bundle `CFBundleShortVersionString` through
