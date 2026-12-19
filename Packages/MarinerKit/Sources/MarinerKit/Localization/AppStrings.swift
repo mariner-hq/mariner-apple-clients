@@ -244,6 +244,19 @@ public struct AppStrings: Sendable {
         public let noResultsMessage: String
         public let people: String
         public let suggestionFormat: String
+        public let movies: String
+        public let tvShows: String
+        public let resultCountOne: String
+        public let resultCountMany: String
+        public let tabEmptyTitleFormat: String
+        public let tabEmptyBody: String
+        public let tabEmptyYetTitleFormat: String
+        public let tabEmptyYetBody: String
+        public let noMediaFoundTitle: String
+        public let noMediaFoundBodyOne: String
+        public let noMediaFoundBodyMany: String
+        public let viewPeople: String
+        public let showAllResults: String
     }
 
     public struct Genres: Sendable {
@@ -686,6 +699,22 @@ public struct AppStrings: Sendable {
 
     public func suggestion(_ text: String) -> String {
         String(format: search.suggestionFormat, text)
+    }
+
+    public func searchResultCount(_ count: Int) -> String {
+        String(format: count == 1 ? search.resultCountOne : search.resultCountMany, count)
+    }
+
+    public func searchTabEmptyTitle(_ label: String) -> String {
+        String(format: search.tabEmptyTitleFormat, label)
+    }
+
+    public func searchTabEmptyYetTitle(_ label: String) -> String {
+        String(format: search.tabEmptyYetTitleFormat, label)
+    }
+
+    public func searchPeopleMatched(_ count: Int) -> String {
+        String(format: count == 1 ? search.noMediaFoundBodyOne : search.noMediaFoundBodyMany, count)
     }
 
     public func partySeatsReady(_ ready: Int, _ present: Int) -> String {

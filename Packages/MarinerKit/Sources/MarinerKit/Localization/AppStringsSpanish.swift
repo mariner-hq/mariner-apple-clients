@@ -159,7 +159,20 @@ extension AppStrings {
             noResultsTitle: "Sin resultados",
             noResultsMessage: "Prueba con otro título, sinopsis o nombre.",
             people: "Personas",
-            suggestionFormat: "¿Quisiste decir \"%@\"?"
+            suggestionFormat: "¿Quisiste decir \"%@\"?",
+            movies: "Películas",
+            tvShows: "Series",
+            resultCountOne: "1 resultado",
+            resultCountMany: "%d resultados",
+            tabEmptyTitleFormat: "%@: sin resultados",
+            tabEmptyBody: "Esta pestaña no tiene coincidencias: prueba otra pestaña o una búsqueda diferente.",
+            tabEmptyYetTitleFormat: "Aún no hay resultados en %@",
+            tabEmptyYetBody: "Se están cargando más resultados: sigue explorando o cambia de pestaña.",
+            noMediaFoundTitle: "No se encontraron medios",
+            noMediaFoundBodyOne: "1 persona coincide: consulta la pestaña Personas.",
+            noMediaFoundBodyMany: "%d personas coinciden: consulta la pestaña Personas.",
+            viewPeople: "Ver personas",
+            showAllResults: "Mostrar todos los resultados"
         ),
         genres: Genres(
             title: "Géneros",

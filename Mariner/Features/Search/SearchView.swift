@@ -1,39 +1,6 @@
 import MarinerKit
 import SwiftUI
-
-/// Content presentation for search. Discovery and populated results keep their
-/// inline sections and feeds top aligned; only a pending query, a confirmed
-/// empty response or a first-page failure is a standalone state.
-enum SearchPresentation: Equatable {
-    case discovery
-    case loading
-    case failed(String)
-    case empty(SearchResponse)
-    case results(SearchResponse)
-
-    init(hasQuery: Bool, isCurrent: Bool, results: SearchResponse?, errorMessage: String?) {
-        if !hasQuery {
-            self = .discovery
-        } else if !isCurrent {
-            self = .loading
-        } else if let results, !results.items.isEmpty || !results.people.isEmpty {
-            self = .results(results)
-        } else if let errorMessage {
-            self = .failed(errorMessage)
-        } else if let results {
-            self = .empty(results)
-        } else {
-            self = .loading
-        }
-    }
-
-    var isStandaloneState: Bool {
-        switch self {
-        case .loading, .failed, .empty: true
-        case .discovery, .results: false
-        }
-    }
-}
+import UIKit
 
 struct SearchView: View {
     @MarinerStrings private var strings
@@ -44,30 +11,31 @@ struct SearchView: View {
     @Environment(\.marinerLayout) private var layout
     @State private var store = SearchStore()
     @State private var query = ""
-    @State private var filter = "all"
-
-    private let filters = ["all", "movie", "tv"]
+    @State private var scope: SearchScope = .all
 
     private var trimmedQuery: String {
         query.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private var selectedType: String? {
-        filter == "all" ? nil : filter
-    }
-
     private var presentation: SearchPresentation {
         SearchPresentation(
             hasQuery: !trimmedQuery.isEmpty,
-            isCurrent: store.matches(query: trimmedQuery, type: selectedType),
+            scope: scope,
+            isCurrent: store.matches(query: trimmedQuery, scope: scope),
             results: store.results,
-            errorMessage: store.errorMessage
+            errorMessage: store.errorMessage,
+            hasMore: store.hasMore
         )
+    }
+
+    private var resultCountAnnouncement: String? {
+        guard let count = presentation.resultCount(in: scope) else { return nil }
+        return strings.searchResultCount(count)
     }
 
     var body: some View {
         VStack(spacing: 0) {
-            filterPicker
+            filterSelector
             MarinerStateScrollView(isStandaloneState: presentation.isStandaloneState) {
                 content
                     .padding(.horizontal, layout.density.screenMargin)
@@ -77,19 +45,22 @@ struct SearchView: View {
         }
         .marinerScreenBackground()
         .marinerDetailChrome(title: strings.search.title)
-        .task(id: "\(query)|\(filter)") {
+        .task(id: "\(query)|\(scope.rawValue)") {
             let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmed.isEmpty else {
                 store.clear()
                 return
             }
+            // Returning from a pushed detail keeps query, scope, settled
+            // results and scroll position without starting a refresh.
+            if store.isSettled(query: trimmed, scope: scope) { return }
             try? await Task.sleep(for: .milliseconds(300))
             guard !Task.isCancelled else { return }
-            await store.search(
-                query: trimmed,
-                type: selectedType,
-                client: client
-            )
+            await store.search(query: trimmed, scope: scope, client: client)
+        }
+        .onChange(of: resultCountAnnouncement) { _, announcement in
+            guard let announcement else { return }
+            UIAccessibility.post(notification: .announcement, argument: announcement)
         }
         .onChange(of: store.authExpired) { _, expired in
             if expired { session.handleUnauthorized(for: client) }
@@ -97,24 +68,103 @@ struct SearchView: View {
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: strings.search.placeholder)
     }
 
-    private var filterPicker: some View {
-        Picker(strings.search.title, selection: $filter) {
-            ForEach(filters, id: \.self) { value in
-                Text(filterTitle(value)).tag(value)
+    /// Compact chips scroll horizontally for long translations; at
+    /// accessibility text sizes a menu keeps every option readable without
+    /// clipping or fixed-width segments.
+    @ViewBuilder
+    private var filterSelector: some View {
+        Group {
+            if typeSize.isAccessibilitySize {
+                filterMenu
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: MarinerSpacing.sm) {
+                        ForEach(SearchScope.allCases) { option in
+                            filterChip(option)
+                        }
+                    }
+                }
             }
         }
-        .pickerStyle(.segmented)
         .padding(.horizontal, layout.density.screenMargin)
         .padding(.top, MarinerSpacing.sm)
         .padding(.bottom, MarinerSpacing.md)
         .marinerContentWidth()
     }
 
-    private func filterTitle(_ value: String) -> String {
-        switch value {
-        case "movie": strings.libraryTypes.movie
-        case "tv": strings.libraryTypes.tv
-        default: strings.search.all
+    private func filterChip(_ option: SearchScope) -> some View {
+        let selected = scope == option
+        return Button {
+            scope = option
+        } label: {
+            Text(filterTitle(option))
+                .font(MarinerTypography.subheadlineSemibold)
+                .foregroundStyle(selected ? MarinerPalette.onPrimary : MarinerPalette.textFoam)
+                .fixedSize(horizontal: true, vertical: false)
+                .padding(.horizontal, MarinerSpacing.lg)
+                .frame(minHeight: 44)
+                .background(
+                    Capsule().fill(selected ? MarinerPalette.accent : MarinerPalette.surfaceContainerHigh)
+                )
+                .overlay(
+                    Capsule().stroke(
+                        selected
+                            ? MarinerPalette.accent
+                            : MarinerPalette.outlineVariant.opacity(0.6),
+                        lineWidth: selected ? layout.focus.ringWidth : layout.focus.borderWidth
+                    )
+                )
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private var filterMenu: some View {
+        Menu {
+            ForEach(SearchScope.allCases) { option in
+                Button {
+                    scope = option
+                } label: {
+                    if scope == option {
+                        Label(filterTitle(option), systemImage: "checkmark")
+                    } else {
+                        Text(filterTitle(option))
+                    }
+                }
+            }
+        } label: {
+            HStack(spacing: MarinerSpacing.sm) {
+                Image(systemName: "line.3.horizontal.decrease.circle")
+                    .accessibilityHidden(true)
+                Text(filterTitle(scope))
+                    .font(MarinerTypography.bodySemibold)
+                    .multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.down")
+                    .font(MarinerTypography.captionSemibold)
+                    .accessibilityHidden(true)
+            }
+            .foregroundStyle(MarinerPalette.textFoam)
+            .padding(.horizontal, layout.density.cardPadding)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
+                    .fill(MarinerPalette.surfaceContainerHigh)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
+                    .stroke(MarinerPalette.outlineVariant.opacity(0.6), lineWidth: layout.focus.borderWidth)
+            )
+        }
+        .accessibilityLabel(filterTitle(scope))
+    }
+
+    private func filterTitle(_ option: SearchScope) -> String {
+        switch option {
+        case .all: strings.search.all
+        case .movie: strings.search.movies
+        case .tv: strings.search.tvShows
+        case .people: strings.search.people
         }
     }
 
@@ -142,6 +192,32 @@ struct SearchView: View {
                     message: strings.search.noResultsMessage
                 )
             }
+        case let .tabEmpty(results, tabScope):
+            VStack(spacing: layout.density.rowSpacing) {
+                if let suggestion = results.suggestion?.trimmedNonEmpty {
+                    suggestionButton(suggestion)
+                }
+                MarinerMessageView(
+                    title: strings.searchTabEmptyTitle(filterTitle(tabScope)),
+                    message: strings.search.tabEmptyBody,
+                    actionTitle: strings.search.showAllResults,
+                    action: { scope = .all }
+                )
+            }
+        case let .filteredEmptyYet(results):
+            filteredEmptyContent(results)
+        case let .peopleOnly(results):
+            VStack(spacing: layout.density.rowSpacing) {
+                if let suggestion = results.suggestion?.trimmedNonEmpty {
+                    suggestionButton(suggestion)
+                }
+                MarinerMessageView(
+                    title: strings.search.noMediaFoundTitle,
+                    message: strings.searchPeopleMatched(results.people.count),
+                    actionTitle: strings.search.viewPeople,
+                    action: { scope = .people }
+                )
+            }
         case let .results(results):
             resultsContent(results)
         }
@@ -154,13 +230,7 @@ struct SearchView: View {
             discoveryLink(strings.more.people, icon: "person.2", route: .people)
             discoveryLink(strings.more.collections, icon: "rectangle.stack", route: .collections)
             if case let .loaded(feed) = home.state {
-                let entries = feed.featured.filter { entry in
-                    switch entry {
-                    case .movie: filter == "all" || filter == "movie"
-                    case .tv: filter == "all" || filter == "tv"
-                    case .music: filter == "all"
-                    }
-                }
+                let entries = feed.featured.filter { scope.includes($0) }
                 if !entries.isEmpty {
                     Text(strings.home.featured)
                         .font(MarinerTypography.itemTitle)
@@ -177,18 +247,19 @@ struct SearchView: View {
     @ViewBuilder
     private func resultsContent(_ results: SearchResponse) -> some View {
         VStack(alignment: .leading, spacing: 8) {
+            if let suggestion = results.suggestion?.trimmedNonEmpty {
+                suggestionButton(suggestion)
+            }
             if let errorMessage = store.errorMessage {
                 MarinerInlineErrorView(message: errorMessage) {
                     Task { await retrySearch() }
                 }
             }
-            if let suggestion = results.suggestion?.trimmedNonEmpty {
-                suggestionButton(suggestion)
-            }
-            if !results.people.isEmpty {
-                Text(strings.search.people)
-                    .font(MarinerTypography.sectionTitle)
-                    .foregroundStyle(MarinerPalette.textFoam)
+            let count = resultsCount(results)
+            Text(strings.searchResultCount(count))
+                .font(MarinerTypography.caption)
+                .foregroundStyle(MarinerPalette.textMuted)
+            if scope == .people {
                 LazyVStack(spacing: 8) {
                     ForEach(results.people) { person in
                         NavigationLink(value: AppRoute.person(id: person.id, name: person.name)) {
@@ -197,26 +268,51 @@ struct SearchView: View {
                         .buttonStyle(.plain)
                     }
                 }
-            }
-            if !results.items.isEmpty {
+            } else {
                 resultGrid(results.items).padding(.top, MarinerSpacing.sm)
-            }
-            if let loadMoreError = store.loadMoreError {
-                MarinerInlineErrorView(message: loadMoreError) {
-                    Task {
-                        await store.loadMore(type: selectedType, client: client)
+                if let loadMoreError = store.loadMoreError {
+                    MarinerInlineErrorView(message: loadMoreError) {
+                        Task { await loadMore() }
                     }
-                }
-            } else if store.hasMore {
-                LoadMoreButton(isLoading: store.isLoadingMore) {
-                    Task {
-                        await store.loadMore(type: selectedType, client: client)
+                } else if store.hasMore {
+                    LoadMoreButton(isLoading: store.isLoadingMore) {
+                        Task { await loadMore() }
                     }
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 6)
                 }
-                .frame(maxWidth: .infinity)
-                .padding(.top, 6)
             }
         }
+    }
+
+    @ViewBuilder
+    private func filteredEmptyContent(_ results: SearchResponse) -> some View {
+        VStack(spacing: layout.density.rowSpacing) {
+            if let suggestion = results.suggestion?.trimmedNonEmpty {
+                suggestionButton(suggestion)
+            }
+            MarinerMessageView(
+                title: filteredEmptyTitle,
+                message: strings.search.tabEmptyYetBody
+            )
+            if let loadMoreError = store.loadMoreError {
+                MarinerInlineErrorView(message: loadMoreError) {
+                    Task { await loadMore() }
+                }
+            } else {
+                LoadMoreButton(isLoading: store.isLoadingMore) {
+                    Task { await loadMore() }
+                }
+            }
+        }
+    }
+
+    private var filteredEmptyTitle: String {
+        scope == .all ? strings.search.noResultsTitle : strings.searchTabEmptyYetTitle(filterTitle(scope))
+    }
+
+    private func resultsCount(_ results: SearchResponse) -> Int {
+        scope == .people ? results.people.count : results.items.count
     }
 
     private func suggestionButton(_ suggestion: String) -> some View {
@@ -224,7 +320,7 @@ struct SearchView: View {
             query = suggestion
         } label: {
             Text(strings.suggestion(suggestion))
-                .font(.subheadline.weight(.semibold))
+                .font(MarinerTypography.subheadlineSemibold)
                 .foregroundStyle(MarinerPalette.accent)
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
@@ -233,7 +329,11 @@ struct SearchView: View {
     }
 
     private func retrySearch() async {
-        await store.search(query: trimmedQuery, type: selectedType, client: client)
+        await store.search(query: trimmedQuery, scope: scope, client: client)
+    }
+
+    private func loadMore() async {
+        await store.loadMore(scope: scope, client: client)
     }
 
     private func resultGrid(_ entries: [LibraryEntry]) -> some View {

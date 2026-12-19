@@ -191,58 +191,85 @@ struct ViewRenderingTests {
             SearchResponse.self,
             from: Data(#"{"items":[],"people":[{"id":"p1","name":"Ada","credit_count":2}],"suggestion":null,"total":1,"offset":0,"limit":20}"#.utf8)
         )
+        let movieSearch = try decoder.decode(
+            SearchResponse.self,
+            from: Data(#"{"items":[{"kind":"movie","item":{"id":"m1","library_id":"lib","title":"Film","favorited":false}}],"people":[],"suggestion":null,"total":1,"offset":0,"limit":20}"#.utf8)
+        )
 
         let discovery = SearchPresentation(
             hasQuery: false,
+            scope: .all,
             isCurrent: false,
             results: nil,
-            errorMessage: nil
+            errorMessage: nil,
+            hasMore: false
         )
         #expect(discovery == .discovery)
         #expect(!discovery.isStandaloneState)
 
         let pending = SearchPresentation(
             hasQuery: true,
+            scope: .all,
             isCurrent: false,
             results: peopleSearch,
-            errorMessage: "stale"
+            errorMessage: "stale",
+            hasMore: false
         )
         #expect(pending == .loading)
         #expect(pending.isStandaloneState)
 
         let searchFailed = SearchPresentation(
             hasQuery: true,
+            scope: .all,
             isCurrent: true,
             results: nil,
-            errorMessage: "Offline"
+            errorMessage: "Offline",
+            hasMore: false
         )
         #expect(searchFailed == .failed("Offline"))
         #expect(searchFailed.isStandaloneState)
 
         let staleEmpty = SearchPresentation(
             hasQuery: true,
+            scope: .all,
             isCurrent: true,
             results: emptySearch,
-            errorMessage: "Offline"
+            errorMessage: "Offline",
+            hasMore: false
         )
         #expect(staleEmpty == .failed("Offline"))
 
         let searchEmpty = SearchPresentation(
             hasQuery: true,
+            scope: .all,
             isCurrent: true,
             results: emptySearch,
-            errorMessage: nil
+            errorMessage: nil,
+            hasMore: false
         )
         #expect(searchEmpty == .empty(emptySearch))
         #expect(searchEmpty.isStandaloneState)
 
-        let searchResults = SearchPresentation(
+        let peopleOnly = SearchPresentation(
             hasQuery: true,
+            scope: .all,
             isCurrent: true,
             results: peopleSearch,
-            errorMessage: "Refresh failed"
+            errorMessage: nil,
+            hasMore: false
         )
-        #expect(searchResults == .results(peopleSearch))
+        #expect(peopleOnly == .peopleOnly(peopleSearch))
+        #expect(peopleOnly.isStandaloneState)
+
+        let searchResults = SearchPresentation(
+            hasQuery: true,
+            scope: .all,
+            isCurrent: true,
+            results: movieSearch,
+            errorMessage: "Refresh failed",
+            hasMore: false
+        )
+        #expect(searchResults == .results(movieSearch))
         #expect(!searchResults.isStandaloneState)
 
         let personLoading = PersonDetailPresentation(

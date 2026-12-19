@@ -637,6 +637,58 @@
               [
                 "suggestionFormat",
                 "Did you mean \"%@\"?"
+              ],
+              [
+                "movies",
+                "Movies"
+              ],
+              [
+                "tvShows",
+                "TV Shows"
+              ],
+              [
+                "resultCountOne",
+                "1 result"
+              ],
+              [
+                "resultCountMany",
+                "%d results"
+              ],
+              [
+                "tabEmptyTitleFormat",
+                "No %@ found"
+              ],
+              [
+                "tabEmptyBody",
+                "This tab has no matches. Try another tab or a different search."
+              ],
+              [
+                "tabEmptyYetTitleFormat",
+                "No %@ found yet"
+              ],
+              [
+                "tabEmptyYetBody",
+                "More results are loading. Keep browsing or switch tabs."
+              ],
+              [
+                "noMediaFoundTitle",
+                "No media found"
+              ],
+              [
+                "noMediaFoundBodyOne",
+                "1 person matched. Check the People tab."
+              ],
+              [
+                "noMediaFoundBodyMany",
+                "%d people matched. Check the People tab."
+              ],
+              [
+                "viewPeople",
+                "View people"
+              ],
+              [
+                "showAllResults",
+                "Show all results"
               ]
             ]
           }
@@ -2752,6 +2804,58 @@
               [
                 "suggestionFormat",
                 "Vouliez-vous dire \"%@\" ?"
+              ],
+              [
+                "movies",
+                "Films"
+              ],
+              [
+                "tvShows",
+                "Séries"
+              ],
+              [
+                "resultCountOne",
+                "1 résultat"
+              ],
+              [
+                "resultCountMany",
+                "%d résultats"
+              ],
+              [
+                "tabEmptyTitleFormat",
+                "Aucun résultat dans %@"
+              ],
+              [
+                "tabEmptyBody",
+                "Cet onglet ne contient aucun résultat. Essayez un autre onglet ou une autre recherche."
+              ],
+              [
+                "tabEmptyYetTitleFormat",
+                "Aucun résultat dans %@ pour l'instant"
+              ],
+              [
+                "tabEmptyYetBody",
+                "D'autres résultats sont en cours de chargement. Continuez à parcourir ou changez d'onglet."
+              ],
+              [
+                "noMediaFoundTitle",
+                "Aucun média trouvé"
+              ],
+              [
+                "noMediaFoundBodyOne",
+                "1 personne correspond. Consultez l'onglet Personnes."
+              ],
+              [
+                "noMediaFoundBodyMany",
+                "%d personnes correspondent. Consultez l'onglet Personnes."
+              ],
+              [
+                "viewPeople",
+                "Voir les personnes"
+              ],
+              [
+                "showAllResults",
+                "Afficher tous les résultats"
               ]
             ]
           }
@@ -4867,6 +4971,58 @@
               [
                 "suggestionFormat",
                 "Meintest du \"%@\"?"
+              ],
+              [
+                "movies",
+                "Filme"
+              ],
+              [
+                "tvShows",
+                "Serien"
+              ],
+              [
+                "resultCountOne",
+                "1 Ergebnis"
+              ],
+              [
+                "resultCountMany",
+                "%d Ergebnisse"
+              ],
+              [
+                "tabEmptyTitleFormat",
+                "Keine %@ gefunden"
+              ],
+              [
+                "tabEmptyBody",
+                "In diesem Tab gibt es keine Treffer. Probiere einen anderen Tab oder eine andere Suche."
+              ],
+              [
+                "tabEmptyYetTitleFormat",
+                "Noch keine %@ gefunden"
+              ],
+              [
+                "tabEmptyYetBody",
+                "Weitere Ergebnisse werden geladen. Schau weiter oder wechsle den Tab."
+              ],
+              [
+                "noMediaFoundTitle",
+                "Keine Medien gefunden"
+              ],
+              [
+                "noMediaFoundBodyOne",
+                "1 Person gefunden. Sieh im Tab „Personen“ nach."
+              ],
+              [
+                "noMediaFoundBodyMany",
+                "%d Personen gefunden. Sieh im Tab „Personen“ nach."
+              ],
+              [
+                "viewPeople",
+                "Personen ansehen"
+              ],
+              [
+                "showAllResults",
+                "Alle Ergebnisse anzeigen"
               ]
             ]
           }
@@ -6982,6 +7138,58 @@
               [
                 "suggestionFormat",
                 "هل تقصد \"%@\"؟"
+              ],
+              [
+                "movies",
+                "الأفلام"
+              ],
+              [
+                "tvShows",
+                "المسلسلات"
+              ],
+              [
+                "resultCountOne",
+                "نتيجة واحدة"
+              ],
+              [
+                "resultCountMany",
+                "%d نتائج"
+              ],
+              [
+                "tabEmptyTitleFormat",
+                "لا نتائج في %@"
+              ],
+              [
+                "tabEmptyBody",
+                "لا توجد نتائج في هذا التبويب. جرّب تبويبًا آخر أو بحثًا مختلفًا."
+              ],
+              [
+                "tabEmptyYetTitleFormat",
+                "لا توجد نتائج في %@ بعد"
+              ],
+              [
+                "tabEmptyYetBody",
+                "ما زالت نتائج إضافية قيد التحميل. تابع التصفح أو بدّل التبويبات."
+              ],
+              [
+                "noMediaFoundTitle",
+                "لم يُعثر على وسائط"
+              ],
+              [
+                "noMediaFoundBodyOne",
+                "وجدنا شخصًا واحدًا. تحقق من تبويب الأشخاص."
+              ],
+              [
+                "noMediaFoundBodyMany",
+                "وجدنا %d أشخاص. تحقق من تبويب الأشخاص."
+              ],
+              [
+                "viewPeople",
+                "عرض الأشخاص"
+              ],
+              [
+                "showAllResults",
+                "عرض كل النتائج"
               ]
             ]
           }
@@ -9097,6 +9305,58 @@
               [
                 "suggestionFormat",
                 "¿Quisiste decir \"%@\"?"
+              ],
+              [
+                "movies",
+                "Películas"
+              ],
+              [
+                "tvShows",
+                "Series"
+              ],
+              [
+                "resultCountOne",
+                "1 resultado"
+              ],
+              [
+                "resultCountMany",
+                "%d resultados"
+              ],
+              [
+                "tabEmptyTitleFormat",
+                "%@: sin resultados"
+              ],
+              [
+                "tabEmptyBody",
+                "Esta pestaña no tiene coincidencias: prueba otra pestaña o una búsqueda diferente."
+              ],
+              [
+                "tabEmptyYetTitleFormat",
+                "Aún no hay resultados en %@"
+              ],
+              [
+                "tabEmptyYetBody",
+                "Se están cargando más resultados: sigue explorando o cambia de pestaña."
+              ],
+              [
+                "noMediaFoundTitle",
+                "No se encontraron medios"
+              ],
+              [
+                "noMediaFoundBodyOne",
+                "1 persona coincide: consulta la pestaña Personas."
+              ],
+              [
+                "noMediaFoundBodyMany",
+                "%d personas coinciden: consulta la pestaña Personas."
+              ],
+              [
+                "viewPeople",
+                "Ver personas"
+              ],
+              [
+                "showAllResults",
+                "Mostrar todos los resultados"
               ]
             ]
           }
@@ -11212,6 +11472,58 @@
               [
                 "suggestionFormat",
                 "Você quis dizer \"%@\"?"
+              ],
+              [
+                "movies",
+                "Filmes"
+              ],
+              [
+                "tvShows",
+                "Séries"
+              ],
+              [
+                "resultCountOne",
+                "1 resultado"
+              ],
+              [
+                "resultCountMany",
+                "%d resultados"
+              ],
+              [
+                "tabEmptyTitleFormat",
+                "Nenhum resultado em %@"
+              ],
+              [
+                "tabEmptyBody",
+                "Esta aba não tem correspondências. Tente outra aba ou outra pesquisa."
+              ],
+              [
+                "tabEmptyYetTitleFormat",
+                "Ainda não há resultados em %@"
+              ],
+              [
+                "tabEmptyYetBody",
+                "Mais resultados estão carregando. Continue navegando ou troque de aba."
+              ],
+              [
+                "noMediaFoundTitle",
+                "Nenhuma mídia encontrada"
+              ],
+              [
+                "noMediaFoundBodyOne",
+                "1 pessoa correspondeu. Confira a aba Pessoas."
+              ],
+              [
+                "noMediaFoundBodyMany",
+                "%d pessoas corresponderam. Confira a aba Pessoas."
+              ],
+              [
+                "viewPeople",
+                "Ver pessoas"
+              ],
+              [
+                "showAllResults",
+                "Mostrar todos os resultados"
               ]
             ]
           }

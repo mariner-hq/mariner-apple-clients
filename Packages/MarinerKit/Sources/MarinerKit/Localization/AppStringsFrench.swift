@@ -159,7 +159,20 @@ extension AppStrings {
             noResultsTitle: "Aucun résultat",
             noResultsMessage: "Essayez un autre titre, résumé ou nom.",
             people: "Personnes",
-            suggestionFormat: "Vouliez-vous dire \"%@\" ?"
+            suggestionFormat: "Vouliez-vous dire \"%@\" ?",
+            movies: "Films",
+            tvShows: "Séries",
+            resultCountOne: "1 résultat",
+            resultCountMany: "%d résultats",
+            tabEmptyTitleFormat: "Aucun résultat dans %@",
+            tabEmptyBody: "Cet onglet ne contient aucun résultat. Essayez un autre onglet ou une autre recherche.",
+            tabEmptyYetTitleFormat: "Aucun résultat dans %@ pour l'instant",
+            tabEmptyYetBody: "D'autres résultats sont en cours de chargement. Continuez à parcourir ou changez d'onglet.",
+            noMediaFoundTitle: "Aucun média trouvé",
+            noMediaFoundBodyOne: "1 personne correspond. Consultez l'onglet Personnes.",
+            noMediaFoundBodyMany: "%d personnes correspondent. Consultez l'onglet Personnes.",
+            viewPeople: "Voir les personnes",
+            showAllResults: "Afficher tous les résultats"
         ),
         genres: Genres(
             title: "Genres",
