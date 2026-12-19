@@ -335,8 +335,13 @@ public final class DownloadsStore {
             active?.cancel()
             let completed = try? await active?.value
             guard !isInvalidated else { return }
-            if let copy = copies[download.id] ?? completed {
-                try await repository.delete(copy)
+            let targets = Self.deletionTargets(
+                existing: copies[download.id],
+                completed: completed
+            )
+            var deletedURLs = Set<URL>()
+            for target in targets where deletedURLs.insert(target.url).inserted {
+                try await repository.delete(target)
             }
             guard !isInvalidated else { return }
             copies[download.id] = nil
@@ -391,6 +396,17 @@ public final class DownloadsStore {
     private func accepts(_ item: DownloadItem) -> Bool {
         !deleted.contains(item.id) && !item.id.isEmpty && !item.mediaItemId.isEmpty
             && (userID == nil || userID == item.userId)
+    }
+
+    /// A just-committed transfer is the authoritative copy for this download
+    /// id. When it replaced a stale in-memory copy generation, delete the new
+    /// copy first and then remove any old physical copy left behind.
+    static func deletionTargets(existing: OfflineCopy?, completed: OfflineCopy?) -> [OfflineCopy] {
+        guard let completed else { return existing.map { [$0] } ?? [] }
+        guard let existing, existing.generation != completed.generation else {
+            return existing.map { [$0] } ?? [completed]
+        }
+        return [completed, existing]
     }
 
     private func makePlaybackCopy(_ copy: OfflineCopy) -> OfflinePlaybackCopy {

@@ -175,6 +175,10 @@ struct PlayerModelOfflineTests {
         await model.resumeFromPrompt()
         #expect(model.resumePromptPosition == nil)
         #expect(model.engine.sourceKind == .offline)
+        let resumedPosition = model.position
+        #expect(resumedPosition > 0)
+        await model.resumeFromPrompt()
+        #expect(model.position == resumedPosition)
 
         let early = PlaybackState(
             mediaItemId: item.id,
@@ -297,10 +301,35 @@ struct PlayerModelOfflineTests {
         )
         #expect(model.resumePromptPosition == 40)
         #expect(model.position == 40)
-        model.tearDown()
-        for _ in 0..<5 { await Task.yield() }
+        let teardown = model.tearDown()
+        #expect(teardown == nil)
         #expect(try Data(contentsOf: resumeFile) == before)
         #expect(store.localResume(for: refreshed)?.positionSeconds == 40)
+    }
+
+    @Test("offline prompt refuses to start after the saved copy is removed")
+    func offlinePromptDeletedCopy() async throws {
+        let (store, copy, root) = try await makeStoredCopy()
+        defer { try? FileManager.default.removeItem(at: root) }
+        #expect(await store.saveLocalResume(for: copy, position: 40, duration: 100))
+        let refreshed = try #require(store.currentLocalCopy(matching: copy))
+        let item = MediaItem(id: "movie", libraryId: "downloads", title: "Movie", favorited: false)
+        let model = PlayerModel()
+        defer { model.tearDown() }
+
+        await model.loadOffline(
+            item: item,
+            localURL: refreshed.url,
+            copy: refreshed,
+            savedState: store.localResume(for: refreshed),
+            resumeStore: store
+        )
+        #expect(model.resumePromptPosition == 40)
+        #expect(await store.clearLocalCopies().value)
+        await model.resumeFromPrompt()
+        let expected = AppLanguage.strings.player.offlineCopyUnavailable
+        #expect(model.phase == .unavailable(expected))
+        #expect(model.engine.sourceKind == nil)
     }
 
     @Test("Now Playing reports the selected speed and zero while paused")

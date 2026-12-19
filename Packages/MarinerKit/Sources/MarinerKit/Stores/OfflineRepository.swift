@@ -406,16 +406,20 @@ actor OfflineRepository {
 
     func delete(_ copy: OfflineCopy) throws {
         guard !closed, Disk.isDirectory(directory) else { throw CancellationError() }
-        guard generations[copy.item.id] == copy.generation else { throw StaleOfflineCopy() }
+        if let current = generations[copy.item.id], current != copy.generation {
+            throw StaleOfflineCopy()
+        }
         let folder = copy.url.deletingLastPathComponent()
         guard Disk.isDirectory(folder) else { throw MarinerError.invalidResponse }
         try recoverTransactions(in: folder)
+        let resume = folder.appendingPathComponent(Self.resumeFileName(for: copy.item.id))
+        if try Disk.exists(resume), !isRegularFile(resume) {
+            throw MarinerError.invalidResponse
+        }
         try removeStageOrphans(in: folder)
         try Disk.remove(copy.url)
         try Disk.remove(copy.url.deletingPathExtension().appendingPathExtension("json"))
-        let resume = folder.appendingPathComponent(Self.resumeFileName(for: copy.item.id))
         if try Disk.exists(resume) {
-            guard isRegularFile(resume) else { throw MarinerError.invalidResponse }
             try Disk.remove(resume)
         }
         generations[copy.item.id] = nil

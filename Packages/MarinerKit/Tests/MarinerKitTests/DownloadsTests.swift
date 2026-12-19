@@ -1028,6 +1028,57 @@ struct OfflineLifecycleTests {
         #expect(restored.first?.resume == nil)
     }
 
+    @Test("delete validates an existing resume destination before removing media")
+    func deleteValidatesResumeDestination() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let repository = OfflineRepository(directory: root, userID: "u1")
+        let item = try ready()
+        let copy = try await repository.commit(staged(), item: item)
+        let folder = copy.url.deletingLastPathComponent()
+        let record = copy.url.deletingPathExtension().appendingPathExtension("json")
+        let resume = resumeURL(for: item.id, in: folder)
+        try FileManager.default.createDirectory(at: resume, withIntermediateDirectories: true)
+        await #expect(throws: MarinerError.invalidResponse) {
+            try await repository.delete(copy)
+        }
+        #expect(FileManager.default.fileExists(atPath: copy.url.path))
+        #expect(FileManager.default.fileExists(atPath: record.path))
+        #expect(FileManager.default.fileExists(atPath: resume.path))
+        try FileManager.default.removeItem(at: resume)
+        try await repository.delete(copy)
+        #expect(!FileManager.default.fileExists(atPath: folder.path))
+    }
+
+    @Test("delete prefers a just-committed copy and removes stale same-id copies")
+    func deleteTargetsAndStaleCleanup() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let oldItem = try ready(media: "m1", id: "d1", title: "Old", bytes: 5)
+        let newItem = try ready(media: "m2", id: "d1", title: "New", bytes: 9)
+        let oldURL = root.appendingPathComponent("m1/copy.mp4")
+        let newURL = root.appendingPathComponent("m2/copy.mp4")
+        let oldCopy = OfflineCopy(
+            item: oldItem, url: oldURL, resume: nil, generation: UUID()
+        )
+        let newCopy = OfflineCopy(
+            item: newItem, url: newURL, resume: nil, generation: UUID()
+        )
+        #expect(DownloadsStore.deletionTargets(existing: oldCopy, completed: newCopy)
+            .map(\.generation) == [newCopy.generation, oldCopy.generation])
+        #expect(DownloadsStore.deletionTargets(existing: nil, completed: newCopy)
+            .map(\.generation) == [newCopy.generation])
+        #expect(DownloadsStore.deletionTargets(existing: newCopy, completed: newCopy)
+            .map(\.generation) == [newCopy.generation])
+        #expect(DownloadsStore.deletionTargets(existing: oldCopy, completed: nil)
+            .map(\.generation) == [oldCopy.generation])
+        #expect(DownloadsStore.deletionTargets(existing: nil, completed: nil).isEmpty)
+        let repository = OfflineRepository(directory: root, userID: "u1")
+        let oldCommitted = try await repository.commit(staged("old!!"), item: oldItem)
+        let newCommitted = try await repository.commit(staged("new-video"), item: newItem)
+        try await repository.delete(newCommitted)
+        try await repository.delete(oldCommitted)
+        #expect(try await repository.restore().isEmpty)
+    }
+
     @Test("offline resume stays isolated between accounts with the same item and download id")
     func offlineResumeAccountIsolation() async throws {
         defer { try? FileManager.default.removeItem(at: root) }

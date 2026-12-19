@@ -258,12 +258,29 @@ final class PlayerModel {
 
     private func startPending(resume: Double) async {
         let generation = loadGeneration
-        if let context = offlineContext, !engine.isTornDown {
+        guard resumePromptPosition != nil, !engine.isTornDown else { return }
+        if let context = offlineContext {
             resumePromptPosition = nil
-            await startOfflinePlayback(context: context, resume: resume)
+            if let copy = context.copy, let store = context.store {
+                guard let current = store.currentLocalCopy(matching: copy) else {
+                    showOfflineUnavailable()
+                    return
+                }
+                let refreshed = OfflineContext(
+                    item: context.item,
+                    localURL: current.url,
+                    copy: current,
+                    store: store,
+                    knownDuration: context.knownDuration
+                )
+                offlineContext = refreshed
+                await startOfflinePlayback(context: refreshed, resume: resume)
+            } else {
+                await startOfflinePlayback(context: context, resume: resume)
+            }
             return
         }
-        guard let plan = pendingStartPlan, let client = pendingStartClient, !engine.isTornDown else { return }
+        guard let plan = pendingStartPlan, let client = pendingStartClient else { return }
         let knownDuration = pendingStartDuration
         resumePromptPosition = nil
         pendingStartPlan = nil
@@ -359,6 +376,17 @@ final class PlayerModel {
         resumeStore: DownloadsStore? = nil
     ) async {
         guard await prepare(itemId: item.id) != nil else { return }
+        settings = PlaybackPreferences()
+        let resolvedCopy: OfflinePlaybackCopy?
+        if let copy, let resumeStore {
+            guard let current = resumeStore.currentLocalCopy(matching: copy) else {
+                showOfflineUnavailable()
+                return
+            }
+            resolvedCopy = current
+        } else {
+            resolvedCopy = copy
+        }
         let validState = savedState?.mediaItemId == item.id ? savedState : nil
         let savedDuration = validState.flatMap {
             $0.durationSeconds.isFinite && $0.durationSeconds > 0 ? $0.durationSeconds : nil
@@ -368,8 +396,8 @@ final class PlayerModel {
         } ?? 0
         let context = OfflineContext(
             item: item,
-            localURL: localURL,
-            copy: copy,
+            localURL: resolvedCopy?.url ?? localURL,
+            copy: resolvedCopy,
             store: resumeStore,
             knownDuration: max(savedDuration, itemDuration)
         )
@@ -438,13 +466,15 @@ final class PlayerModel {
 
     /// Stops playback immediately and saves the final position, then releases
     /// any server HLS session. Safe to call from `onDisappear`.
-    func tearDown() {
-        guard !engine.isTornDown else { return }
+    @discardableResult
+    func tearDown() -> Task<Void, Never>? {
+        guard !engine.isTornDown else { return nil }
         loadGeneration += 1
         cancelExtras()
         subtitleSession.reset(itemID: nil)
-        _ = engine.tearDown()
+        let task = engine.tearDown()
         systemIntegration.stop()
+        return task
     }
 
     // MARK: - Transport
