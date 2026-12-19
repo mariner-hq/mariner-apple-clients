@@ -5,6 +5,8 @@ struct GenresView: View {
     @MarinerStrings private var strings
     let client: MarinerClient
     @Environment(SessionStore.self) private var session
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.marinerLayout) private var layout
     @State private var store = GenresStore()
 
     private var presentation: ListStatePresentation {
@@ -16,12 +18,20 @@ struct GenresView: View {
         )
     }
 
+    private var columns: [GridItem] {
+        if typeSize.isAccessibilitySize {
+            return [GridItem(.flexible(), alignment: .top)]
+        }
+        return [GridItem(.adaptive(minimum: 150), spacing: layout.density.gridSpacing, alignment: .top)]
+    }
+
     var body: some View {
         MarinerStateScrollView(isStandaloneState: presentation.isStandaloneState) {
             content
-                .padding(.horizontal, MarinerSpacing.xl)
+                .padding(.horizontal, layout.density.screenMargin)
                 .padding(.top, MarinerSpacing.sm)
                 .padding(.bottom, 32)
+                .marinerContentWidth()
         }
         .marinerScreenBackground()
         .marinerDetailChrome(title: strings.genres.title)
@@ -55,38 +65,77 @@ struct GenresView: View {
 
     @ViewBuilder
     private var populatedContent: some View {
-        if let errorMessage = store.errorMessage {
-            MarinerInlineErrorView(message: errorMessage) {
-                Task { await store.load(client: client) }
-            }
-        }
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 10)], spacing: 10) {
-            ForEach(store.genres) { genre in
-                NavigationLink(value: AppRoute.genre(id: genre.id, name: genre.name)) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(genre.name)
-                            .font(MarinerTypography.bodySemibold)
-                            .foregroundStyle(MarinerPalette.textFoam)
-                            .lineLimit(2)
-                        Text(strings.itemCount(genre.itemCount))
-                            .font(.caption)
-                            .foregroundStyle(MarinerPalette.textMuted)
-                    }
-                    .padding(MarinerSpacing.compact)
-                    .frame(maxWidth: .infinity, minHeight: 76, alignment: .leading)
-                    .background(
-                        RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
-                            .fill(MarinerPalette.surfaceContainer)
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
-                            .stroke(MarinerPalette.outlineVariant.opacity(0.35), lineWidth: 1)
-                    )
-                    .accessibilityElement(children: .combine)
+        VStack(alignment: .leading, spacing: layout.density.rowSpacing) {
+            HStack {
+                Text(strings.genreCount(store.genres.count))
+                    .font(.caption)
+                    .foregroundStyle(MarinerPalette.textMuted)
+                Spacer()
+                if store.isLoading {
+                    ProgressView()
+                        .controlSize(.small)
+                        .tint(MarinerPalette.accent)
                 }
-                .buttonStyle(.plain)
+            }
+
+            if let errorMessage = store.errorMessage {
+                MarinerInlineErrorView(message: errorMessage) {
+                    Task { await store.load(client: client) }
+                }
+            }
+
+            LazyVGrid(columns: columns, alignment: .leading, spacing: layout.density.gridSpacing) {
+                ForEach(store.genres) { genre in
+                    NavigationLink(value: AppRoute.genre(id: genre.id, name: genre.name)) {
+                        GenreCardView(genre: genre, client: client)
+                    }
+                    .buttonStyle(.plain)
+                }
             }
         }
     }
+}
 
+/// Landscape genre card with representative artwork, a bottom scrim and a
+/// Port Light placeholder when the server has no poster for the genre.
+private struct GenreCardView: View {
+    @MarinerStrings private var strings
+    let genre: Genre
+    let client: MarinerClient
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.marinerLayout) private var layout
+
+    private var aspect: CGFloat {
+        typeSize.isAccessibilitySize ? 4.0 / 3.0 : 16.0 / 9.0
+    }
+
+    var body: some View {
+        ZStack(alignment: .bottomLeading) {
+            RemoteImage(path: genre.imageUrl, client: client)
+                .aspectRatio(aspect, contentMode: .fit)
+                .accessibilityHidden(true)
+            LinearGradient(
+                colors: [.clear, MarinerPalette.overlayScrim.opacity(0.88)],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(genre.name)
+                    .font(MarinerTypography.heading)
+                    .foregroundStyle(MarinerPalette.onMedia)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(strings.titlesCount(genre.itemCount))
+                    .font(.caption)
+                    .foregroundStyle(MarinerPalette.onMedia.opacity(0.78))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(layout.density.cardPadding)
+        }
+        .modifier(ArtworkFrame())
+        .contentShape(RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous))
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(genre.name), \(strings.titlesCount(genre.itemCount))")
+    }
 }

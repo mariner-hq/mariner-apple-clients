@@ -10,6 +10,14 @@ extension MarinerThemeLayout {
         let width: CGFloat = wide ? cards.gridMinimumWidth : (size > .large ? 144 : 100)
         return [GridItem(.adaptive(minimum: width), spacing: density.rowSpacing, alignment: .top)]
     }
+
+    func personColumns(at size: DynamicTypeSize) -> [GridItem] {
+        if size.isAccessibilitySize {
+            return [GridItem(.flexible(), alignment: .top)]
+        }
+        let width: CGFloat = size > .large ? 160 : 136
+        return [GridItem(.adaptive(minimum: width), spacing: density.gridSpacing, alignment: .top)]
+    }
 }
 
 /// View model for a portrait (or square music) card. Derived from API models,
@@ -41,13 +49,13 @@ extension MediaItem {
 }
 
 extension LibraryEntry {
-    func posterCardData(in strings: AppStrings) -> PosterCardData {
+    func posterCardData(in strings: AppStrings, subtitleOverride: String? = nil) -> PosterCardData {
         switch self {
         case let .movie(item):
             PosterCardData(
                 id: item.id,
                 title: item.displayTitle,
-                subtitle: item.year.map(String.init),
+                subtitle: subtitleOverride ?? item.year.map(String.init),
                 artPath: item.posterUrl,
                 aspect: 2.0 / 3.0,
                 progress: nil
@@ -56,7 +64,7 @@ extension LibraryEntry {
             PosterCardData(
                 id: item.id,
                 title: item.displayTitle,
-                subtitle: item.year.map(String.init) ?? strings.common.music,
+                subtitle: subtitleOverride ?? item.year.map(String.init) ?? strings.common.music,
                 artPath: item.posterUrl,
                 aspect: 1,
                 progress: nil
@@ -65,7 +73,8 @@ extension LibraryEntry {
             PosterCardData(
                 id: show.id,
                 title: show.displayTitle,
-                subtitle: [strings.common.tv, show.year.map(String.init)].compactMap { $0 }.joined(separator: " · "),
+                subtitle: subtitleOverride
+                    ?? [strings.common.tv, show.year.map(String.init)].compactMap { $0 }.joined(separator: " · "),
                 artPath: show.posterUrl,
                 aspect: 2.0 / 3.0,
                 progress: nil
@@ -298,6 +307,194 @@ struct SpotlightCardView: View {
             .padding(.top, MarinerSpacing.sm)
         }
         .multilineTextAlignment(.center)
+    }
+}
+
+/// List companion to `PosterCardView`, shared by credits and compact browse
+/// rows. Keeps the poster thumbnail, wrapped title and optional role label.
+struct PosterListRowView: View {
+    let data: PosterCardData
+    let client: MarinerClient
+    @Environment(\.marinerLayout) private var layout
+
+    var body: some View {
+        HStack(alignment: .top, spacing: MarinerSpacing.md) {
+            RemoteImage(path: data.artPath, client: client)
+                .frame(width: 56, height: 84)
+                .clipShape(RoundedRectangle(cornerRadius: MarinerRadius.tiny, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: MarinerRadius.tiny, style: .continuous)
+                        .stroke(MarinerPalette.outlineVariant.opacity(0.35), lineWidth: 1)
+                )
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(data.title)
+                    .font(MarinerTypography.subheadlineSemibold)
+                    .foregroundStyle(MarinerPalette.textFoam)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let subtitle = data.subtitle {
+                    Text(subtitle)
+                        .font(.caption)
+                        .foregroundStyle(MarinerPalette.textMuted)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.forward")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(MarinerPalette.textMuted)
+                .accessibilityHidden(true)
+        }
+        .padding(layout.density.cardPadding)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
+                .fill(MarinerPalette.surfaceContainer)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
+                .stroke(
+                    MarinerPalette.outlineVariant.opacity(layout.chrome.usesSolidChrome ? 0.65 : 0.35),
+                    lineWidth: layout.focus.borderWidth
+                )
+        )
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Shared circular headshot with initials fallback, used by both the people
+/// directory rows/grid cards and search people hits.
+struct PersonAvatarView: View {
+    let person: Person
+    let client: MarinerClient
+    var size: CGFloat = 56
+
+    var body: some View {
+        RemoteImage(
+            path: person.headshotUrl,
+            client: client,
+            placeholder: .initials(MediaFormatting.initials(for: person.name))
+        )
+        .frame(width: size, height: size)
+        .clipShape(Circle())
+        .overlay(Circle().stroke(MarinerPalette.outlineVariant.opacity(0.4), lineWidth: 1))
+        .accessibilityHidden(true)
+    }
+}
+
+/// Adaptive people grid cell with a large headshot, wrapped name and credit
+/// count. Accessibility text sizes switch to a leading horizontal layout.
+struct PersonGridCardView: View {
+    @MarinerStrings private var strings
+    let person: Person
+    let client: MarinerClient
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.marinerLayout) private var layout
+
+    var body: some View {
+        Group {
+            if typeSize.isAccessibilitySize {
+                horizontal
+            } else {
+                vertical
+            }
+        }
+        .padding(layout.density.cardPadding)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: MarinerRadius.large, style: .continuous)
+                .fill(MarinerPalette.surfaceContainer)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: MarinerRadius.large, style: .continuous)
+                .stroke(
+                    MarinerPalette.outlineVariant.opacity(layout.chrome.usesSolidChrome ? 0.65 : 0.35),
+                    lineWidth: layout.focus.borderWidth
+                )
+        )
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(person.name), \(strings.creditCount(person.creditCount))")
+    }
+
+    private var vertical: some View {
+        VStack(spacing: MarinerSpacing.md) {
+            PersonAvatarView(person: person, client: client, size: 88)
+            Text(person.name)
+                .font(MarinerTypography.subheadlineSemibold)
+                .foregroundStyle(MarinerPalette.textFoam)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(strings.creditCount(person.creditCount))
+                .font(.caption)
+                .foregroundStyle(MarinerPalette.textMuted)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private var horizontal: some View {
+        HStack(alignment: .center, spacing: MarinerSpacing.md) {
+            PersonAvatarView(person: person, client: client, size: 64)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(person.name)
+                    .font(MarinerTypography.subheadlineSemibold)
+                    .foregroundStyle(MarinerPalette.textFoam)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(strings.creditCount(person.creditCount))
+                    .font(.caption)
+                    .foregroundStyle(MarinerPalette.textMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// Compact people directory row shared by list mode and accessible layouts.
+struct PersonListRowView: View {
+    @MarinerStrings private var strings
+    let person: Person
+    let client: MarinerClient
+    @Environment(\.marinerLayout) private var layout
+
+    var body: some View {
+        HStack(spacing: MarinerSpacing.md) {
+            PersonAvatarView(person: person, client: client, size: 56)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(person.name)
+                    .font(MarinerTypography.subheadlineSemibold)
+                    .foregroundStyle(MarinerPalette.textFoam)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(strings.creditCount(person.creditCount))
+                    .font(.caption)
+                    .foregroundStyle(MarinerPalette.textMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.forward")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(MarinerPalette.textMuted)
+                .accessibilityHidden(true)
+        }
+        .padding(layout.density.cardPadding)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
+                .fill(MarinerPalette.surfaceContainer)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
+                .stroke(
+                    MarinerPalette.outlineVariant.opacity(layout.chrome.usesSolidChrome ? 0.65 : 0.35),
+                    lineWidth: layout.focus.borderWidth
+                )
+        )
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(person.name), \(strings.creditCount(person.creditCount))")
     }
 }
 

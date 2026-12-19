@@ -188,7 +188,13 @@ extension AppStrings {
             title: "Genres",
             couldNotLoad: "Impossible de charger les genres",
             emptyTitle: "Aucun genre",
-            emptyMessage: "Les genres apparaissent une fois la bibliothèque enrichie."
+            emptyMessage: "Les genres apparaissent une fois la bibliothèque enrichie.",
+            countOne: "1 genre",
+            countMany: "%d genres",
+            noItemsTitle: "Aucun élément trouvé",
+            noItemsBody: "Aucun média de votre bibliothèque n'est encore associé à ce genre.",
+            noMatchesTitle: "Aucun résultat",
+            noMatchesBody: "Aucun élément de ce genre ne correspond à vos filtres."
         ),
         people: People(
             title: "Personnes",
@@ -204,7 +210,18 @@ extension AppStrings {
             writers: "Scénaristes",
             creditsTitle: "Crédits",
             creditCountOne: "1 crédit",
-            creditCountMany: "%d crédits"
+            creditCountMany: "%d crédits",
+            countOne: "1 personne",
+            countMany: "%d personnes",
+            roleFilter: "Rôle",
+            noMatchesTitle: "Aucune personne ne correspond",
+            noMatchesBody: "Essayez de retirer un filtre de rôle."
+        ),
+        person: Person(
+            noCreditsTitle: "Aucun crédit trouvé",
+            noCreditsBody: "Cette personne n'a aucun média crédité dans votre bibliothèque.",
+            noMatchesTitle: "Aucun résultat",
+            noMatchesBody: "Aucun de ces crédits ne correspond à vos filtres."
         ),
         favorites: Favorites(
             title: "Favoris",

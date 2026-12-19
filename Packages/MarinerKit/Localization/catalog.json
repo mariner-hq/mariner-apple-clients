@@ -753,6 +753,30 @@
               [
                 "emptyMessage",
                 "Genres appear once your library is enriched."
+              ],
+              [
+                "countOne",
+                "1 genre"
+              ],
+              [
+                "countMany",
+                "%d genres"
+              ],
+              [
+                "noItemsTitle",
+                "No items found"
+              ],
+              [
+                "noItemsBody",
+                "Nothing in your library is tagged with this genre yet."
+              ],
+              [
+                "noMatchesTitle",
+                "No matches"
+              ],
+              [
+                "noMatchesBody",
+                "Nothing in this genre matches your filters."
               ]
             ]
           }
@@ -817,6 +841,50 @@
               [
                 "creditCountMany",
                 "%d credits"
+              ],
+              [
+                "countOne",
+                "1 person"
+              ],
+              [
+                "countMany",
+                "%d people"
+              ],
+              [
+                "roleFilter",
+                "Role"
+              ],
+              [
+                "noMatchesTitle",
+                "No people match"
+              ],
+              [
+                "noMatchesBody",
+                "Try removing a role filter."
+              ]
+            ]
+          }
+        ],
+        [
+          "person",
+          {
+            "type": "Person",
+            "fields": [
+              [
+                "noCreditsTitle",
+                "No credits found"
+              ],
+              [
+                "noCreditsBody",
+                "This person has no credited media in your library."
+              ],
+              [
+                "noMatchesTitle",
+                "No matches"
+              ],
+              [
+                "noMatchesBody",
+                "Nothing in these credits matches your filters."
               ]
             ]
           }
@@ -4128,6 +4196,30 @@
               [
                 "emptyMessage",
                 "Les genres apparaissent une fois la bibliothèque enrichie."
+              ],
+              [
+                "countOne",
+                "1 genre"
+              ],
+              [
+                "countMany",
+                "%d genres"
+              ],
+              [
+                "noItemsTitle",
+                "Aucun élément trouvé"
+              ],
+              [
+                "noItemsBody",
+                "Aucun média de votre bibliothèque n'est encore associé à ce genre."
+              ],
+              [
+                "noMatchesTitle",
+                "Aucun résultat"
+              ],
+              [
+                "noMatchesBody",
+                "Aucun élément de ce genre ne correspond à vos filtres."
               ]
             ]
           }
@@ -4192,6 +4284,50 @@
               [
                 "creditCountMany",
                 "%d crédits"
+              ],
+              [
+                "countOne",
+                "1 personne"
+              ],
+              [
+                "countMany",
+                "%d personnes"
+              ],
+              [
+                "roleFilter",
+                "Rôle"
+              ],
+              [
+                "noMatchesTitle",
+                "Aucune personne ne correspond"
+              ],
+              [
+                "noMatchesBody",
+                "Essayez de retirer un filtre de rôle."
+              ]
+            ]
+          }
+        ],
+        [
+          "person",
+          {
+            "type": "Person",
+            "fields": [
+              [
+                "noCreditsTitle",
+                "Aucun crédit trouvé"
+              ],
+              [
+                "noCreditsBody",
+                "Cette personne n'a aucun média crédité dans votre bibliothèque."
+              ],
+              [
+                "noMatchesTitle",
+                "Aucun résultat"
+              ],
+              [
+                "noMatchesBody",
+                "Aucun de ces crédits ne correspond à vos filtres."
               ]
             ]
           }
@@ -7503,6 +7639,30 @@
               [
                 "emptyMessage",
                 "Genres erscheinen, sobald deine Mediathek angereichert wurde."
+              ],
+              [
+                "countOne",
+                "1 Genre"
+              ],
+              [
+                "countMany",
+                "%d Genres"
+              ],
+              [
+                "noItemsTitle",
+                "Keine Einträge gefunden"
+              ],
+              [
+                "noItemsBody",
+                "In deiner Mediathek ist noch nichts mit diesem Genre versehen."
+              ],
+              [
+                "noMatchesTitle",
+                "Keine Treffer"
+              ],
+              [
+                "noMatchesBody",
+                "In diesem Genre passt nichts zu deinen Filtern."
               ]
             ]
           }
@@ -7567,6 +7727,50 @@
               [
                 "creditCountMany",
                 "%d Credits"
+              ],
+              [
+                "countOne",
+                "1 Person"
+              ],
+              [
+                "countMany",
+                "%d Personen"
+              ],
+              [
+                "roleFilter",
+                "Rolle"
+              ],
+              [
+                "noMatchesTitle",
+                "Keine Personen passen"
+              ],
+              [
+                "noMatchesBody",
+                "Versuche, einen Rollenfilter zu entfernen."
+              ]
+            ]
+          }
+        ],
+        [
+          "person",
+          {
+            "type": "Person",
+            "fields": [
+              [
+                "noCreditsTitle",
+                "Keine Mitwirkungen gefunden"
+              ],
+              [
+                "noCreditsBody",
+                "Diese Person hat keine mitwirkenden Medien in deiner Mediathek."
+              ],
+              [
+                "noMatchesTitle",
+                "Keine Treffer"
+              ],
+              [
+                "noMatchesBody",
+                "Keine dieser Mitwirkungen passt zu deinen Filtern."
               ]
             ]
           }
@@ -10878,6 +11082,30 @@
               [
                 "emptyMessage",
                 "تظهر الأنواع بعد إثراء مكتبتك."
+              ],
+              [
+                "countOne",
+                "تصنيف واحد"
+              ],
+              [
+                "countMany",
+                "%d تصنيفات"
+              ],
+              [
+                "noItemsTitle",
+                "لا عناصر"
+              ],
+              [
+                "noItemsBody",
+                "لا شيء في مكتبتك موسوم بهذا التصنيف بعد."
+              ],
+              [
+                "noMatchesTitle",
+                "لا نتائج"
+              ],
+              [
+                "noMatchesBody",
+                "لا شيء في هذا التصنيف يطابق عوامل التصفية."
               ]
             ]
           }
@@ -10942,6 +11170,50 @@
               [
                 "creditCountMany",
                 "%d أعمال"
+              ],
+              [
+                "countOne",
+                "شخص واحد"
+              ],
+              [
+                "countMany",
+                "%d أشخاص"
+              ],
+              [
+                "roleFilter",
+                "الدور"
+              ],
+              [
+                "noMatchesTitle",
+                "لا أشخاص مطابقون"
+              ],
+              [
+                "noMatchesBody",
+                "جرّب إزالة عامل تصفية الدور."
+              ]
+            ]
+          }
+        ],
+        [
+          "person",
+          {
+            "type": "Person",
+            "fields": [
+              [
+                "noCreditsTitle",
+                "لا توجد أعمال مسجلة"
+              ],
+              [
+                "noCreditsBody",
+                "ليس لهذا الشخص أي أعمال مسجلة في مكتبتك."
+              ],
+              [
+                "noMatchesTitle",
+                "لا نتائج"
+              ],
+              [
+                "noMatchesBody",
+                "لا شيء في هذه الأعمال يطابق عوامل التصفية."
               ]
             ]
           }
@@ -14253,6 +14525,30 @@
               [
                 "emptyMessage",
                 "Los géneros aparecen cuando tu biblioteca se enriquece."
+              ],
+              [
+                "countOne",
+                "1 género"
+              ],
+              [
+                "countMany",
+                "%d géneros"
+              ],
+              [
+                "noItemsTitle",
+                "No se encontraron elementos"
+              ],
+              [
+                "noItemsBody",
+                "Todavía no hay nada en tu biblioteca etiquetado con este género."
+              ],
+              [
+                "noMatchesTitle",
+                "Sin coincidencias"
+              ],
+              [
+                "noMatchesBody",
+                "Nada en este género coincide con tus filtros."
               ]
             ]
           }
@@ -14317,6 +14613,50 @@
               [
                 "creditCountMany",
                 "%d créditos"
+              ],
+              [
+                "countOne",
+                "1 persona"
+              ],
+              [
+                "countMany",
+                "%d personas"
+              ],
+              [
+                "roleFilter",
+                "Rol"
+              ],
+              [
+                "noMatchesTitle",
+                "Ninguna persona coincide"
+              ],
+              [
+                "noMatchesBody",
+                "Prueba a quitar un filtro de rol."
+              ]
+            ]
+          }
+        ],
+        [
+          "person",
+          {
+            "type": "Person",
+            "fields": [
+              [
+                "noCreditsTitle",
+                "No se encontraron créditos"
+              ],
+              [
+                "noCreditsBody",
+                "Esta persona no tiene medios acreditados en tu biblioteca."
+              ],
+              [
+                "noMatchesTitle",
+                "Sin coincidencias"
+              ],
+              [
+                "noMatchesBody",
+                "Nada en estos créditos coincide con tus filtros."
               ]
             ]
           }
@@ -17628,6 +17968,30 @@
               [
                 "emptyMessage",
                 "Os gêneros aparecem quando sua biblioteca é enriquecida."
+              ],
+              [
+                "countOne",
+                "1 gênero"
+              ],
+              [
+                "countMany",
+                "%d gêneros"
+              ],
+              [
+                "noItemsTitle",
+                "Nenhum item encontrado"
+              ],
+              [
+                "noItemsBody",
+                "Nada na sua biblioteca está marcado com este gênero ainda."
+              ],
+              [
+                "noMatchesTitle",
+                "Sem resultados"
+              ],
+              [
+                "noMatchesBody",
+                "Nada neste gênero corresponde aos seus filtros."
               ]
             ]
           }
@@ -17692,6 +18056,50 @@
               [
                 "creditCountMany",
                 "%d créditos"
+              ],
+              [
+                "countOne",
+                "1 pessoa"
+              ],
+              [
+                "countMany",
+                "%d pessoas"
+              ],
+              [
+                "roleFilter",
+                "Papel"
+              ],
+              [
+                "noMatchesTitle",
+                "Nenhuma pessoa corresponde"
+              ],
+              [
+                "noMatchesBody",
+                "Tente remover um filtro de papel."
+              ]
+            ]
+          }
+        ],
+        [
+          "person",
+          {
+            "type": "Person",
+            "fields": [
+              [
+                "noCreditsTitle",
+                "Nenhum crédito encontrado"
+              ],
+              [
+                "noCreditsBody",
+                "Esta pessoa não tem mídia creditada na sua biblioteca."
+              ],
+              [
+                "noMatchesTitle",
+                "Sem resultados"
+              ],
+              [
+                "noMatchesBody",
+                "Nada nestes créditos corresponde aos seus filtros."
               ]
             ]
           }

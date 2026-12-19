@@ -442,6 +442,12 @@ public struct AppStrings: Sendable {
         public let couldNotLoad: String
         public let emptyTitle: String
         public let emptyMessage: String
+        public let countOne: String
+        public let countMany: String
+        public let noItemsTitle: String
+        public let noItemsBody: String
+        public let noMatchesTitle: String
+        public let noMatchesBody: String
     }
 
     public struct People: Sendable {
@@ -459,6 +465,18 @@ public struct AppStrings: Sendable {
         public let creditsTitle: String
         public let creditCountOne: String
         public let creditCountMany: String
+        public let countOne: String
+        public let countMany: String
+        public let roleFilter: String
+        public let noMatchesTitle: String
+        public let noMatchesBody: String
+    }
+
+    public struct Person: Sendable {
+        public let noCreditsTitle: String
+        public let noCreditsBody: String
+        public let noMatchesTitle: String
+        public let noMatchesBody: String
     }
 
     public struct Favorites: Sendable {
@@ -820,6 +838,7 @@ public struct AppStrings: Sendable {
     public let search: Search
     public let genres: Genres
     public let people: People
+    public let person: Person
     public let favorites: Favorites
     public let collections: Collections
     public let activity: Activity
@@ -979,30 +998,6 @@ public struct AppStrings: Sendable {
         String(format: account.versionFormat, version)
     }
 
-    public func creditCount(_ count: Int) -> String {
-        String(format: count == 1 ? people.creditCountOne : people.creditCountMany, count)
-    }
-
-    public func suggestion(_ text: String) -> String {
-        String(format: search.suggestionFormat, text)
-    }
-
-    public func searchResultCount(_ count: Int) -> String {
-        String(format: count == 1 ? search.resultCountOne : search.resultCountMany, count)
-    }
-
-    public func searchTabEmptyTitle(_ label: String) -> String {
-        String(format: search.tabEmptyTitleFormat, label)
-    }
-
-    public func searchTabEmptyYetTitle(_ label: String) -> String {
-        String(format: search.tabEmptyYetTitleFormat, label)
-    }
-
-    public func searchPeopleMatched(_ count: Int) -> String {
-        String(format: count == 1 ? search.noMediaFoundBodyOne : search.noMediaFoundBodyMany, count)
-    }
-
     public func homeRoomHost(_ host: String, _ count: Int) -> String {
         String(format: home.roomHostFormat, host, count)
     }
@@ -1060,7 +1055,6 @@ public struct AppStrings: Sendable {
         case .pt: .portuguese
         }
     }
-
 }
 
 /// Compatibility language for non-view callers, including API errors.

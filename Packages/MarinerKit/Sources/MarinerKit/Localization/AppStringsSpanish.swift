@@ -188,7 +188,13 @@ extension AppStrings {
             title: "Géneros",
             couldNotLoad: "No se pudieron cargar los géneros",
             emptyTitle: "Aún no hay géneros",
-            emptyMessage: "Los géneros aparecen cuando tu biblioteca se enriquece."
+            emptyMessage: "Los géneros aparecen cuando tu biblioteca se enriquece.",
+            countOne: "1 género",
+            countMany: "%d géneros",
+            noItemsTitle: "No se encontraron elementos",
+            noItemsBody: "Todavía no hay nada en tu biblioteca etiquetado con este género.",
+            noMatchesTitle: "Sin coincidencias",
+            noMatchesBody: "Nada en este género coincide con tus filtros."
         ),
         people: People(
             title: "Personas",
@@ -204,7 +210,18 @@ extension AppStrings {
             writers: "Guionistas",
             creditsTitle: "Créditos",
             creditCountOne: "1 crédito",
-            creditCountMany: "%d créditos"
+            creditCountMany: "%d créditos",
+            countOne: "1 persona",
+            countMany: "%d personas",
+            roleFilter: "Rol",
+            noMatchesTitle: "Ninguna persona coincide",
+            noMatchesBody: "Prueba a quitar un filtro de rol."
+        ),
+        person: Person(
+            noCreditsTitle: "No se encontraron créditos",
+            noCreditsBody: "Esta persona no tiene medios acreditados en tu biblioteca.",
+            noMatchesTitle: "Sin coincidencias",
+            noMatchesBody: "Nada en estos créditos coincide con tus filtros."
         ),
         favorites: Favorites(
             title: "Favoritos",

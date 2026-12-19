@@ -5,7 +5,10 @@ struct PeopleView: View {
     @MarinerStrings private var strings
     let client: MarinerClient
     @Environment(SessionStore.self) private var session
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.marinerLayout) private var layout
     @State private var store = PeopleStore()
+    @State private var isListView = false
 
     private var presentation: ListStatePresentation {
         ListStatePresentation(
@@ -17,17 +20,22 @@ struct PeopleView: View {
     }
 
     var body: some View {
-        MarinerStateScrollView(isStandaloneState: presentation.isStandaloneState) {
-            content
-                .padding(.horizontal, MarinerSpacing.xl)
-                .padding(.top, MarinerSpacing.sm)
-                .padding(.bottom, 32)
+        VStack(spacing: 0) {
+            roleFilterBar
+            MarinerStateScrollView(isStandaloneState: presentation.isStandaloneState) {
+                content
+                    .padding(.horizontal, layout.density.screenMargin)
+                    .padding(.top, MarinerSpacing.xs)
+                    .padding(.bottom, 32)
+                    .marinerContentWidth()
+            }
         }
         .marinerScreenBackground()
         .marinerDetailChrome(title: strings.people.title)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItemGroup(placement: .topBarTrailing) {
                 sortMenu
+                viewToggle
             }
         }
         .task { await store.load(client: client) }
@@ -36,33 +44,81 @@ struct PeopleView: View {
         }
     }
 
-    private var sortMenu: some View {
-        Menu {
-            Section(strings.people.title) {
-                ForEach(PersonSortOption.allCases) { option in
-                    Button {
-                        Task { await store.setSort(option, client: client) }
-                    } label: {
-                        label(for: sortTitle(option), selected: store.sort == option)
+    /// Multi-select role chips stay mounted while the directory reloads so a
+    /// filter can be toggled off without waiting for the current page.
+    private var roleFilterBar: some View {
+        VStack(alignment: .leading, spacing: MarinerSpacing.sm) {
+            Text(strings.people.roleFilter)
+                .font(MarinerTypography.captionSemibold)
+                .foregroundStyle(MarinerPalette.textMuted)
+                .accessibilityAddTraits(.isHeader)
+            FlowLayout(spacing: MarinerSpacing.sm) {
+                roleChip(strings.people.allRoles, selected: store.roles.isEmpty) {
+                    Task { await store.setRoles([], client: client) }
+                }
+                ForEach(PersonRole.allCases) { role in
+                    roleChip(roleTitle(role), selected: store.roles.contains(role)) {
+                        Task { await store.toggleRole(role, client: client) }
                     }
                 }
             }
-            Section(strings.people.allRoles) {
-                ForEach(PersonRoleFilter.allCases) { option in
-                    Button {
-                        Task { await store.setRole(option, client: client) }
-                    } label: {
-                        label(for: roleTitle(option), selected: store.role == option)
-                    }
+        }
+        .padding(.horizontal, layout.density.screenMargin)
+        .padding(.top, MarinerSpacing.sm)
+        .padding(.bottom, MarinerSpacing.md)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .marinerContentWidth()
+    }
+
+    private func roleChip(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(MarinerTypography.footnoteSemibold)
+                .foregroundStyle(selected ? MarinerPalette.onPrimary : MarinerPalette.textFoam)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, MarinerSpacing.md)
+                .frame(minHeight: 44)
+                .background(
+                    Capsule().fill(selected ? MarinerPalette.accent : MarinerPalette.surfaceContainer)
+                )
+                .overlay(
+                    Capsule().stroke(
+                        selected ? MarinerPalette.accent : MarinerPalette.outlineVariant.opacity(0.6),
+                        lineWidth: layout.focus.borderWidth
+                    )
+                )
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private var sortMenu: some View {
+        Menu {
+            ForEach(PersonSortOption.allCases) { option in
+                Button {
+                    Task { await store.setSort(option, client: client) }
+                } label: {
+                    label(for: sortTitle(option), selected: store.sort == option)
                 }
             }
         } label: {
-            Label(strings.browse.sort, systemImage: "line.3.horizontal.decrease.circle")
+            Label(strings.browse.sort, systemImage: "arrow.up.arrow.down")
                 .labelStyle(.iconOnly)
                 .frame(minWidth: 44, minHeight: 44)
         }
-        .accessibilityLabel(strings.people.title)
+        .accessibilityLabel(strings.browse.sort)
         .disabled(store.isLoading)
+    }
+
+    private var viewToggle: some View {
+        Button {
+            isListView.toggle()
+        } label: {
+            Image(systemName: isListView ? "square.grid.2x2" : "list.bullet")
+                .frame(minWidth: 44, minHeight: 44)
+        }
+        .accessibilityLabel(isListView ? strings.browse.gridView : strings.browse.listView)
     }
 
     @ViewBuilder
@@ -82,9 +138,8 @@ struct PeopleView: View {
         }
     }
 
-    private func roleTitle(_ option: PersonRoleFilter) -> String {
-        switch option {
-        case .all: strings.people.allRoles
+    private func roleTitle(_ role: PersonRole) -> String {
+        switch role {
         case .actor: strings.people.actors
         case .director: strings.people.directors
         case .writer: strings.people.writers
@@ -104,10 +159,19 @@ struct PeopleView: View {
                 action: { Task { await store.load(client: client) } }
             )
         case .empty:
-            MarinerMessageView(
-                title: strings.people.emptyTitle,
-                message: strings.people.emptyMessage
-            )
+            if store.isFiltered {
+                MarinerMessageView(
+                    title: strings.people.noMatchesTitle,
+                    message: strings.people.noMatchesBody,
+                    actionTitle: strings.browse.clearAll,
+                    action: { Task { await store.setRoles([], client: client) } }
+                )
+            } else {
+                MarinerMessageView(
+                    title: strings.people.emptyTitle,
+                    message: strings.people.emptyMessage
+                )
+            }
         case .populated:
             populatedContent
         }
@@ -115,18 +179,49 @@ struct PeopleView: View {
 
     @ViewBuilder
     private var populatedContent: some View {
-        if let error = store.errorMessage {
-            MarinerInlineErrorView(message: error) {
-                Task { await store.load(client: client) }
-            }
-        }
-        LazyVStack(spacing: 8) {
-            ForEach(store.people) { person in
-                NavigationLink(value: AppRoute.person(id: person.id, name: person.name)) {
-                    PersonRowView(person: person, client: client)
+        VStack(alignment: .leading, spacing: layout.density.rowSpacing) {
+            HStack {
+                Text(strings.peopleCount(store.total))
+                    .font(.caption)
+                    .foregroundStyle(MarinerPalette.textMuted)
+                Spacer()
+                if store.isLoading {
+                    ProgressView()
+                        .controlSize(.small)
+                        .tint(MarinerPalette.accent)
                 }
-                .buttonStyle(.plain)
             }
+
+            if let error = store.errorMessage {
+                MarinerInlineErrorView(message: error) {
+                    Task { await store.load(client: client) }
+                }
+            }
+
+            if isListView {
+                LazyVStack(spacing: layout.density.rowSpacing) {
+                    ForEach(store.people) { person in
+                        NavigationLink(value: AppRoute.person(id: person.id, name: person.name)) {
+                            PersonListRowView(person: person, client: client)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            } else {
+                LazyVGrid(
+                    columns: layout.personColumns(at: typeSize),
+                    alignment: .leading,
+                    spacing: layout.density.gridSpacing
+                ) {
+                    ForEach(store.people) { person in
+                        NavigationLink(value: AppRoute.person(id: person.id, name: person.name)) {
+                            PersonGridCardView(person: person, client: client)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+
             if let error = store.loadMoreError {
                 MarinerInlineErrorView(message: error) {
                     Task { await store.loadMore(client: client) }
@@ -135,9 +230,9 @@ struct PeopleView: View {
                 LoadMoreButton(isLoading: store.isLoadingMore) {
                     Task { await store.loadMore(client: client) }
                 }
+                .frame(maxWidth: .infinity)
                 .padding(.top, 6)
             }
         }
     }
 }
-

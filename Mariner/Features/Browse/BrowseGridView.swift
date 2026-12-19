@@ -21,8 +21,8 @@ struct BrowseGridView<Header: View>: View {
     let onDelete: (() -> Void)?
     let header: Header
     let showsHeader: Bool
-    let emptyTitle: String?
-    let emptyMessage: String?
+    private let emptyTitleOverride: String?
+    private let emptyMessageOverride: String?
     @Environment(SessionStore.self) private var session
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.marinerLayout) private var layout
@@ -51,8 +51,8 @@ struct BrowseGridView<Header: View>: View {
         self.countStyle = countStyle
         self.onRemoveEntry = onRemoveEntry
         self.onDelete = onDelete
-        self.emptyTitle = emptyTitle
-        self.emptyMessage = emptyMessage
+        self.emptyTitleOverride = emptyTitle
+        self.emptyMessageOverride = emptyMessage
         self.header = header()
         self.showsHeader = showsHeader
         _store = State(initialValue: BrowseStore(
@@ -194,12 +194,28 @@ struct BrowseGridView<Header: View>: View {
             )
         case .empty:
             MarinerMessageView(
-                title: emptyTitle ?? strings.browse.nothingTitle,
-                message: emptyMessage ?? strings.browse.nothingMessage
+                title: emptyTitle,
+                message: emptyMessage
             )
         case .populated:
             populatedContent
         }
+    }
+
+    private var emptyTitle: String {
+        if let emptyTitleOverride { return emptyTitleOverride }
+        if case .genre = scope {
+            return store.filter.isEmpty ? strings.genres.noItemsTitle : strings.genres.noMatchesTitle
+        }
+        return strings.browse.nothingTitle
+    }
+
+    private var emptyMessage: String {
+        if let emptyMessageOverride { return emptyMessageOverride }
+        if case .genre = scope {
+            return store.filter.isEmpty ? strings.genres.noItemsBody : strings.genres.noMatchesBody
+        }
+        return strings.browse.nothingMessage
     }
 
     @ViewBuilder
