@@ -252,6 +252,7 @@ extension AppStrings {
         public let devicesEmpty: String
         public let revokingDevice: String
         public let deviceActionsFormat: String
+        public let help: String
     }
 
     public struct Player: Sendable {

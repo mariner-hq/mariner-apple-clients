@@ -186,7 +186,8 @@ extension AppStrings {
         donate: "Donar",
         smartPlaylists: "Listas inteligentes",
         downloads: "Descargas",
-        parties: "Fiestas de visionado"
+        parties: "Fiestas de visionado",
+        shellMenu: "Más acciones"
     )
 
     static let spanishSearch = Search(
@@ -397,16 +398,23 @@ extension AppStrings {
     )
 
     static let spanishTour = Tour(
-        title: "Bienvenido a Mariner",
-        step1Title: "Tu servidor, tu biblioteca",
-        step1Body: "Mariner lee las carpetas de tu propio hardware y reúne tus películas, series y música en un solo lugar.",
-        step2Title: "Retoma donde lo dejaste",
-        step2Body: "Inicio recuerda lo que estabas viendo y sugiere qué viene después.",
-        step3Title: "Hazlo tuyo",
-        step3Body: "Elige un tema de paleta y un idioma en Cuenta cuando quieras.",
+        title: "Visita rápida",
+        step1Title: "Te damos la bienvenida a Mariner",
+        step1Body: "Inicio mantiene al frente tu próximo episodio o la película que dejaste a medias. Cuando estés al día, busca una recomendación diaria.",
+        step2Title: "Explora películas y series",
+        step2Body: "Cambia entre Películas y Series en la barra superior. Si tienes varias bibliotecas, usa Filtros para acotar la lista.",
+        step3Title: "Encuentra un título en todas las bibliotecas",
+        step3Body: "Abre Buscar en la barra superior o pulsa Ctrl+K (⌘K en Mac). Busca por título, nombre de una persona o palabras de la sinopsis.",
+        step4Title: "Comparte una noche de cine",
+        step4Body: "Elige Ver juntos en un título e invita a alguien de tu servidor. Cuando el anfitrión pausa, la película se pausa para todos.",
+        step5Title: "Hazlo tuyo",
+        step5Body: "Abre tu menú de avatar para editar tu perfil, activar Lectura fácil o repetir esta visita desde Ayuda.",
         next: "Siguiente",
-        skip: "Omitir",
-        done: "Listo"
+        back: "Atrás",
+        skip: "Saltar visita",
+        done: "Entendido",
+        stepOfFormat: "%d de %d",
+        saveError: "No se pudo guardar tu progreso; inténtalo de nuevo."
     )
 
     static let spanishSmartPlaylists = SmartPlaylists(
@@ -485,6 +493,8 @@ extension AppStrings {
         sharedSubtitlesNone: "No hay subtítulos de imagen integrados disponibles para este título.",
         sharedSubtitlesClear: "Desactivar los subtítulos incrustados para todos",
         speedNote: "La velocidad de reproducción es normal para todos en una sesión de ver juntos.",
-        qualityNote: "La calidad es compartida por toda la sesión y no se puede cambiar para un solo espectador."
+        qualityNote: "La calidad es compartida por toda la sesión y no se puede cambiar para un solo espectador.",
+        partyActiveLabel: "Ver juntos",
+        activeLiveCountFormat: "%d en directo"
     )
 }

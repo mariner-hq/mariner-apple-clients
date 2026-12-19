@@ -186,7 +186,8 @@ extension AppStrings {
         donate: "Spenden",
         smartPlaylists: "Intelligente Playlists",
         downloads: "Downloads",
-        parties: "Watch-Partys"
+        parties: "Watch-Partys",
+        shellMenu: "Weitere Aktionen"
     )
 
     static let germanSearch = Search(
@@ -397,16 +398,23 @@ extension AppStrings {
     )
 
     static let germanTour = Tour(
-        title: "Willkommen bei Mariner",
-        step1Title: "Dein Server, deine Mediathek",
-        step1Body: "Mariner liest die Ordner auf deiner eigenen Hardware und bündelt deine Filme, Serien und Musik an einem Ort.",
-        step2Title: "Weiterschauen, wo du aufgehört hast",
-        step2Body: "Die Startseite erinnert sich an deine letzte Wiedergabe und schlägt vor, was als Nächstes kommt.",
-        step3Title: "Mach es zu deinem",
-        step3Body: "Wähle in Konto jederzeit ein Palettenthema und eine Sprache.",
+        title: "Kurztour",
+        step1Title: "Willkommen bei Mariner",
+        step1Body: "Die Startseite hält deine nächste Folge oder deinen angefangenen Film vorn. Wenn du auf dem neuesten Stand bist, schau nach einer täglichen Empfehlung.",
+        step2Title: "Filme und Serien durchsuchen",
+        step2Body: "Wechsle in der oberen Leiste zwischen Filmen und Serien. Wenn du mehrere Mediatheken hast, grenze die Liste mit Filtern ein.",
+        step3Title: "Einen Titel über Mediatheken hinweg finden",
+        step3Body: "Öffne die Suche in der oberen Leiste oder drücke Strg+K (⌘K auf dem Mac). Suche nach Titel, Namen einer Person oder Wörtern aus der Beschreibung.",
+        step4Title: "Filmabend teilen",
+        step4Body: "Wähle bei einem Titel „Zusammen schauen“ und lade jemanden auf deinem Server ein. Wenn der Host pausiert, pausiert der Film für alle.",
+        step5Title: "Mach es zu deinem",
+        step5Body: "Öffne dein Avatarmenü, um dein Profil zu bearbeiten, „Leichtes Lesen“ zu aktivieren oder diese Tour über „Hilfe“ erneut anzusehen.",
         next: "Weiter",
-        skip: "Überspringen",
-        done: "Fertig"
+        back: "Zurück",
+        skip: "Tour überspringen",
+        done: "Verstanden",
+        stepOfFormat: "%d von %d",
+        saveError: "Dein Fortschritt konnte nicht gespeichert werden. Versuche es erneut."
     )
 
     static let germanSmartPlaylists = SmartPlaylists(
@@ -485,6 +493,8 @@ extension AppStrings {
         sharedSubtitlesNone: "Für diesen Titel sind keine eingebetteten Bilduntertitel verfügbar.",
         sharedSubtitlesClear: "Eingebrannte Untertitel für alle ausschalten",
         speedNote: "Die Wiedergabegeschwindigkeit bleibt für alle in einer Party auf normaler Geschwindigkeit.",
-        qualityNote: "Die Qualität gilt für die ganze Party und kann nicht für einzelne Zuschauer geändert werden."
+        qualityNote: "Die Qualität gilt für die ganze Party und kann nicht für einzelne Zuschauer geändert werden.",
+        partyActiveLabel: "Zusammen schauen",
+        activeLiveCountFormat: "%d live"
     )
 }

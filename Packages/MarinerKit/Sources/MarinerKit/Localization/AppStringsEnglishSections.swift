@@ -186,7 +186,8 @@ extension AppStrings {
         donate: "Donate",
         smartPlaylists: "Smart playlists",
         downloads: "Downloads",
-        parties: "Watch parties"
+        parties: "Watch parties",
+        shellMenu: "More actions"
     )
 
     static let englishSearch = Search(
@@ -397,16 +398,23 @@ extension AppStrings {
     )
 
     static let englishTour = Tour(
-        title: "Welcome to Mariner",
-        step1Title: "Your server, your library",
-        step1Body: "Mariner reads the folders on your own hardware and keeps your movies, shows and music in one place.",
-        step2Title: "Pick up where you left off",
-        step2Body: "Home remembers what you were watching and suggests what comes next.",
-        step3Title: "Make it yours",
-        step3Body: "Choose a server palette theme and interface language in Account whenever you like.",
+        title: "Quick tour",
+        step1Title: "Welcome to Mariner",
+        step1Body: "Home keeps your next episode or unfinished movie up front. When you’re caught up, look for a daily pick.",
+        step2Title: "Browse Movies and TV",
+        step2Body: "Switch between Movies and TV in the top bar. If you have several libraries, use Filters to narrow the list.",
+        step3Title: "Find a title across libraries",
+        step3Body: "Open Search from the top bar or press Ctrl+K (⌘K on Mac). Search by title, a person’s name or words from the description.",
+        step4Title: "Share a movie night",
+        step4Body: "Choose Watch together on a title and invite someone on your server. When the host pauses, the movie pauses for everyone.",
+        step5Title: "Make it yours",
+        step5Body: "Open your avatar menu to edit your profile, turn on Easy Reading or replay this tour from Help.",
         next: "Next",
-        skip: "Skip",
-        done: "Done"
+        back: "Back",
+        skip: "Skip tour",
+        done: "Got it",
+        stepOfFormat: "%d of %d",
+        saveError: "Couldn't save your progress. Try again."
     )
 
     static let englishSmartPlaylists = SmartPlaylists(
@@ -485,6 +493,8 @@ extension AppStrings {
         sharedSubtitlesNone: "No embedded image subtitles are available for this title.",
         sharedSubtitlesClear: "Turn off embedded subtitles for everyone",
         speedNote: "Playback speed stays at normal speed for everyone in a watch party.",
-        qualityNote: "Quality is shared for the whole watch party and cannot be changed for one viewer."
+        qualityNote: "Quality is shared for the whole watch party and cannot be changed for one viewer.",
+        partyActiveLabel: "Watch together",
+        activeLiveCountFormat: "%d live"
     )
 }

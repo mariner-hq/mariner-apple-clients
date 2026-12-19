@@ -186,7 +186,8 @@ extension AppStrings {
         donate: "Faire un don",
         smartPlaylists: "Listes intelligentes",
         downloads: "Téléchargements",
-        parties: "Soirées cinéma"
+        parties: "Soirées cinéma",
+        shellMenu: "Plus d'actions"
     )
 
     static let frenchSearch = Search(
@@ -397,16 +398,23 @@ extension AppStrings {
     )
 
     static let frenchTour = Tour(
-        title: "Bienvenue sur Mariner",
-        step1Title: "Votre serveur, votre bibliothèque",
-        step1Body: "Mariner lit les dossiers sur votre propre matériel et réunit vos films, séries et musiques au même endroit.",
-        step2Title: "Reprenez là où vous en étiez",
-        step2Body: "L'accueil se souvient de ce que vous regardiez et suggère la suite.",
-        step3Title: "Personnalisez-le",
-        step3Body: "Choisissez un thème de palette et une langue dans Compte quand vous voulez.",
+        title: "Visite rapide",
+        step1Title: "Bienvenue dans Mariner",
+        step1Body: "L'accueil met en avant votre prochain épisode ou le film que vous n'avez pas terminé. Quand vous êtes à jour, guettez la sélection du jour.",
+        step2Title: "Parcourir films et séries",
+        step2Body: "Basculez entre Films et Séries dans la barre supérieure. Si vous avez plusieurs bibliothèques, utilisez les Filtres pour affiner la liste.",
+        step3Title: "Trouver un titre dans toutes les bibliothèques",
+        step3Body: "Ouvrez la Recherche depuis la barre supérieure ou appuyez sur Ctrl+K (⌘K sur Mac). Recherchez par titre, nom de personne ou mots du synopsis.",
+        step4Title: "Organiser une soirée cinéma",
+        step4Body: "Choisissez « Regarder ensemble » sur un titre et invitez quelqu'un de votre serveur. Quand l'hôte met en pause, le film se met en pause pour tout le monde.",
+        step5Title: "Personnalisez votre expérience",
+        step5Body: "Ouvrez le menu de votre avatar pour modifier votre profil, activer la Lecture facile ou rejouer cette visite depuis l'Aide.",
         next: "Suivant",
-        skip: "Passer",
-        done: "Terminé"
+        back: "Retour",
+        skip: "Passer la visite",
+        done: "Compris",
+        stepOfFormat: "%d sur %d",
+        saveError: "Impossible d'enregistrer votre progression. Réessayez."
     )
 
     static let frenchSmartPlaylists = SmartPlaylists(
@@ -485,6 +493,8 @@ extension AppStrings {
         sharedSubtitlesNone: "Aucun sous-titre image intégré n'est disponible pour ce titre.",
         sharedSubtitlesClear: "Désactiver les sous-titres incrustés pour tout le monde",
         speedNote: "La vitesse de lecture reste normale pour tout le monde pendant une séance.",
-        qualityNote: "La qualité est partagée par toute la séance et ne peut pas être modifiée pour un seul spectateur."
+        qualityNote: "La qualité est partagée par toute la séance et ne peut pas être modifiée pour un seul spectateur.",
+        partyActiveLabel: "Regarder ensemble",
+        activeLiveCountFormat: "%d en direct"
     )
 }

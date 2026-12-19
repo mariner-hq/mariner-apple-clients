@@ -250,7 +250,8 @@ extension AppStrings {
         lastActive: "Última actividad",
         devicesEmpty: "Aún no hay dispositivos.",
         revokingDevice: "Cerrando sesión…",
-        deviceActionsFormat: "Acciones del dispositivo %@"
+        deviceActionsFormat: "Acciones del dispositivo %@",
+        help: "Ayuda"
     )
 
     static let spanishPlayer = Player(

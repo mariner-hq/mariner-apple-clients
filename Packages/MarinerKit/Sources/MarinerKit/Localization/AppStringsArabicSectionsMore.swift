@@ -250,7 +250,8 @@ extension AppStrings {
         lastActive: "آخر نشاط",
         devicesEmpty: "لا توجد أجهزة بعد.",
         revokingDevice: "جارٍ تسجيل الخروج…",
-        deviceActionsFormat: "إجراءات الجهاز %@"
+        deviceActionsFormat: "إجراءات الجهاز %@",
+        help: "المساعدة"
     )
 
     static let arabicPlayer = Player(
