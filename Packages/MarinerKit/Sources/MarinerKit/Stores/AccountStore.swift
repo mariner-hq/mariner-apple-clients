@@ -97,8 +97,9 @@ public final class AccountStore {
         return false
     }
 
-    /// Returns true when the PIN was accepted. Incorrect/absent PINs surface a
-    /// localized alert message without expiring the session.
+    /// Returns true when the PIN was accepted. A confirmed wrong PIN surfaces
+    /// the localized alert message without expiring the session; validation
+    /// and server errors keep their own text.
     public func unlockRestrictedContent(pin: String, client: MarinerClient) async -> Bool {
         let code = pin.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !code.isEmpty, !isUnlockingPin else { return false }
@@ -110,7 +111,9 @@ public final class AccountStore {
             do {
                 try await client.overridePin(code)
             } catch let error as MarinerError {
-                if case let .server(status, _, _) = error, status == 401 || status == 422 {
+                // Only a confirmed wrong-PIN 401 maps to the localized PIN
+                // message; auth/me validation errors keep their own text.
+                if case let .server(status, _, _) = error, status == 401 {
                     throw PinRejected()
                 }
                 throw error

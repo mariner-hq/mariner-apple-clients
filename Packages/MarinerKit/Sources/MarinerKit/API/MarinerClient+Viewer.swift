@@ -20,12 +20,21 @@ extension MarinerClient {
     }
 
     /// `POST /api/v1/auth/pin-override` -- lifts the account's content
-    /// restriction for this session. A wrong PIN returns 401 and must not be
-    /// treated as session expiry, so it is mapped as a credentials error.
+    /// restriction for this session.
+    ///
+    /// A 401 is ambiguous: it means either an incorrect PIN or an expired
+    /// session. Resolve it once with `GET /api/v1/auth/me` and never replay
+    /// the PIN. Only a confirmed expired session maps to `.unauthorized`; a
+    /// valid session keeps the credential rejection so the screen reports the
+    /// wrong PIN without signing out.
     public func overridePin(_ pin: String) async throws {
         let body = try encodeBody(PinOverrideBody(pin: pin))
         let request = try makeRequest(endpoint: .pinOverride, body: body)
-        _ = try await perform(request, unauthorizedContext: .credentials)
+        do {
+            _ = try await perform(request, unauthorizedContext: .credentials)
+        } catch let rejection as MarinerError {
+            throw try await validatedCredentialRejection(rejection)
+        }
     }
 
     /// `PUT /api/v1/me/profile` -- updates the viewer's display name while
@@ -56,13 +65,21 @@ extension MarinerClient {
                 unauthorizedContext: .credentials
             ).value
         } catch let rejection as MarinerError {
-            guard case let .server(status, _, _) = rejection, status == 401 else {
-                throw rejection
-            }
-            // Propagate expiry, cancellation and inconclusive validation errors.
-            _ = try await me()
-            throw rejection
+            throw try await validatedCredentialRejection(rejection)
         }
+    }
+
+    /// A credential endpoint 401 can mean a rejected credential or an expired
+    /// session. Confirm the session with one `GET /api/v1/auth/me` call and
+    /// propagate expiry, cancellation and validation failures unchanged.
+    private func validatedCredentialRejection(
+        _ rejection: MarinerError
+    ) async throws -> MarinerError {
+        guard case let .server(status, _, _) = rejection, status == 401 else {
+            return rejection
+        }
+        _ = try await me()
+        return rejection
     }
 
     /// `GET /api/v1/me/devices` -- the viewer's grouped client installations.

@@ -233,7 +233,7 @@ struct FeatureClientTests {
             log.append(request)
             let path = request.url?.path ?? ""
             if path == "/api/v1/me/profile" { return .init(json: userJSON) }
-            if path == "/api/v1/me/password" { return .init(json: #"{"status":"password_changed"}"#) }
+            if path == "/api/v1/me/password" { return .init(json: viewerPasswordChangedJSON) }
             if path == "/api/v1/me/stats" {
                 return .init(json: #"{"total_watched_seconds":5400,"total_completed_items":3,"total_plays":4,"monthly":[{"month":"2026-11","watched_seconds":3600}]}"#)
             }
@@ -242,8 +242,9 @@ struct FeatureClientTests {
             }
             if path == "/api/v1/me/devices/d1/revoke" { return .init(status: 204, headers: [:], body: Data()) }
             if path == "/api/v1/auth/pin-override" {
-                return .init(status: 401, json: #"{"code":"unauthorized","message":"incorrect PIN"}"#)
+                return .init(status: 401, json: viewerIncorrectPinJSON)
             }
+            if path == "/api/v1/auth/me" { return .init(json: viewerMeJSON) }
             return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
         }
         defer { stub.invalidate() }
@@ -283,19 +284,23 @@ struct FeatureClientTests {
                 Issue.record("expected credential-style server error, got \(error)")
             }
         }
+        #expect(log.requests.filter { $0.url?.path == "/api/v1/auth/pin-override" }.count == 1)
+        #expect(log.requests.suffix(2).compactMap { $0.url?.path } == [
+            "/api/v1/auth/pin-override",
+            "/api/v1/auth/me",
+        ])
     }
 
     @Test("wrong current password stays a credential rejection after session validation")
     func wrongCurrentPassword() async throws {
         let log = RequestLog()
-        let meJSON = #"{"id":"u1","username":"nour","is_admin":false,"created_at":1,"updated_at":2,"profile":{"id":"p1","display_name":"Nour","kind":"standard","created_at":1,"updated_at":2}}"#
         let stub = StubSession { request in
             log.append(request)
             switch request.url?.path {
             case "/api/v1/me/password":
                 return .init(status: 401, json: #"{"code":"unauthorized","message":"invalid username or password"}"#)
             case "/api/v1/auth/me":
-                return .init(json: meJSON)
+                return .init(json: viewerMeJSON)
             default:
                 return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
             }
@@ -397,6 +402,188 @@ struct FeatureClientTests {
         #expect(log.requests.compactMap { $0.url?.path } == [
             "/api/v1/me/password",
             "/api/v1/me/password",
+        ])
+    }
+
+    @Test("wrong PIN stays a credential rejection after one session validation without replay")
+    func wrongPin() async throws {
+        let log = RequestLog()
+        let stub = StubSession { request in
+            log.append(request)
+            switch request.url?.path {
+            case "/api/v1/auth/pin-override":
+                return .init(status: 401, json: viewerIncorrectPinJSON)
+            case "/api/v1/auth/me":
+                return .init(json: viewerMeJSON)
+            default:
+                return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+            }
+        }
+        defer { stub.invalidate() }
+        let client = MarinerClient(baseURL: baseURL, token: "session-token", session: stub.session)
+        do {
+            try await client.overridePin("9999")
+            Issue.record("expected wrong PIN to throw")
+        } catch let error as MarinerError {
+            #expect(error == .server(status: 401, code: "unauthorized", message: "incorrect PIN"))
+            #expect(!error.isUnauthorized)
+        }
+        #expect(log.requests.compactMap { $0.url?.path } == [
+            "/api/v1/auth/pin-override",
+            "/api/v1/auth/me",
+        ])
+        let pinRequest = try #require(log.requests.first)
+        #expect(pinRequest.httpMethod == "POST")
+        let pinBody = try #require(
+            JSONSerialization.jsonObject(with: requestBodyData(pinRequest)) as? [String: Any]
+        )
+        #expect(pinBody["pin"] as? String == "9999")
+        let validation = try #require(log.requests.last)
+        #expect(validation.httpMethod == "GET")
+        #expect(validation.value(forHTTPHeaderField: "Authorization") == "Bearer session-token")
+        #expect(requestBodyData(validation).isEmpty)
+    }
+
+    @Test("expired bearer on PIN override maps to unauthorized after one session validation")
+    func expiredBearerOnPinOverride() async throws {
+        let log = RequestLog()
+        let stub = StubSession { request in
+            log.append(request)
+            switch request.url?.path {
+            case "/api/v1/auth/pin-override", "/api/v1/auth/me":
+                return .init(status: 401, json: viewerUnauthorizedJSON)
+            default:
+                return .init(status: 404, json: viewerMissingJSON)
+            }
+        }
+        defer { stub.invalidate() }
+        let client = MarinerClient(baseURL: baseURL, token: "expired-token", session: stub.session)
+        await #expect(throws: MarinerError.unauthorized) {
+            try await client.overridePin("9999")
+        }
+        #expect(log.requests.compactMap { $0.url?.path } == [
+            "/api/v1/auth/pin-override",
+            "/api/v1/auth/me",
+        ])
+        let validation = try #require(log.requests.last)
+        #expect(validation.httpMethod == "GET")
+        #expect(validation.value(forHTTPHeaderField: "Authorization") == "Bearer expired-token")
+    }
+
+    @Test("PIN override propagates validation errors and connectivity failures")
+    func pinOverrideValidationFailures() async throws {
+        let log = RequestLog()
+        let stub = StubSession { request in
+            log.append(request)
+            switch request.url?.path {
+            case "/api/v1/auth/pin-override":
+                return .init(status: 401, json: viewerIncorrectPinJSON)
+            case "/api/v1/auth/me":
+                return .init(
+                    status: 422,
+                    json: #"{"code":"unprocessable_entity","message":"profile validation failed"}"#
+                )
+            default:
+                return .init(status: 404, json: viewerMissingJSON)
+            }
+        }
+        defer { stub.invalidate() }
+        let client = MarinerClient(baseURL: baseURL, token: "session-token", session: stub.session)
+        await #expect(throws: MarinerError.server(
+            status: 422,
+            code: "unprocessable_entity",
+            message: "profile validation failed"
+        )) {
+            try await client.overridePin("9999")
+        }
+
+        stub.setHandler { request in
+            log.append(request)
+            switch request.url?.path {
+            case "/api/v1/auth/pin-override":
+                return .init(status: 401, json: viewerIncorrectPinJSON)
+            case "/api/v1/auth/me":
+                throw URLError(.notConnectedToInternet)
+            default:
+                return .init(status: 404, json: viewerMissingJSON)
+            }
+        }
+        await #expect(throws: MarinerError.transport(AppLanguage.strings.errors.transportOffline)) {
+            try await client.overridePin("9999")
+        }
+        #expect(log.requests.compactMap { $0.url?.path } == [
+            "/api/v1/auth/pin-override",
+            "/api/v1/auth/me",
+            "/api/v1/auth/pin-override",
+            "/api/v1/auth/me",
+        ])
+    }
+
+    @Test("cancelling PIN session validation propagates cancellation without replaying the PIN")
+    func pinOverrideValidationCancellation() async throws {
+        let log = RequestLog()
+        let barrier = ResponseBarrier()
+        let stub = StubSession { request in
+            log.append(request)
+            switch request.url?.path {
+            case "/api/v1/auth/pin-override":
+                return .init(status: 401, json: viewerIncorrectPinJSON)
+            case "/api/v1/auth/me":
+                return barrier.hold(.init(json: viewerMeJSON))
+            default:
+                return .init(status: 404, json: viewerMissingJSON)
+            }
+        }
+        defer { stub.invalidate() }
+        let client = MarinerClient(baseURL: baseURL, token: "session-token", session: stub.session)
+        let request = Task { try await client.overridePin("9999") }
+        await barrier.waitForRequest()
+        request.cancel()
+        barrier.release()
+        await #expect(throws: CancellationError.self) {
+            try await request.value
+        }
+        #expect(log.requests.compactMap { $0.url?.path } == [
+            "/api/v1/auth/pin-override",
+            "/api/v1/auth/me",
+        ])
+        #expect(log.requests.filter { $0.url?.path == "/api/v1/auth/pin-override" }.count == 1)
+    }
+
+    @Test("non-401 PIN failures never trigger session validation")
+    func pinOverrideNonUnauthorizedFailures() async throws {
+        let log = RequestLog()
+        let message = "this account has no content restriction to lift"
+        let stub = StubSession { request in
+            log.append(request)
+            return .init(
+                status: 422,
+                json: #"{"code":"unprocessable_entity","message":"\#(message)"}"#
+            )
+        }
+        defer { stub.invalidate() }
+        let client = MarinerClient(baseURL: baseURL, token: "session-token", session: stub.session)
+        do {
+            try await client.overridePin("1234")
+            Issue.record("expected unconfigured PIN to throw")
+        } catch let error as MarinerError {
+            #expect(error == .server(status: 422, code: "unprocessable_entity", message: message))
+        }
+
+        stub.setHandler { request in
+            log.append(request)
+            return .init(
+                status: 429,
+                headers: ["Retry-After": "5"],
+                json: #"{"code":"rate_limited","message":"slow down"}"#
+            )
+        }
+        await #expect(throws: MarinerError.rateLimited(retryAfterSeconds: 5)) {
+            try await client.overridePin("1234")
+        }
+        #expect(log.requests.compactMap { $0.url?.path } == [
+            "/api/v1/auth/pin-override",
+            "/api/v1/auth/pin-override",
         ])
     }
 

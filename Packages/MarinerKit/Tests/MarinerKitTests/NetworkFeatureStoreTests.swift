@@ -298,13 +298,14 @@ struct FeatureStoreTests {
                 return .init(json: #"{"total_watched_seconds":60,"total_completed_items":1,"total_plays":2,"monthly":[]}"#)
             }
             if path == "/api/v1/me/profile" { return .init(json: profileJSON) }
-            if path == "/api/v1/me/password" { return .init(json: #"{"status":"password_changed"}"#) }
+            if path == "/api/v1/me/password" { return .init(json: viewerPasswordChangedJSON) }
+            if path == "/api/v1/auth/me" { return .init(json: viewerMeJSON) }
             if path == "/api/v1/auth/pin-override" {
                 let body = (try? JSONSerialization.jsonObject(with: requestBodyData(request))) as? [String: Any]
                 if body?["pin"] as? String == "1234" {
                     return .init(status: 200, headers: [:], body: Data())
                 }
-                return .init(status: 401, json: #"{"code":"unauthorized","message":"incorrect PIN"}"#)
+                return .init(status: 401, json: viewerIncorrectPinJSON)
             }
             return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
         }
@@ -334,13 +335,12 @@ struct FeatureStoreTests {
 
     @Test("AccountStore rejects a wrong current password without expiring the session")
     func accountPasswordFailures() async throws {
-        let meJSON = #"{"id":"u1","username":"nour","is_admin":false,"created_at":1,"updated_at":2,"profile":{"id":"p1","display_name":"Nour","kind":"standard","created_at":1,"updated_at":2}}"#
         let stub = StubSession { request in
             switch request.url?.path {
             case "/api/v1/me/password":
                 return .init(status: 401, json: #"{"code":"unauthorized","message":"invalid username or password"}"#)
             case "/api/v1/auth/me":
-                return .init(json: meJSON)
+                return .init(json: viewerMeJSON)
             default:
                 return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
             }
