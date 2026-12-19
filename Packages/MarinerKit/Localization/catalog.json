@@ -1173,6 +1173,94 @@
               [
                 "joinWatchingFormat",
                 "Join (%d watching)"
+              ],
+              [
+                "synced",
+                "Synced"
+              ],
+              [
+                "cancel",
+                "Not now"
+              ],
+              [
+                "leaveConfirmTitle",
+                "Leave the party?"
+              ],
+              [
+                "leaveConfirmBody",
+                "You'll stop watching with the others. The party continues without you."
+              ],
+              [
+                "leaving",
+                "Leaving..."
+              ],
+              [
+                "leaveParty",
+                "Leave the watch-together session"
+              ],
+              [
+                "notAMember",
+                "You're no longer in this party"
+              ],
+              [
+                "streamFailed",
+                "The stream failed and the party ended"
+              ],
+              [
+                "chatOpen",
+                "Open party chat"
+              ],
+              [
+                "chatOpenUnreadFormat",
+                "Open party chat (%d new)"
+              ],
+              [
+                "chatReactedLineFormat",
+                "%@ reacted %@"
+              ],
+              [
+                "chatReactWithFormat",
+                "React with %@"
+              ],
+              [
+                "chatPreviewFormat",
+                "%@: %@"
+              ],
+              [
+                "chatSendFailed",
+                "Couldn't send. Try again"
+              ],
+              [
+                "chatEmptyRoom",
+                "No messages yet. React or say hi!"
+              ],
+              [
+                "sharedSubtitlesNote",
+                "Embedded image subtitles are burned into the shared stream for everyone. Changing them restarts the stream at the current position."
+              ],
+              [
+                "sharedSubtitlesUpdating",
+                "Updating shared subtitles..."
+              ],
+              [
+                "sharedSubtitlesFailed",
+                "Couldn't update shared subtitles. Try again"
+              ],
+              [
+                "sharedSubtitlesNone",
+                "No embedded image subtitles are available for this title."
+              ],
+              [
+                "sharedSubtitlesClear",
+                "Turn off embedded subtitles for everyone"
+              ],
+              [
+                "speedNote",
+                "Playback speed stays at normal speed for everyone in a watch party."
+              ],
+              [
+                "qualityNote",
+                "Quality is shared for the whole watch party and cannot be changed for one viewer."
               ]
             ]
           }
@@ -3340,6 +3428,94 @@
               [
                 "joinWatchingFormat",
                 "Rejoindre (%d spectateurs)"
+              ],
+              [
+                "synced",
+                "Synchronisé"
+              ],
+              [
+                "cancel",
+                "Pas maintenant"
+              ],
+              [
+                "leaveConfirmTitle",
+                "Quitter la séance ?"
+              ],
+              [
+                "leaveConfirmBody",
+                "Vous arrêterez de regarder avec les autres. La séance continue sans vous."
+              ],
+              [
+                "leaving",
+                "Départ..."
+              ],
+              [
+                "leaveParty",
+                "Quitter la séance de visionnage commune"
+              ],
+              [
+                "notAMember",
+                "Vous ne faites plus partie de cette séance"
+              ],
+              [
+                "streamFailed",
+                "Le flux a échoué et la séance est terminée"
+              ],
+              [
+                "chatOpen",
+                "Ouvrir le chat de la séance"
+              ],
+              [
+                "chatOpenUnreadFormat",
+                "Ouvrir le chat de la séance (%d nouveaux)"
+              ],
+              [
+                "chatReactedLineFormat",
+                "%@ a réagi avec %@"
+              ],
+              [
+                "chatReactWithFormat",
+                "Réagir avec %@"
+              ],
+              [
+                "chatPreviewFormat",
+                "%@ : %@"
+              ],
+              [
+                "chatSendFailed",
+                "Impossible d'envoyer. Réessayez"
+              ],
+              [
+                "chatEmptyRoom",
+                "Aucun message pour l'instant. Réagissez ou dites bonjour !"
+              ],
+              [
+                "sharedSubtitlesNote",
+                "Les sous-titres image intégrés sont incrustés dans le flux partagé pour tout le monde. Les modifier redémarre le flux à la position actuelle."
+              ],
+              [
+                "sharedSubtitlesUpdating",
+                "Mise à jour des sous-titres partagés..."
+              ],
+              [
+                "sharedSubtitlesFailed",
+                "Impossible de mettre à jour les sous-titres partagés. Réessayez"
+              ],
+              [
+                "sharedSubtitlesNone",
+                "Aucun sous-titre image intégré n'est disponible pour ce titre."
+              ],
+              [
+                "sharedSubtitlesClear",
+                "Désactiver les sous-titres incrustés pour tout le monde"
+              ],
+              [
+                "speedNote",
+                "La vitesse de lecture reste normale pour tout le monde pendant une séance."
+              ],
+              [
+                "qualityNote",
+                "La qualité est partagée par toute la séance et ne peut pas être modifiée pour un seul spectateur."
               ]
             ]
           }
@@ -5507,6 +5683,94 @@
               [
                 "joinWatchingFormat",
                 "Beitreten (%d schauen zu)"
+              ],
+              [
+                "synced",
+                "Synchron"
+              ],
+              [
+                "cancel",
+                "Nicht jetzt"
+              ],
+              [
+                "leaveConfirmTitle",
+                "Sitzung verlassen?"
+              ],
+              [
+                "leaveConfirmBody",
+                "Du schaust nicht mehr mit. Die Sitzung läuft ohne dich weiter."
+              ],
+              [
+                "leaving",
+                "Wird verlassen..."
+              ],
+              [
+                "leaveParty",
+                "Sitzung zum gemeinsamen Schauen verlassen"
+              ],
+              [
+                "notAMember",
+                "Du bist nicht mehr in dieser Party"
+              ],
+              [
+                "streamFailed",
+                "Der Stream ist fehlgeschlagen und die Party wurde beendet"
+              ],
+              [
+                "chatOpen",
+                "Party-Chat öffnen"
+              ],
+              [
+                "chatOpenUnreadFormat",
+                "Party-Chat öffnen (%d neu)"
+              ],
+              [
+                "chatReactedLineFormat",
+                "%@ hat mit %@ reagiert"
+              ],
+              [
+                "chatReactWithFormat",
+                "Mit %@ reagieren"
+              ],
+              [
+                "chatPreviewFormat",
+                "%@: %@"
+              ],
+              [
+                "chatSendFailed",
+                "Senden fehlgeschlagen. Versuche es erneut"
+              ],
+              [
+                "chatEmptyRoom",
+                "Noch keine Nachrichten. Reagieren oder sag Hallo!"
+              ],
+              [
+                "sharedSubtitlesNote",
+                "Eingebettete Bilduntertitel werden für alle in den gemeinsamen Stream eingebrannt. Eine Änderung startet den Stream an der aktuellen Position neu."
+              ],
+              [
+                "sharedSubtitlesUpdating",
+                "Gemeinsame Untertitel werden aktualisiert..."
+              ],
+              [
+                "sharedSubtitlesFailed",
+                "Gemeinsame Untertitel konnten nicht aktualisiert werden. Versuche es erneut"
+              ],
+              [
+                "sharedSubtitlesNone",
+                "Für diesen Titel sind keine eingebetteten Bilduntertitel verfügbar."
+              ],
+              [
+                "sharedSubtitlesClear",
+                "Eingebrannte Untertitel für alle ausschalten"
+              ],
+              [
+                "speedNote",
+                "Die Wiedergabegeschwindigkeit bleibt für alle in einer Party auf normaler Geschwindigkeit."
+              ],
+              [
+                "qualityNote",
+                "Die Qualität gilt für die ganze Party und kann nicht für einzelne Zuschauer geändert werden."
               ]
             ]
           }
@@ -7674,6 +7938,94 @@
               [
                 "joinWatchingFormat",
                 "انضم (%d مشاهدين)"
+              ],
+              [
+                "synced",
+                "متزامن"
+              ],
+              [
+                "cancel",
+                "ليس الآن"
+              ],
+              [
+                "leaveConfirmTitle",
+                "مغادرة الجلسة؟"
+              ],
+              [
+                "leaveConfirmBody",
+                "ستتوقف عن المشاهدة مع الآخرين. تستمر الجلسة من دونك."
+              ],
+              [
+                "leaving",
+                "جارٍ المغادرة..."
+              ],
+              [
+                "leaveParty",
+                "مغادرة جلسة المشاهدة معًا"
+              ],
+              [
+                "notAMember",
+                "لم تعد في هذه الجلسة"
+              ],
+              [
+                "streamFailed",
+                "فشل البث وانتهت الجلسة"
+              ],
+              [
+                "chatOpen",
+                "فتح دردشة الجلسة"
+              ],
+              [
+                "chatOpenUnreadFormat",
+                "فتح دردشة الجلسة (%d رسائل جديدة)"
+              ],
+              [
+                "chatReactedLineFormat",
+                "تفاعل %@ بـ %@"
+              ],
+              [
+                "chatReactWithFormat",
+                "التفاعل بـ %@"
+              ],
+              [
+                "chatPreviewFormat",
+                "%@: %@"
+              ],
+              [
+                "chatSendFailed",
+                "تعذّر الإرسال. حاول مرة أخرى"
+              ],
+              [
+                "chatEmptyRoom",
+                "لا رسائل بعد. تفاعل أو قل مرحبًا!"
+              ],
+              [
+                "sharedSubtitlesNote",
+                "تُدمج ترجمات الصور المضمّنة في البث المشترك للجميع. يؤدي تغييرها إلى إعادة تشغيل البث من الموضع الحالي."
+              ],
+              [
+                "sharedSubtitlesUpdating",
+                "جارٍ تحديث الترجمة المشتركة..."
+              ],
+              [
+                "sharedSubtitlesFailed",
+                "تعذّر تحديث الترجمة المشتركة. حاول مرة أخرى"
+              ],
+              [
+                "sharedSubtitlesNone",
+                "لا تتوفر ترجمات صور مضمّنة لهذا العنوان."
+              ],
+              [
+                "sharedSubtitlesClear",
+                "إيقاف الترجمة المدمجة للجميع"
+              ],
+              [
+                "speedNote",
+                "تبقى سرعة التشغيل عادية للجميع في جلسة المشاهدة معًا."
+              ],
+              [
+                "qualityNote",
+                "الجودة مشتركة لكامل جلسة المشاهدة معًا ولا يمكن تغييرها لمشاهد واحد."
               ]
             ]
           }
@@ -9841,6 +10193,94 @@
               [
                 "joinWatchingFormat",
                 "Unirse (%d viendo)"
+              ],
+              [
+                "synced",
+                "Sincronizado"
+              ],
+              [
+                "cancel",
+                "Ahora no"
+              ],
+              [
+                "leaveConfirmTitle",
+                "¿Salir de la sesión?"
+              ],
+              [
+                "leaveConfirmBody",
+                "Dejarás de ver con los demás; la sesión continúa sin ti."
+              ],
+              [
+                "leaving",
+                "Saliendo..."
+              ],
+              [
+                "leaveParty",
+                "Salir de la sesión de ver juntos"
+              ],
+              [
+                "notAMember",
+                "Ya no formas parte de esta sesión"
+              ],
+              [
+                "streamFailed",
+                "La transmisión falló y la sesión terminó"
+              ],
+              [
+                "chatOpen",
+                "Abrir chat de la sesión"
+              ],
+              [
+                "chatOpenUnreadFormat",
+                "Abrir chat de la sesión (%d nuevos)"
+              ],
+              [
+                "chatReactedLineFormat",
+                "%@ reaccionó con %@"
+              ],
+              [
+                "chatReactWithFormat",
+                "Reaccionar con %@"
+              ],
+              [
+                "chatPreviewFormat",
+                "%@: %@"
+              ],
+              [
+                "chatSendFailed",
+                "No se pudo enviar; inténtalo de nuevo"
+              ],
+              [
+                "chatEmptyRoom",
+                "Aún no hay mensajes: reacciona o di hola."
+              ],
+              [
+                "sharedSubtitlesNote",
+                "Los subtítulos de imagen integrados se incrustan en la transmisión compartida para todos. Cambiarlos reinicia la transmisión en la posición actual."
+              ],
+              [
+                "sharedSubtitlesUpdating",
+                "Actualizando los subtítulos compartidos..."
+              ],
+              [
+                "sharedSubtitlesFailed",
+                "No se pudieron actualizar los subtítulos compartidos. Inténtalo de nuevo"
+              ],
+              [
+                "sharedSubtitlesNone",
+                "No hay subtítulos de imagen integrados disponibles para este título."
+              ],
+              [
+                "sharedSubtitlesClear",
+                "Desactivar los subtítulos incrustados para todos"
+              ],
+              [
+                "speedNote",
+                "La velocidad de reproducción es normal para todos en una sesión de ver juntos."
+              ],
+              [
+                "qualityNote",
+                "La calidad es compartida por toda la sesión y no se puede cambiar para un solo espectador."
               ]
             ]
           }
@@ -12008,6 +12448,94 @@
               [
                 "joinWatchingFormat",
                 "Entrar (%d assistindo)"
+              ],
+              [
+                "synced",
+                "Sincronizado"
+              ],
+              [
+                "cancel",
+                "Agora não"
+              ],
+              [
+                "leaveConfirmTitle",
+                "Sair da sessão?"
+              ],
+              [
+                "leaveConfirmBody",
+                "Você deixará de assistir com os outros. A sessão continua sem você."
+              ],
+              [
+                "leaving",
+                "Saindo..."
+              ],
+              [
+                "leaveParty",
+                "Sair da sessão de assistir juntos"
+              ],
+              [
+                "notAMember",
+                "Você não está mais nesta sessão"
+              ],
+              [
+                "streamFailed",
+                "A transmissão falhou e a sessão terminou"
+              ],
+              [
+                "chatOpen",
+                "Abrir chat da sessão"
+              ],
+              [
+                "chatOpenUnreadFormat",
+                "Abrir chat da sessão (%d novas)"
+              ],
+              [
+                "chatReactedLineFormat",
+                "%@ reagiu com %@"
+              ],
+              [
+                "chatReactWithFormat",
+                "Reagir com %@"
+              ],
+              [
+                "chatPreviewFormat",
+                "%@: %@"
+              ],
+              [
+                "chatSendFailed",
+                "Não foi possível enviar. Tente novamente"
+              ],
+              [
+                "chatEmptyRoom",
+                "Nenhuma mensagem ainda. Reaja ou diga oi!"
+              ],
+              [
+                "sharedSubtitlesNote",
+                "As legendas de imagem incorporadas são gravadas na transmissão compartilhada para todos. Alterá-las reinicia a transmissão na posição atual."
+              ],
+              [
+                "sharedSubtitlesUpdating",
+                "Atualizando as legendas compartilhadas..."
+              ],
+              [
+                "sharedSubtitlesFailed",
+                "Não foi possível atualizar as legendas compartilhadas. Tente novamente"
+              ],
+              [
+                "sharedSubtitlesNone",
+                "Não há legendas de imagem incorporadas disponíveis para este título."
+              ],
+              [
+                "sharedSubtitlesClear",
+                "Desativar as legendas incorporadas para todos"
+              ],
+              [
+                "speedNote",
+                "A velocidade de reprodução fica normal para todos em uma sessão de assistir juntos."
+              ],
+              [
+                "qualityNote",
+                "A qualidade é compartilhada por toda a sessão e não pode ser alterada para um único espectador."
               ]
             ]
           }

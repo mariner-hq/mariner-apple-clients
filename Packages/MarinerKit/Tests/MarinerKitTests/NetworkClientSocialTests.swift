@@ -175,7 +175,14 @@ struct SocialClientTests {
         try await client.controlParty(id: "p1", action: .setSubtitle(trackId: "t1"))
         let subtitleRequest = try #require(log.requests.last(where: { $0.url?.path == "/api/v1/parties/p1/control" }))
         let subtitleBody = try #require(JSONSerialization.jsonObject(with: requestBodyData(subtitleRequest)) as? [String: Any])
+        #expect(subtitleBody["action"] as? String == "set_subtitle")
         #expect(subtitleBody["track_id"] as? String == "t1")
+        try await client.controlParty(id: "p1", action: .setSubtitle(trackId: nil))
+        let clearRequest = try #require(log.requests.last(where: { $0.url?.path == "/api/v1/parties/p1/control" }))
+        let clearBody = try #require(JSONSerialization.jsonObject(with: requestBodyData(clearRequest)) as? [String: Any])
+        #expect(clearBody["action"] as? String == "set_subtitle")
+        #expect(clearBody.keys.contains("track_id"))
+        #expect(clearBody["track_id"] is NSNull)
         try await client.leaveParty(id: "p1")
 
         var events: [PartyRoomEvent] = []

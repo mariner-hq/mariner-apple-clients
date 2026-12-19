@@ -352,7 +352,31 @@ events, the stream ends with an error so the room can refresh its snapshot.
 `PartyTransportSync`, `PartyRoomStream`, `PlaybackTimebase`,
 `PlaybackProgressRecorder`, `PlayerObservationBridge`, `PlaybackAssetFactory`,
 `PlayerExtrasPoller` and `PlayerStreamWaiter`. `PlayerModel` and
-`PartyLivePlayerModel` are thin app-side facades over that engine. Local
+`PartyLivePlayerModel` are thin app-side facades over that engine.
+
+The party lobby and live player share pure rules in
+`Models/PartyViewerModels.swift`. Lobby presence counts present seats
+(connected or the caller) for the two-seat ready gate, live-lobby hubs poll
+detail without opening the SSE so merely viewing the hub never arms a seat,
+and a lost membership (seat dropped while the room remains) is distinguished
+from a removed room (404). The live player sends transport controls to the
+server; `PartySeekHold` clamps a seek one second before the content end and
+pins the scrubber at the target for up to ten seconds until the authoritative
+transport lands within one second or the hold expires. Connected seats drive
+the participant avatar/count cluster and the server `playing` flag drives the
+synced badge. `PartyChatActivity` absorbs history and reconnect backfill
+silently, counts unread text after the baseline, keeps at most four preview
+toasts for five seconds, never toasts reactions, and flies over at most four
+reactions for 2.8 seconds (hidden under reduced motion). `PartyChatOutbox`
+serializes sends to the server cooldowns (350 ms text, 1.05 s reaction),
+retries a 429 up to five times after the gap, caps text at 500 unicode scalars
+matching the server, and rejects terminal failures without losing the draft.
+The shared subtitle picker only offers verified burnable image tracks for the
+party item and sends `set_subtitle` (with a null track to clear); pending
+changes clear when the re-minted transport session reports the matching
+`subtitle_track_id` or after five seconds. In-party settings state plainly
+that speed stays normal and quality is shared for the room rather than
+showing controls that cannot work. Local
 playback runs without a configured playback service: lifecycle changes,
 dismissal, retries, periodic time ticks and end events never read or write
 server progress or issue media requests, and a local session cannot mark the
