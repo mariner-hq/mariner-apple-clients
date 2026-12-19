@@ -88,6 +88,7 @@ USED_ENDPOINTS = [
     ("GET", "/api/v1/smart-playlists/{id}/items", "smartPlaylistItems"),
     ("GET", "/api/v1/downloads", "downloads"),
     ("GET", "/api/v1/items/{id}/download/options", "downloadOptions"),
+    ("GET", "/api/v1/items/{id}/download/original", "originalDownload"),
     ("POST", "/api/v1/items/{id}/download", "requestDownload"),
     ("POST", "/api/v1/downloads/{id}/cancel", "cancelDownload"),
     ("POST", "/api/v1/downloads/{id}/retry", "retryDownload"),

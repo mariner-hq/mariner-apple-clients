@@ -51,7 +51,7 @@ Open `Mariner.xcodeproj` in Xcode 27 or newer and press **Run** (⌘R). On first
 - At the end of an episode, play the next one, stay, close the player or change autoplay. A zero-second autoplay wait advances immediately.
 - Close the player during preparation or at the resume prompt. If playback fails, retry or close without navigating past inactive controls.
 - Find related movies by genre and other shows in the same library from title, show and season details.
-- Downloads with quality and codec options, preparation polling and account-scoped offline playback. Replacing a download preserves other saved versions of the same title, and offline playback keeps a resume position per saved download ID without writing progress to the server.
+- Downloads with original-file Share/Save passthrough, copy quality, subtitle burn-in and codec options, technical-summary recommendation, preparation polling, waiting/expiry/details manager states and account-scoped offline playback. Replacing a download preserves other saved versions of the same title, and offline playback keeps a resume position per saved download ID without writing progress to the server.
 - Watch parties with lobbies, live playback, room sync, chat and reactions, plus a Home room/start spotlight and Join or Watch together actions on title details. Collections, smart playlists, search, genres, people, favorites and a localized Activity feed with session unread markers.
 - Account avatar, profile editing, password change, stats, device rename/merge/revoke, parental PIN unlock, themes, six locales (English, French, German, Arabic RTL, Spanish, Portuguese) and Easy Reading.
 

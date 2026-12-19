@@ -81,6 +81,42 @@ public struct AppStrings: Sendable {
         public let statusFailed: String
         public let statusCancelled: String
         public let noOptions: String
+        public let dialogTitle: String
+        public let dialogBody: String
+        public let downloadCopy: String
+        public let originalNote: String
+        public let originalUnknown: String
+        public let saveOriginal: String
+        public let copyNote: String
+        public let recommended: String
+        public let preparingOriginal: String
+        public let originalFailed: String
+        public let viewDownloads: String
+        public let moreOptions: String
+        public let codecH264: String
+        public let codecOtherFormat: String
+        public let codecWarning: String
+        public let hardwareNote: String
+        public let tierOptionFormat: String
+        public let subtitleTrack: String
+        public let subtitlesNone: String
+        public let subtitleBurnIn: String
+        public let starting: String
+        public let complete: String
+        public let failed: String
+        public let actionFailed: String
+        public let waitingForPlayback: String
+        public let progressLabel: String
+        public let estimatedFormat: String
+        public let expiresOnFormat: String
+        public let noExpiry: String
+        public let deleteTitleFormat: String
+        public let deleteBody: String
+        public let deleting: String
+        public let optionsFailed: String
+        public let tracksFailed: String
+        public let downloadsFailed: String
+        public let deleteFailed: String
     }
 
     public struct Party: Sendable {
@@ -765,6 +801,28 @@ public struct AppStrings: Sendable {
         case "cancelled": downloads.statusCancelled
         default: status.capitalized
         }
+    }
+
+    public func downloadTierOption(_ tier: DownloadTier) -> String {
+        String(format: downloads.tierOptionFormat, tier.name, tier.resolutionLabel, tier.videoBitrateKbps)
+    }
+
+    public func downloadCodecLabel(_ codec: DownloadCodec) -> String {
+        codec.isH264
+            ? downloads.codecH264
+            : String(format: downloads.codecOtherFormat, codec.label)
+    }
+
+    public func downloadEstimatedSize(_ size: String) -> String {
+        String(format: downloads.estimatedFormat, size)
+    }
+
+    public func downloadExpiresOn(_ date: String) -> String {
+        String(format: downloads.expiresOnFormat, date)
+    }
+
+    public func downloadDeleteTitle(_ title: String) -> String {
+        String(format: downloads.deleteTitleFormat, title)
     }
 
     public func profileKind(_ rawKind: String) -> String {

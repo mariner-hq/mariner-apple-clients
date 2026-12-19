@@ -67,6 +67,33 @@ public struct DownloadItem: Codable, Sendable, Hashable, Identifiable {
     public var byteCountText: String {
         ByteCountFormatter.string(fromByteCount: Int64(fileSize ?? estimatedBytes), countStyle: .file)
     }
+
+    /// True once the server reports the measured artifact size instead of the
+    /// admission estimate.
+    public var hasFinalSize: Bool {
+        fileSize != nil
+    }
+
+    /// Container and video codec as shown in the manager row, for example
+    /// `MP4 · H264`.
+    public var formatLabel: String {
+        [container, videoCodec]
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() }
+            .filter { !$0.isEmpty }
+            .joined(separator: " · ")
+    }
+
+    /// Waiting preparations are parked behind active playback.
+    public var isAwaitingPlayback: Bool {
+        status == "waiting"
+    }
+
+    /// Expiry timestamp for a ready artifact. Nil means the server returned no
+    /// expiry or the copy is not ready yet.
+    public var readyExpiryDate: Date? {
+        guard isReady, let expiresAt else { return nil }
+        return Date(timeIntervalSince1970: TimeInterval(expiresAt))
+    }
 }
 
 public struct DownloadTier: Decodable, Sendable, Hashable, Identifiable {
@@ -89,6 +116,10 @@ public struct DownloadCodec: Decodable, Sendable, Hashable, Identifiable {
     public let hardware: Bool
 
     public var id: String { videoCodec }
+
+    public var isH264: Bool {
+        videoCodec.lowercased() == "h264"
+    }
 }
 
 public struct DownloadOriginal: Decodable, Sendable, Hashable {
@@ -103,10 +134,111 @@ public struct DownloadOriginal: Decodable, Sendable, Hashable {
     public var sizeText: String {
         ByteCountFormatter.string(fromByteCount: Int64(sizeBytes), countStyle: .file)
     }
+
+    /// Safe single path component for the temporary share/save copy.
+    public var safeFilename: String {
+        DownloadFileNaming.safeFilename(filename)
+    }
 }
 
 public struct DownloadOptions: Decodable, Sendable, Hashable {
     public let tiers: [DownloadTier]
     public let codecs: [DownloadCodec]
     public let original: DownloadOriginal?
+}
+
+/// One dialog choice: save the source as-is or prepare a server copy.
+public enum DownloadMode: String, Sendable, CaseIterable, Identifiable {
+    case original
+    case copy
+
+    public var id: String { rawValue }
+
+    /// Recommendation from the verified technical summary and the same native
+    /// capability rules used by playback. Missing or pending probes fall back
+    /// to the copy because the device cannot be proven to play the source.
+    public static func recommended(for technicalInfo: TechnicalInfo?) -> DownloadMode {
+        PlaybackPlanner.plan(for: technicalInfo).mode == .direct ? .original : .copy
+    }
+}
+
+/// A subtitle track offered for burn-in in the download dialog. Tracks that
+/// are neither servable nor burnable stay hidden.
+public struct DownloadSubtitleChoice: Sendable, Equatable, Identifiable {
+    public let id: String
+    public let language: String?
+    public let title: String?
+    public let format: String
+    /// True for image tracks that are only usable when burned into the video.
+    public let isBurnInOnly: Bool
+
+    public init(
+        id: String,
+        language: String?,
+        title: String?,
+        format: String,
+        isBurnInOnly: Bool
+    ) {
+        self.id = id
+        self.language = language
+        self.title = title
+        self.format = format
+        self.isBurnInOnly = isBurnInOnly
+    }
+
+    public init(track: SubtitleTrack) {
+        self.init(
+            id: track.id,
+            language: track.language,
+            title: track.title,
+            format: track.format,
+            isBurnInOnly: track.burnable && !track.servable
+        )
+    }
+
+    public static func choices(from tracks: [SubtitleTrack]) -> [DownloadSubtitleChoice] {
+        tracks
+            .filter { $0.servable || $0.burnable }
+            .map { DownloadSubtitleChoice(track: $0) }
+    }
+
+    public func label(locale: Locale, burnInLabel: String) -> String {
+        let languageName = language?.trimmedNonEmpty.flatMap {
+            locale.localizedString(forLanguageCode: $0)?.trimmedNonEmpty
+        }
+        let base = languageName ?? title?.trimmedNonEmpty ?? format
+        return isBurnInOnly ? "\(base) · \(burnInLabel)" : base
+    }
+}
+
+/// Keeps a server-supplied filename inside one safe temporary directory.
+public enum DownloadFileNaming {
+    private static let maximumUTF8Bytes = 120
+
+    public static func safeFilename(_ raw: String, fallback: String = "download") -> String {
+        let leaf = raw.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init) ?? ""
+        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_ ."))
+        var sanitized = ""
+        for scalar in leaf.unicodeScalars {
+            sanitized.unicodeScalars.append(allowed.contains(scalar) ? scalar : "_")
+        }
+        sanitized = sanitized.trimmingCharacters(in: .whitespacesAndNewlines)
+        while sanitized.hasPrefix(".") {
+            sanitized.removeFirst()
+        }
+        sanitized = sanitized.trimmingCharacters(in: CharacterSet(charactersIn: " "))
+        guard !sanitized.isEmpty, sanitized != ".", sanitized != ".." else {
+            return fallback
+        }
+        guard sanitized.utf8.count > maximumUTF8Bytes else { return sanitized }
+        let fileURL = URL(fileURLWithPath: sanitized)
+        let ext = fileURL.pathExtension
+        let suffix = ext.isEmpty ? "" : "." + ext
+        var stem = fileURL.deletingPathExtension().lastPathComponent
+        while !stem.isEmpty, (stem + suffix).utf8.count > maximumUTF8Bytes {
+            stem.removeLast()
+        }
+        let truncated = stem + suffix
+        return truncated.isEmpty || truncated == "." || truncated == ".." ? fallback : truncated
+    }
 }

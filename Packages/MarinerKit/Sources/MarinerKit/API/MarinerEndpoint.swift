@@ -25,6 +25,7 @@ enum MarinerEndpoint: Sendable, Equatable {
     case themes
     case setTheme
     case downloadFile(downloadId: String)
+    case originalDownload(itemId: String)
     case subtitles(itemId: String)
     case subtitle(itemId: String, trackId: String)
     case markers(itemId: String)
@@ -125,6 +126,7 @@ enum MarinerEndpoint: Sendable, Equatable {
         case .themes: return "/api/v1/themes"
         case .setTheme: return "/api/v1/me/theme"
         case .downloadFile: return "/api/v1/downloads/{id}/file"
+        case .originalDownload: return "/api/v1/items/{id}/download/original"
         case .subtitles: return "/api/v1/items/{id}/subtitles"
         case .subtitle: return "/api/v1/items/{id}/subtitles/{track_id}"
         case .markers: return "/api/v1/items/{item_id}/markers"
@@ -198,6 +200,8 @@ enum MarinerEndpoint: Sendable, Equatable {
         case .themes: return "api/v1/themes"
         case .setTheme: return "api/v1/me/theme"
         case let .downloadFile(downloadId): return "api/v1/downloads/\(Self.component(downloadId))/file"
+        case let .originalDownload(itemId):
+            return "api/v1/items/\(Self.component(itemId))/download/original"
         case let .subtitles(itemId): return "api/v1/items/\(Self.component(itemId))/subtitles"
         case let .subtitle(itemId, trackId):
             return "api/v1/items/\(Self.component(itemId))/subtitles/\(Self.component(trackId))"
@@ -272,6 +276,7 @@ enum MarinerEndpoint: Sendable, Equatable {
         .updatePlaybackState(itemId: "sample"), .startHlsSession(itemId: "sample"),
         .endHlsSession(sessionId: "sample"), .stream(itemId: "sample"), .themeBoot,
         .themes, .setTheme, .downloadFile(downloadId: "sample"),
+        .originalDownload(itemId: "sample"),
         .subtitles(itemId: "sample"), .subtitle(itemId: "sample", trackId: "sample"),
         .markers(itemId: "sample"), .trickplayManifest(itemId: "sample"),
         .trickplaySprite(itemId: "sample"), .nextUp(itemId: "sample"), .localeBoot,

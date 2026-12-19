@@ -10,6 +10,10 @@ struct DownloadsView: View {
     @Environment(DownloadsStore.self) private var store
     @Environment(\.marinerLayout) private var layout
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.locale) private var locale
+    @State private var pendingDeletion: DownloadItem?
+    @State private var deletingId: String?
 
     var body: some View {
         ScrollView {
@@ -20,13 +24,42 @@ struct DownloadsView: View {
                 .padding(.bottom, 32)
         }
         .scrollIndicators(.hidden)
+        .refreshable {
+            await store.refresh(client: client)
+        }
         .marinerScreenBackground()
         .marinerDetailChrome(title: strings.downloads.title)
         .task {
             await store.load(client: client)
         }
+        .onChange(of: scenePhase) { _, phase in
+            guard phase == .active else { return }
+            Task { await store.refresh(client: client) }
+        }
         .onChange(of: store.authExpired) { _, expired in
             if expired { session.handleUnauthorized(for: client) }
+        }
+        .confirmationDialog(
+            strings.downloadDeleteTitle(pendingDeletion?.title ?? ""),
+            isPresented: Binding(
+                get: { pendingDeletion != nil },
+                set: { presented in
+                    if !presented, deletingId == nil { pendingDeletion = nil }
+                }
+            ),
+            titleVisibility: .visible,
+            presenting: pendingDeletion
+        ) { _ in
+            Button(strings.downloads.delete, role: .destructive) {
+                if let download = pendingDeletion {
+                    delete(download)
+                }
+            }
+            Button(strings.downloads.cancel, role: .cancel) {
+                pendingDeletion = nil
+            }
+        } message: { _ in
+            Text(strings.downloads.deleteBody)
         }
     }
 
@@ -36,7 +69,7 @@ struct DownloadsView: View {
             LoadingStateView(label: strings.common.loading)
         } else if let error = store.errorMessage, store.items.isEmpty {
             MarinerMessageView(
-                title: strings.downloads.couldNotLoad,
+                title: strings.downloads.downloadsFailed,
                 message: error,
                 actionTitle: strings.common.tryAgain,
                 action: { Task { await store.load(client: client) } }
@@ -52,6 +85,7 @@ struct DownloadsView: View {
                     Text(error)
                         .font(.footnote)
                         .foregroundStyle(MarinerPalette.error)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 310), spacing: layout.density.rowSpacing)],
                           spacing: layout.density.rowSpacing) {
@@ -64,7 +98,8 @@ struct DownloadsView: View {
     }
 
     private func downloadRow(_ download: DownloadItem) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let busy = store.busyIds.contains(download.id) || deletingId == download.id
+        return VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 12) {
                 Image(systemName: store.isSaved(download) ? "checkmark.circle.fill" : iconName(download.status))
                     .font(MarinerTypography.iconTitle2)
@@ -80,11 +115,17 @@ struct DownloadsView: View {
                         .font(MarinerTypography.bodySemibold)
                         .foregroundStyle(MarinerPalette.textFoam)
                         .lineLimit(2)
-                    Text([strings.downloadStatus(download.status), download.tierName.uppercased(), download.byteCountText]
-                        .filter { !$0.isEmpty }.joined(separator: " · "))
+                    Text(metadataText(download))
                         .font(.caption)
                         .foregroundStyle(MarinerPalette.textMuted)
-                        .lineLimit(2)
+                        .lineLimit(3)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if download.isAwaitingPlayback {
+                        Text(strings.downloads.waitingForPlayback)
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(MarinerPalette.warning)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     if let error = download.error, !error.isEmpty {
                         Text(error)
                             .font(.caption)
@@ -95,14 +136,15 @@ struct DownloadsView: View {
                 Spacer(minLength: 0)
             }
 
-            if download.isActive {
+            if download.isActive && !download.isAwaitingPlayback {
                 if let percent = progressFraction(download) {
                     ProgressView(value: percent)
                         .tint(MarinerPalette.accent)
-                        .accessibilityLabel(strings.downloads.statusPreparing)
+                        .accessibilityLabel(strings.downloads.progressLabel)
                 } else {
                     ProgressView()
                         .tint(MarinerPalette.accent)
+                        .accessibilityLabel(strings.downloads.progressLabel)
                 }
             } else if store.downloadingIds.contains(download.id) {
                 HStack(spacing: 8) {
@@ -113,54 +155,110 @@ struct DownloadsView: View {
                 }
             }
 
-            let actions = typeSize.isAccessibilitySize
-                ? AnyLayout(VStackLayout(spacing: MarinerSpacing.sm))
-                : AnyLayout(HStackLayout(spacing: MarinerSpacing.md))
-            actions {
-                if download.isReady || store.isSaved(download) {
-                    if store.isSaved(download) {
-                        NavigationLink {
-                            PlayerView(itemId: download.mediaItemId, client: client, downloadID: download.id)
-                        } label: {
-                            MediaActionLabel(title: strings.downloads.playOffline, symbol: "play.fill")
-                        }
-                        .buttonStyle(.plain)
-                    } else if !store.downloadingIds.contains(download.id) {
-                        Button(strings.downloads.download) {
-                            Task { await store.save(download, client: client) }
-                        }
-                        .frame(minHeight: 44)
-                    }
+            if deletingId == download.id {
+                HStack(spacing: 8) {
+                    ProgressView().tint(MarinerPalette.accent)
+                    Text(strings.downloads.deleting)
+                        .font(.caption)
+                        .foregroundStyle(MarinerPalette.textMuted)
                 }
-                Spacer(minLength: 0)
-                if download.isActive {
-                    Button(strings.downloads.cancel) {
-                        Task { await store.cancel(download, client: client) }
-                    }
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(MarinerPalette.textFoam)
-                    .frame(minHeight: 44)
-                }
-                if download.isFailed {
-                    Button(strings.downloads.retry) {
-                        Task { await store.retry(download, client: client) }
-                    }
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(MarinerPalette.accent)
-                    .frame(minHeight: 44)
-                }
-                Button(strings.downloads.delete) {
-                    Task { await store.delete(download, client: client) }
-                }
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(MarinerPalette.error)
                 .frame(minHeight: 44)
+            } else {
+                let actions = typeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(spacing: MarinerSpacing.sm))
+                    : AnyLayout(HStackLayout(spacing: MarinerSpacing.md))
+                actions {
+                    if download.isReady || store.isSaved(download) {
+                        if store.isSaved(download) {
+                            NavigationLink {
+                                PlayerView(itemId: download.mediaItemId, client: client, downloadID: download.id)
+                            } label: {
+                                MediaActionLabel(title: strings.downloads.playOffline, symbol: "play.fill")
+                            }
+                            .buttonStyle(.plain)
+                        } else if !store.downloadingIds.contains(download.id) {
+                            Button(strings.downloads.download) {
+                                Task { await store.save(download, client: client) }
+                            }
+                            .frame(minHeight: 44)
+                            .disabled(busy)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                    if download.isActive {
+                        Button(strings.downloads.cancel) {
+                            Task { await store.cancel(download, client: client) }
+                        }
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(MarinerPalette.textFoam)
+                        .frame(minHeight: 44)
+                        .disabled(busy)
+                        .accessibilityLabel("\(strings.downloads.cancel), \(download.title)")
+                    }
+                    if download.isFailed {
+                        Button(strings.downloads.retry) {
+                            Task { await store.retry(download, client: client) }
+                        }
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(MarinerPalette.accent)
+                        .frame(minHeight: 44)
+                        .disabled(busy)
+                        .accessibilityLabel("\(strings.downloads.retry), \(download.title)")
+                    }
+                    Button(strings.downloads.delete) {
+                        pendingDeletion = download
+                    }
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(MarinerPalette.error)
+                    .frame(minHeight: 44)
+                    .disabled(busy)
+                    .accessibilityLabel("\(strings.downloads.delete), \(download.title)")
+                }
             }
         }
         .padding(MarinerSpacing.compact)
         .background(LinearGradient(colors: [MarinerPalette.accent.opacity(store.isSaved(download) ? 0.13 : 0), .clear],
                                    startPoint: .topLeading, endPoint: .bottomTrailing))
         .modifier(ArtworkFrame())
+    }
+
+    private func delete(_ download: DownloadItem) {
+        guard deletingId == nil else { return }
+        deletingId = download.id
+        pendingDeletion = nil
+        Task {
+            await store.delete(download, client: client)
+            deletingId = nil
+        }
+    }
+
+    private func metadataText(_ download: DownloadItem) -> String {
+        var parts: [String] = [strings.downloadStatus(download.status)]
+        let tier = download.tierName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !tier.isEmpty { parts.append(tier.uppercased()) }
+        if !download.formatLabel.isEmpty { parts.append(download.formatLabel) }
+        parts.append(
+            download.hasFinalSize
+                ? download.byteCountText
+                : strings.downloadEstimatedSize(download.byteCountText)
+        )
+        if let device = download.deviceLabel?.trimmedNonEmpty {
+            parts.append(device)
+        }
+        if download.isReady {
+            if let expiry = download.readyExpiryDate {
+                parts.append(strings.downloadExpiresOn(expiryText(expiry)))
+            } else {
+                parts.append(strings.downloads.noExpiry)
+            }
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    private func expiryText(_ date: Date) -> String {
+        date.formatted(
+            Date.FormatStyle(date: .abbreviated, time: .omitted).locale(locale)
+        )
     }
 
     private func progressFraction(_ download: DownloadItem) -> Double? {
