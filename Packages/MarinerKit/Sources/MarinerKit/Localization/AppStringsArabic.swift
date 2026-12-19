@@ -28,6 +28,7 @@ extension AppStrings {
         player: arabicPlayer,
         errors: arabicErrors,
         activityEvents: arabicActivityEvents,
-        subtitles: arabicSubtitles
+        subtitles: arabicSubtitles,
+        itemActions: arabicItemActions
     )
 }

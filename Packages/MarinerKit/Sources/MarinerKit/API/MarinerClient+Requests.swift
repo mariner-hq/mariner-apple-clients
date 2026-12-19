@@ -38,6 +38,7 @@ extension MarinerClient {
     func encodeBody<Body: Encodable>(_ body: Body) throws -> Data {
         let encoder = JSONEncoder()
         encoder.keyEncodingStrategy = .convertToSnakeCase
+        encoder.outputFormatting = [.sortedKeys]
         do {
             return try encoder.encode(body)
         } catch {

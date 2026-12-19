@@ -89,6 +89,9 @@ extension AppStrings {
         public let couldNotLoad: String
         public let emptyTitle: String
         public let emptyMessage: String
+        public let emptyAction: String
+        public let noMatchesTitle: String
+        public let noMatchesBody: String
     }
 
     public struct Collections: Sendable {

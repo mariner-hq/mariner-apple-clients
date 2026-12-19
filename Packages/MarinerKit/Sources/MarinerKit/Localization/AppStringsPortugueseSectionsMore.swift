@@ -420,4 +420,12 @@ extension AppStrings {
         creditPrefix: "Legendas fornecidas por",
         creditLinkLabel: "OpenSubtitles.com"
     )
+
+    static let portugueseItemActions = ItemActions(
+        play: "Assistir",
+        download: "Baixar",
+        moreActionsFormat: "Mais ações para %@",
+        downloadNamedFormat: "Baixar %@",
+        addToCollectionNamedFormat: "Adicionar %@ a uma coleção"
+    )
 }

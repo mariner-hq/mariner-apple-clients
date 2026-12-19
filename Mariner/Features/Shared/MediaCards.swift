@@ -526,3 +526,141 @@ struct MediaRowView<Item: Identifiable, Content: View>: View {
         }
     }
 }
+
+/// Native equivalent of the WebUI item action menu. Every offered action is
+/// gated by `MediaCardActionEligibility`, which reuses the detail screen's
+/// missing/music/episode rules; unavailable remote play is never shown.
+struct ItemActionMenu: View {
+    enum Subject: Hashable {
+        case item(MediaItem)
+        case show(Show)
+
+        var id: String {
+            switch self {
+            case let .item(item): item.id
+            case let .show(show): show.id
+            }
+        }
+
+        var title: String {
+            switch self {
+            case let .item(item): item.displayTitle
+            case let .show(show): show.displayTitle
+            }
+        }
+    }
+
+    private struct DownloadRequest: Identifiable {
+        let id: String
+        let title: String
+    }
+
+    @MarinerStrings private var strings
+    let subject: Subject
+    let eligibility: MediaCardActionEligibility
+    let localDownloadID: String?
+    let client: MarinerClient
+    @State private var collectionTarget: CollectionTarget?
+    @State private var downloadRequest: DownloadRequest?
+
+    var body: some View {
+        if eligibility.hasActions {
+            menu
+                .sheet(isPresented: collectionPresented) {
+                    if let collectionTarget {
+                        AddToCollectionView(target: collectionTarget, client: client)
+                    }
+                }
+                .sheet(item: $downloadRequest) { request in
+                    DownloadOptionsView(itemId: request.id, title: request.title, client: client)
+                }
+        }
+    }
+
+    private var collectionPresented: Binding<Bool> {
+        Binding(
+            get: { collectionTarget != nil },
+            set: { presented in
+                if !presented { collectionTarget = nil }
+            }
+        )
+    }
+
+    private var menu: some View {
+        Menu {
+            menuContent
+        } label: {
+            Image(systemName: "ellipsis.circle.fill")
+                .font(MarinerTypography.iconTitle2)
+                .foregroundStyle(MarinerPalette.onMedia)
+                .frame(width: 44, height: 44)
+                .background(Circle().fill(MarinerPalette.overlayScrim.opacity(0.55)))
+        }
+        .accessibilityLabel(strings.moreActions(subject.title))
+    }
+
+    @ViewBuilder
+    private var menuContent: some View {
+        switch subject {
+        case let .item(item):
+            if eligibility.canPlay {
+                if eligibility.playsOfflineCopyOnly {
+                    if let localDownloadID {
+                        NavigationLink(value: AppRoute.offlinePlayer(itemId: item.id, downloadID: localDownloadID)) {
+                            Label(strings.downloads.playOffline, systemImage: "play.fill")
+                        }
+                        .accessibilityLabel(strings.playNamed(item.displayTitle))
+                    }
+                } else {
+                    NavigationLink(value: AppRoute.player(item.id)) {
+                        Label(strings.common.play, systemImage: "play.fill")
+                    }
+                    .accessibilityLabel(strings.playNamed(item.displayTitle))
+                }
+            }
+            if eligibility.canAddToCollection {
+                Button {
+                    collectionTarget = .item(item.id)
+                } label: {
+                    Label(strings.collections.addToCollection, systemImage: "rectangle.stack.badge.plus")
+                }
+                .accessibilityLabel(strings.addToCollectionNamed(item.displayTitle))
+            }
+            if eligibility.canDownload {
+                Button {
+                    downloadRequest = DownloadRequest(id: item.id, title: item.displayTitle)
+                } label: {
+                    Label(strings.downloads.download, systemImage: "arrow.down.circle")
+                }
+                .accessibilityLabel(strings.downloadNamed(item.displayTitle))
+            }
+        case let .show(show):
+            if eligibility.canAddToCollection {
+                Button {
+                    collectionTarget = .show(show.id)
+                } label: {
+                    Label(strings.collections.addToCollection, systemImage: "rectangle.stack.badge.plus")
+                }
+                .accessibilityLabel(strings.addToCollectionNamed(show.displayTitle))
+            }
+        }
+    }
+}
+
+extension LibraryEntry {
+    var actionMenuSubject: ItemActionMenu.Subject {
+        switch self {
+        case let .movie(item), let .music(item):
+            .item(item)
+        case let .tv(show, _):
+            .show(show)
+        }
+    }
+
+    var mediaItem: MediaItem? {
+        switch self {
+        case let .movie(item), let .music(item): item
+        case .tv: nil
+        }
+    }
+}

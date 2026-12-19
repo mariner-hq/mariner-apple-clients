@@ -332,6 +332,9 @@ struct TagChipView: View {
 /// Wrapping layout for chips; rows break to the next line as width requires.
 struct FlowLayout: Layout {
     var spacing: CGFloat = 8
+    /// Places rows from the trailing edge so right-to-left layouts mirror
+    /// naturally without changing the declaration order of chips.
+    var mirrorForRightToLeft = false
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let maxWidth = proposal.width ?? .infinity
@@ -355,19 +358,22 @@ struct FlowLayout: Layout {
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        var x = bounds.minX
+        var leading: CGFloat = 0
         var y = bounds.minY
         var rowHeight: CGFloat = 0
 
         for subview in subviews {
             let size = subview.sizeThatFits(.unspecified)
-            if x > bounds.minX && x + size.width > bounds.maxX {
-                x = bounds.minX
+            if leading > 0 && leading + size.width > bounds.width {
+                leading = 0
                 y += rowHeight + spacing
                 rowHeight = 0
             }
+            let x = mirrorForRightToLeft
+                ? bounds.maxX - leading - size.width
+                : bounds.minX + leading
             subview.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
-            x += size.width + spacing
+            leading += size.width + spacing
             rowHeight = max(rowHeight, size.height)
         }
     }

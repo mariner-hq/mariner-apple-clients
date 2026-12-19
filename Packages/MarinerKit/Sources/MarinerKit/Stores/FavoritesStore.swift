@@ -7,7 +7,8 @@ import Observation
 public final class FavoritesStore {
     public private(set) var items: [MediaItem] = []
     public private(set) var total = 0
-    public private(set) var sort: BrowseSort
+    public private(set) var sorts: [BrowseSort]
+    public private(set) var filter: BrowseFilter
     public private(set) var hasLoaded = false
 
     private var loadState = StoreLoadState()
@@ -18,11 +19,32 @@ public final class FavoritesStore {
     public var authExpired: Bool { loadState.authExpired }
 
     private let pageSize: Int
+    private let defaultSort: BrowseSort
     private var pagination = StorePagination()
 
-    public init(sort: BrowseSort = .addedDesc, pageSize: Int = 40) {
-        self.sort = sort
+    public var sort: BrowseSort { sorts.first ?? .addedDesc }
+
+    public var appliedFilterCount: Int { filter.clauseCount }
+
+    public init(
+        sort: BrowseSort = .addedDesc,
+        filter: BrowseFilter = BrowseFilter(),
+        pageSize: Int = 40
+    ) {
+        self.sorts = [sort]
+        self.filter = filter
+        self.defaultSort = .addedDesc
         self.pageSize = pageSize
+    }
+
+    public convenience init(
+        sorts: [BrowseSort],
+        filter: BrowseFilter = BrowseFilter(),
+        pageSize: Int = 40
+    ) {
+        let normalized = BrowseSort.normalized(sorts, fallback: .addedDesc)
+        self.init(sort: normalized[0], filter: filter, pageSize: pageSize)
+        self.sorts = normalized
     }
 
     public var hasMore: Bool {
@@ -33,7 +55,12 @@ public final class FavoritesStore {
         guard let id = loadState.startRequest() else { return }
         let outcome = await StoreOperation.cancellable {
             try await client.browseFavorites(
-                BrowseRequest(scope: .favorites, sorts: [sort], limit: pageSize)
+                BrowseRequest(
+                    scope: .favorites,
+                    sorts: sorts,
+                    limit: pageSize,
+                    filter: filter.node
+                )
             )
         }
         if loadState.finishRequest(id), let page = outcome?.applyPrimary(to: &loadState) {
@@ -45,8 +72,26 @@ public final class FavoritesStore {
     }
 
     public func setSort(_ option: BrowseSort, client: MarinerClient) async {
-        guard option != sort, !Task.isCancelled else { return }
-        sort = option
+        guard !Task.isCancelled else { return }
+        let updated = BrowseSort.normalized([option] + sorts.dropFirst(), fallback: defaultSort)
+        guard updated != sorts else { return }
+        sorts = updated
+        resetListing()
+        await load(client: client)
+    }
+
+    public func setSorts(_ newSorts: [BrowseSort], client: MarinerClient) async {
+        guard !Task.isCancelled else { return }
+        let updated = BrowseSort.normalized(newSorts, fallback: defaultSort)
+        guard updated != sorts else { return }
+        sorts = updated
+        resetListing()
+        await load(client: client)
+    }
+
+    public func setFilter(_ newFilter: BrowseFilter, client: MarinerClient) async {
+        guard newFilter != filter, !Task.isCancelled else { return }
+        filter = newFilter
         resetListing()
         await load(client: client)
     }
@@ -62,7 +107,13 @@ public final class FavoritesStore {
         guard hasMore, let id = loadState.startRequest(more: true) else { return }
         let outcome = await StoreOperation.cancellable {
             try await client.browseFavorites(
-                BrowseRequest(scope: .favorites, sorts: [sort], offset: pagination.offset, limit: pageSize)
+                BrowseRequest(
+                    scope: .favorites,
+                    sorts: sorts,
+                    offset: pagination.offset,
+                    limit: pageSize,
+                    filter: filter.node
+                )
             )
         }
         if loadState.finishRequest(id), let page = outcome?.applyLoadMore(to: &loadState) {

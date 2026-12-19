@@ -420,4 +420,12 @@ extension AppStrings {
         creditPrefix: "ترجمات مقدّمة من",
         creditLinkLabel: "OpenSubtitles.com"
     )
+
+    static let arabicItemActions = ItemActions(
+        play: "تشغيل",
+        download: "تنزيل",
+        moreActionsFormat: "مزيد من الإجراءات لـ %@",
+        downloadNamedFormat: "تنزيل %@",
+        addToCollectionNamedFormat: "إضافة %@ إلى مجموعة"
+    )
 }

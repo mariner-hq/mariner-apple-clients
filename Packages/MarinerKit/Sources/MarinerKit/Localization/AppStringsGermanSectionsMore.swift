@@ -420,4 +420,12 @@ extension AppStrings {
         creditPrefix: "Untertitel bereitgestellt von",
         creditLinkLabel: "OpenSubtitles.com"
     )
+
+    static let germanItemActions = ItemActions(
+        play: "Abspielen",
+        download: "Herunterladen",
+        moreActionsFormat: "Weitere Aktionen für %@",
+        downloadNamedFormat: "%@ herunterladen",
+        addToCollectionNamedFormat: "%@ zu einer Sammlung hinzufügen"
+    )
 }

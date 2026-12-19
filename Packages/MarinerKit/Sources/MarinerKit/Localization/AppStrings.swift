@@ -32,4 +32,5 @@ public struct AppStrings: Sendable {
     public let errors: Errors
     public let activityEvents: ActivityEvents
     public let subtitles: Subtitles
+    public let itemActions: ItemActions
 }

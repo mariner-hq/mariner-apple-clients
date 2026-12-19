@@ -7,9 +7,9 @@ enum BrowseCountStyle {
     case shows
 }
 
-/// Reusable entry grid backed by `POST /api/v1/browse`, with sort control and
-/// cursor/offset pagination. Shared by libraries, sections, genres and future
-/// scopes.
+/// Reusable entry grid backed by `POST /api/v1/browse`, with compound sort,
+/// filter sheet and cursor/offset pagination. Shared by libraries, sections,
+/// genres and collections.
 struct BrowseGridView<Header: View>: View {
     @MarinerStrings private var strings
     let scope: BrowseScope
@@ -24,11 +24,14 @@ struct BrowseGridView<Header: View>: View {
     private let emptyTitleOverride: String?
     private let emptyMessageOverride: String?
     @Environment(SessionStore.self) private var session
+    @Environment(HomeStore.self) private var home: HomeStore?
+    @Environment(DownloadsStore.self) private var downloads: DownloadsStore?
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.marinerLayout) private var layout
     @State private var store: BrowseStore
     @State private var isListView = false
     @State private var showFilters = false
+    @State private var showSort = false
 
     init(
         scope: BrowseScope,
@@ -102,6 +105,19 @@ struct BrowseGridView<Header: View>: View {
         )
     }
 
+    private var loadedLibraries: [MediaLibrary] {
+        guard case let .loaded(feed) = home?.state else { return [] }
+        return feed.libraries
+    }
+
+    private var libraryNames: [String: String] {
+        var names: [String: String] = [:]
+        for library in loadedLibraries {
+            names[library.id] = library.name
+        }
+        return names
+    }
+
     var body: some View {
         MarinerStateScrollView(isStandaloneState: presentation.isStandaloneState && !showsHeader) {
             VStack(alignment: .leading, spacing: layout.density.rowSpacing) {
@@ -126,13 +142,7 @@ struct BrowseGridView<Header: View>: View {
                     }
                     .accessibilityLabel(strings.collections.delete)
                 }
-                Button {
-                    showFilters = true
-                } label: {
-                    Image(systemName: store.filter.isEmpty ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
-                        .frame(minWidth: 44, minHeight: 44)
-                }
-                .accessibilityLabel(strings.browse.filters)
+                filterButton
                 Button {
                     isListView.toggle()
                 } label: {
@@ -140,15 +150,23 @@ struct BrowseGridView<Header: View>: View {
                         .frame(minWidth: 44, minHeight: 44)
                 }
                 .accessibilityLabel(isListView ? strings.browse.gridView : strings.browse.listView)
-                sortMenu
+                sortButton
             }
         }
         .task {
             await store.load(client: client)
         }
+        .task {
+            await downloads?.restoreLocalCopies()
+        }
         .sheet(isPresented: $showFilters) {
-            BrowseFilterSheet(filter: store.filter, section: section) { newFilter in
+            BrowseFilterSheet(filter: store.filter, section: section, client: client) { newFilter in
                 Task { await store.setFilter(newFilter, client: client) }
+            }
+        }
+        .sheet(isPresented: $showSort) {
+            BrowseSortSheet(sorts: store.sorts, defaultSort: .titleAsc) { newSorts in
+                Task { await store.setSorts(newSorts, client: client) }
             }
         }
         .onChange(of: store.authExpired) { _, expired in
@@ -158,26 +176,66 @@ struct BrowseGridView<Header: View>: View {
         }
     }
 
-    private var sortMenu: some View {
-        Menu {
-            ForEach(BrowseSort.allCases) { option in
-                Button {
-                    Task { await store.setSort(option, client: client) }
-                } label: {
-                    if option == store.sort {
-                        Label(option.displayLabel(in: strings), systemImage: "checkmark")
-                    } else {
-                        Text(option.displayLabel(in: strings))
+    private var filterButton: some View {
+        let count = store.appliedFilterCount
+        let active = !store.filter.isEmpty
+        return Button {
+            showFilters = true
+        } label: {
+            Image(systemName: active ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+                .frame(minWidth: 44, minHeight: 44)
+                .overlay(alignment: .topTrailing) {
+                    if count > 0 {
+                        Text("\(count)")
+                            .font(.caption2.weight(.bold))
+                            .foregroundStyle(MarinerPalette.onPrimary)
+                            .padding(.horizontal, 4)
+                            .frame(minWidth: 16, minHeight: 16)
+                            .background(Capsule().fill(MarinerPalette.accent))
+                            .offset(x: 4, y: -3)
+                            .accessibilityHidden(true)
                     }
                 }
-            }
+        }
+        .accessibilityLabel(strings.browse.filters)
+        .accessibilityValue(count > 0 ? strings.appliedFilterCount(count) : "")
+    }
+
+    private var sortButton: some View {
+        Button {
+            showSort = true
         } label: {
-            Label(strings.browse.sort, systemImage: "arrow.up.arrow.down")
-                .labelStyle(.iconOnly)
+            Image(systemName: "arrow.up.arrow.down")
                 .frame(minWidth: 44, minHeight: 44)
         }
         .accessibilityLabel(strings.browse.sortTitles)
+        .accessibilityValue(store.sort.field.label(in: strings))
         .disabled(store.isLoading)
+    }
+
+    private func libraryType(for entry: LibraryEntry) -> String? {
+        switch entry {
+        case let .movie(item), let .music(item):
+            if let type = loadedLibraries.first(where: { $0.id == item.libraryId })?.type {
+                return type
+            }
+            if case .music = entry { return "music" }
+            return nil
+        case .tv:
+            return nil
+        }
+    }
+
+    private func localDownloadID(for entry: LibraryEntry) -> String? {
+        guard let item = entry.mediaItem else { return nil }
+        return downloads?.localDownloadID(for: item.id)
+    }
+
+    private func eligibility(for entry: LibraryEntry) -> MediaCardActionEligibility {
+        entry.cardActionEligibility(
+            libraryType: libraryType(for: entry),
+            hasLocalCopy: localDownloadID(for: entry) != nil
+        )
     }
 
     @ViewBuilder
@@ -233,39 +291,18 @@ struct BrowseGridView<Header: View>: View {
                 }
             }
 
-            if !store.filter.isEmpty {
-                ScrollView(.horizontal) {
-                    HStack(spacing: 8) {
-                        ForEach(activeFilterChips, id: \.id) { chip in
-                            Button {
-                                Task { await removeFilter(chip.kind) }
-                            } label: {
-                                HStack(spacing: 5) {
-                                    Text(chip.label)
-                                    Image(systemName: "xmark")
-                                        .font(.caption2.weight(.bold))
-                                }
-                                .font(.footnote.weight(.semibold))
-                                .foregroundStyle(MarinerPalette.textFoam)
-                                .padding(.horizontal, MarinerSpacing.md)
-                                .frame(minHeight: 44)
-                                .background(
-                                    Capsule().fill(MarinerPalette.accent.opacity(0.18))
-                                )
-                                .overlay(
-                                    Capsule().stroke(
-                                        MarinerPalette.accent.opacity(layout.focus.ringOpacity),
-                                        lineWidth: layout.focus.borderWidth
-                                    )
-                                )
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel(chip.label)
-                        }
-                    }
+            ActiveFilterChipRow(
+                filter: store.filter,
+                hidesKind: section != nil,
+                libraryNames: libraryNames,
+                onRemove: { field, op in
+                    let updated = store.filter.removingClause(field: field, op: op)
+                    Task { await store.setFilter(updated, client: client) }
+                },
+                onClear: {
+                    Task { await store.setFilter(BrowseFilter(), client: client) }
                 }
-                .scrollIndicators(.hidden)
-            }
+            )
 
             if let errorMessage = store.errorMessage {
                 MarinerInlineErrorView(message: errorMessage) {
@@ -281,9 +318,7 @@ struct BrowseGridView<Header: View>: View {
                                 BrowseListRow(data: entry.posterCardData(in: strings), client: client)
                             }
                             .buttonStyle(.plain)
-                            if onRemoveEntry != nil {
-                                removeButton(entry)
-                            }
+                            cardOverlay(entry)
                         }
                     }
                 }
@@ -295,9 +330,7 @@ struct BrowseGridView<Header: View>: View {
                                 PosterCardView(data: entry.posterCardData(in: strings), client: client)
                             }
                             .buttonStyle(.plain)
-                            if onRemoveEntry != nil {
-                                removeButton(entry)
-                            }
+                            cardOverlay(entry)
                         }
                     }
                 }
@@ -317,6 +350,26 @@ struct BrowseGridView<Header: View>: View {
         }
     }
 
+    @ViewBuilder
+    private func cardOverlay(_ entry: LibraryEntry) -> some View {
+        let actionEligibility = eligibility(for: entry)
+        HStack(alignment: .top, spacing: 4) {
+            if onRemoveEntry != nil {
+                removeButton(entry)
+            }
+            if actionEligibility.hasActions {
+                ItemActionMenu(
+                    subject: entry.actionMenuSubject,
+                    eligibility: actionEligibility,
+                    localDownloadID: localDownloadID(for: entry),
+                    client: client
+                )
+            }
+        }
+        .padding(.top, 4)
+        .padding(.trailing, 4)
+    }
+
     private func removeButton(_ entry: LibraryEntry) -> some View {
         Button {
             Task {
@@ -332,49 +385,6 @@ struct BrowseGridView<Header: View>: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(strings.removeItemLabel(entry.posterCardData(in: strings).title))
-    }
-
-    private enum FilterChipKind {
-        case kind, watched, added, rating, year
-    }
-
-    private var activeFilterChips: [(id: String, kind: FilterChipKind, label: String)] {
-        var chips: [(id: String, kind: FilterChipKind, label: String)] = []
-        if let kind = store.filter.kind, section == nil {
-            let label: String
-            switch kind {
-            case "movie": label = strings.libraryTypes.movie
-            case "tv": label = strings.libraryTypes.tv
-            case "music": label = strings.libraryTypes.music
-            default: label = kind.capitalized
-            }
-            chips.append(("kind", .kind, label))
-        }
-        if let watched = store.filter.watched {
-            chips.append(("watched", .watched, watched ? strings.browse.watched : strings.browse.unwatched))
-        }
-        if let days = store.filter.addedWithinDays {
-            chips.append(("added", .added, String(format: strings.browse.daysFormat, days)))
-        }
-        if let rating = store.filter.minimumRating {
-            chips.append(("rating", .rating, String(format: strings.browse.ratingFormat, rating)))
-        }
-        if let year = store.filter.minimumYear {
-            chips.append(("year", .year, String(format: strings.browse.decadeFormat, year)))
-        }
-        return chips
-    }
-
-    private func removeFilter(_ kind: FilterChipKind) async {
-        var updated = store.filter
-        switch kind {
-        case .kind: updated.kind = nil
-        case .watched: updated.watched = nil
-        case .added: updated.addedWithinDays = nil
-        case .rating: updated.minimumRating = nil
-        case .year: updated.minimumYear = nil
-        }
-        await store.setFilter(updated, client: client)
     }
 }
 

@@ -72,19 +72,121 @@ public enum BrowseScope: Encodable, Sendable, Hashable {
     }
 }
 
-/// Sort tokens the server's browse vocabulary accepts (a curated subset of
-/// the documented token set; the server validates unknown values with 422).
-public enum BrowseSort: String, Codable, Sendable, CaseIterable, Identifiable {
-    case titleAsc = "title_asc"
-    case titleDesc = "title_desc"
-    case addedDesc = "added_desc"
-    case addedAsc = "added_asc"
-    case ratingDesc = "rating_desc"
-    case yearDesc = "year_desc"
-    case marinerScoreDesc = "mariner_score_desc"
-    case releaseDateDesc = "release_date_desc"
+/// Every sort field the server's compound browse compiler accepts. The
+/// canonical snake_case tokens mirror `SortField` in the server vocabulary.
+public enum BrowseSortField: String, Codable, Sendable, CaseIterable, Identifiable {
+    case title
+    case added
+    case updated
+    case year
+    case releaseDate = "release_date"
+    case rating
+    case popularity
+    case marinerScore = "mariner_score"
+    case runtime
+    case size
+    case episodeCount = "episode_count"
+    case seasonCount = "season_count"
+    case nextAirDate = "next_air_date"
 
     public var id: String { rawValue }
+
+    /// Per-show aggregate sorts page with offset because the server does not
+    /// mint a keyset cursor for correlated aggregate expressions.
+    public var supportsKeyset: Bool {
+        switch self {
+        case .size, .episodeCount, .seasonCount: false
+        default: true
+        }
+    }
+}
+
+public enum BrowseSortDirection: String, Codable, Sendable, CaseIterable, Identifiable {
+    case asc
+    case desc
+
+    public var id: String { rawValue }
+}
+
+/// One ordered sort token (`field_direction`). Browse queries carry an
+/// ordered list: the primary key first and tiebreakers after it. The server
+/// appends its stable kind/id tiebreak after the requested keys.
+public struct BrowseSort: Sendable, Hashable, Identifiable {
+    public let field: BrowseSortField
+    public let direction: BrowseSortDirection
+
+    public init(field: BrowseSortField, direction: BrowseSortDirection) {
+        self.field = field
+        self.direction = direction
+    }
+
+    public init?(rawValue: String) {
+        guard let separator = rawValue.lastIndex(of: "_") else { return nil }
+        let fieldToken = String(rawValue[..<separator])
+        let directionToken = String(rawValue[rawValue.index(after: separator)...])
+        guard let field = BrowseSortField(rawValue: fieldToken),
+              let direction = BrowseSortDirection(rawValue: directionToken)
+        else { return nil }
+        self.field = field
+        self.direction = direction
+    }
+
+    public var rawValue: String {
+        "\(field.rawValue)_\(direction.rawValue)"
+    }
+
+    public var token: String { rawValue }
+
+    public var id: String { rawValue }
+
+    public static var allCases: [BrowseSort] {
+        BrowseSortField.allCases.flatMap { field in
+            BrowseSortDirection.allCases.map { direction in
+                BrowseSort(field: field, direction: direction)
+            }
+        }
+    }
+
+    /// Keeps the first level for each field and preserves the caller's order.
+    /// An empty list falls back to the surface default.
+    public static func normalized(
+        _ sorts: [BrowseSort],
+        fallback: BrowseSort = .titleAsc
+    ) -> [BrowseSort] {
+        var seen = Set<BrowseSortField>()
+        var result: [BrowseSort] = []
+        for sort in sorts where seen.insert(sort.field).inserted {
+            result.append(sort)
+        }
+        return result.isEmpty ? [fallback] : result
+    }
+
+    public static let titleAsc = BrowseSort(field: .title, direction: .asc)
+    public static let titleDesc = BrowseSort(field: .title, direction: .desc)
+    public static let addedAsc = BrowseSort(field: .added, direction: .asc)
+    public static let addedDesc = BrowseSort(field: .added, direction: .desc)
+    public static let updatedAsc = BrowseSort(field: .updated, direction: .asc)
+    public static let updatedDesc = BrowseSort(field: .updated, direction: .desc)
+    public static let yearAsc = BrowseSort(field: .year, direction: .asc)
+    public static let yearDesc = BrowseSort(field: .year, direction: .desc)
+    public static let releaseDateAsc = BrowseSort(field: .releaseDate, direction: .asc)
+    public static let releaseDateDesc = BrowseSort(field: .releaseDate, direction: .desc)
+    public static let ratingAsc = BrowseSort(field: .rating, direction: .asc)
+    public static let ratingDesc = BrowseSort(field: .rating, direction: .desc)
+    public static let popularityAsc = BrowseSort(field: .popularity, direction: .asc)
+    public static let popularityDesc = BrowseSort(field: .popularity, direction: .desc)
+    public static let marinerScoreAsc = BrowseSort(field: .marinerScore, direction: .asc)
+    public static let marinerScoreDesc = BrowseSort(field: .marinerScore, direction: .desc)
+    public static let runtimeAsc = BrowseSort(field: .runtime, direction: .asc)
+    public static let runtimeDesc = BrowseSort(field: .runtime, direction: .desc)
+    public static let sizeAsc = BrowseSort(field: .size, direction: .asc)
+    public static let sizeDesc = BrowseSort(field: .size, direction: .desc)
+    public static let episodeCountAsc = BrowseSort(field: .episodeCount, direction: .asc)
+    public static let episodeCountDesc = BrowseSort(field: .episodeCount, direction: .desc)
+    public static let seasonCountAsc = BrowseSort(field: .seasonCount, direction: .asc)
+    public static let seasonCountDesc = BrowseSort(field: .seasonCount, direction: .desc)
+    public static let nextAirDateAsc = BrowseSort(field: .nextAirDate, direction: .asc)
+    public static let nextAirDateDesc = BrowseSort(field: .nextAirDate, direction: .desc)
 }
 
 /// Request body for `POST /api/v1/browse`.
@@ -131,5 +233,24 @@ public struct BrowseRequest: Encodable, Sendable, Hashable {
         try container.encodeIfPresent(offset, forKey: .offset)
         try container.encodeIfPresent(limit, forKey: .limit)
         try container.encodeIfPresent(filter, forKey: .filter)
+    }
+}
+
+extension BrowseSort: Codable {
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let raw = try container.decode(String.self)
+        guard let value = BrowseSort(rawValue: raw) else {
+            throw DecodingError.dataCorruptedError(
+                in: container,
+                debugDescription: "Unknown browse sort token: \(raw)"
+            )
+        }
+        self = value
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
     }
 }

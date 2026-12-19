@@ -28,6 +28,7 @@ extension AppStrings {
         player: portuguesePlayer,
         errors: portugueseErrors,
         activityEvents: portugueseActivityEvents,
-        subtitles: portugueseSubtitles
+        subtitles: portugueseSubtitles,
+        itemActions: portugueseItemActions
     )
 }

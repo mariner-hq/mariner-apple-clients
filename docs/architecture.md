@@ -88,9 +88,25 @@ Decisions behind this layout are recorded in `.agents/decisions/` (read the
   `LibrarySection` derives the all-library browse query (`all` scope plus a
   pinned `kind in [section]` filter) and library helpers resolve the switcher's
   accessible video libraries through `HomeResponse`; `BrowseStore` combines an
-  immutable surface `baseFilter` with the viewer's editable chips across first
-  pages, paging and sort changes. Server ordering is never re-ranked
-  client-side. `HomeResponse.spotlight(day:)` is the pure spotlight selection
+  immutable surface `baseFilter` with the viewer's editable filter across first
+  pages, paging and sort changes. `BrowseSort` mirrors all 13 verified server
+  fields and both directions; ordered tiebreakers encode as a compound `sorts`
+  list, with dedupe and server keyset or offset paging preserved. `BrowseFilter`
+  and `BrowseFilterNode` mirror every server clause value type (text, number,
+  float, bool, text_list, provider_score), all 20 fields, AND/OR groups and the
+  server depth, width, list and range limits; `BrowseFilterDraft` and
+  `BrowseSortDraft` own deterministic validation, reset, applied count and
+  encoding outside views. Saved smart playlist rules absorbed by the native
+  filter preserve any unknown, nested OR or malformed JSON verbatim, and
+  `PeopleSearchStore` supplies person filter options with stale-result fencing.
+  `BrowseFilterSheet`, `BrowseSortSheet` and active chip rows adapt across
+  phone, iPad, landscape, RTL and accessibility sizes. Cards in browse and
+  favorites use `MediaCardActionEligibility` (shared with the detail screen's
+  `ItemActionEligibility`) for named play, add-to-collection and download
+  actions; missing sources never offer remote play, episodes omit collection
+  membership and music omits downloads. Favorites reuse the same sort, filter
+  and action components, including the localized empty Browse the library
+  action. Server ordering is never re-ranked client-side. `HomeResponse.spotlight(day:)` is the pure spotlight selection
   mirroring the server WebUI: playable continue watching, then playable up
   next, then an eligible featured entry rotated by UTC day, with music
   surfaces filtered from the Home feed. `RelatedTitlesStore` loads the optional
@@ -209,8 +225,8 @@ Decisions behind this layout are recorded in `.agents/decisions/` (read the
 | `GET /api/v1/genres` | visible genres with tagged counts (genre items reuse browse scope) |
 | `GET /api/v1/people` + `/people/{id}` | paginated people directory, sort/role filters and person detail (credits reuse browse scope) |
 | `GET /api/v1/items/{id}/technical-info` | also powers the item detail playback mode/technical summary |
-| `POST /api/v1/browse/favorites` | flat paginated favorites listing with sorts |
-| `POST /api/v1/browse` `filter` | recursive clause/group filter tree built from browse filter chips |
+| `POST /api/v1/browse/favorites` | flat paginated favorites listing with compound sorts and filters |
+| `POST /api/v1/browse` `filter` | recursive clause/group filter tree with verified value types, AND/OR groups and client-side validation |
 | `/api/v1/collections` + `/{id}` + `/{id}/items` | viewer collections CRUD and membership; collection items reuse browse scope |
 | `GET /api/v1/activity-feed` | paginated viewer activity entries |
 | `PUT /api/v1/me/profile` + `PUT /api/v1/me/password` | display-name update preserving avatar, and self-service password change |

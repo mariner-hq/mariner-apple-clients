@@ -173,3 +173,263 @@ struct LibraryBrowseRequestTests {
         #expect(body["filter"] == nil)
     }
 }
+
+private func browsePageJSON(_ ids: [String], total: Int, offset: Int) -> String {
+    let items = ids.map {
+        #"{"kind":"movie","item":{"id":"\#($0)","library_id":"films","title":"Title","favorited":false}}"#
+    }.joined(separator: ",")
+    return #"{"items":[\#(items)],"total":\#(total),"offset":\#(offset),"limit":2,"next_cursor":null}"#
+}
+
+@Suite("Compound browse and favorites requests")
+@MainActor
+struct CompoundBrowseRequestTests {
+    private let baseURL = URL(string: "http://mariner.test:7797")!
+
+    private func client(_ stub: StubSession) -> MarinerClient {
+        MarinerClient(baseURL: baseURL, token: "token", session: stub.session)
+    }
+
+    private func body(of request: URLRequest) throws -> [String: Any] {
+        try #require(JSONSerialization.jsonObject(with: requestBodyData(request)) as? [String: Any])
+    }
+
+    @Test("compound sorts and filters persist across offset pages, dedupe and sort changes")
+    func compoundBrowsePaging() async throws {
+        let log = RequestLog()
+        let stub = StubSession { request in
+            log.append(request)
+            let body = (try? JSONSerialization.jsonObject(with: requestBodyData(request))) as? [String: Any]
+            let offset = body?["offset"] as? Int ?? 0
+            if offset == 2 {
+                return .init(json: browsePageJSON(["m2", "m3"], total: 3, offset: 2))
+            }
+            return .init(json: browsePageJSON(["m1", "m2"], total: 3, offset: 0))
+        }
+        defer { stub.invalidate() }
+        let mariner = client(stub)
+        let filter = BrowseFilter(
+            conjunction: .or,
+            titleContains: "Dune",
+            kinds: ["movie", "tv"],
+            ratingMin: 7.5,
+            providerScore: BrowseProviderScoreFilter(provider: "tmdb", threshold: 80)
+        )
+        let store = BrowseStore(
+            scope: .all,
+            sorts: [.ratingDesc, .yearAsc, .titleAsc],
+            filter: filter,
+            pageSize: 2
+        )
+        #expect(store.sort == .ratingDesc)
+        #expect(store.sorts.map(\.rawValue) == ["rating_desc", "year_asc", "title_asc"])
+        #expect(store.appliedFilterCount == filter.clauseCount)
+        await store.load(client: mariner)
+        #expect(store.items.map(\.id) == ["m1", "m2"])
+        #expect(store.hasMore)
+
+        let first = try body(of: try #require(log.requests.first))
+        #expect(first["sorts"] as? [String] == ["rating_desc", "year_asc", "title_asc"])
+        #expect(first["cursor"] == nil)
+        #expect(first["offset"] == nil)
+        let filterObject = try #require(first["filter"] as? [String: Any])
+        #expect(filterObject["conjunction"] as? String == "or")
+        let children = try #require(filterObject["children"] as? [[String: Any]])
+        #expect(children.map { $0["field"] as? String } == ["title", "kind", "rating", "provider_score"])
+        #expect(children[2]["operator"] as? String == "gte")
+        let ratingValue = try #require(children[2]["value"] as? [String: Any])
+        #expect(ratingValue["type"] as? String == "float")
+        #expect(ratingValue["value"] as? Double == 7.5)
+        let providerValue = try #require(children[3]["value"] as? [String: Any])
+        #expect(providerValue["type"] as? String == "provider_score")
+
+        await store.loadMore(client: mariner)
+        #expect(store.items.map(\.id) == ["m1", "m2", "m3"])
+        #expect(!store.hasMore)
+        let second = try body(of: try #require(log.requests.last))
+        #expect(second["offset"] as? Int == 2)
+        #expect(second["sorts"] as? [String] == ["rating_desc", "year_asc", "title_asc"])
+        #expect(second["filter"] as? [String: Any] != nil)
+
+        await store.setSort(.addedDesc, client: mariner)
+        #expect(store.sort == .addedDesc)
+        #expect(store.sorts.map(\.rawValue) == ["added_desc", "year_asc", "title_asc"])
+        #expect(store.filter == filter)
+        let sorted = try body(of: try #require(log.requests.last))
+        #expect(sorted["sorts"] as? [String] == ["added_desc", "year_asc", "title_asc"])
+        #expect(sorted["filter"] as? [String: Any] != nil)
+
+        await store.setSorts([.sizeDesc], client: mariner)
+        #expect(store.sorts == [.sizeDesc])
+        let aggregate = try body(of: try #require(log.requests.last))
+        #expect(aggregate["sorts"] as? [String] == ["size_desc"])
+        #expect(aggregate["cursor"] == nil)
+        #expect(aggregate["offset"] == nil)
+
+        await store.setSorts([.sizeDesc, .sizeAsc, .titleAsc], client: mariner)
+        #expect(store.sorts.map(\.rawValue) == ["size_desc", "title_asc"])
+        await store.setFilter(BrowseFilter(watched: true), client: mariner)
+        #expect(store.filter == BrowseFilter(watched: true))
+        #expect(store.appliedFilterCount == 1)
+    }
+
+    @Test("favorites filters and compound sorts page by offset and reset on change")
+    func favoritesFilterPaging() async throws {
+        let log = RequestLog()
+        let stub = StubSession { request in
+            log.append(request)
+            let body = (try? JSONSerialization.jsonObject(with: requestBodyData(request))) as? [String: Any]
+            let offset = body?["offset"] as? Int ?? 0
+            let items: String
+            if offset == 2 {
+                items = #"{"id":"f2","library_id":"lib","title":"Two","favorited":true},{"id":"f3","library_id":"lib","title":"Three","favorited":true}"#
+            } else {
+                items = #"{"id":"f1","library_id":"lib","title":"One","favorited":true},{"id":"f2","library_id":"lib","title":"Two","favorited":true}"#
+            }
+            return .init(json: #"{"items":[\#(items)],"total":3,"offset":\#(offset),"limit":2}"#)
+        }
+        defer { stub.invalidate() }
+        let mariner = client(stub)
+        let store = FavoritesStore(sorts: [.ratingDesc, .yearAsc], pageSize: 2)
+        #expect(store.sort == .ratingDesc)
+        #expect(store.filter.isEmpty)
+        #expect(store.appliedFilterCount == 0)
+        await store.load(client: mariner)
+        #expect(store.items.map(\.id) == ["f1", "f2"])
+        #expect(store.hasMore)
+        var first = try body(of: try #require(log.requests.first))
+        #expect(first["sorts"] as? [String] == ["rating_desc", "year_asc"])
+        #expect(first["offset"] == nil)
+        #expect(first["filter"] == nil)
+
+        await store.loadMore(client: mariner)
+        #expect(store.items.map(\.id) == ["f1", "f2", "f3"])
+        #expect(!store.hasMore)
+        let second = try body(of: try #require(log.requests.last))
+        #expect(second["offset"] as? Int == 2)
+        #expect(second["sorts"] as? [String] == ["rating_desc", "year_asc"])
+
+        let genreFilter = BrowseFilter(genres: ["g1", "g2"], ratingMin: 8)
+        await store.setFilter(genreFilter, client: mariner)
+        #expect(store.filter == genreFilter)
+        #expect(store.appliedFilterCount == 2)
+        #expect(store.sorts.map(\.rawValue) == ["rating_desc", "year_asc"])
+        let filtered = try body(of: try #require(log.requests.last))
+        #expect(filtered["offset"] == nil)
+        let filterObject = try #require(filtered["filter"] as? [String: Any])
+        #expect(filterObject["kind"] as? String == "group")
+        let children = try #require(filterObject["children"] as? [[String: Any]])
+        #expect(children.map { $0["field"] as? String } == ["genre", "rating"])
+        let genreValue = try #require(children[0]["value"] as? [String: Any])
+        #expect(genreValue["type"] as? String == "text_list")
+        #expect(genreValue["value"] as? [String] == ["g1", "g2"])
+
+        await store.setSorts([.runtimeAsc, .titleDesc], client: mariner)
+        #expect(store.sorts.map(\.rawValue) == ["runtime_asc", "title_desc"])
+        #expect(store.filter == genreFilter)
+        let resorted = try body(of: try #require(log.requests.last))
+        #expect(resorted["sorts"] as? [String] == ["runtime_asc", "title_desc"])
+        #expect(resorted["filter"] as? [String: Any] != nil)
+
+        await store.setSort(.addedDesc, client: mariner)
+        #expect(store.sorts.map(\.rawValue) == ["added_desc", "title_desc"])
+        await store.setSorts([], client: mariner)
+        #expect(store.sorts.map(\.rawValue) == ["added_desc"])
+    }
+
+    @Test("favorites filter failures clear the listing and keep retryable state")
+    func favoritesFilterFailure() async {
+        let stub = StubSession { _ in .init(json: #"{"items":[{"id":"f1","library_id":"lib","title":"One","favorited":true}],"total":1,"offset":0,"limit":2}"#) }
+        defer { stub.invalidate() }
+        let mariner = client(stub)
+        let store = FavoritesStore(pageSize: 2)
+        await store.load(client: mariner)
+        #expect(store.items.map(\.id) == ["f1"])
+        stub.setHandler { _ in
+            .init(status: 422, json: #"{"code":"invalid","message":"bad filter"}"#)
+        }
+        await store.setFilter(BrowseFilter(titleContains: "Dune"), client: mariner)
+        #expect(store.filter.titleContains == "Dune")
+        #expect(store.items.isEmpty)
+        #expect(!store.hasLoaded)
+        #expect(store.errorMessage == "bad filter")
+        #expect(!store.authExpired)
+    }
+}
+
+@Suite("Card action eligibility")
+struct CardActionEligibilityTests {
+    private func item(
+        _ id: String,
+        libraryId: String = "movies",
+        albumId: String? = nil,
+        seasonId: String? = nil,
+        missingSince: Int? = nil
+    ) -> MediaItem {
+        MediaItem(
+            id: id,
+            libraryId: libraryId,
+            title: id,
+            seasonId: seasonId,
+            albumId: albumId,
+            missingSince: missingSince
+        )
+    }
+
+    @Test("movie, episode, music, missing and show cards use detail gates")
+    func cardGates() {
+        let movie = item("movie")
+        let movieCard = movie.cardActionEligibility(libraryType: "movie")
+        #expect(movieCard.hasActions)
+        #expect(!movieCard.isShow)
+        #expect(movieCard.canPlay)
+        #expect(!movieCard.playsOfflineCopyOnly)
+        #expect(movieCard.canDownload)
+        #expect(movieCard.canAddToCollection)
+
+        let episode = item("episode", libraryId: "tv", seasonId: "season")
+        let episodeCard = episode.cardActionEligibility(libraryType: "tv")
+        #expect(episodeCard.canPlay)
+        #expect(episodeCard.canDownload)
+        #expect(!episodeCard.canAddToCollection)
+
+        let track = item("track", libraryId: "music", albumId: "album")
+        let musicCard = track.cardActionEligibility(libraryType: "music")
+        #expect(musicCard.canPlay)
+        #expect(!musicCard.canDownload)
+        #expect(musicCard.canAddToCollection)
+        let musicEntry = LibraryEntry.music(track).cardActionEligibility()
+        #expect(!musicEntry.canDownload)
+        #expect(musicEntry.canAddToCollection)
+
+        let missing = item("missing", missingSince: 1)
+        let missingCard = missing.cardActionEligibility(libraryType: "movie")
+        #expect(!missingCard.canPlay)
+        #expect(!missingCard.canDownload)
+        #expect(missingCard.canAddToCollection)
+        let localCard = missing.cardActionEligibility(libraryType: "movie", hasLocalCopy: true)
+        #expect(localCard.canPlay)
+        #expect(localCard.playsOfflineCopyOnly)
+        #expect(!localCard.canDownload)
+
+        let missingEpisode = item("missing-episode", libraryId: "tv", seasonId: "season", missingSince: 1)
+        let missingEpisodeCard = missingEpisode.cardActionEligibility(libraryType: "tv")
+        #expect(!missingEpisodeCard.canPlay)
+        #expect(!missingEpisodeCard.canDownload)
+        #expect(!missingEpisodeCard.canAddToCollection)
+        #expect(!missingEpisodeCard.hasActions)
+    }
+
+    @Test("whole-show cards offer collection membership only")
+    func showCard() {
+        let show = Show(id: "show-1", libraryId: "tv", title: "Harbor Lights")
+        let entry = LibraryEntry.tv(show: show, seasons: [])
+        let card = entry.cardActionEligibility()
+        #expect(card.isShow)
+        #expect(card.hasActions)
+        #expect(!card.canPlay)
+        #expect(!card.playsOfflineCopyOnly)
+        #expect(!card.canDownload)
+        #expect(card.canAddToCollection)
+    }
+}
