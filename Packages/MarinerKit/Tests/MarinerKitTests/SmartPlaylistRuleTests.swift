@@ -127,14 +127,15 @@ struct SmartPlaylistRuleModelTests {
             parent = try #require(deepestGroupID(in: draft))
         }
         #expect(additions == 6)
-        #expect(!draft.addGroup(toGroup: parent))
+        let exceeded = draft.addGroup(toGroup: parent)
+        #expect(!exceeded)
         #expect(draft.canAddRootGroup)
         let clauseID = try #require(deepestClauseID(in: draft))
         draft.updateClause(
             id: clauseID,
             clause: .init(field: .year, filterOperator: .gte, value: .number(2020))
         )
-        let compiled = try #require(draft.rules)
+        let compiled = draft.rules
         #expect(maxNodeDepth(compiled) == 8)
     }
 
