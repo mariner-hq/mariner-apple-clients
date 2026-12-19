@@ -8,6 +8,15 @@ import Foundation
 /// token set is small and focused on the app's milestone; new endpoints are
 /// added here as typed methods with models mirroring `openapi/spec.json`.
 public struct MarinerClient: Sendable {
+    /// The server's artwork cache rejects origin bodies over 10 MiB. Native
+    /// transfers enforce the same ceiling while streaming instead of buffering
+    /// an unbounded response first.
+    public static let maxArtworkBytes = 10 * 1024 * 1024
+    /// Trickplay sheets are generated locally by the server and have no origin
+    /// 10 MiB cap; a long title's sheet can be larger. Keep a separate bounded
+    /// ceiling for that endpoint.
+    public static let maxSpriteBytes = 32 * 1024 * 1024
+
     public let baseURL: URL
     /// Opaque identity shared by value copies, rotated on authentication.
     public let cacheNamespace = UUID()
@@ -17,6 +26,7 @@ public struct MarinerClient: Sendable {
     public let userAgent: String
     public let retryPolicy: RetryPolicy
     let session: URLSession
+    let boundedTransport: MarinerBoundedTransport
 
     public static var defaultUserAgent: String {
         userAgent(version: "0.1")
@@ -48,13 +58,15 @@ public struct MarinerClient: Sendable {
         userAgent: String = MarinerClient.defaultUserAgent,
         retryPolicy: RetryPolicy = RetryPolicy()
     ) {
+        let scope = ServerScope(baseURL)
         self.baseURL = baseURL
-        self.scope = ServerScope(baseURL)
+        self.scope = scope
         self.token = token
         self.deviceToken = deviceToken
         self.session = session
         self.userAgent = userAgent
         self.retryPolicy = retryPolicy
+        boundedTransport = MarinerBoundedTransport(configuration: session.configuration, scope: scope)
     }
 
     /// A copy of this client carrying freshly issued credentials.
@@ -314,7 +326,7 @@ public struct MarinerClient: Sendable {
     /// Fetches the trickplay sprite sheet bytes through the authenticated
     /// artwork path.
     public func trickplaySpriteData(path: String) async throws -> Data {
-        try await fetchImageData(path: path)
+        try await fetchImageData(path: path, maxBytes: Self.maxSpriteBytes)
     }
 
     /// `GET /api/v1/locale/boot.js` -- server default, device
@@ -354,6 +366,14 @@ public struct MarinerClient: Sendable {
     /// against the server base URL. Absolute URLs on another host are fetched
     /// without credentials so the session token never leaves the server.
     public func fetchImageData(path: String) async throws -> Data {
-        try await fetchData(path: path)
+        try await fetchImageData(path: path, maxBytes: Self.maxArtworkBytes)
+    }
+
+    /// Fetches image bytes with a streaming byte ceiling. A transfer that would
+    /// exceed `maxBytes` is cancelled instead of being buffered without bound.
+    func fetchImageData(path: String, maxBytes: Int) async throws -> Data {
+        guard maxBytes > 0 else { throw MarinerError.invalidResponse }
+        let request = try makeImageRequest(path: path)
+        return try await perform(request, maxBytes: maxBytes).data
     }
 }
