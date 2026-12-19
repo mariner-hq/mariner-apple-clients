@@ -137,7 +137,7 @@ Decisions behind this layout are recorded in `.agents/decisions/` (read the
 | theme `layout.navSet` / profile kind | full tabs for standard profiles, simplified Home/Libraries/Favorites/Account tabs for kid/simple navigation |
 | `GET /api/v1/me/stats` | viewer watch stats summary (completed titles, plays, watch time, monthly bars) |
 | `GET/PUT/DELETE /api/v1/me/preferences` | registry-driven preferences screen; `PlaybackPreferences` feeds player defaults |
-| `/api/v1/items/{id}/download` + `/downloads` + `/{id}/cancel|retry|file` | download options, preparation polling, local offline copies and offline playback |
+| `/api/v1/items/{id}/download` + `/download/original` + `/downloads` + `/{id}/cancel|retry|file` | download options, original-file share/save staging, preparation polling, local offline copies and offline playback |
 | `/api/v1/parties` + `/{id}` + `join|leave|ready|start|control|chat|events` | watch-party list/lobby, SSE room events, synced live party playback and room chat |
 | `/api/v1/smart-playlists` + `/{id}` + `/{id}/items` | smart playlist CRUD with shared filter chips/sort and paginated results |
 | `onboarding.tour_completed` preference | account-scoped first-run welcome tour state |
@@ -353,7 +353,13 @@ rejects late resume writes so a delayed player callback cannot recreate files.
 Files use backup exclusion and, on iOS, protection until first authentication. Expiry invalidates work; explicit sign-out also purges copies
 and offers retry if removal fails. UI callbacks identify the originating
 client so an earlier login cannot expire the current session. A pending
-Keychain deletion blocks stale restore.
+Keychain deletion blocks stale restore. The download dialog stages the
+original source through the authenticated, server-scoped transfer session
+into a temporary UUID folder under a sanitized filename, validates size and
+content type, and presents the native share/save sheet before deleting the
+temporary copy; cancellation and failures remove partial files. Prepared-copy
+manager actions poll over REST while active, refresh on foreground and pull,
+preserve populated rows across refresh errors and require delete confirmation.
 
 
 ## Localization

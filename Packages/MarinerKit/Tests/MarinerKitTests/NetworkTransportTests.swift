@@ -66,11 +66,14 @@ struct NetworkTransportTests {
         await #expect(throws: CancellationError.self) { try await client.home() }
         await #expect(throws: CancellationError.self) { try await client.stageDownload(downloadId: "copy") }
         await #expect(throws: CancellationError.self) {
+            _ = try await client.stageOriginalDownload(itemId: "m1", filename: "source.mkv")
+        }
+        await #expect(throws: CancellationError.self) {
             for try await _ in client.partyEventStream(id: "room") {
                 Issue.record("Unexpected event after cancellation")
             }
         }
-        #expect(log.requests.count == 3)
+        #expect(log.requests.count == 4)
     }
 
     @Test("Extreme retry settings saturate and transient failures share one attempt budget")

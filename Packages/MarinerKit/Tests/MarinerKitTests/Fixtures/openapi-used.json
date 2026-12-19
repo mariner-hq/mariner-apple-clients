@@ -2962,6 +2962,49 @@
       ]
     },
     {
+      "method": "GET",
+      "path": "/api/v1/items/{id}/download/original",
+      "operation_id": "serve_original",
+      "used_by": [
+        "originalDownload"
+      ],
+      "parameters": [
+        {
+          "in": "path",
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "request": null,
+      "responses": {
+        "200": {},
+        "404": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "422": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        }
+      },
+      "success_statuses": [
+        "200"
+      ]
+    },
+    {
       "method": "POST",
       "path": "/api/v1/items/{id}/download",
       "operation_id": "request_download",

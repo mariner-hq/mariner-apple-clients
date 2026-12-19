@@ -1126,3 +1126,495 @@ struct OfflineLifecycleTests {
         #expect(restored.localResume(for: "d1", itemID: "m1")?.positionSeconds == 80)
     }
 }
+
+@Suite("Download dialog models")
+struct DownloadDialogModelTests {
+    private let decoder: JSONDecoder = {
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        return decoder
+    }()
+
+    private func technical(
+        probeState: String = "ok",
+        container: String? = "mp4",
+        video: String? = "h264",
+        audio: String? = "aac",
+        pixFmt: String? = "yuv420p"
+    ) -> TechnicalInfo {
+        TechnicalInfo(
+            probeState: probeState,
+            summary: probeState == "ok" ? TechnicalSummary(
+                container: container,
+                videoCodec: video,
+                audioCodec: audio,
+                videoPixFmt: pixFmt,
+                durationSeconds: 3600
+            ) : nil
+        )
+    }
+
+    @Test("recommendation follows the verified technical summary")
+    func recommendation() {
+        #expect(DownloadMode.recommended(for: technical()) == .original)
+        #expect(DownloadMode.recommended(for: technical(container: "matroska", video: "hevc")) == .copy)
+        #expect(DownloadMode.recommended(for: technical(pixFmt: "yuv420p10le")) == .copy)
+        #expect(DownloadMode.recommended(for: technical(probeState: "pending")) == .copy)
+        #expect(DownloadMode.recommended(for: nil) == .copy)
+    }
+
+    @Test("subtitle choices keep servable and burnable tracks with honest burn-in labels")
+    func subtitleChoices() throws {
+        let json = """
+        [
+          {"id":"srt","media_item_id":"m1","format":"srt","source":"embedded","servable":true,
+           "burnable":false,"forced":false,"is_default":false,"hearing_impaired":false,"language":"fr","title":"French"},
+          {"id":"pgs","media_item_id":"m1","format":"hdmv_pgs_subtitle","source":"embedded","servable":false,
+           "burnable":true,"forced":false,"is_default":false,"hearing_impaired":false,"title":"Signs"},
+          {"id":"text","media_item_id":"m1","format":"ass","source":"external","servable":true,
+           "burnable":true,"forced":false,"is_default":false,"hearing_impaired":false,"title":"Full"},
+          {"id":"unsupported","media_item_id":"m1","format":"dvb_subtitle","source":"embedded","servable":false,
+           "burnable":false,"forced":false,"is_default":false,"hearing_impaired":false,"title":"Hidden"}
+        ]
+        """
+        let tracks = try decoder.decode([SubtitleTrack].self, from: Data(json.utf8))
+        let choices = DownloadSubtitleChoice.choices(from: tracks)
+        #expect(choices.map(\.id) == ["srt", "pgs", "text"])
+        #expect(choices.map(\.isBurnInOnly) == [false, true, false])
+        let locale = Locale(identifier: "en")
+        #expect(choices[0].label(locale: locale, burnInLabel: "Burned into the video")
+            .contains("Burned into the video") == false)
+        #expect(choices[1].label(locale: locale, burnInLabel: "Burned into the video")
+            == "Signs · Burned into the video")
+        #expect(choices[2].label(locale: locale, burnInLabel: "Burned into the video") == "Full")
+    }
+
+    @Test("manager metadata exposes waiting, format, size and expiry")
+    func managerMetadata() throws {
+        let waitingJSON = """
+        {"id":"d1","user_id":"u1","media_item_id":"m1","title":"Arrival","status":"waiting",
+         "tier_name":"720p","container":"mp4","video_codec":"h264","audio_codec":"aac",
+         "estimated_bytes":1048576,"created_at":1700000000,"device_label":"Living room",
+         "waiting_reason":"playback_active","expires_at":null}
+        """
+        let waiting = try decoder.decode(DownloadItem.self, from: Data(waitingJSON.utf8))
+        #expect(waiting.isAwaitingPlayback)
+        #expect(!waiting.hasFinalSize)
+        #expect(waiting.readyExpiryDate == nil)
+        #expect(waiting.formatLabel == "MP4 · H264")
+        #expect(waiting.deviceLabel == "Living room")
+        #expect(waiting.waitingReason == "playback_active")
+
+        let readyJSON = """
+        {"id":"d2","user_id":"u1","media_item_id":"m2","title":"Dune","status":"ready",
+         "tier_name":"1080p","container":"mkv","video_codec":"hevc","audio_codec":"aac",
+         "estimated_bytes":2097152,"file_size":3000000,"created_at":1700000100,
+         "expires_at":1700000864}
+        """
+        let ready = try decoder.decode(DownloadItem.self, from: Data(readyJSON.utf8))
+        #expect(!ready.isAwaitingPlayback)
+        #expect(ready.hasFinalSize)
+        #expect(ready.formatLabel == "MKV · HEVC")
+        #expect(ready.readyExpiryDate == Date(timeIntervalSince1970: 1_700_000_864))
+
+        let noExpiryJSON = """
+        {"id":"d3","user_id":"u1","media_item_id":"m3","title":"Solo","status":"ready",
+         "tier_name":"720p","container":"mp4","video_codec":"h264","audio_codec":"aac",
+         "estimated_bytes":10,"file_size":10,"created_at":1700000200,"expires_at":null}
+        """
+        let noExpiry = try decoder.decode(DownloadItem.self, from: Data(noExpiryJSON.utf8))
+        #expect(noExpiry.readyExpiryDate == nil)
+        #expect(noExpiry.hasFinalSize)
+    }
+
+    @Test("temporary filenames cannot escape a single path component")
+    func safeFilename() {
+        #expect(DownloadFileNaming.safeFilename("../../etc/passwd") == "passwd")
+        #expect(DownloadFileNaming.safeFilename("..\\..\\evil movie.mkv") == "evil movie.mkv")
+        #expect(DownloadFileNaming.safeFilename("..") == "download")
+        #expect(DownloadFileNaming.safeFilename(".") == "download")
+        #expect(DownloadFileNaming.safeFilename("") == "download")
+        #expect(DownloadFileNaming.safeFilename(".hidden") == "hidden")
+        #expect(DownloadFileNaming.safeFilename("bad:name\u{0000}.mp4") == "bad_name_.mp4")
+        let long = String(repeating: "a", count: 300) + ".mkv"
+        let sanitized = DownloadFileNaming.safeFilename(long)
+        #expect(sanitized.hasSuffix(".mkv"))
+        #expect(sanitized.utf8.count <= 120)
+        #expect(!sanitized.contains("/"))
+        #expect(!sanitized.contains("\\"))
+    }
+
+    @Test("localized helper labels interpolate tier, codec and sizes")
+    func localizedDownloadLabels() throws {
+        let tierJSON = #"{"name":"720p","width":1280,"height":720,"video_bitrate_kbps":2500}"#
+        let tier = try decoder.decode(DownloadTier.self, from: Data(tierJSON.utf8))
+        #expect(AppStrings.english.downloadTierOption(tier) == "720p · 1280x720 · 2500 kbps")
+        let h264 = try decoder.decode(
+            DownloadCodec.self,
+            from: Data(#"{"video_codec":"h264","container":"mp4","label":"H.264","hardware":true}"#.utf8)
+        )
+        #expect(AppStrings.english.downloadCodecLabel(h264) == "H.264: plays everywhere")
+        let hevc = try decoder.decode(
+            DownloadCodec.self,
+            from: Data(#"{"video_codec":"hevc","container":"mp4","label":"HEVC","hardware":false}"#.utf8)
+        )
+        #expect(AppStrings.english.downloadCodecLabel(hevc) == "HEVC: smaller, needs a compatible player")
+        #expect(AppStrings.english.downloadEstimatedSize("1.2 GB") == "~1.2 GB")
+        #expect(AppStrings.english.downloadExpiresOn("Mar 1") == "Expires Mar 1")
+        #expect(AppStrings.english.downloadDeleteTitle("Arrival") == "Delete Arrival?")
+        for locale in AppLocale.allCases {
+            let catalog = AppStrings.forLocale(locale)
+            #expect(!catalog.downloadTierOption(tier).isEmpty)
+            #expect(!catalog.downloadCodecLabel(hevc).isEmpty)
+            #expect(!catalog.downloadDeleteTitle("Arrival").isEmpty)
+        }
+    }
+}
+
+@Suite("Original download transfer")
+struct OriginalDownloadTransferTests {
+    private let baseURL = URL(string: "https://mariner.test:7797")!
+
+    @Test("original transfer stays authenticated, sanitized and disposable")
+    func originalTransfer() async throws {
+        let body = Data("original-source-bytes".utf8)
+        let box = RequestBox()
+        let stub = StubSession { request in
+            box.set(request)
+            return .init(
+                status: 200,
+                headers: [
+                    "Content-Type": "video/x-matroska",
+                    "Content-Length": "\(body.count)"
+                ],
+                body: body
+            )
+        }
+        defer { stub.invalidate() }
+        let client = MarinerClient(
+            baseURL: baseURL,
+            token: "secret-token",
+            deviceToken: "device-token",
+            session: stub.session
+        )
+        let staged = try await client.stageOriginalDownload(
+            itemId: "m1",
+            filename: "../../Arrival: Final.mkv",
+            expectedBytes: body.count
+        )
+        defer { MarinerClient.removeStagedOriginalFile(at: staged) }
+
+        let request = try #require(box.request)
+        #expect(request.httpMethod == "GET")
+        #expect(request.url?.path == "/api/v1/items/m1/download/original")
+        #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer secret-token")
+        #expect(request.value(forHTTPHeaderField: "X-Mariner-Device") == "device-token")
+        #expect(request.url?.absoluteString.contains("secret-token") == false)
+        #expect(request.url?.absoluteString.contains("device-token") == false)
+
+        #expect(staged.lastPathComponent == "Arrival_ Final.mkv")
+        #expect(staged.pathComponents.contains("MarinerOriginalDownload"))
+        #expect(staged.pathComponents.contains("..") == false)
+        #expect(try Data(contentsOf: staged) == body)
+        #expect(try staged.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
+        let folder = staged.deletingLastPathComponent()
+        MarinerClient.removeStagedOriginalFile(at: staged)
+        #expect(!FileManager.default.fileExists(atPath: staged.path))
+        #expect(!FileManager.default.fileExists(atPath: folder.path))
+    }
+
+    @Test("original transfer rejects empty, mismatched, html and server error responses")
+    func originalTransferValidation() async throws {
+        let body = Data("source".utf8)
+        let stub = StubSession { request in
+            let path = request.url?.path ?? ""
+            if path.contains("/items/empty/") {
+                return .init(status: 200, headers: ["Content-Type": "video/mp4"], body: Data())
+            }
+            if path.contains("/items/html/") {
+                return .init(
+                    status: 200,
+                    headers: ["Content-Type": "text/html"],
+                    body: Data("<html></html>".utf8)
+                )
+            }
+            if path.contains("/items/missing/") {
+                return .init(status: 404, json: #"{"code":"not_found","message":"Item or source file not found"}"#)
+            }
+            return .init(
+                status: 200,
+                headers: [
+                    "Content-Type": "video/mp4",
+                    "Content-Length": "\(body.count)"
+                ],
+                body: body
+            )
+        }
+        defer { stub.invalidate() }
+        let client = MarinerClient(baseURL: baseURL, token: "t", session: stub.session)
+
+        await #expect(throws: MarinerError.invalidResponse) {
+            _ = try await client.stageOriginalDownload(itemId: "empty", filename: "a.mp4")
+        }
+        await #expect(throws: MarinerError.invalidResponse) {
+            _ = try await client.stageOriginalDownload(itemId: "html", filename: "a.mp4")
+        }
+        await #expect(throws: MarinerError.invalidResponse) {
+            _ = try await client.stageOriginalDownload(
+                itemId: "mismatch",
+                filename: "a.mp4",
+                expectedBytes: body.count + 1
+            )
+        }
+        await #expect(throws: MarinerError.server(
+            status: 404,
+            code: "not_found",
+            message: "Item or source file not found"
+        )) {
+            _ = try await client.stageOriginalDownload(itemId: "missing", filename: "a.mp4")
+        }
+    }
+}
+
+@Suite("Download dialog store")
+@MainActor
+struct DownloadDialogStoreTests {
+    private let baseURL = URL(string: "https://mariner.test:7797")!
+    private let decoder: JSONDecoder = {
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        return decoder
+    }()
+
+    private let optionsJSON = """
+    {"tiers":[{"name":"720p","width":1280,"height":720,"video_bitrate_kbps":2500}],
+     "codecs":[{"video_codec":"h264","container":"mp4","label":"H.264","hardware":true}],
+     "original":{"filename":"arrival.mkv","size_bytes":12,"content_type":"video/x-matroska"}}
+    """
+    private let tracksJSON = """
+    [{"id":"sub-pgs","media_item_id":"m1","format":"hdmv_pgs_subtitle","source":"embedded",
+      "servable":false,"burnable":true,"forced":false,"is_default":false,"hearing_impaired":false,
+      "language":"en","title":null}]
+    """
+    private let technicalJSON = """
+    {"probe_state":"ok","summary":{"container":"matroska","video_codec":"hevc","audio_codec":"aac"},
+     "audio_tracks":[]}
+    """
+
+    @Test("loads options, tracks and verified technical summary together")
+    func loadsSupplementalData() async {
+        let stub = StubSession { [optionsJSON, tracksJSON, technicalJSON] request in
+            switch request.url?.path ?? "" {
+            case "/api/v1/items/m1/download/options": return .init(json: optionsJSON)
+            case "/api/v1/items/m1/subtitles": return .init(json: tracksJSON)
+            case "/api/v1/items/m1/technical-info": return .init(json: technicalJSON)
+            default: return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+            }
+        }
+        defer { stub.invalidate() }
+        let client = MarinerClient(baseURL: baseURL, token: "t", session: stub.session)
+        let store = DownloadOptionsStore()
+        await store.load(itemId: "m1", client: client)
+        #expect(store.options?.tiers.first?.name == "720p")
+        #expect(store.tracks.map(\.id) == ["sub-pgs"])
+        #expect(store.technicalInfo?.summary?.videoCodec == "hevc")
+        #expect(store.tracksErrorMessage == nil)
+        #expect(store.errorMessage == nil)
+        #expect(!store.isLoading)
+        #expect(!store.isLoadingTracks)
+        #expect(DownloadMode.recommended(for: store.technicalInfo) == .copy)
+    }
+
+    @Test("supplemental track failure keeps loaded options and surfaces its message")
+    func trackFailureIsIsolated() async {
+        let stub = StubSession { [optionsJSON, technicalJSON] request in
+            switch request.url?.path ?? "" {
+            case "/api/v1/items/m1/download/options": return .init(json: optionsJSON)
+            case "/api/v1/items/m1/subtitles":
+                return .init(status: 500, json: #"{"code":"internal","message":"tracks unavailable"}"#)
+            case "/api/v1/items/m1/technical-info": return .init(json: technicalJSON)
+            default: return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+            }
+        }
+        defer { stub.invalidate() }
+        let client = MarinerClient(baseURL: baseURL, token: "t", session: stub.session)
+        let store = DownloadOptionsStore()
+        await store.load(itemId: "m1", client: client)
+        #expect(store.options != nil)
+        #expect(store.tracks.isEmpty)
+        #expect(store.tracksErrorMessage == "tracks unavailable")
+        #expect(store.errorMessage == nil)
+        #expect(!store.authExpired)
+    }
+
+    @Test("supplemental unauthorized response still expires the session")
+    func trackUnauthorizedExpires() async {
+        let stub = StubSession { [optionsJSON, technicalJSON] request in
+            switch request.url?.path ?? "" {
+            case "/api/v1/items/m1/download/options": return .init(json: optionsJSON)
+            case "/api/v1/items/m1/subtitles":
+                return .init(status: 401, json: #"{"code":"unauthorized","message":"expired"}"#)
+            case "/api/v1/items/m1/technical-info": return .init(json: technicalJSON)
+            default: return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+            }
+        }
+        defer { stub.invalidate() }
+        let client = MarinerClient(baseURL: baseURL, token: "t", session: stub.session)
+        let store = DownloadOptionsStore()
+        await store.load(itemId: "m1", client: client)
+        #expect(store.options != nil)
+        #expect(store.authExpired)
+    }
+
+    @Test("options failure maps to the primary dialog error")
+    func optionsFailure() async {
+        let stub = StubSession { _ in
+            .init(status: 404, json: #"{"code":"not_found","message":"Item not found"}"#)
+        }
+        defer { stub.invalidate() }
+        let client = MarinerClient(baseURL: baseURL, token: "t", session: stub.session)
+        let store = DownloadOptionsStore()
+        await store.load(itemId: "m1", client: client)
+        #expect(store.options == nil)
+        #expect(store.errorMessage == "Item not found")
+        #expect(!store.isLoading)
+    }
+
+    @Test("original staging exposes a sanitized temporary file and discards it")
+    func stagesAndDiscardsOriginal() async throws {
+        let body = Data("original-bytes".utf8)
+        let log = RequestLog()
+        let stub = StubSession { request in
+            log.append(request)
+            if request.url?.path == "/api/v1/items/m1/download/original" {
+                return .init(
+                    status: 200,
+                    headers: [
+                        "Content-Type": "video/x-matroska",
+                        "Content-Length": "\(body.count)"
+                    ],
+                    body: body
+                )
+            }
+            return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+        }
+        defer { stub.invalidate() }
+        let client = MarinerClient(baseURL: baseURL, token: "t", session: stub.session)
+        let original = try decoder.decode(
+            DownloadOriginal.self,
+            from: Data("""
+            {"filename":"../../arrival final.mkv","size_bytes":\(body.count),
+             "content_type":"video/x-matroska"}
+            """.utf8)
+        )
+        let store = DownloadOptionsStore()
+        store.prepareOriginal(itemId: "m1", original: original, client: client)
+        for _ in 0..<200 where store.originalFileURL == nil && store.isDownloadingOriginal {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let url = try #require(store.originalFileURL)
+        #expect(url.lastPathComponent == "arrival final.mkv")
+        #expect(try Data(contentsOf: url) == body)
+        #expect(store.originalErrorMessage == nil)
+        #expect(!store.isDownloadingOriginal)
+        #expect(log.requests.first?.value(forHTTPHeaderField: "Authorization") == "Bearer t")
+
+        let folder = url.deletingLastPathComponent()
+        store.discardOriginal()
+        #expect(store.originalFileURL == nil)
+        #expect(!FileManager.default.fileExists(atPath: url.path))
+        #expect(!FileManager.default.fileExists(atPath: folder.path))
+    }
+
+    @Test("original staging failure keeps a plain-language error without a file")
+    func originalFailure() async throws {
+        let stub = StubSession { _ in
+            .init(status: 404, json: #"{"code":"not_found","message":"Item or source file not found"}"#)
+        }
+        defer { stub.invalidate() }
+        let client = MarinerClient(baseURL: baseURL, token: "t", session: stub.session)
+        let original = try decoder.decode(
+            DownloadOriginal.self,
+            from: Data(#"{"filename":"arrival.mkv","size_bytes":12,"content_type":"video/x-matroska"}"#.utf8)
+        )
+        let store = DownloadOptionsStore()
+        store.prepareOriginal(itemId: "m1", original: original, client: client)
+        for _ in 0..<200 where store.originalErrorMessage == nil && store.isDownloadingOriginal {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(store.originalFileURL == nil)
+        #expect(store.originalErrorMessage == "Item or source file not found")
+        #expect(!store.isDownloadingOriginal)
+    }
+}
+
+@Suite("Downloads manager behavior")
+@MainActor
+struct DownloadsManagerBehaviorTests {
+    private let root = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    private let baseURL = URL(string: "https://mariner.test:7797")!
+
+    private let activeJSON = """
+    [{"id":"d1","user_id":"u1","media_item_id":"m1","title":"Arrival","status":"preparing",
+      "tier_name":"720p","container":"mp4","video_codec":"h264","audio_codec":"aac",
+      "estimated_bytes":1048576,"created_at":1700000000}]
+    """
+
+    @Test("refresh failure preserves the populated catalogue and reports the error")
+    func refreshPreservesContent() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let log = RequestLog()
+        let stub = StubSession { [activeJSON] request in
+            log.append(request)
+            if request.url?.path == "/api/v1/downloads" {
+                let listCalls = log.requests.filter { $0.url?.path == "/api/v1/downloads" }.count
+                if listCalls == 1 { return .init(json: activeJSON) }
+                return .init(status: 404, json: #"{"code":"not_found","message":"gone"}"#)
+            }
+            return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+        }
+        defer { stub.invalidate() }
+        let store = DownloadsStore(directory: root)
+        let client = MarinerClient(baseURL: baseURL, session: stub.session)
+        await store.load(client: client)
+        #expect(store.items.map(\.id) == ["d1"])
+        #expect(store.errorMessage == nil)
+
+        await store.refresh(client: client)
+        #expect(store.items.map(\.id) == ["d1"])
+        #expect(store.errorMessage == "gone")
+        #expect(!store.isLoading)
+        #expect(!store.isRefreshing)
+    }
+
+    @Test("monitoring polls active downloads and stops after invalidation")
+    func monitoringPollsAndStops() async throws {
+        let log = RequestLog()
+        let stub = StubSession { [activeJSON] request in
+            log.append(request)
+            if request.url?.path == "/api/v1/downloads" { return .init(json: activeJSON) }
+            return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+        }
+        defer { stub.invalidate() }
+        let store = DownloadsStore(directory: root)
+        let client = MarinerClient(baseURL: baseURL, session: stub.session)
+        let listCalls = { log.requests.filter { $0.url?.path == "/api/v1/downloads" }.count }
+        await store.load(client: client)
+        #expect(listCalls() == 1)
+        #expect(store.items.map(\.id) == ["d1"])
+        store.startMonitoring(client: client, interval: .milliseconds(10))
+        for _ in 0..<200 where listCalls() < 3 {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(listCalls() >= 3)
+        #expect(store.items.map(\.id) == ["d1"])
+
+        store.invalidate()
+        try await Task.sleep(for: .milliseconds(40))
+        let settled = listCalls()
+        try await Task.sleep(for: .milliseconds(60))
+        #expect(listCalls() == settled)
+        #expect(store.isInvalidated)
+        try? FileManager.default.removeItem(at: root)
+    }
+}

@@ -12,6 +12,8 @@ public final class DownloadsStore {
     public private(set) var errorMessage: String?
     public private(set) var authExpired = false
     public private(set) var downloadingIds: Set<String> = []
+    public private(set) var busyIds: Set<String> = []
+    public private(set) var isStartingDownload = false
     public private(set) var localFiles: [String: URL] = [:]
     public private(set) var isInvalidated = false
     public let directory: URL
@@ -63,13 +65,13 @@ public final class DownloadsStore {
 
     public var hasActiveDownloads: Bool { items.contains(where: \.isActive) }
 
-    public func startMonitoring(client: MarinerClient) {
+    public func startMonitoring(client: MarinerClient, interval: Duration = .seconds(2)) {
         guard !isInvalidated, monitorTask == nil else { return }
         monitorTask = Task { [weak self] in
             await self?.restoreLocalCopies()
             while !Task.isCancelled {
-                do { try await Task.sleep(for: .seconds(2)) } catch { return }
-                guard let self else { return }
+                do { try await Task.sleep(for: interval) } catch { return }
+                guard let self, !Task.isCancelled, !self.isInvalidated else { return }
                 if self.hasActiveDownloads { await self.refresh(client: client) }
             }
         }
@@ -91,6 +93,8 @@ public final class DownloadsStore {
         for task in transfers.values { task.cancel() }
         transfers.removeAll()
         downloadingIds.removeAll()
+        busyIds.removeAll()
+        isStartingDownload = false
         remote.removeAll()
         copies.removeAll()
         publish()
@@ -135,7 +139,7 @@ public final class DownloadsStore {
             restored = true
             for copy in saved { copies[copy.item.id] = copy }
             publish()
-        } catch { report(error) }
+        } catch { report(error, fallback: AppLanguage.strings.downloads.downloadsFailed) }
         restoration = nil
     }
 
@@ -281,7 +285,7 @@ public final class DownloadsStore {
                 guard !isInvalidated, !Task.isCancelled else { return }
                 await save(item, client: client)
             }
-        } catch { report(error) }
+        } catch { report(error, fallback: AppLanguage.strings.downloads.downloadsFailed) }
     }
 
     @discardableResult
@@ -289,22 +293,37 @@ public final class DownloadsStore {
         itemId: String, title: String, tier: String?, videoCodec: String?,
         subtitleTrackId: String? = nil, client: MarinerClient
     ) async -> DownloadItem? {
-        await update(client: client) {
+        guard !isInvalidated, !isStartingDownload else { return nil }
+        isStartingDownload = true
+        defer { isStartingDownload = false }
+        return await update(client: client, fallback: AppLanguage.strings.downloads.actionFailed) {
             try await client.requestDownload(itemId: itemId, tier: tier, videoCodec: videoCodec,
                                              subtitleTrackId: subtitleTrackId)
         }
     }
 
     public func cancel(_ download: DownloadItem, client: MarinerClient) async {
-        await update(client: client) { try await client.cancelDownload(id: download.id) }
+        guard !isInvalidated, busyIds.insert(download.id).inserted else { return }
+        defer { busyIds.remove(download.id) }
+        await update(client: client, fallback: AppLanguage.strings.downloads.actionFailed) {
+            try await client.cancelDownload(id: download.id)
+        }
     }
 
     public func retry(_ download: DownloadItem, client: MarinerClient) async {
-        await update(client: client) { try await client.retryDownload(id: download.id) }
+        guard !isInvalidated, busyIds.insert(download.id).inserted else { return }
+        defer { busyIds.remove(download.id) }
+        await update(client: client, fallback: AppLanguage.strings.downloads.actionFailed) {
+            try await client.retryDownload(id: download.id)
+        }
     }
 
     @discardableResult
-    private func update(client: MarinerClient, action: @escaping @Sendable () async throws -> DownloadItem) async -> DownloadItem? {
+    private func update(
+        client: MarinerClient,
+        fallback: String,
+        action: @escaping @Sendable () async throws -> DownloadItem
+    ) async -> DownloadItem? {
         guard !isInvalidated else { return nil }
         errorMessage = nil
         await restoreLocalCopies()
@@ -317,11 +336,12 @@ public final class DownloadsStore {
             publish()
             if item.isReady { await save(item, client: client) }
             return isInvalidated ? nil : item
-        } catch { report(error); return nil }
+        } catch { report(error, fallback: fallback); return nil }
     }
 
     public func delete(_ download: DownloadItem, client: MarinerClient) async {
-        guard !isInvalidated else { return }
+        guard !isInvalidated, busyIds.insert(download.id).inserted else { return }
+        defer { busyIds.remove(download.id) }
         errorMessage = nil
         do {
             if remote.contains(where: { $0.id == download.id }) {
@@ -346,7 +366,7 @@ public final class DownloadsStore {
             guard !isInvalidated else { return }
             copies[download.id] = nil
             publish()
-        } catch { report(error) }
+        } catch { report(error, fallback: AppLanguage.strings.downloads.deleteFailed) }
     }
 
     public func localFileName(for download: DownloadItem) -> String {
@@ -374,7 +394,9 @@ public final class DownloadsStore {
             copies[item.id] = copy
             publish()
         } catch {
-            if !deleted.contains(item.id) { report(error) }
+            if !deleted.contains(item.id) {
+                report(error, fallback: AppLanguage.strings.downloads.actionFailed)
+            }
         }
     }
 
@@ -436,13 +458,13 @@ public final class DownloadsStore {
         localFiles = Dictionary(saved.map { ($0.item.mediaItemId, $0.url) }, uniquingKeysWith: { first, _ in first })
     }
 
-    private func report(_ error: Error) {
+    private func report(_ error: Error, fallback: String = AppLanguage.strings.downloads.downloadsFailed) {
         guard !isInvalidated, !Task.isCancelled, !(error is CancellationError) else { return }
         if let failure = error as? MarinerError {
             if failure == .unauthorized { authExpired = true }
             errorMessage = failure.localizedDescription
         } else {
-            errorMessage = AppLanguage.strings.downloads.couldNotLoad
+            errorMessage = fallback
         }
     }
 }
