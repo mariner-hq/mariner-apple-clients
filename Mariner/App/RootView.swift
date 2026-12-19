@@ -158,12 +158,12 @@ struct MainTabView: View {
             viewerEvents?.stop()
         }
         .task(id: viewerEventsActive) {
-            guard viewerEventsActive else { return }
+            guard viewerEventsActive, !partyDiscovery.authExpired else { return }
             // One foreground refresh keeps the shared shell party indicator
             // truthful even when a restored session opens on another tab or
             // simplified navigation; Home keeps its own gated monitor.
             await partyDiscovery.refreshIfLoaded(client: session.client)
-            if !partyDiscovery.hasLoaded {
+            if !partyDiscovery.hasLoaded, !partyDiscovery.authExpired {
                 await partyDiscovery.refresh(client: session.client)
             }
         }

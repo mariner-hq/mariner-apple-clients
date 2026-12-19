@@ -34,8 +34,11 @@ struct CinemaStage<Content: View>: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     private var artHeight: CGFloat {
-        if vertical == .compact { return 208 }
-        return min(sizeClass == .regular ? 520 : 392, max(236, viewportHeight * 0.49))
+        HomeCinemaStageMetrics.artHeight(
+            viewportHeight: viewportHeight,
+            isCompactHeight: vertical == .compact,
+            usesRegularWidth: sizeClass == .regular
+        )
     }
 
     var body: some View {
