@@ -120,19 +120,21 @@ final class MarinerBoundedTransport: @unchecked Sendable {
     func fetch(_ request: URLRequest, maxBytes: Int) async throws -> MarinerBoundedTransferResult {
         let session = urlSession()
         let task = session.dataTask(with: request)
-        let handler = MarinerBoundedTaskHandler(
-            maxSuccessBytes: maxBytes,
-            maxErrorBytes: min(maxBytes, MarinerClient.maxErrorBodyBytes)
-        )
-        delegate.register(handler, for: task.taskIdentifier)
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
+                // Cancellation can finish a suspended URLSession task before
+                // resume(). Publish only a fully initialized handler.
+                let handler = MarinerBoundedTaskHandler(
+                    maxSuccessBytes: maxBytes,
+                    maxErrorBytes: min(maxBytes, MarinerClient.maxErrorBodyBytes),
+                    continuation: continuation
+                )
+                delegate.register(handler, for: task.taskIdentifier)
                 guard !Task.isCancelled else {
                     delegate.unregister(task.taskIdentifier)
-                    continuation.resume(throwing: CancellationError())
+                    handler.didComplete(error: CancellationError())
                     return
                 }
-                handler.install(continuation)
                 task.resume()
             }
         } onCancel: {
@@ -154,7 +156,7 @@ final class MarinerBoundedTransport: @unchecked Sendable {
     }
 }
 
-final class MarinerBoundedSessionDelegate: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+private final class MarinerBoundedSessionDelegate: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     private let redirectPolicy: MarinerRedirectPolicy
     private let lock = NSLock()
     private var handlers: [Int: MarinerBoundedTaskHandler] = [:]
@@ -192,7 +194,7 @@ final class MarinerBoundedSessionDelegate: NSObject, URLSessionDataDelegate, @un
         completionHandler: @escaping (URLSession.ResponseDisposition) -> Void
     ) {
         guard let handler = handler(for: dataTask) else {
-            completionHandler(.allow)
+            completionHandler(.cancel)
             return
         }
         handler.didReceive(response: response, completionHandler: completionHandler)
@@ -216,7 +218,7 @@ final class MarinerBoundedSessionDelegate: NSObject, URLSessionDataDelegate, @un
     }
 }
 
-final class MarinerBoundedTaskHandler: @unchecked Sendable {
+private final class MarinerBoundedTaskHandler: @unchecked Sendable {
     private let maxSuccessBytes: Int
     private let maxErrorBytes: Int
     private let lock = NSLock()
@@ -224,17 +226,17 @@ final class MarinerBoundedTaskHandler: @unchecked Sendable {
     private var response: URLResponse?
     private var data = Data()
     private var exceeded = false
-    private var completed = false
     private var continuation: CheckedContinuation<MarinerBoundedTransferResult, Error>?
 
-    init(maxSuccessBytes: Int, maxErrorBytes: Int) {
+    init(
+        maxSuccessBytes: Int,
+        maxErrorBytes: Int,
+        continuation: CheckedContinuation<MarinerBoundedTransferResult, Error>
+    ) {
         self.maxSuccessBytes = maxSuccessBytes
         self.maxErrorBytes = maxErrorBytes
         limit = maxSuccessBytes
-    }
-
-    func install(_ continuation: CheckedContinuation<MarinerBoundedTransferResult, Error>) {
-        lock.withLock { self.continuation = continuation }
+        self.continuation = continuation
     }
 
     func didReceive(
@@ -280,11 +282,6 @@ final class MarinerBoundedTaskHandler: @unchecked Sendable {
         let result: MarinerBoundedTransferResult?
         let exceeded: Bool
         lock.lock()
-        guard !completed else {
-            lock.unlock()
-            return
-        }
-        completed = true
         continuation = self.continuation
         self.continuation = nil
         exceeded = self.exceeded
