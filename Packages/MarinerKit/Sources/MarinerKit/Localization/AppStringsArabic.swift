@@ -73,7 +73,11 @@ extension AppStrings {
             noLibrariesTitle: "لا توجد مكتبات بعد",
             noLibrariesMessage: "أضف مكتبة في تطبيق مارينر على الويب للبدء.",
             itemCountOne: "عنصر واحد",
-            itemCountMany: "%d عناصر"
+            itemCountMany: "%d عناصر",
+            browseAll: "تصفح المكتبة",
+            switcherLabel: "اختر مكتبة",
+            showsCountOne: "مسلسل واحد",
+            showsCountMany: "%d مسلسلات"
         ),
         browse: Browse(
             sort: "ترتيب",

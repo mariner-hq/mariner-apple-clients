@@ -73,7 +73,11 @@ extension AppStrings {
             noLibrariesTitle: "Noch keine Mediatheken",
             noLibrariesMessage: "Füge eine Mediathek in der Mariner-Web-App hinzu, um zu beginnen.",
             itemCountOne: "1 Eintrag",
-            itemCountMany: "%d Einträge"
+            itemCountMany: "%d Einträge",
+            browseAll: "Bibliothek durchsuchen",
+            switcherLabel: "Bibliothek auswählen",
+            showsCountOne: "1 Serie",
+            showsCountMany: "%d Serien"
         ),
         browse: Browse(
             sort: "Sortieren",

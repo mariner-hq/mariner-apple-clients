@@ -340,6 +340,10 @@ public struct AppStrings: Sendable {
         public let noLibrariesMessage: String
         public let itemCountOne: String
         public let itemCountMany: String
+        public let browseAll: String
+        public let switcherLabel: String
+        public let showsCountOne: String
+        public let showsCountMany: String
     }
 
     public struct Browse: Sendable {
@@ -608,6 +612,10 @@ public struct AppStrings: Sendable {
 
     public func titlesCount(_ count: Int) -> String {
         String(format: count == 1 ? browse.itemCountOne : browse.itemCountMany, count)
+    }
+
+    public func showCount(_ count: Int) -> String {
+        String(format: count == 1 ? libraries.showsCountOne : libraries.showsCountMany, count)
     }
 
     public func loadingLibrary(_ name: String) -> String {

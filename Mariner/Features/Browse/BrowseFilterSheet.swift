@@ -5,25 +5,35 @@ import SwiftUI
 /// `BrowseStore` encodes into the server's recursive filter tree.
 struct BrowseFilterSheet: View {
     @MarinerStrings private var strings
+    let section: LibrarySection?
     let onApply: (BrowseFilter) -> Void
     @Environment(\.dismiss) private var dismiss
     @Environment(\.marinerLayout) private var layout
     @State private var draft: BrowseFilter
 
-    init(filter: BrowseFilter, onApply: @escaping (BrowseFilter) -> Void) {
+    init(
+        filter: BrowseFilter,
+        section: LibrarySection? = nil,
+        onApply: @escaping (BrowseFilter) -> Void
+    ) {
+        self.section = section
         self.onApply = onApply
-        _draft = State(initialValue: filter)
+        var initial = filter
+        if section != nil { initial.kind = nil }
+        _draft = State(initialValue: initial)
     }
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    section(title: strings.browse.kind) {
-                        chip(strings.browse.all, selected: draft.kind == nil) { draft.kind = nil }
-                        chip(strings.libraryTypes.movie, selected: draft.kind == "movie") { draft.kind = "movie" }
-                        chip(strings.libraryTypes.tv, selected: draft.kind == "tv") { draft.kind = "tv" }
-                        chip(strings.libraryTypes.music, selected: draft.kind == "music") { draft.kind = "music" }
+                    if section == nil {
+                        section(title: strings.browse.kind) {
+                            chip(strings.browse.all, selected: draft.kind == nil) { draft.kind = nil }
+                            chip(strings.libraryTypes.movie, selected: draft.kind == "movie") { draft.kind = "movie" }
+                            chip(strings.libraryTypes.tv, selected: draft.kind == "tv") { draft.kind = "tv" }
+                            chip(strings.libraryTypes.music, selected: draft.kind == "music") { draft.kind = "music" }
+                        }
                     }
 
                     section(title: strings.browse.watched) {
@@ -66,7 +76,9 @@ struct BrowseFilterSheet: View {
                     .disabled(draft.isEmpty)
 
                     Button(strings.browse.apply) {
-                        onApply(draft)
+                        var applied = draft
+                        if section != nil { applied.kind = nil }
+                        onApply(applied)
                         dismiss()
                     }
                     .buttonStyle(PrimaryButtonStyle())
