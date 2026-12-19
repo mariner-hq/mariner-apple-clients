@@ -407,7 +407,7 @@ private struct RuleGroupEditorView: View {
                 addButton(title: strings.collections.addRule, symbol: "plus") {
                     onAddClause(group.id)
                 }
-                if depth < SmartPlaylistDraft.maximumFilterDepth {
+                if depth < SmartPlaylistDraft.maximumGroupDepth {
                     addButton(title: strings.collections.addGroup, symbol: "folder.badge.plus") {
                         onAddGroup(group.id)
                     }
@@ -602,35 +602,24 @@ struct ProviderScoreRuleControl: View {
                 }
                 .accessibilityLabel(strings.ruleValueLabel(index) + ", " + metricLabel(score.metric))
             }
-            TextField(
-                strings.collections.valuePlaceholder,
-                text: Binding(
-                    get: { score.threshold.map { formatRuleNumber($0) } ?? "" },
-                    set: { text in
-                        let parsed = Double(text).flatMap { value -> Double? in
-                            guard value.isFinite, (0.0...100.0).contains(value) else { return nil }
-                            return value
-                        }
-                        onChange(
-                            SmartPlaylistProviderScore(
-                                provider: score.provider,
-                                metric: score.metric,
-                                threshold: parsed
-                            )
-                        )
-                    }
+            RuleNumericField(
+                initial: score.threshold.map { formatRuleNumber($0) } ?? "",
+                placeholder: strings.collections.valuePlaceholder,
+                decimal: true,
+                accessibilityLabel: strings.ruleValueLabel(index)
+            ) { text in
+                let parsed = Double(text).flatMap { value -> Double? in
+                    guard value.isFinite, (0.0...100.0).contains(value) else { return nil }
+                    return value
+                }
+                onChange(
+                    SmartPlaylistProviderScore(
+                        provider: score.provider,
+                        metric: score.metric,
+                        threshold: parsed
+                    )
                 )
-            )
-            .textFieldStyle(.plain)
-            .keyboardType(.decimalPad)
-            .padding(.horizontal, MarinerSpacing.md)
-            .frame(minHeight: 44)
-            .foregroundStyle(MarinerPalette.textFoam)
-            .background(
-                RoundedRectangle(cornerRadius: MarinerRadius.chip, style: .continuous)
-                    .fill(MarinerPalette.surfaceContainerHigh)
-            )
-            .accessibilityLabel(strings.ruleValueLabel(index))
+            }
         }
     }
 

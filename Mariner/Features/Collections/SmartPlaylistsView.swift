@@ -391,7 +391,7 @@ struct RuleClauseEditorView: View {
                 }
             case .number(let number):
                 numberField(initial: String(number), decimal: false) { text in
-                    if let parsed = Int(text) {
+                    if let parsed = Int(text), isValidNumber(parsed, field: clause.field) {
                         update { $0.value = .number(parsed) }
                     } else {
                         update { $0.value = .empty(.number) }
@@ -399,7 +399,7 @@ struct RuleClauseEditorView: View {
                 }
             case .float(let number):
                 numberField(initial: formatRuleNumber(number), decimal: true) { text in
-                    if let parsed = Double(text), parsed.isFinite {
+                    if let parsed = Double(text), parsed.isFinite, isValidNumber(parsed, field: clause.field) {
                         update { $0.value = .float(parsed) }
                     } else {
                         update { $0.value = .empty(.float) }
@@ -417,7 +417,7 @@ struct RuleClauseEditorView: View {
                     }
                 case .number:
                     numberField(initial: "", decimal: false) { text in
-                        if let parsed = Int(text) {
+                        if let parsed = Int(text), isValidNumber(Double(parsed), field: clause.field) {
                             update { $0.value = .number(parsed) }
                         } else {
                             update { $0.value = .empty(.number) }
@@ -425,7 +425,7 @@ struct RuleClauseEditorView: View {
                     }
                 case .float:
                     numberField(initial: "", decimal: true) { text in
-                        if let parsed = Double(text), parsed.isFinite {
+                        if let parsed = Double(text), parsed.isFinite, isValidNumber(parsed, field: clause.field) {
                             update { $0.value = .float(parsed) }
                         } else {
                             update { $0.value = .empty(.float) }
@@ -471,23 +471,28 @@ struct RuleClauseEditorView: View {
         decimal: Bool,
         onChangeText: @escaping (String) -> Void
     ) -> some View {
-        TextField(
-            strings.collections.valuePlaceholder,
-            text: Binding(
-                get: { initial },
-                set: { onChangeText($0) }
-            )
+        RuleNumericField(
+            initial: initial,
+            placeholder: strings.collections.valuePlaceholder,
+            decimal: decimal,
+            accessibilityLabel: strings.ruleValueLabel(index),
+            onChange: onChangeText
         )
-        .textFieldStyle(.plain)
-        .keyboardType(decimal ? .decimalPad : .numberPad)
-        .padding(.horizontal, MarinerSpacing.md)
-        .frame(minHeight: 44)
-        .foregroundStyle(MarinerPalette.textFoam)
-        .background(
-            RoundedRectangle(cornerRadius: MarinerRadius.chip, style: .continuous)
-                .fill(MarinerPalette.surfaceContainerHigh)
-        )
-        .accessibilityLabel(strings.ruleValueLabel(index))
+        .id(clause.field)
+    }
+
+    /// Server bounds for numeric rule values: added-within must be positive
+    /// and Mariner score is a 0-100 value. Rating accepts any finite number.
+    private func isValidNumber(_ value: Double, field: SmartPlaylistRuleField) -> Bool {
+        guard value.isFinite else { return false }
+        switch field {
+        case .addedWithinDays:
+            return value > 0
+        case .marinerScore:
+            return (0.0...100.0).contains(value)
+        default:
+            return true
+        }
     }
 
     private func boolControl(_ current: Bool) -> some View {

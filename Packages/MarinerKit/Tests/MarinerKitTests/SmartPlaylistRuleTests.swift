@@ -88,6 +88,56 @@ struct SmartPlaylistRuleModelTests {
         #expect(provider["threshold"]?.doubleValue == 80)
     }
 
+    @Test("server numeric bounds reject added-within <= 0 and Mariner score outside 0-100")
+    func numericDomainBounds() {
+        #expect(
+            SmartPlaylistRuleClause(field: .addedWithinDays, filterOperator: .eq, value: .number(0)).jsonValue == nil
+        )
+        #expect(
+            SmartPlaylistRuleClause(field: .addedWithinDays, filterOperator: .eq, value: .number(-3)).jsonValue == nil
+        )
+        #expect(
+            SmartPlaylistRuleClause(field: .addedWithinDays, filterOperator: .eq, value: .number(30)).jsonValue != nil
+        )
+        #expect(
+            SmartPlaylistRuleClause(field: .marinerScore, filterOperator: .gte, value: .float(100.5)).jsonValue == nil
+        )
+        #expect(
+            SmartPlaylistRuleClause(field: .marinerScore, filterOperator: .gte, value: .float(-1)).jsonValue == nil
+        )
+        #expect(
+            SmartPlaylistRuleClause(field: .marinerScore, filterOperator: .gte, value: .float(85)).jsonValue != nil
+        )
+        #expect(
+            SmartPlaylistRuleClause(field: .marinerScore, filterOperator: .lte, value: .number(101)).jsonValue == nil
+        )
+        #expect(
+            SmartPlaylistRuleClause(field: .marinerScore, filterOperator: .lte, value: .number(100)).jsonValue != nil
+        )
+    }
+
+    @Test("group nesting stops exactly at the server depth boundary")
+    func groupDepthBoundary() throws {
+        var draft = SmartPlaylistDraft(nil)
+        let inner = try #require(innerGroupIDs(in: draft).first)
+        var parent = inner
+        var additions = 0
+        while draft.addGroup(toGroup: parent) {
+            additions += 1
+            parent = try #require(deepestGroupID(in: draft))
+        }
+        #expect(additions == 6)
+        #expect(!draft.addGroup(toGroup: parent))
+        #expect(draft.canAddRootGroup)
+        let clauseID = try #require(deepestClauseID(in: draft))
+        draft.updateClause(
+            id: clauseID,
+            clause: .init(field: .year, filterOperator: .gte, value: .number(2020))
+        )
+        let compiled = try #require(draft.rules)
+        #expect(maxNodeDepth(compiled) == 8)
+    }
+
     @Test("incomplete clauses never compile and each clause keeps its own value")
     func incompleteClauses() {
         #expect(SmartPlaylistRuleClause(field: .title, filterOperator: .contains, value: .text("  ")).jsonValue == nil)
@@ -415,6 +465,45 @@ struct SmartPlaylistRuleModelTests {
         return nil
     }
 
+    private func deepestGroupID(in draft: SmartPlaylistDraft) -> UUID? {
+        func walk(_ node: SmartPlaylistRuleNode, depth: Int, best: (UUID, Int)?) -> (UUID, Int)? {
+            guard case let .group(group) = node.kind else { return best }
+            var current = best
+            if current == nil || depth > (current?.1 ?? -1) { current = (group.id, depth) }
+            for child in group.children {
+                current = walk(child, depth: depth + 1, best: current)
+            }
+            return current
+        }
+        return walk(draft.root, depth: 0, best: nil)?.0
+    }
+
+    private func deepestClauseID(in draft: SmartPlaylistDraft) -> UUID? {
+        func walk(_ node: SmartPlaylistRuleNode, depth: Int, best: (UUID, Int)?) -> (UUID, Int)? {
+            switch node.kind {
+            case .clause:
+                if let current = best, current.1 >= depth { return current }
+                return (node.id, depth)
+            case let .group(group):
+                var current = best
+                for child in group.children {
+                    current = walk(child, depth: depth + 1, best: current)
+                }
+                return current
+            case .opaque:
+                return best
+            }
+        }
+        return walk(draft.root, depth: 0, best: nil)?.0
+    }
+
+    private func maxNodeDepth(_ json: JSONValue, depth: Int = 0) -> Int {
+        guard case let .object(object) = json else { return depth }
+        if object["kind"]?.stringValue == "clause" { return depth }
+        guard case let .array(children)? = object["children"] else { return depth }
+        return children.map { maxNodeDepth($0, depth: depth + 1) }.max() ?? depth
+    }
+
     private func clauseID(_ node: SmartPlaylistRuleNode) -> UUID? {
         if case .clause = node.kind { return node.id }
         if case let .group(group) = node.kind {
@@ -648,8 +737,19 @@ struct CollectionDetailStateTests {
         let toggled = await store.toggle(target: .item("m1"), collection: collection, client: mariner)
         #expect(!toggled)
         #expect(store.mutationError == "toggle rejected")
+        #expect(store.errorMessage == nil)
         #expect(store.collections.map(\.id) == ["c1"])
         #expect(!store.isMutating && store.authExpired == false)
+
+        stub.setHandler { _ in
+            .init(status: 422, json: #"{"code":"invalid","message":"name taken"}"#)
+        }
+        let emptyStore = CollectionsStore()
+        let duplicate = await emptyStore.create(name: "Duplicate", client: mariner)
+        #expect(duplicate == nil)
+        #expect(emptyStore.mutationError == "name taken")
+        #expect(emptyStore.errorMessage == nil)
+        #expect(emptyStore.collections.isEmpty)
 
         stub.setHandler { _ in .init(status: 201, json: #"{"id":"c2","name":"Fresh","item_count":0}"#) }
         let created = await store.create(name: "Fresh", client: mariner)
@@ -668,6 +768,7 @@ struct CollectionDetailStateTests {
         let failedAdd = await store.createAndAdd(name: "Broken", target: .item("m9"), client: mariner)
         #expect(failedAdd == nil)
         #expect(store.mutationError == "add rejected")
+        #expect(store.errorMessage == nil)
         #expect(store.collections.contains { $0.id == "c3" })
 
         stub.setHandler { _ in .init(status: 401, json: unauthorizedJSON) }

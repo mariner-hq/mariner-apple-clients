@@ -274,10 +274,23 @@ public struct SmartPlaylistRuleClause: Sendable, Hashable {
         switch value {
         case let .text(text):
             return !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        case .number, .bool:
+        case .bool:
             return true
+        case let .number(number):
+            switch field {
+            case .addedWithinDays:
+                return number > 0
+            case .marinerScore:
+                return (0...100).contains(number)
+            default:
+                return true
+            }
         case let .float(number):
-            return number.isFinite
+            guard number.isFinite else { return false }
+            if field == .marinerScore {
+                return (0.0...100.0).contains(number)
+            }
+            return true
         case let .textList(values):
             return !values.isEmpty
         case let .providerScore(score):
@@ -454,6 +467,10 @@ public struct SmartPlaylistDraft: Sendable {
     public var sortRows: [SmartPlaylistSortRow]
 
     public static let maximumFilterDepth = 8
+    /// Deepest group nesting: the root group is depth zero and a clause inside
+    /// the innermost group lands one level below it, so the server's depth
+    /// limit is satisfied exactly at eight nested groups.
+    public static let maximumGroupDepth = maximumFilterDepth - 1
 
     public init(_ playlist: SmartPlaylist?) {
         originalRules = playlist?.rules
@@ -496,7 +513,7 @@ public struct SmartPlaylistDraft: Sendable {
     public var rootGroupID: UUID { root.id }
 
     public var canAddRootGroup: Bool {
-        Self.depth(ofGroup: root.id, in: root) ?? 0 < Self.maximumFilterDepth
+        Self.depth(ofGroup: root.id, in: root) ?? 0 < Self.maximumGroupDepth
     }
 
     public mutating func addClause(
@@ -513,7 +530,7 @@ public struct SmartPlaylistDraft: Sendable {
     @discardableResult
     public mutating func addGroup(toGroup groupID: UUID) -> Bool {
         guard let depth = Self.depth(ofGroup: groupID, in: root),
-              depth < Self.maximumFilterDepth else { return false }
+              depth < Self.maximumGroupDepth else { return false }
         var added = false
         Self.mutateGroup(groupID, in: &root) { group in
             let clause = SmartPlaylistRuleNode(kind: .clause(SmartPlaylistRuleField.genre.makeClause()))

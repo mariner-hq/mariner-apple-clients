@@ -210,6 +210,22 @@ struct CollectionsOverviewScreen: View {
                 message: mode == .all ? strings.collections.emptyMessage : strings.smartPlaylists.emptyMessage
             )
             VStack(spacing: 10) {
+                if mode == .all, let error = collectionsStore.mutationError {
+                    Text(error)
+                        .font(.footnote)
+                        .foregroundStyle(MarinerPalette.error)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityAddTraits(.isStaticText)
+                }
+                if let error = playlistsStore.mutationError {
+                    Text(error)
+                        .font(.footnote)
+                        .foregroundStyle(MarinerPalette.error)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityAddTraits(.isStaticText)
+                }
                 if mode == .all {
                     createCollectionButton
                         .buttonStyle(PrimaryButtonStyle())

@@ -67,7 +67,7 @@ public final class CollectionsStore {
         }
         guard let outcome else { return nil }
         guard let created = outcome.applyMutation(to: &loadState, since: revision) else {
-            mutationError = outcome.isUnauthorized ? nil : loadState.errorMessage
+            captureMutationFailure(outcome)
             return nil
         }
         mutationError = nil
@@ -89,7 +89,7 @@ public final class CollectionsStore {
         guard let outcome else { return }
         guard outcome.isUnauthorized || order >= (lastAppliedRename[collection.id] ?? 0) else { return }
         guard let updated = outcome.applyMutation(to: &loadState, since: revision) else {
-            mutationError = outcome.isUnauthorized ? nil : loadState.errorMessage
+            captureMutationFailure(outcome)
             return
         }
         // The latest-started rename for an id owns its local result, so a late
@@ -113,7 +113,7 @@ public final class CollectionsStore {
         }
         guard let outcome else { return false }
         guard outcome.applyMutation(to: &loadState, since: revision) != nil else {
-            mutationError = outcome.isUnauthorized ? nil : loadState.errorMessage
+            captureMutationFailure(outcome)
             return false
         }
         mutationError = nil
@@ -148,7 +148,7 @@ public final class CollectionsStore {
         }
         guard let outcome else { return false }
         guard outcome.applyMutation(to: &loadState, since: revision) != nil else {
-            mutationError = outcome.isUnauthorized ? nil : loadState.errorMessage
+            captureMutationFailure(outcome)
             return false
         }
         mutationError = nil
@@ -178,7 +178,7 @@ public final class CollectionsStore {
         }
         guard let outcome else { return nil }
         guard outcome.applyMutation(to: &loadState, since: revision) != nil else {
-            mutationError = outcome.isUnauthorized ? nil : loadState.errorMessage
+            captureMutationFailure(outcome)
             return nil
         }
         mutationError = nil
@@ -201,11 +201,20 @@ public final class CollectionsStore {
         }
         guard let outcome else { return false }
         guard outcome.applyMutation(to: &loadState, since: revision) != nil else {
-            mutationError = outcome.isUnauthorized ? nil : loadState.errorMessage
+            captureMutationFailure(outcome)
             return false
         }
         mutationError = nil
         return true
+    }
+
+    private func captureMutationFailure<Value: Sendable>(_ outcome: StoreOutcome<Value>) {
+        if outcome.isUnauthorized {
+            mutationError = nil
+        } else {
+            mutationError = loadState.errorMessage
+            loadState.errorMessage = nil
+        }
     }
 
     private func record(_ mutation: Mutation) {
