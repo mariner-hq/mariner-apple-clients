@@ -97,6 +97,13 @@ Decisions behind this layout are recorded in `.agents/decisions/` (read the
   detail gate polling on eligibility, visibility, active scene and presentation
   state. Home shows a live room before a lobby room or start invitation and
   item detail uses exact item matches for Join versus Watch together.
+  `SearchStore` keeps All/Movies/TV/People scopes separate from the server
+  `type` parameter: People reuses unfiltered search because it is capped and
+  unpaginated, music is filtered client-side while raw server offsets advance,
+  and the presentation enum owns loading, empty, people-only, tab-empty,
+  filtered-empty and populated states. Settled query/scope pairs skip the
+  debounce task on return from detail, while request ownership fences stale
+  search and pagination responses.
 - **Session state lives at the session boundary.** `SessionStore` owns
   token/device/user, validates once per launch, and exposes
   `handleUnauthorized(for:)` for 401s from the originating client.
