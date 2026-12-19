@@ -25,6 +25,11 @@ public struct UserStats: Decodable, Sendable, Hashable {
         self.monthly = monthly
     }
 
+    /// The viewer has nothing to chart yet.
+    public var isEmpty: Bool {
+        totalCompletedItems == 0 && totalWatchedSeconds == 0
+    }
+
     /// Localized watched-hours summary ("1.5h", "1,5h", "10 h").
     /// The legacy property follows the selected app language.
     public var watchedHoursText: String {

@@ -168,6 +168,36 @@ public struct AppStrings: Sendable {
         public let matchDevice: String
         public let secondsFormat: String
         public let percentFormat: String
+        public let sourceDefault: String
+        public let sourceProfile: String
+        public let saveError: String
+        public let hintLanguage: String
+        public let hintAutoplayNext: String
+        public let hintNextUpWait: String
+        public let hintResumeBehaviour: String
+        public let hintDefaultVolume: String
+        public let hintOnFinish: String
+        public let hintSubtitleDefaultMode: String
+        public let hintPreferredSubtitleLanguage: String
+        public let hintPreferForced: String
+        public let hintHomeOrdering: String
+        public let languageNone: String
+        public let languageEn: String
+        public let languageEs: String
+        public let languageFr: String
+        public let languageDe: String
+        public let languageIt: String
+        public let languagePt: String
+        public let languageNl: String
+        public let languagePl: String
+        public let languageSv: String
+        public let languageRu: String
+        public let languageAr: String
+        public let languageHi: String
+        public let languageJa: String
+        public let languageKo: String
+        public let languageZh: String
+        public let resetNamedFormat: String
     }
 
     public struct Meta: Sendable {
@@ -179,6 +209,52 @@ public struct AppStrings: Sendable {
         public let roadmapBody: String
         public let donateBody: String
         public let easyReading: String
+        public let aboutBody: String
+        public let licenseLabel: String
+        public let licenseBody: String
+        public let sourcesHeading: String
+        public let tmdbHeading: String
+        public let tmdbNotice: String
+        public let tmdbLinkLabel: String
+        public let tvdbHeading: String
+        public let tvdbNotice: String
+        public let tvdbLinkLabel: String
+        public let tvmazeHeading: String
+        public let tvmazeNotice: String
+        public let tvmazeLinkLabel: String
+        public let opensubtitlesHeading: String
+        public let opensubtitlesCreditPrefix: String
+        public let opensubtitlesLinkLabel: String
+        public let subdlHeading: String
+        public let subdlNotice: String
+        public let subdlLinkLabel: String
+        public let musicbrainzHeading: String
+        public let musicbrainzNotice: String
+        public let musicbrainzLogoNote: String
+        public let musicbrainzLinkLabel: String
+        public let wikipediaHeading: String
+        public let wikipediaNotice: String
+        public let wikipediaTrademark: String
+        public let wikipediaLinkLabel: String
+        public let itunesHeading: String
+        public let itunesNotice: String
+        public let itunesTrademark: String
+        public let itunesLinkLabel: String
+        public let supportTitle: String
+        public let supportBody: String
+        public let supportGitHub: String
+        public let supportOpenCollective: String
+        public let supportKofi: String
+        public let supportCodeMonthly: String
+        public let supportOpenCollectiveMonthly: String
+        public let supportKofiOneOff: String
+        public let easyReadingHint: String
+        public let tmdbLogoAlt: String
+        public let tvdbLogoAlt: String
+        public let tvmazeLogoAlt: String
+        public let subdlLogoAlt: String
+        public let musicbrainzLogoAlt: String
+        public let wikipediaLogoAlt: String
     }
 
     public struct Activity: Sendable {
@@ -459,6 +535,24 @@ public struct AppStrings: Sendable {
         public let deviceNamePlaceholder: String
         public let mergeDevice: String
         public let mergeInto: String
+        public let persona: String
+        public let kindNote: String
+        public let contentLimit: String
+        public let noLimit: String
+        public let avatarPortraitNour: String
+        public let avatarPortraitZaina: String
+        public let avatarOptionFormat: String
+        public let avatarUseInitials: String
+        public let avatarChangeFormat: String
+        public let statsLoading: String
+        public let statsEmpty: String
+        public let statsLoadError: String
+        public let statsLastSixMonths: String
+        public let activeNow: String
+        public let lastActive: String
+        public let devicesEmpty: String
+        public let revokingDevice: String
+        public let deviceActionsFormat: String
     }
 
     public struct Player: Sendable {
@@ -809,7 +903,7 @@ public struct AppStrings: Sendable {
         case "standard": account.kindStandard
         case "kid": account.kindKid
         case "grandparent": account.kindGrandparent
-        default: rawKind.capitalized
+        default: rawKind
         }
     }
 

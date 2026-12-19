@@ -14,6 +14,14 @@ struct AccountProfileCard: View {
         MediaFormatting.initials(for: user.effectiveDisplayName)
     }
 
+    private var avatarKey: String? {
+        AvatarCatalog.normalizedKey(user.profile.avatarKey)
+    }
+
+    private var contentLimit: String {
+        user.profile.maxContentRating?.trimmedNonEmpty ?? strings.account.noLimit
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             let identity = typeSize.isAccessibilitySize
@@ -22,7 +30,7 @@ struct AccountProfileCard: View {
             identity {
                 Button(action: onAvatarTap) {
                     Group {
-                        if let key = user.profile.avatarKey?.trimmedNonEmpty {
+                        if let key = avatarKey {
                             RemoteImage(path: "/avatars/\(key).webp", client: client)
                                 .frame(width: 76, height: 76)
                                 .clipShape(Circle())
@@ -42,10 +50,14 @@ struct AccountProfileCard: View {
                             .frame(minWidth: 26, minHeight: 26)
                             .background(MarinerPalette.surfaceContainerHigh, in: Circle())
                             .overlay(Circle().strokeBorder(MarinerPalette.surfaceContainer, lineWidth: 2))
+                            .accessibilityHidden(true)
                     }
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(strings.account.avatarTitle)
+                .accessibilityLabel(String(format: strings.account.avatarChangeFormat, user.effectiveDisplayName))
+                .accessibilityValue(strings.avatarLabel(for: user.profile.avatarKey))
 
                 VStack(alignment: .leading, spacing: 4) {
                     Text(user.effectiveDisplayName)
@@ -55,7 +67,7 @@ struct AccountProfileCard: View {
                     Text("@\(user.username)")
                         .font(.subheadline)
                         .foregroundStyle(MarinerPalette.textMuted)
-                        .lineLimit(1)
+                        .fixedSize(horizontal: false, vertical: true)
                     if user.isAdmin {
                         Text(strings.account.adminBadge)
                             .font(.caption2.weight(.semibold))
@@ -78,9 +90,10 @@ struct AccountProfileCard: View {
             VStack(spacing: 0) {
                 infoRow(label: strings.account.server, value: serverURL.absoluteString)
                 infoRow(
-                    label: strings.account.profile,
-                    value: strings.profileKind(user.profile.kind)
+                    label: strings.account.persona,
+                    value: "\(strings.profileKind(user.profile.kind)) · \(strings.account.kindNote)"
                 )
+                infoRow(label: strings.account.contentLimit, value: contentLimit)
                 infoRow(
                     label: strings.account.role,
                     value: user.isAdmin ? strings.account.administrator : strings.account.viewer
@@ -93,17 +106,29 @@ struct AccountProfileCard: View {
     }
 
     private func infoRow(label: String, value: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
+        let row = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
+        return row {
             Text(label)
                 .font(.subheadline)
                 .foregroundStyle(MarinerPalette.textMuted)
-            Spacer(minLength: 12)
+                .fixedSize(horizontal: false, vertical: true)
+            if !typeSize.isAccessibilitySize {
+                Spacer(minLength: 12)
+            }
             Text(value)
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(MarinerPalette.textFoam)
-                .multilineTextAlignment(.trailing)
+                .multilineTextAlignment(typeSize.isAccessibilitySize ? .leading : .trailing)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(
+                    maxWidth: typeSize.isAccessibilitySize ? .infinity : nil,
+                    alignment: typeSize.isAccessibilitySize ? .leading : .trailing
+                )
         }
         .padding(.horizontal, MarinerSpacing.xl)
         .padding(.vertical, MarinerSpacing.xs)
+        .accessibilityElement(children: .combine)
     }
 }

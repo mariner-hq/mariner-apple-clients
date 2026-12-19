@@ -21,6 +21,8 @@ public final class AccountStore {
     public private(set) var isUnlockingPin = false
     private var loadState = StoreLoadState()
     public var authExpired: Bool { loadState.authExpired }
+    public var isLoadingStats: Bool { loadState.isLoading }
+    public var statsError: String? { loadState.errorMessage }
 
     public init() {}
 
