@@ -337,6 +337,35 @@ struct StoreRequestOwnershipTests {
         #expect(!store.authExpired && !store.isLoading && !store.isLoadingMore)
     }
 
+    @Test("overlapping non-forced home loads share one request")
+    func homeLoadCoalescing() async {
+        let store = HomeStore()
+        let barrier = ResponseBarrier()
+        let log = RequestLog()
+        let stub = StubSession { request in
+            log.append(request)
+            return barrier.hold(.init(json: feed("cached")))
+        }
+        defer {
+            barrier.release()
+            stub.invalidate()
+        }
+        let client = client(stub)
+        let first = Task { await store.load(client: client) }
+        await barrier.waitForRequest()
+        let second = Task { await store.load(client: client) }
+        await Task.yield()
+        barrier.release()
+        await first.value
+        await second.value
+        #expect(log.requests.count == 1)
+        guard case let .loaded(response) = store.state else {
+            Issue.record("Expected the shared initial load to settle loaded")
+            return
+        }
+        #expect(response.favorites.first?.id == "cached")
+    }
+
     @Test("an initial home load cannot publish after a newer refresh",
           arguments: [200, 401, 422])
     func homeInitialLoadOwnership(status: Int) async {

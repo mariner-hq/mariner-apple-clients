@@ -27,6 +27,7 @@ public final class HomeStore {
 
     public func load(client: MarinerClient, force: Bool = false) async {
         if !force, case .loaded = state { return }
+        if !force, loadState.isLoading { return }
         guard let id = loadState.startRequest() else { return }
         switch state {
         case .idle, .failed: state = .loading
