@@ -72,6 +72,21 @@ extension AppStrings {
         public let roomInvitation: String
         public let openRoom: String
         public let roomHostFormat: String
+        public let resume: String
+        public let minutesLeftFormat: String
+        public let durationDayUnit: String
+        public let durationHourUnit: String
+        public let durationMinuteUnit: String
+        public let emptyTitle: String
+        public let emptyAskOwner: String
+        public let emptyNoItemsTitle: String
+        public let emptyNoItems: String
+        public let emptyNoArtTitle: String
+        public let emptyNoArtViewerBody: String
+        public let roomHostOneFormat: String
+        public let roomHostTwoFormat: String
+        public let roomHostFewFormat: String
+        public let roomHostHundredFormat: String
     }
 
     public struct Libraries: Sendable {

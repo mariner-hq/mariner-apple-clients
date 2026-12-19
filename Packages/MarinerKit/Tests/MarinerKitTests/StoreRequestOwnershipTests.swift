@@ -69,6 +69,71 @@ struct StoreRequestOwnershipTests {
         }
         #expect(response.favorites.first?.id == "new")
         #expect(!store.authExpired)
+        #expect(store.refreshError == nil)
+    }
+
+    @Test("failed refresh keeps loaded rows and exposes a retryable refresh error")
+    func homeRefreshErrorChannel() async {
+        let store = HomeStore()
+        let stub = StubSession { _ in .init(json: feed("cached")) }
+        defer { stub.invalidate() }
+        let client = client(stub)
+        await store.load(client: client)
+        #expect(store.refreshError == nil)
+
+        stub.setHandler { _ in
+            .init(status: 422, json: #"{"code":"invalid","message":"refresh failed"}"#)
+        }
+        await store.refresh(client: client)
+        guard case let .loaded(cached) = store.state else {
+            Issue.record("Expected the cached feed to remain loaded after refresh failure")
+            return
+        }
+        #expect(cached.favorites.first?.id == "cached")
+        #expect(store.refreshError == "refresh failed")
+        #expect(!store.authExpired)
+
+        stub.setHandler { _ in .init(json: feed("fresh")) }
+        await store.refresh(client: client)
+        guard case let .loaded(fresh) = store.state else {
+            Issue.record("Expected the successful refresh to replace the cached feed")
+            return
+        }
+        #expect(fresh.favorites.first?.id == "fresh")
+        #expect(store.refreshError == nil)
+    }
+
+    @Test("manual retry clears the refresh error while the request is in flight")
+    func homeRefreshErrorClearsOnRetry() async {
+        let store = HomeStore()
+        let stub = StubSession { _ in .init(json: feed("cached")) }
+        defer { stub.invalidate() }
+        let client = client(stub)
+        await store.load(client: client)
+        stub.setHandler { _ in
+            .init(status: 422, json: #"{"code":"invalid","message":"refresh failed"}"#)
+        }
+        await store.refresh(client: client)
+        #expect(store.refreshError == "refresh failed")
+
+        let retryBarrier = ResponseBarrier()
+        stub.setHandler { _ in retryBarrier.hold(.init(json: feed("retrying"))) }
+        let retry = Task { await store.refresh(client: client) }
+        await retryBarrier.waitForRequest()
+        #expect(store.refreshError == nil)
+        if case let .loaded(cached) = store.state {
+            #expect(cached.favorites.first?.id == "cached")
+        } else {
+            Issue.record("Expected rows to stay visible while retrying")
+        }
+        retryBarrier.release()
+        await retry.value
+        guard case let .loaded(response) = store.state else {
+            Issue.record("Expected the retry to settle loaded")
+            return
+        }
+        #expect(response.favorites.first?.id == "retrying")
+        #expect(store.refreshError == nil)
     }
 
     @Test("superseded search page cannot publish errors or clear the current page flag",
@@ -415,6 +480,7 @@ struct StoreRequestOwnershipTests {
         }
         #expect(response.favorites.first?.id == "cached")
         #expect(store.authExpired)
+        #expect(store.refreshError == StoreOutcome<HomeResponse>.unauthorizedMessage)
     }
 
     @Test("a cancelled home refresh keeps the loaded feed")
@@ -437,6 +503,7 @@ struct StoreRequestOwnershipTests {
         }
         #expect(response.favorites.first?.id == "cached")
         #expect(!store.authExpired)
+        #expect(store.refreshError == nil)
     }
 
     @Test("a browse empty page fences a superseded failure", arguments: [401, 422])
@@ -480,6 +547,7 @@ struct StoreRequestOwnershipTests {
         }
         #expect(message == "new failure")
         #expect(!store.authExpired)
+        #expect(store.refreshError == nil)
     }
 
     @Test("a loaded home keeps its feed after a failed refresh and a stale reply",
@@ -506,6 +574,7 @@ struct StoreRequestOwnershipTests {
         }
         #expect(response.favorites.first?.id == "cached")
         #expect(!store.authExpired)
+        #expect(store.refreshError == "refresh failed")
     }
 
     @Test("a failed filter replacement cannot page into the previous listing")

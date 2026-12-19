@@ -19,6 +19,10 @@ public final class HomeStore {
     }
 
     public private(set) var state: State = .idle
+    /// Failure from a refresh that kept the cached feed visible. Cleared when
+    /// a new request starts, succeeds, or is cancelled; initial-load failures
+    /// stay in `state` instead.
+    public private(set) var refreshError: String?
     /// Set when a request returns 401 so the shell can return to sign-in.
     public var authExpired: Bool { loadState.authExpired }
     private var loadState = StoreLoadState()
@@ -29,14 +33,29 @@ public final class HomeStore {
         if !force, case .loaded = state { return }
         if !force, loadState.isLoading { return }
         guard let id = loadState.startRequest() else { return }
+        var keepsLoadedFeed = false
         switch state {
         case .idle, .failed: state = .loading
-        case .loading, .loaded: break // Keep cached rows visible during refresh.
+        case .loading: break
+        case .loaded: keepsLoadedFeed = true
         }
+        refreshError = nil
         let outcome = await StoreOperation.cancellable { try await client.home() }
         guard loadState.finishRequest(id) else { return }
         if let feed = outcome?.applyPrimary(to: &loadState) {
             state = .loaded(feed)
+            refreshError = nil
+        } else if keepsLoadedFeed, case .loaded = state {
+            if let outcome {
+                switch outcome {
+                case .success:
+                    break
+                case .unauthorized:
+                    refreshError = StoreOutcome<HomeResponse>.unauthorizedMessage
+                case let .failure(message):
+                    refreshError = message
+                }
+            }
         } else if case .loading = state {
             state = loadState.errorMessage.map(State.failed) ?? .idle
         }

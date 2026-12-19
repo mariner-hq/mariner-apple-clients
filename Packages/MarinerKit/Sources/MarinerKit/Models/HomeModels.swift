@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 // Models mirror the generated OpenAPI shapes for the endpoints this client
@@ -356,6 +357,15 @@ public struct MediaItem: Decodable, Sendable, Hashable, Identifiable {
         return duration - position
     }
 
+    /// Whole minutes remaining rounded up, matching the WebUI WatchSpotlight
+    /// `Math.ceil(remaining / 60)` calculation.
+    public var remainingMinutesRoundedUp: Int? {
+        guard let remaining = remainingSeconds, remaining.isFinite, remaining > 0 else { return nil }
+        let minutes = (remaining / 60).rounded(.up)
+        guard minutes.isFinite, minutes >= 1 else { return nil }
+        return Int(exactly: minutes)
+    }
+
     /// Human-facing metadata chips for the detail hero (year, rating, runtime).
     public var detailMetadata: [String] {
         detailMetadata(showingRating: true)
@@ -651,5 +661,72 @@ public struct HomeResponse: Decodable, Sendable, Hashable {
             if case let .movie(item) = entry { return item }
         }
         return nil
+    }
+}
+
+/// Viewer-facing empty state for the Home feed, mirroring the WebUI
+/// `HomeEmptyState` branches with the admin actions excluded.
+public enum HomeEmptyState: Sendable, Equatable {
+    case noLibraries
+    case noItems
+    case noPresentableMedia
+
+    public func title(in strings: AppStrings) -> String {
+        switch self {
+        case .noLibraries: strings.home.emptyTitle
+        case .noItems: strings.home.emptyNoItemsTitle
+        case .noPresentableMedia: strings.home.emptyNoArtTitle
+        }
+    }
+
+    public func message(in strings: AppStrings) -> String {
+        switch self {
+        case .noLibraries: strings.home.emptyAskOwner
+        case .noItems: strings.home.emptyNoItems
+        case .noPresentableMedia: strings.home.emptyNoArtViewerBody
+        }
+    }
+}
+
+public extension HomeResponse {
+    /// True when any Home rail carries entries, matching the WebUI
+    /// `hasRows` check on the video-filtered feed.
+    var hasPresentableRows: Bool {
+        !continueWatching.isEmpty
+            || !upNext.isEmpty
+            || !featured.isEmpty
+            || !favorites.isEmpty
+            || !recentlyAdded.isEmpty
+    }
+
+    /// Viewer empty state when no Home media is presentable; nil when a rail
+    /// or spotlight has content.
+    var viewerEmptyState: HomeEmptyState? {
+        guard !hasPresentableRows else { return nil }
+        if !hasLibraries { return .noLibraries }
+        if !hasItems { return .noItems }
+        return .noPresentableMedia
+    }
+}
+
+/// Shared metrics for the cinematic Home stage and its loading skeleton so the
+/// placeholder height follows the loaded artwork in portrait and landscape.
+public enum HomeCinemaStageMetrics {
+    public static let landscapeArtHeight: CGFloat = 208
+    public static let portraitMinimumHeight: CGFloat = 236
+    public static let portraitCompactMaximumHeight: CGFloat = 392
+    public static let portraitRegularMaximumHeight: CGFloat = 520
+    public static let portraitViewportFraction: CGFloat = 0.49
+
+    public static func artHeight(
+        viewportHeight: CGFloat,
+        isCompactHeight: Bool,
+        usesRegularWidth: Bool
+    ) -> CGFloat {
+        if isCompactHeight { return landscapeArtHeight }
+        return min(
+            usesRegularWidth ? portraitRegularMaximumHeight : portraitCompactMaximumHeight,
+            max(portraitMinimumHeight, viewportHeight * portraitViewportFraction)
+        )
     }
 }

@@ -212,8 +212,9 @@ struct WatchTogetherLocalizationTests {
             #expect(!strings.home.roomInvitation.isEmpty)
             #expect(!strings.home.openRoom.isEmpty)
             #expect(!strings.detail.sourceUnavailable.isEmpty)
-            #expect(strings.homeRoomHost("Ada", 2).contains("Ada"))
-            #expect(strings.homeRoomHost("Ada", 2).contains("2"))
+            #expect(strings.homeRoomHost("Ada", 5).contains("Ada"))
+            #expect(strings.homeRoomHost("Ada", 5).contains("5"))
+            #expect(strings.homeRoomHost("Ada", 1) != strings.homeRoomHost("Ada", 2))
             #expect(strings.partyJoinWatching(3).contains("3"))
         }
     }

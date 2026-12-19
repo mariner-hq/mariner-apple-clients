@@ -211,6 +211,7 @@ struct SpotlightCardView: View {
     let client: MarinerClient
     let destination: AppRoute
     let playableID: String?
+    var playTitle: String?
     var duration: Double?
     @Namespace private var stage
     @Environment(\.marinerLayout) private var layout
@@ -294,7 +295,7 @@ struct SpotlightCardView: View {
             actions {
                 if let playableID {
                     NavigationLink(value: AppRoute.player(playableID)) {
-                        MediaActionLabel(title: strings.common.play, symbol: "play.fill")
+                        MediaActionLabel(title: playTitle ?? strings.common.play, symbol: "play.fill")
                     }
                     .accessibilityLabel(strings.playNamed(title))
                 }

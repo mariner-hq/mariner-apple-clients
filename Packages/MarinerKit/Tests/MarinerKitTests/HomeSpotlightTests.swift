@@ -295,6 +295,177 @@ struct HomeSpotlightTests {
         #expect(moviePool.spotlightFeaturedItem?.id == "movie")
     }
 
+    @Test("viewer empty state distinguishes no libraries, zero items and no presentable media")
+    func viewerEmptyStates() {
+        let empty = feed(libraries: [])
+        #expect(empty.viewerEmptyState == .noLibraries)
+        #expect(!empty.hasPresentableRows)
+
+        let zeroItems = MediaLibrary(id: "empty", name: "Empty", type: "movie", itemCount: 0)
+        #expect(feed(libraries: [zeroItems]).viewerEmptyState == .noItems)
+
+        let withItems = MediaLibrary(id: "movies", name: "Movies", type: "movie", itemCount: 2)
+        #expect(feed(libraries: [withItems]).viewerEmptyState == .noPresentableMedia)
+
+        let withRows = feed(
+            libraries: [withItems],
+            upNext: [item("next", library: "movies")]
+        )
+        #expect(withRows.viewerEmptyState == nil)
+        #expect(withRows.hasPresentableRows)
+
+        let rowsWithoutCounts = feed(
+            libraries: [zeroItems],
+            continueWatching: [item("resume", position: 10, duration: 100)]
+        )
+        #expect(rowsWithoutCounts.viewerEmptyState == nil)
+
+        let musicOnly = feed(
+            libraries: [MediaLibrary(id: "music", name: "Music", type: "music", itemCount: 4)],
+            featured: [musicEntry("song")]
+        )
+        #expect(musicOnly.videoFeed.viewerEmptyState == .noLibraries)
+    }
+
+    @Test("viewer empty copy matches Web viewer wording in all six locales")
+    func viewerEmptyCopy() {
+        let english = AppStrings.english
+        #expect(HomeEmptyState.noLibraries.title(in: english) == "Your library is waiting")
+        #expect(
+            HomeEmptyState.noLibraries.message(in: english)
+                == "When the server owner adds a library, your media will show up here."
+        )
+        #expect(HomeEmptyState.noItems.title(in: english) == "Nothing here yet")
+        #expect(HomeEmptyState.noItems.message(in: english) == "Libraries are set up. Run a scan to see your media here.")
+        #expect(HomeEmptyState.noPresentableMedia.title(in: english) == "Nothing ready to show yet")
+        #expect(
+            HomeEmptyState.noPresentableMedia.message(in: english)
+                == "Libraries are set up, but there is nothing ready to show on the home screen yet. Home rows only show titles with artwork and a usable title. Ask your admin to check media health and metadata providers. Item counts include files your content limit may hide."
+        )
+        for locale in AppLocale.allCases {
+            let strings = AppStrings.forLocale(locale)
+            for state in [HomeEmptyState.noLibraries, .noItems, .noPresentableMedia] {
+                #expect(!state.title(in: strings).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                #expect(!state.message(in: strings).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+            #expect(stateTitlesDiffer(in: strings))
+        }
+    }
+
+    private func stateTitlesDiffer(in strings: AppStrings) -> Bool {
+        let titles = Set([
+            HomeEmptyState.noLibraries.title(in: strings),
+            HomeEmptyState.noItems.title(in: strings),
+            HomeEmptyState.noPresentableMedia.title(in: strings),
+        ])
+        return titles.count == 3
+    }
+
+    @Test("resume remaining minutes round up and minutes-left copy localizes")
+    func minutesLeftParity() throws {
+        #expect(item("one", position: 30, duration: 90).remainingMinutesRoundedUp == 1)
+        #expect(item("justOver", position: 30, duration: 90.5).remainingMinutesRoundedUp == 2)
+        #expect(item("underOne", position: 1, duration: 60.5).remainingMinutesRoundedUp == 1)
+        #expect(item("ninety", position: 10, duration: 100).remainingMinutesRoundedUp == 2)
+        #expect(item("none", position: 0, duration: 100).remainingMinutesRoundedUp == nil)
+        #expect(item("complete", position: 100, duration: 100).remainingMinutesRoundedUp == nil)
+        #expect(item("missing", position: 10).remainingMinutesRoundedUp == nil)
+
+        let expected: [AppLocale: [Int: String]] = [
+            .en: [1: "1m left", 45: "45m left", 60: "1h left", 61: "1h 1m left", 102: "1h 42m left", 1_440: "1d left", 1_500: "1d 1h left"],
+            .fr: [45: "Il reste 45min", 61: "Il reste 1h 1min", 1_440: "Il reste 1j", 1_500: "Il reste 1j 1h"],
+            .de: [45: "noch 45 Min.", 61: "noch 1 Std. 1 Min.", 1_440: "noch 1 T", 1_500: "noch 1 T 1 Std."],
+            .ar: [45: "بقي 45د", 61: "بقي 1س 1د", 1_440: "بقي 1ي", 1_500: "بقي 1ي 1س"],
+            .es: [45: "quedan 45min", 61: "quedan 1h 1min", 1_500: "quedan 1d 1h"],
+            .pt: [45: "45min restantes", 61: "1h 1min restantes", 1_500: "1d 1h restantes"],
+        ]
+        for locale in AppLocale.allCases {
+            let strings = AppStrings.forLocale(locale)
+            let cases = try #require(expected[locale])
+            for (minutes, value) in cases {
+                #expect(strings.homeMinutesLeft(minutes: minutes) == value, "\(locale.rawValue) \(minutes)")
+            }
+            for minutes in [1, 45, 61, 102, 1_440, 1_500] {
+                #expect(!(strings.homeMinutesLeft(minutes: minutes) ?? "").isEmpty)
+            }
+            #expect(strings.homeMinutesLeft(minutes: nil) == nil)
+            #expect(strings.homeMinutesLeft(minutes: 0) == nil)
+            #expect(strings.homeMinutesLeft(minutes: -5) == nil)
+        }
+        let resume = item("resume", position: 900, duration: 3_600)
+        #expect(resume.remainingMinutesRoundedUp.flatMap { AppStrings.english.homeMinutesLeft(minutes: $0) } == "45m left")
+    }
+
+    @Test("watch-together room host copy handles singular, plural and Arabic forms")
+    func roomHostLocalization() {
+        let expected: [(AppLocale, Int, String)] = [
+            (.en, 1, "Ada · 1 viewer"),
+            (.en, 2, "Ada · 2 viewers"),
+            (.en, 5, "Ada · 5 viewers"),
+            (.fr, 1, "Ada · 1 spectateur"),
+            (.fr, 4, "Ada · 4 spectateurs"),
+            (.de, 1, "Ada · 1 Zuschauer"),
+            (.de, 3, "Ada · 3 Zuschauer"),
+            (.es, 1, "Ada · 1 espectador"),
+            (.es, 2, "Ada · 2 espectadores"),
+            (.pt, 1, "Ada · 1 espectador"),
+            (.pt, 20, "Ada · 20 espectadores"),
+            (.ar, 1, "Ada · مشاهد واحد"),
+            (.ar, 2, "Ada · مشاهدان"),
+            (.ar, 3, "Ada · 3 مشاهدين"),
+            (.ar, 10, "Ada · 10 مشاهدين"),
+            (.ar, 11, "Ada · 11 مشاهدًا"),
+            (.ar, 99, "Ada · 99 مشاهدًا"),
+            (.ar, 100, "Ada · 100 مشاهد"),
+            (.ar, 102, "Ada · 102 مشاهد"),
+        ]
+        for (locale, count, value) in expected {
+            let strings = AppStrings.forLocale(locale)
+            #expect(strings.homeRoomHost("Ada", count) == value, "\(locale.rawValue) \(count)")
+        }
+        for locale in AppLocale.allCases {
+            let strings = AppStrings.forLocale(locale)
+            #expect(strings.homeRoomHost("Ada", 1).contains("Ada"))
+            #expect(strings.homeRoomHost("Ada", 1) != strings.homeRoomHost("Ada", 2))
+            #expect(strings.homeRoomHost("Ada", 2) != strings.homeRoomHost("Ada", 3))
+            #expect(!strings.home.resume.isEmpty)
+        }
+    }
+
+    @Test("cinematic Home skeleton metrics match CinemaStage in landscape and portrait")
+    func cinematicStageMetrics() {
+        #expect(HomeCinemaStageMetrics.artHeight(
+            viewportHeight: 390,
+            isCompactHeight: true,
+            usesRegularWidth: false
+        ) == 208)
+        #expect(HomeCinemaStageMetrics.artHeight(
+            viewportHeight: 390,
+            isCompactHeight: true,
+            usesRegularWidth: true
+        ) == 208)
+        #expect(HomeCinemaStageMetrics.artHeight(
+            viewportHeight: 844,
+            isCompactHeight: false,
+            usesRegularWidth: false
+        ) == 392)
+        #expect(HomeCinemaStageMetrics.artHeight(
+            viewportHeight: 500,
+            isCompactHeight: false,
+            usesRegularWidth: false
+        ) == 245)
+        #expect(HomeCinemaStageMetrics.artHeight(
+            viewportHeight: 1194,
+            isCompactHeight: false,
+            usesRegularWidth: true
+        ) == 520)
+        #expect(HomeCinemaStageMetrics.artHeight(
+            viewportHeight: 100,
+            isCompactHeight: false,
+            usesRegularWidth: true
+        ) == 236)
+    }
+
     @Test("decodes OpenAPI home availability fields and selects from them")
     func decodesOpenAPIHomeShape() throws {
         let json = """

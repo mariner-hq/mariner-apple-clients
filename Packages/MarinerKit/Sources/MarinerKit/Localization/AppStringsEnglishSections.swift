@@ -70,7 +70,22 @@ extension AppStrings {
         watchTogether: "Watch together",
         roomInvitation: "Make it a movie night",
         openRoom: "Open room",
-        roomHostFormat: "%@ · %d viewers"
+        roomHostFormat: "%@ · %d viewers",
+        resume: "Resume",
+        minutesLeftFormat: "%@ left",
+        durationDayUnit: "d",
+        durationHourUnit: "h",
+        durationMinuteUnit: "m",
+        emptyTitle: "Your library is waiting",
+        emptyAskOwner: "When the server owner adds a library, your media will show up here.",
+        emptyNoItemsTitle: "Nothing here yet",
+        emptyNoItems: "Libraries are set up. Run a scan to see your media here.",
+        emptyNoArtTitle: "Nothing ready to show yet",
+        emptyNoArtViewerBody: "Libraries are set up, but there is nothing ready to show on the home screen yet. Home rows only show titles with artwork and a usable title. Ask your admin to check media health and metadata providers. Item counts include files your content limit may hide.",
+        roomHostOneFormat: "%@ · 1 viewer",
+        roomHostTwoFormat: "%@ · 2 viewers",
+        roomHostFewFormat: "%@ · %d viewers",
+        roomHostHundredFormat: "%@ · %d viewers"
     )
 
     static let englishLibraries = Libraries(
