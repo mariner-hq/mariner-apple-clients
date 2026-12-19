@@ -71,7 +71,7 @@ struct ItemDetailMetadataTests {
         #expect(byID["status"]?.value == "Released")
         #expect(byID["container"]?.label == "Container")
         #expect(byID["container"]?.value == "MKV")
-        #expect(byID["budget"]?.value == "$15M")
+        #expect(byID["budget"]?.value == "$15.0M")
         #expect(byID["revenue"]?.value == "$123,456")
         #expect(byID["originalLanguage"]?.value == "English")
         #expect(byID["originalCountry"]?.value == "United States")
