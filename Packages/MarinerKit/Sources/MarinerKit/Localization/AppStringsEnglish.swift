@@ -136,6 +136,12 @@ extension AppStrings {
             trailers: "Trailers",
             playback: "Playback",
             related: "More like this",
+            detailsNamedFormat: "Open %@ details",
+            needsReviewBadge: "Best-effort match · pending review",
+            seasonsCountOne: "1 season",
+            seasonsCountMany: "%d seasons",
+            episodesCountOne: "1 episode",
+            episodesCountMany: "%d episodes",
             sourceUnavailable: "This title isn't available on the server right now. Downloaded copies can still play from Downloads."
         ),
         more: More(

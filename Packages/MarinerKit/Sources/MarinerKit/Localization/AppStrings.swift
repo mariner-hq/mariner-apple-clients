@@ -405,6 +405,12 @@ public struct AppStrings: Sendable {
         public let playback: String
         public let related: String
         public let sourceUnavailable: String
+        public let detailsNamedFormat: String
+        public let needsReviewBadge: String
+        public let seasonsCountOne: String
+        public let seasonsCountMany: String
+        public let episodesCountOne: String
+        public let episodesCountMany: String
     }
 
     public struct Account: Sendable {
@@ -616,6 +622,18 @@ public struct AppStrings: Sendable {
 
     public func playNamed(_ title: String) -> String {
         String(format: detail.playNamedFormat, title)
+    }
+
+    public func openDetails(_ title: String) -> String {
+        String(format: detail.detailsNamedFormat, title)
+    }
+
+    public func seasonsCount(_ count: Int) -> String {
+        String(format: count == 1 ? detail.seasonsCountOne : detail.seasonsCountMany, count)
+    }
+
+    public func episodesCount(_ count: Int) -> String {
+        String(format: count == 1 ? detail.episodesCountOne : detail.episodesCountMany, count)
     }
 
     public func episodeNumber(_ number: Int) -> String {

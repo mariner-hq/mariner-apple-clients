@@ -136,6 +136,12 @@ extension AppStrings {
             trailers: "Bandes-annonces",
             playback: "Lecture",
             related: "Dans le même esprit",
+            detailsNamedFormat: "Ouvrir les détails de %@",
+            needsReviewBadge: "Correspondance approximative · en attente de vérification",
+            seasonsCountOne: "1 saison",
+            seasonsCountMany: "%d saisons",
+            episodesCountOne: "1 épisode",
+            episodesCountMany: "%d épisodes",
             sourceUnavailable: "Ce titre n'est pas disponible sur le serveur pour le moment. Les copies téléchargées restent lisibles depuis Téléchargements."
         ),
         more: More(

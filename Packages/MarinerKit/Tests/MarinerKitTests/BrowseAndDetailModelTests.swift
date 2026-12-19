@@ -132,10 +132,60 @@ struct BrowseAndDetailModelTests {
         #expect(detail.show.displayTitle == "Harbor Lights")
         #expect(detail.show.detailMetadata == ["2023", "TV-14", "Returning Series", "45m", "Mariner TV"])
         #expect(detail.seasons.first?.displayTitle == "Season 1")
+        #expect(detail.seasons.first?.needsReview == false)
         #expect(detail.cast.first?.name == "A. Actor")
         #expect(detail.crew.first?.job == "Director")
         #expect(detail.companies.first?.name == "Lighthouse Pictures")
         #expect(detail.genres.first?.name == "Drama")
+    }
+
+    @Test("decodes needs-review flags and localizes season counts and ratings")
+    func showSeasonMetadata() throws {
+        let legacyShow = #"{"id":"s1","library_id":"lib","title":"Legacy"}"#
+        #expect(try decoder.decode(Show.self, from: Data(legacyShow.utf8)).needsReview == false)
+        let legacySeason = #"{"id":"sea1","show_id":"s1","season_number":1}"#
+        #expect(try decoder.decode(Season.self, from: Data(legacySeason.utf8)).needsReview == false)
+
+        let reviewJSON = """
+        {
+          "id": "s2", "library_id": "lib", "title": "Review", "year": 2023,
+          "content_rating": "TV-14", "needs_review": true
+        }
+        """
+        let show = try decoder.decode(Show.self, from: Data(reviewJSON.utf8))
+        #expect(show.needsReview)
+        #expect(
+            show.detailMetadata(
+                showingRating: true,
+                locale: AppLocale.en.foundationLocale,
+                seasonCount: 2
+            ) == ["2023", "TV-14", "2 seasons"]
+        )
+        #expect(
+            show.detailMetadata(
+                showingRating: false,
+                locale: AppLocale.fr.foundationLocale,
+                seasonCount: 2
+            ) == ["2023", "2 saisons"]
+        )
+
+        let seasonJSON = """
+        {"id":"sea1","show_id":"s2","season_number":1,"year":2023,"needs_review":true}
+        """
+        let season = try decoder.decode(Season.self, from: Data(seasonJSON.utf8))
+        #expect(season.needsReview)
+        #expect(season.detailMetadata == ["2023"])
+        #expect(
+            season.detailMetadata(episodeCount: 5, locale: AppLocale.en.foundationLocale)
+                == ["2023", "5 episodes"]
+        )
+        #expect(
+            season.detailMetadata(episodeCount: 1, locale: AppLocale.de.foundationLocale)
+                == ["2023", "1 Folge"]
+        )
+        #expect(
+            season.detailMetadata(episodeCount: nil, locale: AppLocale.es.foundationLocale) == ["2023"]
+        )
     }
 
     @Test("decodes season detail with parent show")

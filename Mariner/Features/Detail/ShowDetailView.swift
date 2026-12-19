@@ -54,6 +54,7 @@ struct ShowDetailView: View {
         case let .loaded(detail):
             ShowDetailContent(
                 detail: detail,
+                firstPlayableEpisode: store.firstPlayableEpisode,
                 refreshError: store.errorMessage,
                 client: client,
                 showsRating: showsRating,
@@ -69,6 +70,7 @@ struct ShowDetailView: View {
 private struct ShowDetailContent: View {
     @MarinerStrings private var strings
     let detail: ShowDetail
+    let firstPlayableEpisode: MediaItem?
     let refreshError: String?
     let client: MarinerClient
     let showsRating: Bool
@@ -87,18 +89,36 @@ private struct ShowDetailContent: View {
             DetailHeroView(
                 title: detail.show.displayTitle,
                 eyebrow: strings.detail.tvShow,
-                metadata: detail.show.detailMetadata(showingRating: showsRating, locale: locale),
+                badge: detail.show.needsReview ? strings.detail.needsReviewBadge : nil,
+                metadata: detail.show.detailMetadata(
+                    showingRating: showsRating,
+                    locale: locale,
+                    seasonCount: detail.seasons.count
+                ),
                 overview: detail.show.overview,
                 backdropPath: detail.show.backdropUrl,
                 posterPath: detail.show.posterUrl,
                 client: client
             ) {
-                Button(action: onAddToCollection) {
-                    MediaActionLabel(title: strings.collections.addToCollection, symbol: "rectangle.stack.badge.plus")
-                        .frame(maxWidth: 460)
+                VStack(spacing: MarinerSpacing.md) {
+                    if let episode = firstPlayableEpisode {
+                        NavigationLink(value: AppRoute.player(episode.id)) {
+                            MediaActionLabel(title: strings.common.play, symbol: "play.fill")
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(strings.playNamed(episode.displayTitle))
+                    }
+                    Button(action: onAddToCollection) {
+                        MediaActionLabel(
+                            title: strings.collections.addToCollection,
+                            symbol: "rectangle.stack.badge.plus",
+                            primary: firstPlayableEpisode == nil
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(strings.collections.addToCollection)
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(strings.collections.addToCollection)
+                .frame(maxWidth: 460)
             }
 
             GenreChipRow(genres: detail.genres)

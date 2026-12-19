@@ -136,6 +136,12 @@ extension AppStrings {
             trailers: "الإعلانات",
             playback: "التشغيل",
             related: "المزيد مثل هذا",
+            detailsNamedFormat: "فتح تفاصيل %@",
+            needsReviewBadge: "مطابقة تقديرية · بانتظار المراجعة",
+            seasonsCountOne: "موسم واحد",
+            seasonsCountMany: "%d مواسم",
+            episodesCountOne: "حلقة واحدة",
+            episodesCountMany: "%d حلقات",
             sourceUnavailable: "هذا العنوان غير متاح على الخادم الآن. يمكن تشغيل النسخ التي تم تنزيلها من التنزيلات."
         ),
         more: More(

@@ -83,6 +83,11 @@ struct LocaleTests {
             #expect(!catalog.titlesCount(2).isEmpty)
             #expect(!catalog.seasonNumber(3).isEmpty)
             #expect(!catalog.playNamed("Film").isEmpty)
+            #expect(catalog.openDetails("Film").contains("Film"))
+            #expect(!catalog.seasonsCount(2).isEmpty)
+            #expect(!catalog.episodesCount(2).isEmpty)
+            #expect(!catalog.detail.needsReviewBadge
+                .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
     }
 
