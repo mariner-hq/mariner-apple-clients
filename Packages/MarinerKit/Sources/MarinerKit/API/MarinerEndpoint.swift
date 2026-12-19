@@ -81,6 +81,7 @@ enum MarinerEndpoint: Sendable, Equatable {
     case sendPartyChat(id: String)
     case controlParty(id: String)
     case partyEvents(id: String)
+    case viewerEvents
 
     var method: String {
         switch self {
@@ -181,6 +182,7 @@ enum MarinerEndpoint: Sendable, Equatable {
         case .sendPartyChat: return "/api/v1/parties/{id}/chat"
         case .controlParty: return "/api/v1/parties/{id}/control"
         case .partyEvents: return "/api/v1/parties/{id}/events"
+        case .viewerEvents: return "/api/v1/events"
         }
     }
 
@@ -270,6 +272,7 @@ enum MarinerEndpoint: Sendable, Equatable {
         case let .sendPartyChat(id): return "api/v1/parties/\(Self.component(id))/chat"
         case let .controlParty(id): return "api/v1/parties/\(Self.component(id))/control"
         case let .partyEvents(id): return "api/v1/parties/\(Self.component(id))/events"
+        case .viewerEvents: return "api/v1/events"
         }
     }
 
@@ -315,6 +318,6 @@ enum MarinerEndpoint: Sendable, Equatable {
         .joinParty(id: "sample"), .leaveParty(id: "sample"),
         .setPartyReady(id: "sample"), .startParty(id: "sample"),
         .sendPartyChat(id: "sample"), .controlParty(id: "sample"),
-        .partyEvents(id: "sample"),
+        .partyEvents(id: "sample"), .viewerEvents,
     ]
 }

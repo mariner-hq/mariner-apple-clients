@@ -4087,6 +4087,44 @@
       "success_statuses": [
         "200"
       ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/events",
+      "operation_id": "events",
+      "used_by": [
+        "viewerEvents"
+      ],
+      "parameters": [],
+      "request": null,
+      "responses": {
+        "200": {
+          "content": {
+            "text/event-stream": {}
+          }
+        },
+        "401": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        },
+        "503": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErrorBody"
+              }
+            }
+          }
+        }
+      },
+      "success_statuses": [
+        "200"
+      ]
     }
   ],
   "dtos": {

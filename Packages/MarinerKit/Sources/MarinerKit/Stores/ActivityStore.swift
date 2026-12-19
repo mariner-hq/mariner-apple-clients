@@ -65,6 +65,13 @@ public final class ActivityStore {
         await load(client: client)
     }
 
+    /// Refreshes only after the first successful load baseline exists. Live
+    /// hints never load Activity before the viewer opens it for the first time.
+    public func refreshIfLoaded(client: MarinerClient) async {
+        guard hasLoaded, !authExpired, !Task.isCancelled else { return }
+        await refresh(client: client)
+    }
+
     public func load(client: MarinerClient) async {
         guard let id = loadState.startRequest() else { return }
         let outcome = await StoreOperation.cancellable {

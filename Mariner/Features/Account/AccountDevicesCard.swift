@@ -7,7 +7,7 @@ struct AccountDevicesCard: View {
     @MarinerStrings private var strings
     let client: MarinerClient
     let onUnauthorized: () -> Void
-    @State private var store = DevicesStore()
+    @Environment(DevicesStore.self) private var store
     @State private var didLoad = false
     @State private var renamingDevice: UserDevice?
     @State private var renameDeviceName = ""

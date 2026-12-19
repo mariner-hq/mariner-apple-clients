@@ -107,6 +107,7 @@ USED_ENDPOINTS = [
     ("POST", "/api/v1/parties/{id}/chat", "sendPartyChat"),
     ("POST", "/api/v1/parties/{id}/control", "controlParty"),
     ("GET", "/api/v1/parties/{id}/events", "partyEvents"),
+    ("GET", "/api/v1/events", "viewerEvents"),
 ]
 
 # Swift DTO name -> server schema name. DTOs whose payloads are embedded in

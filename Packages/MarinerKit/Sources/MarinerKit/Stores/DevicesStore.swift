@@ -5,6 +5,7 @@ import Observation
 @Observable
 public final class DevicesStore {
     public private(set) var devices: [UserDevice] = []
+    public private(set) var hasLoaded = false
     private var loadState = StoreLoadState()
     public var isLoading: Bool { loadState.isLoading }
     public var errorMessage: String? { loadState.errorMessage }
@@ -21,7 +22,15 @@ public final class DevicesStore {
         guard let outcome else { return }
         if let value = outcome.applyPrimary(to: &loadState, since: revision) {
             devices = value
+            hasLoaded = true
         }
+    }
+
+    /// Refreshes the device list only when the Account screen has loaded it
+    /// once. Realtime hints never poll or load an unseen list.
+    public func refreshIfLoaded(client: MarinerClient) async {
+        guard hasLoaded, !authExpired, !Task.isCancelled else { return }
+        await load(client: client)
     }
 
     public func isMutating(id: String) -> Bool {
