@@ -1,0 +1,52 @@
+name: Bug report
+description: Report a problem with Mariner for Apple.
+labels:
+- bug
+body:
+- type: markdown
+  attributes:
+    value: This report is public. Remove credentials, private URLs and identifying media details. [Report vulnerabilities
+      privately](https://github.com/mariner-hq/mariner-apple-clients/security/advisories/new).
+- type: textarea
+  id: problem
+  attributes:
+    label: What went wrong?
+    description: Describe what happened and what you expected instead.
+  validations:
+    required: true
+- type: input
+  id: version
+  attributes:
+    label: App version or commit
+    description: Include the release candidate or commit you tested.
+  validations:
+    required: true
+- type: input
+  id: device
+  attributes:
+    label: Device and iOS version
+    description: Include the model and whether this is a simulator or physical device.
+  validations:
+    required: true
+- type: textarea
+  id: connection
+  attributes:
+    label: Server and connection
+    description: Server version and whether you connect directly, through a reverse proxy or offline. Omit the server
+      address.
+  validations:
+    required: false
+- type: textarea
+  id: steps
+  attributes:
+    label: How can we reproduce it?
+    description: List the steps, starting from the last thing that worked.
+  validations:
+    required: true
+- type: textarea
+  id: evidence
+  attributes:
+    label: Logs or screenshots
+    description: Share a short redacted excerpt, screenshot or request ID if available.
+  validations:
+    required: false

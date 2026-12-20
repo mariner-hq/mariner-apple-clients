@@ -6,13 +6,12 @@
 </p>
 <h1 align="center">Mariner for Apple</h1>
 
-<p align="center"><strong>Your library, wherever you are.</strong></p>
+<p align="center"><strong>Your media. Your server. Your rules, forever.</strong></p>
+<p align="center"><a href="https://github.com/mariner-hq">Mariner</a> · <a href="https://github.com/mariner-hq/mariner-docs">Documentation</a> · <a href="https://github.com/mariner-hq/mariner/releases">Releases</a> · <a href="https://github.com/mariner-hq/mariner-docs/blob/main/docs/roadmap.md">Roadmap</a></p>
 
 Native Mariner applications for Apple platforms, built with Swift and SwiftUI.
 
 Connect to your own Mariner server, browse your collection, pick up where you left off and take something with you when you're heading offline.
-
-[Server](https://github.com/mariner-hq/mariner) · [Documentation](https://github.com/mariner-hq/mariner-docs) · [iPhone guide](https://github.com/mariner-hq/mariner-docs/blob/main/docs/guide/iphone.md)
 
 ## Availability
 
@@ -49,7 +48,7 @@ open Mariner.xcodeproj
 
 Select the **Mariner** scheme, choose your destination and press **⌘R**. For a physical device, configure your signing team first.
 
-Sign in using your Mariner server address and account credentials.
+[Connect to your server](https://github.com/mariner-hq/mariner-docs/blob/main/docs/guide/iphone.md) using your Mariner account credentials.
 
 ## Development
 
@@ -61,6 +60,11 @@ Available under your choice of the [MIT](LICENSE-MIT) or [Apache 2.0](LICENSE-AP
 
 ---
 
-*For the train ride home, the weekend away, and the movie nights that happen across time zones.*
-
-[Behind the lighthouse](https://github.com/mariner-hq#behind-the-lighthouse)
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/logo.svg">
+    <img src=".github/assets/logo-light.svg" width="40" alt="">
+  </picture>
+</p>
+<p align="center"><strong>Built by one Mariner, for the rest of us.</strong></p>
+<p align="center"><a href="https://github.com/mariner-hq#behind-the-lighthouse">Behind the Lighthouse</a> · <a href="https://github.com/mariner-hq/.github/blob/main/CONTRIBUTING.md">Contribute</a> · <a href="https://github.com/sponsors/mariner-hq">Support Mariner</a> · <a href="https://github.com/mariner-hq/.github/blob/main/SECURITY.md">Security</a></p>

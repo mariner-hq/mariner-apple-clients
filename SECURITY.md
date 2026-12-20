@@ -8,16 +8,12 @@ Apple client in this repository; the Mariner server has its own policy in the
 
 | Version | Supported |
 |---|---|
-| 0.1.x development snapshots (`main`, unreleased builds) | No formal support; fixes land on `main` |
-| Tagged releases | Latest tagged release only, once published |
-
-Only the latest release (or `main` while unpublished) receives security fixes.
-Older tags are not patched.
+| iPhone v1 release candidate | Report issues against the latest candidate. Fixes land on `main`. |
+| Development snapshots | No formal support. Include the commit in your report. |
 
 ## Reporting a vulnerability
 
-Please use **GitHub private vulnerability reporting** on this repository
-(Security -> Advisories -> Report a vulnerability). Do **not** open a public
+Please use [GitHub private vulnerability reporting](https://github.com/mariner-hq/mariner-apple-clients/security/advisories/new). Do **not** open a public
 issue, discussion or pull request for a suspected vulnerability.
 
 Include:
