@@ -441,14 +441,8 @@ struct CastCrewSectionView: View {
                         title: strings.detail.cast,
                         items: CreditSectionPolicy.visibleCast(cast, expanded: castExpanded)
                     ) { member in
-                        if navigation == .full, let id = member.personId.trimmedNonEmpty {
-                            ArtworkLink(value: .person(id: id, name: member.name)) {
-                                CastCardView(member: member, client: client)
-                            }
-                            .buttonStyle(.plain)
-                        } else {
-                            CastCardView(member: member, client: client)
-                        }
+                        credit(personId: member.personId, name: member.name,
+                               role: member.characterName, headshot: member.headshotUrl)
                     }
                     if CreditSectionPolicy.showsCastToggle(count: cast.count) {
                         ExpandToggleButton(expanded: castExpanded) {
@@ -459,28 +453,18 @@ struct CastCrewSectionView: View {
                 }
 
                 if !crew.isEmpty {
-                    DetailSectionView(title: strings.detail.crew) {
-                        VStack(alignment: .leading, spacing: MarinerSpacing.sm) {
-                            DetailCardView {
-                                VStack(alignment: .leading, spacing: 10) {
-                                    let visibleCrew = CreditSectionPolicy.visibleCrew(
-                                        crew,
-                                        expanded: crewExpanded
-                                    )
-                                    ForEach(Array(visibleCrew.enumerated()), id: \.element.id) { index, member in
-                                        if index > 0 {
-                                            Divider().overlay(MarinerPalette.outlineVariant.opacity(0.35))
-                                        }
-                                        crewRow(member)
-                                    }
-                                }
-                            }
-                            if CreditSectionPolicy.showsCrewToggle(count: crew.count) {
-                                ExpandToggleButton(expanded: crewExpanded) {
-                                    crewExpanded.toggle()
-                                }
-                            }
+                    MediaRowView(
+                        title: strings.detail.crew,
+                        items: CreditSectionPolicy.visibleCrew(crew, expanded: crewExpanded)
+                    ) { member in
+                        credit(personId: member.personId, name: member.name,
+                               role: member.job, headshot: member.headshotUrl)
+                    }
+                    if CreditSectionPolicy.showsCrewToggle(count: crew.count) {
+                        ExpandToggleButton(expanded: crewExpanded) {
+                            crewExpanded.toggle()
                         }
+                        .padding(.horizontal, layout.density.screenMargin)
                     }
                 }
             }
@@ -490,37 +474,21 @@ struct CastCrewSectionView: View {
     }
 
     @ViewBuilder
-    private func crewRow(_ member: CrewSummary) -> some View {
-        if navigation == .full, let id = member.personId.trimmedNonEmpty {
-            ArtworkLink(value: .person(id: id, name: member.name)) {
-                crewRowContent(member)
+    private func credit(personId: String, name: String, role: String?, headshot: String?) -> some View {
+        let card = CreditCardView(name: name, role: role?.trimmedNonEmpty, headshot: headshot, client: client)
+        if navigation == .full, let id = personId.trimmedNonEmpty {
+            ArtworkLink(value: .person(id: id, name: name)) {
+                card
             }
             .buttonStyle(.plain)
             .accessibilityLabel(
-                [strings.openPerson(member.name), member.job.trimmedNonEmpty]
+                [strings.openPerson(name), role?.trimmedNonEmpty]
                     .compactMap { $0 }
                     .joined(separator: ", ")
             )
         } else {
-            crewRowContent(member)
-                .accessibilityElement(children: .combine)
+            card
         }
-    }
-
-    private func crewRowContent(_ member: CrewSummary) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Text(member.name)
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(MarinerPalette.textFoam)
-                .lineLimit(1)
-            Spacer(minLength: 8)
-            Text(member.job)
-                .font(.caption)
-                .foregroundStyle(MarinerPalette.textMuted)
-                .multilineTextAlignment(.trailing)
-        }
-        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-        .contentShape(Rectangle())
     }
 }
 
@@ -538,44 +506,41 @@ private struct ExpandToggleButton: View {
     }
 }
 
-private struct CastCardView: View {
-    let member: CastSummary
+private struct CreditCardView: View {
+    let name: String
+    let role: String?
+    let headshot: String?
     let client: MarinerClient
+    @ScaledMetric(relativeTo: .footnote) private var cardWidth = 108.0
 
     var body: some View {
         VStack(spacing: 6) {
             RemoteImage(
-                path: member.headshotUrl,
+                path: headshot,
                 client: client,
-                placeholder: .initials(MediaFormatting.initials(for: member.name))
+                placeholder: .initials(MediaFormatting.initials(for: name))
             )
+            .accessibilityHidden(true)
             .frame(width: 82, height: 82)
             .clipShape(Circle())
             .overlay(Circle().stroke(MarinerPalette.outlineVariant.opacity(0.4), lineWidth: 1))
 
-            Text(member.name)
+            Text(name)
                 .font(MarinerTypography.footnoteSemibold)
                 .foregroundStyle(MarinerPalette.textFoam)
-                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
                 .multilineTextAlignment(.center)
-            if let character = member.characterName?.trimmedNonEmpty {
-                Text(character)
-                .font(.caption)
+            if let role {
+                Text(role)
+                    .font(.caption)
                     .foregroundStyle(MarinerPalette.textMuted)
-                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
                     .multilineTextAlignment(.center)
             }
         }
-        .frame(width: 108)
+        .frame(width: max(108, cardWidth))
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(accessibilityLabel)
-    }
-
-    private var accessibilityLabel: String {
-        if let character = member.characterName?.trimmedNonEmpty {
-            return "\(member.name), \(character)"
-        }
-        return member.name
+        .accessibilityLabel([name, role].compactMap { $0 }.joined(separator: ", "))
     }
 }
 

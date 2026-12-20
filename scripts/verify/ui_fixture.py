@@ -624,6 +624,10 @@ class Fixture(HTTPServer):
                               cast=[dict(id="cast1", person_id="actor1", name="Matthew McConaughey",
                                          character_name="Cooper", billing_order=0, headshot_url="/api/v1/images/12")],
                               overview="A pilot leaves his family behind to cross a wormhole in search of a new home for humanity.")
+        self.movies[1].update(
+            crew=[dict(id="crew7", person_id="person1", name="Zoe Director", job="Director",
+                       headshot_url="/api/v1/images/12")],
+        )
         self.technical_info = dict(
             probe_state="ok",
             summary=dict(container="mp4", video_codec="h264", audio_codec="aac",

@@ -179,6 +179,8 @@ final class SessionUITests: XCTestCase {
         requireElement(retry)
         retry.tap()
         requireElement(app.buttons["Play Dune: Part Two"])
+        requireElement(app.staticTexts["Crew"])
+        requireElement(app.buttons.containing(NSPredicate(format: "label CONTAINS 'Zoe Director, Director'")).firstMatch)
         requireElement(app.staticTexts["Playback"])
         requireElement(app.staticTexts["Direct play"])
         requireElement(text(containing: "H264", in: app))
