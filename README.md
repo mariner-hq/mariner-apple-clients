@@ -6,22 +6,61 @@
 </p>
 <h1 align="center">Mariner for Apple</h1>
 
-**iPhone · v1 release candidate** · iOS 18 or later
+<p align="center"><strong>Your library, wherever you are.</strong></p>
 
-A film can start on the sofa and finish on the train. Resume from your [Mariner server](https://github.com/mariner-hq/mariner), save a copy before you lose signal, or join a watch party with someone back home.
+Native Mariner applications for Apple platforms, built with Swift and SwiftUI.
 
-## Run Mariner
+Connect to your own Mariner server, browse your collection, pick up where you left off and take something with you when you're heading offline.
 
-1. [Set up a server](https://github.com/mariner-hq/mariner-docs/blob/main/docs/guide/quick-start.md) or use an existing account.
-2. Open `Mariner.xcodeproj` in Xcode 27 or later. Select **Mariner** and an iPhone simulator. For a connected phone, choose your signing team first.
-3. Press **⌘R**. [Connect to your server](https://github.com/mariner-hq/mariner-docs/blob/main/docs/guide/iphone.md) with its address, your username and your password.
+[Server](https://github.com/mariner-hq/mariner) · [Documentation](https://github.com/mariner-hq/mariner-docs) · [iPhone guide](https://github.com/mariner-hq/mariner-docs/blob/main/docs/guide/iphone.md)
 
-## What works today
+## Availability
 
-Browse movies and shows, manage collections, choose subtitles and play with AirPlay or Picture in Picture. Downloads stay on the device. Signing out removes that account’s offline copies.
+| Platform | Status |
+|---|---|
+| iPhone | v1 release candidate |
+| Mac | Planned |
+| Apple TV | Planned |
 
-Use the web app for administration, music, guest links and OIDC sign-in. Native Mac and Apple TV clients are planned.
+<a name="what-works-today"></a>
 
-[Report a bug](https://github.com/mariner-hq/mariner-apple-clients/issues/new?template=bug_report.md) · [Contribute](CONTRIBUTING.md) · [Engineering docs](docs/README.md) · [Decisions](.agents/decisions/README.md) · [Security](SECURITY.md)
+## On iPhone
 
-[MIT](LICENSE-MIT) or [Apache 2.0](LICENSE-APACHE) · [Credits](NOTICE) · [Why a lighthouse?](https://github.com/mariner-hq/mariner#behind-the-lighthouse)
+- Browse movies, shows, collections and favourites.
+- Stream with adaptive quality, subtitles, chapters and seek previews.
+- Continue watching with Picture in Picture and AirPlay.
+- Download movies and episodes for offline playback.
+- Join watch parties with synchronised playback, chat and reactions.
+- Personalise your experience with themes, language preferences and accessibility settings.
+
+The first release focuses on watching movies and television. Server administration, music playback, guest links and OIDC sign-in remain available through the web application.
+
+<a name="run-mariner"></a>
+
+## Run from source
+
+You'll need a Mac with Xcode 27 or later and an iPhone or simulator running iOS 18 or later.
+
+```sh
+git clone https://github.com/mariner-hq/mariner-apple-clients.git
+cd mariner-apple-clients
+open Mariner.xcodeproj
+```
+
+Select the **Mariner** scheme, choose your destination and press **⌘R**. For a physical device, configure your signing team first.
+
+Sign in using your Mariner server address and account credentials.
+
+## Development
+
+The applications share a common Swift foundation for networking, authentication and the Mariner API, with native interfaces for each platform.
+
+[Architecture](docs/architecture.md) · [Testing](docs/testing.md) · [Decisions](.agents/decisions/README.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
+
+Available under your choice of the [MIT](LICENSE-MIT) or [Apache 2.0](LICENSE-APACHE) license. [Credits](NOTICE)
+
+---
+
+*For the train ride home, the weekend away, and the movie nights that happen across time zones.*
+
+[Behind the lighthouse](https://github.com/mariner-hq#behind-the-lighthouse)
