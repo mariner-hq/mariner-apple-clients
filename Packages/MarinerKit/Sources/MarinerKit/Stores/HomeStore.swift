@@ -19,6 +19,8 @@ public final class HomeStore {
     }
 
     public private(set) var state: State = .idle
+    public private(set) var feedRevision: UInt64 = 0
+    private var metadataRevision: UInt64 = 0
     /// Failure from a refresh that kept the cached feed visible. Cleared when
     /// a new request starts, succeeds, or is cancelled; initial-load failures
     /// stay in `state` instead.
@@ -28,6 +30,13 @@ public final class HomeStore {
     private var loadState = StoreLoadState()
 
     public init() {}
+
+    public func load(client: MarinerClient, metadataRevision revision: UInt64) async {
+        guard !Task.isCancelled else { return }
+        let changed = revision != metadataRevision
+        metadataRevision = revision
+        await load(client: client, force: changed)
+    }
 
     public func load(client: MarinerClient, force: Bool = false) async {
         if !force, case .loaded = state { return }
@@ -44,6 +53,7 @@ public final class HomeStore {
         guard loadState.finishRequest(id) else { return }
         if let feed = outcome?.applyPrimary(to: &loadState) {
             state = .loaded(feed)
+            feedRevision &+= 1
             refreshError = nil
         } else if keepsLoadedFeed, case .loaded = state {
             if let outcome {

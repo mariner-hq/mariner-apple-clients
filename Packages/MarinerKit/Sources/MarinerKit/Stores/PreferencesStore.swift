@@ -27,7 +27,17 @@ public final class PreferencesStore {
     public private(set) var savingKeys: Set<String> = []
     public private(set) var rowErrors: [String: String] = [:]
 
-    public init() {}
+    private let language: LanguageStore?
+
+    public init(language: LanguageStore? = nil) {
+        self.language = language
+    }
+
+    private func didSave(_ key: String, client: MarinerClient) async {
+        if key == "interface.language" {
+            await language?.preferenceDidChange(client: client)
+        }
+    }
 
     public var visiblePreferences: [PreferenceValue] {
         preferences.compactMap { pref in
@@ -113,6 +123,7 @@ public final class PreferencesStore {
         }
         optimisticValues[pref.key] = nil
         record(PreferenceUpdate(key: pref.key, value: applied.value, source: applied.source))
+        await didSave(pref.key, client: client)
     }
 
     /// Coalescing write path for continuous and rapid controls. While a key
@@ -175,9 +186,9 @@ public final class PreferencesStore {
                 }
                 return
             }
-            let queued = pendingValues[pref.key]
-            pendingValues[pref.key] = nil
             record(PreferenceUpdate(key: pref.key, value: applied.value, source: applied.source))
+            await didSave(pref.key, client: client)
+            let queued = pendingValues.removeValue(forKey: pref.key)
             guard let queued, queued != applied.value else { return }
             nextValue = queued
         }
@@ -201,6 +212,7 @@ public final class PreferencesStore {
             return
         }
         guard !loadState.authExpired else { return }
+        await didSave(pref.key, client: client)
         await load(client: client)
     }
 

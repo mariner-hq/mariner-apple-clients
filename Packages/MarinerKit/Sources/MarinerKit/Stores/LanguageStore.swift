@@ -8,6 +8,8 @@ import Observation
 public final class LanguageStore {
     public private(set) var current: LocaleResolution
     public private(set) var profileLanguage = ""
+    /// A confirmed write changes server-localized data even if locale boot fails.
+    public private(set) var metadataRevision: UInt64 = 0
     public private(set) var serverDefault = "en"
     public private(set) var acceptLanguage = ""
     private let deviceLanguage: String?
@@ -94,12 +96,20 @@ public final class LanguageStore {
             throw error
         }
         guard boot.accepts(request) else { throw CancellationError() }
+        metadataRevision &+= 1
         await refresh(client: client, request: request)
         guard boot.accepts(request) else { throw CancellationError() }
     }
 
+    func preferenceDidChange(client: MarinerClient) async {
+        guard session.accept(client, onChange: resetToDevice) else { return }
+        metadataRevision &+= 1
+        await load(client: client)
+    }
+
     public func resetToDevice() {
         boot = AppearanceRequests()
+        metadataRevision = 0
         profileLanguage = ""
         serverDefault = "en"
         let device = deviceLanguage ?? Locale.preferredLanguages.joined(separator: ",")

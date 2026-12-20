@@ -68,7 +68,7 @@ struct AccountView: View {
                         }
                         .buttonStyle(.plain)
                         NavigationLink {
-                            PreferencesView(client: session.client)
+                            PreferencesView(client: session.client, language: language)
                         } label: {
                             DestinationRow(title: strings.preferences.title, icon: "slider.horizontal.3")
                         }

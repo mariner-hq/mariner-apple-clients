@@ -49,6 +49,35 @@ struct ArtworkPipelineTests {
         #expect(await counter.value == 1)
     }
 
+    @Test("a visible poster recovers from a transient failure without a new view or session")
+    func retryArtwork() async {
+        let key = ArtworkKey(namespace: UUID(), path: "/poster")
+        let loader = ArtworkImageLoader(namespace: key.namespace)
+        let counter = LoadCounter()
+        let image = await loader.image(for: key) {
+            await counter.increment()
+            if await counter.value == 1 { throw MarinerError.transport("offline") }
+            return Self.tinyPNG
+        }
+        #expect(image != nil)
+        #expect(await counter.value == 2)
+    }
+
+    @Test("missing posters are not retried automatically or cached as failures")
+    func missingPoster() async {
+        let key = ArtworkKey(namespace: UUID(), path: "/poster")
+        let loader = ArtworkImageLoader(namespace: key.namespace)
+        let counter = LoadCounter()
+        let first = await loader.image(for: key) {
+            await counter.increment()
+            throw MarinerError.server(status: 404, code: nil, message: "missing")
+        }
+        #expect(first == nil)
+        #expect(await counter.value == 1)
+        let next = await loader.image(for: key) { Self.tinyPNG }
+        #expect(next != nil)
+    }
+
     @Test("returns nil for undecodable artwork bytes")
     func rejectsInvalidBytes() async {
         let key = ArtworkKey(namespace: UUID(), path: "/invalid")

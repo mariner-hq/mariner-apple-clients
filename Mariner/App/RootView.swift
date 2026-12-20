@@ -130,6 +130,7 @@ struct MainTabView: View {
         .tint(MarinerPalette.accent)
         .environment(\.viewerNavigation, navSet)
         .environment(home)
+        .environment(\.artworkRefresh, home.feedRevision)
         .environment(activity)
         .environment(devices)
         .environment(downloads)
@@ -167,8 +168,8 @@ struct MainTabView: View {
                 await partyDiscovery.refresh(client: session.client)
             }
         }
-        .task {
-            await home.load(client: session.client)
+        .task(id: language.metadataRevision) {
+            await home.load(client: session.client, metadataRevision: language.metadataRevision)
         }
         .task {
             downloads.startMonitoring(client: session.client)

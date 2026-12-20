@@ -4,6 +4,10 @@ import MarinerKit
 import SwiftUI
 import UIKit
 
+extension EnvironmentValues {
+    @Entry var artworkRefresh: UInt64 = 0
+}
+
 /// What to render while artwork loads, is absent, or fails.
 enum RemoteImagePlaceholder {
     case artwork
@@ -55,14 +59,19 @@ struct LoadedArtwork {
     let image: UIImage
 }
 
-private actor ArtworkWaiter {
-    private var continuation: CheckedContinuation<UIImage?, Never>?
-    private var finished = false
-    private var result: UIImage?
+private enum ArtworkResult: Sendable {
+    case loaded(DecodedArtwork)
+    case retry(Duration)
+    case unavailable
+}
 
-    func wait() async -> UIImage? {
+private actor ArtworkWaiter {
+    private var continuation: CheckedContinuation<ArtworkResult, Never>?
+    private var result: ArtworkResult?
+
+    func wait() async -> ArtworkResult {
         await withCheckedContinuation { continuation in
-            if finished {
+            if let result {
                 continuation.resume(returning: result)
             } else {
                 self.continuation = continuation
@@ -70,11 +79,10 @@ private actor ArtworkWaiter {
         }
     }
 
-    func resolve(_ image: UIImage?) {
-        guard !finished else { return }
-        finished = true
-        result = image
-        continuation?.resume(returning: image)
+    func resolve(_ outcome: ArtworkResult) {
+        guard result == nil else { return }
+        result = outcome
+        continuation?.resume(returning: outcome)
         continuation = nil
     }
 }
@@ -142,7 +150,7 @@ final class ArtworkImageLoader {
             job.waiters.removeAll()
             notifyWaiterCount(for: job.key)
             for waiter in waiters {
-                Task { await waiter.resolve(nil) }
+                Task { await waiter.resolve(.unavailable) }
             }
         }
         // Running jobs keep their slot until their task actually exits, even
@@ -156,8 +164,26 @@ final class ArtworkImageLoader {
         for key: ArtworkKey,
         loader: @escaping @Sendable () async throws -> Data
     ) async -> UIImage? {
-        guard activeNamespace == key.namespace, !Task.isCancelled else { return nil }
-        if let cached = cache.object(forKey: key.storageKey) { return cached }
+        for attempt in 0...1 {
+            guard activeNamespace == key.namespace, !Task.isCancelled else { return nil }
+            if let cached = cache.object(forKey: key.storageKey) { return cached }
+            let result = await enqueue(key, loader: loader)
+            guard activeNamespace == key.namespace, !Task.isCancelled else { return nil }
+            switch result {
+            case let .loaded(artwork): return artwork.image
+            case let .retry(delay) where attempt == 0 && key.rendition != .sprite:
+                // Back off outside the four transfer slots, then rejoin the shared queue.
+                do { try await Task.sleep(for: delay) } catch { return nil }
+            default: return nil
+            }
+        }
+        return nil
+    }
+
+    private func enqueue(
+        _ key: ArtworkKey,
+        loader: @escaping @Sendable () async throws -> Data
+    ) async -> ArtworkResult {
         let job: ArtworkLoadJob
         if let existing = pending[key] {
             job = existing
@@ -175,15 +201,13 @@ final class ArtworkImageLoader {
         let waiter = ArtworkWaiter()
         job.waiters[waiterID] = waiter
         notifyWaiterCount(for: key)
-        let result = await withTaskCancellationHandler {
+        return await withTaskCancellationHandler {
             await waiter.wait()
         } onCancel: {
             Task { @MainActor [weak self] in
                 self?.waiterCancelled(jobID: jobID, waiterID: waiterID, key: key)
             }
         }
-        guard activeNamespace == key.namespace, !Task.isCancelled else { return nil }
-        return result
     }
 
     private func start(_ job: ArtworkLoadJob) {
@@ -202,24 +226,23 @@ final class ArtworkImageLoader {
             await self?.finish(
                 jobID: jobID,
                 key: key,
-                outcome: Task.isCancelled ? nil : result
+                outcome: Task.isCancelled ? .unavailable : result
             )
         }
     }
 
-    private func finish(jobID: UUID, key: ArtworkKey, outcome: DecodedArtwork?) {
+    private func finish(jobID: UUID, key: ArtworkKey, outcome: ArtworkResult) {
         guard let job = running.removeValue(forKey: jobID) else { return }
         if pending[key]?.id == jobID {
             pending[key] = nil
-            if let outcome, outcome.cost <= Self.cacheCostLimit {
-                cache.setObject(outcome.image, forKey: key.storageKey, cost: outcome.cost)
+            if case let .loaded(decoded) = outcome, decoded.cost <= Self.cacheCostLimit {
+                cache.setObject(decoded.image, forKey: key.storageKey, cost: decoded.cost)
             }
-            let image = outcome?.image
             let waiters = Array(job.waiters.values)
             job.waiters.removeAll()
             notifyWaiterCount(for: key)
             for waiter in waiters {
-                Task { await waiter.resolve(image) }
+                Task { await waiter.resolve(outcome) }
             }
         }
         pump()
@@ -238,7 +261,7 @@ final class ArtworkImageLoader {
             }
         }
         notifyWaiterCount(for: key)
-        Task { await waiter.resolve(nil) }
+        Task { await waiter.resolve(.unavailable) }
     }
 
     private func notifyWaiterCount(for key: ArtworkKey) {
@@ -257,15 +280,22 @@ final class ArtworkImageLoader {
         key: ArtworkKey,
         loader: @escaping @Sendable () async throws -> Data,
         decoder: ArtworkDecoder
-    ) async -> DecodedArtwork? {
+    ) async -> ArtworkResult {
         do {
             try Task.checkCancellation()
             let data = try await loader()
             try Task.checkCancellation()
-            guard !data.isEmpty, data.count <= key.rendition.maxBytes else { return nil }
-            return await decoder.decode(data, rendition: key.rendition)
+            guard !data.isEmpty, data.count <= key.rendition.maxBytes,
+                  let decoded = await decoder.decode(data, rendition: key.rendition)
+            else { return .unavailable }
+            return .loaded(decoded)
+        } catch MarinerError.transport {
+            return .retry(.seconds(2))
+        } catch let MarinerError.rateLimited(seconds), let MarinerError.unavailable(seconds) {
+            let delay = max(2, seconds ?? 5)
+            return delay <= 60 ? .retry(.seconds(delay)) : .unavailable
         } catch {
-            return nil
+            return .unavailable
         }
     }
 }
@@ -332,6 +362,9 @@ struct RemoteImage: View {
 
     @State private var artwork: LoadedArtwork?
     @State private var unavailable: ArtworkKey?
+    @State private var retryRevision: UInt64 = 0
+    @Environment(\.artworkRefresh) private var artworkRefresh
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.marinerLayout) private var layout
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -351,9 +384,20 @@ struct RemoteImage: View {
             }
             .frame(width: proxy.size.width, height: proxy.size.height)
         }
-        .task(id: cacheTaskKey) {
+        .onChange(of: artworkRefresh) {
+            if unavailable == cacheTaskKey { retryRevision &+= 1 }
+        }
+        .onChange(of: scenePhase) {
+            if scenePhase == .active, unavailable == cacheTaskKey { retryRevision &+= 1 }
+        }
+        .task(id: LoadID(key: cacheTaskKey, retry: retryRevision)) {
             await load(path: path)
         }
+    }
+
+    private struct LoadID: Equatable {
+        let key: ArtworkKey
+        let retry: UInt64
     }
 
     private var cacheTaskKey: ArtworkKey {
@@ -381,6 +425,7 @@ struct RemoteImage: View {
     }
 
     private func load(path rawPath: String?) async {
+        guard !Task.isCancelled, artwork?.key != cacheTaskKey else { return }
         artwork = nil
         unavailable = nil
         guard let path = rawPath?.trimmedNonEmpty else { return }

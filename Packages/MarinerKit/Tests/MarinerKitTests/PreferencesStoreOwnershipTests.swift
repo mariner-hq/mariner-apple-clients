@@ -45,6 +45,36 @@ private func appliedPreferenceJSON(
 @Suite("PreferencesStore ownership", .timeLimit(.minutes(1)))
 @MainActor
 struct PreferencesStoreOwnershipTests {
+    @Test("Preferences language selection and reset update the shared locale and metadata")
+    func languageChanges() async throws {
+        let key = "interface.language"
+        let initial = preferencesJSON([stringPreferenceJSON(key: key, value: "", section: "interface")])
+        let resets = RequestLog()
+        let stub = StubSession { request in
+            switch request.httpMethod {
+            case "PUT": return .init(json: appliedPreferenceJSON(key: key, value: #""ar""#))
+            case "DELETE":
+                resets.append(request)
+                return .init(status: 204, json: "")
+            default: return .init(json: initial)
+            }
+        }
+        defer { stub.invalidate() }
+        let client = try viewerTestClient(stub)
+        let language = LanguageStore(deviceLanguage: "en", fetchLocale: { _ in
+            LocaleBootPayload(profileLanguage: resets.requests.isEmpty ? "ar" : "")
+        }, publish: { _ in })
+        let store = PreferencesStore(language: language)
+        await store.load(client: client)
+        let row = try #require(store.visiblePreferences.first)
+        await store.submit(row, value: .string("ar"), client: client)
+        #expect(language.current.locale == .ar)
+        #expect(language.metadataRevision == 1)
+        await store.reset(row, client: client)
+        #expect(language.current.locale == .en)
+        #expect(language.metadataRevision == 2)
+    }
+
     @Test("a preferences refresh keeps a concurrent set beside an unrelated remote preference")
     func preferencesRefreshKeepsSet() async throws {
         let initial = preferencesJSON([

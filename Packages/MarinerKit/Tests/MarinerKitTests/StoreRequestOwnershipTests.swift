@@ -47,6 +47,38 @@ struct StoreRequestOwnershipTests {
         MarinerClient(baseURL: URL(string: "http://mariner.test")!, token: "token", session: stub.session)
     }
 
+    @Test("confirmed language writes replace cached Home even when locale boot fails")
+    func localizedHome() async throws {
+        let log = RequestLog()
+        let stub = StubSession { request in
+            if request.url?.path == "/api/v1/home" {
+                log.append(request)
+                return .init(json: feed(log.requests.count == 1 ? "original" : "localized"))
+            }
+            return .init(json: #"{"key":"interface.language","value":"ar","source":"profile","applied":true}"#)
+        }
+        defer { stub.invalidate() }
+        let client = client(stub)
+        let language = LanguageStore(
+            deviceLanguage: "en", fetchLocale: { _ in throw URLError(.timedOut) }, publish: { _ in }
+        )
+        let home = HomeStore()
+        await home.load(client: client, metadataRevision: language.metadataRevision)
+        try await language.setLanguage(.ar, client: client)
+        await home.load(client: client, metadataRevision: language.metadataRevision)
+        await home.load(client: client, metadataRevision: language.metadataRevision)
+        #expect(log.requests.count == 2)
+        guard case let .loaded(response) = home.state else {
+            Issue.record("Expected refreshed Home")
+            return
+        }
+        #expect(response.favorites.first?.id == "localized")
+        #expect(home.feedRevision == 2)
+        stub.setHandler { _ in .init(status: 403, json: viewerMissingJSON) }
+        await #expect(throws: MarinerError.self) { try await language.setLanguage(.fr, client: client) }
+        #expect(language.metadataRevision == 1)
+    }
+
     @Test("an older home refresh cannot restore a previous feed or expire the session",
           arguments: [200, 401, 422])
     func homeRefresh(status: Int) async throws {

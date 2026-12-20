@@ -33,7 +33,12 @@ struct PreferencesView: View {
     let client: MarinerClient
     @Environment(SessionStore.self) private var session
     @Environment(\.marinerLayout) private var layout
-    @State private var store = PreferencesStore()
+    @State private var store: PreferencesStore
+
+    init(client: MarinerClient, language: LanguageStore) {
+        self.client = client
+        _store = State(initialValue: PreferencesStore(language: language))
+    }
 
     private var presentation: PreferencesPresentation {
         PreferencesPresentation(

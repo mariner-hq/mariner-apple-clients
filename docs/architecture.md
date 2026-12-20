@@ -581,7 +581,10 @@ compile-checked catalogue shape with complete catalogues for all six locales;
 `@MarinerStrings` resolves from the view locale. `AppLanguage` remains a
 compatibility fallback outside views. `LanguageStore` starts from the device locale, refreshes
 from `/api/v1/locale/boot.js` after sign-in, and Account's Language picker
-writes or clears `interface.language` via the preferences endpoints. Changing
+writes or clears `interface.language` via the preferences endpoints. Confirmed
+changes from either Account or Preferences advance the session's metadata
+revision. The shell refreshes shared Home and Libraries data even when Home
+is offscreen or locale boot fails. Changing
 the effective locale updates the root view tree with the locale's layout
 direction and SwiftUI locale environment, so leading/trailing layouts and
 Arabic RTL mirror without per-view branches. All app strings, accessibility
@@ -611,6 +614,9 @@ The server rewrites artwork URLs to local `/api/v1/...` routes, so
 URLs inside the configured scheme, host, port and mount. Third-party artwork
 gets no credentials. The app disables the shared HTTP cache and retires
 decoded artwork and pending work when the login identity changes.
+Visible cards and backdrops get one delayed retry for transport failures or
+rate limiting, outside the transfer slots. Failed views try again on foreground
+activation or a successful Home refresh, including enrichment refreshes.
 Image responses are streamed through a byte ceiling instead of being buffered
 unbounded first: 10 MiB for cards and backdrops (matching the server's origin
 image cap) and 32 MiB for generated trickplay sheets. Oversized success
