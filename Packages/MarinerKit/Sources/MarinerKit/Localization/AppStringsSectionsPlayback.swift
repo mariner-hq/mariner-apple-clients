@@ -267,6 +267,8 @@ extension AppStrings {
         public let directPlay: String
         public let adaptiveStream: String
         public let playbackModeFormat: String
+        public let expectedModeFormat: String
+        public let modeAtStart: String
         public let seek: String
         public let closePlayer: String
         public let goBack10: String

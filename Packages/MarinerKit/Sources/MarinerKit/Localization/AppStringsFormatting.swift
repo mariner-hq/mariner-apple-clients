@@ -92,6 +92,11 @@ extension AppStrings {
         String(format: player.playbackModeFormat, label)
     }
 
+    public func expectedPlayback(_ info: TechnicalInfo) -> String {
+        guard let mode = PlaybackPlanner.expectedMode(for: info) else { return player.modeAtStart }
+        return String(format: player.expectedModeFormat, mode == .direct ? player.directPlay : player.adaptiveStream)
+    }
+
     public func chapterNumber(_ number: Int) -> String {
         String(format: player.chapterNumberFormat, number)
     }

@@ -77,10 +77,28 @@ struct PlaybackPlannerTests {
         #expect(commaJoined.mode == .direct)
     }
 
+    @Test("details predict the player plan only for inspected sources")
+    func expectedPlayback() {
+        let mp4 = info(container: "mov,mp4,m4a,3gp,3g2,mj2")
+        #expect(PlaybackPlanner.expectedMode(for: mp4) == .direct)
+        let arabic = AppStrings.forLocale(.ar)
+        #expect(arabic.expectedPlayback(mp4) == "وضع التشغيل المتوقع: تشغيل مباشر")
+        #expect(arabic.expectedPlayback(info(container: "matroska")) == "وضع التشغيل المتوقع: بث متكيف")
+        #expect(arabic.expectedPlayback(TechnicalInfo()) == arabic.player.modeAtStart)
+        #expect(PlaybackPlanner.expectedMode(for: info(container: "matroska")) == .hls)
+        #expect(PlaybackPlanner.expectedMode(for: info(container: nil)) == nil)
+        #expect(PlaybackPlanner.expectedMode(for: info(video: nil, audio: nil)) == nil)
+        for state in ["pending", "failed"] {
+            let incomplete = TechnicalInfo(probeState: state, summary: mp4.summary)
+            #expect(PlaybackPlanner.expectedMode(for: incomplete) == nil)
+        }
+    }
+
     @Test("missing probe or summary falls back to HLS")
     func missingProbe() {
         #expect(PlaybackPlanner.plan(for: nil).reason == .probeUnavailable)
         let pending = TechnicalInfo(probeState: "pending", summary: nil)
+        #expect(PlaybackPlanner.expectedMode(for: pending) == nil)
         let plan = PlaybackPlanner.plan(for: pending)
         #expect(plan.mode == .hls)
         #expect(plan.reason == .probeUnavailable)

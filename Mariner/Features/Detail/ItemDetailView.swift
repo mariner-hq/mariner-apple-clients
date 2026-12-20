@@ -261,6 +261,22 @@ private struct ItemDetailContent: View {
                 client: client
             ) {
                 VStack(spacing: MarinerSpacing.md) {
+                    if !genres.isEmpty || expectedPlayback != nil {
+                        VStack(alignment: .leading, spacing: MarinerSpacing.xs) {
+                            if !genres.isEmpty {
+                                Text(MediaFormatting.metadataLine(genres, locale: locale))
+                                    .font(.subheadline)
+                                    .foregroundStyle(MarinerPalette.onSurfaceVariant)
+                            }
+                            if let expectedPlayback {
+                                Text(expectedPlayback)
+                                    .font(MarinerTypography.footnoteSemibold)
+                                    .foregroundStyle(MarinerPalette.accent)
+                            }
+                        }
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
                     if let progress = item.progressFraction {
                         WatchTimeline(fraction: progress, duration: item.durationSeconds,
                                       label: strings.home.continueWatching)
@@ -313,8 +329,6 @@ private struct ItemDetailContent: View {
                 .frame(maxWidth: 540)
             }
 
-            GenreChipRow(genres: item.genres ?? [])
-
             CastCrewSectionView(cast: item.cast ?? [], crew: item.crew ?? [], client: client)
             TrailersSectionView(trailers: item.trailers ?? [])
 
@@ -333,16 +347,24 @@ private struct ItemDetailContent: View {
                 }
             }
 
-            if technicalInfo != nil || technicalError != nil {
-                PlaybackInfoSectionView(
-                    technicalInfo: technicalInfo,
-                    errorMessage: technicalError,
-                    retry: onRetryTechnicalInfo
-                )
-            }
+            PlaybackInfoSectionView(
+                technicalInfo: technicalInfo,
+                errorMessage: technicalError,
+                retry: onRetryTechnicalInfo
+            )
 
             RelatedTitlesSectionView(source: .item(item), client: client)
         }
+    }
+
+    private var genres: [String] {
+        (item.genres ?? []).compactMap { $0.name.trimmedNonEmpty }
+    }
+
+    private var expectedPlayback: String? {
+        guard eligibility.canPlay, !eligibility.playsOfflineCopyOnly, technicalError == nil,
+              let technicalInfo else { return nil }
+        return strings.expectedPlayback(technicalInfo)
     }
 
     private var partyTitle: String {
@@ -400,29 +422,20 @@ private struct PlaybackInfoSectionView: View {
     @Environment(\.locale) private var locale
 
     var body: some View {
-        DetailSectionView(title: strings.detail.playback) {
-            VStack(alignment: .leading, spacing: MarinerSpacing.sm) {
-                if let technicalInfo {
-                    playbackCard(technicalInfo)
-                }
-                if let errorMessage {
-                    MarinerInlineErrorView(message: errorMessage, retry: retry)
-                }
-            }
-        }
-    }
-
-    private func playbackCard(_ technicalInfo: TechnicalInfo) -> some View {
-        let plan = PlaybackPlanner.plan(for: technicalInfo)
-        return DetailCardView {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(plan.mode == .direct ? strings.player.directPlay : strings.player.adaptiveStream)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(MarinerPalette.accent)
-                if let summary = technicalLine(technicalInfo.summary) {
-                    Text(summary)
-                        .font(.caption)
-                        .foregroundStyle(MarinerPalette.textMuted)
+        let summary = technicalLine(technicalInfo?.summary)
+        if summary != nil || errorMessage != nil {
+            DetailSectionView(title: strings.detail.playback) {
+                VStack(alignment: .leading, spacing: MarinerSpacing.sm) {
+                    if let summary {
+                        DetailCardView {
+                            Text(summary)
+                                .font(.subheadline)
+                                .foregroundStyle(MarinerPalette.onSurfaceVariant)
+                        }
+                    }
+                    if let errorMessage {
+                        MarinerInlineErrorView(message: errorMessage, retry: retry)
+                    }
                 }
             }
         }

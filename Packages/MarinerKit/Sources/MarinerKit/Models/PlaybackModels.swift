@@ -220,6 +220,15 @@ public enum PlaybackPlanner {
     private static let directVideoCodecs: Set<String> = ["h264", "hevc"]
     private static let directAudioCodecs: Set<String> = ["aac", "mp3", "ac3", "eac3", "alac"]
 
+    /// Detail screens must not present the player's safe fallback as a probe result.
+    public static func expectedMode(for info: TechnicalInfo) -> PlaybackMode? {
+        guard info.probeState == "ok", let summary = info.summary,
+              summary.videoCodec?.trimmedNonEmpty != nil || summary.audioCodec?.trimmedNonEmpty != nil
+        else { return nil }
+        let plan = plan(for: info)
+        return plan.reason == .probeUnavailable ? nil : plan.mode
+    }
+
     public static func plan(for technicalInfo: TechnicalInfo?) -> PlaybackPlan {
         guard let summary = technicalInfo?.summary,
               let container = summary.container?.trimmedNonEmpty

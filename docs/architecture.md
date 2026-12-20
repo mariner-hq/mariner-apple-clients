@@ -79,7 +79,10 @@ Decisions behind this layout are recorded in `.agents/decisions/` (read the
   customized badges only when true. `CreditSectionPolicy` collapses cast
   beyond 16 and crew beyond 8; `CastCrewSectionView` provides localized
   accessible expand/collapse controls and person links for cast and crew in
-  full navigation.
+  full navigation. Both rails use circular portraits with initials as fallback.
+  Item genres and expected playback sit above Play. An incomplete probe never
+  predicts adaptive streaming from the startup fallback. The player reads the
+  probe again at launch and reports the active mode, including any HLS fallback.
 - **Server state lives in a store.** `HomeStore` (in `MarinerKit/Stores`) owns
   the single `GET /api/v1/home` request; Home and Libraries read from it,
   avoiding per-card network fan-out. The Libraries overview reads the

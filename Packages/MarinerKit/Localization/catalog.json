@@ -3319,6 +3319,14 @@
                 "Playback mode: %@"
               ],
               [
+                "expectedModeFormat",
+                "Expected playback: %@"
+              ],
+              [
+                "modeAtStart",
+                "Playback mode will be determined at start."
+              ],
+              [
                 "seek",
                 "Seek"
               ],
@@ -7280,6 +7288,14 @@
               [
                 "playbackModeFormat",
                 "Mode de lecture : %@"
+              ],
+              [
+                "expectedModeFormat",
+                "Lecture prévue : %@"
+              ],
+              [
+                "modeAtStart",
+                "Le mode sera déterminé au début de la lecture."
               ],
               [
                 "seek",
@@ -11245,6 +11261,14 @@
                 "Wiedergabemodus: %@"
               ],
               [
+                "expectedModeFormat",
+                "Voraussichtliche Wiedergabe: %@"
+              ],
+              [
+                "modeAtStart",
+                "Der Wiedergabemodus wird beim Start bestimmt."
+              ],
+              [
                 "seek",
                 "Position"
               ],
@@ -15206,6 +15230,14 @@
               [
                 "playbackModeFormat",
                 "وضع التشغيل: %@"
+              ],
+              [
+                "expectedModeFormat",
+                "وضع التشغيل المتوقع: %@"
+              ],
+              [
+                "modeAtStart",
+                "سيتحدد وضع التشغيل عند البدء."
               ],
               [
                 "seek",
@@ -19171,6 +19203,14 @@
                 "Modo de reproducción: %@"
               ],
               [
+                "expectedModeFormat",
+                "Reproducción prevista: %@"
+              ],
+              [
+                "modeAtStart",
+                "El modo se determinará al iniciar la reproducción."
+              ],
+              [
                 "seek",
                 "Posición"
               ],
@@ -23132,6 +23172,14 @@
               [
                 "playbackModeFormat",
                 "Modo de reprodução: %@"
+              ],
+              [
+                "expectedModeFormat",
+                "Reprodução prevista: %@"
+              ],
+              [
+                "modeAtStart",
+                "O modo será determinado ao iniciar a reprodução."
               ],
               [
                 "seek",

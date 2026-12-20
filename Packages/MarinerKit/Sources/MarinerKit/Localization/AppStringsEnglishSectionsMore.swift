@@ -331,6 +331,8 @@ extension AppStrings {
         directPlay: "Direct play",
         adaptiveStream: "Adaptive stream",
         playbackModeFormat: "Playback mode: %@",
+        expectedModeFormat: "Expected playback: %@",
+        modeAtStart: "Playback mode will be determined at start.",
         seek: "Seek",
         closePlayer: "Close player",
         goBack10: "Go back 10 seconds",
