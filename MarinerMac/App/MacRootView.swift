@@ -10,6 +10,7 @@ struct MacRootView: View {
     @Environment(SessionStore.self) private var session
     @Environment(ThemeStore.self) private var theme
     @Environment(LanguageStore.self) private var language
+    @State private var playerRoute = MacPlayerRoute()
 
     private var profileKind: String {
         if case let .signedIn(active) = session.state {
@@ -23,21 +24,24 @@ struct MacRootView: View {
     }
 
     var body: some View {
-        Group {
-            switch session.state {
-            case .signedOut:
-                MacLoginView()
-                    .overlay(alignment: .bottom) {
-                        if session.offlineRemovalFailed {
-                            MacOfflineRemovalRetry {
-                                session.retryOfflineRemoval()
-                            }
-                            .padding(MarinerSpacing.md)
-                        }
-                    }
-            case let .signedIn(active):
-                MacLibraryShell(session: active)
-                    .id(active.id)
+        ZStack {
+            content
+                .disabled(playerRoute.presentation != nil)
+                .allowsHitTesting(playerRoute.presentation == nil)
+                .opacity(playerRoute.presentation == nil ? 1 : 0)
+                .accessibilityHidden(playerRoute.presentation != nil)
+            if let presentation = playerRoute.presentation,
+               case let .signedIn(active) = session.state,
+               presentation.sessionID == nil || presentation.sessionID == active.id {
+                MacPlayerView(
+                    session: active,
+                    request: presentation.request,
+                    downloads: session.downloads,
+                    windowController: presentation.windowController,
+                    onClose: { playerRoute.dismiss() }
+                )
+                .id(presentation.id)
+                .zIndex(1)
             }
         }
         .environment(
@@ -56,6 +60,42 @@ struct MacRootView: View {
             guard let active = session.currentSession else { return }
             await language.load(client: active.client)
         }
+        .onChange(of: activeSessionID) { _, _ in
+            playerRoute.reset()
+        }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        switch session.state {
+        case .signedOut:
+            MacLoginView()
+                .overlay(alignment: .bottom) {
+                    if session.offlineRemovalFailed {
+                        MacOfflineRemovalRetry {
+                            session.retryOfflineRemoval()
+                        }
+                        .padding(MarinerSpacing.md)
+                    }
+                }
+        case let .signedIn(active):
+            signedInShell(active)
+        }
+    }
+
+    private func signedInShell(_ active: SessionStore.Session) -> some View {
+        let route = playerRoute
+        let sessionID = active.id
+        let play: @MainActor @Sendable (MediaItem) -> Void = { item in
+            route.play(item, sessionID: sessionID)
+        }
+        let playOffline: @MainActor @Sendable (String, String) -> Void = { itemId, downloadID in
+            route.playOffline(itemId: itemId, downloadID: downloadID, sessionID: sessionID)
+        }
+        return MacLibraryShell(session: active)
+            .id(active.id)
+            .environment(\.macPlay, play)
+            .environment(\.macPlayOffline, playOffline)
     }
 }
 
