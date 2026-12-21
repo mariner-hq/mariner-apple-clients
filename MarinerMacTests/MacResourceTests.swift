@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import MarinerKit
 import Testing
 
 @Suite("MarinerMac packaged resources")
@@ -78,6 +79,36 @@ struct MacResourceTests {
         #expect(image.isValid)
         #expect(image.size.width > 0)
         #expect(image.size.height > 0)
+    }
+
+    @Test("hosted sandbox Keychain session round-trips under an isolated service")
+    func isolatedKeychainRoundTrip() throws {
+        let service = "com.marinerhq.marinermac.tests.\(UUID().uuidString)"
+        #expect(service != "com.marinerhq.mariner")
+        let persistence = KeychainSessionPersistence(service: service, account: "session")
+        defer { persistence.clear() }
+
+        #expect(persistence.load() == nil)
+
+        let user = User(
+            id: "test-user",
+            username: "test-viewer",
+            displayName: "Test Viewer",
+            isAdmin: false,
+            profile: UserProfile(id: "test-profile", displayName: "Test Viewer", kind: "standard")
+        )
+        let session = PersistedSession(
+            serverURL: try #require(URL(string: "http://localhost:7797")),
+            token: "test-session-token",
+            deviceToken: "test-device-token",
+            user: user
+        )
+        try persistence.save(session)
+        let loaded = try #require(persistence.load())
+        #expect(loaded == session)
+
+        persistence.clear()
+        #expect(persistence.load() == nil)
     }
 
     @Test("macOS app icon is packaged as a valid multi-representation icon")

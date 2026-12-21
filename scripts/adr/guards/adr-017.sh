@@ -4,6 +4,8 @@ set -euo pipefail
 
 require_file project.yml
 require_file Mariner.xcodeproj/project.pbxproj
+require_file Mariner.xcodeproj/xcshareddata/xcschemes/Mariner.xcscheme
+require_file Mariner.xcodeproj/xcshareddata/xcschemes/MarinerUITests.xcscheme
 require_file Mariner.xcodeproj/xcshareddata/xcschemes/MarinerMac.xcscheme
 require_file MarinerMac/Resources/Info.plist
 require_file MarinerMac/Resources/MarinerMac.entitlements
@@ -28,6 +30,12 @@ grep -q 'CODE_SIGN_STYLE: Manual' <<< "$mac_target" || fail "MarinerMac signing 
 grep -q '^  MarinerMacTests:' project.yml || fail "project.yml must declare MarinerMacTests"
 grep -q 'MarinerMacTests' Mariner.xcodeproj/xcshareddata/xcschemes/MarinerMac.xcscheme \
   || fail "MarinerMac scheme must include hosted MarinerMacTests"
+
+scheme_keys="$(awk '/^schemes:/{flag=1; next} flag && /^  [A-Za-z0-9_-]+:/{print $1}' project.yml)"
+for scheme in Mariner MarinerUITests MarinerMac; do
+  count="$(printf '%s\n' "$scheme_keys" | grep -c "^${scheme}:$" || true)"
+  [ "$count" = "1" ] || fail "project.yml must declare the $scheme scheme exactly once (found $count)"
+done
 
 if grep -q 'DEVELOPMENT_TEAM' project.yml; then
   fail "project.yml must not declare a development team"

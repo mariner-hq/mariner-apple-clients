@@ -136,7 +136,6 @@ schemes:
     archive:
       config: Release
   MarinerUITests:
-  MarinerUITests:
     build:
       targets:
         Mariner: [test]
