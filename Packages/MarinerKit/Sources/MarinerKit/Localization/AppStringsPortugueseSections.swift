@@ -43,6 +43,7 @@ extension AppStrings {
     static let portugueseLogin = Login(
         tagline: "Sua mídia. Seu servidor. Suas regras.",
         server: "Servidor",
+        serverPlaceholder: "https://media.example.com",
         username: "Usuário",
         usernamePlaceholder: "Seu usuário",
         password: "Senha",

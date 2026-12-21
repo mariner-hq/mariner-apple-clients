@@ -110,7 +110,7 @@ struct MacLoginView: View {
                 symbol: "server.rack",
                 field: .server
             ) {
-                TextField("", text: $form.serverAddress)
+                TextField(strings.login.serverPlaceholder, text: $form.serverAddress)
                     .textFieldStyle(.plain)
                     .accessibilityLabel(strings.login.server)
                     .accessibilityIdentifier("login.server")

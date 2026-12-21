@@ -43,6 +43,7 @@ extension AppStrings {
     static let arabicLogin = Login(
         tagline: "وسائطك. خادمك. قواعدك.",
         server: "الخادم",
+        serverPlaceholder: "https://media.example.com",
         username: "اسم المستخدم",
         usernamePlaceholder: "اسم المستخدم",
         password: "كلمة المرور",

@@ -474,6 +474,23 @@ struct MacLoginFormTests {
         #expect(!form.canSubmit)
     }
 
+    @Test("Server placeholder comes from the catalog in all six locales")
+    func serverPlaceholder() {
+        for locale in AppLocale.allCases {
+            let catalog = AppStrings.forLocale(locale)
+            #expect(catalog.login.serverPlaceholder == "https://media.example.com", "\(locale.rawValue)")
+            #expect(catalog.login.serverPlaceholder != catalog.login.server, "\(locale.rawValue)")
+            #expect(
+                !catalog.login.server.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                "\(locale.rawValue)"
+            )
+        }
+        #expect(AppStrings.english.login.server == "Server")
+        #expect(AppStrings.french.login.server == "Serveur")
+        #expect(AppStrings.english.login.usernamePlaceholder == "Your username")
+        #expect(AppStrings.english.login.passwordPlaceholder == "Your password")
+    }
+
     @Test("Cleartext warning follows the shared ServerAddress policy")
     func cleartextWarning() {
         var form = MacLoginForm(restoredAddress: "http://media.example.com")
