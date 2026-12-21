@@ -638,6 +638,37 @@ struct MacDiscoveryPolicyTests {
         )
         #expect(MacDiscoveryPolicy.effectiveSearchScope(.tv, allowedScopes: [.tv]) == .tv)
         #expect(MacDiscoveryPolicy.effectiveSearchScope(.all, allowedScopes: []) == .all)
+
+        #expect(
+            MacSearchScopePolicy.effectiveScopes(
+                allowedScopes: [],
+                canSearchPeople: true
+            ) == SearchScope.allCases
+        )
+        #expect(
+            MacSearchScopePolicy.effectiveScopes(
+                allowedScopes: [],
+                canSearchPeople: false
+            ) == [.all, .movie, .tv]
+        )
+        #expect(
+            MacSearchScopePolicy.effectiveScopes(
+                allowedScopes: SearchScope.allCases,
+                canSearchPeople: false
+            ) == [.all, .movie, .tv]
+        )
+        #expect(
+            MacSearchScopePolicy.effectiveScopes(
+                allowedScopes: [.people],
+                canSearchPeople: false
+            ) == [.all]
+        )
+        #expect(
+            MacSearchScopePolicy.effectiveScopes(
+                allowedScopes: [.all, .movie, .tv],
+                canSearchPeople: true
+            ) == [.all, .movie, .tv]
+        )
     }
 
     @Test("navigation normalization strips discovery routes outside full navigation")

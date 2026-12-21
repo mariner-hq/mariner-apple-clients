@@ -27,7 +27,7 @@ struct MacLibraryShell: View {
     @State private var onboarding = MacOnboardingModel()
     @State private var sidebarWidth: CGFloat = MacLibraryLayout.sidebarIdealWidth
     @State private var isSidebarVisible = true
-    @State private var refreshRevision: UInt64 = 0
+    @State private var refreshRevisions = MacLibraryRefreshRevisions()
     @State private var isSearchPresented = false
     @State private var pendingSearchTarget: MacMediaTarget?
     @State private var downloadRequest: MacDownloadRequest?
@@ -41,11 +41,20 @@ struct MacLibraryShell: View {
         _partyRoute = State(initialValue: partyRoute ?? MacPartyRoute())
     }
 
+    private var partyEnabled: Bool {
+        MacLibraryNavigationPolicy.allowsLiveParty(for: navSet)
+    }
+
     private var livePartyId: String? {
-        MacPartyPresentationPolicy.livePartyId(
+        guard partyEnabled else { return nil }
+        return MacPartyPresentationPolicy.livePartyId(
             route: partyRoute,
             isCurrentSession: sessionStore.isCurrent(session.client)
         )
+    }
+
+    private var partyBlocksSoloPlayback: Bool {
+        partyEnabled && MacPartyPresentationPolicy.blocksSoloPlayback(route: partyRoute)
     }
 
     private var macOpenPartyHandler: MacPartyOpenAction? {
@@ -57,7 +66,7 @@ struct MacLibraryShell: View {
     private var gatedPlay: MacPlayAction? {
         guard let inheritedPlay else { return nil }
         return { item in
-            guard !MacPartyPresentationPolicy.blocksSoloPlayback(route: partyRoute),
+            guard !partyBlocksSoloPlayback,
                   sessionStore.isCurrent(session.client)
             else { return }
             inheritedPlay(item)
@@ -67,7 +76,7 @@ struct MacLibraryShell: View {
     private var gatedPlayOffline: MacPlayOfflineAction? {
         guard let inheritedPlayOffline else { return nil }
         return { itemId, downloadID in
-            guard !MacPartyPresentationPolicy.blocksSoloPlayback(route: partyRoute),
+            guard !partyBlocksSoloPlayback,
                   sessionStore.isCurrent(session.client)
             else { return }
             inheritedPlayOffline(itemId, downloadID)
@@ -117,10 +126,6 @@ struct MacLibraryShell: View {
         )
     }
 
-    private var rootRefreshRevision: UInt64 {
-        navigation.path.isEmpty ? refreshRevision : 0
-    }
-
     private var accessibleVideoLibraries: [MediaLibrary] {
         if case let .loaded(feed) = home.state {
             return feed.videoLibraries
@@ -135,10 +140,19 @@ struct MacLibraryShell: View {
             || onboarding.presentation != nil
         return MacCommandAvailability(
             isSignedIn: sessionStore.isCurrent(session.client),
-            isPlayerPresented: macPlayerPresented
-                || MacPartyPresentationPolicy.blocksSoloPlayback(route: partyRoute),
+            isPlayerPresented: macPlayerPresented || partyBlocksSoloPlayback,
             hasActiveSheet: hasActiveSheet
         )
+    }
+
+    private var allowsLibraryCommandAction: Bool {
+        sessionStore.isCurrent(session.client)
+            && !macPlayerPresented
+            && !partyBlocksSoloPlayback
+            && !isSearchPresented
+            && downloadRequest == nil
+            && onboarding.presentation == nil
+            && !MacWindowSheetProbe.hasAttachedSheet
     }
 
     private var commandActions: MacLibraryCommandActions? {
@@ -148,29 +162,20 @@ struct MacLibraryShell: View {
             availableDestinations: allowed,
             isSidebarVisible: isSidebarVisible,
             selectDestination: { destination in
-                guard allowed.contains(destination),
-                      !macPlayerPresented,
-                      !MacWindowSheetProbe.hasAttachedSheet,
-                      sessionStore.isCurrent(session.client)
-                else { return }
-                navigation.select(destination)
+                guard allowed.contains(destination), allowsLibraryCommandAction else { return }
+                self.selectDestination(destination)
             },
             openSearch: presentSearch,
             refresh: {
-                guard !macPlayerPresented,
-                      !MacWindowSheetProbe.hasAttachedSheet,
-                      sessionStore.isCurrent(session.client)
-                else { return }
+                guard allowsLibraryCommandAction else { return }
                 refreshActiveSurface()
             },
             openTour: {
-                guard !macPlayerPresented,
-                      !MacWindowSheetProbe.hasAttachedSheet,
-                      sessionStore.isCurrent(session.client)
-                else { return }
+                guard allowsLibraryCommandAction else { return }
                 onboarding.presentReplay()
             },
             toggleSidebar: {
+                guard allowsLibraryCommandAction else { return }
                 toggleSidebar()
             }
         )
@@ -207,7 +212,7 @@ struct MacLibraryShell: View {
             }
         }
         .environment(partyDiscovery)
-        .environment(\.macPartyEnabled, navSet == .full)
+        .environment(\.macPartyEnabled, partyEnabled)
         .environment(\.macOpenParty, macOpenPartyHandler)
         .environment(\.macPlay, gatedPlay)
         .environment(\.macPlayOffline, gatedPlayOffline)
@@ -286,7 +291,9 @@ struct MacLibraryShell: View {
                 ),
                 navSet: newValue
             )
-            if navigation.selection != .parties {
+            if newValue != .full {
+                partyRoute.reset()
+            } else if navigation.selection != .parties {
                 partyRoute.closeLobby()
             }
             search.restrictScopes(to: MacDiscoveryPolicy.searchScopes(for: newValue))
@@ -330,10 +337,7 @@ struct MacLibraryShell: View {
                     selection: navigation.selection,
                     destinations: destinations,
                     onSelect: { destination in
-                        if destination != .parties {
-                            partyRoute.closeLobby()
-                        }
-                        navigation.select(destination)
+                        selectDestination(destination)
                     }
                 )
             }
@@ -368,7 +372,7 @@ struct MacLibraryShell: View {
                 isVisible: navigation.selection == .home
                     && navigation.path.isEmpty
                     && livePartyId == nil,
-                fullNavigation: navSet == .full,
+                fullNavigation: partyEnabled,
                 onOpen: { target in open(target) }
             )
         case .libraries:
@@ -382,7 +386,7 @@ struct MacLibraryShell: View {
                 surface: .section(.movie),
                 client: session.client,
                 session: session,
-                refreshRevision: rootRefreshRevision,
+                refreshRevision: refreshRevisions.root,
                 onOpen: { target in open(target) }
             )
         case .tv:
@@ -390,13 +394,13 @@ struct MacLibraryShell: View {
                 surface: .section(.tv),
                 client: session.client,
                 session: session,
-                refreshRevision: rootRefreshRevision,
+                refreshRevision: refreshRevisions.root,
                 onOpen: { target in open(target) }
             )
         case .favorites:
             MacFavoritesView(
                 session: session,
-                refreshRevision: rootRefreshRevision,
+                refreshRevision: refreshRevisions.root,
                 onOpen: { target in open(target) },
                 onBrowseLibraries: { navigation.select(.libraries) }
             )
@@ -405,7 +409,7 @@ struct MacLibraryShell: View {
                 MacDownloadsView(
                     session: session,
                     downloads: downloads,
-                    refreshRevision: rootRefreshRevision
+                    refreshRevision: refreshRevisions.root
                 )
             } else {
                 ScrollView {
@@ -419,35 +423,35 @@ struct MacLibraryShell: View {
             MacCollectionsView(
                 home: home,
                 session: session,
-                refreshRevision: refreshRevision,
+                refreshRevision: refreshRevisions.root,
                 onOpen: { target in open(target) }
             )
         case .genres:
             MacGenresView(
                 session: session,
-                refreshRevision: rootRefreshRevision
+                refreshRevision: refreshRevisions.root
             )
         case .people:
             MacPeopleView(
                 session: session,
-                refreshRevision: rootRefreshRevision
+                refreshRevision: refreshRevisions.root
             )
         case .activity:
             MacActivityView(
                 store: activity,
                 session: session,
-                refreshRevision: rootRefreshRevision
+                refreshRevision: refreshRevisions.root
             )
         case .parties:
             MacPartyHubView(
                 session: session,
                 route: partyRoute,
-                refreshRevision: rootRefreshRevision
+                refreshRevision: refreshRevisions.root
             )
         case .account:
             MacLibraryAccountDestination(
                 session: session,
-                refreshRevision: refreshRevision
+                refreshRevision: refreshRevisions.root
             )
         }
     }
@@ -461,7 +465,7 @@ struct MacLibraryShell: View {
                             target: target,
                             home: home,
                             session: session,
-                            refreshRevision: refreshRevision,
+                            refreshRevision: refreshRevisions.detail,
                             onOpen: { next in open(next) },
                             onReplaceTop: { replacement in
                                 navigation.replaceTop(with: replacement)
@@ -562,7 +566,7 @@ struct MacLibraryShell: View {
         guard allowedDestinations.contains(.downloads) else { return nil }
         return {
             downloadRequest = nil
-            navigation.select(.downloads)
+            selectDestination(.downloads, revealRoot: true)
         }
     }
 
@@ -578,11 +582,13 @@ struct MacLibraryShell: View {
         guard sessionStore.isCurrent(session.client),
               let downloads = sessionStore.downloads
         else { return }
-        // Full navigation restores local copies when Downloads opens. Simple
-        // and kid profiles expose Downloads only when validated local copies
-        // exist, so restore those snapshots for the sidebar up front.
-        guard navSet != .full else { return }
-        await downloads.restoreLocalCopies()
+        // Every navigation set starts the session-owned monitor on launch so
+        // active server downloads keep materializing while another surface is
+        // open. Simple and kid profiles also await restoration before the
+        // sidebar decides whether to expose Downloads for validated copies.
+        if navSet != .full {
+            await downloads.restoreLocalCopies()
+        }
         downloads.startMonitoring(client: session.client)
     }
 
@@ -592,12 +598,26 @@ struct MacLibraryShell: View {
     }
 
     private func openParty(_ id: String) {
-        guard navSet == .full, sessionStore.isCurrent(session.client),
-              !MacPartyPresentationPolicy.blocksSoloPlayback(route: partyRoute)
+        guard partyEnabled, sessionStore.isCurrent(session.client),
+              !partyBlocksSoloPlayback
         else { return }
         partyRoute.closeLobby()
-        navigation.select(.parties)
+        navigation.selectRoot(.parties)
         partyRoute.openLobby(id)
+    }
+
+    private func selectDestination(
+        _ destination: MacLibraryDestination,
+        revealRoot: Bool = false
+    ) {
+        if MacLibraryNavigationPolicy.closesPartyLobby(selecting: destination) {
+            partyRoute.closeLobby()
+        }
+        if revealRoot {
+            navigation.selectRoot(destination)
+        } else {
+            navigation.select(destination)
+        }
     }
 
     private func openPendingSearchTarget() {
@@ -609,17 +629,19 @@ struct MacLibraryShell: View {
 
     private func presentSearch() {
         guard !macPlayerPresented,
+              !partyBlocksSoloPlayback,
               !MacWindowSheetProbe.hasAttachedSheet,
               sessionStore.isCurrent(session.client),
               !isSearchPresented,
-              downloadRequest == nil
+              downloadRequest == nil,
+              onboarding.presentation == nil
         else { return }
         isSearchPresented = true
     }
 
     private func refreshActiveSurface() {
         guard sessionStore.isCurrent(session.client) else { return }
-        refreshRevision &+= 1
+        refreshRevisions.refresh(pathIsEmpty: navigation.path.isEmpty)
         Task {
             await MacLibraryHomeFeed.refresh(
                 home: home,
