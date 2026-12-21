@@ -67,17 +67,48 @@ private actor MacArtworkWaiter {
     }
 }
 
+private enum MacArtworkPriority: Int, Sendable, Comparable {
+    case normal = 0
+    case high = 1
+
+    static func < (lhs: MacArtworkPriority, rhs: MacArtworkPriority) -> Bool {
+        lhs.rawValue < rhs.rawValue
+    }
+
+    /// Cinema spotlights fetch a backdrop before the poster rails; when the
+    /// bounded window is full that work jumps ahead of queued cards.
+    static func defaultPriority(for rendition: MacArtworkRendition) -> MacArtworkPriority {
+        switch rendition {
+        case .backdrop: .high
+        case .card: .normal
+        }
+    }
+
+    var taskPriority: TaskPriority {
+        switch self {
+        case .high: .userInitiated
+        case .normal: .medium
+        }
+    }
+}
+
 @MainActor
 private final class MacArtworkLoadJob {
     let id = UUID()
     let key: MacArtworkKey
     let loader: @Sendable () async throws -> Data
+    var priority: MacArtworkPriority
     var task: Task<Void, Never>?
     var waiters: [UUID: MacArtworkWaiter] = [:]
     var started = false
 
-    init(key: MacArtworkKey, loader: @escaping @Sendable () async throws -> Data) {
+    init(
+        key: MacArtworkKey,
+        priority: MacArtworkPriority,
+        loader: @escaping @Sendable () async throws -> Data
+    ) {
         self.key = key
+        self.priority = priority
         self.loader = loader
     }
 }
@@ -91,21 +122,23 @@ private final class MacCachedArtwork: @unchecked Sendable {
 }
 
 /// Main-actor bookkeeping makes account switches synchronous and immediate.
-/// Network and decode work runs off the main actor through a four-slot FIFO
-/// window, a serialized decoder, in-flight deduplication and a cost-bounded
-/// cache. Switching login identity fences callbacks, resolves old waiters nil,
-/// clears the cache and cancels old tasks; running slots stay occupied until
-/// their tasks exit so non-cooperative work cannot widen the window.
+/// Network and decode work runs off the main actor through a bounded
+/// priority window (ten slots by default), independent concurrent decoders,
+/// in-flight deduplication and a cost-bounded cache. Spotlight backdrops are
+/// prioritized ahead of queued rail cards. Switching login identity fences
+/// callbacks, resolves old waiters nil, clears the cache and cancels old tasks;
+/// running slots stay occupied until their tasks exit so non-cooperative work
+/// cannot widen the window.
 @MainActor
 final class MacArtworkLoader {
     static let shared = MacArtworkLoader()
-    static let defaultMaxConcurrentLoads = 4
+    static let defaultMaxConcurrentLoads = 10
     static let defaultMaxDecodedPixels = 64_000_000
     static let defaultCacheCostLimit = 64 * 1024 * 1024
     static let defaultCacheCountLimit = 300
 
     private let cache = NSCache<NSString, MacCachedArtwork>()
-    private let decoder: MacArtworkDecoder
+    private let decoder: any MacArtworkDecoding
     private let maxConcurrentLoads: Int
     private let maxPayloadBytes: Int
     private let cacheCostLimit: Int
@@ -123,6 +156,7 @@ final class MacArtworkLoader {
         cacheCostLimit: Int = MacArtworkLoader.defaultCacheCostLimit,
         cacheCountLimit: Int = MacArtworkLoader.defaultCacheCountLimit,
         maxPayloadBytes: Int = MarinerClient.maxArtworkBytes,
+        decoder: (any MacArtworkDecoding)? = nil,
         waitForRetry: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
         onWaiterCountChange: (@MainActor @Sendable (MacArtworkKey, Int) -> Void)? = nil
     ) {
@@ -132,7 +166,7 @@ final class MacArtworkLoader {
         self.cacheCostLimit = max(0, cacheCostLimit)
         self.waitForRetry = waitForRetry
         self.onWaiterCountChange = onWaiterCountChange
-        decoder = MacArtworkDecoder(maxSourcePixels: maxDecodedPixels)
+        self.decoder = decoder ?? MacArtworkDecoder(maxSourcePixels: maxDecodedPixels)
         cache.countLimit = max(0, cacheCountLimit)
         cache.totalCostLimit = max(0, cacheCostLimit)
     }
@@ -201,23 +235,25 @@ final class MacArtworkLoader {
         _ key: MacArtworkKey,
         loader: @escaping @Sendable () async throws -> Data
     ) async -> MacArtworkResult {
+        let priority = MacArtworkPriority.defaultPriority(for: key.rendition)
         let job: MacArtworkLoadJob
         if let existing = pending[key] {
             job = existing
-        } else {
-            job = MacArtworkLoadJob(key: key, loader: loader)
-            pending[key] = job
-            if running.count < maxConcurrentLoads {
-                start(job)
-            } else {
-                queue.append(job)
+            if priority > existing.priority {
+                existing.priority = priority
             }
+        } else {
+            let newJob = MacArtworkLoadJob(key: key, priority: priority, loader: loader)
+            pending[key] = newJob
+            queue.append(newJob)
+            job = newJob
         }
         let waiterID = UUID()
         let jobID = job.id
         let waiter = MacArtworkWaiter()
         job.waiters[waiterID] = waiter
         notifyWaiterCount(for: key)
+        pump()
         return await withTaskCancellationHandler {
             await waiter.wait()
         } onCancel: {
@@ -234,8 +270,9 @@ final class MacArtworkLoader {
         let loader = job.loader
         let decoder = decoder
         let maxPayloadBytes = maxPayloadBytes
+        let taskPriority = job.priority.taskPriority
         running[jobID] = job
-        job.task = Task.detached(priority: .utility) { [weak self] in
+        job.task = Task.detached(priority: taskPriority) { [weak self] in
             let result = await Self.load(
                 key: key,
                 loader: loader,
@@ -288,17 +325,26 @@ final class MacArtworkLoader {
     }
 
     private func pump() {
-        while running.count < maxConcurrentLoads, !queue.isEmpty {
-            let job = queue.removeFirst()
+        while running.count < maxConcurrentLoads, let index = nextQueuedIndex() {
+            let job = queue.remove(at: index)
             guard pending[job.key]?.id == job.id else { continue }
             start(job)
         }
     }
 
+    private func nextQueuedIndex() -> Int? {
+        guard !queue.isEmpty else { return nil }
+        var best = 0
+        for index in queue.indices.dropFirst() where queue[index].priority > queue[best].priority {
+            best = index
+        }
+        return best
+    }
+
     private nonisolated static func load(
         key: MacArtworkKey,
         loader: @escaping @Sendable () async throws -> Data,
-        decoder: MacArtworkDecoder,
+        decoder: any MacArtworkDecoding,
         maxPayloadBytes: Int
     ) async -> MacArtworkResult {
         do {
@@ -320,14 +366,21 @@ final class MacArtworkLoader {
     }
 }
 
-private actor MacArtworkDecoder {
+protocol MacArtworkDecoding: Sendable {
+    func decode(_ data: Data, rendition: MacArtworkRendition) async -> MacDecodedArtwork?
+}
+
+/// Stateless ImageIO downsampler. Each active artwork job calls it from its
+/// own detached task, so independent images decode concurrently without a
+/// serialized actor hop; the loader's bounded window caps in-flight decodes.
+struct MacArtworkDecoder: MacArtworkDecoding, Sendable {
     private let maxSourcePixels: Int64
 
     init(maxSourcePixels: Int) {
         self.maxSourcePixels = Int64(max(maxSourcePixels, 0))
     }
 
-    func decode(_ data: Data, rendition: MacArtworkRendition) -> MacDecodedArtwork? {
+    func decode(_ data: Data, rendition: MacArtworkRendition) async -> MacDecodedArtwork? {
         guard !Task.isCancelled, !data.isEmpty else { return nil }
         let sourceOptions = [kCGImageSourceShouldCache: false] as CFDictionary
         guard let source = CGImageSourceCreateWithData(data as CFData, sourceOptions) else {
