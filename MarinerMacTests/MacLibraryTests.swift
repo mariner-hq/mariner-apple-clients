@@ -150,6 +150,51 @@ struct MacLibraryNavigationPolicyTests {
         #expect(state.selection == .parties)
     }
 
+    @Test("root selection clears only its own path and party lobby policy matches sidebar navigation")
+    func rootSelectionAndPartyLobbyPolicy() {
+        #expect(!MacLibraryNavigationPolicy.closesPartyLobby(selecting: .parties))
+        for destination in MacLibraryDestination.allCases where destination != .parties {
+            #expect(MacLibraryNavigationPolicy.closesPartyLobby(selecting: destination))
+        }
+        #expect(MacLibraryNavigationPolicy.allowsLiveParty(for: .full))
+        #expect(!MacLibraryNavigationPolicy.allowsLiveParty(for: .simple))
+        #expect(!MacLibraryNavigationPolicy.allowsLiveParty(for: .kid))
+
+        var state = MacLibraryNavigationState()
+        state.select(.parties)
+        state.open(.item("stale-room-detail"))
+        state.select(.home)
+        state.open(.item("home-film"))
+        state.selectRoot(.parties)
+        #expect(state.selection == .parties)
+        #expect(state.path.isEmpty)
+        #expect(state.path(for: .home) == [.item("home-film")])
+
+        state.selectRoot(.home)
+        #expect(state.selection == .home)
+        #expect(state.path(for: .home).isEmpty)
+        #expect(state.path(for: .parties).isEmpty)
+    }
+
+    @Test("refresh revisions advance only the active surface and stay stable across path changes")
+    func refreshRevisions() {
+        var revisions = MacLibraryRefreshRevisions()
+        #expect(revisions.root == 0)
+        #expect(revisions.detail == 0)
+
+        revisions.refresh(pathIsEmpty: true)
+        #expect(revisions.root == 1)
+        #expect(revisions.detail == 0)
+
+        revisions.refresh(pathIsEmpty: false)
+        #expect(revisions.root == 1)
+        #expect(revisions.detail == 1)
+
+        revisions.refresh(pathIsEmpty: true)
+        #expect(revisions.root == 2)
+        #expect(revisions.detail == 1)
+    }
+
     @Test("media targets convert from entries, items, shows and libraries")
     func targetConversion() throws {
         let item = MediaItem(id: "m1", libraryId: "films", title: "Arrival")

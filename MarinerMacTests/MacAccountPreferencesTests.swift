@@ -436,6 +436,16 @@ struct MacAccountPreferencesTests {
         #expect(!rig.settings.hasRequestedLoad)
         #expect(newStore.visiblePreferences.isEmpty)
         #expect(newStore.preferences.isEmpty)
+
+        let oldPref = try #require(oldStore.visiblePreferences.first)
+        let staleWrite = await rig.settings.submit(
+            oldPref,
+            value: .bool(false),
+            sessionStore: rig.store,
+            client: active.client
+        )
+        #expect(staleWrite == .ignored)
+        #expect(log.count(path: "/api/v1/me/preferences/playback.autoplay_next", method: "PUT") == 0)
     }
 
     @Test("a late preferences response cannot repopulate settings after expiry")

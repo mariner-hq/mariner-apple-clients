@@ -192,28 +192,31 @@ struct MacPreferencesView: View {
     }
 
     private func submit(_ pref: PreferenceValue, value: JSONValue) {
+        guard let active = sessionStore.currentSession else { return }
+        let client = active.client
         Task {
-            guard let active = sessionStore.currentSession else { return }
             _ = await settings.submit(
                 pref,
                 value: value,
                 sessionStore: sessionStore,
-                client: active.client
+                client: client
             )
         }
     }
 
     private func reset(_ pref: PreferenceValue) {
+        guard let active = sessionStore.currentSession else { return }
+        let client = active.client
         Task {
-            guard let active = sessionStore.currentSession else { return }
-            _ = await settings.reset(pref, sessionStore: sessionStore, client: active.client)
+            _ = await settings.reset(pref, sessionStore: sessionStore, client: client)
         }
     }
 
     private func reload() {
+        guard let active = sessionStore.currentSession else { return }
+        let client = active.client
         Task {
-            guard let active = sessionStore.currentSession else { return }
-            await settings.reload(sessionStore: sessionStore, client: active.client)
+            await settings.reload(sessionStore: sessionStore, client: client)
         }
     }
 }

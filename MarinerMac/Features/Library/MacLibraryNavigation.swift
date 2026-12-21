@@ -48,6 +48,19 @@ enum MacLibraryNavigationPolicy {
         primaryDestinations(for: navSet, hasLocalDownloads: hasLocalDownloads) + [.account]
     }
 
+    /// Selecting any section other than Parties leaves an open party lobby,
+    /// matching the sidebar so menu navigation cannot strand a stale room.
+    static func closesPartyLobby(selecting destination: MacLibraryDestination) -> Bool {
+        destination != .parties
+    }
+
+    /// Live party presentation is available only when full navigation is
+    /// active; simplified and kid profiles must never keep a live overlay
+    /// or block solo playback after a navigation-set change.
+    static func allowsLiveParty(for navSet: MarinerNavSet) -> Bool {
+        navSet == .full
+    }
+
     static func title(_ destination: MacLibraryDestination, in strings: AppStrings) -> String {
         switch destination {
         case .home: strings.tabs.home
@@ -106,6 +119,14 @@ struct MacLibraryNavigationState: Equatable, Sendable {
         selection = destination
     }
 
+    /// Selects a destination at its root, discarding any pushed history for
+    /// that section. Used by explicit entry points such as opening a party
+    /// room or viewing Downloads where a stale detail route must not cover it.
+    mutating func selectRoot(_ destination: MacLibraryDestination) {
+        selection = destination
+        paths[destination] = nil
+    }
+
     mutating func setPath(_ newPath: [MacMediaTarget]) {
         if newPath.isEmpty {
             paths[selection] = nil
@@ -148,6 +169,22 @@ struct MacLibraryNavigationState: Equatable, Sendable {
                 MacDiscoveryPolicy.allows($0, for: navSet)
             }
             paths[destination] = filtered.isEmpty ? nil : filtered
+        }
+    }
+}
+
+/// Separate monotonic refresh counters for root surfaces and pushed detail
+/// routes. Pushing or popping a detail route must not change the value a
+/// mounted root observes, while Refresh only advances the active surface.
+struct MacLibraryRefreshRevisions: Equatable, Sendable {
+    private(set) var root: UInt64 = 0
+    private(set) var detail: UInt64 = 0
+
+    mutating func refresh(pathIsEmpty: Bool) {
+        if pathIsEmpty {
+            root &+= 1
+        } else {
+            detail &+= 1
         }
     }
 }

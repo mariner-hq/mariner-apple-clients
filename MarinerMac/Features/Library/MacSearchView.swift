@@ -20,6 +20,22 @@ final class MacSearchState {
     }
 }
 
+/// Effective search scopes for a navigation set or explicit gate. An empty
+/// allow-list means all scopes, while a disabled People gate always removes
+/// the People scope (falling back to All) even when the caller kept default
+/// scopes.
+enum MacSearchScopePolicy {
+    static func effectiveScopes(
+        allowedScopes: [SearchScope],
+        canSearchPeople: Bool
+    ) -> [SearchScope] {
+        let scopes = allowedScopes.isEmpty ? SearchScope.allCases : allowedScopes
+        guard !canSearchPeople else { return scopes }
+        let filtered = scopes.filter { $0 != .people }
+        return filtered.isEmpty ? [.all] : filtered
+    }
+}
+
 /// Global search presented from the shell toolbar or Cmd-K. Uses the shared
 /// `SearchStore` for debounced requests, scope tabs, suggestions, pagination
 /// and stale-response fencing. Media results open detail pages and matched
@@ -56,7 +72,10 @@ struct MacSearchView: View {
     }
 
     private var availableScopes: [SearchScope] {
-        allowedScopes.isEmpty ? SearchScope.allCases : allowedScopes
+        MacSearchScopePolicy.effectiveScopes(
+            allowedScopes: allowedScopes,
+            canSearchPeople: canOpenPeople
+        )
     }
 
     private var activeScope: SearchScope {
@@ -64,7 +83,7 @@ struct MacSearchView: View {
     }
 
     private var allowsPeople: Bool {
-        availableScopes.contains(.people) && canOpenPeople
+        availableScopes.contains(.people)
     }
 
     private var trimmedQuery: String {
@@ -140,6 +159,7 @@ struct MacSearchView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .keyboardShortcut(.cancelAction)
             .accessibilityLabel(strings.common.close)
             .help(strings.common.close)
         }
