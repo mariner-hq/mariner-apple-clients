@@ -13,6 +13,10 @@ public final class BrowseStore {
     public let baseFilter: BrowseFilterNode?
     public private(set) var sorts: [BrowseSort]
     public private(set) var filter: BrowseFilter
+    /// Validated arbitrary viewer filter tree, mutually exclusive with the
+    /// typed `filter` convenience. When set, it replaces the typed chips in the
+    /// effective filter; the pinned `baseFilter` still wraps it in an outer AND.
+    public private(set) var filterNode: BrowseFilterNode?
     public private(set) var items: [LibraryEntry] = []
     public private(set) var total = 0
     public private(set) var nextCursor: String?
@@ -31,7 +35,11 @@ public final class BrowseStore {
     /// Primary sort compatibility view; the full ordered list is `sorts`.
     public var sort: BrowseSort { sorts.first ?? .titleAsc }
 
-    public var appliedFilterCount: Int { filter.clauseCount }
+    public var appliedFilterCount: Int { viewerFilterNode?.clauseCount ?? 0 }
+
+    private var viewerFilterNode: BrowseFilterNode? {
+        filterNode ?? filter.node
+    }
 
     public init(
         scope: BrowseScope,
@@ -43,6 +51,7 @@ public final class BrowseStore {
         self.scope = scope
         self.sorts = [sort]
         self.filter = filter
+        self.filterNode = nil
         self.baseFilter = baseFilter
         self.pageSize = pageSize
     }
@@ -66,9 +75,10 @@ public final class BrowseStore {
     }
 
     /// The complete server filter tree: the pinned surface clause first, then
-    /// the viewer's chips in an AND group when both exist.
+    /// the viewer's typed chips or validated arbitrary tree in an AND group
+    /// when both exist.
     private var effectiveFilter: BrowseFilterNode? {
-        switch (baseFilter, filter.node) {
+        switch (baseFilter, viewerFilterNode) {
         case (nil, nil):
             return nil
         case let (base?, nil):
@@ -123,8 +133,30 @@ public final class BrowseStore {
     }
 
     public func setFilter(_ newFilter: BrowseFilter, client: MarinerClient) async {
-        guard newFilter != filter, !Task.isCancelled else { return }
+        guard !Task.isCancelled, newFilter != filter || filterNode != nil else { return }
         filter = newFilter
+        filterNode = nil
+        resetListing()
+        await load(client: client)
+    }
+
+    /// Applies a validated arbitrary viewer filter tree, or clears all viewer
+    /// filters when `newFilter` is nil. Invalid trees are ignored without
+    /// resetting the listing. `baseFilter`, sorts and pagination semantics stay
+    /// unchanged.
+    public func setFilterNode(_ newFilter: BrowseFilterNode?, client: MarinerClient) async {
+        guard !Task.isCancelled else { return }
+        if let newFilter, newFilter.validationIssue() != nil { return }
+        let hadTypedFilter = filter.node != nil
+        if let newFilter {
+            guard filterNode != newFilter || hadTypedFilter else { return }
+        } else {
+            guard filterNode != nil || hadTypedFilter else { return }
+        }
+        filterNode = newFilter
+        if hadTypedFilter {
+            filter = BrowseFilter()
+        }
         resetListing()
         await load(client: client)
     }

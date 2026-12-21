@@ -133,6 +133,7 @@ struct MacLibraryPosterCard: View {
 /// Accessible button wrapper so every poster card names its title when the
 /// viewer reaches it with VoiceOver or Full Keyboard Access.
 struct MacLibraryPosterButton: View {
+    @MarinerStrings private var strings
     let data: MacLibraryPosterData
     let client: MarinerClient
     let onOpen: () -> Void
@@ -143,6 +144,11 @@ struct MacLibraryPosterButton: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(data.accessibilityLabel)
+        .contextMenu {
+            Button(action: onOpen) {
+                Label(strings.openDetails(data.title), systemImage: "info.circle")
+            }
+        }
     }
 }
 

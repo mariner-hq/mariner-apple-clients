@@ -79,6 +79,7 @@ struct MacLibraryBrowseScreen: View {
                     refreshRevision: refreshRevision,
                     onOpen: onOpen
                 )
+                .environment(\.macBrowseLibraries, libraries)
             }
             .id(active.id)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)

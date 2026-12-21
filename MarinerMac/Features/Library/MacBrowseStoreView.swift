@@ -1,9 +1,10 @@
 import MarinerKit
 import SwiftUI
 
-/// Adaptive browse grid backed by the shared `BrowseStore`: first page,
-/// sort changes, cursor or offset pagination, refresh retry and session-fenced
-/// unauthorized handling. Used by the Movies/TV sections and library pages.
+/// Adaptive browse grid or list backed by the shared `BrowseStore`: first
+/// page, compound sort changes, recursive filter trees, cursor or offset
+/// pagination, refresh retry and session-fenced unauthorized handling. Used by
+/// the Movies/TV sections and library pages.
 struct MacBrowseStoreView: View {
     @MarinerStrings private var strings
     let surface: MacBrowseSurface
@@ -14,7 +15,13 @@ struct MacBrowseStoreView: View {
     @Environment(SessionStore.self) private var sessionStore
     @Environment(\.marinerLayout) private var layout
     @Environment(\.locale) private var locale
+    @Environment(\.macBrowseLibraries) private var environmentLibraries
     @State private var store: BrowseStore
+    @State private var activeFilter = MacBrowseFilterDraft()
+    @State private var isListView = false
+    @State private var showFilters = false
+    @State private var showSort = false
+    @State private var lookup = SmartPlaylistLookupStore()
 
     init(
         surface: MacBrowseSurface,
@@ -40,6 +47,47 @@ struct MacBrowseStoreView: View {
         )
     }
 
+    private var rows: [MacBrowseRowModel] {
+        store.items.map { $0.macBrowseRow(in: strings, locale: locale) }
+    }
+
+    private var knownLibraries: [MediaLibrary] {
+        var list = environmentLibraries
+        if case let .library(library) = surface,
+           !list.contains(where: { $0.id == library.id }) {
+            list.append(library)
+        }
+        return list
+    }
+
+    private var chipLookups: SmartPlaylistLookupNames {
+        var genreNames: [String: String] = [:]
+        for genre in lookup.genres {
+            genreNames[genre.id] = strings.genreName(genre)
+        }
+        var libraryNames: [String: String] = [:]
+        for library in knownLibraries {
+            libraryNames[library.id] = library.name
+        }
+        return SmartPlaylistLookupNames(
+            genreNames: genreNames,
+            libraryNames: libraryNames,
+            personNames: lookup.personNames
+        )
+    }
+
+    private var filterLookupKey: String {
+        let genres = activeFilter.genreIDs().joined(separator: ",")
+        let people = activeFilter.personIDs().joined(separator: ",")
+        return "\(genres)|\(people)"
+    }
+
+    private var hasActiveFilter: Bool { !activeFilter.isEmpty }
+
+    private var sortTitle: String {
+        MacLibrarySortPresets.title(for: store.sort, in: strings)
+    }
+
     var body: some View {
         Group {
             switch presentation {
@@ -57,12 +105,7 @@ struct MacBrowseStoreView: View {
                     )
                 }
             case .empty:
-                ScrollView {
-                    MacLibraryMessageView(
-                        title: strings.browse.nothingTitle,
-                        message: strings.browse.nothingMessage
-                    )
-                }
+                emptyContent
             case .populated:
                 populatedContent
             }
@@ -71,10 +114,31 @@ struct MacBrowseStoreView: View {
         .background(MarinerPalette.background)
         .navigationTitle(surface.title(in: strings))
         .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                MacLibrarySortMenu(current: store.sort) { option in
-                    guard sessionStore.isCurrent(client) else { return }
-                    Task { await store.setSort(option, client: client) }
+            ToolbarItemGroup(placement: .primaryAction) {
+                MacBrowseToolbarButton(
+                    icon: isListView ? "square.grid.2x2" : "list.bullet",
+                    label: isListView ? strings.browse.gridView : strings.browse.listView
+                ) {
+                    isListView.toggle()
+                }
+                MacBrowseToolbarButton(
+                    icon: hasActiveFilter
+                        ? "line.3.horizontal.decrease.circle.fill"
+                        : "line.3.horizontal.decrease.circle",
+                    label: strings.browse.filters,
+                    value: activeFilter.appliedCount > 0
+                        ? strings.appliedFilterCount(activeFilter.appliedCount)
+                        : "",
+                    badgeCount: activeFilter.appliedCount
+                ) {
+                    showFilters = true
+                }
+                MacBrowseToolbarButton(
+                    icon: "arrow.up.arrow.down",
+                    label: strings.browse.sortTitles,
+                    value: sortTitle
+                ) {
+                    showSort = true
                 }
                 .disabled(store.isLoading && !store.hasLoaded)
             }
@@ -82,6 +146,9 @@ struct MacBrowseStoreView: View {
         .task {
             guard sessionStore.isCurrent(client) else { return }
             await store.load(client: client)
+        }
+        .task(id: filterLookupKey) {
+            await loadFilterLookups()
         }
         .onChange(of: refreshRevision) { _, _ in
             reload()
@@ -91,6 +158,62 @@ struct MacBrowseStoreView: View {
                 sessionStore.handleUnauthorized(for: client)
             }
         }
+        .onChange(of: lookup.authExpired) { _, expired in
+            if expired, sessionStore.isCurrent(client) {
+                sessionStore.handleUnauthorized(for: client)
+            }
+        }
+        .sheet(isPresented: $showFilters) {
+            MacBrowseFilterSheet(
+                draft: activeFilter,
+                section: surface.section,
+                client: client,
+                libraries: knownLibraries,
+                onApply: { updated in
+                    applyFilter(updated)
+                }
+            )
+            .environment(sessionStore)
+        }
+        .sheet(isPresented: $showSort) {
+            MacBrowseSortSheet(
+                sorts: store.sorts,
+                defaultSort: surface.initialSort
+            ) { newSorts in
+                applySorts(newSorts)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var emptyContent: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: layout.density.rowSpacing) {
+                if hasActiveFilter {
+                    MacBrowseActiveFilterChips(
+                        draft: activeFilter,
+                        lookups: chipLookups,
+                        hidesKind: surface.section != nil,
+                        onRemove: removeChip,
+                        onClear: clearFilter
+                    )
+                    MacLibraryMessageView(
+                        title: strings.browse.noMatchesTitle,
+                        message: strings.browse.noMatchesBody
+                    )
+                } else {
+                    MacLibraryMessageView(
+                        title: strings.browse.nothingTitle,
+                        message: strings.browse.nothingMessage
+                    )
+                }
+            }
+            .padding(.horizontal, layout.density.screenMargin)
+            .padding(.vertical, layout.density.rowSpacing)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .macLibraryContentWidth()
+        }
+        .scrollIndicators(.automatic)
     }
 
     private var populatedContent: some View {
@@ -100,6 +223,7 @@ struct MacBrowseStoreView: View {
                     Text(countLabel)
                         .font(MarinerTypography.caption)
                         .foregroundStyle(MarinerPalette.textMuted)
+                        .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
                     if store.isLoading {
                         ProgressView()
@@ -109,17 +233,26 @@ struct MacBrowseStoreView: View {
                     }
                 }
 
+                if hasActiveFilter {
+                    MacBrowseActiveFilterChips(
+                        draft: activeFilter,
+                        lookups: chipLookups,
+                        hidesKind: surface.section != nil,
+                        onRemove: removeChip,
+                        onClear: clearFilter
+                    )
+                }
+
                 if let errorMessage = store.errorMessage {
                     MacLibraryInlineErrorView(message: errorMessage, retry: reload)
                 }
 
-                MacLibraryAdaptivePosterGrid(items: store.items) { entry in
-                    MacLibraryPosterButton(
-                        data: entry.macPosterData(in: strings, locale: locale),
-                        client: client,
-                        onOpen: { onOpen(MacMediaTarget(entry: entry)) }
-                    )
-                }
+                MacBrowseResultsView(
+                    rows: rows,
+                    isListView: isListView,
+                    client: client,
+                    onOpen: onOpen
+                )
 
                 if let loadMoreError = store.loadMoreError {
                     MacLibraryInlineErrorView(message: loadMoreError, retry: loadMore)
@@ -134,7 +267,7 @@ struct MacBrowseStoreView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .macLibraryContentWidth()
         }
-        .scrollIndicators(.hidden)
+        .scrollIndicators(.automatic)
     }
 
     private var countLabel: String {
@@ -144,13 +277,67 @@ struct MacBrowseStoreView: View {
         }
     }
 
+    private func loadFilterLookups() async {
+        guard sessionStore.isCurrent(client) else { return }
+        let genreIDs = activeFilter.genreIDs()
+        let personIDs = activeFilter.personIDs()
+        if !genreIDs.isEmpty, lookup.genres.isEmpty {
+            await lookup.loadGenres(client: client)
+            guard sessionStore.isCurrent(client), !Task.isCancelled else { return }
+        }
+        if !personIDs.isEmpty {
+            await lookup.loadPersonNames(ids: personIDs, client: client)
+        }
+    }
+
+    private func removeChip(_ id: UUID) {
+        var updated = activeFilter
+        guard updated.removeNode(id: id) else { return }
+        applyFilter(updated)
+    }
+
+    private func clearFilter() {
+        applyFilter(MacBrowseFilterDraft())
+    }
+
+    private func applyFilter(_ updated: MacBrowseFilterDraft) {
+        guard sessionStore.isCurrent(client) else { return }
+        guard updated.validationIssue() == nil else { return }
+        let node = updated.appliedNode
+        let previousNode = activeFilter.appliedNode
+        activeFilter = updated
+        guard node != previousNode else { return }
+        let currentStore = store
+        Task {
+            guard sessionStore.isCurrent(client) else { return }
+            await currentStore.setFilterNode(node, client: client)
+        }
+    }
+
+    private func applySorts(_ newSorts: [BrowseSort]) {
+        guard sessionStore.isCurrent(client) else { return }
+        let currentStore = store
+        Task {
+            guard sessionStore.isCurrent(client) else { return }
+            await currentStore.setSorts(newSorts, client: client)
+        }
+    }
+
     private func reload() {
         guard sessionStore.isCurrent(client) else { return }
-        Task { await store.load(client: client) }
+        let currentStore = store
+        Task {
+            guard sessionStore.isCurrent(client) else { return }
+            await currentStore.load(client: client)
+        }
     }
 
     private func loadMore() {
         guard sessionStore.isCurrent(client) else { return }
-        Task { await store.loadMore(client: client) }
+        let currentStore = store
+        Task {
+            guard sessionStore.isCurrent(client) else { return }
+            await currentStore.loadMore(client: client)
+        }
     }
 }
