@@ -5,15 +5,17 @@ import SwiftUI
 /// Signed-in macOS shell: a native resizable, collapsible sidebar around a
 /// detail navigation stack. The split is an RTL-aware `HStack` so the sidebar
 /// mirrors to the trailing edge in Arabic without recreating native split view
-/// controllers during a live language change. The shell owns the shared Home
-/// feed so Home, Libraries and search reuse one request, uses the
-/// account-scoped SessionStore downloads store, and keeps navigation state
-/// stable across server theme, locale, RTL and Easy Reading changes.
+/// controllers during a live language change. The shell owns the shared Home,
+/// Activity, party-discovery and account-device stores so the viewer event
+/// coordinator and mounted screens share one account-scoped source of truth,
+/// uses the account-scoped SessionStore downloads store, and keeps navigation
+/// state stable across server theme, locale, RTL and Easy Reading changes.
 struct MacLibraryShell: View {
     let session: SessionStore.Session
     @Environment(SessionStore.self) private var sessionStore
     @Environment(ThemeStore.self) private var theme
     @Environment(LanguageStore.self) private var language
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.macPlay) private var inheritedPlay
     @Environment(\.macPlayOffline) private var inheritedPlayOffline
     @Environment(\.macPlayerPresented) private var macPlayerPresented
@@ -22,6 +24,7 @@ struct MacLibraryShell: View {
     @MarinerStrings private var strings
     @State private var home = HomeStore()
     @State private var activity = ActivityStore()
+    @State private var devices = DevicesStore()
     @State private var search = MacSearchState()
     @State private var navigation = MacLibraryNavigationState()
     @State private var onboarding = MacOnboardingModel()
@@ -34,11 +37,27 @@ struct MacLibraryShell: View {
     @State private var partyDiscovery: PartyDiscoveryStore
     @State private var partyRoute: MacPartyRoute
     @State private var activeSheetCount = 0
+    @State private var viewerEvents: ViewerEventCoordinator?
+    private let viewerEventConfiguration: MacViewerEventConfiguration
 
-    init(session: SessionStore.Session, partyRoute: MacPartyRoute? = nil) {
+    init(
+        session: SessionStore.Session,
+        partyRoute: MacPartyRoute? = nil,
+        viewerEventConfiguration: MacViewerEventConfiguration = MacViewerEventConfiguration()
+    ) {
         self.session = session
+        self.viewerEventConfiguration = viewerEventConfiguration
         _partyDiscovery = State(initialValue: PartyDiscoveryStore(client: session.client))
         _partyRoute = State(initialValue: partyRoute ?? MacPartyRoute())
+    }
+
+    /// One viewer stream per foreground session: stopped while backgrounded,
+    /// signed out, or before the account downloads store exists. Navigation,
+    /// sheet, player and party changes keep the same foreground stream.
+    private var viewerEventsActive: Bool {
+        scenePhase == .active
+            && sessionStore.isCurrent(session.client)
+            && sessionStore.downloads != nil
     }
 
     private var partyEnabled: Bool {
@@ -212,11 +231,38 @@ struct MacLibraryShell: View {
             }
         }
         .environment(partyDiscovery)
+        .environment(devices)
         .environment(\.macPartyEnabled, partyEnabled)
         .environment(\.macOpenParty, macOpenPartyHandler)
         .environment(\.macPlay, gatedPlay)
         .environment(\.macPlayOffline, gatedPlayOffline)
         .environment(\.macDownload, macDownloadHandler)
+        .task(id: viewerEventsActive) {
+            guard viewerEventsActive else {
+                viewerEvents?.stop()
+                return
+            }
+            guard let downloads = sessionStore.downloads,
+                  sessionStore.isCurrent(session.client)
+            else { return }
+            let coordinator = viewerEvents ?? MacViewerEvents.makeCoordinator(
+                client: session.client,
+                downloads: downloads,
+                home: home,
+                activity: activity,
+                partyDiscovery: partyDiscovery,
+                devices: devices,
+                theme: theme,
+                profileKind: session.user.profile.kind,
+                sessionStore: sessionStore,
+                configuration: viewerEventConfiguration
+            )
+            viewerEvents = coordinator
+            coordinator.start()
+        }
+        .onDisappear {
+            viewerEvents?.stop()
+        }
     }
 
     @ViewBuilder
@@ -582,10 +628,11 @@ struct MacLibraryShell: View {
         guard sessionStore.isCurrent(session.client),
               let downloads = sessionStore.downloads
         else { return }
-        // Every navigation set starts the session-owned monitor on launch so
-        // active server downloads keep materializing while another surface is
-        // open. Simple and kid profiles also await restoration before the
-        // sidebar decides whether to expose Downloads for validated copies.
+        // Every navigation set keeps the session-owned REST monitor as the
+        // bounded fallback for servers without viewer events; the foreground
+        // viewer coordinator adds event-driven refreshes without replacing it.
+        // Simple and kid profiles also await restoration before the sidebar
+        // decides whether to expose Downloads for validated copies.
         if navSet != .full {
             await downloads.restoreLocalCopies()
         }
@@ -668,105 +715,6 @@ struct MacLibraryShell: View {
             withAnimation(.easeOut(duration: 0.18)) {
                 isSidebarVisible = visible
             }
-        }
-    }
-}
-
-/// Keeps the toolbar title stable while the Home feed loads.
-private struct MacLibraryHomeDestination: View {
-    @MarinerStrings private var strings
-    let home: HomeStore
-    let session: SessionStore.Session
-    let isVisible: Bool
-    let fullNavigation: Bool
-    let onOpen: (MacMediaTarget) -> Void
-
-    var body: some View {
-        MacHomeView(
-            store: home,
-            session: session,
-            isVisible: isVisible,
-            fullNavigation: fullNavigation,
-            onOpen: onOpen
-        )
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(MarinerPalette.background)
-        .navigationTitle(strings.tabs.home)
-    }
-}
-
-/// Hosts the account surface and recreates it on explicit refresh so its
-/// own stores reload.
-private struct MacLibraryAccountDestination: View {
-    @MarinerStrings private var strings
-    let session: SessionStore.Session
-    let refreshRevision: UInt64
-
-    var body: some View {
-        MacAccountView(session: session)
-            .id(refreshRevision)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(MarinerPalette.background)
-            .navigationTitle(strings.account.title)
-    }
-}
-
-/// Resolves pushed library, item and show targets from the detail stack.
-private struct MacLibraryRouteView: View {
-    let target: MacMediaTarget
-    let home: HomeStore
-    let session: SessionStore.Session
-    let refreshRevision: UInt64
-    let onOpen: (MacMediaTarget) -> Void
-    let onReplaceTop: (MacMediaTarget) -> Void
-
-    var body: some View {
-        switch target {
-        case let .item(id):
-            MacItemDetailView(
-                itemId: id,
-                session: session,
-                refreshRevision: refreshRevision
-            )
-        case let .show(id):
-            MacShowDetailView(
-                showId: id,
-                session: session,
-                refreshRevision: refreshRevision
-            )
-        case let .season(id):
-            MacSeasonDetailView(
-                seasonId: id,
-                session: session,
-                refreshRevision: refreshRevision
-            )
-        case let .library(id):
-            MacLibraryBrowseScreen(
-                libraryId: id,
-                home: home,
-                session: session,
-                refreshRevision: refreshRevision,
-                onOpen: onOpen,
-                onSwitchLibrary: { newId in
-                    onReplaceTop(.library(newId))
-                }
-            )
-        case let .genre(id, name):
-            MacGenreBrowseView(
-                genreId: id,
-                title: name,
-                session: session,
-                refreshRevision: refreshRevision,
-                onOpen: onOpen
-            )
-        case let .person(id, name):
-            MacPersonDetailView(
-                personId: id,
-                name: name,
-                session: session,
-                refreshRevision: refreshRevision,
-                onOpen: onOpen
-            )
         }
     }
 }

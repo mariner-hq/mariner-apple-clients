@@ -2,6 +2,7 @@ import AppKit
 import CoreGraphics
 import Foundation
 import MarinerKit
+import Observation
 import SwiftUI
 import Testing
 @testable import MarinerMac
@@ -1144,4 +1145,606 @@ private func macLibraryTestRequestBody(_ request: URLRequest) -> Data {
         data.append(buffer, count: read)
     }
     return data
+}
+
+// MARK: - Viewer event coordinator integration
+
+private let macViewerPreferencesJSON = #"{"preferences":[{"key":"onboarding.tour_completed","value":true,"source":"profile","kind":"bool","section":"onboarding","options":[],"hidden":true}]}"#
+private let macViewerActivityJSON = #"{"items":[{"id":"a1","event_name":"stream.started","event_data":{},"created_at":1700000000}],"total":1}"#
+private let macViewerActiveDownloadJSON = #"[{"id":"d1","user_id":"u1","media_item_id":"m1","title":"Arrival","status":"preparing","tier_name":"720p","container":"mp4","video_codec":"h264","audio_codec":"aac","estimated_bytes":1000,"created_at":1700000000}]"#
+
+@MainActor
+private final class MacViewerTestSource: ViewerEventSource {
+    enum Script {
+        case open
+        case messages([ViewerStreamMessage], Error?)
+    }
+
+    var scripts: [Script] = []
+    private(set) var streamCount = 0
+    private(set) var terminationCount = 0
+    private var continuations: [AsyncThrowingStream<ViewerStreamMessage, Error>.Continuation] = []
+
+    func stream() -> AsyncThrowingStream<ViewerStreamMessage, Error> {
+        streamCount += 1
+        let script = scripts.isEmpty ? .open : scripts.removeFirst()
+        return AsyncThrowingStream(bufferingPolicy: .unbounded) { continuation in
+            continuations.append(continuation)
+            continuation.onTermination = { [weak self] _ in
+                Task { @MainActor in self?.terminationCount += 1 }
+            }
+            switch script {
+            case .open:
+                break
+            case let .messages(messages, error):
+                for message in messages {
+                    _ = continuation.yield(message)
+                }
+                continuation.finish(throwing: error)
+            }
+        }
+    }
+
+    func open() {
+        continuations.last?.yield(.opened)
+    }
+
+    func send(_ event: ViewerEvent) {
+        continuations.last?.yield(.event(event))
+    }
+
+    func fail(_ error: Error) {
+        continuations.last?.finish(throwing: error)
+    }
+}
+
+private final class MacViewerValueBox<Value>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: Value
+
+    init(_ value: Value) {
+        self.value = value
+    }
+
+    func get() -> Value {
+        lock.withLock { value }
+    }
+
+    func set(_ next: Value) {
+        lock.withLock { value = next }
+    }
+}
+
+@MainActor
+@Observable
+private final class MacViewerTestPhase {
+    var phase: ScenePhase
+
+    init(_ phase: ScenePhase) {
+        self.phase = phase
+    }
+}
+
+private struct MacViewerShellTestRoot: View {
+    let session: SessionStore.Session
+    let sessionStore: SessionStore
+    let theme: ThemeStore
+    let language: LanguageStore
+    let settings: MacSettingsModel
+    let configuration: MacViewerEventConfiguration
+    var phaseModel: MacViewerTestPhase?
+
+    var body: some View {
+        MacLibraryShell(session: session, viewerEventConfiguration: configuration)
+            .environment(sessionStore)
+            .environment(theme)
+            .environment(language)
+            .environment(settings)
+            .environment(\.scenePhase, phaseModel?.phase ?? .active)
+            .environment(\.locale, Locale(identifier: "en"))
+            .marinerThemeContext(.marinerDark)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+private func macViewerBootScript(navSet: String) -> String {
+    """
+    (function(){var t={"schema":1,"id":"viewer-test","name":"Viewer Test","tokens":{"background":"#123456","color-scheme":"dark"},"layout":{"nav":"top","navSet":"\(navSet)","targets":"standard","density":"comfortable","content":"wide","hero":"cinema","cards":"poster","motion":"full","chrome":"glass","focus":"subtle","typeScale":"standard"},"capabilities":{"showRatingText":true}};var r=document.documentElement;window.__MARINER_THEME_ENGINE__=true;window.__MARINER_THEME__=t;})();
+    """
+}
+
+private func macViewerFastConfiguration(
+    source: any ViewerEventSource,
+    maxAttempts: Int = 2
+) -> MacViewerEventConfiguration {
+    MacViewerEventConfiguration(
+        source: source,
+        policy: ViewerReconnectPolicy(
+            initialDelay: 0,
+            maxDelay: 0,
+            maxAttempts: maxAttempts,
+            maxJitter: 0
+        ),
+        sleep: { _ in },
+        jitter: { 0 }
+    )
+}
+
+private func macViewerHTTPHandler(
+    log: MacPartyRequestLog,
+    homeJSON: String,
+    devicesJSON: String,
+    downloadsJSON: String
+) -> MacPartyURLProtocol.Handler {
+    { request in
+        log.append(request)
+        switch request.url?.path ?? "" {
+        case "/api/v1/home":
+            return .init(json: homeJSON)
+        case "/api/v1/parties":
+            return .init(json: "[]")
+        case "/api/v1/me/preferences":
+            return .init(json: macViewerPreferencesJSON)
+        case "/api/v1/downloads":
+            return .init(json: downloadsJSON)
+        case "/api/v1/activity-feed":
+            return .init(json: macViewerActivityJSON)
+        case "/api/v1/me/devices":
+            return .init(json: devicesJSON)
+        default:
+            return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+        }
+    }
+}
+
+@Suite("Mac viewer event integration", .serialized, .timeLimit(.minutes(1)))
+@MainActor
+struct MacViewerEventIntegrationTests {
+    private let hostSize = CGSize(width: 1280, height: 900)
+
+    @Test("foreground shell uses one stream over actual stores, refreshes account devices, and tears down")
+    func foregroundStreamRefreshesActualStores() async throws {
+        let log = MacPartyRequestLog()
+        let homeJSON = try macPartyHomeJSON()
+        let devicesJSON = macAccountDeviceListJSON([
+            macAccountDeviceJSON(id: "d1", name: "Living Room", platform: "macOS"),
+        ])
+        let handler = macViewerHTTPHandler(
+            log: log,
+            homeJSON: homeJSON,
+            devicesJSON: devicesJSON,
+            downloadsJSON: "[]"
+        )
+        let stub = MacPartyStubSession(handler: handler)
+        defer { await stub.invalidate() }
+        let (sessionStore, session) = try macPartyMakeSession(stub: stub)
+        let theme = ThemeStore()
+        let language = LanguageStore(deviceLanguage: "en")
+        let settings = MacSettingsModel(language: language)
+        let source = MacViewerTestSource()
+        let configuration = macViewerFastConfiguration(source: source)
+        let host = MacPartyHost(
+            root: MacViewerShellTestRoot(
+                session: session,
+                sessionStore: sessionStore,
+                theme: theme,
+                language: language,
+                settings: settings,
+                configuration: configuration
+            ),
+            size: hostSize
+        )
+        defer {
+            host.tearDown()
+            sessionStore.downloads?.stopMonitoring()
+        }
+        let strings = AppStrings.forLocale(.en)
+
+        try await macPartyWait("foreground shell stream and initial stores loaded") {
+            log.count(path: "/api/v1/home") == 1
+                && log.count(path: "/api/v1/parties") == 1
+                && log.count(path: "/api/v1/me/preferences") == 1
+                && source.streamCount == 1
+        }
+        source.open()
+        #expect(log.count(path: "/api/v1/events") == 0)
+
+        #expect(host.press(label: strings.more.activity))
+        try await macPartyWait("activity destination loads shared activity store") {
+            log.count(path: "/api/v1/activity-feed") == 1
+                && host.accessibilitySnapshot().contains(
+                    strings.activityEventLabel("stream.started")
+                )
+        }
+        #expect(host.press(label: "\(strings.tabs.account), \(session.user.effectiveDisplayName)"))
+        try await macPartyWait("account destination loads shared devices store") {
+            log.count(path: "/api/v1/me/devices") == 1
+                && host.accessibilitySnapshot().contains("Living Room")
+        }
+        #expect(host.press(label: strings.downloads.title))
+        try await macPartyWait("downloads destination loads shared downloads store") {
+            log.count(path: "/api/v1/downloads") == 1
+                && host.accessibilitySnapshot().contains(strings.downloads.emptyTitle)
+        }
+        try await host.settle()
+        #expect(source.streamCount == 1)
+
+        source.send(.downloadUpdated(DownloadUpdatedEvent(downloadId: "d1", status: "preparing")))
+        try await macPartyWait("download hint refreshes the shared downloads store") {
+            log.count(path: "/api/v1/downloads") == 2
+        }
+        source.send(.server("stream.started"))
+        try await macPartyWait("activity hint refreshes the shared activity store") {
+            log.count(path: "/api/v1/activity-feed") == 2
+        }
+        source.send(.server("session.revoked"))
+        try await macPartyWait("session.revoked refreshes shared devices and activity stores") {
+            log.count(path: "/api/v1/me/devices") == 2
+                && log.count(path: "/api/v1/activity-feed") == 3
+        }
+        source.send(.partyCreated(PartyCreatedEvent(partyId: "p1", state: "lobby")))
+        try await macPartyWait("party presence refreshes the shared discovery store") {
+            log.count(path: "/api/v1/parties") == 2
+        }
+        source.send(.enrichmentProgress(EnrichmentProgressEvent(runComplete: true)))
+        try await macPartyWait("completed enrichment refreshes the shared Home store") {
+            log.count(path: "/api/v1/home") == 2
+        }
+        #expect(source.streamCount == 1)
+        #expect(log.count(path: "/api/v1/events") == 0)
+
+        let homeCount = log.count(path: "/api/v1/home")
+        let activityCount = log.count(path: "/api/v1/activity-feed")
+        let downloadCount = log.count(path: "/api/v1/downloads")
+        let deviceCount = log.count(path: "/api/v1/me/devices")
+        let partyCount = log.count(path: "/api/v1/parties")
+        host.tearDown()
+        try await macPartyWait("viewer stream terminates with the shell") {
+            source.terminationCount >= 1
+        }
+        source.send(.downloadUpdated(DownloadUpdatedEvent(downloadId: "d1", status: "ready")))
+        source.send(.server("session.revoked"))
+        try await Task.sleep(for: .milliseconds(80))
+        #expect(source.streamCount == 1)
+        #expect(log.count(path: "/api/v1/home") == homeCount)
+        #expect(log.count(path: "/api/v1/activity-feed") == activityCount)
+        #expect(log.count(path: "/api/v1/downloads") == downloadCount)
+        #expect(log.count(path: "/api/v1/me/devices") == deviceCount)
+        #expect(log.count(path: "/api/v1/parties") == partyCount)
+        sessionStore.downloads?.stopMonitoring()
+    }
+
+    @Test("scene phase keeps one foreground stream, stops on background, and refetches on return")
+    func scenePhaseLifecycleAndReconnectRefetch() async throws {
+        let log = MacPartyRequestLog()
+        let homeJSON = try macPartyHomeJSON()
+        let devicesJSON = macAccountDeviceListJSON([])
+        let handler = macViewerHTTPHandler(
+            log: log,
+            homeJSON: homeJSON,
+            devicesJSON: devicesJSON,
+            downloadsJSON: "[]"
+        )
+        let stub = MacPartyStubSession(handler: handler)
+        defer { await stub.invalidate() }
+        let (sessionStore, session) = try macPartyMakeSession(stub: stub)
+        let theme = ThemeStore()
+        let language = LanguageStore(deviceLanguage: "en")
+        let settings = MacSettingsModel(language: language)
+        let source = MacViewerTestSource()
+        let phase = MacViewerTestPhase(.background)
+        let configuration = macViewerFastConfiguration(source: source)
+        let host = MacPartyHost(
+            root: MacViewerShellTestRoot(
+                session: session,
+                sessionStore: sessionStore,
+                theme: theme,
+                language: language,
+                settings: settings,
+                configuration: configuration,
+                phaseModel: phase
+            ),
+            size: hostSize
+        )
+        defer {
+            host.tearDown()
+            sessionStore.downloads?.stopMonitoring()
+        }
+
+        try await macPartyWait("background shell loads Home and discovery") {
+            log.count(path: "/api/v1/home") == 1
+                && log.count(path: "/api/v1/parties") == 1
+                && log.count(path: "/api/v1/me/preferences") == 1
+        }
+        try await Task.sleep(for: .milliseconds(80))
+        #expect(source.streamCount == 0)
+
+        phase.phase = .active
+        try await macPartyWait("foreground shell opens one viewer stream") {
+            source.streamCount == 1
+        }
+        source.open()
+        source.send(.enrichmentProgress(EnrichmentProgressEvent(runComplete: true)))
+        try await macPartyWait("first stream refresh hint reaches loaded Home") {
+            log.count(path: "/api/v1/home") == 2
+        }
+        try await Task.sleep(for: .milliseconds(80))
+
+        phase.phase = .background
+        try await macPartyWait("background stops the viewer stream") {
+            source.terminationCount >= 1
+        }
+        let homeCount = log.count(path: "/api/v1/home")
+        let partyCount = log.count(path: "/api/v1/parties")
+        source.send(.enrichmentProgress(EnrichmentProgressEvent(runComplete: true)))
+        try await Task.sleep(for: .milliseconds(80))
+        #expect(source.streamCount == 1)
+        #expect(log.count(path: "/api/v1/home") == homeCount)
+        #expect(log.count(path: "/api/v1/parties") == partyCount)
+
+        phase.phase = .active
+        try await macPartyWait("return to foreground opens a fresh stream") {
+            source.streamCount == 2
+        }
+        source.open()
+        try await macPartyWait("reconnect refetches loaded Home and discovery") {
+            log.count(path: "/api/v1/home") == homeCount + 1
+                && log.count(path: "/api/v1/parties") == partyCount + 1
+        }
+        host.tearDown()
+        try await macPartyWait("second stream terminates with teardown") {
+            source.terminationCount >= 2
+        }
+        sessionStore.downloads?.stopMonitoring()
+    }
+
+    @Test("authenticated stream 401 expires the current session once and stops refreshes")
+    func streamUnauthorizedExpiresCurrentSession() async throws {
+        let log = MacPartyRequestLog()
+        let homeJSON = try macPartyHomeJSON()
+        let devicesJSON = macAccountDeviceListJSON([])
+        let handler = macViewerHTTPHandler(
+            log: log,
+            homeJSON: homeJSON,
+            devicesJSON: devicesJSON,
+            downloadsJSON: "[]"
+        )
+        let stub = MacPartyStubSession(handler: handler)
+        defer { await stub.invalidate() }
+        let (sessionStore, session) = try macPartyMakeSession(stub: stub)
+        let theme = ThemeStore()
+        let language = LanguageStore(deviceLanguage: "en")
+        let settings = MacSettingsModel(language: language)
+        let source = MacViewerTestSource()
+        let configuration = macViewerFastConfiguration(source: source)
+        let host = MacPartyHost(
+            root: MacViewerShellTestRoot(
+                session: session,
+                sessionStore: sessionStore,
+                theme: theme,
+                language: language,
+                settings: settings,
+                configuration: configuration
+            ),
+            size: hostSize
+        )
+        defer {
+            host.tearDown()
+            sessionStore.downloads?.stopMonitoring()
+        }
+
+        try await macPartyWait("foreground shell stream ready") {
+            source.streamCount == 1
+                && log.count(path: "/api/v1/home") == 1
+                && log.count(path: "/api/v1/parties") == 1
+                && log.count(path: "/api/v1/me/preferences") == 1
+        }
+        source.open()
+        let strings = AppStrings.forLocale(.en)
+        #expect(host.press(label: strings.more.activity))
+        try await macPartyWait("activity destination ready for expiry check") {
+            log.count(path: "/api/v1/activity-feed") == 1
+                && host.accessibilitySnapshot().contains(
+                    strings.activityEventLabel("stream.started")
+                )
+        }
+        try await host.settle()
+        source.fail(MarinerError.unauthorized)
+        try await macPartyWait("stream 401 expires current session") {
+            sessionStore.currentSession == nil && sessionStore.notice != nil
+        }
+        try await macPartyWait("stream 401 ends the stream without reconnecting") {
+            source.terminationCount >= 1
+        }
+        #expect(source.streamCount == 1)
+        #expect(sessionStore.currentSession == nil)
+        let homeCount = log.count(path: "/api/v1/home")
+        let partyCount = log.count(path: "/api/v1/parties")
+        let activityCount = log.count(path: "/api/v1/activity-feed")
+        let deviceCount = log.count(path: "/api/v1/me/devices")
+        source.send(.server("session.revoked"))
+        try await Task.sleep(for: .milliseconds(80))
+        #expect(log.count(path: "/api/v1/home") == homeCount)
+        #expect(log.count(path: "/api/v1/parties") == partyCount)
+        #expect(log.count(path: "/api/v1/activity-feed") == activityCount)
+        #expect(log.count(path: "/api/v1/me/devices") == deviceCount)
+        host.tearDown()
+        sessionStore.downloads?.stopMonitoring()
+    }
+
+    @Test("unsupported viewer events stay bounded and leave the existing download monitor as fallback")
+    func unsupportedEventsFallbackWithoutPollingStorm() async throws {
+        let log = MacPartyRequestLog()
+        let homeJSON = try macPartyHomeJSON()
+        let devicesJSON = macAccountDeviceListJSON([])
+        let handler = macViewerHTTPHandler(
+            log: log,
+            homeJSON: homeJSON,
+            devicesJSON: devicesJSON,
+            downloadsJSON: macViewerActiveDownloadJSON
+        )
+        let stub = MacPartyStubSession(handler: handler)
+        defer { await stub.invalidate() }
+        let (sessionStore, session) = try macPartyMakeSession(stub: stub)
+        let theme = ThemeStore()
+        let language = LanguageStore(deviceLanguage: "en")
+        let settings = MacSettingsModel(language: language)
+        let source = MacViewerTestSource()
+        source.scripts = Array(
+            repeating: .messages([], MarinerError.server(
+                status: 404,
+                code: "not_found",
+                message: "viewer events unsupported"
+            )),
+            count: 3
+        )
+        let configuration = macViewerFastConfiguration(source: source, maxAttempts: 2)
+        let host = MacPartyHost(
+            root: MacViewerShellTestRoot(
+                session: session,
+                sessionStore: sessionStore,
+                theme: theme,
+                language: language,
+                settings: settings,
+                configuration: configuration
+            ),
+            size: hostSize
+        )
+        defer {
+            host.tearDown()
+            sessionStore.downloads?.stopMonitoring()
+        }
+        let strings = AppStrings.forLocale(.en)
+
+        try await macPartyWait("unsupported events exhaust the bounded attempts") {
+            log.count(path: "/api/v1/home") == 1
+                && log.count(path: "/api/v1/parties") == 1
+                && source.streamCount == 3
+        }
+        try await Task.sleep(for: .milliseconds(80))
+        #expect(source.streamCount == 3)
+        #expect(log.count(path: "/api/v1/home") == 1)
+        #expect(log.count(path: "/api/v1/activity-feed") == 0)
+        #expect(log.count(path: "/api/v1/me/devices") == 0)
+
+        #expect(host.press(label: strings.downloads.title))
+        try await macPartyWait("downloads destination loads the active download") {
+            log.count(path: "/api/v1/downloads") == 1
+        }
+        #expect(source.streamCount == 3)
+        try await macPartyWait("existing REST download monitor remains the fallback", timeout: .seconds(6)) {
+            log.count(path: "/api/v1/downloads") >= 2
+        }
+        #expect(source.streamCount == 3)
+        #expect(log.count(path: "/api/v1/events") == 0)
+        #expect(log.count(path: "/api/v1/activity-feed") == 0)
+        sessionStore.downloads?.stopMonitoring()
+    }
+
+    @Test("party refresh follows the active navigation set and a stale coordinator cannot expire a new session")
+    func partyGateAndStaleSessionFence() async throws {
+        let log = MacPartyRequestLog()
+        let bootBox = MacViewerValueBox(macViewerBootScript(navSet: "full"))
+        let partyJSON = try macPartySummariesJSON([
+            macPartySummaryObject(id: "p1", state: "lobby", seatCount: 1),
+        ])
+        let stub = MacPartyStubSession { request in
+            log.append(request)
+            switch request.url?.path ?? "" {
+            case "/api/v1/theme/boot.js":
+                return .init(
+                    headers: ["Content-Type": "application/javascript"],
+                    text: bootBox.get()
+                )
+            case "/api/v1/parties":
+                return .init(json: partyJSON)
+            default:
+                return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+            }
+        }
+        defer { await stub.invalidate() }
+        let (sessionStore, session) = try macPartyMakeSession(stub: stub)
+        let theme = ThemeStore()
+        await theme.load(client: session.client)
+        #expect(theme.navigationSet(profileKind: "standard") == .full)
+
+        let partyDiscovery = PartyDiscoveryStore(client: session.client)
+        await partyDiscovery.refresh(client: session.client)
+        #expect(partyDiscovery.hasLoaded)
+        #expect(log.count(path: "/api/v1/parties") == 1)
+
+        let root = URL.temporaryDirectory.appendingPathComponent(
+            "mariner-mac-viewer-events-\(UUID().uuidString)",
+            isDirectory: true
+        )
+        defer { try? FileManager.default.removeItem(at: root) }
+        let downloads = DownloadsStore(directory: root)
+        let source = MacViewerTestSource()
+        let coordinator = MacViewerEvents.makeCoordinator(
+            client: session.client,
+            downloads: downloads,
+            home: HomeStore(),
+            activity: ActivityStore(),
+            partyDiscovery: partyDiscovery,
+            devices: DevicesStore(),
+            theme: theme,
+            profileKind: "standard",
+            sessionStore: sessionStore,
+            configuration: macViewerFastConfiguration(source: source)
+        )
+        let runTask = Task { await coordinator.run() }
+        defer {
+            coordinator.stop()
+            runTask.cancel()
+        }
+        try await macPartyWait("factory coordinator opens the synthetic stream") {
+            source.streamCount == 1
+        }
+        source.open()
+        source.send(.partyCreated(PartyCreatedEvent(partyId: "p1", state: "lobby")))
+        try await macPartyWait("full navigation party hint refreshes loaded discovery") {
+            log.count(path: "/api/v1/parties") == 2
+        }
+
+        bootBox.set(macViewerBootScript(navSet: "simple"))
+        await theme.load(client: session.client)
+        #expect(theme.navigationSet(profileKind: "standard") == .simple)
+        source.send(.partyEnded(PartyEndedEvent(partyId: "p1", state: "ended")))
+        try await Task.sleep(for: .milliseconds(80))
+        #expect(log.count(path: "/api/v1/parties") == 2)
+        coordinator.stop()
+        runTask.cancel()
+        await runTask.value
+
+        let staleClient = MarinerClient(
+            baseURL: try #require(URL(string: macPartyBaseURLString)),
+            token: "stale-token",
+            deviceToken: "stale-device",
+            session: stub.session
+        )
+        let staleRoot = URL.temporaryDirectory.appendingPathComponent(
+            "mariner-mac-viewer-stale-\(UUID().uuidString)",
+            isDirectory: true
+        )
+        defer { try? FileManager.default.removeItem(at: staleRoot) }
+        let staleSource = MacViewerTestSource()
+        staleSource.scripts = [.messages([], MarinerError.unauthorized)]
+        let staleCoordinator = MacViewerEvents.makeCoordinator(
+            client: staleClient,
+            downloads: DownloadsStore(directory: staleRoot),
+            home: HomeStore(),
+            activity: ActivityStore(),
+            partyDiscovery: PartyDiscoveryStore(client: staleClient),
+            devices: DevicesStore(),
+            theme: theme,
+            profileKind: "standard",
+            sessionStore: sessionStore,
+            configuration: macViewerFastConfiguration(source: staleSource)
+        )
+        await staleCoordinator.run()
+        #expect(staleSource.streamCount == 1)
+        #expect(sessionStore.currentSession?.id == session.id)
+        #expect(sessionStore.notice == nil)
+        #expect(log.requests.isEmpty == false)
+    }
 }
