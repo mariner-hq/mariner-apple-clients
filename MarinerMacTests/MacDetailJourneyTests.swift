@@ -655,6 +655,10 @@ private struct MacDetailTestRoutes: View {
                         )
                     case let .library(id):
                         Text(id)
+                    case let .genre(_, name):
+                        Text(name)
+                    case let .person(_, name):
+                        Text(name)
                     }
                 }
         }

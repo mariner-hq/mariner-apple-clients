@@ -1,0 +1,188 @@
+import MarinerKit
+import SwiftUI
+
+/// Genre browse listing backed by the shared `BrowseStore` genre scope. Uses
+/// the common macOS results grid/list with keyboard navigation, server sort
+/// presets, pagination, retry states and session-fenced errors. Opening a
+/// credit pushes the item or show target onto the shell's existing path so the
+/// genre route and any earlier history stay behind the back button.
+struct MacGenreBrowseView: View {
+    @MarinerStrings private var strings
+    let genreId: String
+    let title: String
+    let session: SessionStore.Session
+    let refreshRevision: UInt64
+    let onOpen: (MacMediaTarget) -> Void
+    @Environment(SessionStore.self) private var sessionStore
+    @Environment(\.marinerLayout) private var layout
+    @Environment(\.locale) private var locale
+    @State private var store: BrowseStore
+    @State private var isListView = false
+
+    init(
+        genreId: String,
+        title: String,
+        session: SessionStore.Session,
+        refreshRevision: UInt64,
+        onOpen: @escaping (MacMediaTarget) -> Void
+    ) {
+        self.genreId = genreId
+        self.title = title
+        self.session = session
+        self.refreshRevision = refreshRevision
+        self.onOpen = onOpen
+        _store = State(initialValue: BrowseStore(
+            scope: .genre(id: genreId),
+            sort: .titleAsc
+        ))
+    }
+
+    private var presentation: MacLibraryListPresentation {
+        MacLibraryListPresentation(
+            hasItems: !store.items.isEmpty,
+            hasLoaded: store.hasLoaded,
+            isLoading: store.isLoading,
+            errorMessage: store.errorMessage
+        )
+    }
+
+    private var rows: [MacBrowseRowModel] {
+        store.items.map { $0.macBrowseRow(in: strings, locale: locale) }
+    }
+
+    var body: some View {
+        Group {
+            switch presentation {
+            case .loading:
+                ScrollView {
+                    MacLibraryLoadingView(label: strings.loadingLibrary(title))
+                }
+            case let .failed(message):
+                ScrollView {
+                    MacLibraryMessageView(
+                        title: strings.browse.couldNotLoad,
+                        message: message,
+                        actionTitle: strings.common.tryAgain,
+                        action: reload
+                    )
+                }
+            case .empty:
+                ScrollView {
+                    MacLibraryMessageView(
+                        title: strings.genres.noItemsTitle,
+                        message: strings.genres.noItemsBody
+                    )
+                    .frame(maxWidth: .infinity)
+                    .macLibraryContentWidth()
+                }
+            case .populated:
+                populatedContent
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(MarinerPalette.background)
+        .navigationTitle(title)
+        .toolbar {
+            ToolbarItemGroup(placement: .primaryAction) {
+                MacBrowseToolbarButton(
+                    icon: isListView ? "square.grid.2x2" : "list.bullet",
+                    label: isListView ? strings.browse.gridView : strings.browse.listView
+                ) {
+                    isListView.toggle()
+                }
+                MacDiscoverySortMenu(
+                    current: store.sort,
+                    options: MacLibrarySortPresets.options,
+                    label: strings.browse.sortTitles,
+                    isDisabled: store.isLoading && !store.hasLoaded,
+                    onSelect: applySort
+                )
+            }
+        }
+        .task {
+            await load()
+        }
+        .onChange(of: refreshRevision) { _, _ in
+            reload()
+        }
+        .onChange(of: store.authExpired, initial: true) { _, expired in
+            if expired {
+                MacDiscoverySession.handleExpiry(for: session, in: sessionStore)
+            }
+        }
+    }
+
+    private var populatedContent: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: layout.density.rowSpacing) {
+                HStack(spacing: MarinerSpacing.sm) {
+                    Text(strings.titlesCount(store.total))
+                        .font(MarinerTypography.caption)
+                        .foregroundStyle(MarinerPalette.textMuted)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    if store.isLoading {
+                        ProgressView()
+                            .controlSize(.small)
+                            .tint(MarinerPalette.accent)
+                            .accessibilityLabel(strings.common.loading)
+                    }
+                }
+
+                if let errorMessage = store.errorMessage {
+                    MacLibraryInlineErrorView(message: errorMessage, retry: reload)
+                }
+
+                MacBrowseResultsView(
+                    rows: rows,
+                    isListView: isListView,
+                    client: session.client,
+                    onOpen: onOpen
+                )
+
+                if let loadMoreError = store.loadMoreError {
+                    MacLibraryInlineErrorView(message: loadMoreError, retry: loadMore)
+                } else if store.hasMore {
+                    MacLibraryLoadMoreButton(isLoading: store.isLoadingMore, action: loadMore)
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, MarinerSpacing.xs)
+                }
+            }
+            .padding(.horizontal, layout.density.screenMargin)
+            .padding(.vertical, layout.density.rowSpacing)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .macLibraryContentWidth()
+        }
+        .scrollIndicators(.automatic)
+    }
+
+    private func load() async {
+        await MacDiscoverySession.ifCurrent(session, in: sessionStore) {
+            await store.load(client: session.client)
+        }
+    }
+
+    private func reload() {
+        guard MacDiscoverySession.isCurrent(session, in: sessionStore) else { return }
+        Task {
+            guard MacDiscoverySession.isCurrent(session, in: sessionStore) else { return }
+            await store.load(client: session.client)
+        }
+    }
+
+    private func loadMore() {
+        guard MacDiscoverySession.isCurrent(session, in: sessionStore) else { return }
+        Task {
+            guard MacDiscoverySession.isCurrent(session, in: sessionStore) else { return }
+            await store.loadMore(client: session.client)
+        }
+    }
+
+    private func applySort(_ option: BrowseSort) {
+        guard MacDiscoverySession.isCurrent(session, in: sessionStore) else { return }
+        Task {
+            guard MacDiscoverySession.isCurrent(session, in: sessionStore) else { return }
+            await store.setSort(option, client: session.client)
+        }
+    }
+}
