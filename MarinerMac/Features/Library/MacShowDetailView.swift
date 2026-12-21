@@ -1,0 +1,127 @@
+import MarinerKit
+import SwiftUI
+
+/// Read-only macOS show detail backed by `ShowDetailStore`. Seasons and
+/// credits are informational; no playback buttons are offered yet.
+struct MacShowDetailView: View {
+    @MarinerStrings private var strings
+    let showId: String
+    let session: SessionStore.Session
+    let refreshRevision: UInt64
+    @Environment(SessionStore.self) private var sessionStore
+    @Environment(\.marinerLayout) private var layout
+    @Environment(\.marinerShowsRatingText) private var showsRating
+    @Environment(\.locale) private var locale
+    @State private var store = ShowDetailStore()
+
+    private var navigationTitle: String {
+        if case let .loaded(detail) = store.state {
+            return detail.show.displayTitle
+        }
+        return ""
+    }
+
+    var body: some View {
+        Group {
+            switch store.state {
+            case .idle, .loading:
+                ScrollView {
+                    MacLibraryLoadingView(label: strings.detail.loadingShow)
+                }
+            case let .failed(message):
+                ScrollView {
+                    MacLibraryMessageView(
+                        title: strings.detail.couldNotLoadShow,
+                        message: message,
+                        actionTitle: strings.common.tryAgain,
+                        action: { reload(force: true) }
+                    )
+                }
+            case let .loaded(detail):
+                MacLibraryDetailScroll {
+                    content(detail)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(MarinerPalette.background)
+        .navigationTitle(navigationTitle)
+        .task(id: showId) {
+            guard sessionStore.isCurrent(session.client) else { return }
+            await store.load(showId: showId, client: session.client)
+        }
+        .onChange(of: refreshRevision) { _, _ in
+            reload(force: true)
+        }
+        .onChange(of: store.authExpired) { _, expired in
+            if expired, sessionStore.isCurrent(session.client) {
+                sessionStore.handleUnauthorized(for: session.client)
+            }
+        }
+    }
+
+    private func content(_ detail: ShowDetail) -> some View {
+        VStack(alignment: .leading, spacing: layout.density.detailSpacing) {
+            MacLibraryDetailHeroView(
+                title: detail.show.displayTitle,
+                eyebrow: strings.detail.tvShow,
+                warningBadge: detail.show.needsReview ? strings.detail.needsReviewBadge : nil,
+                metadata: detail.show.detailMetadata(
+                    showingRating: showsRating,
+                    locale: locale,
+                    seasonCount: detail.seasons.count
+                ),
+                overview: detail.show.overview,
+                backdropPath: detail.show.backdropUrl,
+                posterPath: detail.show.posterUrl,
+                client: session.client
+            )
+
+            MacLibraryGenresSection(genres: detail.genres)
+
+            MacLibraryDetailSection(title: strings.detail.seasons) {
+                if detail.seasons.isEmpty {
+                    MacLibraryDetailCard {
+                        Text(strings.detail.noSeasons)
+                            .font(MarinerTypography.subheadline)
+                            .foregroundStyle(MarinerPalette.textMuted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                } else {
+                    LazyVGrid(
+                        columns: [GridItem(.adaptive(minimum: 280), spacing: layout.density.rowSpacing, alignment: .top)],
+                        spacing: layout.density.rowSpacing
+                    ) {
+                        ForEach(detail.seasons) { season in
+                            MacLibrarySeasonCard(season: season, client: session.client)
+                        }
+                    }
+                }
+            }
+
+            if !detail.companies.isEmpty {
+                MacLibraryDetailSection(title: strings.detail.production) {
+                    MacLibraryDetailCard {
+                        Text(detail.companies.map(\.name).joined(separator: ", "))
+                            .font(MarinerTypography.subheadline)
+                            .foregroundStyle(MarinerPalette.textFoam)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+
+            MacLibraryCreditsSection(
+                cast: detail.cast,
+                crew: detail.crew,
+                client: session.client
+            )
+        }
+    }
+
+    private func reload(force: Bool) {
+        guard sessionStore.isCurrent(session.client) else { return }
+        Task {
+            await store.load(showId: showId, client: session.client, force: force)
+        }
+    }
+}
