@@ -346,6 +346,65 @@ struct MacPlayerPolishTests {
         }
     }
 
+    @Test("solo volume panel clears timeline, time labels and transport across locales, widths and accessibility sizes")
+    func soloVolumePanelGeometry() async throws {
+        let cases: [(name: String, locale: AppLocale, easyReading: Bool, typeSize: DynamicTypeSize, size: CGSize)] = [
+            ("solo-en", .en, false, .large, CGSize(width: 1000, height: 640)),
+            ("solo-en-min-window", .en, false, .large, CGSize(width: 760, height: 520)),
+            ("solo-en-narrow", .en, false, .large, CGSize(width: 280, height: 480)),
+            ("solo-ar-rtl-easy-accessibility", .ar, true, .accessibility2, CGSize(width: 1000, height: 760)),
+            ("solo-ar-rtl-compact-accessibility", .ar, true, .accessibility2, CGSize(width: 760, height: 640)),
+        ]
+        for config in cases {
+            try await assertSoloVolumePanelGeometry(config)
+        }
+    }
+
+    private func assertSoloVolumePanelGeometry(
+        _ config: (name: String, locale: AppLocale, easyReading: Bool, typeSize: DynamicTypeSize, size: CGSize)
+    ) async throws {
+        let fixture = try await macPolishSoloFixture(duration: 600, position: 30, playing: true)
+        defer { fixture.model.tearDown() }
+        let host = macPolishSoloHost(
+            model: fixture.model,
+            client: fixture.client,
+            locale: config.locale,
+            easyReading: config.easyReading,
+            typeSize: config.typeSize,
+            size: config.size
+        )
+        defer { host.tearDown() }
+        let strings = AppStrings.forLocale(config.locale)
+        try await macPlayerWait("\(config.name) controls visible") {
+            host.accessibilitySnapshot().contains(strings.player.mute)
+        }
+        let volumeButtonFrame = try #require(
+            host.frame(label: strings.player.mute),
+            "\(config.name): missing volume button frame"
+        )
+        #expect(host.press(label: strings.player.mute), "\(config.name): mute activation failed")
+        try await macPlayerWait("\(config.name) volume panel visible") {
+            let snapshot = host.accessibilitySnapshot()
+            return snapshot.contains(strings.player.unmute)
+                && snapshot.contains(strings.player.volume)
+        }
+        try await host.settle()
+        try macAssertVolumePanelGeometry(
+            host: host,
+            strings: strings,
+            locale: config.locale,
+            elapsedText: MediaFormatting.clockText(seconds: 30),
+            totalText: MediaFormatting.clockText(seconds: 600),
+            transportLabels: [
+                strings.common.pause,
+                strings.player.goBack10,
+                strings.player.goForward10,
+            ],
+            volumeButtonFrame: volumeButtonFrame,
+            configuration: config.name
+        )
+    }
+
     @Test("solo chrome auto-hides while playing, reveals on tap and stays visible while paused")
     func soloChromeAutoHide() async throws {
         let fixture = try await macPolishSoloFixture()

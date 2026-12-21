@@ -205,7 +205,7 @@ struct MacPlayerControlsView: View {
     @State private var ownedChrome = MacPlayerChromeVisibility()
     @State private var scrubValue: Double?
     @State private var showsSettings = false
-    @State private var isVolumePanelExpanded = false
+    @State private var volumePanelState = MacPlayerVolumePanelState()
     @State private var trickplayLoader = MacTrickplaySpriteLoader()
 
     init(
@@ -238,6 +238,10 @@ struct MacPlayerControlsView: View {
 
     private var chrome: MacPlayerChromeVisibility {
         chromeOverride ?? ownedChrome
+    }
+
+    private var isVolumePanelExpanded: Bool {
+        volumePanelState.isPresented || voiceOver || switchControl
     }
 
     private var canAutoHide: Bool {
@@ -385,6 +389,31 @@ struct MacPlayerControlsView: View {
 
     private var bottomBar: some View {
         VStack(spacing: MarinerSpacing.sm) {
+            timelineAndPreview
+                .macPlayerVolumePanelOverlay(
+                    isPresented: isVolumePanelExpanded,
+                    panelState: volumePanelState,
+                    volumePercent: model.volumePercent,
+                    effectiveVolumePercent: model.effectiveVolumePercent,
+                    isMuted: model.isMuted,
+                    fill: controlFill,
+                    onSetVolumePercent: { model.setVolumePercent($0) },
+                    onToggleMute: { model.toggleMute() },
+                    onInteraction: { noteInteraction() }
+                )
+
+            HStack(spacing: MarinerSpacing.sm) {
+                volumeControl
+                primaryTransportControls
+            }
+            .padding(.bottom, MarinerSpacing.md)
+        }
+        .padding(.horizontal, layout.density.screenMargin)
+        .padding(.top, layout.density.detailSpacing)
+    }
+
+    private var timelineAndPreview: some View {
+        VStack(spacing: MarinerSpacing.sm) {
             if let manifest = model.trickplay, let scrubValue {
                 MacPlayerTrickplayPreview(
                     manifest: manifest,
@@ -405,15 +434,7 @@ struct MacPlayerControlsView: View {
                     Task { await model.seek(to: target) }
                 }
             )
-
-            HStack(spacing: MarinerSpacing.sm) {
-                volumeControl
-                primaryTransportControls
-            }
-            .padding(.bottom, MarinerSpacing.md)
         }
-        .padding(.horizontal, layout.density.screenMargin)
-        .padding(.top, layout.density.detailSpacing)
     }
 
     private var primaryTransportControls: some View {
@@ -465,14 +486,14 @@ struct MacPlayerControlsView: View {
 
     private var volumeControl: some View {
         MacPlayerVolumeControl(
+            panelState: volumePanelState,
             volumePercent: model.volumePercent,
             effectiveVolumePercent: model.effectiveVolumePercent,
             isMuted: model.isMuted,
             fill: controlFill,
             onSetVolumePercent: { model.setVolumePercent($0) },
             onToggleMute: { model.toggleMute() },
-            onInteraction: { noteInteraction() },
-            onExpandedChange: { isVolumePanelExpanded = $0 }
+            onInteraction: { noteInteraction() }
         )
     }
 

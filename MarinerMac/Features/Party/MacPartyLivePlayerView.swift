@@ -23,7 +23,7 @@ struct MacPartyLivePlayerView: View {
     @State private var showSettings = false
     @State private var showLeaveConfirm = false
     @State private var isLeaving = false
-    @State private var isVolumePanelExpanded = false
+    @State private var volumePanelState = MacPlayerVolumePanelState()
     @State private var scrubValue: Double?
     @State private var retryTask: Task<Void, Never>?
     @State private var pictureInPicture = MacPictureInPictureController()
@@ -512,6 +512,28 @@ struct MacPartyLivePlayerView: View {
 
     private var bottomControls: some View {
         VStack(spacing: MarinerSpacing.sm) {
+            timelineAndPreview
+                .macPlayerVolumePanelOverlay(
+                    isPresented: isVolumePanelExpanded,
+                    panelState: volumePanelState,
+                    volumePercent: model.volumePercent,
+                    effectiveVolumePercent: model.effectiveVolumePercent,
+                    isMuted: model.isMuted,
+                    fill: controlFill,
+                    onSetVolumePercent: { model.setVolumePercent($0) },
+                    onToggleMute: { model.toggleMute() },
+                    onInteraction: { noteInteraction() }
+                )
+
+            HStack(spacing: MarinerSpacing.sm) {
+                volumeControl
+                transportControls
+            }
+        }
+    }
+
+    private var timelineAndPreview: some View {
+        VStack(spacing: MarinerSpacing.sm) {
             if let manifest = model.trickplay, let scrubValue {
                 MacPlayerTrickplayPreview(
                     manifest: manifest,
@@ -532,11 +554,6 @@ struct MacPartyLivePlayerView: View {
                     Task { await model.seek(to: target) }
                 }
             )
-
-            HStack(spacing: MarinerSpacing.sm) {
-                volumeControl
-                transportControls
-            }
         }
     }
 
@@ -581,15 +598,19 @@ struct MacPartyLivePlayerView: View {
 
     private var volumeControl: some View {
         MacPlayerVolumeControl(
+            panelState: volumePanelState,
             volumePercent: model.volumePercent,
             effectiveVolumePercent: model.effectiveVolumePercent,
             isMuted: model.isMuted,
             fill: controlFill,
             onSetVolumePercent: { model.setVolumePercent($0) },
             onToggleMute: { model.toggleMute() },
-            onInteraction: { noteInteraction() },
-            onExpandedChange: { isVolumePanelExpanded = $0 }
+            onInteraction: { noteInteraction() }
         )
+    }
+
+    private var isVolumePanelExpanded: Bool {
+        volumePanelState.isPresented || voiceOver || switchControl
     }
 
     private var canAutoHide: Bool {

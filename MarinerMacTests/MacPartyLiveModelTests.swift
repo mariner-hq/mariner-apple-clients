@@ -1863,8 +1863,23 @@ struct MacPartyLiveModelTests {
                 && snapshot.contains(englishStrings.player.unmute)
                 && snapshot.contains(englishStrings.player.volume)
         }
+        try await english.settle()
         let sliderFrame = try #require(english.frame(label: englishStrings.player.volume))
         #expect(sliderFrame.maxY <= englishMute.minY)
+        try macAssertVolumePanelGeometry(
+            host: english,
+            strings: englishStrings,
+            locale: .en,
+            elapsedText: MediaFormatting.clockText(seconds: 15),
+            totalText: MediaFormatting.clockText(seconds: 600),
+            transportLabels: [
+                englishStrings.common.pause,
+                englishStrings.player.goBack10,
+                englishStrings.player.goForward10,
+            ],
+            volumeButtonFrame: englishMute,
+            configuration: "party-en"
+        )
         #expect(english.press(label: englishStrings.player.unmute))
         try await macPartyWait("party unmute restores label") {
             !englishFixture.model.isMuted
@@ -1910,6 +1925,108 @@ struct MacPartyLiveModelTests {
         if let airPlay = arabic.frame(label: arabicStrings.player.airPlay) {
             #expect(arabicMute.midX > airPlay.midX)
         }
+        #expect(arabic.press(label: arabicStrings.player.mute))
+        try await macPartyWait("arabic party volume panel visible") {
+            let snapshot = arabic.accessibilitySnapshot()
+            return arabicFixture.model.isMuted
+                && snapshot.contains(arabicStrings.player.unmute)
+                && snapshot.contains(arabicStrings.player.volume)
+        }
+        try await arabic.settle()
+        try macAssertVolumePanelGeometry(
+            host: arabic,
+            strings: arabicStrings,
+            locale: .ar,
+            elapsedText: MediaFormatting.clockText(seconds: 15),
+            totalText: MediaFormatting.clockText(seconds: 600),
+            transportLabels: [
+                arabicStrings.common.pause,
+                arabicStrings.player.goBack10,
+                arabicStrings.player.goForward10,
+            ],
+            volumeButtonFrame: arabicMute,
+            configuration: "party-ar-rtl-easy-accessibility"
+        )
+    }
+
+    @Test("hosted party volume panel clears chrome on compact windows and accessibility sizes")
+    func hostedPartyVolumePanelCompactGeometry() async throws {
+        let detail = try macPartyLiveDetailJSON(
+            transport: macPartyTransportObject(
+                playing: true,
+                positionSeconds: 15,
+                session: macPartySessionObject(id: "s1", startSeconds: 0)
+            )
+        )
+        let cases: [(name: String, locale: AppLocale, easyReading: Bool, typeSize: DynamicTypeSize, size: CGSize)] = [
+            ("party-en-compact", .en, false, .large, CGSize(width: 760, height: 560)),
+            ("party-ar-rtl-compact-accessibility", .ar, true, .accessibility2, CGSize(width: 760, height: 660)),
+        ]
+        for config in cases {
+            try await assertPartyCompactVolumePanel(config, detail: detail)
+        }
+    }
+
+    private func assertPartyCompactVolumePanel(
+        _ config: (name: String, locale: AppLocale, easyReading: Bool, typeSize: DynamicTypeSize, size: CGSize),
+        detail: String
+    ) async throws {
+        let fixture = try macPartyHostedLiveFixture(detail: detail)
+        defer { await fixture.stub.invalidate() }
+        defer { fixture.model.tearDown() }
+        let strings = AppStrings.forLocale(config.locale)
+        let host = MacPartyHost(
+            root: macPartyLivePlayerRoot(
+                session: fixture.session,
+                sessionStore: fixture.sessionStore,
+                model: fixture.model,
+                locale: config.locale,
+                easyReading: config.easyReading,
+                typeSize: config.typeSize,
+                onClose: {}
+            ),
+            size: config.size
+        )
+        defer { host.tearDown() }
+        try await macPartyWait("\(config.name) loaded") {
+            fixture.model.detail?.itemTitle == "Arrival"
+                && fixture.player.installed.count == 1
+                && fixture.model.markers != nil
+                && fixture.model.subtitleDiscoveryPhase == .loaded
+        }
+        await fixture.model.engine.handle(.itemStatus(.readyToPlay, message: nil))
+        await fixture.model.engine.handle(.timeControl(.playing))
+        await fixture.model.engine.handle(.timeMoved(15))
+        try await host.settle()
+        try await host.settle()
+        try await macPartyWait("\(config.name) controls visible") {
+            host.accessibilitySnapshot().contains(strings.player.mute)
+        }
+        let volumeButtonFrame = try #require(
+            host.frame(label: strings.player.mute),
+            "\(config.name): missing volume button frame"
+        )
+        #expect(host.press(label: strings.player.mute), "\(config.name): mute activation failed")
+        try await macPartyWait("\(config.name) panel visible") {
+            let snapshot = host.accessibilitySnapshot()
+            return snapshot.contains(strings.player.unmute)
+                && snapshot.contains(strings.player.volume)
+        }
+        try await host.settle()
+        try macAssertVolumePanelGeometry(
+            host: host,
+            strings: strings,
+            locale: config.locale,
+            elapsedText: MediaFormatting.clockText(seconds: 15),
+            totalText: MediaFormatting.clockText(seconds: 600),
+            transportLabels: [
+                strings.common.pause,
+                strings.player.goBack10,
+                strings.player.goForward10,
+            ],
+            volumeButtonFrame: volumeButtonFrame,
+            configuration: config.name
+        )
     }
 
     @Test("hosted party chrome auto-hides while playing, reveals on tap and keyboard controls still work")
