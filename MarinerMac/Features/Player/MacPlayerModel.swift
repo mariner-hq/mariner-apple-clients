@@ -744,34 +744,29 @@ final class MacPlayerModel {
         }
 
         guard !Task.isCancelled else { return }
-        do {
-            let response = try await client.markers(itemId: itemId)
-            guard isCurrent(generation) else { return }
-            updateMarkers(response)
-            if response.isAnalysisPending {
-                extrasPoller.startMarkerPolling(
-                    itemId: itemId,
-                    client: client,
-                    onMarkers: { [weak self] updated in
-                        guard let self, self.isCurrent(generation) else { return }
-                        self.updateMarkers(updated)
-                    },
-                    onUnauthorized: { [weak self] in
-                        guard let self, self.isCurrent(generation) else { return }
-                        self.engine.markAuthExpired()
-                    }
-                )
+        let markersCurrent = await MacPlayerItemExtras.loadMarkers(
+            itemId: itemId,
+            client: client,
+            poller: extrasPoller,
+            isCurrent: { [weak self] in self?.isCurrent(generation) ?? false },
+            onMarkers: { [weak self] response in self?.updateMarkers(response) },
+            onUnauthorized: { [weak self] in
+                guard let self, self.isCurrent(generation) else { return }
+                self.engine.markAuthExpired()
             }
-        } catch MarinerError.unauthorized {
-            guard isCurrent(generation) else { return }
-            engine.markAuthExpired()
-            return
-        } catch {
-            // Markers are optional (503 when not configured).
-        }
-
-        guard !Task.isCancelled else { return }
-        await loadTrickplay(itemId: itemId, client: client, generation: generation)
+        )
+        guard markersCurrent, !Task.isCancelled, isCurrent(generation) else { return }
+        await MacPlayerItemExtras.loadTrickplay(
+            itemId: itemId,
+            client: client,
+            poller: extrasPoller,
+            isCurrent: { [weak self] in self?.isCurrent(generation) ?? false },
+            onManifest: { [weak self] manifest in self?.updateTrickplay(manifest) },
+            onUnauthorized: { [weak self] in
+                guard let self, self.isCurrent(generation) else { return }
+                self.engine.markAuthExpired()
+            }
+        )
     }
 
     private func loadNextUp(itemId: String, client: MarinerClient, generation: Int) async {

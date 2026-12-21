@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import MarinerKit
 import SwiftUI
@@ -41,6 +42,10 @@ private func macPartyLiveDetailJSON(
 }
 
 private let macPartyBurnableSubtitlesJSON = #"[{"id":"t1","media_item_id":"m1","format":"pgs","source":"embedded","servable":false,"burnable":true,"forced":false,"is_default":false,"hearing_impaired":false,"language":"ar","title":"Arabic"}]"#
+
+private let macPartyLiveExtrasMarkersJSON = #"{"markers":[{"id":"c1","kind":"chapter","start_seconds":0,"end_seconds":300,"title":"Opening","source":"embedded"},{"id":"i1","kind":"intro","start_seconds":10,"end_seconds":30,"source":"embedded"},{"id":"c2","kind":"chapter","start_seconds":300,"end_seconds":600,"title":"Arrival","source":"embedded"}],"analysis_status":"completed"}"#
+
+private let macPartyLiveExtrasTrickplayJSON = #"{"sprite_url":"/api/v1/items/m1/trickplay/sprite.jpg","thumb_width":32,"thumb_height":18,"tile_columns":2,"tile_rows":1,"interval_seconds":10,"frame_count":2,"frames":[{"t":0,"x":0,"y":0},{"t":10,"x":32,"y":0}]}"#
 
 private final class MacPartySSEReleaseGate: @unchecked Sendable {
     private let release = DispatchSemaphore(value: 0)
@@ -110,18 +115,40 @@ private func macPartyLivePlayerRoot(
     session: SessionStore.Session,
     sessionStore: SessionStore,
     model: MacPartyLivePlayerModel,
+    windowController: MacPlayerWindowController? = nil,
     onClose: @escaping () -> Void
 ) -> some View {
     MacPartyLivePlayerView(
         partyId: model.partyId,
         session: session,
         model: model,
+        windowController: windowController,
         onClose: onClose
     )
     .environment(sessionStore)
     .environment(\.locale, Locale(identifier: "en"))
     .marinerThemeContext(.marinerDark)
     .frame(maxWidth: .infinity, maxHeight: .infinity)
+}
+
+@MainActor
+private func macPartyKeyEvent(
+    window: NSWindow,
+    keyCode: UInt16,
+    characters: String
+) throws -> NSEvent {
+    try #require(NSEvent.keyEvent(
+        with: .keyDown,
+        location: .zero,
+        modifierFlags: [],
+        timestamp: 0,
+        windowNumber: window.windowNumber,
+        context: nil,
+        characters: characters,
+        charactersIgnoringModifiers: characters,
+        isARepeat: false,
+        keyCode: keyCode
+    ))
 }
 
 @MainActor
@@ -1288,5 +1315,425 @@ struct MacPartyLiveModelTests {
         #expect(log.count(path: "/api/v1/parties/p1/events") == 2)
         #expect(log.count(path: "/api/v1/parties/p1/leave", method: "POST") == 0)
         #expect(player.installed.count == 1)
+    }
+
+    @Test("party extras load markers and trickplay, keep volume local and seek skip markers and chapters through room controls")
+    func partyControlsExtrasAndLocalVolume() async throws {
+        let log = MacPartyRequestLog()
+        let detail = try macPartyLiveDetailJSON(
+            transport: macPartyTransportObject(
+                playing: true,
+                positionSeconds: 15,
+                session: macPartySessionObject(
+                    id: "s1",
+                    startSeconds: 0,
+                    tierNames: ["720p", "1080p"]
+                )
+            )
+        )
+        let stub = MacPartyStubSession { request in
+            log.append(request)
+            let path = request.url?.path ?? ""
+            let method = request.httpMethod ?? "GET"
+            switch (method, path) {
+            case ("GET", "/api/v1/parties/p1"):
+                return .init(json: detail)
+            case ("GET", "/api/v1/items/m1/subtitles"):
+                return .init(json: macPartyBurnableSubtitlesJSON)
+            case ("GET", "/api/v1/items/m1/markers"):
+                return .init(json: macPartyLiveExtrasMarkersJSON)
+            case ("GET", "/api/v1/items/m1/trickplay"):
+                return .init(json: macPartyLiveExtrasTrickplayJSON)
+            case ("GET", "/api/v1/parties/p1/events"):
+                return .init(text: "")
+            case ("POST", "/api/v1/parties/p1/control"):
+                return .init(status: 204)
+            default:
+                return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+            }
+        }
+        defer { await stub.invalidate() }
+        let client = try macPartyClient(stub: stub)
+        let player = MacPartyFakePlayer()
+        let model = MacPartyLivePlayerModel(
+            partyId: "p1",
+            client: client,
+            player: player,
+            serviceOverride: MacPartyFakeService(),
+            systemIntegration: nil
+        )
+        defer { model.tearDown() }
+
+        await model.load(viewerId: "u1")
+        try await macPartyWait("party extras and subtitles loaded") {
+            model.markers != nil && model.trickplay != nil
+                && model.subtitleDiscoveryPhase == .loaded
+        }
+        await model.engine.handle(.itemStatus(.readyToPlay, message: nil))
+        await model.engine.handle(.timeMoved(15))
+        #expect(model.sharedTierNames == ["720p", "1080p"])
+        #expect(model.chapters.count == 2)
+        #expect(model.activeChapterIndex == 0)
+        let marker = try #require(model.activeSkipMarker)
+        #expect(marker.kind == "intro")
+        #expect(model.trickplay?.frames.count == 2)
+
+        #expect(model.volumePercent == 70)
+        #expect(model.effectiveVolumePercent == 70)
+        model.setVolumePercent(42)
+        #expect(model.volumePercent == 42)
+        #expect(player.volumeCalls.last == 0.42)
+        model.toggleMute()
+        #expect(model.isMuted)
+        #expect(model.effectiveVolumePercent == 0)
+        #expect(player.volumeCalls.last == 0)
+        model.adjustVolume(by: MacPlayerKeyboardMap.volumeStepPercent)
+        #expect(!model.isMuted)
+        #expect(model.volumePercent == 47)
+        #expect(player.volumeCalls.last == 0.47)
+
+        await model.skipMarker(marker)
+        let skipRequest = try #require(
+            log.requests(path: "/api/v1/parties/p1/control", method: "POST").last
+        )
+        #expect(skipRequest.jsonObject?["action"] as? String == "seek")
+        #expect((skipRequest.jsonObject?["position"] as? NSNumber)?.doubleValue == 30)
+        #expect(model.position == 30)
+        #expect(model.activeSkipMarker == nil)
+
+        let secondChapter = try #require(model.chapters.last)
+        await model.selectChapter(secondChapter)
+        let chapterRequest = try #require(
+            log.requests(path: "/api/v1/parties/p1/control", method: "POST").last
+        )
+        #expect(chapterRequest.jsonObject?["action"] as? String == "seek")
+        #expect((chapterRequest.jsonObject?["position"] as? NSNumber)?.doubleValue == 300)
+        #expect(model.position == 300)
+        #expect(model.activeChapterIndex == 1)
+        #expect(log.count(path: "/api/v1/parties/p1/control", method: "POST") == 2)
+    }
+
+    @Test("party extras 401 expires the shared session without failing playback controls")
+    func partyExtrasUnauthorized() async throws {
+        let log = MacPartyRequestLog()
+        let detail = try macPartyLiveDetailJSON()
+        let stub = MacPartyStubSession { request in
+            log.append(request)
+            let path = request.url?.path ?? ""
+            switch path {
+            case "/api/v1/parties/p1":
+                return .init(json: detail)
+            case "/api/v1/items/m1/subtitles":
+                return .init(json: "[]")
+            case "/api/v1/items/m1/markers":
+                return .init(status: 401, json: #"{"code":"unauthorized","message":"expired"}"#)
+            case "/api/v1/parties/p1/events":
+                return .init(text: "")
+            default:
+                return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+            }
+        }
+        defer { await stub.invalidate() }
+        let client = try macPartyClient(stub: stub)
+        let model = MacPartyLivePlayerModel(
+            partyId: "p1",
+            client: client,
+            player: MacPartyFakePlayer(),
+            serviceOverride: MacPartyFakeService(),
+            systemIntegration: nil
+        )
+        defer { model.tearDown() }
+
+        await model.load(viewerId: "u1")
+        try await macPartyWait("party markers 401 marks auth expired") {
+            model.authExpired
+        }
+        #expect(model.markers == nil)
+        #expect(model.trickplay == nil)
+        #expect(log.count(path: "/api/v1/items/m1/markers") == 1)
+        #expect(log.count(path: "/api/v1/items/m1/trickplay") == 0)
+    }
+
+    @Test("hosted party live chrome exposes volume, mute, full screen, AirPlay and skip marker actions")
+    func hostedPartyLiveChromeControls() async throws {
+        let log = MacPartyRequestLog()
+        let detail = try macPartyLiveDetailJSON(
+            seats: [
+                macPartySeatObject(userId: "u1", displayName: "Ada"),
+                macPartySeatObject(userId: "u-host", displayName: "Nora"),
+            ],
+            transport: macPartyTransportObject(
+                playing: true,
+                positionSeconds: 15,
+                session: macPartySessionObject(id: "s1", startSeconds: 0)
+            )
+        )
+        let stub = MacPartyStubSession { request in
+            log.append(request)
+            let path = request.url?.path ?? ""
+            let method = request.httpMethod ?? "GET"
+            switch (method, path) {
+            case ("GET", "/api/v1/parties/p1"):
+                return .init(json: detail)
+            case ("GET", "/api/v1/items/m1/subtitles"):
+                return .init(json: macPartyBurnableSubtitlesJSON)
+            case ("GET", "/api/v1/items/m1/markers"):
+                return .init(json: macPartyLiveExtrasMarkersJSON)
+            case ("GET", "/api/v1/items/m1/trickplay"):
+                return .init(json: macPartyLiveExtrasTrickplayJSON)
+            case ("GET", "/api/v1/parties/p1/events"):
+                return .init(text: "")
+            case ("POST", "/api/v1/parties/p1/control"):
+                return .init(status: 204)
+            case ("POST", "/api/v1/parties/p1/leave"):
+                return .init(status: 204)
+            default:
+                return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+            }
+        }
+        defer { await stub.invalidate() }
+        let (sessionStore, session) = try macPartyMakeSession(stub: stub)
+        let player = MacPartyFakePlayer()
+        let model = MacPartyLivePlayerModel(
+            partyId: "p1",
+            client: session.client,
+            player: player,
+            serviceOverride: MacPartyFakeService(),
+            systemIntegration: nil
+        )
+        defer { model.tearDown() }
+        let recorder = MacPartyLiveCloseRecorder()
+        let host = MacPartyHost(
+            root: macPartyLivePlayerRoot(
+                session: session,
+                sessionStore: sessionStore,
+                model: model,
+                onClose: { recorder.close(model: model) }
+            ),
+            size: CGSize(width: 1100, height: 760)
+        )
+        defer { host.tearDown() }
+        let strings = AppStrings.forLocale(.en)
+
+        try await macPartyWait("hosted live chrome loaded extras") {
+            model.detail?.itemTitle == "Arrival" && player.installed.count == 1
+                && model.markers != nil && model.trickplay != nil
+                && model.subtitleDiscoveryPhase == .loaded
+        }
+        await model.engine.handle(.itemStatus(.readyToPlay, message: nil))
+        await model.engine.handle(.timeControl(.playing))
+        await model.engine.handle(.timeMoved(15))
+        try await host.settle()
+        let snapshot = host.accessibilitySnapshot()
+        #expect(snapshot.contains(strings.player.volume))
+        #expect(snapshot.contains(strings.player.mute))
+        #expect(snapshot.contains(strings.player.skipIntro))
+        #expect(snapshot.contains(strings.player.airPlay))
+        #expect(snapshot.contains(strings.player.enterFullScreen))
+        #expect(!snapshot.contains(strings.player.pictureInPicture))
+
+        #expect(host.press(label: strings.player.mute))
+        try await macPartyWait("party mute toggles") {
+            model.isMuted && host.accessibilitySnapshot().contains(strings.player.unmute)
+        }
+        #expect(player.volumeCalls.last == 0)
+
+        #expect(host.press(label: strings.player.skipIntro))
+        try await macPartyWait("skip marker posts a room seek") {
+            let request = log.requests(path: "/api/v1/parties/p1/control", method: "POST").last
+            return request?.jsonObject?["action"] as? String == "seek"
+                && (request?.jsonObject?["position"] as? NSNumber)?.doubleValue == 30
+        }
+        #expect(model.position == 30)
+
+        #expect(host.press(label: strings.party.leaveParty))
+        try await macPartyWait("leave confirmation shown from live chrome") {
+            host.accessibilitySnapshot().contains(strings.party.leaveConfirmTitle)
+        }
+        try await host.settle()
+        #expect(host.press(label: strings.party.leave))
+        try await macPartyWait("confirmed leave closes the player") {
+            recorder.closeDeliveries == 1
+        }
+        #expect(recorder.tornDownAtClose)
+    }
+
+    @Test("hosted party settings show shared tiers, chapters and authoritative burn-in tracks")
+    func hostedPartySettingsChaptersAndTiers() async throws {
+        let log = MacPartyRequestLog()
+        let detail = try macPartyLiveDetailJSON(
+            transport: macPartyTransportObject(
+                playing: true,
+                positionSeconds: 15,
+                session: macPartySessionObject(
+                    id: "s1",
+                    startSeconds: 0,
+                    tierNames: ["720p", "1080p"]
+                )
+            )
+        )
+        let stub = MacPartyStubSession { request in
+            log.append(request)
+            let path = request.url?.path ?? ""
+            let method = request.httpMethod ?? "GET"
+            switch (method, path) {
+            case ("GET", "/api/v1/parties/p1"):
+                return .init(json: detail)
+            case ("GET", "/api/v1/items/m1/subtitles"):
+                return .init(json: macPartyBurnableSubtitlesJSON)
+            case ("GET", "/api/v1/items/m1/markers"):
+                return .init(json: macPartyLiveExtrasMarkersJSON)
+            case ("GET", "/api/v1/items/m1/trickplay"):
+                return .init(json: macPartyLiveExtrasTrickplayJSON)
+            case ("GET", "/api/v1/parties/p1/events"):
+                return .init(text: "")
+            case ("POST", "/api/v1/parties/p1/control"):
+                return .init(status: 204)
+            default:
+                return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+            }
+        }
+        defer { await stub.invalidate() }
+        let client = try macPartyClient(stub: stub)
+        let model = MacPartyLivePlayerModel(
+            partyId: "p1",
+            client: client,
+            player: MacPartyFakePlayer(),
+            serviceOverride: MacPartyFakeService(),
+            systemIntegration: nil
+        )
+        defer { model.tearDown() }
+
+        await model.load(viewerId: "u1")
+        try await macPartyWait("party settings extras loaded") {
+            model.markers != nil && model.subtitleDiscoveryPhase == .loaded
+        }
+        await model.engine.handle(.itemStatus(.readyToPlay, message: nil))
+        await model.engine.handle(.timeMoved(15))
+        let strings = AppStrings.forLocale(.en)
+        let host = MacPartyHost(
+            root: MacPartySettingsView(model: model)
+                .environment(\.locale, Locale(identifier: "en"))
+                .marinerThemeContext(.marinerDark)
+                .frame(width: 560, height: 700),
+            size: CGSize(width: 600, height: 720)
+        )
+        defer { host.tearDown() }
+        try await host.settle()
+        let snapshot = host.accessibilitySnapshot()
+        #expect(snapshot.contains(strings.player.chapters))
+        #expect(snapshot.contains("720p"))
+        #expect(snapshot.contains("1080p"))
+        #expect(snapshot.contains("Arabic"))
+        let chapterLabel = "Arrival, \(MediaFormatting.clockText(seconds: 300))"
+        #expect(host.press(label: chapterLabel))
+        try await macPartyWait("party chapter selection posts a room seek") {
+            let request = log.requests(path: "/api/v1/parties/p1/control", method: "POST").last
+            return request?.jsonObject?["action"] as? String == "seek"
+                && (request?.jsonObject?["position"] as? NSNumber)?.doubleValue == 300
+        }
+        #expect(model.position == 300)
+        #expect(model.activeChapterIndex == 1)
+    }
+
+    @Test("hosted party live player routes solo keyboard shortcuts to room controls and local volume")
+    func hostedPartyLiveKeyboardShortcuts() async throws {
+        let log = MacPartyRequestLog()
+        let detail = try macPartyLiveDetailJSON(
+            transport: macPartyTransportObject(
+                playing: true,
+                positionSeconds: 15,
+                session: macPartySessionObject(id: "s1", startSeconds: 0)
+            )
+        )
+        let stub = MacPartyStubSession { request in
+            log.append(request)
+            let path = request.url?.path ?? ""
+            let method = request.httpMethod ?? "GET"
+            switch (method, path) {
+            case ("GET", "/api/v1/parties/p1"):
+                return .init(json: detail)
+            case ("GET", "/api/v1/items/m1/subtitles"):
+                return .init(json: "[]")
+            case ("GET", "/api/v1/items/m1/markers"):
+                return .init(json: macPartyLiveExtrasMarkersJSON)
+            case ("GET", "/api/v1/items/m1/trickplay"):
+                return .init(json: macPartyLiveExtrasTrickplayJSON)
+            case ("GET", "/api/v1/parties/p1/events"):
+                return .init(text: "")
+            case ("POST", "/api/v1/parties/p1/control"):
+                return .init(status: 204)
+            case ("POST", "/api/v1/parties/p1/leave"):
+                return .init(status: 204)
+            default:
+                return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+            }
+        }
+        defer { await stub.invalidate() }
+        let (sessionStore, session) = try macPartyMakeSession(stub: stub)
+        let player = MacPartyFakePlayer()
+        let model = MacPartyLivePlayerModel(
+            partyId: "p1",
+            client: session.client,
+            player: player,
+            serviceOverride: MacPartyFakeService(),
+            systemIntegration: nil
+        )
+        defer { model.tearDown() }
+        let controller = MacPlayerWindowController()
+        let recorder = MacPartyLiveCloseRecorder()
+        let host = MacPartyHost(
+            root: macPartyLivePlayerRoot(
+                session: session,
+                sessionStore: sessionStore,
+                model: model,
+                windowController: controller,
+                onClose: { recorder.close(model: model) }
+            ),
+            size: CGSize(width: 1000, height: 720)
+        )
+        defer { host.tearDown() }
+        let strings = AppStrings.forLocale(.en)
+
+        try await macPartyWait("keyboard party player loaded extras") {
+            model.detail?.itemTitle == "Arrival" && player.installed.count == 1
+                && model.markers != nil && model.subtitleDiscoveryPhase == .loaded
+        }
+        await model.engine.handle(.itemStatus(.readyToPlay, message: nil))
+        await model.engine.handle(.timeControl(.playing))
+        await model.engine.handle(.timeMoved(15))
+        try await host.settle()
+        let window = try #require(controller.window)
+
+        let mute = try macPartyKeyEvent(window: window, keyCode: 46, characters: "m")
+        #expect(controller.handleKeyEvent(mute) == nil)
+        #expect(model.isMuted)
+        #expect(player.volumeCalls.last == 0)
+
+        let skip = try macPartyKeyEvent(window: window, keyCode: 1, characters: "s")
+        #expect(controller.handleKeyEvent(skip) == nil)
+        try await macPartyWait("shortcut s posts the active skip marker seek") {
+            let request = log.requests(path: "/api/v1/parties/p1/control", method: "POST").last
+            return request?.jsonObject?["action"] as? String == "seek"
+                && (request?.jsonObject?["position"] as? NSNumber)?.doubleValue == 30
+        }
+        #expect(model.position == 30)
+
+        let pause = try macPartyKeyEvent(window: window, keyCode: 49, characters: " ")
+        #expect(controller.handleKeyEvent(pause) == nil)
+        try await macPartyWait("space toggles the room playback control") {
+            log.requests(path: "/api/v1/parties/p1/control", method: "POST").last?
+                .jsonObject?["action"] as? String == "pause"
+        }
+
+        #expect(host.press(label: strings.party.leaveParty))
+        try await macPartyWait("keyboard test leave confirmation") {
+            host.accessibilitySnapshot().contains(strings.party.leaveConfirmTitle)
+        }
+        try await host.settle()
+        #expect(host.press(label: strings.party.leave))
+        try await macPartyWait("keyboard test closed") {
+            recorder.closeDeliveries == 1
+        }
     }
 }

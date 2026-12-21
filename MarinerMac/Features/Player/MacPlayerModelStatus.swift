@@ -50,3 +50,87 @@ extension MacPlayerModel {
         )
     }
 }
+
+/// Shared best-effort markers and trickplay loading for solo and party player
+/// models. Optional extras never fail playback; unauthorized responses expire
+/// the shared session, and pending analysis/generation polls through the
+/// model's `PlayerExtrasPoller`.
+@MainActor
+enum MacPlayerItemExtras {
+    /// Returns false when a newer load or teardown superseded this request or
+    /// the response expired authentication, so callers can stop later extras.
+    @discardableResult
+    static func loadMarkers(
+        itemId: String,
+        client: MarinerClient,
+        poller: PlayerExtrasPoller,
+        isCurrent: @escaping @MainActor () -> Bool,
+        onMarkers: @escaping @MainActor (MarkersResponse) -> Void,
+        onUnauthorized: @escaping @MainActor () -> Void
+    ) async -> Bool {
+        guard !Task.isCancelled, isCurrent() else { return false }
+        do {
+            let response = try await client.markers(itemId: itemId)
+            guard !Task.isCancelled, isCurrent() else { return false }
+            onMarkers(response)
+            if response.isAnalysisPending {
+                poller.startMarkerPolling(
+                    itemId: itemId,
+                    client: client,
+                    onMarkers: { updated in
+                        guard !Task.isCancelled, isCurrent() else { return }
+                        onMarkers(updated)
+                    },
+                    onUnauthorized: {
+                        guard !Task.isCancelled, isCurrent() else { return }
+                        onUnauthorized()
+                    }
+                )
+            }
+            return true
+        } catch MarinerError.unauthorized {
+            guard !Task.isCancelled, isCurrent() else { return false }
+            onUnauthorized()
+            return false
+        } catch {
+            // Markers are optional (503 when not configured).
+            return !Task.isCancelled && isCurrent()
+        }
+    }
+
+    static func loadTrickplay(
+        itemId: String,
+        client: MarinerClient,
+        poller: PlayerExtrasPoller,
+        isCurrent: @escaping @MainActor () -> Bool,
+        onManifest: @escaping @MainActor (TrickplayManifest) -> Void,
+        onUnauthorized: @escaping @MainActor () -> Void
+    ) async {
+        guard !Task.isCancelled, isCurrent() else { return }
+        do {
+            let manifest = try await client.trickplayManifest(itemId: itemId)
+            guard !Task.isCancelled, isCurrent() else { return }
+            if let manifest {
+                onManifest(manifest)
+            } else {
+                poller.startTrickplayPolling(
+                    itemId: itemId,
+                    client: client,
+                    onManifest: { manifest in
+                        guard !Task.isCancelled, isCurrent() else { return }
+                        onManifest(manifest)
+                    },
+                    onUnauthorized: {
+                        guard !Task.isCancelled, isCurrent() else { return }
+                        onUnauthorized()
+                    }
+                )
+            }
+        } catch MarinerError.unauthorized {
+            guard !Task.isCancelled, isCurrent() else { return }
+            onUnauthorized()
+        } catch {
+            // Trickplay is optional.
+        }
+    }
+}

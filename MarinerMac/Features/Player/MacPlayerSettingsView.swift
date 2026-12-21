@@ -52,7 +52,13 @@ struct MacPlayerSettingsView: View {
                     }
                     MacPlayerSubtitleSettingsView(model: model, client: client)
                     if !state.chapters.isEmpty {
-                        chaptersSection(state)
+                        MacPlayerChaptersSection(
+                            chapters: state.chapters,
+                            activeIndex: state.activeIndex
+                        ) { chapter in
+                            dismiss()
+                            Task { await model.selectChapter(chapter, state: state) }
+                        }
                     }
                 }
                 .padding(.horizontal, layout.density.screenMargin)
@@ -318,31 +324,40 @@ struct MacPlayerSettingsView: View {
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
-    private func chaptersSection(_ state: MacPlayerModel.ChapterState) -> some View {
+}
+
+/// Shared chapter list for solo and party settings sheets. Selecting a chapter
+/// invokes the caller's authority-aware seek and never infers chapter ends.
+struct MacPlayerChaptersSection: View {
+    @MarinerStrings private var strings
+    let chapters: [MediaMarker]
+    let activeIndex: Int
+    let onSelect: (MediaMarker) -> Void
+
+    @Environment(\.marinerLayout) private var layout
+    @Environment(\.locale) private var locale
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
         VStack(alignment: .leading, spacing: MarinerSpacing.sm) {
             Text(strings.player.chapters)
                 .font(MarinerTypography.heading)
                 .foregroundStyle(MarinerPalette.textFoam)
                 .accessibilityAddTraits(.isHeader)
             LazyVStack(spacing: MarinerSpacing.xs + 2) {
-                ForEach(Array(state.chapters.enumerated()), id: \.offset) { index, chapter in
-                    chapterRow(chapter, index: index, state: state)
+                ForEach(Array(chapters.enumerated()), id: \.offset) { index, chapter in
+                    chapterRow(chapter, index: index)
                 }
             }
         }
     }
 
-    private func chapterRow(
-        _ chapter: MediaMarker,
-        index: Int,
-        state: MacPlayerModel.ChapterState
-    ) -> some View {
-        let active = index == state.activeIndex
+    private func chapterRow(_ chapter: MediaMarker, index: Int) -> some View {
+        let active = index == activeIndex
         let title = chapter.title?.trimmedNonEmpty ?? strings.chapterNumber(index + 1, locale: locale)
         let time = MediaFormatting.clockText(seconds: chapter.startSeconds)
         return Button {
-            dismiss()
-            Task { await model.selectChapter(chapter, state: state) }
+            onSelect(chapter)
         } label: {
             Group {
                 if dynamicTypeSize.isAccessibilitySize {

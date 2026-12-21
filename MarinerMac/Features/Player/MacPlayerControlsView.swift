@@ -1,3 +1,4 @@
+import AVFoundation
 import MarinerKit
 import SwiftUI
 
@@ -38,6 +39,196 @@ enum MacPlayerChromeText {
 
     static func pictureInPictureLabel(isActive: Bool, strings: AppStrings) -> String {
         isActive ? strings.player.exitPictureInPicture : strings.player.pictureInPicture
+    }
+}
+
+/// Circular native full-screen control shared by solo and party players.
+struct MacPlayerFullScreenButton: View {
+    @MarinerStrings private var strings
+    let isFullScreen: Bool
+    let fill: Color
+    let action: () -> Void
+
+    var body: some View {
+        let label = MacPlayerChromeText.fullScreenLabel(isFullScreen: isFullScreen, strings: strings)
+        Button(action: action) {
+            Image(systemName: MacPlayerChromeText.fullScreenSymbolName(isFullScreen: isFullScreen))
+                .font(MarinerTypography.iconBody)
+        }
+        .buttonStyle(MacPlayerChromeIconButtonStyle(fill: fill, size: 44))
+        .accessibilityLabel(label)
+        .help(label)
+    }
+}
+
+/// Circular Picture in Picture control, shown only while AVKit reports an
+/// attached player layer controller.
+struct MacPlayerPictureInPictureButton: View {
+    @MarinerStrings private var strings
+    let isActive: Bool
+    let fill: Color
+    let action: () -> Void
+
+    var body: some View {
+        let label = MacPlayerChromeText.pictureInPictureLabel(isActive: isActive, strings: strings)
+        Button(action: action) {
+            Image(systemName: isActive ? "pip.exit" : "pip.enter")
+                .font(MarinerTypography.iconBody)
+        }
+        .buttonStyle(MacPlayerChromeIconButtonStyle(fill: fill, size: 44))
+        .accessibilityLabel(label)
+        .help(label)
+    }
+}
+
+/// AVKit AirPlay route picker inside the player's circular 44pt hit target.
+struct MacPlayerAirPlayControl: View {
+    @MarinerStrings private var strings
+    let player: AVPlayer?
+    let fill: Color
+
+    var body: some View {
+        ZStack {
+            Circle().fill(fill)
+            MacAirPlayRouteButton(player: player, label: strings.player.airPlay)
+                .frame(width: 44, height: 44)
+        }
+        .frame(width: 44, height: 44)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(strings.player.airPlay)
+        .accessibilityAddTraits(.isButton)
+        .help(strings.player.airPlay)
+    }
+}
+
+/// Local speaker mute and volume slider shared by solo and party playback.
+/// Party volume stays local to this viewer, matching the web player.
+struct MacPlayerVolumeControl: View {
+    @MarinerStrings private var strings
+    let volumePercent: Double
+    let effectiveVolumePercent: Double
+    let isMuted: Bool
+    let fill: Color
+    let onSetVolumePercent: (Double) -> Void
+    let onToggleMute: () -> Void
+    var onInteraction: () -> Void = {}
+
+    private var volumeAccessibilityValue: String {
+        MacPlayerChromeText.volumeValue(strings, percent: effectiveVolumePercent)
+    }
+
+    var body: some View {
+        let muteLabel = MacPlayerChromeText.muteLabel(isMuted: isMuted, strings: strings)
+        HStack(spacing: MarinerSpacing.sm) {
+            Button {
+                onInteraction()
+                onToggleMute()
+            } label: {
+                Image(
+                    systemName: MacPlayerChromeText.volumeSymbolName(
+                        percent: volumePercent,
+                        isMuted: isMuted
+                    )
+                )
+                .font(MarinerTypography.iconBody)
+                .foregroundStyle(MarinerPalette.onMedia)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(muteLabel)
+            .accessibilityValue(volumeAccessibilityValue)
+            .help(muteLabel)
+            Slider(
+                value: Binding(
+                    get: { effectiveVolumePercent },
+                    set: { newValue in
+                        onSetVolumePercent(newValue)
+                        onInteraction()
+                    }
+                ),
+                in: 0...100
+            )
+            .frame(minWidth: 100, idealWidth: 140, maxWidth: 180)
+            .tint(MarinerPalette.onMedia)
+            .accessibilityLabel(MacPlayerChromeText.volumeLabel(strings))
+            .accessibilityValue(volumeAccessibilityValue)
+        }
+        .padding(.horizontal, MarinerSpacing.sm)
+        .padding(.vertical, 6)
+        .background(Capsule().fill(fill))
+        .help(MacPlayerChromeText.volumeLabel(strings))
+    }
+}
+
+/// Timestamp and trickplay frame preview above a player scrubber.
+struct MacPlayerTrickplayPreview: View {
+    let manifest: TrickplayManifest
+    let client: MarinerClient
+    let seconds: Double
+    let loader: MacTrickplaySpriteLoader
+    let fill: Color
+    var onUnauthorized: () -> Void = {}
+
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        let isAccessibilitySize = dynamicTypeSize.isAccessibilitySize
+        HStack(alignment: .bottom, spacing: MarinerSpacing.sm) {
+            MacTrickplayPreviewView(
+                manifest: manifest,
+                client: client,
+                seconds: seconds,
+                loader: loader,
+                onUnauthorized: onUnauthorized
+            )
+            .frame(width: isAccessibilitySize ? 128 : 160, height: isAccessibilitySize ? 72 : 90)
+            .clipShape(RoundedRectangle(cornerRadius: MarinerRadius.small, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: MarinerRadius.small, style: .continuous)
+                    .stroke(MarinerPalette.onMedia.opacity(0.35), lineWidth: 1)
+            )
+            Text(MediaFormatting.clockText(seconds: seconds))
+                .font(MarinerTypography.caption.monospacedDigit())
+                .foregroundStyle(MarinerPalette.onMedia)
+                .padding(.horizontal, MarinerSpacing.sm)
+                .padding(.vertical, MarinerSpacing.xs)
+                .background(Capsule().fill(fill))
+                .accessibilityHidden(true)
+            Spacer(minLength: 0)
+        }
+    }
+}
+
+/// Skip intro/credits pill shared by solo and party players.
+struct MacPlayerSkipMarkerPill: View {
+    @MarinerStrings private var strings
+    let marker: MediaMarker
+    let fill: Color
+    let action: () -> Void
+
+    private var label: String {
+        marker.kind == "intro" ? strings.player.skipIntro : strings.player.skipCredits
+    }
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Text(label)
+                Image(systemName: "forward.end.fill")
+                    .font(MarinerTypography.caption)
+            }
+            .font(MarinerTypography.footnoteSemibold)
+            .foregroundStyle(MarinerPalette.onMedia)
+            .padding(.horizontal, MarinerSpacing.compact)
+            .frame(minHeight: 44)
+            .background(Capsule().fill(fill))
+            .overlay(
+                Capsule().stroke(MarinerPalette.onMedia.opacity(0.35), lineWidth: 1)
+            )
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
     }
 }
 
@@ -98,32 +289,6 @@ struct MacPlayerControlsView: View {
 
     private var displayedSeconds: Double {
         scrubValue ?? model.position
-    }
-
-    private var volumeSymbolName: String {
-        MacPlayerChromeText.volumeSymbolName(
-            percent: model.volumePercent,
-            isMuted: model.isMuted
-        )
-    }
-
-    private var volumeAccessibilityValue: String {
-        MacPlayerChromeText.volumeValue(strings, percent: model.effectiveVolumePercent)
-    }
-
-    private var muteLabel: String {
-        MacPlayerChromeText.muteLabel(isMuted: model.isMuted, strings: strings)
-    }
-
-    private var fullScreenLabel: String {
-        MacPlayerChromeText.fullScreenLabel(isFullScreen: isFullScreen, strings: strings)
-    }
-
-    private var pictureInPictureLabel: String {
-        MacPlayerChromeText.pictureInPictureLabel(
-            isActive: isPictureInPictureActive,
-            strings: strings
-        )
     }
 
     var body: some View {
@@ -247,16 +412,10 @@ struct MacPlayerControlsView: View {
                 modeCapsule(modeLabel)
             }
             if canShowFullScreen {
-                Button {
+                MacPlayerFullScreenButton(isFullScreen: isFullScreen, fill: controlFill) {
                     noteInteraction()
                     onToggleFullScreen()
-                } label: {
-                    Image(systemName: MacPlayerChromeText.fullScreenSymbolName(isFullScreen: isFullScreen))
-                        .font(MarinerTypography.iconBody)
                 }
-                .buttonStyle(MacPlayerChromeIconButtonStyle(fill: controlFill, size: 44))
-                .accessibilityLabel(fullScreenLabel)
-                .help(fullScreenLabel)
             }
             if hasSettings {
                 Button {
@@ -288,7 +447,14 @@ struct MacPlayerControlsView: View {
     private var bottomBar: some View {
         VStack(spacing: 10) {
             if let manifest = model.trickplay, let scrubValue {
-                trickplayPreview(manifest: manifest, seconds: scrubValue)
+                MacPlayerTrickplayPreview(
+                    manifest: manifest,
+                    client: client,
+                    seconds: scrubValue,
+                    loader: trickplayLoader,
+                    fill: controlFill,
+                    onUnauthorized: { model.markAuthExpired() }
+                )
             }
             Slider(
                 value: Binding(
@@ -348,32 +514,6 @@ struct MacPlayerControlsView: View {
         .padding(.top, layout.density.detailSpacing)
     }
 
-    private func trickplayPreview(manifest: TrickplayManifest, seconds: Double) -> some View {
-        HStack(alignment: .bottom, spacing: MarinerSpacing.sm) {
-            MacTrickplayPreviewView(
-                manifest: manifest,
-                client: client,
-                seconds: seconds,
-                loader: trickplayLoader,
-                onUnauthorized: { model.markAuthExpired() }
-            )
-            .frame(width: isAccessibilitySize ? 128 : 160, height: isAccessibilitySize ? 72 : 90)
-            .clipShape(RoundedRectangle(cornerRadius: MarinerRadius.small, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: MarinerRadius.small, style: .continuous)
-                    .stroke(MarinerPalette.onMedia.opacity(0.35), lineWidth: 1)
-            )
-            Text(MediaFormatting.clockText(seconds: seconds))
-                .font(MarinerTypography.caption.monospacedDigit())
-                .foregroundStyle(MarinerPalette.onMedia)
-                .padding(.horizontal, MarinerSpacing.sm)
-                .padding(.vertical, MarinerSpacing.xs)
-                .background(Capsule().fill(controlFill))
-                .accessibilityHidden(true)
-            Spacer(minLength: 0)
-        }
-    }
-
     private var primaryTransportControls: some View {
         HStack(spacing: MarinerSpacing.sm) {
             transportButton(
@@ -407,71 +547,30 @@ struct MacPlayerControlsView: View {
             }
             Spacer(minLength: MarinerSpacing.sm)
             if showsPictureInPicture {
-                Button {
+                MacPlayerPictureInPictureButton(
+                    isActive: isPictureInPictureActive,
+                    fill: controlFill
+                ) {
                     noteInteraction()
                     onTogglePictureInPicture()
-                } label: {
-                    Image(systemName: isPictureInPictureActive ? "pip.exit" : "pip.enter")
-                        .font(MarinerTypography.iconBody)
                 }
-                .buttonStyle(MacPlayerChromeIconButtonStyle(fill: controlFill, size: 44))
-                .accessibilityLabel(pictureInPictureLabel)
-                .help(pictureInPictureLabel)
             }
             if supportsAirPlay {
-                airPlayControl
+                MacPlayerAirPlayControl(player: model.avPlayer, fill: controlFill)
             }
         }
-    }
-
-    private var airPlayControl: some View {
-        ZStack {
-            Circle().fill(controlFill)
-            MacAirPlayRouteButton(player: model.avPlayer, label: strings.player.airPlay)
-                .frame(width: 44, height: 44)
-        }
-        .frame(width: 44, height: 44)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(strings.player.airPlay)
-        .accessibilityAddTraits(.isButton)
-        .help(strings.player.airPlay)
     }
 
     private var volumeControl: some View {
-        HStack(spacing: MarinerSpacing.sm) {
-            Button {
-                noteInteraction()
-                model.toggleMute()
-            } label: {
-                Image(systemName: volumeSymbolName)
-                    .font(MarinerTypography.iconBody)
-                    .foregroundStyle(MarinerPalette.onMedia)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(muteLabel)
-            .accessibilityValue(volumeAccessibilityValue)
-            .help(muteLabel)
-            Slider(
-                value: Binding(
-                    get: { model.effectiveVolumePercent },
-                    set: { newValue in
-                        model.setVolumePercent(newValue)
-                        noteInteraction()
-                    }
-                ),
-                in: 0...100
-            )
-            .frame(minWidth: 100, idealWidth: 140, maxWidth: 180)
-            .tint(MarinerPalette.onMedia)
-            .accessibilityLabel(MacPlayerChromeText.volumeLabel(strings))
-            .accessibilityValue(volumeAccessibilityValue)
-        }
-        .padding(.horizontal, MarinerSpacing.sm)
-        .padding(.vertical, 6)
-        .background(Capsule().fill(controlFill))
-        .help(MacPlayerChromeText.volumeLabel(strings))
+        MacPlayerVolumeControl(
+            volumePercent: model.volumePercent,
+            effectiveVolumePercent: model.effectiveVolumePercent,
+            isMuted: model.isMuted,
+            fill: controlFill,
+            onSetVolumePercent: { model.setVolumePercent($0) },
+            onToggleMute: { model.toggleMute() },
+            onInteraction: { noteInteraction() }
+        )
     }
 
     @ViewBuilder
