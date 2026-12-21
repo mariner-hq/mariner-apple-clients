@@ -3,6 +3,7 @@ import CoreGraphics
 import Foundation
 import ImageIO
 import MarinerKit
+import Observation
 import SwiftUI
 import Testing
 @testable import MarinerMac
@@ -745,6 +746,7 @@ struct MacHomeTests {
         #expect(standard.targetHeight == 44)
         #expect(standard.spotlightTextMaxWidth <= standard.contentWidth)
         #expect(abs(standard.cardAspectRatio - 2.0 / 3.0) < 0.0001)
+        #expect(standard.posterRendition == .poster)
         #expect(!standard.stacksTogether)
         #expect(
             MacHomeLayoutMetrics.togetherColumnWidthRange.contains(standard.togetherColumnWidth)
@@ -803,6 +805,7 @@ struct MacHomeTests {
         #expect(largeType.stageArtHeight >= standard.stageArtHeight)
         #expect(largeType.cardWidth > standard.cardWidth)
         #expect(largeType.wideCardWidth > standard.wideCardWidth)
+        #expect(largeType.posterRendition == .card)
 
         let flat = MacHomeLayoutMetrics(
             viewport: CGSize(width: 1440, height: 900),
@@ -888,6 +891,7 @@ struct MacHomeTests {
         #expect(landscape.usesLandscapeCards)
         #expect(landscape.cardWidth == landscape.wideCardWidth)
         #expect(abs(landscape.cardAspectRatio - 16.0 / 9.0) < 0.0001)
+        #expect(landscape.posterRendition == .card)
     }
 
     @Test("Home and artwork expose the shell-facing initializers with exact labels")
@@ -1506,10 +1510,9 @@ struct MacHomeTests {
 
         let view = MacArtwork(client: client, path: path, loader: loader)
             .frame(width: 32, height: 48)
+            .background(MarinerPalette.background)
             .marinerThemeContext(.marinerDark)
-        let renderer = ImageRenderer(content: view)
-        renderer.scale = 1
-        let image = try #require(renderer.cgImage)
+        let image = try macTestRenderImage(view)
         #expect(image.width == 32)
         #expect(image.height == 48)
         let rep = NSBitmapImageRep(cgImage: image)
@@ -1700,4 +1703,265 @@ struct MacHomeTests {
         #expect(images.1 != nil)
         #expect(images.2 != nil)
     }
+
+    @Test("artwork renditions cap thumbnail, poster, card and backdrop decoding")
+    func artworkRenditionCeilings() async throws {
+        #expect(MacArtworkRendition.thumbnail.maxPixel == 192)
+        #expect(MacArtworkRendition.poster.maxPixel == 560)
+        #expect(MacArtworkRendition.card.maxPixel == 800)
+        #expect(MacArtworkRendition.backdrop.maxPixel == 1920)
+
+        let namespace = UUID()
+        let loader = MacArtworkLoader(namespace: namespace, waitForRetry: { _ in })
+        let data = pngData(width: 1200, height: 1800)
+        let thumbnailKey = MacArtworkKey(
+            namespace: namespace,
+            path: "/rendition/poster",
+            rendition: .thumbnail
+        )
+        let thumbnail = try #require(await loader.image(for: thumbnailKey) { data })
+        #expect(max(thumbnail.width, thumbnail.height) == 192)
+        let posterKey = MacArtworkKey(
+            namespace: namespace,
+            path: "/rendition/poster",
+            rendition: .poster
+        )
+        let poster = try #require(await loader.image(for: posterKey) { data })
+        #expect(max(poster.width, poster.height) == 560)
+    }
+
+    @Test("Home snapshot exposes its spotlight selection for the Together composition")
+    func snapshotExposesSpotlightSelection() {
+        let resume = movie("resume", position: 30, duration: 300)
+        let resumeFeed = feed(
+            continueWatching: [resume, movie("other", position: 10, duration: 100)],
+            upNext: [episode("next")]
+        )
+        let resumeSnapshot = snapshot(resumeFeed, date: dayOne)
+        #expect(resumeSnapshot.selection == .resume(resume))
+        #expect(resumeSnapshot.selection == resumeFeed.videoFeed.spotlight(at: dayOne))
+        #expect(resumeSnapshot.spotlight?.id == "resume")
+        let hidden = snapshot(resumeFeed, date: dayOne, showsSpotlight: false)
+        #expect(hidden.spotlight == nil)
+        #expect(hidden.selection == resumeFeed.videoFeed.spotlight(at: dayOne))
+
+        let featuredFeed = feed(featured: [
+            .movie(movie("film-a")),
+            .movie(movie("film-b")),
+        ])
+        let dayZeroSnapshot = snapshot(featuredFeed, date: dayZero)
+        let dayOneSnapshot = snapshot(featuredFeed, date: dayOne)
+        #expect(dayZeroSnapshot.selection == featuredFeed.videoFeed.spotlight(at: dayZero))
+        #expect(dayOneSnapshot.selection == featuredFeed.videoFeed.spotlight(at: dayOne))
+        #expect(dayZeroSnapshot.selection != dayOneSnapshot.selection)
+    }
+
+    @Test("artwork layer renders fit letterboxing and fill cropping upright")
+    func artworkLayerContentModes() async throws {
+        let data = try macHomeAsymmetricImageData()
+        let client = MarinerClient(baseURL: try #require(URL(string: "http://mariner.test:7797")))
+        let loader = MacArtworkLoader(namespace: client.cacheNamespace, waitForRetry: { _ in })
+        let path = "/synthetic/asymmetric.png"
+        let key = MacArtworkKey(namespace: client.cacheNamespace, path: path, rendition: .card)
+        let loaded = try #require(await loader.image(for: key) { data })
+        #expect(loaded.width == 160)
+        #expect(loaded.height == 90)
+
+        func render(_ mode: MacArtworkContentMode) throws -> NSBitmapImageRep {
+            let view = MacArtwork(client: client, path: path, contentMode: mode, loader: loader)
+                .frame(width: 200, height: 200)
+                .background(MarinerPalette.background)
+                .marinerThemeContext(.marinerDark)
+            return NSBitmapImageRep(cgImage: try macTestRenderImage(view))
+        }
+
+        func color(
+            _ rep: NSBitmapImageRep,
+            _ x: Int,
+            _ y: Int
+        ) throws -> (red: CGFloat, green: CGFloat, blue: CGFloat) {
+            let color = try #require(rep.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB))
+            return (color.redComponent, color.greenComponent, color.blueComponent)
+        }
+
+        let fit = try render(.fit)
+        let fitLeft = try color(fit, 12, 100)
+        #expect(fitLeft.red > 0.7 && fitLeft.green < 0.35 && fitLeft.blue < 0.35)
+        let fitCenter = try color(fit, 100, 100)
+        #expect(fitCenter.green > 0.6 && fitCenter.red < 0.4 && fitCenter.blue < 0.5)
+        let fitRight = try color(fit, 188, 100)
+        #expect(fitRight.blue > 0.6 && fitRight.red < 0.4 && fitRight.green < 0.5)
+        let fitTop = try color(fit, 100, 8)
+        #expect(fitTop.green < 0.4 && fitTop.red < 0.4)
+        let fitBottom = try color(fit, 100, 192)
+        #expect(fitBottom.green < 0.4 && fitBottom.red < 0.4)
+
+        let fill = try render(.fill)
+        let fillCenter = try color(fill, 100, 100)
+        #expect(fillCenter.green > 0.6 && fillCenter.red < 0.4 && fillCenter.blue < 0.5)
+        let fillTop = try color(fill, 100, 8)
+        #expect(fillTop.green > 0.6 && fillTop.red < 0.4 && fillTop.blue < 0.5)
+        let fillBottom = try color(fill, 100, 192)
+        #expect(fillBottom.red > 0.7 && fillBottom.green > 0.7 && fillBottom.blue < 0.4)
+    }
+
+    @Test("changing artwork path releases the previous decoded image")
+    func artworkPathChangeReleasesPreviousImage() async throws {
+        let data = pngData(width: 16, height: 24)
+        let stub = MacPartyStubSession { request in
+            if request.url?.path.hasPrefix("/api/v1/items/") == true {
+                return .init(headers: ["Content-Type": "image/png"], body: data)
+            }
+            return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+        }
+        defer { await stub.invalidate() }
+        let (_, session) = try macPartyMakeSession(stub: stub)
+        let probe = MacHomeArtworkProbe()
+        let loader = MacArtworkLoader(
+            namespace: session.client.cacheNamespace,
+            cacheCostLimit: 1,
+            decoder: MacHomeProbeDecoder(
+                probe: probe,
+                inner: MacArtworkDecoder(
+                    maxSourcePixels: MacArtworkLoader.defaultMaxDecodedPixels
+                )
+            ),
+            waitForRetry: { _ in }
+        )
+        let model = MacHomeArtworkPathModel(
+            client: session.client,
+            path: "/api/v1/items/first/images/poster"
+        )
+        let host = MacPartyHost(
+            root: MacHomeArtworkPathView(loader: loader, model: model),
+            size: CGSize(width: 80, height: 120)
+        )
+        defer { host.tearDown() }
+        try await macPartyWait("first artwork decoded", timeout: .seconds(5)) {
+            probe.decodeCount >= 1
+                && loader.activeLoadCount == 0
+                && loader.queuedLoadCount == 0
+        }
+        try await host.settle()
+        #expect(probe.liveImageCount == 1)
+
+        model.path = "/api/v1/items/second/images/poster"
+        try await macPartyWait("second artwork decoded", timeout: .seconds(5)) {
+            probe.decodeCount >= 2
+                && loader.activeLoadCount == 0
+                && loader.queuedLoadCount == 0
+        }
+        try await host.settle()
+        try await macPartyWait("previous artwork image released", timeout: .seconds(2)) {
+            probe.liveImageCount <= 1
+        }
+        #expect(probe.liveImageCount == 1)
+
+        let nextClient = MarinerClient(
+            baseURL: try #require(URL(string: macPartyBaseURLString)),
+            token: "second-token",
+            deviceToken: nil,
+            session: stub.session
+        )
+        loader.setSession(nextClient.cacheNamespace)
+        model.client = nextClient
+        model.path = "/api/v1/items/first/images/poster"
+        try await macPartyWait("account artwork decoded", timeout: .seconds(5)) {
+            probe.decodeCount >= 3
+                && loader.activeLoadCount == 0
+                && loader.queuedLoadCount == 0
+        }
+        try await host.settle()
+        try await macPartyWait("previous account artwork image released", timeout: .seconds(2)) {
+            probe.liveImageCount <= 1
+        }
+        #expect(probe.liveImageCount == 1)
+    }
+}
+
+@MainActor
+@Observable
+private final class MacHomeArtworkPathModel {
+    var client: MarinerClient
+    var path: String?
+
+    init(client: MarinerClient, path: String?) {
+        self.client = client
+        self.path = path
+    }
+}
+
+private struct MacHomeArtworkPathView: View {
+    let loader: MacArtworkLoader
+    @Bindable var model: MacHomeArtworkPathModel
+
+    var body: some View {
+        MacArtwork(client: model.client, path: model.path, loader: loader)
+            .frame(width: 80, height: 120)
+    }
+}
+
+private final class MacHomeArtworkProbe: @unchecked Sendable {
+    private struct WeakImage {
+        weak var value: CGImage?
+    }
+
+    private let lock = NSLock()
+    private var decoded = 0
+    private var images: [WeakImage] = []
+
+    func record(_ image: CGImage?) {
+        lock.withLock {
+            decoded += 1
+            if let image { images.append(WeakImage(value: image)) }
+        }
+    }
+
+    var decodeCount: Int { lock.withLock { decoded } }
+    var liveImageCount: Int { lock.withLock { images.filter { $0.value != nil }.count } }
+}
+
+private struct MacHomeProbeDecoder: MacArtworkDecoding {
+    let probe: MacHomeArtworkProbe
+    let inner: MacArtworkDecoder
+
+    func decode(_ data: Data, rendition: MacArtworkRendition) async -> MacDecodedArtwork? {
+        let result = await inner.decode(data, rendition: rendition)
+        probe.record(result?.image)
+        return result
+    }
+}
+
+private func macHomeAsymmetricImageData() throws -> Data {
+    let width = 160
+    let height = 90
+    let context = try #require(CGContext(
+        data: nil,
+        width: width,
+        height: height,
+        bitsPerComponent: 8,
+        bytesPerRow: width * 4,
+        space: CGColorSpaceCreateDeviceRGB(),
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+    ))
+    let bounds = CGRect(x: 0, y: 0, width: width, height: height)
+    context.setFillColor(CGColor(red: 0.1, green: 0.8, blue: 0.2, alpha: 1))
+    context.fill(bounds)
+    context.setFillColor(CGColor(red: 0.95, green: 0.1, blue: 0.1, alpha: 1))
+    context.fill(CGRect(x: 0, y: 0, width: 20, height: height))
+    context.setFillColor(CGColor(red: 0.1, green: 0.2, blue: 0.95, alpha: 1))
+    context.fill(CGRect(x: width - 20, y: 0, width: 20, height: height))
+    context.setFillColor(CGColor(red: 0.95, green: 0.9, blue: 0.1, alpha: 1))
+    context.fill(CGRect(x: 20, y: 0, width: width - 40, height: 10))
+    let image = try #require(context.makeImage())
+    let data = NSMutableData()
+    let destination = try #require(CGImageDestinationCreateWithData(
+        data,
+        "public.png" as CFString,
+        1,
+        nil
+    ))
+    CGImageDestinationAddImage(destination, image, nil)
+    #expect(CGImageDestinationFinalize(destination))
+    return data as Data
 }

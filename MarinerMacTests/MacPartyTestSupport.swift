@@ -141,6 +141,16 @@ final class MacPartyURLProtocol: URLProtocol {
             headers = [:]
             body = Data()
         }
+
+        init(
+            status: Int = 200,
+            headers: [String: String] = ["Content-Type": "application/octet-stream"],
+            body: Data
+        ) {
+            self.status = status
+            self.headers = headers
+            self.body = body
+        }
     }
 
     typealias Handler = @Sendable (URLRequest) throws -> Response
@@ -875,6 +885,39 @@ final class MacPartyHost<Content: View> {
     func settle() async throws {
         try await Task.sleep(for: .milliseconds(120))
         layout()
+    }
+
+    func scrollViews() -> [NSScrollView] {
+        var found: [NSScrollView] = []
+        func visit(_ view: NSView) {
+            if let scroll = view as? NSScrollView {
+                found.append(scroll)
+            }
+            for subview in view.subviews {
+                visit(subview)
+            }
+        }
+        visit(hosting)
+        return found
+    }
+
+    /// Scrolls the tallest vertical scroll view to a fraction of its range
+    /// (0 = top, 1 = bottom), preserving direction for flipped document views.
+    @discardableResult
+    func scrollVertically(toFraction fraction: CGFloat) -> Bool {
+        let vertical = scrollViews()
+            .filter { ($0.documentView?.frame.height ?? 0) > $0.contentView.bounds.height + 20 }
+            .max { ($0.documentView?.frame.height ?? 0) < ($1.documentView?.frame.height ?? 0) }
+        guard let vertical, let document = vertical.documentView else { return false }
+        let maxOffset = max(0, document.frame.height - vertical.contentView.bounds.height)
+        let clamped = min(max(fraction, 0), 1)
+        let offset = maxOffset * clamped
+        let target = document.isFlipped ? offset : maxOffset - offset
+        let clip = vertical.contentView
+        clip.scroll(to: NSPoint(x: clip.bounds.origin.x, y: target))
+        vertical.reflectScrolledClipView(clip)
+        layout()
+        return true
     }
 
     private func applicationWindow() -> AXUIElement? {

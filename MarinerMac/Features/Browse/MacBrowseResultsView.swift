@@ -275,7 +275,7 @@ private struct MacBrowseResultListRow: View {
                 .fill(MarinerPalette.surfaceContainerHigh)
                 .frame(width: 56, height: thumbnailHeight)
                 .overlay {
-                    MacArtwork(client: client, path: data.artPath)
+                    MacArtwork(client: client, path: data.artPath, rendition: .thumbnail)
                 }
                 .clipped()
                 .clipShape(RoundedRectangle(cornerRadius: MarinerRadius.tiny, style: .continuous))

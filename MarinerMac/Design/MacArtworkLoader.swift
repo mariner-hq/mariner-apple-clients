@@ -8,11 +8,15 @@ import SwiftUI
 /// Downsample targets for macOS artwork. Cards and rails decode at a smaller
 /// ceiling than cinematic backdrops, mirroring the shared iOS pipeline.
 enum MacArtworkRendition: String, Sendable, Hashable, CaseIterable {
+    case thumbnail
+    case poster
     case card
     case backdrop
 
     var maxPixel: Int? {
         switch self {
+        case .thumbnail: 192
+        case .poster: 560
         case .card: 800
         case .backdrop: 1920
         }
@@ -81,7 +85,7 @@ private enum MacArtworkPriority: Int, Sendable, Comparable {
     static func defaultPriority(for rendition: MacArtworkRendition) -> MacArtworkPriority {
         switch rendition {
         case .backdrop: .high
-        case .card: .normal
+        case .thumbnail, .poster, .card: .normal
         }
     }
 
