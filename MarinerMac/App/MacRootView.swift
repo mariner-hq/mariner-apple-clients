@@ -87,9 +87,11 @@ struct MacRootView: View {
         let route = playerRoute
         let sessionID = active.id
         let play: @MainActor @Sendable (MediaItem) -> Void = { item in
+            guard session.currentSession?.id == sessionID, route.presentation == nil else { return }
             route.play(item, sessionID: sessionID)
         }
         let playOffline: @MainActor @Sendable (String, String) -> Void = { itemId, downloadID in
+            guard session.currentSession?.id == sessionID, route.presentation == nil else { return }
             route.playOffline(itemId: itemId, downloadID: downloadID, sessionID: sessionID)
         }
         return MacLibraryShell(session: active)

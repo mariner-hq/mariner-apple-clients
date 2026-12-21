@@ -199,9 +199,10 @@ private actor LoadCounter {
 private actor ArtworkGate {
     private var waiters: [String: CheckedContinuation<Void, Never>] = [:]
 
-    func wait(_ name: String) async {
+    func wait(_ name: String, started: AsyncStream<String>.Continuation) async {
         await withCheckedContinuation { continuation in
             waiters[name] = continuation
+            started.yield(name)
         }
     }
 
@@ -1080,8 +1081,8 @@ struct MacHomeTests {
         #expect(result == nil)
         release.continuation.yield(())
         release.continuation.finish()
-        for _ in 0..<20 {
-            if loader.activeLoadCount == 0 { break }
+        let deadline = ContinuousClock.now.advanced(by: .seconds(3))
+        while loader.activeLoadCount > 0, ContinuousClock.now < deadline {
             await Task.yield()
         }
         #expect(loader.activeLoadCount == 0)
@@ -1162,10 +1163,14 @@ struct MacHomeTests {
     @Test("artwork loader bounds concurrent loads and starts queued work as slots free")
     func artworkLoaderConcurrencyWindow() async throws {
         let namespace = UUID()
+        let enqueued = AsyncStream<Void>.makeStream()
         let loader = MacArtworkLoader(
             namespace: namespace,
             maxConcurrentLoads: 2,
-            waitForRetry: { _ in }
+            waitForRetry: { _ in },
+            onWaiterCountChange: { _, count in
+                if count == 1 { enqueued.continuation.yield(()) }
+            }
         )
         let data = pngData(width: 4, height: 4)
         let gate = ArtworkGate()
@@ -1175,12 +1180,13 @@ struct MacHomeTests {
             let key = MacArtworkKey(namespace: namespace, path: "/\(name)")
             return Task {
                 await loader.image(for: key) {
-                    started.continuation.yield(name)
-                    await gate.wait(name)
+                    await gate.wait(name, started: started.continuation)
                     return data
                 }
             }
         }
+        for await _ in enqueued.stream.prefix(tasks.count) {}
+        enqueued.continuation.finish()
         var iterator = started.stream.makeAsyncIterator()
         let first = try #require(await iterator.next())
         let second = try #require(await iterator.next())
