@@ -365,6 +365,9 @@ The final launch checks actual username field height growth at Accessibility XL;
 visual clipping still needs manual review. Manual VoiceOver traversal,
 contrast, large text and physical-device interaction still need review.
 
+The PIN recovery journey checks the corrected input and waits for the
+Unlock button to settle after number-pad animation before tapping it.
+
 ## Local device signing
 
 1. Sign in with your Apple Account in Xcode > Settings > Accounts.

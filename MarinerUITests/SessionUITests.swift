@@ -1166,9 +1166,22 @@ final class SessionUITests: XCTestCase {
         let retryField = retryAlert.textFields["Parental PIN"]
         requireElement(retryField)
         retryField.tap()
-        retryField.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 4))
-        retryField.typeText("4321")
-        retryAlert.buttons["Unlock"].tap()
+        retryField.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 4) + "4321")
+        XCTAssertEqual(retryField.value as? String, "4321")
+        let retryUnlock = retryAlert.buttons["Unlock"]
+        // The number pad can move the alert while XCTest is dispatching a tap.
+        var previousFrame = CGRect.zero
+        var stableSince = ContinuousClock.now
+        waitUntil {
+            let frame = retryUnlock.frame
+            if frame != previousFrame || !retryUnlock.isHittable {
+                previousFrame = frame
+                stableSince = .now
+                return false
+            }
+            return stableSince.duration(to: .now) >= .milliseconds(800)
+        }
+        retryUnlock.tap()
         requireElement(app.staticTexts["Restricted content unlocked for this session."])
         XCTAssertTrue(tabButtons(app)["Account"].firstMatch.isSelected)
         capture("PIN Unlocked")
