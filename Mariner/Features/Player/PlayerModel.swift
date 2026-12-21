@@ -117,6 +117,10 @@ final class PlayerModel {
     var duration: Double { engine.duration }
     var isPlaying: Bool { engine.isPlaying }
     var isBuffering: Bool { engine.isBuffering }
+    private(set) var volumePercent: Double = 70
+    private(set) var isMuted = false
+    private(set) var hasStartedPlayback = false
+    var effectiveVolumePercent: Double { isMuted ? 0 : volumePercent }
     var authExpired: Bool { engine.authExpired }
     var chapters: [MediaMarker] { markers?.chapters ?? [] }
     var chapterState: ChapterState {
@@ -192,6 +196,8 @@ final class PlayerModel {
             settings = PlaybackPreferences(
                 response: preferencesResponse ?? PreferencesResponse(preferences: [])
             )
+            volumePercent = Double(settings.defaultVolume)
+            applyVolume()
             primaryAudioLanguage = technical.primaryAudioLanguage
             item = loadedItem
             configureSystemIntegration()
@@ -220,7 +226,7 @@ final class PlayerModel {
                 itemId: itemId,
                 resume: decision.startPosition,
                 knownDuration: knownDuration,
-                volume: Float(settings.defaultVolume) / 100
+                volume: nil
             )
             guard isCurrent(generation) else { return }
             subtitleSession.allowsImageBurnInSelection = engine.sourceKind == .hls
@@ -258,6 +264,10 @@ final class PlayerModel {
         resumePromptPosition = nil
         didFinish = false
         unavailableMessage = nil
+        volumePercent = 70
+        isMuted = false
+        applyVolume()
+        hasStartedPlayback = false
         pendingStartPlan = nil
         pendingStartClient = nil
         pendingStartDuration = 0
@@ -317,7 +327,7 @@ final class PlayerModel {
                 itemId: itemId,
                 resume: resume,
                 knownDuration: knownDuration,
-                volume: Float(settings.defaultVolume) / 100
+                volume: nil
             )
             guard isCurrent(generation) else { return }
             subtitleSession.allowsImageBurnInSelection = engine.sourceKind == .hls
@@ -421,6 +431,8 @@ final class PlayerModel {
     ) async {
         guard await prepare(itemId: item.id) != nil else { return }
         settings = PlaybackPreferences()
+        volumePercent = Double(settings.defaultVolume)
+        applyVolume()
         let resolvedCopy: OfflinePlaybackCopy?
         if let copy, let resumeStore {
             guard let current = resumeStore.currentLocalCopy(matching: copy) else {
@@ -475,7 +487,7 @@ final class PlayerModel {
     private func startOfflinePlayback(context: OfflineContext, resume: Double) async {
         await engine.startOffline(
             url: context.localURL,
-            volume: Float(settings.defaultVolume) / 100,
+            volume: nil,
             resume: resume,
             knownDuration: context.knownDuration,
             saveProgress: offlineProgressHandler(context: context)
@@ -512,6 +524,7 @@ final class PlayerModel {
         nextUp = nil
         resumePromptPosition = nil
         didFinish = false
+        hasStartedPlayback = false
         pendingStartPlan = nil
         pendingStartClient = nil
         pendingStartDuration = 0
@@ -539,47 +552,36 @@ final class PlayerModel {
         return task
     }
 
+    // MARK: - Local volume
+
+    /// Sets the local player volume in preference percent units (0...100) on
+    /// the existing playback player so it survives direct/HLS fallback and HLS
+    /// window restarts without extra requests. Volume stays device-local.
+    func setVolumePercent(_ percent: Double) {
+        let clamped = min(100, max(0, percent.isFinite ? percent : 0))
+        volumePercent = clamped
+        isMuted = false
+        applyVolume()
+    }
+
+    func adjustVolume(by delta: Double) {
+        setVolumePercent(volumePercent + delta)
+    }
+
+    func toggleMute() {
+        isMuted.toggle()
+        applyVolume()
+    }
+
+    private func applyVolume() {
+        playbackPlayer.setVolume(Float((isMuted ? 0 : volumePercent) / 100))
+    }
+
     // MARK: - Transport
-
-    func togglePlayback() {
-        engine.togglePlayback()
-    }
-
-    func skip(by seconds: Double) async {
-        await seek(to: position + seconds)
-    }
-
-    func skipMarker(_ marker: MediaMarker) async {
-        guard let end = marker.endSeconds else { return }
-        await seek(to: end)
-    }
-
-    /// Jumps to a chapter's start through the engine's content timeline, so
-    /// HLS window restarts and rate preservation stay in one place. Chapter
-    /// ends are never used or inferred for seeking. A selection captured for
-    /// an earlier item or load generation (for example after autoplay advances)
-    /// is ignored instead of seeking the replacement item.
-    func selectChapter(_ chapter: MediaMarker, state: ChapterState) async {
-        guard isCurrent(state.generation),
-              state.itemID == itemId,
-              chapters.contains(chapter)
-        else { return }
-        await seek(to: chapter.startSeconds)
-    }
 
     /// Single marker publication point for extras loading and polling.
     func updateMarkers(_ response: MarkersResponse) {
         markers = response
-    }
-
-    @discardableResult
-    func setPlaybackRate(_ rate: Double) -> Bool {
-        engine.setPlaybackRate(rate)
-    }
-
-    @discardableResult
-    func setQualityCap(_ cap: PlaybackQualityCap?) -> Bool {
-        engine.setQualityCap(cap)
     }
 
     private func clearOffer() {
@@ -622,30 +624,6 @@ final class PlayerModel {
         }
     }
 
-    @discardableResult
-    func setSubtitleSyncOffset(_ seconds: Double) -> Double {
-        subtitleSession.setSyncOffset(seconds)
-        return subtitleSession.syncOffset
-    }
-
-    @discardableResult
-    func adjustSubtitleSyncOffset(by delta: Double) -> Double {
-        subtitleSession.adjustSyncOffset(by: delta)
-        return subtitleSession.syncOffset
-    }
-
-    func resetSubtitleSyncOffset() {
-        subtitleSession.setSyncOffset(0)
-    }
-
-    func setSubtitleStyle(_ style: SubtitleStyle) {
-        subtitleSession.setStyle(style)
-    }
-
-    func seek(to target: Double) async {
-        await engine.seek(toContentSeconds: target)
-    }
-
     // MARK: - Callbacks
 
     private func playbackEnded() {
@@ -671,6 +649,9 @@ final class PlayerModel {
     private func presentationChanged() {
         if engine.didFallBackToHLS, plan?.mode == .direct {
             plan = PlaybackPlan(mode: .hls, reason: .playbackError)
+        }
+        if !isBuffering, isPlaying || position > 0 {
+            hasStartedPlayback = true
         }
         subtitleSession.allowsImageBurnInSelection = engine.sourceKind == .hls
         if didFinish, isPlaying || position < duration {

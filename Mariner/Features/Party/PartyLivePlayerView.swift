@@ -12,6 +12,8 @@ struct PartyLivePlayerView: View {
     @Environment(\.marinerLayout) private var layout
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -22,11 +24,32 @@ struct PartyLivePlayerView: View {
     @State private var showSettings = false
     @State private var showLeaveConfirm = false
     @State private var isLeaving = false
-    @State private var scrubValue: Double?
+    @State private var showsVolumePopover = false
+    @State private var chrome = PlayerChromeVisibility()
+    @State private var isScrubbing = false
     @State private var bottomChromeHeight: CGFloat = 0
     @State private var topBarHeight: CGFloat = 0
 
     private var compactHeight: Bool { verticalSizeClass == .compact }
+
+    private var chromeContext: PlayerChromeVisibility.Context {
+        PlayerChromeVisibility.Context(
+            isReady: model.phase == .ready,
+            isPlaying: model.isPlaying,
+            isBuffering: model.isBuffering,
+            isScrubbing: isScrubbing,
+            presentsSettings: showSettings,
+            presentsChat: showChat,
+            confirmsLeave: showLeaveConfirm,
+            isLeaving: isLeaving,
+            presentsVolumePopover: showsVolumePopover,
+            voiceOverEnabled: voiceOver,
+            switchControlEnabled: switchControl
+        )
+    }
+
+    private var allowsAutoHide: Bool { chromeContext.allowsAutoHide }
+    private var controlsHidden: Bool { chrome.isHidden && allowsAutoHide }
 
     init(partyId: String, client: MarinerClient) {
         self.partyId = partyId
@@ -51,25 +74,53 @@ struct PartyLivePlayerView: View {
             case let .failed(message):
                 errorOverlay(message: message)
             case .ready:
-                subtitleOverlay
-                if model.isBuffering {
+                if model.isBuffering && !model.hasStartedPlayback {
                     bufferingOverlay
+                } else {
+                    if allowsAutoHide {
+                        Color.clear
+                            .contentShape(Rectangle())
+                            .onTapGesture {
+                                chrome.toggleByBackgroundTap(canAutoHide: allowsAutoHide)
+                                receivesKeyPresses = true
+                            }
+                            .accessibilityHidden(true)
+                    }
+                    subtitleOverlay
+                    if !model.isPlaying && !model.isBuffering && !isLeaving {
+                        pausedCard
+                    }
+                    if model.isBuffering {
+                        bufferingOverlay
+                    }
+                    playerControls
                 }
-                if !model.isPlaying && !model.isBuffering && !isLeaving {
-                    pausedCard
-                }
-                playerControls
             }
         }
-        .toolbar(.hidden, for: .navigationBar)
-        .toolbar(.hidden, for: .tabBar)
-        .statusBarHidden(true)
+        .marinerPlayerFullScreenChrome()
         .focusable()
         .focused($receivesKeyPresses)
         .onAppear { receivesKeyPresses = true }
         .onKeyPress(phases: .down) { press in
             handleKey(press)
         }
+        .onChange(of: allowsAutoHide) { _, allowed in
+            chrome.sync(canAutoHide: allowed)
+        }
+        .task(id: chrome.hideTaskToken(canAutoHide: allowsAutoHide)) {
+            guard allowsAutoHide, !chrome.isHidden else { return }
+            do {
+                try await Task.sleep(for: PlayerChromeVisibility.autoHideDelay)
+            } catch {
+                return
+            }
+            guard !Task.isCancelled else { return }
+            chrome.hideAfterDelay(canAutoHide: allowsAutoHide)
+        }
+        .animation(
+            layout.motion.animation(.easeOut(duration: 0.2), reduceMotion: reduceMotion),
+            value: controlsHidden
+        )
         .task {
             await model.load(viewerId: session.currentSession?.user.id)
         }
@@ -85,6 +136,9 @@ struct PartyLivePlayerView: View {
             if !open { receivesKeyPresses = true }
         }
         .onChange(of: showLeaveConfirm) { _, open in
+            if !open { receivesKeyPresses = true }
+        }
+        .onChange(of: showsVolumePopover) { _, open in
             if !open { receivesKeyPresses = true }
         }
         .onChange(of: model.authExpired) { _, expired in
@@ -126,28 +180,20 @@ struct PartyLivePlayerView: View {
     }
 
     private var loadingOverlay: some View {
-        VStack(spacing: 12) {
-            ProgressView()
-                .tint(MarinerPalette.accent)
-                .controlSize(.large)
-            Text(strings.player.starting)
-                .font(.subheadline)
-                .foregroundStyle(MarinerPalette.textMuted)
-        }
-        .padding(layout.density.screenMargin)
-        .background(
-            RoundedRectangle(cornerRadius: MarinerRadius.large, style: .continuous)
-                .fill(MarinerPalette.surfaceContainer)
+        PlayerLoadingView(
+            label: strings.player.starting,
+            accessibilityLabel: strings.player.preparingAccessibility
         )
+        .padding(layout.density.screenMargin)
     }
 
     private var bufferingOverlay: some View {
-        ProgressView()
-            .tint(MarinerPalette.onMedia)
-            .controlSize(.large)
-            .padding(18)
-            .background(Circle().fill(panelFill))
-            .accessibilityLabel(strings.player.bufferingAccessibility)
+        PlayerLoadingView(
+            label: strings.player.bufferingAccessibility,
+            accessibilityLabel: strings.player.bufferingAccessibility,
+            compact: true
+        )
+        .padding(layout.density.screenMargin)
     }
 
     private var pausedCard: some View {
@@ -178,6 +224,7 @@ struct PartyLivePlayerView: View {
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
             Button {
+                chrome.noteInteraction()
                 Task { await model.togglePlayback() }
             } label: {
                 HStack(spacing: 6) {
@@ -251,6 +298,10 @@ struct PartyLivePlayerView: View {
             topBar
                 .padding(.horizontal, layout.density.screenMargin - 4)
                 .padding(.top, MarinerSpacing.md)
+                .opacity(controlsHidden ? 0 : 1)
+                .allowsHitTesting(!controlsHidden)
+                .accessibilityHidden(controlsHidden)
+                .simultaneousGesture(TapGesture().onEnded { chrome.noteInteraction() })
                 .onGeometryChange(for: CGFloat.self) { proxy in
                     proxy.size.height
                 } action: { height in
@@ -270,6 +321,7 @@ struct PartyLivePlayerView: View {
                 VStack(alignment: .trailing, spacing: MarinerSpacing.sm) {
                     ForEach(model.toasts) { toast in
                         Button {
+                            chrome.noteInteraction()
                             model.dismissToast(id: toast.id)
                             showChat = true
                         } label: {
@@ -319,6 +371,10 @@ struct PartyLivePlayerView: View {
             bottomChrome
                 .padding(.horizontal, layout.density.screenMargin)
                 .padding(.bottom, MarinerSpacing.xxl)
+                .opacity(controlsHidden ? 0 : 1)
+                .allowsHitTesting(!controlsHidden)
+                .accessibilityHidden(controlsHidden)
+                .simultaneousGesture(TapGesture().onEnded { chrome.noteInteraction() })
                 .onGeometryChange(for: CGFloat.self) { proxy in
                     proxy.size.height
                 } action: { height in
@@ -338,6 +394,7 @@ struct PartyLivePlayerView: View {
                 HStack(spacing: 0) {
                     Spacer(minLength: 0)
                     SkipMarkerPillButton(marker: marker, fill: panelFill) {
+                        chrome.noteInteraction()
                         Task { await model.skipMarker(marker) }
                     }
                 }
@@ -374,6 +431,7 @@ struct PartyLivePlayerView: View {
 
     private var leaveButton: some View {
         Button {
+            chrome.noteInteraction()
             showLeaveConfirm = true
         } label: {
             Group {
@@ -429,6 +487,7 @@ struct PartyLivePlayerView: View {
 
     private var chatButton: some View {
         Button {
+            chrome.noteInteraction()
             showChat = true
         } label: {
             PlayerSymbolView(systemName: "bubble.left.and.bubble.right.fill", size: 20)
@@ -458,6 +517,7 @@ struct PartyLivePlayerView: View {
 
     private var settingsButton: some View {
         Button {
+            chrome.noteInteraction()
             showSettings = true
         } label: {
             PlayerSymbolView(systemName: "gearshape", size: 20)
@@ -503,184 +563,32 @@ struct PartyLivePlayerView: View {
     }
 
     private var bottomControls: some View {
-        let total = max(model.duration, 0)
-        let current = scrubValue ?? min(max(model.position, 0), total > 0 ? total : max(model.position, 0))
-        return VStack(spacing: compactHeight ? 4 : 8) {
-            if let manifest = model.trickplay, let scrubValue {
-                TrickplayPreviewView(manifest: manifest, client: client, seconds: scrubValue)
-                    .frame(width: compactHeight ? 96 : 160, height: compactHeight ? 54 : 90)
-                    .clipShape(RoundedRectangle(cornerRadius: MarinerRadius.small, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: MarinerRadius.small, style: .continuous)
-                            .stroke(MarinerPalette.onMedia.opacity(0.3), lineWidth: 1)
-                    )
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            Slider(
-                value: Binding(
-                    get: { scrubValue ?? min(max(model.position, 0), max(total, 1)) },
-                    set: { scrubValue = $0 }
-                ),
-                in: 0...max(total, 1),
-                onEditingChanged: { editing in
-                    if editing {
-                        scrubValue = min(max(model.position, 0), max(total, 1))
-                    } else {
-                        let target = scrubValue ?? model.position
-                        scrubValue = nil
-                        Task { await model.seek(to: target) }
-                    }
-                }
-            )
-            .tint(MarinerPalette.accent)
-            .disabled(total <= 0 || isLeaving)
-            .accessibilityLabel(strings.player.seek)
-            .accessibilityValue(
-                "\(MediaFormatting.clockText(seconds: current)) / \(MediaFormatting.clockText(seconds: total))"
-            )
-
-            HStack {
-                Text(MediaFormatting.clockText(seconds: current))
-                    .font(.caption.monospacedDigit())
-                Spacer()
-                Text(MediaFormatting.clockText(seconds: total))
-                    .font(.caption.monospacedDigit())
-            }
-            .foregroundStyle(MarinerPalette.onMedia.opacity(0.85))
-
-            HStack(spacing: MarinerSpacing.sm) {
-                Button {
-                    Task { await model.skip(by: -10) }
-                } label: {
-                    PlayerSymbolView(systemName: "gobackward.10", size: 24)
-                        .foregroundStyle(MarinerPalette.onMedia)
-                        .frame(width: 44, height: 44)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(strings.player.goBack10)
-
-                Button {
-                    Task { await model.togglePlayback() }
-                } label: {
-                    PlayerSymbolView(systemName: model.isPlaying ? "pause.fill" : "play.fill", size: 28)
-                        .foregroundStyle(MarinerPalette.onMedia)
-                        .frame(width: 64, height: 64)
-                        .background(Circle().fill(controlFill))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(model.isPlaying ? strings.common.pause : strings.common.play)
-
-                Button {
-                    Task { await model.skip(by: 10) }
-                } label: {
-                    PlayerSymbolView(systemName: "goforward.10", size: 24)
-                        .foregroundStyle(MarinerPalette.onMedia)
-                        .frame(width: 44, height: 44)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(strings.player.goForward10)
-
-                Spacer(minLength: 0)
-
-                if pip.isSupported {
-                    Button {
-                        pip.toggle()
-                    } label: {
-                        PlayerSymbolView(systemName: pip.isActive ? "pip.exit" : "pip.enter", size: 20)
-                            .foregroundStyle(MarinerPalette.onMedia)
-                            .frame(width: 44, height: 44)
-                            .background(Circle().fill(controlFill))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(strings.player.pictureInPicture)
-                }
-                AirPlayRouteButton()
-                    .frame(width: 44, height: 44)
-                    .accessibilityLabel(strings.player.airPlay)
-            }
-
-            HStack(spacing: 8) {
-                PlayerVolumeControlView(
-                    volumePercent: model.volumePercent,
-                    isMuted: model.isMuted,
-                    fill: controlFill,
-                    onSetVolume: { model.setVolumePercent($0) },
-                    onToggleMute: { model.toggleMute() }
-                )
-                Spacer(minLength: 8)
-                if model.hasCaptionsMenu {
-                    partyCaptionsMenu
-                }
-            }
-        }
-    }
-
-    private var partyCaptionsMenu: some View {
-        Menu {
-            if !model.textSubtitleTracks.isEmpty {
-                Section(strings.player.subtitleTextGroup) {
-                    Button {
-                        Task { await model.selectSidecarSubtitle(nil) }
-                    } label: {
-                        menuItemText(strings.player.subtitlesOff, selected: model.selectedSubtitleId == nil)
-                    }
-                    ForEach(model.textSubtitleTracks) { track in
-                        Button {
-                            Task { await model.selectSidecarSubtitle(track.id) }
-                        } label: {
-                            menuItemText(track.label, selected: model.selectedSubtitleId == track.id)
-                        }
-                    }
-                }
-            }
-            if !model.burnableSubtitleTracks.isEmpty {
-                Section(strings.player.subtitleImageGroup) {
-                    ForEach(model.burnableSubtitleTracks) { track in
-                        Button {
-                            Task { await model.selectSharedBurnTrack(track.id) }
-                        } label: {
-                            menuItemText(
-                                track.label,
-                                selected: model.effectiveSharedBurnTrackId == track.id
-                            )
-                        }
-                    }
-                }
-            }
-            if model.sharedBurnTrackId != nil, !model.burnTracker.isClearing {
-                Button {
-                    Task { await model.clearSharedBurn() }
-                } label: {
-                    Text(strings.party.sharedSubtitlesClear)
-                }
-            }
-        } label: {
-            PlayerSymbolView(systemName: "captions.bubble", size: 20)
-                .foregroundStyle(MarinerPalette.onMedia)
-                .frame(width: 44, height: 44)
-                .background(Circle().fill(controlFill))
-        }
-        .accessibilityLabel(strings.player.subtitles)
-    }
-
-    @ViewBuilder
-    private func menuItemText(_ title: String, selected: Bool) -> some View {
-        if selected {
-            Label(title, systemImage: "checkmark")
-        } else {
-            Text(title)
-        }
+        PartyLiveTransportControlsView(
+            model: model,
+            client: client,
+            pip: pip,
+            compactHeight: compactHeight,
+            isLeaving: isLeaving,
+            isScrubbing: $isScrubbing,
+            showsVolumePopover: $showsVolumePopover,
+            onInteraction: { chrome.noteInteraction() }
+        )
     }
 
     private func handleKey(_ press: KeyPress) -> KeyPress.Result {
-        guard model.phase == .ready, !isLeaving,
-              !showChat, !showSettings, !showLeaveConfirm,
-              let shortcut = PartyPlayerKeyboardMap.shortcut(
-                  for: press.key,
-                  characters: press.characters,
-                  modifiers: press.modifiers
-              )
-        else { return .ignored }
+        let context = PlayerKeyboardMap.Context(
+            isReady: model.phase == .ready,
+            isLeaving: isLeaving,
+            hasModalPresentation: showChat || showSettings || showLeaveConfirm || showsVolumePopover,
+            hasActiveSkipMarker: model.activeSkipMarker != nil,
+            isPictureInPictureSupported: pip.isSupported
+        )
+        guard let shortcut = PlayerKeyboardMap.guardedShortcut(
+            for: press.key,
+            characters: press.characters,
+            modifiers: press.modifiers,
+            context: context
+        ) else { return .ignored }
         switch shortcut {
         case .togglePlayback:
             Task { await model.togglePlayback() }
@@ -689,9 +597,9 @@ struct PartyLivePlayerView: View {
         case let .seekForward(seconds):
             Task { await model.skip(by: seconds) }
         case .volumeUp:
-            model.adjustVolume(by: PartyPlayerKeyboardMap.volumeStepPercent)
+            model.adjustVolume(by: PlayerKeyboardMap.volumeStepPercent)
         case .volumeDown:
-            model.adjustVolume(by: -PartyPlayerKeyboardMap.volumeStepPercent)
+            model.adjustVolume(by: -PlayerKeyboardMap.volumeStepPercent)
         case .toggleMute:
             model.toggleMute()
         case .skipMarker:
@@ -700,7 +608,16 @@ struct PartyLivePlayerView: View {
         case .togglePictureInPicture:
             guard pip.isSupported else { return .ignored }
             pip.toggle()
+        case .toggleFullScreen:
+            // The live player is already full-bleed; never fake fullscreen.
+            return .ignored
+        case .close:
+            chrome.noteInteraction()
+            showLeaveConfirm = true
+            return .handled
         }
+        chrome.noteInteraction()
+        receivesKeyPresses = true
         return .handled
     }
 

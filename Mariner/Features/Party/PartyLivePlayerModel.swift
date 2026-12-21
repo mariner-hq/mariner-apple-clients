@@ -51,6 +51,7 @@ final class PartyLivePlayerModel {
     var trickplay: TrickplayManifest?
     var volumePercent: Double = 70
     private(set) var isMuted = false
+    private(set) var hasStartedPlayback = false
     var settings = PlaybackPreferences()
     var primaryAudioLanguage: String?
     @ObservationIgnored let subtitleSession = PlayerSubtitleSession()
@@ -153,6 +154,9 @@ final class PartyLivePlayerModel {
         }
         engine.onPresentationChanged = { [weak self] in
             guard let self else { return }
+            if !self.isBuffering, self.isPlaying || self.position > 0 {
+                self.hasStartedPlayback = true
+            }
             self.subtitleSession.updatePosition(self.position)
             self.updateNowPlaying()
         }
@@ -335,6 +339,7 @@ final class PartyLivePlayerModel {
         volumePercent = Double(settings.defaultVolume)
         isMuted = false
         volumeTouched = false
+        hasStartedPlayback = false
         applyVolume()
         hasSeenRoomSharedBurn = false
         previousRoomSharedBurnTrackId = nil

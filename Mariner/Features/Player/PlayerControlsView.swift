@@ -1,30 +1,36 @@
 import MarinerKit
 import SwiftUI
 
-/// Overlay controls for the video player: title bar, scrubber, skip and
-/// play/pause. The player owns transport; chrome visibility is local to this view.
+/// Overlay controls for the solo video player: title bar, shared timeline,
+/// transport, compact local volume, skip pill and play/pause. The player owns
+/// transport and records the measured chrome heights so subtitles reserve the
+/// same band whether controls are visible or auto-hidden.
 struct PlayerControlsView: View {
     @MarinerStrings private var strings
     let model: PlayerModel
     let client: MarinerClient
     let onClose: () -> Void
+    @Binding var showsSettings: Bool
+    @Binding var showsVolumePopover: Bool
     var onTogglePiP: (() -> Void)?
     var isPiPActive = false
+    var onChromeHeightsChange: (CGFloat, CGFloat) -> Void = { _, _ in }
+    var interactionSignal = 0
 
     @Environment(\.marinerLayout) private var layout
-    @State private var scrubValue: Double?
-    @State private var hidden = false
-    @State private var interaction = 0
-    @State private var showsSettings = false
+    @State private var chrome = PlayerChromeVisibility()
+    @State private var isScrubbing = false
+    @State private var topBarHeight: CGFloat = 0
+    @State private var bottomBarHeight: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
-    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.locale) private var locale
     @Environment(\.verticalSizeClass) private var verticalSizeClass
 
     private var compactHeight: Bool { verticalSizeClass == .compact }
+
     private var hasSettings: Bool {
         model.phase == .ready &&
             (model.supportsPlaybackRate
@@ -33,30 +39,48 @@ struct PlayerControlsView: View {
                 || !model.isOfflinePlayback)
     }
 
-    private var canFade: Bool {
-        model.phase == .ready && model.isPlaying && !model.isBuffering &&
-            scrubValue == nil && !voiceOver && !switchControl && scenePhase == .active &&
-            !showsSettings
+    private var chromeContext: PlayerChromeVisibility.Context {
+        PlayerChromeVisibility.Context(
+            isReady: model.phase == .ready,
+            isPlaying: model.isPlaying,
+            isBuffering: model.isBuffering,
+            isScrubbing: isScrubbing,
+            presentsSettings: showsSettings,
+            presentsVolumePopover: showsVolumePopover,
+            voiceOverEnabled: voiceOver,
+            switchControlEnabled: switchControl
+        )
     }
 
-    private var displayedSeconds: Double {
-        scrubValue ?? model.position
-    }
+    private var allowsAutoHide: Bool { chromeContext.allowsAutoHide }
+    private var controlsHidden: Bool { chrome.isHidden && allowsAutoHide }
 
     var body: some View {
         ZStack {
-            if canFade {
+            if allowsAutoHide {
                 Color.clear
                     .contentShape(Rectangle())
-                    .onTapGesture { hidden.toggle() }
+                    .onTapGesture {
+                        chrome.toggleByBackgroundTap(canAutoHide: allowsAutoHide)
+                    }
                     .accessibilityHidden(true)
             }
             VStack(spacing: 0) {
                 topBar
                     .background(chromeBarBackground(isTop: true))
+                    .simultaneousGesture(TapGesture().onEnded { noteInteraction() })
+                    .onGeometryChange(for: CGFloat.self) { proxy in
+                        proxy.size.height
+                    } action: { height in
+                        if abs(topBarHeight - height) > 0.5 {
+                            topBarHeight = height
+                            onChromeHeightsChange(topBarHeight, bottomBarHeight)
+                        }
+                    }
                 Spacer(minLength: 0)
                 if !model.isPlaying, !model.isBuffering, case .ready = model.phase {
                     Button {
+                        noteInteraction()
                         model.togglePlayback()
                     } label: {
                         Image(systemName: "play.fill")
@@ -70,32 +94,45 @@ struct PlayerControlsView: View {
                 Spacer(minLength: 0)
                 bottomBar
                     .background(chromeBarBackground(isTop: false))
+                    .simultaneousGesture(TapGesture().onEnded { noteInteraction() })
             }
-            .simultaneousGesture(TapGesture().onEnded { interaction += 1 })
-            .opacity(hidden && canFade ? 0 : 1)
-            .allowsHitTesting(!hidden || !canFade)
-            .accessibilityHidden(hidden && canFade)
+            .opacity(controlsHidden ? 0 : 1)
+            .allowsHitTesting(!controlsHidden)
+            .accessibilityHidden(controlsHidden)
         }
         .foregroundStyle(MarinerPalette.onMedia)
-        .animation(layout.motion.animation(.easeOut(duration: 0.2), reduceMotion: reduceMotion), value: hidden)
-        .onChange(of: canFade) { _, allowed in
-            if !allowed { hidden = false }
+        .animation(
+            layout.motion.animation(.easeOut(duration: 0.2), reduceMotion: reduceMotion),
+            value: controlsHidden
+        )
+        .onChange(of: allowsAutoHide) { _, allowed in
+            chrome.sync(canAutoHide: allowed)
         }
-        .task(id: canFade && !hidden ? interaction : nil) {
-            guard canFade, !hidden else { return }
+        .onChange(of: interactionSignal) { _, _ in
+            noteInteraction()
+        }
+        .task(id: chrome.hideTaskToken(canAutoHide: allowsAutoHide)) {
+            guard allowsAutoHide, !chrome.isHidden else { return }
             do {
-                try await Task.sleep(for: .seconds(4))
-                hidden = true
-            } catch { return }
+                try await Task.sleep(for: PlayerChromeVisibility.autoHideDelay)
+            } catch {
+                return
+            }
+            guard !Task.isCancelled else { return }
+            chrome.hideAfterDelay(canAutoHide: allowsAutoHide)
         }
-        .sheet(isPresented: $showsSettings) {
-            PlayerSettingsSheet(model: model, client: client)
-        }
+    }
+
+    private func noteInteraction() {
+        chrome.noteInteraction()
     }
 
     private var topBar: some View {
         HStack(alignment: .center, spacing: 12) {
-            Button(action: onClose) {
+            Button {
+                noteInteraction()
+                onClose()
+            } label: {
                 Image(systemName: "xmark")
                     .font(MarinerTypography.bodySemibold)
                     .frame(width: 44, height: 44)
@@ -125,6 +162,7 @@ struct PlayerControlsView: View {
             }
             if hasSettings {
                 Button {
+                    noteInteraction()
                     showsSettings = true
                 } label: {
                     Image(systemName: "gearshape")
@@ -143,87 +181,136 @@ struct PlayerControlsView: View {
 
     private var bottomBar: some View {
         VStack(spacing: compactHeight ? 4 : 10) {
-            if let manifest = model.trickplay, let scrubValue {
-                TrickplayPreviewView(manifest: manifest, client: client, seconds: scrubValue)
-                    .frame(width: compactHeight ? 96 : 160, height: compactHeight ? 54 : 90)
-                    .clipShape(RoundedRectangle(cornerRadius: MarinerRadius.small, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: MarinerRadius.small, style: .continuous)
-                            .stroke(MarinerPalette.onMedia.opacity(0.3), lineWidth: 1)
-                    )
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            Slider(
-                value: Binding(
-                    get: { scrubValue ?? model.position },
-                    set: { scrubValue = $0 }
-                ),
-                in: 0...max(model.duration, 1),
-                onEditingChanged: { editing in
-                    if editing {
-                        scrubValue = model.position
-                    } else {
-                        let target = scrubValue ?? model.position
-                        scrubValue = nil
-                        Task { await model.seek(to: target) }
+            if let marker = model.activeSkipMarker, let end = marker.endSeconds {
+                HStack(spacing: 0) {
+                    Spacer(minLength: 0)
+                    SkipMarkerPillButton(marker: marker, fill: panelFill) {
+                        noteInteraction()
+                        Task { await model.skipMarker(marker) }
                     }
+                    .id(end)
                 }
+            }
+            PlayerTimelineView(
+                position: model.position,
+                duration: model.duration,
+                client: client,
+                trickplay: model.trickplay,
+                compactHeight: compactHeight,
+                isDisabled: model.duration <= 0,
+                onSeek: { target in
+                    noteInteraction()
+                    Task { await model.seek(to: target) }
+                },
+                onScrubbingChanged: { editing in
+                    isScrubbing = editing
+                    noteInteraction()
+                },
+                onInteraction: { noteInteraction() }
             )
-            .tint(MarinerPalette.accent)
-            .disabled(model.duration <= 0)
-            .accessibilityLabel(strings.player.seek)
-
-            HStack {
-                Text(MediaFormatting.clockText(seconds: displayedSeconds))
-                    .font(.caption.monospacedDigit())
-                Spacer()
-                Text(MediaFormatting.clockText(seconds: model.duration))
-                    .font(.caption.monospacedDigit())
-            }
-            .foregroundStyle(MarinerPalette.onMedia.opacity(0.85))
-
-            HStack(spacing: 4) {
-                transportButton(
-                    systemName: "gobackward.10",
-                    label: strings.player.goBack10
-                ) {
-                    Task { await model.skip(by: -10) }
-                }
-                Button {
-                    model.togglePlayback()
-                } label: {
-                    Image(systemName: model.isPlaying ? "pause.fill" : "play.fill")
-                        .font(MarinerTypography.itemTitleSemibold)
-                        .frame(width: 56, height: 56)
-                        .background(Circle().fill(controlFill))
-                }
-                .accessibilityLabel(model.isPlaying ? strings.common.pause : strings.common.play)
-                transportButton(
-                    systemName: "goforward.10",
-                    label: strings.player.goForward10
-                ) {
-                    Task { await model.skip(by: 10) }
-                }
-                if model.subtitleTracks.contains(where: \.servable) {
-                    subtitleMenu
-                }
-                if let onTogglePiP {
-                    Button(action: onTogglePiP) {
-                        Image(systemName: isPiPActive ? "pip.exit" : "pip.enter")
-                            .font(MarinerTypography.iconBody)
-                            .foregroundStyle(MarinerPalette.onMedia)
-                            .frame(width: 44, height: 44)
-                    }
-                    .accessibilityLabel(strings.player.pictureInPicture)
-                }
-                AirPlayRouteButton()
-                    .frame(width: 44, height: 44)
-                    .accessibilityLabel(strings.player.airPlay)
-            }
-            .padding(.bottom, compactHeight ? MarinerSpacing.xs : MarinerSpacing.md)
+            transportRow
+                .padding(.bottom, compactHeight ? MarinerSpacing.xs : MarinerSpacing.md)
         }
         .padding(.horizontal, layout.density.screenMargin)
         .padding(.top, compactHeight ? MarinerSpacing.xs : layout.density.detailSpacing)
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            proxy.size.height
+        } action: { height in
+            if abs(bottomBarHeight - height) > 0.5 {
+                bottomBarHeight = height
+                onChromeHeightsChange(topBarHeight, bottomBarHeight)
+            }
+        }
+    }
+
+    /// Volume and primary transport stay together on the leading edge in both
+    /// LTR and RTL. Secondary actions move to a trailing line only when the
+    /// available width cannot fit the single row.
+    private var transportRow: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 4) {
+                leadingTransportControls
+                Spacer(minLength: 4)
+                trailingTransportControls
+            }
+            VStack(spacing: 4) {
+                HStack(spacing: 4) {
+                    leadingTransportControls
+                    Spacer(minLength: 0)
+                }
+                HStack(spacing: 4) {
+                    Spacer(minLength: 0)
+                    trailingTransportControls
+                }
+            }
+        }
+    }
+
+    private var leadingTransportControls: some View {
+        HStack(spacing: 4) {
+            PlayerVolumeControlView(
+                volumePercent: model.volumePercent,
+                isMuted: model.isMuted,
+                fill: controlFill,
+                onSetVolume: { model.setVolumePercent($0) },
+                onToggleMute: { model.toggleMute() },
+                onInteraction: { noteInteraction() },
+                isPresented: $showsVolumePopover
+            )
+            transportButton(
+                systemName: "gobackward.10",
+                label: strings.player.goBack10
+            ) {
+                Task { await model.skip(by: -10) }
+            }
+            playPauseButton
+            transportButton(
+                systemName: "goforward.10",
+                label: strings.player.goForward10
+            ) {
+                Task { await model.skip(by: 10) }
+            }
+        }
+    }
+
+    private var playPauseButton: some View {
+        Button {
+            noteInteraction()
+            model.togglePlayback()
+        } label: {
+            Image(systemName: model.isPlaying ? "pause.fill" : "play.fill")
+                .font(MarinerTypography.itemTitleSemibold)
+                .frame(width: 56, height: 56)
+                .background(Circle().fill(controlFill))
+        }
+        .accessibilityLabel(model.isPlaying ? strings.common.pause : strings.common.play)
+        .frame(minWidth: 44, minHeight: 44)
+    }
+
+    @ViewBuilder
+    private var trailingTransportControls: some View {
+        HStack(spacing: 4) {
+            if model.subtitleTracks.contains(where: \.servable) {
+                subtitleMenu
+            }
+            if let onTogglePiP {
+                Button {
+                    noteInteraction()
+                    onTogglePiP()
+                } label: {
+                    Image(systemName: isPiPActive ? "pip.exit" : "pip.enter")
+                        .font(MarinerTypography.iconBody)
+                        .foregroundStyle(MarinerPalette.onMedia)
+                        .frame(width: 44, height: 44)
+                }
+                .accessibilityLabel(strings.player.pictureInPicture)
+                .frame(minWidth: 44, minHeight: 44)
+            }
+            AirPlayRouteButton()
+                .frame(width: 44, height: 44)
+                .accessibilityLabel(strings.player.airPlay)
+                .simultaneousGesture(TapGesture().onEnded { noteInteraction() })
+        }
     }
 
     @ViewBuilder
@@ -239,6 +326,11 @@ struct PlayerControlsView: View {
                 endPoint: .bottom
             )
         }
+    }
+
+    private var panelFill: Color {
+        layout.chrome.usesSolidChrome || reduceTransparency
+            ? MarinerPalette.mediaControlBacking : MarinerPalette.overlayScrim
     }
 
     private var controlFill: Color {
@@ -276,9 +368,11 @@ struct PlayerControlsView: View {
                 .frame(width: 44, height: 44)
         }
         .accessibilityLabel(strings.player.subtitles)
+        .simultaneousGesture(TapGesture().onEnded { noteInteraction() })
     }
 
     private func selectSubtitle(_ id: String?) {
+        noteInteraction()
         let state = model.subtitleState
         Task { await model.selectSubtitle(id, client: client, state: state) }
     }
@@ -288,11 +382,15 @@ struct PlayerControlsView: View {
         label: String,
         action: @escaping () -> Void
     ) -> some View {
-        Button(action: action) {
+        Button {
+            noteInteraction()
+            action()
+        } label: {
             Image(systemName: systemName)
                 .font(MarinerTypography.iconBody)
                 .frame(width: 44, height: 44)
         }
         .accessibilityLabel(label)
+        .frame(minWidth: 44, minHeight: 44)
     }
 }
