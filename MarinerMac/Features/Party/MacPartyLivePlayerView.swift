@@ -19,6 +19,7 @@ struct MacPartyLivePlayerView: View {
     @State private var showLeaveConfirm = false
     @State private var isLeaving = false
     @State private var scrubValue: Double?
+    @State private var retryTask: Task<Void, Never>?
 
     init(
         partyId: String,
@@ -68,6 +69,8 @@ struct MacPartyLivePlayerView: View {
             await model.load(viewerId: session.user.id)
         }
         .onDisappear {
+            retryTask?.cancel()
+            retryTask = nil
             model.tearDown()
         }
         .onChange(of: showChat) { _, open in
@@ -89,7 +92,7 @@ struct MacPartyLivePlayerView: View {
         }
         .alert(strings.party.leaveConfirmTitle, isPresented: $showLeaveConfirm) {
             Button(strings.party.leave, role: .destructive) {
-                leave()
+                closePlayer()
             }
             Button(strings.party.cancel, role: .cancel) {}
         } message: {
@@ -106,7 +109,7 @@ struct MacPartyLivePlayerView: View {
                 .font(MarinerTypography.subheadline)
                 .foregroundStyle(MarinerPalette.textMuted)
                 .fixedSize(horizontal: false, vertical: true)
-            Button(strings.common.close, action: closeWithoutLeave)
+            Button(strings.common.close, action: closePlayer)
                 .buttonStyle(MacLibrarySecondaryButtonStyle())
                 .disabled(isLeaving)
                 .accessibilityLabel(strings.common.close)
@@ -194,7 +197,7 @@ struct MacPartyLivePlayerView: View {
                 .foregroundStyle(MarinerPalette.textMuted)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
-            Button(strings.common.close, action: closeWithoutLeave)
+            Button(strings.common.close, action: closePlayer)
                 .buttonStyle(MacLibrarySecondaryButtonStyle())
                 .disabled(isLeaving)
                 .accessibilityLabel(strings.common.close)
@@ -226,7 +229,7 @@ struct MacPartyLivePlayerView: View {
                 .buttonStyle(MacPlayerPrimaryButtonStyle())
                 .disabled(isLeaving)
                 .accessibilityLabel(strings.common.tryAgain)
-                Button(strings.common.close, action: closeWithoutLeave)
+                Button(strings.common.close, action: closePlayer)
                     .buttonStyle(MacLibrarySecondaryButtonStyle())
                     .disabled(isLeaving)
                     .accessibilityLabel(strings.common.close)
@@ -535,26 +538,18 @@ struct MacPartyLivePlayerView: View {
     private func retry() {
         guard !isLeaving, sessionStore.isCurrent(session.client) else { return }
         scrubValue = nil
-        Task {
+        retryTask?.cancel()
+        retryTask = Task {
             await model.retry(viewerId: session.user.id)
         }
     }
 
-    private func closeWithoutLeave() {
+    private func closePlayer() {
         guard !isLeaving else { return }
         isLeaving = true
-        Task {
-            await model.leaveAndTearDown()
-            onClose()
-        }
-    }
-
-    private func leave() {
-        guard !isLeaving else { return }
-        isLeaving = true
-        Task {
-            await model.leaveAndTearDown()
-            onClose()
-        }
+        retryTask?.cancel()
+        retryTask = nil
+        guard model.beginLeaveAndTearDown() != nil else { return }
+        onClose()
     }
 }
