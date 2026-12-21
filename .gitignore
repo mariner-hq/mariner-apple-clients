@@ -34,6 +34,7 @@ fastlane/screenshots
 fastlane/test_output
 
 # Local secrets / environment
+/Local.xcconfig
 .env
 .env.local
 *.mobileprovision

@@ -34,6 +34,9 @@ Two things to know before you start:
 
 ## Before your first PR
 
+For physical devices, use [local device signing](docs/testing.md#local-device-signing)
+to keep your team ID out of the generated Xcode project.
+
 1. **Read the task queue** -- the project tracker tracks every task by its
    tracker ID. If your change maps to a pending task, say so in the PR; if it
    doesn't, that's fine -- just describe the problem you're solving.

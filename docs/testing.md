@@ -365,6 +365,22 @@ The final launch checks actual username field height growth at Accessibility XL;
 visual clipping still needs manual review. Manual VoiceOver traversal,
 contrast, large text and physical-device interaction still need review.
 
+## Local device signing
+
+1. Sign in with your Apple Account in Xcode > Settings > Accounts.
+2. Create `Local.xcconfig` beside `project.yml`. Add one line, replacing
+   `YOURTEAMID` with your ten-character Apple team ID:
+   ```xcconfig
+   MARINER_DEVELOPMENT_TEAM = YOURTEAMID
+   ```
+3. Open `Mariner.xcodeproj`, choose the Mariner scheme and your connected
+   iPhone or iPad, then press Run. Automatic signing handles provisioning.
+
+Git ignores `Local.xcconfig`. The app's `Config/Signing.xcconfig` includes it
+optionally for device signing. No project regeneration is needed. Simulator
+builds work without a team. Selecting a team in the project editor instead
+writes personal settings directly into the tracked project.
+
 ## App / simulator checks
 
 `ios-build` proves compilation only. Before declaring a UI feature done, smoke
@@ -393,4 +409,4 @@ Local server: run the [Mariner server](https://github.com/mariner-hq/mariner)
 from its repository, using its Docker container (`mariner` on `:7797`, plain
 HTTP) or `cargo run`. The login screen default server is
 `http://localhost:7797`; the simulator shares the Mac's `localhost`. Physical
-devices need the Mac's LAN IP and a signing team in Xcode.
+devices need the Mac's LAN IP and [local device signing](#local-device-signing).

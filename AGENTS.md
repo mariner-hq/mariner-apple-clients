@@ -163,6 +163,8 @@ Commands:
 - `project.yml` is source of truth; after editing run `xcodegen generate` and
   include the regenerated `Mariner.xcodeproj/` in the change.
 - Never commit `xcuserdata/`, signing teams, derived data or secrets.
+  Keep `MARINER_DEVELOPMENT_TEAM` in the ignored root `Local.xcconfig`;
+  `Config/Signing.xcconfig` loads it optionally for physical devices.
 - No new third-party dependencies without a new ADR and guard allowlist update.
 - Docs/infra changes update the owning doc (`docs/architecture.md`,
   `docs/testing.md`, `README.md`) in the same change.

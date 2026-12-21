@@ -179,6 +179,7 @@
 		C1D9B0196EF6B2C4A9010624 /* CollectionsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CollectionsView.swift; sourceTree = "<group>"; };
 		C25E6308F2D37272EF410332 /* SubtitleManagementRows.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubtitleManagementRows.swift; sourceTree = "<group>"; };
 		C7A4FE3FE82AD0BD1F3A720D /* PlayerModelTracks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerModelTracks.swift; sourceTree = "<group>"; };
+		CD7DB122DF271303AB776EBA /* Signing.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Signing.xcconfig; sourceTree = "<group>"; };
 		CFD815BB2B40F6F14969D328 /* SmartPlaylistsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SmartPlaylistsView.swift; sourceTree = "<group>"; };
 		D2F9F94E19D0A2906F659576 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		D4819A001E921A16B535A4EB /* PartyLobbyView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PartyLobbyView.swift; sourceTree = "<group>"; };
@@ -267,6 +268,7 @@
 		47ADE0689DEEF9A96A2E02DE = {
 			isa = PBXGroup;
 			children = (
+				97A6573E13C8DE631C325318 /* Config */,
 				80BC79A267BFA0EC57EA60AA /* Mariner */,
 				992C3593EDBCAB1849B3C3D7 /* MarinerTests */,
 				F88693B79E276B2F800F4982 /* MarinerUITests */,
@@ -358,6 +360,14 @@
 				ECFD6A3E226719668518987C /* TrickplayPreviewView.swift */,
 			);
 			path = Player;
+			sourceTree = "<group>";
+		};
+		97A6573E13C8DE631C325318 /* Config */ = {
+			isa = PBXGroup;
+			children = (
+				CD7DB122DF271303AB776EBA /* Signing.xcconfig */,
+			);
+			path = Config;
 			sourceTree = "<group>";
 		};
 		992C3593EDBCAB1849B3C3D7 /* MarinerTests */ = {
@@ -583,7 +593,6 @@
 				LastUpgradeCheck = 2700;
 				TargetAttributes = {
 					9DA7B7B502C28D6A05F64A1D = {
-						DevelopmentTeam = "";
 						ProvisioningStyle = Automatic;
 					};
 					CF7285A1654330F4EF6FFA67 = {
@@ -767,12 +776,12 @@
 /* Begin XCBuildConfiguration section */
 		4B7D2F135B51DB32ECB5CDCB /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = CD7DB122DF271303AB776EBA /* Signing.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
-				DEVELOPMENT_TEAM = "";
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Mariner/Resources/Info.plist;
@@ -851,12 +860,12 @@
 		};
 		6E90119BDD9A3F9CB9E9EBE3 /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = CD7DB122DF271303AB776EBA /* Signing.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
-				DEVELOPMENT_TEAM = "";
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Mariner/Resources/Info.plist;

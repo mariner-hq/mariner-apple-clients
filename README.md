@@ -46,7 +46,7 @@ cd mariner-apple-clients
 open Mariner.xcodeproj
 ```
 
-Select the **Mariner** scheme, choose your destination and press **⌘R**. For a physical device, configure your signing team first.
+Select the **Mariner** scheme, choose your destination and press **⌘R**. For a physical device, [set your local signing team](docs/testing.md#local-device-signing) first.
 
 [Connect to your server](https://github.com/mariner-hq/mariner-docs/blob/main/docs/guide/iphone.md) using your Mariner account credentials.
 

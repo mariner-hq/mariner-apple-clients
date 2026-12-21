@@ -7,6 +7,9 @@ options:
   developmentLanguage: en
   xcodeVersion: "27.0"
 
+fileGroups:
+  - Config
+
 settings:
   base:
     SWIFT_VERSION: "6.0"
@@ -22,6 +25,9 @@ targets:
   Mariner:
     type: application
     platform: iOS
+    configFiles:
+      Debug: Config/Signing.xcconfig
+      Release: Config/Signing.xcconfig
     deploymentTarget: "18.0"
     sources:
       - path: Mariner
@@ -40,7 +46,6 @@ targets:
         SUPPORTS_MACCATALYST: NO
         ENABLE_PREVIEWS: YES
         CODE_SIGN_STYLE: Automatic
-        DEVELOPMENT_TEAM: ""
         SWIFT_EMIT_LOC_STRINGS: YES
 
   MarinerTests:

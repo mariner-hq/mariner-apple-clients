@@ -1,0 +1,3 @@
+// Optional personal team for physical devices. Release tooling supplies its own team.
+#include? "../Local.xcconfig"
+DEVELOPMENT_TEAM[sdk=iphoneos*] = $(MARINER_DEVELOPMENT_TEAM)
