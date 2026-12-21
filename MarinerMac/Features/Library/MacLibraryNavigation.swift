@@ -7,6 +7,7 @@ enum MacLibraryDestination: String, CaseIterable, Hashable, Sendable, Identifiab
     case movies
     case tv
     case favorites
+    case collections
     case downloads
     case account
 
@@ -25,7 +26,7 @@ enum MacLibraryNavigationPolicy {
     ) -> [MacLibraryDestination] {
         switch navSet {
         case .full:
-            [.home, .libraries, .movies, .tv, .favorites, .downloads]
+            [.home, .libraries, .movies, .tv, .favorites, .collections, .downloads]
         case .simple, .kid:
             hasLocalDownloads
                 ? [.home, .libraries, .favorites, .downloads]
@@ -48,6 +49,7 @@ enum MacLibraryNavigationPolicy {
         case .tv: strings.libraryTypes.tv
         case .favorites: strings.favorites.title
         case .downloads: strings.downloads.title
+        case .collections: strings.collections.title
         case .account: strings.tabs.account
         }
     }
@@ -60,6 +62,7 @@ enum MacLibraryNavigationPolicy {
         case .tv: "tv"
         case .favorites: "heart"
         case .downloads: "arrow.down.circle"
+        case .collections: "rectangle.stack.fill"
         case .account: "person.crop.circle"
         }
     }

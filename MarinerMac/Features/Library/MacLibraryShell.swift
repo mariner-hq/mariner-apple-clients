@@ -219,6 +219,13 @@ struct MacLibraryShell: View {
                     )
                 }
             }
+        case .collections:
+            MacCollectionsView(
+                home: home,
+                session: session,
+                refreshRevision: refreshRevision,
+                onOpen: { target in open(target) }
+            )
         case .account:
             MacLibraryAccountDestination(
                 session: session,
