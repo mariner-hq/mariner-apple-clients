@@ -15,6 +15,8 @@ struct MacLibraryShell: View {
     @Environment(\.macPlayOffline) private var inheritedPlayOffline
     @MarinerStrings private var strings
     @State private var home = HomeStore()
+    @State private var activity = ActivityStore()
+    @State private var search = MacSearchState()
     @State private var navigation = MacLibraryNavigationState()
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
     @State private var refreshRevision: UInt64 = 0
@@ -97,7 +99,12 @@ struct MacLibraryShell: View {
     private var pathBinding: Binding<[MacMediaTarget]> {
         Binding(
             get: { navigation.path },
-            set: { navigation.setPath($0) }
+            set: { newPath in
+                let allowed = newPath.filter {
+                    MacDiscoveryPolicy.allows($0, for: navSet)
+                }
+                navigation.setPath(allowed)
+            }
         )
     }
 
@@ -209,20 +216,26 @@ struct MacLibraryShell: View {
                 for: MacLibraryNavigationPolicy.allowedDestinations(
                     for: newValue,
                     hasLocalDownloads: hasLocalDownloads
-                )
+                ),
+                navSet: newValue
             )
             if navigation.selection != .parties {
                 partyRoute.closeLobby()
             }
+            search.restrictScopes(to: MacDiscoveryPolicy.searchScopes(for: newValue))
         }
         .onChange(of: hasLocalDownloads) { _, _ in
-            navigation.normalize(for: allowedDestinations)
+            navigation.normalize(for: allowedDestinations, navSet: navSet)
         }
         .sheet(isPresented: $isSearchPresented, onDismiss: openPendingSearchTarget) {
             MacSearchView(
                 home: home,
                 session: session,
+                search: search,
+                allowedScopes: MacDiscoveryPolicy.searchScopes(for: navSet),
+                canOpenPeople: MacDiscoveryPolicy.isDiscoveryAvailable(for: navSet),
                 onOpen: { target in
+                    guard MacDiscoveryPolicy.allows(target, for: navSet) else { return }
                     pendingSearchTarget = target
                     isSearchPresented = false
                 }
@@ -298,6 +311,22 @@ struct MacLibraryShell: View {
                 refreshRevision: refreshRevision,
                 onOpen: { target in open(target) }
             )
+        case .genres:
+            MacGenresView(
+                session: session,
+                refreshRevision: rootRefreshRevision
+            )
+        case .people:
+            MacPeopleView(
+                session: session,
+                refreshRevision: rootRefreshRevision
+            )
+        case .activity:
+            MacActivityView(
+                store: activity,
+                session: session,
+                refreshRevision: rootRefreshRevision
+            )
         case .parties:
             MacPartyHubView(
                 session: session,
@@ -316,16 +345,23 @@ struct MacLibraryShell: View {
         NavigationStack(path: pathBinding) {
             destinationRoot
                 .navigationDestination(for: MacMediaTarget.self) { target in
-                    MacLibraryRouteView(
-                        target: target,
-                        home: home,
-                        session: session,
-                        refreshRevision: refreshRevision,
-                        onOpen: { next in open(next) },
-                        onReplaceTop: { replacement in
-                            navigation.replaceTop(with: replacement)
-                        }
-                    )
+                    if MacDiscoveryPolicy.allows(target, for: navSet) {
+                        MacLibraryRouteView(
+                            target: target,
+                            home: home,
+                            session: session,
+                            refreshRevision: refreshRevision,
+                            onOpen: { next in open(next) },
+                            onReplaceTop: { replacement in
+                                navigation.replaceTop(with: replacement)
+                            }
+                        )
+                    } else {
+                        MacLibraryMessageView(
+                            title: strings.search.noResultsTitle,
+                            message: strings.search.noResultsMessage
+                        )
+                    }
                 }
         }
         .id(navigation.selection)
@@ -422,6 +458,7 @@ struct MacLibraryShell: View {
     }
 
     private func open(_ target: MacMediaTarget) {
+        guard MacDiscoveryPolicy.allows(target, for: navSet) else { return }
         navigation.open(target)
     }
 
@@ -437,6 +474,7 @@ struct MacLibraryShell: View {
     private func openPendingSearchTarget() {
         guard let target = pendingSearchTarget else { return }
         pendingSearchTarget = nil
+        guard MacDiscoveryPolicy.allows(target, for: navSet) else { return }
         open(target)
     }
 
@@ -536,6 +574,22 @@ private struct MacLibraryRouteView: View {
                 onSwitchLibrary: { newId in
                     onReplaceTop(.library(newId))
                 }
+            )
+        case let .genre(id, name):
+            MacGenreBrowseView(
+                genreId: id,
+                title: name,
+                session: session,
+                refreshRevision: refreshRevision,
+                onOpen: onOpen
+            )
+        case let .person(id, name):
+            MacPersonDetailView(
+                personId: id,
+                name: name,
+                session: session,
+                refreshRevision: refreshRevision,
+                onOpen: onOpen
             )
         }
     }

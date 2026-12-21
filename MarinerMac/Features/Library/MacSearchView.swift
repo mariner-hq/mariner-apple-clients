@@ -1,37 +1,84 @@
 import MarinerKit
+import Observation
 import SwiftUI
+
+/// Presentation state for the macOS search sheet. The shell owns one instance
+/// so closing the sheet to open a person or media target keeps the query,
+/// scope and settled results when search is reopened for the same session.
+@MainActor
+@Observable
+final class MacSearchState {
+    var query = ""
+    var scope: SearchScope = .all
+    let store = SearchStore()
+
+    func restrictScopes(to allowed: [SearchScope]) {
+        let effective = MacDiscoveryPolicy.effectiveSearchScope(scope, allowedScopes: allowed)
+        guard effective != scope else { return }
+        scope = effective
+        store.clear()
+    }
+}
 
 /// Global search presented from the shell toolbar or Cmd-K. Uses the shared
 /// `SearchStore` for debounced requests, scope tabs, suggestions, pagination
-/// and stale-response fencing. Media results open read-only detail pages;
-/// matched people are shown as read-only rows because person detail is not
-/// part of this milestone.
+/// and stale-response fencing. Media results open detail pages and matched
+/// people open person detail when the navigation set allows discovery routes;
+/// the sheet state lives in the shell so opening a result preserves the query.
 struct MacSearchView: View {
     @MarinerStrings private var strings
     let home: HomeStore
     let session: SessionStore.Session
+    let search: MacSearchState
+    var allowedScopes: [SearchScope] = SearchScope.allCases
+    var canOpenPeople = true
     let onOpen: (MacMediaTarget) -> Void
     @Environment(SessionStore.self) private var sessionStore
     @Environment(\.dismiss) private var dismiss
     @Environment(\.marinerLayout) private var layout
     @Environment(\.locale) private var locale
-    @State private var store = SearchStore()
-    @State private var query = ""
-    @State private var scope: SearchScope = .all
     @FocusState private var isQueryFocused: Bool
 
+    init(
+        home: HomeStore,
+        session: SessionStore.Session,
+        search: MacSearchState? = nil,
+        allowedScopes: [SearchScope] = SearchScope.allCases,
+        canOpenPeople: Bool = true,
+        onOpen: @escaping (MacMediaTarget) -> Void
+    ) {
+        self.home = home
+        self.session = session
+        self.search = search ?? MacSearchState()
+        self.allowedScopes = allowedScopes
+        self.canOpenPeople = canOpenPeople
+        self.onOpen = onOpen
+    }
+
+    private var availableScopes: [SearchScope] {
+        allowedScopes.isEmpty ? SearchScope.allCases : allowedScopes
+    }
+
+    private var activeScope: SearchScope {
+        MacDiscoveryPolicy.effectiveSearchScope(search.scope, allowedScopes: availableScopes)
+    }
+
+    private var allowsPeople: Bool {
+        availableScopes.contains(.people) && canOpenPeople
+    }
+
     private var trimmedQuery: String {
-        query.trimmingCharacters(in: .whitespacesAndNewlines)
+        search.query.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private var presentation: SearchPresentation {
         SearchPresentation(
             hasQuery: !trimmedQuery.isEmpty,
-            scope: scope,
-            isCurrent: store.matches(query: trimmedQuery, scope: scope),
-            results: store.results,
-            errorMessage: store.errorMessage,
-            hasMore: store.hasMore
+            scope: activeScope,
+            isCurrent: search.store.matches(query: trimmedQuery, scope: activeScope),
+            results: search.store.results,
+            errorMessage: search.store.errorMessage,
+            hasMore: search.store.hasMore
         )
     }
 
@@ -54,7 +101,7 @@ struct MacSearchView: View {
         }
         .frame(minWidth: 720, idealWidth: 820, minHeight: 520, idealHeight: 620)
         .background(MarinerPalette.background)
-        .task(id: "\(query)|\(scope.rawValue)") {
+        .task(id: "\(search.query)|\(activeScope.rawValue)") {
             await runSearch()
         }
         .task {
@@ -62,7 +109,13 @@ struct MacSearchView: View {
             guard !Task.isCancelled else { return }
             isQueryFocused = true
         }
-        .onChange(of: store.authExpired) { _, expired in
+        .onAppear {
+            search.restrictScopes(to: availableScopes)
+        }
+        .onChange(of: availableScopes) { _, newValue in
+            search.restrictScopes(to: newValue)
+        }
+        .onChange(of: search.store.authExpired, initial: true) { _, expired in
             if expired, sessionStore.isCurrent(session.client) {
                 sessionStore.handleUnauthorized(for: session.client)
             }
@@ -100,7 +153,13 @@ struct MacSearchView: View {
                 .font(MarinerTypography.iconBody)
                 .foregroundStyle(isQueryFocused ? MarinerPalette.accent : MarinerPalette.textMuted)
                 .accessibilityHidden(true)
-            TextField(strings.search.placeholder, text: $query)
+            TextField(
+                strings.search.placeholder,
+                text: Binding(
+                    get: { search.query },
+                    set: { search.query = $0 }
+                )
+            )
                 .textFieldStyle(.plain)
                 .font(MarinerTypography.body)
                 .foregroundStyle(MarinerPalette.textFoam)
@@ -133,7 +192,7 @@ struct MacSearchView: View {
     private var scopeSelector: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: MarinerSpacing.sm) {
-                ForEach(SearchScope.allCases) { option in
+                ForEach(availableScopes) { option in
                     scopeChip(option)
                 }
             }
@@ -144,9 +203,9 @@ struct MacSearchView: View {
     }
 
     private func scopeChip(_ option: SearchScope) -> some View {
-        let selected = scope == option
+        let selected = activeScope == option
         return Button {
-            scope = option
+            search.scope = option
         } label: {
             Text(scopeTitle(option))
                 .font(MarinerTypography.subheadlineSemibold)
@@ -215,7 +274,7 @@ struct MacSearchView: View {
                     title: strings.searchTabEmptyTitle(scopeTitle(tabScope)),
                     message: strings.search.tabEmptyBody,
                     actionTitle: strings.search.showAllResults,
-                    action: { scope = .all }
+                    action: { search.scope = .all }
                 )
             }
         case let .filteredEmptyYet(results):
@@ -225,12 +284,19 @@ struct MacSearchView: View {
                 if let suggestion = results.suggestion?.trimmedNonEmpty {
                     suggestionButton(suggestion)
                 }
-                MacLibraryMessageView(
-                    title: strings.search.noMediaFoundTitle,
-                    message: strings.searchPeopleMatched(results.people.count),
-                    actionTitle: strings.search.viewPeople,
-                    action: { scope = .people }
-                )
+                if allowsPeople {
+                    MacLibraryMessageView(
+                        title: strings.search.noMediaFoundTitle,
+                        message: strings.searchPeopleMatched(results.people.count),
+                        actionTitle: strings.search.viewPeople,
+                        action: { search.scope = .people }
+                    )
+                } else {
+                    MacLibraryMessageView(
+                        title: strings.search.noResultsTitle,
+                        message: strings.search.noResultsMessage
+                    )
+                }
             }
         case let .results(results):
             resultsContent(results)
@@ -241,7 +307,7 @@ struct MacSearchView: View {
     private var discoveryContent: some View {
         let featured: [LibraryEntry] = {
             guard case let .loaded(feed) = home.state else { return [] }
-            return feed.videoFeed.featured.filter { scope.includes($0) }
+            return feed.videoFeed.featured.filter { activeScope.includes($0) }
         }()
         if featured.isEmpty {
             MacLibraryMessageView(title: strings.more.search, message: strings.search.placeholder)
@@ -262,26 +328,40 @@ struct MacSearchView: View {
             if let suggestion = results.suggestion?.trimmedNonEmpty {
                 suggestionButton(suggestion)
             }
-            if let errorMessage = store.errorMessage {
+            if let errorMessage = search.store.errorMessage {
                 MacLibraryInlineErrorView(message: errorMessage, retry: retrySearch)
             }
             Text(strings.searchResultCount(resultsCount(results)))
                 .font(MarinerTypography.caption)
                 .foregroundStyle(MarinerPalette.textMuted)
-            if scope == .people {
+            if activeScope == .people {
                 LazyVStack(alignment: .leading, spacing: MarinerSpacing.sm) {
                     ForEach(results.people) { person in
-                        MacLibraryPersonRow(person: person, client: session.client)
+                        if allowsPeople {
+                            MacLibraryPersonRow(
+                                person: person,
+                                client: session.client,
+                                onOpen: {
+                                    onOpen(MacMediaTarget.person(id: person.id, name: person.name))
+                                }
+                            )
+                        } else {
+                            MacLibraryPersonRow(
+                                person: person,
+                                client: session.client,
+                                onOpen: nil
+                            )
+                        }
                     }
                 }
                 .padding(.top, MarinerSpacing.xs)
             } else {
                 mediaGrid(results.items)
                     .padding(.top, MarinerSpacing.xs)
-                if let loadMoreError = store.loadMoreError {
+                if let loadMoreError = search.store.loadMoreError {
                     MacLibraryInlineErrorView(message: loadMoreError, retry: loadMore)
-                } else if store.hasMore {
-                    MacLibraryLoadMoreButton(isLoading: store.isLoadingMore, action: loadMore)
+                } else if search.store.hasMore {
+                    MacLibraryLoadMoreButton(isLoading: search.store.isLoadingMore, action: loadMore)
                         .frame(maxWidth: .infinity)
                         .padding(.top, MarinerSpacing.xs)
                 }
@@ -298,22 +378,22 @@ struct MacSearchView: View {
                 title: filteredEmptyTitle,
                 message: strings.search.tabEmptyYetBody
             )
-            if let loadMoreError = store.loadMoreError {
+            if let loadMoreError = search.store.loadMoreError {
                 MacLibraryInlineErrorView(message: loadMoreError, retry: loadMore)
             } else {
-                MacLibraryLoadMoreButton(isLoading: store.isLoadingMore, action: loadMore)
+                MacLibraryLoadMoreButton(isLoading: search.store.isLoadingMore, action: loadMore)
             }
         }
     }
 
     private var filteredEmptyTitle: String {
-        scope == .all
+        activeScope == .all
             ? strings.search.noResultsTitle
-            : strings.searchTabEmptyYetTitle(scopeTitle(scope))
+            : strings.searchTabEmptyYetTitle(scopeTitle(activeScope))
     }
 
     private func resultsCount(_ results: SearchResponse) -> Int {
-        scope == .people ? results.people.count : results.items.count
+        activeScope == .people ? results.people.count : results.items.count
     }
 
     private func mediaGrid(_ entries: [LibraryEntry]) -> some View {
@@ -328,7 +408,7 @@ struct MacSearchView: View {
 
     private func suggestionButton(_ suggestion: String) -> some View {
         Button {
-            query = suggestion
+            search.query = suggestion
         } label: {
             Text(strings.suggestion(suggestion))
                 .font(MarinerTypography.subheadlineSemibold)
@@ -343,47 +423,76 @@ struct MacSearchView: View {
     }
 
     private func runSearch() async {
-        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = trimmedQuery
         guard !trimmed.isEmpty else {
-            store.clear()
+            search.store.clear()
             return
         }
-        if store.isSettled(query: trimmed, scope: scope) { return }
+        let scope = activeScope
+        if search.store.isSettled(query: trimmed, scope: scope) { return }
         try? await Task.sleep(for: .milliseconds(300))
         guard !Task.isCancelled, sessionStore.isCurrent(session.client) else { return }
-        await store.search(query: trimmed, scope: scope, client: session.client)
+        await search.store.search(query: trimmed, scope: scope, client: session.client)
     }
 
     private func retrySearch() {
         guard sessionStore.isCurrent(session.client) else { return }
         let trimmed = trimmedQuery
+        let scope = activeScope
         guard !trimmed.isEmpty else { return }
         Task {
-            await store.search(query: trimmed, scope: scope, client: session.client)
+            guard sessionStore.isCurrent(session.client) else { return }
+            await search.store.search(query: trimmed, scope: scope, client: session.client)
         }
     }
 
     private func loadMore() {
         guard sessionStore.isCurrent(session.client) else { return }
+        let scope = activeScope
         Task {
-            await store.loadMore(scope: scope, client: session.client)
+            guard sessionStore.isCurrent(session.client) else { return }
+            await search.store.loadMore(scope: scope, client: session.client)
         }
     }
 }
 
-/// Read-only person match row shown in the People scope.
+/// Person match row shown in the People scope. When person navigation is
+/// allowed it is a focusable button; restricted navigation sets keep the row
+/// read-only with no chevron or open action.
 private struct MacLibraryPersonRow: View {
     @MarinerStrings private var strings
     let person: Person
     let client: MarinerClient
+    var onOpen: (() -> Void)?
     @Environment(\.marinerLayout) private var layout
     @Environment(\.dynamicTypeSize) private var typeSize
 
+    private var creditCountLabel: String {
+        strings.creditCount(person.creditCount)
+    }
+
     var body: some View {
+        if let onOpen {
+            MacHomeFocusableButton(
+                accessibilityLabel: strings.openPerson(person.name),
+                action: onOpen
+            ) {
+                content(showsChevron: true)
+            }
+            .accessibilityValue(creditCountLabel)
+            .help(strings.openPerson(person.name))
+        } else {
+            content(showsChevron: false)
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("\(person.name), \(creditCountLabel)")
+        }
+    }
+
+    private func content(showsChevron: Bool) -> some View {
         let rowLayout = typeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: MarinerSpacing.sm))
             : AnyLayout(HStackLayout(alignment: .center, spacing: MarinerSpacing.md))
-        rowLayout {
+        return rowLayout {
             Circle()
                 .fill(MarinerPalette.surfaceContainerHigh)
                 .frame(width: 48, height: 48)
@@ -401,25 +510,38 @@ private struct MacLibraryPersonRow: View {
                     .foregroundStyle(MarinerPalette.textFoam)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
-                Text(strings.creditCount(person.creditCount))
+                Text(creditCountLabel)
                     .font(MarinerTypography.caption)
                     .foregroundStyle(MarinerPalette.textMuted)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
+            if showsChevron {
+                Image(systemName: "chevron.forward")
+                    .font(MarinerTypography.captionSemibold)
+                    .foregroundStyle(MarinerPalette.textMuted)
+                    .accessibilityHidden(true)
+            }
         }
         .padding(layout.density.cardPadding)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(
+            maxWidth: .infinity,
+            minHeight: max(44, layout.targets.minimumTargetHeight),
+            alignment: .leading
+        )
         .background(
             RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
                 .fill(MarinerPalette.surfaceContainer)
         )
         .overlay(
             RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
-                .stroke(MarinerPalette.outlineVariant.opacity(0.35), lineWidth: 1)
+                .stroke(
+                    MarinerPalette.outlineVariant.opacity(
+                        layout.chrome.usesSolidChrome ? 0.65 : 0.35
+                    ),
+                    lineWidth: layout.focus.borderWidth
+                )
         )
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(person.name), \(strings.creditCount(person.creditCount))")
     }
 }

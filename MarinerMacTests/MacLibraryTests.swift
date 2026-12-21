@@ -13,7 +13,10 @@ struct MacLibraryNavigationPolicyTests {
     func destinationSets() {
         #expect(
             MacLibraryNavigationPolicy.primaryDestinations(for: .full)
-                == [.home, .libraries, .movies, .tv, .favorites, .collections, .downloads, .parties]
+                == [
+                    .home, .libraries, .movies, .tv, .favorites, .collections, .downloads,
+                    .genres, .people, .activity, .parties,
+                ]
         )
         #expect(
             MacLibraryNavigationPolicy.primaryDestinations(for: .simple)
@@ -37,7 +40,10 @@ struct MacLibraryNavigationPolicyTests {
         )
         #expect(
             MacLibraryNavigationPolicy.allowedDestinations(for: .full)
-                == [.home, .libraries, .movies, .tv, .favorites, .collections, .downloads, .parties, .account]
+                == [
+                    .home, .libraries, .movies, .tv, .favorites, .collections, .downloads,
+                    .genres, .people, .activity, .parties, .account,
+                ]
         )
         #expect(
             MacLibraryNavigationPolicy.allowedDestinations(for: .kid)
@@ -63,6 +69,9 @@ struct MacLibraryNavigationPolicyTests {
                 .favorites: strings.favorites.title,
                 .downloads: strings.downloads.title,
                 .collections: strings.collections.title,
+                .genres: strings.more.genres,
+                .people: strings.more.people,
+                .activity: strings.more.activity,
                 .parties: strings.party.title,
                 .account: strings.tabs.account,
             ]
@@ -149,13 +158,26 @@ struct MacLibraryNavigationPolicyTests {
         let directMovie = LibraryEntryDecoder.decode(#"{"kind":"movie","item":{"id":"m1","library_id":"films","title":"Arrival","favorited":false}}"#)
         let directMusic = LibraryEntryDecoder.decode(#"{"kind":"music","item":{"id":"mu1","library_id":"music","title":"Blue","favorited":false}}"#)
 
+        let genre = Genre(id: "g1", name: "Science Fiction", itemCount: 2, key: "science_fiction")
+        let person = Person(id: "p1", name: "Ada Actor", creditCount: 3)
         #expect(MacMediaTarget(item: item) == .item("m1"))
         #expect(MacMediaTarget(show: show) == .show("s1"))
         #expect(MacMediaTarget(library: library) == .library("films"))
+        #expect(MacMediaTarget(genre: genre, name: "Science Fiction") == .genre(id: "g1", name: "Science Fiction"))
+        #expect(MacMediaTarget(person: person) == .person(id: "p1", name: "Ada Actor"))
         #expect(MacMediaTarget(entry: directMovie) == .item("m1"))
         #expect(MacMediaTarget(entry: directMusic) == .item("mu1"))
         #expect(MacMediaTarget(entry: seasonEntry) == .show("s1"))
-        #expect(Set([MacMediaTarget.item("m1"), .item("m1"), .show("s1"), .library("films")]).count == 3)
+        #expect(
+            Set([
+                MacMediaTarget.item("m1"),
+                .item("m1"),
+                .show("s1"),
+                .library("films"),
+                .genre(id: "g1", name: "Drama"),
+                .person(id: "p1", name: "Ada"),
+            ]).count == 5
+        )
     }
 }
 
