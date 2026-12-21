@@ -1,20 +1,40 @@
 import MarinerKit
 import SwiftUI
 
-/// Native macOS Account destination for the sidebar: real profile identity,
-/// Easy Reading, boot-gated server appearance controls, language controls,
-/// honest inline errors and local-first sign-out through the shared stores.
+/// Native macOS Account destination for the sidebar: real profile identity
+/// and edits, watch stats, registry preferences, Easy Reading, boot-gated
+/// server appearance controls, language controls, password change, devices,
+/// inline errors and local-first sign-out through the shared stores.
 struct MacAccountView: View {
+    private enum Sheet: Identifiable {
+        case avatar
+        case preferences
+
+        var id: String {
+            switch self {
+            case .avatar: "avatar"
+            case .preferences: "preferences"
+            }
+        }
+    }
+
     let session: SessionStore.Session
     @MarinerStrings private var strings
     @Environment(SessionStore.self) private var store
     @Environment(ThemeStore.self) private var theme
     @Environment(LanguageStore.self) private var language
+    @Environment(MacSettingsModel.self) private var settingsModel
     @Environment(\.marinerLayout) private var layout
     @State private var themeError: String?
     @State private var isSelectingTheme = false
     @State private var languageError: String?
     @State private var isSelectingLanguage = false
+    @State private var displayName = ""
+    @State private var account = AccountStore()
+    @State private var devices = DevicesStore()
+    @State private var activeSheet: Sheet?
+    @State private var showPinPrompt = false
+    @State private var pin = ""
     @AppStorage(MacAppStorageKeys.easyReading) private var easyReading = false
 
     init(session: SessionStore.Session) {
@@ -32,6 +52,20 @@ struct MacAccountView: View {
         )
     }
 
+    private var showsRestriction: Bool {
+        user.profile.maxContentRating?.trimmedNonEmpty != nil || account.pinNotice != nil
+    }
+
+    private var pinAlertMessage: String {
+        if let error = account.pinError {
+            return error
+        }
+        if let maxRating = user.profile.maxContentRating?.trimmedNonEmpty {
+            return String(format: strings.account.restrictionLabel, maxRating)
+        }
+        return strings.account.pinLabel
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: layout.density.detailSpacing) {
@@ -41,7 +75,26 @@ struct MacAccountView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
 
-                MacAccountProfileCard(user: user, serverURL: session.serverURL)
+                MacAccountProfileCard(
+                    user: user,
+                    serverURL: session.serverURL,
+                    client: session.client
+                ) {
+                    activeSheet = .avatar
+                }
+
+                if showsRestriction {
+                    restrictionCard
+                }
+
+                MacAccountStatsCard(
+                    stats: account.stats,
+                    isLoading: account.isLoadingStats,
+                    errorMessage: account.statsError,
+                    onRetry: reloadStats
+                )
+
+                preferencesRow
 
                 easyReadingSection
 
@@ -50,6 +103,23 @@ struct MacAccountView: View {
                 }
 
                 languageSection
+
+                MacAccountProfileEditor(
+                    displayName: $displayName,
+                    user: user,
+                    session: session,
+                    account: account
+                )
+
+                MacAccountPasswordEditor(
+                    session: session,
+                    account: account
+                )
+
+                MacAccountDevicesCard(
+                    session: session,
+                    devices: devices
+                )
 
                 signOutButton
             }
@@ -67,6 +137,103 @@ struct MacAccountView: View {
                 store: store,
                 client: session.client
             )
+        }
+        .task(id: session.client.cacheNamespace) {
+            _ = await MacAccountActions.loadStats(
+                account: account,
+                store: store,
+                client: session.client
+            )
+        }
+        .onAppear {
+            if displayName.isEmpty {
+                displayName = user.profile.displayName
+            }
+        }
+        .onChange(of: user.profile.displayName) { previous, next in
+            if displayName.isEmpty || displayName == previous {
+                displayName = next
+            }
+        }
+        .sheet(item: $activeSheet) { sheet in
+            switch sheet {
+            case .avatar:
+                MacAccountAvatarPicker(
+                    client: session.client,
+                    currentKey: user.profile.avatarKey,
+                    displayName: user.profile.displayName
+                )
+                .environment(store)
+            case .preferences:
+                MacPreferencesView(onClose: { activeSheet = nil })
+                    .environment(store)
+                    .environment(settingsModel)
+                    .frame(minWidth: 620, idealWidth: 680, minHeight: 560, idealHeight: 640)
+            }
+        }
+        .alert(strings.account.unlockPin, isPresented: $showPinPrompt) {
+            TextField(strings.account.pinLabel, text: $pin)
+            Button(strings.account.unlock) { unlockPin() }
+            Button(strings.collections.cancel, role: .cancel) { pin = "" }
+        } message: {
+            Text(pinAlertMessage)
+        }
+    }
+
+    private var restrictionCard: some View {
+        MacAccountCard {
+            VStack(alignment: .leading, spacing: MarinerSpacing.ten) {
+                if let maxRating = user.profile.maxContentRating?.trimmedNonEmpty {
+                    Text(String(format: strings.account.restrictionLabel, maxRating))
+                        .font(MarinerTypography.subheadlineSemibold)
+                        .foregroundStyle(MarinerPalette.textFoam)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if let pinNotice = account.pinNotice {
+                    Text(pinNotice)
+                        .font(MarinerTypography.footnote)
+                        .foregroundStyle(MarinerPalette.accent)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if user.profile.maxContentRating?.trimmedNonEmpty != nil {
+                    Button {
+                        pin = ""
+                        showPinPrompt = true
+                    } label: {
+                        Label(strings.account.unlockPin, systemImage: "lock.open.fill")
+                    }
+                    .buttonStyle(MacAccountSecondaryButtonStyle())
+                    .disabled(account.isUnlockingPin)
+                    .accessibilityLabel(strings.account.unlockPin)
+                }
+            }
+        }
+    }
+
+    private var preferencesRow: some View {
+        MacAccountCard {
+            Button {
+                activeSheet = .preferences
+            } label: {
+                HStack(alignment: .center, spacing: MarinerSpacing.md) {
+                    Image(systemName: "slider.horizontal.3")
+                        .frame(width: 28)
+                        .foregroundStyle(MarinerPalette.accent)
+                        .accessibilityHidden(true)
+                    Text(strings.preferences.title)
+                        .font(MarinerTypography.bodyMedium)
+                        .foregroundStyle(MarinerPalette.textFoam)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: MarinerSpacing.sm)
+                    Image(systemName: "chevron.forward")
+                        .foregroundStyle(MarinerPalette.textMuted)
+                        .accessibilityHidden(true)
+                }
+                .frame(minHeight: max(44, layout.targets.minimumTargetHeight))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(strings.preferences.title)
         }
     }
 
@@ -199,6 +366,33 @@ struct MacAccountView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(strings.account.signOut)
+    }
+
+    private func reloadStats() {
+        Task {
+            _ = await MacAccountActions.loadStats(
+                account: account,
+                store: store,
+                client: session.client
+            )
+        }
+    }
+
+    private func unlockPin() {
+        let code = pin
+        Task {
+            let result = await MacAccountActions.unlockPin(
+                code,
+                account: account,
+                store: store,
+                client: session.client
+            )
+            if result == .applied {
+                pin = ""
+            } else if account.pinError != nil {
+                showPinPrompt = true
+            }
+        }
     }
 
     private func selectTheme(_ id: String?) {
