@@ -113,8 +113,9 @@ private final class MacCollectionTestStubSession: @unchecked Sendable {
         MacCollectionTestURLProtocol.register(handler, for: token)
     }
 
-    func invalidate() {
+    func invalidate() async {
         MacCollectionTestURLProtocol.unregister(token)
+        await MacTestTeardown.drainAndInvalidate(session)
     }
 
     deinit {
@@ -277,7 +278,7 @@ struct MacCollectionsOverviewNetworkTests {
                 return .init(status: 404, json: #"{"code":"not_found","message":"No route"}"#)
             }
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let (sessionStore, session) = try macCollectionTestSession(stub: stub)
         #expect(sessionStore.isCurrent(session.client))
 
@@ -363,7 +364,7 @@ struct MacCollectionCRUDNetworkTests {
                 return .init(status: 404, json: #"{"code":"not_found","message":"No route"}"#)
             }
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let (_, session) = try macCollectionTestSession(stub: stub)
         let store = CollectionsStore()
 
@@ -468,7 +469,7 @@ struct MacCollectionCRUDNetworkTests {
             }
             return .init(status: 404, json: #"{"code":"not_found","message":"No route"}"#)
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let (_, session) = try macCollectionTestSession(stub: stub)
         let browse = BrowseStore(scope: .collection(id: "c1"), sort: .titleAsc)
 
@@ -534,7 +535,7 @@ struct MacCollectionCRUDNetworkTests {
             {"items":[{"kind":"movie","item":{"id":"m1","library_id":"films","title":"Harbor One","favorited":false}},{"kind":"movie","item":{"id":"m2","library_id":"films","title":"Harbor Two","favorited":false}}],"total":3,"offset":0,"limit":40,"next_cursor":"cursor-i1"}
             """)
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let (_, session) = try macCollectionTestSession(stub: stub)
         let browse = BrowseStore(scope: .collection(id: "c1"), sort: .titleAsc)
         let filter = BrowseFilterNode.clause(
@@ -734,7 +735,7 @@ struct MacSmartPlaylistNetworkTests {
                 return .init(status: 404, json: #"{"code":"not_found","message":"No route"}"#)
             }
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let (_, session) = try macCollectionTestSession(stub: stub)
         let store = SmartPlaylistsStore()
 
@@ -860,7 +861,7 @@ struct MacSmartPlaylistNetworkTests {
                 return .init(status: 404, json: #"{"code":"not_found","message":"No route"}"#)
             }
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let (_, session) = try macCollectionTestSession(stub: stub)
         let store = SmartPlaylistDetailStore(playlistId: "sp1")
 
@@ -905,7 +906,7 @@ struct MacCollectionSessionGateTests {
             log.append(request)
             return .init(json: "[]")
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let (sessionStore, session) = try macCollectionTestSession(stub: stub)
         #expect(MacCollectionSessionGate.isCurrent(session, in: sessionStore))
 
@@ -932,7 +933,7 @@ struct MacCollectionSessionGateTests {
             log.append(request)
             return .init(json: "[]")
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let (sessionStore, session) = try macCollectionTestSession(stub: stub)
         sessionStore.signOut()
         #expect(!MacCollectionSessionGate.isCurrent(session, in: sessionStore))

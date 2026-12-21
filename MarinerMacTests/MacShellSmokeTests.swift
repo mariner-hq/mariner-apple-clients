@@ -136,9 +136,9 @@ private final class MacSmokeStubSession: @unchecked Sendable {
         MacSmokeURLProtocol.register(handler, for: token)
     }
 
-    func invalidate() {
+    func invalidate() async {
         MacSmokeURLProtocol.unregister(token)
-        session.invalidateAndCancel()
+        await MacTestTeardown.drainAndInvalidate(session)
     }
 
     deinit {
@@ -685,7 +685,7 @@ private func macSmokeRunRootScenario(
         loginUser: macSmokeLoginUser
     )
     let stub = MacSmokeStubSession(handler: macSmokeHandler(log: log, fixture: fixture))
-    defer { stub.invalidate() }
+    defer { await stub.invalidate() }
     let persistence = InMemorySessionPersistence(
         initial: PersistedSession(
             serverURL: baseURL,
@@ -780,7 +780,7 @@ private func macSmokeRunShellScenario(
         loginUser: macSmokeLoginUser
     )
     let stub = MacSmokeStubSession(handler: macSmokeHandler(log: log, fixture: fixture))
-    defer { stub.invalidate() }
+    defer { await stub.invalidate() }
     let persistence = InMemorySessionPersistence(
         initial: PersistedSession(
             serverURL: baseURL,
@@ -878,7 +878,7 @@ struct MacShellSmokeTests {
             loginUser: macSmokeLoginUser
         )
         let stub = MacSmokeStubSession(handler: macSmokeHandler(log: log, fixture: fixture))
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let persistence = InMemorySessionPersistence(
             initial: PersistedSession(
                 serverURL: baseURL,
@@ -967,7 +967,7 @@ struct MacShellSmokeTests {
             loginDeviceToken: "smoke-login-device"
         )
         let stub = MacSmokeStubSession(handler: macSmokeHandler(log: log, fixture: fixture))
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let persistence = InMemorySessionPersistence()
         let model = macSmokeModel(persistence: persistence, stub: stub, deviceLanguage: "en")
         let host = MacSmokeHost(

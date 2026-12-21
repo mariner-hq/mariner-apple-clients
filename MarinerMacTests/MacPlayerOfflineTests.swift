@@ -167,7 +167,7 @@ struct MacPlayerOfflineAdapterTests {
             log.append(request)
             return .init(status: 500, json: #"{"code":"unexpected","message":"no online calls"}"#)
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let client = MarinerClient(baseURL: URL(string: "http://mariner.player.test:7797")!, session: stub.session)
 
         let player = MacPlayerFakePlayer()
@@ -260,7 +260,7 @@ struct MacPlayerOfflineAdapterTests {
             log.append(request)
             return .init(status: 500, json: #"{"code":"unexpected","message":"no online calls"}"#)
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let client = MarinerClient(baseURL: URL(string: "http://mariner.player.test:7797")!, session: stub.session)
         let player = MacPlayerFakePlayer()
         let service = MacPlayerFakeService()

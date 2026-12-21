@@ -411,9 +411,9 @@ private final class MacDownloadsStubSession: @unchecked Sendable {
         MacDownloadsURLProtocol.register(handler, for: token)
     }
 
-    func invalidate() {
+    func invalidate() async {
         MacDownloadsURLProtocol.unregister(token)
-        session.invalidateAndCancel()
+        await MacTestTeardown.drainAndInvalidate(session)
     }
 
     deinit {
@@ -693,12 +693,12 @@ struct MacDownloadsEnvironmentTests {
 @Suite("Mac downloads session ownership", .serialized)
 struct MacDownloadsSessionTests {
     @Test("SessionStore exposes account-scoped downloads and expiry invalidates them")
-    func sessionDownloadsLifecycle() throws {
+    func sessionDownloadsLifecycle() async throws {
         let baseURL = try macDownloadsBaseURL()
         let stub = MacDownloadsStubSession { _ in
             .json(#"{"code":"not_found","message":"unexpected request"}"#, status: 404)
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let firstPersistence = InMemorySessionPersistence(
             initial: macDownloadsPersistedSession(baseURL: baseURL, token: "token-1", userID: "u1")
         )
@@ -733,7 +733,7 @@ struct MacDownloadsSessionTests {
             }
             return .json(#"{"code":"not_found","message":"unexpected request"}"#, status: 404)
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let persistence = InMemorySessionPersistence(
             initial: macDownloadsPersistedSession(baseURL: baseURL)
         )
@@ -821,7 +821,7 @@ struct MacDownloadsStoreIntegrationTests {
             }
             return .json(#"{"code":"not_found","message":"unexpected request"}"#, status: 404)
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let client = MarinerClient(
             baseURL: try macDownloadsBaseURL(),
             token: "token-1",
@@ -904,7 +904,7 @@ struct MacDownloadsStoreIntegrationTests {
             }
             return .json(#"{"code":"not_found","message":"unexpected request"}"#, status: 404)
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let client = MarinerClient(
             baseURL: try macDownloadsBaseURL(),
             token: "token-1",
@@ -981,7 +981,7 @@ struct MacDownloadsStoreIntegrationTests {
                 return .json(#"{"code":"not_found","message":"unexpected request"}"#, status: 404)
             }
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let client = MarinerClient(
             baseURL: try macDownloadsBaseURL(),
             token: "token-1",
@@ -1042,7 +1042,7 @@ struct MacDownloadsStoreIntegrationTests {
             }
             return .json(#"{"code":"not_found","message":"unexpected request"}"#, status: 404)
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let client = MarinerClient(
             baseURL: try macDownloadsBaseURL(),
             token: "token-1",
@@ -1103,7 +1103,7 @@ struct MacDownloadsStoreIntegrationTests {
                 return .json(#"{"code":"not_found","message":"unexpected request"}"#, status: 404)
             }
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let client = MarinerClient(
             baseURL: try macDownloadsBaseURL(),
             token: "token-1",
@@ -1152,7 +1152,7 @@ struct MacDownloadsStoreIntegrationTests {
                 return .json(#"{"code":"not_found","message":"unexpected request"}"#, status: 404)
             }
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let client = MarinerClient(
             baseURL: try macDownloadsBaseURL(),
             token: "token-1",

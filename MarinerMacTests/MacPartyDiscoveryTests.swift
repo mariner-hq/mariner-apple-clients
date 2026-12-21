@@ -73,7 +73,7 @@ struct MacPartyDiscoveryTests {
                 return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
             }
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let (sessionStore, session) = try macPartyMakeSession(stub: stub)
         let host = MacPartyHost(
             root: macPartyShellRoot(session: session, sessionStore: sessionStore),
@@ -131,7 +131,7 @@ struct MacPartyDiscoveryTests {
                 return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
             }
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
 
         let (kidStore, kidSession) = try macPartyMakeSession(
             stub: stub,
@@ -165,7 +165,7 @@ struct MacPartyDiscoveryTests {
                 return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
             }
         }
-        defer { gatingStub.invalidate() }
+        defer { await gatingStub.invalidate() }
 
         let (store, session) = try macPartyMakeSession(stub: gatingStub)
         let home = HomeStore()
@@ -261,7 +261,7 @@ struct MacPartyDiscoveryTests {
             if method == "POST", path == "/api/v1/parties" { return .init(json: createdJSON) }
             return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let (sessionStore, session) = try macPartyMakeSession(stub: stub)
         let home = HomeStore()
         await home.load(client: session.client)
@@ -318,7 +318,7 @@ struct MacPartyDiscoveryTests {
             }
             return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let (sessionStore, session) = try macPartyMakeSession(stub: stub)
         let host = MacPartyHost(
             root: macPartyShellRoot(session: session, sessionStore: sessionStore),
@@ -352,7 +352,7 @@ struct MacPartyDiscoveryTests {
                 return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
             }
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let (sessionStore, session) = try macPartyMakeSession(stub: stub)
         let discovery = PartyDiscoveryStore(client: session.client)
         let recorder = MacPartyDiscoveryRecorder()
@@ -415,7 +415,7 @@ struct MacPartyDiscoveryTests {
             }
             return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let (sessionStore, session) = try macPartyMakeSession(stub: stub)
         let discovery = PartyDiscoveryStore(client: session.client)
         let recorder = MacPartyDiscoveryRecorder()
@@ -468,7 +468,7 @@ struct MacPartyDiscoveryTests {
             if path == "/api/v1/items/m1/technical-info" { return .init(json: macPartyTechnicalJSON) }
             return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let (sessionStore, session) = try macPartyMakeSession(stub: stub)
         let discovery = PartyDiscoveryStore(client: session.client)
         let recorder = MacPartyDiscoveryRecorder()
@@ -499,7 +499,7 @@ struct MacPartyDiscoveryTests {
             if path == "/api/v1/items/m1/technical-info" { return .init(json: macPartyTechnicalJSON) }
             return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
         }
-        defer { stub2.invalidate() }
+        defer { await stub2.invalidate() }
         let (sessionStore2, session2) = try macPartyMakeSession(stub: stub2)
         let host2 = MacPartyHost(
             root: macPartyDetailRoot(
@@ -540,7 +540,7 @@ struct MacPartyDiscoveryTests {
             }
             return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let (sessionStore, session) = try macPartyMakeSession(stub: stub)
         let discovery = PartyDiscoveryStore(client: session.client)
         let host = MacPartyHost(

@@ -475,7 +475,7 @@ struct MacLibraryHomeFeedTests {
             log.append(request)
             return .init(json: macLibraryTestHomeJSON(favoriteId: "one"))
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let baseURL = try baseURL()
         let persistence = InMemorySessionPersistence(initial: PersistedSession(
             serverURL: baseURL,
@@ -544,7 +544,7 @@ struct MacLibraryHomeFeedTests {
             log.append(request)
             return .init(json: macLibraryTestHomeJSON(favoriteId: "one"))
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let baseURL = try baseURL()
         let persistence = InMemorySessionPersistence(initial: PersistedSession(
             serverURL: baseURL,
@@ -582,7 +582,7 @@ struct MacLibraryHomeFeedTests {
             log.append(request)
             return .init(json: #"{"items":[{"kind":"movie","item":{"id":"m1","library_id":"films","title":"Arrival","favorited":false}}],"total":1,"offset":0,"limit":40,"next_cursor":null}"#)
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let mariner = MarinerClient(baseURL: try baseURL(), token: "token", session: stub.session)
 
         let movieStore = MacBrowseSurface.section(.movie).makeStore()
@@ -815,8 +815,9 @@ private final class MacLibraryTestStubSession: @unchecked Sendable {
         MacLibraryTestURLProtocol.register(handler, for: token)
     }
 
-    func invalidate() {
+    func invalidate() async {
         MacLibraryTestURLProtocol.unregister(token)
+        await MacTestTeardown.drainAndInvalidate(session)
     }
 
     deinit {

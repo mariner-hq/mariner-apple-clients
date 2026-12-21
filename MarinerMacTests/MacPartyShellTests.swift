@@ -50,7 +50,7 @@ struct MacPartyShellTests {
                 return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
             }
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let (sessionStore, session) = try macPartyMakeSession(stub: stub)
         let route = MacPartyRoute()
         route.openLobby("p1")

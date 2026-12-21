@@ -116,9 +116,9 @@ private final class MacCollectionItemStubSession: @unchecked Sendable {
         MacCollectionItemURLProtocol.register(handler, for: token)
     }
 
-    func invalidate() {
+    func invalidate() async {
         MacCollectionItemURLProtocol.unregister(token)
-        session.invalidateAndCancel()
+        await MacTestTeardown.drainAndInvalidate(session)
     }
 
     deinit {
@@ -484,7 +484,7 @@ struct MacCollectionItemDetailTests {
                 return .init(status: 404, json: macCollectionItemNotFoundJSON)
             }
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let (sessionStore, session) = try macCollectionItemSession(
             stub: stub,
             user: macCollectionItemStandardUser
@@ -577,7 +577,7 @@ struct MacCollectionItemDetailTests {
             }
             return .init(status: 404, json: macCollectionItemNotFoundJSON)
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let strings = AppStrings.forLocale(.en)
 
         let (kidStore, kidSession) = try macCollectionItemSession(
