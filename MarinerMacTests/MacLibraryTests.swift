@@ -1,6 +1,7 @@
 import AppKit
 import CoreGraphics
 import Foundation
+import ImageIO
 import MarinerKit
 import SwiftUI
 import Testing
@@ -833,6 +834,64 @@ struct MacLibraryRenderingTests {
         #expect(rtl.height == standard.height)
     }
 
+    @Test("poster cards use poster renditions at standard sizes and card at large or landscape sizes")
+    func posterCardArtworkRenditions() async throws {
+        let imageData = try macLibraryTestPosterData()
+        let stub = MacPartyStubSession { request in
+            if request.url?.path.hasPrefix("/api/v1/items/") == true {
+                return .init(headers: ["Content-Type": "image/png"], body: imageData)
+            }
+            return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+        }
+        defer { await stub.invalidate() }
+        let (_, session) = try macPartyMakeSession(stub: stub)
+        let cases: [(name: String, size: DynamicTypeSize, layout: MarinerThemeLayout, expected: MacArtworkRendition)] = [
+            ("standard", .large, MarinerThemeLayout(), .poster),
+            ("accessibility", .accessibility3, MarinerThemeLayout(), .card),
+            ("landscape", .large, MarinerThemeLayout(cards: .landscape), .card),
+        ]
+        for testCase in cases {
+            let probe = MacLibraryArtworkProbe()
+            let loader = MacArtworkLoader(
+                namespace: session.client.cacheNamespace,
+                decoder: MacLibraryProbeDecoder(
+                    probe: probe,
+                    inner: MacArtworkDecoder(
+                        maxSourcePixels: MacArtworkLoader.defaultMaxDecodedPixels
+                    )
+                ),
+                waitForRetry: { _ in }
+            )
+            let data = MacLibraryPosterData(
+                id: "poster-\(testCase.name)",
+                title: "Arrival",
+                subtitle: "2016",
+                artPath: "/api/v1/items/poster-\(testCase.name)/images/poster",
+                aspect: 2.0 / 3.0,
+                progress: nil
+            )
+            let root = MacLibraryPosterCard(data: data, client: session.client)
+                .environment(\.macArtworkLoader, loader)
+                .environment(\.dynamicTypeSize, testCase.size)
+                .environment(\.marinerLayout, testCase.layout)
+                .marinerThemeContext(.marinerDark)
+                .frame(width: 180)
+                .background(MarinerPalette.background)
+                .frame(width: 240, height: 520)
+            let host = MacPartyHost(root: root, size: CGSize(width: 240, height: 520))
+            defer { host.tearDown() }
+            try await macPartyWait("\(testCase.name) poster artwork decoded", timeout: .seconds(6)) {
+                probe.decodeCount >= 1
+            }
+            try await host.settle()
+            try await macPartyWait("\(testCase.name) poster artwork settled", timeout: .seconds(3)) {
+                loader.activeLoadCount == 0 && loader.queuedLoadCount == 0
+            }
+            #expect(probe.decodedRenditions == [testCase.expected])
+            #expect(probe.maximumDecodedDimension == testCase.expected.maxPixel)
+        }
+    }
+
     @Test("empty state renders with Port Light and an action")
     func messageViewRendering() throws {
         let view = MacLibraryMessageView(
@@ -851,19 +910,21 @@ struct MacLibraryRenderingTests {
     }
 
     @Test("fit artwork shows the full centered wide image while fill keeps cover cropping")
-    func artworkFitVisibility() throws {
-        let image = macLibraryTestWideImage()
+    func artworkFitVisibility() async throws {
+        let client = MarinerClient(baseURL: try #require(URL(string: "http://mariner.test:7797")))
+        let loader = MacArtworkLoader(namespace: client.cacheNamespace, waitForRetry: { _ in })
+        let path = "/fit/wide.png"
+        let data = try macLibraryTestWideImageData()
+        let key = MacArtworkKey(namespace: client.cacheNamespace, path: path, rendition: .card)
+        _ = try #require(await loader.image(for: key) { data })
         let size = CGSize(width: 200, height: 200)
 
         func render(_ mode: MacArtworkContentMode) throws -> NSBitmapImageRep {
-            let view = MacArtworkImage(image: image, contentMode: mode)
+            let view = MacArtwork(client: client, path: path, contentMode: mode, loader: loader)
                 .frame(width: size.width, height: size.height)
                 .background(MarinerPalette.surfaceContainer)
                 .marinerThemeContext(.marinerDark)
-            let renderer = ImageRenderer(content: view)
-            renderer.scale = 1
-            let rendered = try #require(renderer.cgImage)
-            return NSBitmapImageRep(cgImage: rendered)
+            return NSBitmapImageRep(cgImage: try macTestRenderImage(view))
         }
 
         let fit = try render(.fit)
@@ -888,7 +949,6 @@ struct MacLibraryRenderingTests {
         #expect(macLibraryIsGreen(fill, x: 100, y: 2))
         #expect(macLibraryIsGreen(fill, x: 100, y: 197))
 
-        let client = MarinerClient(baseURL: try #require(URL(string: "http://mariner.test:7797")))
         #expect(MacArtwork(client: client, path: "/poster.jpg").contentMode == .fill)
         #expect(MacArtwork(
             client: client,
@@ -951,6 +1011,84 @@ struct MacLibraryRenderingTests {
         #expect(narrowEnglish.height > 300)
         #expect(accessibleArabic.height > narrowEnglish.height)
     }
+}
+
+private final class MacLibraryArtworkProbe: @unchecked Sendable {
+    private let lock = NSLock()
+    private var decoded = 0
+    private var renditions: Set<MacArtworkRendition> = []
+    private var maximumDimension = 0
+
+    func record(_ result: MacDecodedArtwork?, rendition: MacArtworkRendition) {
+        lock.withLock {
+            decoded += 1
+            renditions.insert(rendition)
+            if let result {
+                maximumDimension = max(
+                    maximumDimension,
+                    max(result.image.width, result.image.height)
+                )
+            }
+        }
+    }
+
+    var decodeCount: Int { lock.withLock { decoded } }
+    var decodedRenditions: Set<MacArtworkRendition> { lock.withLock { renditions } }
+    var maximumDecodedDimension: Int { lock.withLock { maximumDimension } }
+}
+
+private struct MacLibraryProbeDecoder: MacArtworkDecoding {
+    let probe: MacLibraryArtworkProbe
+    let inner: MacArtworkDecoder
+
+    func decode(_ data: Data, rendition: MacArtworkRendition) async -> MacDecodedArtwork? {
+        let result = await inner.decode(data, rendition: rendition)
+        probe.record(result, rendition: rendition)
+        return result
+    }
+}
+
+private func macLibraryTestPosterData() throws -> Data {
+    let width = 1200
+    let height = 1800
+    let context = try #require(CGContext(
+        data: nil,
+        width: width,
+        height: height,
+        bitsPerComponent: 8,
+        bytesPerRow: width * 4,
+        space: CGColorSpaceCreateDeviceRGB(),
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+    ))
+    context.setFillColor(CGColor(red: 0.09, green: 0.55, blue: 0.52, alpha: 1))
+    context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+    context.setFillColor(CGColor(red: 0.95, green: 0.82, blue: 0.35, alpha: 1))
+    context.fill(CGRect(x: 0, y: 0, width: 120, height: height))
+    let image = try #require(context.makeImage())
+    let data = NSMutableData()
+    let destination = try #require(CGImageDestinationCreateWithData(
+        data,
+        "public.png" as CFString,
+        1,
+        nil
+    ))
+    CGImageDestinationAddImage(destination, image, nil)
+    #expect(CGImageDestinationFinalize(destination))
+    return data as Data
+}
+
+private func macLibraryTestWideImageData() throws -> Data {
+    let image = macLibraryTestWideImage()
+    let data = NSMutableData()
+    let destination = try #require(CGImageDestinationCreateWithData(
+        data,
+        "public.png" as CFString,
+        1,
+        nil
+    ))
+    CGImageDestinationAddImage(destination, image, nil)
+    #expect(CGImageDestinationFinalize(destination))
+    return data as Data
 }
 
 private func macLibraryTestWideImage() -> CGImage {

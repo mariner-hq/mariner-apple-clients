@@ -920,6 +920,28 @@ final class MacPartyHost<Content: View> {
         return true
     }
 
+    func horizontalScrollViews() -> [NSScrollView] {
+        scrollViews().filter {
+            ($0.documentView?.frame.width ?? 0) > $0.contentView.bounds.width + 20
+        }
+    }
+
+    @discardableResult
+    func scrollHorizontally(at index: Int, toFraction fraction: CGFloat) -> Bool {
+        let rails = horizontalScrollViews()
+        guard rails.indices.contains(index),
+              let document = rails[index].documentView
+        else { return false }
+        let scroll = rails[index]
+        let maxOffset = max(0, document.frame.width - scroll.contentView.bounds.width)
+        let clamped = min(max(fraction, 0), 1)
+        let clip = scroll.contentView
+        clip.scroll(to: NSPoint(x: maxOffset * clamped, y: clip.bounds.origin.y))
+        scroll.reflectScrolledClipView(clip)
+        layout()
+        return true
+    }
+
     private func applicationWindow() -> AXUIElement? {
         let application = AXUIElementCreateApplication(getpid())
         guard let windows = macPartyAXAttribute(application, kAXWindowsAttribute) as? [AXUIElement]
@@ -956,6 +978,61 @@ final class MacPartyHost<Content: View> {
               let value = macPartyAXAttribute(element, kAXEnabledAttribute) as? Bool
         else { return nil }
         return value
+    }
+
+    func frame(label: String) -> CGRect? {
+        guard let axWindow = applicationWindow(),
+              let element = macPartyAXFind(axWindow, label: label),
+              let position = macPartyAXAttribute(element, kAXPositionAttribute),
+              let size = macPartyAXAttribute(element, kAXSizeAttribute)
+        else { return nil }
+        return macPartyAXRect(position: position, size: size)
+    }
+
+    func windowAXFrame() -> CGRect? {
+        guard let axWindow = applicationWindow(),
+              let position = macPartyAXAttribute(axWindow, kAXPositionAttribute),
+              let size = macPartyAXAttribute(axWindow, kAXSizeAttribute)
+        else { return nil }
+        return macPartyAXRect(position: position, size: size)
+    }
+
+    private func macPartyAXRect(position: Any, size: Any) -> CGRect? {
+        var point = CGPoint.zero
+        var dimensions = CGSize.zero
+        guard AXValueGetValue(position as! AXValue, .cgPoint, &point),
+              AXValueGetValue(size as! AXValue, .cgSize, &dimensions)
+        else { return nil }
+        return CGRect(origin: point, size: dimensions)
+    }
+
+    /// Sends a real left click through the window's hit testing, so tests can
+    /// verify decorative subviews do not intercept button or card actions.
+    func click(at point: NSPoint) {
+        let timestamp = ProcessInfo.processInfo.systemUptime
+        guard let down = NSEvent.mouseEvent(
+            with: .leftMouseDown,
+            location: point,
+            modifierFlags: [],
+            timestamp: timestamp,
+            windowNumber: window.windowNumber,
+            context: nil,
+            eventNumber: 1,
+            clickCount: 1,
+            pressure: 1
+        ), let up = NSEvent.mouseEvent(
+            with: .leftMouseUp,
+            location: point,
+            modifierFlags: [],
+            timestamp: timestamp + 0.01,
+            windowNumber: window.windowNumber,
+            context: nil,
+            eventNumber: 2,
+            clickCount: 1,
+            pressure: 0
+        ) else { return }
+        window.sendEvent(down)
+        window.sendEvent(up)
     }
 
     func bitmap() throws -> MacPartyBitmap {

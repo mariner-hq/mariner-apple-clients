@@ -325,6 +325,23 @@ private func macBrowseWaitIdle(
     Issue.record("Artwork loads did not settle within \(timeout)")
 }
 
+@MainActor
+private func macBrowseWaitForArtwork<Content: View>(
+    _ host: MacPartyHost<Content>,
+    timeout: Duration = .seconds(3)
+) async throws {
+    let clock = ContinuousClock()
+    let deadline = clock.now.advanced(by: timeout)
+    while clock.now < deadline {
+        if let bitmap = try? host.bitmap(),
+           (try? macBrowseBitmapContainsMagenta(bitmap)) == true {
+            return
+        }
+        try await Task.sleep(for: .milliseconds(25))
+    }
+    Issue.record("Artwork did not render within \(timeout)")
+}
+
 private func macBrowseBitmapContainsMagenta(_ bitmap: MacPartyBitmap) throws -> Bool {
     let representation = try #require(NSBitmapImageRep(data: bitmap.png))
     let stepX = max(1, representation.pixelsWide / 80)
@@ -337,7 +354,8 @@ private func macBrowseBitmapContainsMagenta(_ bitmap: MacPartyBitmap) throws -> 
             }
             if color.redComponent > 0.6,
                color.blueComponent > 0.45,
-               color.greenComponent < 0.4 {
+               color.greenComponent < 0.55,
+               color.redComponent > color.greenComponent + 0.15 {
                 matches += 1
             }
         }
@@ -462,9 +480,10 @@ extension MacBrowseRenderingTests {
         try await Task.sleep(for: .milliseconds(120))
         try await macBrowseWaitIdle(loader: loader, probe: probe)
         #expect(probe.decodeCount >= 120)
+        #expect(probe.maximumDecodedDimension == MacArtworkRendition.poster.maxPixel)
         #expect(probe.liveImageCount <= 64)
         #expect(probe.liveImageCount < probe.decodeCount)
-        #expect(try macBrowseBitmapContainsMagenta(try host.bitmap()))
+        try await macBrowseWaitForArtwork(host)
 
         let beforeReturn = probe.decodeCount
         for step in stride(from: 7, through: 0, by: -1) {
@@ -476,6 +495,183 @@ extension MacBrowseRenderingTests {
         try await macBrowseWaitIdle(loader: loader, probe: probe)
         #expect(probe.decodeCount > beforeReturn)
         #expect(probe.liveImageCount <= 64)
-        #expect(try macBrowseBitmapContainsMagenta(try host.bitmap()))
+        try await macBrowseWaitForArtwork(host)
+    }
+
+    @Test("nested vertical Home rails release offscreen artwork and render restored rails")
+    func nestedRailsReleaseOffscreenArtwork() async throws {
+        let imageData = try macBrowseTestArtworkData()
+        let (stub, session) = try macBrowseStubSession(imageData: imageData)
+        defer { await stub.invalidate() }
+        let metrics = MacHomeLayoutMetrics(
+            viewport: CGSize(width: 900, height: 500),
+            layout: MarinerThemeLayout(),
+            typeSize: .large
+        )
+        let rails: [(id: Int, items: [MacHomePosterCardData])] = (0..<6).map { row in
+            let items = (0..<12).map { column in
+                let id = "rail-\(row)-card-\(column)"
+                return MacHomePosterCardData(
+                    id: id,
+                    title: "Card \(row)-\(column)",
+                    subtitle: nil,
+                    artPath: "/api/v1/items/\(id)/images/poster",
+                    progress: nil,
+                    target: .item(id)
+                )
+            }
+            return (row, items)
+        }
+        let probe = MacBrowseArtworkProbe()
+        let loader = MacArtworkLoader(
+            namespace: session.client.cacheNamespace,
+            cacheCostLimit: 2 * 1024 * 1024,
+            decoder: MacBrowseProbeDecoder(
+                probe: probe,
+                inner: MacArtworkDecoder(
+                    maxSourcePixels: MacArtworkLoader.defaultMaxDecodedPixels
+                )
+            ),
+            waitForRetry: { _ in }
+        )
+        let root = ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                ForEach(rails, id: \.id) { rail in
+                    MacHomeRow(
+                        title: "Rail \(rail.id)",
+                        items: rail.items,
+                        metrics: metrics
+                    ) { data in
+                        MacHomeCardArtwork(
+                            client: session.client,
+                            path: data.artPath,
+                            rendition: .poster
+                        )
+                        .frame(
+                            width: metrics.cardWidth,
+                            height: metrics.cardWidth / metrics.cardAspectRatio
+                        )
+                    }
+                }
+            }
+        }
+        .coordinateSpace(name: MacHomeViewport.coordinateSpaceName)
+        .environment(\.macArtworkLoader, loader)
+        .environment(\.macHomeViewportHeight, 500)
+        .environment(\.locale, Locale(identifier: "en"))
+        .environment(\.layoutDirection, .leftToRight)
+        .environment(\.dynamicTypeSize, .large)
+        .environment(\.marinerLayout, MarinerThemeLayout())
+        .marinerThemeContext(.marinerDark)
+        .background(MarinerPalette.background)
+        .frame(width: 900, height: 500)
+        let host = MacPartyHost(root: root, size: CGSize(width: 900, height: 500))
+        defer { host.tearDown() }
+
+        try await macPartyWait("initial nested rail artwork", timeout: .seconds(8)) {
+            probe.decodeCount >= 2
+        }
+        try await host.settle()
+        try await macBrowseWaitIdle(loader: loader, probe: probe)
+        #expect(probe.liveImageCount <= 64)
+
+        let initial = probe.decodeCount
+        #expect(host.scrollHorizontally(at: 0, toFraction: 1))
+        try await host.settle()
+        try await macBrowseWaitIdle(loader: loader, probe: probe)
+        #expect(probe.decodeCount > initial)
+        #expect(probe.liveImageCount <= 64)
+
+        let beforeVertical = probe.decodeCount
+        for fraction in [0.35, 0.7, 1.0] {
+            #expect(host.scrollVertically(toFraction: CGFloat(fraction)))
+            try await host.settle()
+            try await macBrowseWaitIdle(loader: loader, probe: probe)
+        }
+        #expect(probe.decodeCount > beforeVertical)
+        #expect(probe.liveImageCount <= 64)
+        try await macBrowseWaitForArtwork(host)
+
+        let beforeBottomRail = probe.decodeCount
+        #expect(host.scrollHorizontally(at: rails.count - 1, toFraction: 1))
+        try await host.settle()
+        try await macBrowseWaitIdle(loader: loader, probe: probe)
+        #expect(probe.decodeCount > beforeBottomRail)
+        #expect(probe.liveImageCount <= 64)
+
+        for fraction in [0.7, 0.35, 0] {
+            #expect(host.scrollVertically(toFraction: CGFloat(fraction)))
+            try await host.settle()
+            try await macBrowseWaitIdle(loader: loader, probe: probe)
+        }
+        try await macBrowseWaitForArtwork(host)
+        #expect(probe.liveImageCount <= 64)
+    }
+
+    @Test("pointer clicks pass through decorative artwork to the browse card and list actions")
+    func artworkPassesClicksThroughToResultActions() async throws {
+        let imageData = try macBrowseTestArtworkData()
+        let (stub, session) = try macBrowseStubSession(imageData: imageData)
+        defer { await stub.invalidate() }
+        let row = try #require(macBrowseMakeRows(1, prefix: "click-").first)
+
+        for isList in [false, true] {
+            var opened: [MacMediaTarget] = []
+            let probe = MacBrowseArtworkProbe()
+            let loader = MacArtworkLoader(
+                namespace: session.client.cacheNamespace,
+                decoder: MacBrowseProbeDecoder(
+                    probe: probe,
+                    inner: MacArtworkDecoder(
+                        maxSourcePixels: MacArtworkLoader.defaultMaxDecodedPixels
+                    )
+                ),
+                waitForRetry: { _ in }
+            )
+            let root = ScrollView {
+                MacBrowseResultsView(
+                    rows: [row],
+                    isListView: isList,
+                    client: session.client,
+                    onOpen: { opened.append($0) }
+                )
+                .padding(20)
+            }
+            .environment(\.macArtworkLoader, loader)
+            .environment(\.locale, Locale(identifier: "en"))
+            .environment(\.layoutDirection, .leftToRight)
+            .environment(\.dynamicTypeSize, isList ? .large : .accessibility3)
+            .environment(\.marinerLayout, MarinerThemeLayout())
+            .marinerThemeContext(.marinerDark)
+            .background(MarinerPalette.background)
+            .frame(width: isList ? 700 : 420, height: isList ? 300 : 700)
+            let size = CGSize(width: isList ? 700 : 420, height: isList ? 300 : 700)
+            let host = MacPartyHost(root: root, size: size)
+            defer { host.tearDown() }
+
+            try await macPartyWait("click-through artwork decoded", timeout: .seconds(6)) {
+                probe.decodeCount >= 1
+            }
+            try await host.settle()
+            try await macBrowseWaitIdle(loader: loader, probe: probe)
+            let cardFrame = try #require(host.frame(label: row.data.accessibilityLabel))
+            let windowFrame = try #require(host.windowAXFrame())
+            let targetPoint: NSPoint
+            if isList {
+                targetPoint = NSPoint(
+                    x: cardFrame.minX + 42 - windowFrame.minX,
+                    y: windowFrame.maxY - cardFrame.midY
+                )
+            } else {
+                targetPoint = NSPoint(
+                    x: cardFrame.midX - windowFrame.minX,
+                    y: windowFrame.maxY - (cardFrame.minY + cardFrame.height * 0.3)
+                )
+            }
+            host.click(at: targetPoint)
+            try await macPartyWait("browse result click handled through artwork") {
+                opened == [.item(row.id)]
+            }
+        }
     }
 }

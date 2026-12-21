@@ -40,10 +40,10 @@ struct MacHomeLayoutMetrics: Equatable, Sendable {
     /// larger card rendition. Wide cards and the spotlight always use card or
     /// backdrop renditions.
     var posterRendition: MacArtworkRendition {
-        if isAccessibilityType || usesLandscapeCards {
-            return .card
-        }
-        return .poster
+        MacArtworkRendition.posterCard(
+            isAccessibilitySize: isAccessibilityType,
+            usesLandscapeCards: usesLandscapeCards
+        )
     }
 
     init(viewport: CGSize, layout: MarinerThemeLayout, typeSize: DynamicTypeSize) {

@@ -195,6 +195,14 @@ private func macHomeLuminance(_ rep: NSBitmapImageRep, x: Int, y: Int) -> CGFloa
     return 0.2126 * color.redComponent + 0.7152 * color.greenComponent + 0.0722 * color.blueComponent
 }
 
+private func macHomeRelativeLuminance(red: CGFloat, green: CGFloat, blue: CGFloat) -> Double {
+    func linear(_ value: CGFloat) -> Double {
+        let channel = max(0, min(1, Double(value)))
+        return channel <= 0.03928 ? channel / 12.92 : pow((channel + 0.055) / 1.055, 2.4)
+    }
+    return 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue)
+}
+
 private actor LoadCounter {
     private(set) var value = 0
 
@@ -1805,6 +1813,44 @@ struct MacHomeTests {
         #expect(fillBottom.red > 0.7 && fillBottom.green > 0.7 && fillBottom.blue < 0.4)
     }
 
+    @Test("Port Light placeholder keeps readable contrast in dark and light themes")
+    func placeholderContrast() throws {
+        let light = ThemeSnapshot(
+            id: "mariner-light",
+            name: "Mariner Light",
+            colorScheme: "light",
+            layout: ThemeLayout(),
+            capabilities: ThemeCapabilities(),
+            tokens: ThemeSnapshot.lightTokens
+        )
+        let themes = [("dark", ThemeSnapshot.marinerDark), ("light", light)]
+        for (name, theme) in themes {
+            let view = MacArtworkPlaceholder()
+                .frame(width: 120, height: 120)
+                .marinerThemeContext(theme)
+            let rendered = try macTestRenderImage(view)
+            let rep = NSBitmapImageRep(cgImage: rendered)
+            var minimum = Double.greatestFiniteMagnitude
+            var maximum = 0.0
+            for y in stride(from: 0, to: rep.pixelsHigh, by: 2) {
+                for x in stride(from: 0, to: rep.pixelsWide, by: 2) {
+                    guard let color = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else {
+                        continue
+                    }
+                    let luminance = macHomeRelativeLuminance(
+                        red: color.redComponent,
+                        green: color.greenComponent,
+                        blue: color.blueComponent
+                    )
+                    minimum = min(minimum, luminance)
+                    maximum = max(maximum, luminance)
+                }
+            }
+            let contrast = (maximum + 0.05) / (minimum + 0.05)
+            #expect(contrast >= 4.5, "\(name) placeholder contrast \(contrast)")
+        }
+    }
+
     @Test("changing artwork path releases the previous decoded image")
     func artworkPathChangeReleasesPreviousImage() async throws {
         let data = pngData(width: 16, height: 24)
@@ -1857,6 +1903,34 @@ struct MacHomeTests {
         }
         #expect(probe.liveImageCount == 1)
 
+        model.path = nil
+        try await macPartyWait("cleared artwork image released", timeout: .seconds(2)) {
+            probe.liveImageCount == 0
+        }
+        let decodesAfterClear = probe.decodeCount
+        try await Task.sleep(for: .milliseconds(180))
+        #expect(probe.decodeCount == decodesAfterClear)
+        #expect(probe.liveImageCount == 0)
+
+        model.path = "   "
+        try await Task.sleep(for: .milliseconds(120))
+        #expect(probe.decodeCount == decodesAfterClear)
+        #expect(probe.liveImageCount == 0)
+
+        model.path = "/api/v1/items/third/images/poster"
+        try await macPartyWait("restored artwork decoded", timeout: .seconds(5)) {
+            probe.decodeCount == decodesAfterClear + 1
+                && loader.activeLoadCount == 0
+                && loader.queuedLoadCount == 0
+        }
+        try await host.settle()
+        try await macPartyWait("restored artwork image available", timeout: .seconds(2)) {
+            probe.liveImageCount == 1
+        }
+        try await Task.sleep(for: .milliseconds(180))
+        #expect(probe.decodeCount == decodesAfterClear + 1)
+        #expect(probe.liveImageCount == 1)
+
         let nextClient = MarinerClient(
             baseURL: try #require(URL(string: macPartyBaseURLString)),
             token: "second-token",
@@ -1867,13 +1941,13 @@ struct MacHomeTests {
         model.client = nextClient
         model.path = "/api/v1/items/first/images/poster"
         try await macPartyWait("account artwork decoded", timeout: .seconds(5)) {
-            probe.decodeCount >= 3
+            probe.decodeCount == decodesAfterClear + 2
                 && loader.activeLoadCount == 0
                 && loader.queuedLoadCount == 0
         }
         try await host.settle()
         try await macPartyWait("previous account artwork image released", timeout: .seconds(2)) {
-            probe.liveImageCount <= 1
+            probe.liveImageCount == 1
         }
         #expect(probe.liveImageCount == 1)
     }

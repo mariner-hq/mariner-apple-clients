@@ -21,6 +21,19 @@ enum MacArtworkRendition: String, Sendable, Hashable, CaseIterable {
         case .backdrop: 1920
         }
     }
+
+    /// Standard poster cards fit within the poster ceiling on Retina displays;
+    /// large-text and landscape cards can span wider columns and keep the card
+    /// ceiling so accessibility and wide layouts stay sharp.
+    static func posterCard(
+        isAccessibilitySize: Bool,
+        usesLandscapeCards: Bool
+    ) -> MacArtworkRendition {
+        if isAccessibilitySize || usesLandscapeCards {
+            return .card
+        }
+        return .poster
+    }
 }
 
 struct MacArtworkKey: Hashable, Sendable {

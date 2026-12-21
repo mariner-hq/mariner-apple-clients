@@ -120,20 +120,23 @@ struct MacArtwork: View {
         }
         .onDisappear {
             loadedKey = nil
-            if handle.key == currentKey {
-                handle.image = nil
-            }
+            handle.key = nil
+            handle.image = nil
         }
     }
 
     @MainActor
     private func load() async {
-        guard !Task.isCancelled, let path = path?.trimmedNonEmpty else { return }
+        guard !Task.isCancelled else { return }
         let key = currentKey
         if handle.key != key {
             handle.key = nil
             handle.image = nil
         }
+        if loadedKey != key {
+            loadedKey = nil
+        }
+        guard let path = path?.trimmedNonEmpty else { return }
         guard loadedKey != key else { return }
         let imageLoader = activeLoader
         if let cached = imageLoader.cachedImage(for: key) {
@@ -202,23 +205,93 @@ private struct MacArtworkSurface: NSViewRepresentable {
     }
 }
 
-/// AppKit layer host for decoded art. The layer owns the rendered bitmap while
-/// the view is inside an enclosing scroll viewport; when a lazy cell is kept
-/// offscreen, the layer contents and image reference are released until it is
-/// visible again. That keeps large grids and rails bounded by what is on screen
-/// plus the loader's own cost-limited cache instead of every visited cell.
+/// One main-actor observer fans clip-view scroll notifications to the artwork
+/// layers registered with that clip. Each layer checks `visibleRect` instead
+/// of subscribing to every ancestor clip or walking the view tree on every
+/// scroll event.
 @MainActor
-private final class MacArtworkLayerView: NSView {
-    private struct ObservedClip {
-        weak var view: NSClipView?
+private final class MacArtworkViewportCoordinator: NSObject {
+    static let shared = MacArtworkViewportCoordinator()
+
+    private struct WeakArtworkView {
+        weak var view: MacArtworkLayerView?
     }
 
+    private struct ClipEntry {
+        weak var clip: NSClipView?
+        var views: [WeakArtworkView]
+    }
+
+    private var entries: [ObjectIdentifier: ClipEntry] = [:]
+
+    override init() {
+        super.init()
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(clipBoundsDidChange(_:)),
+            name: NSView.boundsDidChangeNotification,
+            object: nil
+        )
+    }
+
+    func register(view: MacArtworkLayerView, clips: [NSClipView]) {
+        pruneEmptyEntries()
+        for clip in clips {
+            clip.postsBoundsChangedNotifications = true
+            let id = ObjectIdentifier(clip)
+            var entry = entries[id] ?? ClipEntry(clip: clip, views: [])
+            entry.clip = clip
+            entry.views.removeAll { $0.view == nil || $0.view === view }
+            entry.views.append(WeakArtworkView(view: view))
+            entries[id] = entry
+        }
+    }
+
+    func unregister(view: MacArtworkLayerView) {
+        for (id, var entry) in entries {
+            entry.views.removeAll { $0.view == nil || $0.view === view }
+            entries[id] = entry.views.isEmpty ? nil : entry
+        }
+    }
+
+    @objc private func clipBoundsDidChange(_ notification: Notification) {
+        guard let clip = notification.object as? NSClipView else { return }
+        let id = ObjectIdentifier(clip)
+        guard var entry = entries[id] else { return }
+        let liveViews = entry.views.compactMap(\.view)
+        entry.views = liveViews.map { WeakArtworkView(view: $0) }
+        entries[id] = entry.views.isEmpty ? nil : entry
+        for view in liveViews {
+            view.viewportVisibilityMayHaveChanged()
+        }
+    }
+
+    private func pruneEmptyEntries() {
+        for (id, var entry) in entries {
+            if entry.clip == nil {
+                entries[id] = nil
+                continue
+            }
+            entry.views.removeAll { $0.view == nil }
+            entries[id] = entry.views.isEmpty ? nil : entry
+        }
+    }
+}
+
+/// AppKit layer host for decoded art. The layer owns the rendered bitmap while
+/// the view is visible in its enclosing scroll viewports; offscreen layers
+/// release their contents and shared image handle and recover from the loader
+/// cache or a fenced reload when they become visible again. Decorative art
+/// never intercepts pointer hit testing.
+@MainActor
+private final class MacArtworkLayerView: NSView {
     private var key: MacArtworkKey?
     private var loader: MacArtworkLoader?
     private var handle: MacArtworkHandle?
     private var contentMode: MacArtworkContentMode = .fill
     private var onNeedsReload: (@MainActor () -> Void)?
-    private var observedClips: [ObservedClip] = []
+    private var registeredClipIDs: [ObjectIdentifier] = []
+    private var hasBeenInWindow = false
     private var hasReceivedImage = false
     private var reloadRequested = false
 
@@ -237,6 +310,12 @@ private final class MacArtworkLayerView: NSView {
         layer?.masksToBounds = true
         layer?.contentsGravity = CALayerContentsGravity.resizeAspectFill
         layer?.contentsScale = NSScreen.main?.backingScaleFactor ?? 2
+    }
+
+    /// Decorative artwork passes clicks through to the surrounding SwiftUI
+    /// card, button or list row.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        nil
     }
 
     func apply(
@@ -263,7 +342,7 @@ private final class MacArtworkLayerView: NSView {
     }
 
     func tearDown() {
-        removeClipObservers()
+        unregisterFromViewport()
         if let key, handle?.key == key {
             handle?.image = nil
         }
@@ -276,60 +355,90 @@ private final class MacArtworkLayerView: NSView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        installClipObservers()
-        refreshVisibility()
+        if window != nil {
+            hasBeenInWindow = true
+            updateViewportRegistration()
+            refreshVisibility()
+        } else if hasBeenInWindow {
+            unregisterFromViewport()
+            releaseDisplayedImage()
+        }
     }
 
     override func viewDidMoveToSuperview() {
         super.viewDidMoveToSuperview()
-        installClipObservers()
-        refreshVisibility()
+        if window != nil {
+            updateViewportRegistration()
+            refreshVisibility()
+        } else if superview == nil, hasBeenInWindow {
+            unregisterFromViewport()
+            releaseDisplayedImage()
+        }
     }
 
     override func layout() {
         super.layout()
+        if window != nil, registeredClipIDs.isEmpty {
+            updateViewportRegistration()
+        }
         refreshVisibility()
     }
 
-    private func installClipObservers() {
-        removeClipObservers()
+    func viewportVisibilityMayHaveChanged() {
+        refreshVisibility()
+    }
+
+    private func updateViewportRegistration() {
+        let clips = ancestorClipViews()
+        let ids = clips.map { ObjectIdentifier($0) }
+        if ids != registeredClipIDs {
+            unregisterFromViewport()
+            if !clips.isEmpty {
+                for clip in clips where !clip.postsBoundsChangedNotifications {
+                    clip.postsBoundsChangedNotifications = true
+                }
+                MacArtworkViewportCoordinator.shared.register(view: self, clips: clips)
+            }
+            registeredClipIDs = ids
+        } else {
+            for clip in clips where !clip.postsBoundsChangedNotifications {
+                clip.postsBoundsChangedNotifications = true
+            }
+        }
+    }
+
+    private func unregisterFromViewport() {
+        guard !registeredClipIDs.isEmpty else { return }
+        MacArtworkViewportCoordinator.shared.unregister(view: self)
+        registeredClipIDs.removeAll()
+    }
+
+    private func ancestorClipViews() -> [NSClipView] {
+        var clips: [NSClipView] = []
         var ancestor = superview
         while let view = ancestor {
             if let clip = view as? NSClipView {
-                clip.postsBoundsChangedNotifications = true
-                NotificationCenter.default.addObserver(
-                    self,
-                    selector: #selector(clipBoundsDidChange(_:)),
-                    name: NSView.boundsDidChangeNotification,
-                    object: clip
-                )
-                observedClips.append(ObservedClip(view: clip))
+                clips.append(clip)
             }
             ancestor = view.superview
         }
+        return clips
     }
 
-    private func removeClipObservers() {
-        for observed in observedClips {
-            if let clip = observed.view {
-                NotificationCenter.default.removeObserver(
-                    self,
-                    name: NSView.boundsDidChangeNotification,
-                    object: clip
-                )
-            }
+    private func releaseDisplayedImage() {
+        layer?.contents = nil
+        if let key, handle?.key == key {
+            handle?.image = nil
         }
-        observedClips.removeAll()
-    }
-
-    @objc private func clipBoundsDidChange(_ notification: Notification) {
-        refreshVisibility()
     }
 
     private func refreshVisibility() {
-        let visible = isVisibleInScrollAncestors()
-        if visible {
-            guard let layer, let key else { return }
+        guard let key else {
+            layer?.contents = nil
+            return
+        }
+        if isVisibleInViewport(), handle?.key == key {
+            guard let layer else { return }
             if layer.contents != nil {
                 applyGravity(to: layer)
                 return
@@ -347,7 +456,7 @@ private final class MacArtworkLayerView: NSView {
             }
         } else {
             layer?.contents = nil
-            if let key, handle?.key == key {
+            if handle?.key == key {
                 handle?.image = nil
             }
         }
@@ -360,54 +469,16 @@ private final class MacArtworkLayerView: NSView {
         layer.contentsScale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
     }
 
-    private func isVisibleInScrollAncestors() -> Bool {
-        guard let window else { return true }
+    private func isVisibleInViewport() -> Bool {
+        guard window != nil else { return true }
         if isHiddenOrHasHiddenAncestor { return false }
-        var rect = convert(bounds, to: nil)
-        var foundClip = false
-        var ancestor = superview
-        while let view = ancestor {
-            if let clip = view as? NSClipView {
-                foundClip = true
-                let clipRect = clip.convert(clip.bounds, to: nil)
-                rect = rect.intersection(clipRect)
-                if rect.isNull || rect.isEmpty { return false }
-            }
-            ancestor = view.superview
-        }
-        if !foundClip, let content = window.contentView {
-            let contentRect = content.convert(content.bounds, to: nil)
-            rect = rect.intersection(contentRect)
-            return !rect.isNull && !rect.isEmpty
-        }
-        return true
+        let visible = visibleRect
+        return !visible.isNull && !visible.isEmpty
     }
 }
 
-/// Decorative raster artwork in a fixed frame. Fill covers and clips the
-/// frame; fit preserves aspect ratio and centers the entire image.
-struct MacArtworkImage: View {
-    let image: CGImage
-    var contentMode: MacArtworkContentMode = .fill
-
-    var body: some View {
-        GeometryReader { proxy in
-            Image(decorative: image, scale: 1)
-                .resizable()
-                .aspectRatio(contentMode: contentMode == .fit ? .fit : .fill)
-                .frame(
-                    width: proxy.size.width,
-                    height: proxy.size.height,
-                    alignment: .center
-                )
-                .clipped()
-        }
-        .accessibilityHidden(true)
-    }
-}
-
-/// Missing or unavailable artwork: the shipped Port Light mark over the
-/// theme's maritime gradient.
+/// Missing or unavailable artwork: the shipped Port Light mark over a fixed
+/// dark maritime backing so the mark keeps readable contrast on light themes.
 struct MacArtworkPlaceholder: View {
     var body: some View {
         GeometryReader { proxy in
@@ -415,11 +486,11 @@ struct MacArtworkPlaceholder: View {
             let mark = min(max(side * 0.34, 20), 72)
             ZStack {
                 MarinerPalette.maritimeGradient
+                MarinerPalette.mediaControlBacking.opacity(0.72)
                 Image("PortLight")
                     .resizable()
                     .scaledToFit()
                     .frame(width: mark, height: mark)
-                    .opacity(side < 44 ? 0.8 : 0.55)
             }
             .frame(width: proxy.size.width, height: proxy.size.height)
             .clipped()
