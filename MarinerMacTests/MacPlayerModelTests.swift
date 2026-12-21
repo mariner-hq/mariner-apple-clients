@@ -1,5 +1,7 @@
+import CoreGraphics
 import CryptoKit
 import Foundation
+import ImageIO
 import MarinerKit
 import Testing
 @testable import MarinerMac
@@ -13,6 +15,9 @@ private struct MacPlayerOnlineFixture: Sendable {
     var preferencesJSON: String = macPlayerPreferencesJSON()
     var nextUpJSON: String?
     var itemDuration: Double = 600
+    var trickplayJSON: String?
+    var trickplayFailureStatus: Int?
+    var spriteData: Data?
 }
 
 private func macPlayerPreferencesJSON(
@@ -113,6 +118,27 @@ private func macPlayerOnlineHandler(
                     return .init(text: macPlayerVTT)
                 }
                 return .init(json: macPlayerSubtitlesJSON)
+            case "trickplay":
+                if let status = fixture.trickplayFailureStatus {
+                    return .init(
+                        status: status,
+                        json: #"{"code":"unauthorized","message":"Session expired"}"#
+                    )
+                }
+                if parts.count == 6, parts[5] == "sprite.jpg" {
+                    guard let spriteData = fixture.spriteData else {
+                        return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+                    }
+                    return .init(
+                        status: 200,
+                        headers: ["Content-Type": "image/png"],
+                        data: spriteData
+                    )
+                }
+                guard let trickplay = fixture.trickplayJSON else {
+                    return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+                }
+                return .init(json: trickplay)
             default:
                 return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
             }
@@ -569,6 +595,119 @@ struct MacPlayerOnlineAdapterTests {
         })
     }
 
+    @Test("trickplay manifest loads through extras and offline playback never requests it")
+    func trickplayExtrasAndOfflineIsolation() async throws {
+        let spriteData = try macPlayerPNGData(width: 64, height: 18)
+        let manifestJSON = #"{"sprite_url":"/api/v1/items/m1/trickplay/sprite.jpg","thumb_width":32,"thumb_height":18,"tile_columns":2,"tile_rows":1,"interval_seconds":10,"frame_count":2,"frames":[{"t":0,"x":0,"y":0},{"t":10,"x":32,"y":0}]}"#
+        let log = MacPlayerRequestLog()
+        let fixture = MacPlayerOnlineFixture(
+            savedStateJSON: nil,
+            preferencesJSON: macPlayerPreferencesJSON(resumeBehaviour: "resume"),
+            trickplayJSON: manifestJSON,
+            spriteData: spriteData
+        )
+        let stub = MacPlayerStubSession(handler: macPlayerOnlineHandler(log: log, fixture: fixture))
+        defer { stub.invalidate() }
+        let client = MarinerClient(baseURL: macPlayerBaseURL, token: "viewer-token", session: stub.session)
+        let player = MacPlayerFakePlayer()
+        player.assetDuration = 600
+        player.itemDurationSeconds = 600
+        let service = MacPlayerFakeService()
+        service.streamURLResult = directStreamURL
+        let model = MacPlayerModel(player: player, serviceOverride: service, systemIntegration: nil)
+        defer { model.tearDown() }
+
+        await model.load(itemId: "m1", client: client)
+        await model.engine.handle(.itemStatus(.readyToPlay, message: nil))
+        try await macPlayerWait("trickplay manifest loaded") {
+            model.trickplay != nil
+        }
+        let manifest = try #require(model.trickplay)
+        #expect(manifest.thumbWidth == 32)
+        #expect(manifest.frame(at: 12)?.x == 32)
+        #expect(log.count(path: "/api/v1/items/m1/trickplay") == 1)
+        let spriteRequestsBeforePreview = log.requests.filter {
+            $0.url?.path.hasSuffix("/sprite.jpg") == true
+        }
+        #expect(spriteRequestsBeforePreview.isEmpty)
+
+        let key = MacTrickplaySpriteKey(namespace: client.cacheNamespace, path: manifest.spriteUrl)
+        let loader = MacTrickplaySpriteLoader()
+        let sprite = try #require(await loader.image(for: key) {
+            try await client.trickplaySpriteData(path: manifest.spriteUrl)
+        })
+        #expect(sprite.width == 64)
+        #expect(sprite.height == 18)
+        #expect(log.count(path: manifest.spriteUrl) == 1)
+        let cropped = try #require(
+            MacTrickplayPreviewCrop.croppedImage(from: sprite, manifest: manifest, seconds: 12)
+        )
+        #expect(cropped.width == 32)
+        #expect(cropped.height == 18)
+        await model.finishSession()?.value
+
+        let offlineLog = MacPlayerRequestLog()
+        let offlineStub = MacPlayerStubSession { request in
+            offlineLog.append(request)
+            return .init(status: 500, json: #"{"code":"unexpected","message":"no online calls"}"#)
+        }
+        defer { offlineStub.invalidate() }
+        let offlineClient = MarinerClient(
+            baseURL: macPlayerBaseURL,
+            token: "viewer-token",
+            session: offlineStub.session
+        )
+        let offlinePlayer = MacPlayerFakePlayer()
+        offlinePlayer.assetDuration = 600
+        offlinePlayer.itemDurationSeconds = 600
+        let offlineModel = MacPlayerModel(
+            player: offlinePlayer,
+            serviceOverride: MacPlayerFakeService(),
+            systemIntegration: nil
+        )
+        defer { offlineModel.tearDown() }
+        await offlineModel.loadOffline(
+            item: MediaItem(id: "m-offline", libraryId: "downloads", title: "Local", favorited: false),
+            localURL: URL(fileURLWithPath: "/dev/null")
+        )
+        await offlineModel.engine.handle(.itemStatus(.readyToPlay, message: nil))
+        #expect(offlineModel.isOfflinePlayback)
+        #expect(offlineModel.trickplay == nil)
+        #expect(!offlineModel.usedOnlineService)
+        #expect(offlineLog.requests.isEmpty)
+        await offlineModel.finishSession()?.value
+        #expect(offlineLog.requests.isEmpty)
+        await offlineModel.selectSubtitle(nil, client: offlineClient, state: offlineModel.subtitleState)
+        #expect(offlineLog.requests.isEmpty)
+    }
+
+    @Test("trickplay unauthorized expires the session")
+    func trickplayUnauthorized() async throws {
+        let log = MacPlayerRequestLog()
+        let fixture = MacPlayerOnlineFixture(
+            savedStateJSON: nil,
+            preferencesJSON: macPlayerPreferencesJSON(resumeBehaviour: "resume"),
+            trickplayFailureStatus: 401
+        )
+        let stub = MacPlayerStubSession(handler: macPlayerOnlineHandler(log: log, fixture: fixture))
+        defer { stub.invalidate() }
+        let client = MarinerClient(baseURL: macPlayerBaseURL, token: "viewer-token", session: stub.session)
+        let player = MacPlayerFakePlayer()
+        let service = MacPlayerFakeService()
+        service.streamURLResult = directStreamURL
+        let model = MacPlayerModel(player: player, serviceOverride: service, systemIntegration: nil)
+        defer { model.tearDown() }
+
+        await model.load(itemId: "m1", client: client)
+        await model.engine.handle(.itemStatus(.readyToPlay, message: nil))
+        try await macPlayerWait("trickplay unauthorized expiry") {
+            model.authExpired
+        }
+        #expect(model.authExpired)
+        #expect(model.trickplay == nil)
+        #expect(log.count(path: "/api/v1/items/m1/trickplay") == 1)
+    }
+
     @Test("subtitle selection is fenced by item generation and offline selection makes no request")
     func subtitleSelectionAndStaleFence() async throws {
         let log = MacPlayerRequestLog()
@@ -669,6 +808,12 @@ final class MacPlayerStubURLProtocol: URLProtocol {
             self.status = status
             self.headers = headers
             body = Data(text.utf8)
+        }
+
+        init(status: Int = 200, headers: [String: String] = ["Content-Type": "application/octet-stream"], data: Data) {
+            self.status = status
+            self.headers = headers
+            body = data
         }
     }
 
@@ -989,6 +1134,45 @@ func macPlayerWait(
     }
     if condition() { return }
     throw MacPlayerTimeout(description: "Timed out waiting for \(description)")
+}
+
+// MARK: - Synthetic media fixtures
+
+func macPlayerPNGData(
+    width: Int,
+    height: Int,
+    draw: (CGContext) -> Void = { _ in }
+) throws -> Data {
+    let colorSpace = CGColorSpaceCreateDeviceRGB()
+    guard let context = CGContext(
+        data: nil,
+        width: width,
+        height: height,
+        bitsPerComponent: 8,
+        bytesPerRow: 0,
+        space: colorSpace,
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+    ) else {
+        throw MacPlayerTimeout(description: "PNG bitmap context")
+    }
+    draw(context)
+    guard let image = context.makeImage() else {
+        throw MacPlayerTimeout(description: "PNG image")
+    }
+    let data = NSMutableData()
+    guard let destination = CGImageDestinationCreateWithData(
+        data,
+        "public.png" as CFString,
+        1,
+        nil
+    ) else {
+        throw MacPlayerTimeout(description: "PNG destination")
+    }
+    CGImageDestinationAddImage(destination, image, nil)
+    guard CGImageDestinationFinalize(destination) else {
+        throw MacPlayerTimeout(description: "PNG finalize")
+    }
+    return data as Data
 }
 
 // MARK: - Offline copy fixtures

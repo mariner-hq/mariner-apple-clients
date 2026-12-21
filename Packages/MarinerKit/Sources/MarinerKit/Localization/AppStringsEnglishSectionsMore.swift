@@ -432,7 +432,11 @@ extension AppStrings {
         subtitleCueLoading: "Loading subtitle track...",
         subtitleCueFailed: "Could not load this subtitle track.",
         subtitleUnsupportedGroup: "Unsupported subtitles",
-        subtitleUnsupportedHint: "This subtitle format cannot be shown in the player."
+        subtitleUnsupportedHint: "This subtitle format cannot be shown in the player.",
+        volume: "Volume",
+        enterFullScreen: "Enter full screen",
+        exitFullScreen: "Exit full screen",
+        exitPictureInPicture: "Exit Picture in Picture"
     )
 
     static let englishErrors = Errors(

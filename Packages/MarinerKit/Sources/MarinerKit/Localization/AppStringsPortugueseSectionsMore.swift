@@ -432,7 +432,11 @@ extension AppStrings {
         subtitleCueLoading: "Carregando faixa de legendas...",
         subtitleCueFailed: "Não foi possível carregar esta faixa de legendas.",
         subtitleUnsupportedGroup: "Legendas incompatíveis",
-        subtitleUnsupportedHint: "Este formato de legenda não pode ser exibido no player."
+        subtitleUnsupportedHint: "Este formato de legenda não pode ser exibido no player.",
+        volume: "Volume",
+        enterFullScreen: "Entrar em tela cheia",
+        exitFullScreen: "Sair da tela cheia",
+        exitPictureInPicture: "Sair do Picture in Picture"
     )
 
     static let portugueseErrors = Errors(

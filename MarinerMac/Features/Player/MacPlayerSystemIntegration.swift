@@ -1,6 +1,180 @@
+import AppKit
+import AVFoundation
+import AVKit
 import Foundation
-import MediaPlayer
 import MarinerKit
+import MediaPlayer
+import Observation
+import SwiftUI
+
+/// Public AVKit capabilities checked against the installed macOS SDK. Both
+/// controls stay off when their public framework contract is unavailable.
+enum MacPlayerSystemCapabilities {
+    static var supportsPictureInPicture: Bool {
+        AVPictureInPictureController.isPictureInPictureSupported()
+    }
+
+    /// AVKit exposes AVRoutePickerView publicly on macOS 10.15+, below the
+    /// macOS 15 deployment floor for this target.
+    static let supportsAirPlayRoutes = true
+}
+
+@MainActor
+protocol MacPictureInPictureControlling: AnyObject {
+    var isPictureInPictureActive: Bool { get }
+    var delegate: (any AVPictureInPictureControllerDelegate)? { get set }
+    func startPictureInPicture()
+    func stopPictureInPicture()
+}
+
+extension AVPictureInPictureController: MacPictureInPictureControlling {}
+
+/// Capability-gated Picture in Picture controller backed by AVKit's public
+/// AVPlayerLayer initializer. Uses no iOS-only automatic-start property and
+/// releases its delegate on teardown.
+@MainActor
+@Observable
+final class MacPictureInPictureController: NSObject, AVPictureInPictureControllerDelegate {
+    let isSupported: Bool
+    private(set) var isAvailable = false
+    private(set) var isActive = false
+    @ObservationIgnored private let makeController: (AVPlayerLayer) -> (any MacPictureInPictureControlling)?
+    @ObservationIgnored private var controller: (any MacPictureInPictureControlling)?
+    @ObservationIgnored private weak var attachedLayer: AVPlayerLayer?
+
+    init(
+        isSupported: Bool? = nil,
+        makeController: @escaping (AVPlayerLayer) -> (any MacPictureInPictureControlling)? = {
+            AVPictureInPictureController(playerLayer: $0)
+        }
+    ) {
+        self.isSupported = isSupported ?? MacPlayerSystemCapabilities.supportsPictureInPicture
+        self.makeController = makeController
+        super.init()
+    }
+
+    func attach(layer: AVPlayerLayer) {
+        guard isSupported else { return }
+        if attachedLayer === layer, controller != nil { return }
+        detachController()
+        guard let controller = makeController(layer) else {
+            isAvailable = false
+            return
+        }
+        controller.delegate = self
+        self.controller = controller
+        attachedLayer = layer
+        isAvailable = true
+        isActive = controller.isPictureInPictureActive
+    }
+
+    func toggle() {
+        guard let controller else { return }
+        if controller.isPictureInPictureActive || isActive {
+            controller.stopPictureInPicture()
+        } else {
+            controller.startPictureInPicture()
+        }
+    }
+
+    func stop() {
+        guard let controller else {
+            isActive = false
+            return
+        }
+        if controller.isPictureInPictureActive || isActive {
+            controller.stopPictureInPicture()
+        }
+    }
+
+    func detach() {
+        stop()
+        detachController()
+    }
+
+    private func detachController() {
+        controller?.delegate = nil
+        controller = nil
+        attachedLayer = nil
+        isAvailable = false
+        isActive = false
+    }
+
+    func pictureInPictureDidStart() {
+        isActive = true
+    }
+
+    func pictureInPictureDidStop() {
+        isActive = false
+    }
+
+    func pictureInPictureFailed() {
+        isActive = false
+    }
+
+    nonisolated func pictureInPictureControllerDidStartPictureInPicture(
+        _ controller: AVPictureInPictureController
+    ) {
+        Task { @MainActor [weak self] in
+            self?.pictureInPictureDidStart()
+        }
+    }
+
+    nonisolated func pictureInPictureControllerDidStopPictureInPicture(
+        _ controller: AVPictureInPictureController
+    ) {
+        Task { @MainActor [weak self] in
+            self?.pictureInPictureDidStop()
+        }
+    }
+
+    nonisolated func pictureInPictureController(
+        _ controller: AVPictureInPictureController,
+        failedToStartPictureInPictureWithError error: Error
+    ) {
+        Task { @MainActor [weak self] in
+            self?.pictureInPictureFailed()
+        }
+    }
+}
+
+/// Configures the public macOS AVRoutePickerView without iOS-only properties.
+@MainActor
+enum MacAirPlayRoutePicker {
+    static func configure(_ view: AVRoutePickerView, player: AVPlayer?, label: String) {
+        view.player = player
+        view.isRoutePickerButtonBordered = false
+        let tint = NSColor(MarinerPalette.onMedia)
+        for state in [
+            AVRoutePickerView.ButtonState.normal,
+            .normalHighlighted,
+            .active,
+            .activeHighlighted,
+        ] {
+            view.setRoutePickerButtonColor(tint, for: state)
+        }
+        // AVKit owns AVRoutePickerView's system accessibility label; the
+        // SwiftUI host supplies the localized AirPlay label and button trait.
+        view.toolTip = label
+    }
+}
+
+/// NSViewRepresentable host for AVRoutePickerView. The picker routes the
+/// active player and stays inside the player's themed 44pt hit target.
+struct MacAirPlayRouteButton: NSViewRepresentable {
+    let player: AVPlayer?
+    let label: String
+
+    func makeNSView(context: Context) -> AVRoutePickerView {
+        let view = AVRoutePickerView()
+        MacAirPlayRoutePicker.configure(view, player: player, label: label)
+        return view
+    }
+
+    func updateNSView(_ nsView: AVRoutePickerView, context: Context) {
+        MacAirPlayRoutePicker.configure(nsView, player: player, label: label)
+    }
+}
 
 /// macOS system integration for one solo playback session: Now Playing
 /// metadata and remote play/pause/toggle/seek commands. Unlike iOS, macOS has

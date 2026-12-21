@@ -353,6 +353,10 @@ extension AppStrings {
         public let subtitleCueFailed: String
         public let subtitleUnsupportedGroup: String
         public let subtitleUnsupportedHint: String
+        public let volume: String
+        public let enterFullScreen: String
+        public let exitFullScreen: String
+        public let exitPictureInPicture: String
     }
 
     public struct Errors: Sendable {

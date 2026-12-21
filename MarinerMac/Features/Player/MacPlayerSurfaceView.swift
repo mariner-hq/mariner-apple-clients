@@ -33,14 +33,26 @@ final class MacPlayerSurfaceNSView: NSView {
 
 struct MacPlayerSurfaceView: NSViewRepresentable {
     let player: AVPlayer
+    let pictureInPicture: MacPictureInPictureController?
+
+    init(player: AVPlayer, pictureInPicture: MacPictureInPictureController? = nil) {
+        self.player = player
+        self.pictureInPicture = pictureInPicture
+    }
 
     func makeNSView(context: Context) -> MacPlayerSurfaceNSView {
         let view = MacPlayerSurfaceNSView()
         view.setPlayer(player)
+        if let layer = view.playerLayer {
+            pictureInPicture?.attach(layer: layer)
+        }
         return view
     }
 
     func updateNSView(_ nsView: MacPlayerSurfaceNSView, context: Context) {
         nsView.setPlayer(player)
+        if let layer = nsView.playerLayer {
+            pictureInPicture?.attach(layer: layer)
+        }
     }
 }

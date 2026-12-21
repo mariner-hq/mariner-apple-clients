@@ -43,6 +43,7 @@ final class MacPlayerModel {
     private(set) var item: MediaItem?
     private(set) var plan: PlaybackPlan?
     private(set) var markers: MarkersResponse?
+    private(set) var trickplay: TrickplayManifest?
     @ObservationIgnored var nextUp: MediaItem?
     @ObservationIgnored var awaitingNextUp = false
     @ObservationIgnored var nextUpTask: Task<Void, Never>?
@@ -82,7 +83,7 @@ final class MacPlayerModel {
     @ObservationIgnored var itemId = ""
     @ObservationIgnored var loadGeneration = 0
     @ObservationIgnored private var extrasTask: Task<Void, Never>?
-    @ObservationIgnored private let extrasPoller = PlayerExtrasPoller()
+    @ObservationIgnored let extrasPoller = PlayerExtrasPoller()
     @ObservationIgnored var settings = PlaybackPreferences()
     @ObservationIgnored var primaryAudioLanguage: String?
 
@@ -278,6 +279,7 @@ final class MacPlayerModel {
         item = nil
         plan = nil
         markers = nil
+        trickplay = nil
         nextUp = nil
         clearOffer()
         resumePromptPosition = nil
@@ -536,6 +538,7 @@ final class MacPlayerModel {
         item = nil
         plan = nil
         markers = nil
+        trickplay = nil
         nextUp = nil
         resumePromptPosition = nil
         didFinish = false
@@ -634,6 +637,11 @@ final class MacPlayerModel {
     /// Single marker publication point for extras loading and polling.
     func updateMarkers(_ response: MarkersResponse) {
         markers = response
+    }
+
+    /// Single trickplay publication point for extras loading and polling.
+    func updateTrickplay(_ manifest: TrickplayManifest) {
+        trickplay = manifest
     }
 
     @discardableResult
@@ -747,6 +755,9 @@ final class MacPlayerModel {
         } catch {
             // Markers are optional (503 when not configured).
         }
+
+        guard !Task.isCancelled else { return }
+        await loadTrickplay(itemId: itemId, client: client, generation: generation)
     }
 
     private func loadNextUp(itemId: String, client: MarinerClient, generation: Int) async {

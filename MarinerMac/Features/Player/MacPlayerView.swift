@@ -17,13 +17,14 @@ struct MacPlayerView: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var model = MacPlayerModel()
+    @State private var pictureInPicture = MacPictureInPictureController()
     @ScaledMetric(relativeTo: .body) private var subtitleLowClearance: CGFloat = 140
 
     var body: some View {
         ZStack {
             MarinerPalette.surfaceContainerLowest
             if let avPlayer = model.avPlayer {
-                MacPlayerSurfaceView(player: avPlayer)
+                MacPlayerSurfaceView(player: avPlayer, pictureInPicture: pictureInPicture)
             }
 
             switch model.phase {
@@ -47,7 +48,14 @@ struct MacPlayerView: View {
                 MacPlayerControlsView(
                     model: model,
                     client: session.client,
-                    onClose: close
+                    onClose: close,
+                    isFullScreen: windowController.isFullScreen,
+                    canShowFullScreen: windowController.fullScreenAvailable,
+                    onToggleFullScreen: { windowController.toggleFullScreen() },
+                    showsPictureInPicture: pictureInPicture.isAvailable,
+                    isPictureInPictureActive: pictureInPicture.isActive,
+                    onTogglePictureInPicture: { pictureInPicture.toggle() },
+                    supportsAirPlay: MacPlayerSystemCapabilities.supportsAirPlayRoutes
                 )
                 skipMarkerOverlay
                 nextUpOverlay
@@ -76,6 +84,12 @@ struct MacPlayerView: View {
                 close()
             }
         }
+        .onChange(of: model.phase) { _, phase in
+            if phase != .ready {
+                pictureInPicture.stop()
+            }
+        }
+        .onExitCommand(perform: close)
     }
 
     private func startPlayback() async {
@@ -140,6 +154,7 @@ struct MacPlayerView: View {
     }
 
     private func finishPlayback() {
+        pictureInPicture.detach()
         _ = model.finishSession()
         windowController.finish()
     }
