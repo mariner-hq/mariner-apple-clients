@@ -1130,7 +1130,7 @@ private func macSmokeAssertSidebarSplit(
             && $0.description.contains(strings.tabs.account)
             && $0.description.contains(displayName)
     }
-    let toggleTitle = MacSidebarCopy.hideTitle(for: locale)
+    let toggleTitle = strings.tabs.hideSidebar
     let toggle = nodes.first {
         $0.role == "AXButton" && $0.description == toggleTitle
     }
@@ -1186,7 +1186,7 @@ private func macSmokeAssertSidebarSplit(
         )
     }
     #expect(
-        divider.description == MacSidebarCopy.dividerLabel(for: locale),
+        divider.description == strings.tabs.sidebarWidth,
         "\(locale.rawValue) divider accessibility label"
     )
     #expect(
@@ -1569,14 +1569,14 @@ struct MacShellSmokeTests {
                     expectedWindowWidth: desktop.width
                 )
 
-                #expect(host.press(label: MacSidebarCopy.hideTitle(for: .ar)))
+                #expect(host.press(label: stringsAr.tabs.hideSidebar))
                 try await macSmokeWait("Arabic sidebar collapsed") {
                     let nodes = host.accessibilityNodes()
                     return !nodes.contains {
                         $0.role == "AXButton" && $0.description == stringsAr.tabs.home
                     } && nodes.contains {
                         $0.role == "AXButton"
-                            && $0.description == MacSidebarCopy.showTitle(for: .ar)
+                            && $0.description == stringsAr.tabs.showSidebar
                     }
                 }
                 try await Task.sleep(for: .milliseconds(260))
@@ -1585,20 +1585,20 @@ struct MacShellSmokeTests {
                 #expect(!collapsedNodes.contains { $0.identifier == "macLibrarySidebarDivider" })
                 #expect(collapsedNodes.contains {
                     $0.role == "AXButton"
-                        && $0.description == MacSidebarCopy.showTitle(for: .ar)
+                        && $0.description == stringsAr.tabs.showSidebar
                 })
                 #expect(collapsedNodes.contains {
                     $0.role == "AXHeading" && $0.description.contains(displayName)
                 })
 
-                #expect(host.press(label: MacSidebarCopy.showTitle(for: .ar)))
+                #expect(host.press(label: stringsAr.tabs.showSidebar))
                 try await macSmokeWait("Arabic sidebar restored") {
                     let nodes = host.accessibilityNodes()
                     return nodes.contains {
                         $0.role == "AXButton" && $0.description == stringsAr.tabs.home
                     } && nodes.contains {
                         $0.role == "AXButton"
-                            && $0.description == MacSidebarCopy.hideTitle(for: .ar)
+                            && $0.description == stringsAr.tabs.hideSidebar
                     }
                 }
                 try await Task.sleep(for: .milliseconds(260))

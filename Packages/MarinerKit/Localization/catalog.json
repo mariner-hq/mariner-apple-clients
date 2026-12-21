@@ -101,6 +101,18 @@
               [
                 "account",
                 "Account"
+              ],
+              [
+                "hideSidebar",
+                "Hide Sidebar"
+              ],
+              [
+                "showSidebar",
+                "Show Sidebar"
+              ],
+              [
+                "sidebarWidth",
+                "Sidebar width"
               ]
             ]
           }
@@ -4224,6 +4236,18 @@
               [
                 "account",
                 "Compte"
+              ],
+              [
+                "hideSidebar",
+                "Masquer la barre latérale"
+              ],
+              [
+                "showSidebar",
+                "Afficher la barre latérale"
+              ],
+              [
+                "sidebarWidth",
+                "Largeur de la barre latérale"
               ]
             ]
           }
@@ -8347,6 +8371,18 @@
               [
                 "account",
                 "Konto"
+              ],
+              [
+                "hideSidebar",
+                "Seitenleiste ausblenden"
+              ],
+              [
+                "showSidebar",
+                "Seitenleiste einblenden"
+              ],
+              [
+                "sidebarWidth",
+                "Breite der Seitenleiste"
               ]
             ]
           }
@@ -12470,6 +12506,18 @@
               [
                 "account",
                 "الحساب"
+              ],
+              [
+                "hideSidebar",
+                "إخفاء الشريط الجانبي"
+              ],
+              [
+                "showSidebar",
+                "إظهار الشريط الجانبي"
+              ],
+              [
+                "sidebarWidth",
+                "عرض الشريط الجانبي"
               ]
             ]
           }
@@ -16593,6 +16641,18 @@
               [
                 "account",
                 "Cuenta"
+              ],
+              [
+                "hideSidebar",
+                "Ocultar barra lateral"
+              ],
+              [
+                "showSidebar",
+                "Mostrar barra lateral"
+              ],
+              [
+                "sidebarWidth",
+                "Ancho de la barra lateral"
               ]
             ]
           }
@@ -20716,6 +20776,18 @@
               [
                 "account",
                 "Conta"
+              ],
+              [
+                "hideSidebar",
+                "Ocultar Barra Lateral"
+              ],
+              [
+                "showSidebar",
+                "Mostrar Barra Lateral"
+              ],
+              [
+                "sidebarWidth",
+                "Largura da barra lateral"
               ]
             ]
           }

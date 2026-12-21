@@ -191,12 +191,8 @@ struct MacLibrarySidebarDivider: View {
     let onCollapse: () -> Void
     let onToggle: () -> Void
     @Environment(\.layoutDirection) private var layoutDirection
-    @Environment(\.locale) private var locale
+    @MarinerStrings private var strings
     @State private var dragStartWidth: CGFloat?
-
-    private var copyLocale: AppLocale {
-        LocaleResolver.matchLocale(locale.identifier) ?? .en
-    }
 
     var body: some View {
         ZStack {
@@ -216,7 +212,7 @@ struct MacLibrarySidebarDivider: View {
         )
         .modifier(MacResizeCursorModifier(isActive: isSidebarVisible))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(MacSidebarCopy.dividerLabel(for: copyLocale))
+        .accessibilityLabel(strings.tabs.sidebarWidth)
         .accessibilityValue(Text(verbatim: "\(Int(width.rounded()))"))
         .accessibilityAdjustableAction { direction in
             switch direction {

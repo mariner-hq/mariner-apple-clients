@@ -27,7 +27,10 @@ extension AppStrings {
         home: "الرئيسية",
         libraries: "المكتبات",
         more: "المزيد",
-        account: "الحساب"
+        account: "الحساب",
+        hideSidebar: "إخفاء الشريط الجانبي",
+        showSidebar: "إظهار الشريط الجانبي",
+        sidebarWidth: "عرض الشريط الجانبي"
     )
 
     static let arabicLibraryTypes = LibraryTypes(

@@ -491,10 +491,9 @@ struct MacLibraryShell: View {
     }
 
     private var sidebarToggleToolbarButton: some View {
-        let title = MacSidebarCopy.toggleTitle(
-            isVisible: isSidebarVisible,
-            for: language.current.locale
-        )
+        let title = isSidebarVisible
+            ? strings.tabs.hideSidebar
+            : strings.tabs.showSidebar
         return Button(action: toggleSidebar) {
             Label(
                 title,

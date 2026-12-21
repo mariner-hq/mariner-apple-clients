@@ -271,22 +271,49 @@ struct MacLibraryLayoutAndPresentationTests {
         #expect(MacLibraryLayout.adjustedSidebarWidth(180, delta: -20) == 180)
     }
 
-    @Test("sidebar chrome copy is localized in every shipped locale")
+    @Test("sidebar chrome copy resolves from the generated catalog in every shipped locale")
     func sidebarCopy() {
+        let expected: [AppLocale: (hide: String, show: String, width: String)] = [
+            .en: ("Hide Sidebar", "Show Sidebar", "Sidebar width"),
+            .fr: (
+                "Masquer la barre latérale",
+                "Afficher la barre latérale",
+                "Largeur de la barre latérale"
+            ),
+            .de: (
+                "Seitenleiste ausblenden",
+                "Seitenleiste einblenden",
+                "Breite der Seitenleiste"
+            ),
+            .ar: (
+                "إخفاء الشريط الجانبي",
+                "إظهار الشريط الجانبي",
+                "عرض الشريط الجانبي"
+            ),
+            .es: (
+                "Ocultar barra lateral",
+                "Mostrar barra lateral",
+                "Ancho de la barra lateral"
+            ),
+            .pt: (
+                "Ocultar Barra Lateral",
+                "Mostrar Barra Lateral",
+                "Largura da barra lateral"
+            ),
+        ]
         for locale in AppLocale.allCases {
-            let hide = MacSidebarCopy.hideTitle(for: locale)
-            let show = MacSidebarCopy.showTitle(for: locale)
-            let divider = MacSidebarCopy.dividerLabel(for: locale)
+            let strings = AppStrings.forLocale(locale)
+            let hide = strings.tabs.hideSidebar
+            let show = strings.tabs.showSidebar
+            let divider = strings.tabs.sidebarWidth
             #expect(!hide.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             #expect(!show.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             #expect(!divider.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             #expect(hide != show)
-            #expect(MacSidebarCopy.toggleTitle(isVisible: true, for: locale) == hide)
-            #expect(MacSidebarCopy.toggleTitle(isVisible: false, for: locale) == show)
+            #expect(hide == expected[locale]?.hide, "\(locale.rawValue) hide")
+            #expect(show == expected[locale]?.show, "\(locale.rawValue) show")
+            #expect(divider == expected[locale]?.width, "\(locale.rawValue) divider")
         }
-        #expect(MacSidebarCopy.hideTitle(for: .ar) == "إخفاء الشريط الجانبي")
-        #expect(MacSidebarCopy.showTitle(for: .ar) == "إظهار الشريط الجانبي")
-        #expect(MacSidebarCopy.dividerLabel(for: .ar) == "عرض الشريط الجانبي")
     }
 
     @Test("poster grid columns adapt to text size and theme card role")

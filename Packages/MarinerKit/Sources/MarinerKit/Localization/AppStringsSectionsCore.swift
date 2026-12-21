@@ -29,6 +29,9 @@ extension AppStrings {
         public let libraries: String
         public let more: String
         public let account: String
+        public let hideSidebar: String
+        public let showSidebar: String
+        public let sidebarWidth: String
     }
 
     public struct LibraryTypes: Sendable {
