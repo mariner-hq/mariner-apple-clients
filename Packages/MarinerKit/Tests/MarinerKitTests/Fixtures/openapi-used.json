@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "openapi": "3.1.0",
-  "spec_version": "0.4.0",
+  "spec_version": "0.4.3",
   "source": "mariner/openapi/spec.json",
   "endpoints": [
     {
@@ -261,7 +261,7 @@
             "application/json": {
               "schema": {
                 "items": {
-                  "$ref": "#/components/schemas/ShowResponse"
+                  "$ref": "#/components/schemas/ShowSummaryResponse"
                 },
                 "type": "array"
               }
@@ -4401,11 +4401,13 @@
         "id",
         "image_url",
         "item_count",
+        "key",
         "name"
       ],
       "server_required": [
         "id",
         "item_count",
+        "key",
         "name"
       ]
     },
@@ -4414,10 +4416,12 @@
       "encoding": "snake_case",
       "fields": [
         "id",
+        "key",
         "name"
       ],
       "server_required": [
         "id",
+        "key",
         "name"
       ]
     },
@@ -4477,9 +4481,9 @@
       "schema": "LibraryItemResponse",
       "encoding": "snake_case",
       "fields": [
+        "episode_count",
         "item",
         "kind",
-        "seasons",
         "show"
       ],
       "server_required": [
@@ -4957,16 +4961,14 @@
       ]
     },
     "SeasonEntry": {
-      "schema": "TvSeasonEntryResponse",
+      "schema": null,
+      "source": "legacy_tv_listing_before_0.4.3",
       "encoding": "snake_case",
       "fields": [
         "episodes",
         "season"
       ],
-      "server_required": [
-        "episodes",
-        "season"
-      ]
+      "server_required": []
     },
     "Show": {
       "schema": "ShowResponse",
@@ -6158,6 +6160,9 @@
           "format": "int64",
           "type": "integer"
         },
+        "key": {
+          "type": "string"
+        },
         "name": {
           "type": "string"
         },
@@ -6168,6 +6173,7 @@
       },
       "required": [
         "id",
+        "key",
         "name",
         "item_count",
         "created_at",
@@ -6180,12 +6186,16 @@
         "id": {
           "type": "string"
         },
+        "key": {
+          "type": "string"
+        },
         "name": {
           "type": "string"
         }
       },
       "required": [
         "id",
+        "key",
         "name"
       ],
       "type": "object"
@@ -6248,13 +6258,13 @@
       "properties": {
         "continue_watching": {
           "items": {
-            "$ref": "#/components/schemas/ItemResponse"
+            "$ref": "#/components/schemas/ItemSummaryResponse"
           },
           "type": "array"
         },
         "favorites": {
           "items": {
-            "$ref": "#/components/schemas/ItemResponse"
+            "$ref": "#/components/schemas/ItemSummaryResponse"
           },
           "type": "array"
         },
@@ -6278,7 +6288,7 @@
         },
         "up_next": {
           "items": {
-            "$ref": "#/components/schemas/ItemResponse"
+            "$ref": "#/components/schemas/ItemSummaryResponse"
           },
           "type": "array"
         }
@@ -6572,12 +6582,256 @@
       ],
       "type": "object"
     },
+    "ItemSummaryResponse": {
+      "properties": {
+        "album_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "art_chain_resolved": {
+          "type": "boolean"
+        },
+        "backdrop_url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "budget": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "content_rating": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "created_at": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "duration_seconds": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "episode_number": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "favorited": {
+          "type": "boolean"
+        },
+        "has_overrides": {
+          "type": "boolean"
+        },
+        "id": {
+          "type": "string"
+        },
+        "library_id": {
+          "type": "string"
+        },
+        "mariner_popularity": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "mariner_score": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "missing_since": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "mtime": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "needs_review": {
+          "type": "boolean"
+        },
+        "original_country": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "original_language": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "overview": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "path": {
+          "type": "string"
+        },
+        "position_seconds": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "poster_url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "provider": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "provider_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "release_date": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "revenue": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "runtime": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "season_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "season_number": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "show_title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "size": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "status": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tagline": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "track_number": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "updated_at": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "vote_average": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "vote_count": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "year": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "library_id",
+        "path",
+        "size",
+        "mtime",
+        "created_at",
+        "updated_at",
+        "title",
+        "art_chain_resolved",
+        "needs_review",
+        "has_overrides",
+        "favorited"
+      ],
+      "type": "object"
+    },
     "LibraryItemResponse": {
       "oneOf": [
         {
           "properties": {
             "item": {
-              "$ref": "#/components/schemas/ItemResponse"
+              "$ref": "#/components/schemas/ItemSummaryResponse"
             },
             "kind": {
               "enum": [
@@ -6595,7 +6849,7 @@
         {
           "properties": {
             "item": {
-              "$ref": "#/components/schemas/ItemResponse"
+              "$ref": "#/components/schemas/ItemSummaryResponse"
             },
             "kind": {
               "enum": [
@@ -6612,25 +6866,23 @@
         },
         {
           "properties": {
+            "episode_count": {
+              "format": "int64",
+              "type": "integer"
+            },
             "kind": {
               "enum": [
                 "tv"
               ],
               "type": "string"
             },
-            "seasons": {
-              "items": {
-                "$ref": "#/components/schemas/TvSeasonEntryResponse"
-              },
-              "type": "array"
-            },
             "show": {
-              "$ref": "#/components/schemas/ShowResponse"
+              "$ref": "#/components/schemas/ShowSummaryResponse"
             }
           },
           "required": [
             "show",
-            "seasons",
+            "episode_count",
             "kind"
           ],
           "type": "object"
@@ -6847,7 +7099,7 @@
       "properties": {
         "items": {
           "items": {
-            "$ref": "#/components/schemas/ItemResponse"
+            "$ref": "#/components/schemas/ItemSummaryResponse"
           },
           "type": "array"
         },
@@ -7836,6 +8088,155 @@
       ],
       "type": "object"
     },
+    "ShowSummaryResponse": {
+      "properties": {
+        "average_runtime": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "backdrop_url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "content_rating": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "created_at": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "first_aired": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "last_aired": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "library_id": {
+          "type": "string"
+        },
+        "mariner_popularity": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "mariner_score": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "needs_review": {
+          "type": "boolean"
+        },
+        "next_aired": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "original_country": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "original_language": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "original_network": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "overview": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "poster_url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "provider": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "provider_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "score": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "status": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "type": "string"
+        },
+        "updated_at": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "year": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "library_id",
+        "title",
+        "needs_review",
+        "created_at",
+        "updated_at"
+      ],
+      "type": "object"
+    },
     "SmartPlaylistRequest": {
       "properties": {
         "name": {
@@ -8434,24 +8835,6 @@
         "interval_seconds",
         "frame_count",
         "frames"
-      ],
-      "type": "object"
-    },
-    "TvSeasonEntryResponse": {
-      "properties": {
-        "episodes": {
-          "items": {
-            "$ref": "#/components/schemas/ItemResponse"
-          },
-          "type": "array"
-        },
-        "season": {
-          "$ref": "#/components/schemas/SeasonResponse"
-        }
-      },
-      "required": [
-        "season",
-        "episodes"
       ],
       "type": "object"
     },

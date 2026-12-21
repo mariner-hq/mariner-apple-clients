@@ -225,11 +225,11 @@ Decisions behind this layout are recorded in `.agents/decisions/` (read the
 |---|---|
 | `POST /api/v1/auth/login` | username + password → `AuthResponse { token, user }` plus `Set-Cookie: mariner_device=…` |
 | `GET /api/v1/auth/me` | validate a restored session, refresh cached user |
-| `GET /api/v1/home` | `HomeResponse { libraries, featured, continue_watching, up_next, favorites, recently_added }` |
+| `GET /api/v1/home` | `HomeResponse { libraries, featured, continue_watching, up_next, favorites, recently_added }`, with summary cards for viewer rails and TV entries carrying `episode_count` |
 | `POST /api/v1/auth/logout` | destroy the session (best-effort on sign-out) |
-| `POST /api/v1/browse` | one page of structured `LibraryEntry` rows (`scope`, `sorts`, `cursor`/`offset`, `limit`), preserving server keyset pagination |
+| `POST /api/v1/browse` | one page of summary `LibraryEntry` rows (`scope`, `sorts`, `cursor`/`offset`, `limit`), preserving server keyset pagination; detail collections stay on item/show/season endpoints |
 | `GET /api/v1/items/{id}` | item detail with effective metadata, credits, genres, companies and trailers |
-| `GET /api/v1/shows` | library-scoped show list ordered by title, used by the related-titles row |
+| `GET /api/v1/shows` | library-scoped summary show list ordered by title, used by the related-titles row |
 | `GET /api/v1/shows/{id}` | show detail with seasons and aggregated cast/crew/genres/companies |
 | `GET /api/v1/seasons/{id}` + `/seasons/{id}/items` | season detail plus offset-paginated episodes |
 | `PUT`/`DELETE /api/v1/favorites/{itemId}` | idempotent watchlist toggle from item detail |
@@ -243,7 +243,7 @@ Decisions behind this layout are recorded in `.agents/decisions/` (read the
 | `GET /api/v1/items/{id}/trickplay` + sprite | seek preview manifest and sprite sheet (404 triggers generation polling) |
 | `GET /api/v1/items/{id}/next-up` | next episode suggestion (204 = none) |
 | `GET /api/v1/search` | ranked titles + capped people matches + fuzzy suggestion |
-| `GET /api/v1/genres` | visible genres with tagged counts (genre items reuse browse scope) |
+| `GET /api/v1/genres` | visible genres with stable canonical `key`, localized display name and tagged counts (genre items reuse browse scope) |
 | `GET /api/v1/people` + `/people/{id}` | paginated people directory, sort/role filters and person detail (credits reuse browse scope) |
 | `GET /api/v1/items/{id}/technical-info` | also powers the item detail playback mode/technical summary |
 | `POST /api/v1/browse/favorites` | flat paginated favorites listing with compound sorts and filters |
@@ -716,6 +716,22 @@ and `TechnicalInfo.audio_tracks` continues to decode additively for
 `foreign_audio` subtitle selection. API requests carry the device
 `Accept-Language` list for server-side metadata and locale selection; a
 saved profile `interface.language` preference still takes precedence.
+
+On 2026-12-21 the manifest was refreshed against release tag `v0.4.3`
+(`cca80f3a`, `openapi/spec.json` sha256 `d06b5eef...`, spec version `0.4.3`).
+Listing, home and continue-watching responses now use summary card DTOs
+without detail collections, and TV listing entries carry a required
+`episode_count` instead of the full season/episode `seasons` tree. The client
+requires `episode_count` or legacy `seasons` (servers before 0.4.3 still
+decode), renders the episode count in TV card metadata, and keeps detail
+metadata on item, show and season endpoints. Person credit cards no longer
+derive role lines from listing cast/crew arrays, matching the server's
+credits semantics. Genres expose an optional canonical `key` alongside the
+server display name; all six app locales localize the 32 catalog keys, with
+title-cased server-name fallback for open-tail provider labels and servers
+before 0.4.3 that omit `key`. The pinned schema keeps the legacy `SeasonEntry`
+fixture without a server schema mapping so compatibility decoding stays
+covered.
 
 ### Server authentication capability evidence
 

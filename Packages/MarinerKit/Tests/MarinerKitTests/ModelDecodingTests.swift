@@ -62,6 +62,32 @@ struct ModelDecodingTests {
         #expect(feed.hasItems)
     }
 
+    @Test("decodes 0.4.3 TV listing summaries with episode_count and no season tree")
+    func decodesTVSummaryCards() throws {
+        let json = """
+        {
+          "kind": "tv",
+          "show": {
+            "id": "show-1",
+            "library_id": "lib-tv",
+            "title": "Harbor Lights",
+            "year": 2023,
+            "poster_url": "/api/v1/shows/show-1/images/poster"
+          },
+          "episode_count": 0
+        }
+        """
+        let entry = try decoder.decode(LibraryEntry.self, from: Data(json.utf8))
+        guard case let .tv(show, seasons) = entry else {
+            Issue.record("expected a tv summary")
+            return
+        }
+        #expect(show.id == "show-1")
+        #expect(show.displayTitle == "Harbor Lights")
+        #expect(show.listingEpisodeCount == 0)
+        #expect(seasons.isEmpty)
+    }
+
     @Test("decodes library responses with and without the additive language field")
     func decodesLibraryLanguageShapes() throws {
         let legacyJSON = """

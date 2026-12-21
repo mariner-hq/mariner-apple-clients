@@ -54,6 +54,38 @@ extension AppStrings {
         public let noItemsBody: String
         public let noMatchesTitle: String
         public let noMatchesBody: String
+        public let action: String
+        public let adventure: String
+        public let animation: String
+        public let comedy: String
+        public let crime: String
+        public let documentary: String
+        public let drama: String
+        public let family: String
+        public let fantasy: String
+        public let history: String
+        public let horror: String
+        public let music: String
+        public let mystery: String
+        public let romance: String
+        public let scienceFiction: String
+        public let tvMovie: String
+        public let thriller: String
+        public let war: String
+        public let western: String
+        public let actionAdventure: String
+        public let kids: String
+        public let news: String
+        public let reality: String
+        public let sciFiFantasy: String
+        public let soap: String
+        public let talk: String
+        public let warPolitics: String
+        public let suspense: String
+        public let miniSeries: String
+        public let anime: String
+        public let children: String
+        public let gameShow: String
     }
 
     public struct People: Sendable {

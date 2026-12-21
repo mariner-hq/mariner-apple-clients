@@ -104,6 +104,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- OpenAPI pin and DTO fixtures now track server 0.4.3 summary card listings,
+  compatible with both legacy TV season trees and `episode_count` summaries,
+  and localize canonical genre keys across all six app locales with
+  server-name fallback for open-tail labels.
 - OpenAPI pin and DTO fixtures now track server 0.4.0, including backward
   compatible HDR/10-bit technical, download and HLS delivery fields, optional
   HDR request opt-in, and explicit `Accept-Language` propagation for localized

@@ -28,7 +28,7 @@ def viewer(name, username, theme_id=None, *, is_admin=False, avatar_key=None,
 
 
 GENRES = [
-    dict(id="sf", name="Science fiction", item_count=2, image_url="/api/v1/images/3"),
+    dict(id="sf", key="science_fiction", name="Science Fiction", item_count=2, image_url="/api/v1/images/3"),
     dict(id="drama", name="Drama", item_count=1),
 ]
 
@@ -620,7 +620,8 @@ class Fixture(HTTPServer):
         ]
         self.movies[0].update(backdrop_url="/api/v1/images/0", runtime=169, content_rating="PG-13",
                               duration_seconds=10140, position_seconds=4080,
-                              genres=[dict(id="sf", name="Science fiction"), dict(id="drama", name="Drama")],
+                              genres=[dict(id="sf", key="science_fiction", name="Science Fiction"),
+                                      dict(id="drama", key="drama", name="Drama")],
                               cast=[dict(id="cast1", person_id="actor1", name="Matthew McConaughey",
                                          character_name="Cooper", billing_order=0, headshot_url="/api/v1/images/12")],
                               overview="A pilot leaves his family behind to cross a wormhole in search of a new home for humanity.")
@@ -983,7 +984,14 @@ class Handler(BaseHTTPRequestHandler):
         return account
 
     def movie_entries(self, movies):
-        return [dict(kind="movie", item=movie) for movie in movies]
+        detail_fields = {"cast", "crew", "genres", "companies", "trailers"}
+        return [
+            dict(kind="movie", item={
+                key: value for key, value in movie.items()
+                if key not in detail_fields
+            })
+            for movie in movies
+        ]
 
     def movie_by_id(self, item_id):
         return next((movie for movie in self.server.movies if movie["id"] == item_id), None)
@@ -1037,16 +1045,8 @@ class Handler(BaseHTTPRequestHandler):
                 sorts = body.get("sorts") or []
                 token = sorts[0] if sorts else "title_asc"
                 filter_sig = browse_filter_signature(body.get("filter"))
-                movies = []
-                if person_id == "person1" and filter_sig == "none":
-                    for movie in self.server.movies[:2]:
-                        copy_movie = dict(movie)
-                        copy_movie["crew"] = [dict(
-                            id=f"crew-{movie['id']}", person_id="person1",
-                            name="Zoe Director", job="Director",
-                            headshot_url="/api/v1/images/12",
-                        )]
-                        movies.append(copy_movie)
+                movies = (list(self.server.movies[:2])
+                          if person_id == "person1" and filter_sig == "none" else [])
                 if token == "title_desc":
                     movies = sorted(movies, key=lambda item: item.get("title", ""), reverse=True)
                 else:
@@ -1797,7 +1797,7 @@ class Handler(BaseHTTPRequestHandler):
                         dict(code="invalid", message="Search is temporarily unavailable"), 422
                     )
                 state["search_requests"].append((raw_query, item_type, offset, limit, 200))
-            results = [dict(kind="tv", show=self.server.show, seasons=[])] if query == "orbit" else []
+            results = [dict(kind="tv", show=self.server.show, episode_count=1)] if query == "orbit" else []
             return self.reply(dict(items=results, total=len(results), offset=0, limit=20, people=[]))
         if url.path == "/api/v1/genres":
             state = account.state

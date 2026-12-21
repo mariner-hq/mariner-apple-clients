@@ -112,10 +112,15 @@ struct ContractTests {
             if name == "LibraryEntry" {
                 let tv: [String: Any] = [
                     "kind": "tv", "show": try #require(fixtures["Show"]),
-                    "seasons": [try #require(fixtures["SeasonEntry"])]
+                    "episode_count": 12
                 ]
                 let data = try JSONSerialization.data(withJSONObject: tv)
-                _ = try snakeDecoder.decode(LibraryEntry.self, from: data)
+                guard case let .tv(show, seasons) = try snakeDecoder.decode(LibraryEntry.self, from: data) else {
+                    Issue.record("Expected a TV summary")
+                    continue
+                }
+                #expect(show.listingEpisodeCount == 12)
+                #expect(seasons.isEmpty)
                 covered.formUnion(tv.keys)
             }
             let missing = Set(fields).subtracting(covered)

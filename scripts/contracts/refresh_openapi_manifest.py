@@ -127,7 +127,7 @@ DTO_SCHEMAS = {
     "HomeLibraryRow": "HomeLibraryRowResponse",
     "HomeResponse": "HomeResponse",
     "Season": "SeasonResponse",
-    "SeasonEntry": "TvSeasonEntryResponse",
+    "SeasonEntry": None,
     "ShowSummary": "ShowSummary",
     "ShowDetail": "ShowDetailResponse",
     "SeasonDetail": "SeasonDetailResponse",
@@ -179,6 +179,7 @@ DTO_SCHEMAS = {
 }
 
 DTO_SOURCES = {
+    "SeasonEntry": "legacy_tv_listing_before_0.4.3",
     "ResolvedTheme": "theme_boot_script",
     "ThemeLayout": "theme_boot_script",
     "ThemeCapabilities": "theme_boot_script",
@@ -195,7 +196,7 @@ EXPLICIT_DTO_FIELDS = {
         "items", "total", "offset", "limit", "next_cursor",
     ]),
     "LibraryEntry": ("LibraryItemResponse", "snake_case", [
-        "kind", "item", "show", "seasons",
+        "kind", "item", "show", "episode_count",
     ]),
 }
 
@@ -412,10 +413,16 @@ def check_fixtures(manifest):
     if dtos.keys() != fixtures.keys():
         raise ValueError("fixture and manifest DTO names differ")
     used = {dto["schema"]: dto["fields"] for dto in dtos.values()}
+    # Summary payloads share the existing Swift decoders. Only detail routes
+    # include relationship arrays, and the app omits unread filesystem fields.
+    used["ItemSummaryResponse"] = set(used["ItemResponse"]) - {
+        "cast", "crew", "companies", "genres", "trailers",
+    }
+    used["ShowSummaryResponse"] = used["ShowResponse"]
     for name, dto in dtos.items():
         samples = [fixtures[name]]
         if name == "LibraryEntry":
-            samples.append({"kind": "tv", "show": fixtures["Show"], "seasons": [fixtures["SeasonEntry"]]})
+            samples.append({"kind": "tv", "show": fixtures["Show"], "episode_count": 12})
         missing = set(dto["fields"]).difference(*samples)
         if missing:
             raise ValueError(f"{name}: fixture missing {sorted(missing)}")

@@ -40,7 +40,7 @@ struct FavoritesView: View {
 
     private var genreNames: [String: String] {
         var names: [String: String] = [:]
-        for genre in chipLookup.genres { names[genre.id] = genre.name }
+        for genre in chipLookup.genres { names[genre.id] = strings.genreName(genre) }
         return names
     }
 

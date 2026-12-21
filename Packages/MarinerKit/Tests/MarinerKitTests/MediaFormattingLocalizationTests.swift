@@ -175,6 +175,65 @@ struct MediaFormattingLocalizationTests {
         #expect(stats(36000).watchedHoursText(locale: AppLocale.en.foundationLocale) == "10h")
     }
 
+    @Test("canonical genre keys localize across six locales with server-name fallback")
+    func genreNamesLocalized() {
+        let canonicalKeys = [
+            "action", "adventure", "animation", "comedy", "crime", "documentary",
+            "drama", "family", "fantasy", "history", "horror", "music", "mystery",
+            "romance", "science_fiction", "tv_movie", "thriller", "war", "western",
+            "action_adventure", "kids", "news", "reality", "sci_fi_fantasy", "soap",
+            "talk", "war_politics", "suspense", "mini_series", "anime", "children",
+            "game_show",
+        ]
+        let expectedScienceFiction: [AppLocale: String] = [
+            .en: "Science Fiction",
+            .fr: "Science-Fiction",
+            .de: "Science-Fiction",
+            .ar: "خيال علمي",
+            .es: "Ciencia ficción",
+            .pt: "Ficção científica",
+        ]
+        for locale in AppLocale.allCases {
+            let strings = AppStrings.forLocale(locale)
+            let scienceFiction = Genre(
+                id: "g1",
+                name: "Science Fiction",
+                itemCount: 1,
+                key: "science_fiction"
+            )
+            #expect(
+                strings.genreName(scienceFiction) == expectedScienceFiction[locale],
+                "\(locale.rawValue) science_fiction"
+            )
+            for key in canonicalKeys {
+                let summary = GenreSummary(id: "g", name: "FALLBACK", key: key)
+                let label = strings.genreName(summary)
+                #expect(label != "FALLBACK", "\(locale.rawValue) missing \(key)")
+                #expect(!label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
+        #expect(
+            AppStrings.english.genreName(
+                Genre(id: "g", name: "neo-noir", itemCount: 1, key: "open_neo_noir")
+            ) == "Neo-noir"
+        )
+        #expect(
+            AppStrings.french.genreName(
+                GenreSummary(id: "g", name: "Shoegaze", key: "open_shoegaze")
+            ) == "Shoegaze"
+        )
+        #expect(
+            AppStrings.english.genreName(
+                Genre(id: "g", name: "tv", itemCount: 1, key: "open_tv")
+            ) == "TV"
+        )
+        #expect(
+            AppStrings.english.genreName(
+                GenreSummary(id: "g", name: "Drama")
+            ) == "Drama"
+        )
+    }
+
     @Test("model labels and metadata use the supplied locale")
     func modelFormattingLocalized() {
         let item = MediaItem(

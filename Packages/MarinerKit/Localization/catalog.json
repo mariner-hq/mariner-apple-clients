@@ -1213,6 +1213,134 @@
               [
                 "noMatchesBody",
                 "Nothing in this genre matches your filters."
+              ],
+              [
+                "action",
+                "Action"
+              ],
+              [
+                "adventure",
+                "Adventure"
+              ],
+              [
+                "animation",
+                "Animation"
+              ],
+              [
+                "comedy",
+                "Comedy"
+              ],
+              [
+                "crime",
+                "Crime"
+              ],
+              [
+                "documentary",
+                "Documentary"
+              ],
+              [
+                "drama",
+                "Drama"
+              ],
+              [
+                "family",
+                "Family"
+              ],
+              [
+                "fantasy",
+                "Fantasy"
+              ],
+              [
+                "history",
+                "History"
+              ],
+              [
+                "horror",
+                "Horror"
+              ],
+              [
+                "music",
+                "Music"
+              ],
+              [
+                "mystery",
+                "Mystery"
+              ],
+              [
+                "romance",
+                "Romance"
+              ],
+              [
+                "scienceFiction",
+                "Science Fiction"
+              ],
+              [
+                "tvMovie",
+                "TV Movie"
+              ],
+              [
+                "thriller",
+                "Thriller"
+              ],
+              [
+                "war",
+                "War"
+              ],
+              [
+                "western",
+                "Western"
+              ],
+              [
+                "actionAdventure",
+                "Action & Adventure"
+              ],
+              [
+                "kids",
+                "Kids"
+              ],
+              [
+                "news",
+                "News"
+              ],
+              [
+                "reality",
+                "Reality"
+              ],
+              [
+                "sciFiFantasy",
+                "Sci-Fi & Fantasy"
+              ],
+              [
+                "soap",
+                "Soap Opera"
+              ],
+              [
+                "talk",
+                "Talk Shows"
+              ],
+              [
+                "warPolitics",
+                "War & Politics"
+              ],
+              [
+                "suspense",
+                "Suspense"
+              ],
+              [
+                "miniSeries",
+                "Mini-Series"
+              ],
+              [
+                "anime",
+                "Anime"
+              ],
+              [
+                "children",
+                "Children"
+              ],
+              [
+                "gameShow",
+                "Game Show"
               ]
             ]
           }
@@ -5180,6 +5308,134 @@
               [
                 "noMatchesBody",
                 "Aucun élément de ce genre ne correspond à vos filtres."
+              ],
+              [
+                "action",
+                "Action"
+              ],
+              [
+                "adventure",
+                "Aventure"
+              ],
+              [
+                "animation",
+                "Animation"
+              ],
+              [
+                "comedy",
+                "Comédie"
+              ],
+              [
+                "crime",
+                "Crime"
+              ],
+              [
+                "documentary",
+                "Documentaire"
+              ],
+              [
+                "drama",
+                "Drame"
+              ],
+              [
+                "family",
+                "Famille"
+              ],
+              [
+                "fantasy",
+                "Fantastique"
+              ],
+              [
+                "history",
+                "Histoire"
+              ],
+              [
+                "horror",
+                "Horreur"
+              ],
+              [
+                "music",
+                "Musique"
+              ],
+              [
+                "mystery",
+                "Mystère"
+              ],
+              [
+                "romance",
+                "Romance"
+              ],
+              [
+                "scienceFiction",
+                "Science-Fiction"
+              ],
+              [
+                "tvMovie",
+                "Téléfilm"
+              ],
+              [
+                "thriller",
+                "Thriller"
+              ],
+              [
+                "war",
+                "Guerre"
+              ],
+              [
+                "western",
+                "Western"
+              ],
+              [
+                "actionAdventure",
+                "Action et aventure"
+              ],
+              [
+                "kids",
+                "Jeunesse"
+              ],
+              [
+                "news",
+                "Actualités"
+              ],
+              [
+                "reality",
+                "Téléréalité"
+              ],
+              [
+                "sciFiFantasy",
+                "Science-fiction et fantastique"
+              ],
+              [
+                "soap",
+                "Feuilleton"
+              ],
+              [
+                "talk",
+                "Émissions-débats"
+              ],
+              [
+                "warPolitics",
+                "Guerre et politique"
+              ],
+              [
+                "suspense",
+                "Intrigue"
+              ],
+              [
+                "miniSeries",
+                "Mini-série"
+              ],
+              [
+                "anime",
+                "Anime"
+              ],
+              [
+                "children",
+                "Programmes jeunesse"
+              ],
+              [
+                "gameShow",
+                "Jeu télévisé"
               ]
             ]
           }
@@ -9147,6 +9403,134 @@
               [
                 "noMatchesBody",
                 "In diesem Genre passt nichts zu deinen Filtern."
+              ],
+              [
+                "action",
+                "Action"
+              ],
+              [
+                "adventure",
+                "Abenteuer"
+              ],
+              [
+                "animation",
+                "Animation"
+              ],
+              [
+                "comedy",
+                "Komödie"
+              ],
+              [
+                "crime",
+                "Krimi"
+              ],
+              [
+                "documentary",
+                "Dokumentation"
+              ],
+              [
+                "drama",
+                "Drama"
+              ],
+              [
+                "family",
+                "Familie"
+              ],
+              [
+                "fantasy",
+                "Fantasy"
+              ],
+              [
+                "history",
+                "Historie"
+              ],
+              [
+                "horror",
+                "Horror"
+              ],
+              [
+                "music",
+                "Musik"
+              ],
+              [
+                "mystery",
+                "Mystery"
+              ],
+              [
+                "romance",
+                "Romanze"
+              ],
+              [
+                "scienceFiction",
+                "Science-Fiction"
+              ],
+              [
+                "tvMovie",
+                "TV-Film"
+              ],
+              [
+                "thriller",
+                "Thriller"
+              ],
+              [
+                "war",
+                "Krieg"
+              ],
+              [
+                "western",
+                "Western"
+              ],
+              [
+                "actionAdventure",
+                "Action & Abenteuer"
+              ],
+              [
+                "kids",
+                "Kinder"
+              ],
+              [
+                "news",
+                "Nachrichten"
+              ],
+              [
+                "reality",
+                "Reality-TV"
+              ],
+              [
+                "sciFiFantasy",
+                "Sci-Fi & Fantasy"
+              ],
+              [
+                "soap",
+                "Seifenoper"
+              ],
+              [
+                "talk",
+                "Talkshows"
+              ],
+              [
+                "warPolitics",
+                "Krieg & Politik"
+              ],
+              [
+                "suspense",
+                "Spannung"
+              ],
+              [
+                "miniSeries",
+                "Miniserie"
+              ],
+              [
+                "anime",
+                "Anime"
+              ],
+              [
+                "children",
+                "Kinderprogramme"
+              ],
+              [
+                "gameShow",
+                "Spielshow"
               ]
             ]
           }
@@ -13114,6 +13498,134 @@
               [
                 "noMatchesBody",
                 "لا شيء في هذا التصنيف يطابق عوامل التصفية."
+              ],
+              [
+                "action",
+                "أكشن"
+              ],
+              [
+                "adventure",
+                "مغامرة"
+              ],
+              [
+                "animation",
+                "رسوم متحركة"
+              ],
+              [
+                "comedy",
+                "كوميديا"
+              ],
+              [
+                "crime",
+                "جريمة"
+              ],
+              [
+                "documentary",
+                "وثائقي"
+              ],
+              [
+                "drama",
+                "دراما"
+              ],
+              [
+                "family",
+                "عائلي"
+              ],
+              [
+                "fantasy",
+                "فانتازيا"
+              ],
+              [
+                "history",
+                "تاريخي"
+              ],
+              [
+                "horror",
+                "رعب"
+              ],
+              [
+                "music",
+                "موسيقى"
+              ],
+              [
+                "mystery",
+                "غموض"
+              ],
+              [
+                "romance",
+                "رومانسي"
+              ],
+              [
+                "scienceFiction",
+                "خيال علمي"
+              ],
+              [
+                "tvMovie",
+                "فيلم تلفزيوني"
+              ],
+              [
+                "thriller",
+                "إثارة"
+              ],
+              [
+                "war",
+                "حرب"
+              ],
+              [
+                "western",
+                "غربي"
+              ],
+              [
+                "actionAdventure",
+                "أكشن ومغامرة"
+              ],
+              [
+                "kids",
+                "أطفال"
+              ],
+              [
+                "news",
+                "أخبار"
+              ],
+              [
+                "reality",
+                "واقعي"
+              ],
+              [
+                "sciFiFantasy",
+                "خيال علمي وفانتازيا"
+              ],
+              [
+                "soap",
+                "دراما مسلسلة"
+              ],
+              [
+                "talk",
+                "برامج حوارية"
+              ],
+              [
+                "warPolitics",
+                "حرب وسياسة"
+              ],
+              [
+                "suspense",
+                "تشويق"
+              ],
+              [
+                "miniSeries",
+                "مسلسل قصير"
+              ],
+              [
+                "anime",
+                "أنمي"
+              ],
+              [
+                "children",
+                "محتوى الأطفال"
+              ],
+              [
+                "gameShow",
+                "برنامج مسابقات"
               ]
             ]
           }
@@ -17081,6 +17593,134 @@
               [
                 "noMatchesBody",
                 "Nada en este género coincide con tus filtros."
+              ],
+              [
+                "action",
+                "Acción"
+              ],
+              [
+                "adventure",
+                "Aventura"
+              ],
+              [
+                "animation",
+                "Animación"
+              ],
+              [
+                "comedy",
+                "Comedia"
+              ],
+              [
+                "crime",
+                "Crimen"
+              ],
+              [
+                "documentary",
+                "Documental"
+              ],
+              [
+                "drama",
+                "Drama"
+              ],
+              [
+                "family",
+                "Familia"
+              ],
+              [
+                "fantasy",
+                "Fantasía"
+              ],
+              [
+                "history",
+                "Historia"
+              ],
+              [
+                "horror",
+                "Terror"
+              ],
+              [
+                "music",
+                "Música"
+              ],
+              [
+                "mystery",
+                "Misterio"
+              ],
+              [
+                "romance",
+                "Romance"
+              ],
+              [
+                "scienceFiction",
+                "Ciencia ficción"
+              ],
+              [
+                "tvMovie",
+                "Película de TV"
+              ],
+              [
+                "thriller",
+                "Suspense"
+              ],
+              [
+                "war",
+                "Bélica"
+              ],
+              [
+                "western",
+                "Western"
+              ],
+              [
+                "actionAdventure",
+                "Acción y aventura"
+              ],
+              [
+                "kids",
+                "Infantil"
+              ],
+              [
+                "news",
+                "Noticias"
+              ],
+              [
+                "reality",
+                "Telerrealidad"
+              ],
+              [
+                "sciFiFantasy",
+                "Ciencia ficción y fantasía"
+              ],
+              [
+                "soap",
+                "Telenovela"
+              ],
+              [
+                "talk",
+                "Programas de entrevistas"
+              ],
+              [
+                "warPolitics",
+                "Bélica y política"
+              ],
+              [
+                "suspense",
+                "Intriga"
+              ],
+              [
+                "miniSeries",
+                "Miniserie"
+              ],
+              [
+                "anime",
+                "Anime"
+              ],
+              [
+                "children",
+                "Contenido infantil"
+              ],
+              [
+                "gameShow",
+                "Programa de concursos"
               ]
             ]
           }
@@ -21048,6 +21688,134 @@
               [
                 "noMatchesBody",
                 "Nada neste gênero corresponde aos seus filtros."
+              ],
+              [
+                "action",
+                "Ação"
+              ],
+              [
+                "adventure",
+                "Aventura"
+              ],
+              [
+                "animation",
+                "Animação"
+              ],
+              [
+                "comedy",
+                "Comédia"
+              ],
+              [
+                "crime",
+                "Crime"
+              ],
+              [
+                "documentary",
+                "Documentário"
+              ],
+              [
+                "drama",
+                "Drama"
+              ],
+              [
+                "family",
+                "Família"
+              ],
+              [
+                "fantasy",
+                "Fantasia"
+              ],
+              [
+                "history",
+                "História"
+              ],
+              [
+                "horror",
+                "Terror"
+              ],
+              [
+                "music",
+                "Música"
+              ],
+              [
+                "mystery",
+                "Mistério"
+              ],
+              [
+                "romance",
+                "Romance"
+              ],
+              [
+                "scienceFiction",
+                "Ficção científica"
+              ],
+              [
+                "tvMovie",
+                "Filme de TV"
+              ],
+              [
+                "thriller",
+                "Suspense"
+              ],
+              [
+                "war",
+                "Guerra"
+              ],
+              [
+                "western",
+                "Faroeste"
+              ],
+              [
+                "actionAdventure",
+                "Ação e aventura"
+              ],
+              [
+                "kids",
+                "Infantil"
+              ],
+              [
+                "news",
+                "Notícias"
+              ],
+              [
+                "reality",
+                "Reality show"
+              ],
+              [
+                "sciFiFantasy",
+                "Ficção científica e fantasia"
+              ],
+              [
+                "soap",
+                "Novela"
+              ],
+              [
+                "talk",
+                "Talk shows"
+              ],
+              [
+                "warPolitics",
+                "Guerra e política"
+              ],
+              [
+                "suspense",
+                "Tensão"
+              ],
+              [
+                "miniSeries",
+                "Minissérie"
+              ],
+              [
+                "anime",
+                "Anime"
+              ],
+              [
+                "children",
+                "Conteúdo infantil"
+              ],
+              [
+                "gameShow",
+                "Programa de competição"
               ]
             ]
           }

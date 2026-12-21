@@ -86,7 +86,7 @@ struct GenresView: View {
 
             LazyVGrid(columns: columns, alignment: .leading, spacing: layout.density.gridSpacing) {
                 ForEach(store.genres) { genre in
-                    NavigationLink(value: AppRoute.genre(id: genre.id, name: genre.name)) {
+                    NavigationLink(value: AppRoute.genre(id: genre.id, name: strings.genreName(genre))) {
                         GenreCardView(genre: genre, client: client)
                     }
                     .buttonStyle(.plain)
@@ -121,7 +121,7 @@ private struct GenreCardView: View {
             )
             .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(genre.name)
+                Text(strings.genreName(genre))
                     .font(MarinerTypography.heading)
                     .foregroundStyle(MarinerPalette.onMedia)
                     .multilineTextAlignment(.leading)
@@ -136,6 +136,6 @@ private struct GenreCardView: View {
         .modifier(ArtworkFrame())
         .contentShape(RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous))
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(genre.name), \(strings.titlesCount(genre.itemCount))")
+        .accessibilityLabel("\(strings.genreName(genre)), \(strings.titlesCount(genre.itemCount))")
     }
 }

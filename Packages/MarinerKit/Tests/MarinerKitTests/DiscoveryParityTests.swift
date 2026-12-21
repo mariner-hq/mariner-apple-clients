@@ -72,30 +72,6 @@ struct DiscoveryParityTests {
         #expect(PersonRoleFilter(role: .director).rawValue == "director")
     }
 
-    @Test("credit roles prefer a cast character, fall back to crew job, and omit shows")
-    func creditRoles() throws {
-        let decoder = JSONDecoder()
-        decoder.keyDecodingStrategy = .convertFromSnakeCase
-
-        let bothJSON = #"{"kind":"movie","item":{"id":"m1","library_id":"lib","title":"Film","favorited":false,"cast":[{"id":"c1","person_id":"p1","name":"Ada","character_name":"Neo"}],"crew":[{"id":"cr1","person_id":"p1","name":"Ada","job":"Producer"}]}}"#
-        let both = try decoder.decode(LibraryEntry.self, from: Data(bothJSON.utf8))
-        #expect(both.creditRole(forPersonId: "p1") == "Neo")
-
-        let crewFallbackJSON = #"{"kind":"movie","item":{"id":"m2","library_id":"lib","title":"Film","favorited":false,"cast":[{"id":"c2","person_id":"p1","name":"Ada","character_name":"   "}],"crew":[{"id":"cr2","person_id":"p1","name":"Ada","job":"Director"}]}}"#
-        let crewFallback = try decoder.decode(LibraryEntry.self, from: Data(crewFallbackJSON.utf8))
-        #expect(crewFallback.creditRole(forPersonId: " p1 ") == "Director")
-
-        let crewOnlyJSON = #"{"kind":"movie","item":{"id":"m3","library_id":"lib","title":"Film","favorited":false,"crew":[{"id":"cr3","person_id":"p2","name":"Grace","job":"Writer"}]}}"#
-        let crewOnly = try decoder.decode(LibraryEntry.self, from: Data(crewOnlyJSON.utf8))
-        #expect(crewOnly.creditRole(forPersonId: "p2") == "Writer")
-        #expect(crewOnly.creditRole(forPersonId: "p1") == nil)
-        #expect(crewOnly.creditRole(forPersonId: "   ") == nil)
-
-        let showJSON = #"{"kind":"tv","show":{"id":"s1","library_id":"lib","title":"Show"},"seasons":[]}"#
-        let show = try decoder.decode(LibraryEntry.self, from: Data(showJSON.utf8))
-        #expect(show.creditRole(forPersonId: "p1") == nil)
-    }
-
     @Test("people client sends sort direction and comma-separated roles within server rules")
     func peopleClientQueries() async throws {
         let log = RequestLog()

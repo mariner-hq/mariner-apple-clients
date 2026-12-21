@@ -2,6 +2,65 @@ import Foundation
 
 /// Locale-aware formatting helpers built on the typed string catalogue.
 extension AppStrings {
+    public func genreName(_ genre: Genre) -> String {
+        genreName(key: genre.key, fallback: genre.name)
+    }
+
+    public func genreName(_ genre: GenreSummary) -> String {
+        genreName(key: genre.key, fallback: genre.name)
+    }
+
+    private func genreName(key: String?, fallback: String) -> String {
+        switch key {
+        case "action": genres.action
+        case "adventure": genres.adventure
+        case "animation": genres.animation
+        case "comedy": genres.comedy
+        case "crime": genres.crime
+        case "documentary": genres.documentary
+        case "drama": genres.drama
+        case "family": genres.family
+        case "fantasy": genres.fantasy
+        case "history": genres.history
+        case "horror": genres.horror
+        case "music": genres.music
+        case "mystery": genres.mystery
+        case "romance": genres.romance
+        case "science_fiction": genres.scienceFiction
+        case "tv_movie": genres.tvMovie
+        case "thriller": genres.thriller
+        case "war": genres.war
+        case "western": genres.western
+        case "action_adventure": genres.actionAdventure
+        case "kids": genres.kids
+        case "news": genres.news
+        case "reality": genres.reality
+        case "sci_fi_fantasy": genres.sciFiFantasy
+        case "soap": genres.soap
+        case "talk": genres.talk
+        case "war_politics": genres.warPolitics
+        case "suspense": genres.suspense
+        case "mini_series": genres.miniSeries
+        case "anime": genres.anime
+        case "children": genres.children
+        case "game_show": genres.gameShow
+        default: genreFallback(fallback)
+        }
+    }
+
+    /// Open-tail provider labels arrive in provider casing. Match the WebUI:
+    /// title-case an all-lowercase label and keep known acronyms uppercase.
+    private func genreFallback(_ name: String) -> String {
+        guard name == name.lowercased() else { return name }
+        return name.split(whereSeparator: \.isWhitespace)
+            .map { word in
+                let lower = word.lowercased()
+                if lower == "tv" { return "TV" }
+                return lower.prefix(1).uppercased() + lower.dropFirst()
+            }
+            .joined(separator: " ")
+    }
+
     public func welcome(_ name: String) -> String { String(format: home.welcomeBackFormat, name) }
     public func seasonNumber(_ number: Int) -> String { String(format: common.seasonNumberFormat, number) }
     public func itemCount(_ count: Int) -> String { String(format: count == 1 ? libraries.itemCountOne : libraries.itemCountMany, count) }

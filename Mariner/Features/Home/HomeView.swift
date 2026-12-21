@@ -348,6 +348,7 @@ private struct HomeFeedView: View {
                 let fields = [
                     strings.common.tv,
                     show.year.map { $0.formatted(.number.grouping(.never).locale(locale)) },
+                    show.listingEpisodeCount.map(strings.episodesCount),
                 ].compactMap { $0 }
                 return SpotlightData(
                     label: strings.home.featured,

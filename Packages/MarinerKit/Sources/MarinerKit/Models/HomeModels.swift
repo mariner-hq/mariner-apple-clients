@@ -49,10 +49,12 @@ public struct MediaLibrary: Decodable, Sendable, Hashable, Identifiable {
 public struct GenreSummary: Decodable, Sendable, Hashable, Identifiable {
     public let id: String
     public let name: String
+    public let key: String?
 
-    public init(id: String, name: String) {
+    public init(id: String, name: String, key: String? = nil) {
         self.id = id
         self.name = name
+        self.key = key
     }
 }
 
@@ -390,6 +392,8 @@ public struct MediaItem: Decodable, Sendable, Hashable, Identifiable {
 
 /// A TV show as exposed by the API.
 public struct Show: Decodable, Sendable, Hashable, Identifiable {
+    /// Supplied by the enclosing TV listing, not the show detail endpoint.
+    public fileprivate(set) var listingEpisodeCount: Int?
     public let id: String
     public let libraryId: String
     public let title: String
@@ -534,6 +538,7 @@ public enum LibraryEntry: Decodable, Sendable, Hashable, Identifiable {
         case item
         case show
         case seasons
+        case episodeCount
     }
 
     public init(from decoder: Decoder) throws {
@@ -545,10 +550,14 @@ public enum LibraryEntry: Decodable, Sendable, Hashable, Identifiable {
         case "music":
             self = .music(try container.decode(MediaItem.self, forKey: .item))
         case "tv":
-            self = .tv(
-                show: try container.decode(Show.self, forKey: .show),
-                seasons: try container.decode([SeasonEntry].self, forKey: .seasons)
-            )
+            var show = try container.decode(Show.self, forKey: .show)
+            if let count = try container.decodeIfPresent(Int.self, forKey: .episodeCount) {
+                show.listingEpisodeCount = count
+                self = .tv(show: show, seasons: [])
+            } else {
+                // Before 0.4.3 the listing carried the full tree.
+                self = .tv(show: show, seasons: try container.decode([SeasonEntry].self, forKey: .seasons))
+            }
         default:
             throw DecodingError.dataCorruptedError(
                 forKey: .kind,

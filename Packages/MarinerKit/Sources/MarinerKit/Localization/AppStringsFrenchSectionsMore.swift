@@ -3,6 +3,22 @@
 import Foundation
 
 extension AppStrings {
+    static let frenchSmartPlaylists = SmartPlaylists(
+        title: "Listes intelligentes",
+        emptyTitle: "Aucune liste intelligente",
+        emptyMessage: "Créez une liste intelligente pour regrouper automatiquement des titres de votre bibliothèque.",
+        couldNotLoad: "Impossible de charger les listes intelligentes",
+        new: "Nouvelle liste intelligente",
+        edit: "Modifier la liste intelligente",
+        namePlaceholder: "Nom de la liste",
+        save: "Enregistrer",
+        cancel: "Annuler",
+        delete: "Supprimer",
+        deleteConfirm: "Supprimer cette liste intelligente ?",
+        defaultSort: "Ordre par défaut",
+        couldNotSave: "Impossible d’enregistrer la liste intelligente"
+    )
+
     static let frenchParty = Party(
         title: "Soirées cinéma",
         start: "Regarder ensemble",

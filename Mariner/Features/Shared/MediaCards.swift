@@ -49,13 +49,13 @@ extension MediaItem {
 }
 
 extension LibraryEntry {
-    func posterCardData(in strings: AppStrings, subtitleOverride: String? = nil) -> PosterCardData {
+    func posterCardData(in strings: AppStrings) -> PosterCardData {
         switch self {
         case let .movie(item):
             PosterCardData(
                 id: item.id,
                 title: item.displayTitle,
-                subtitle: subtitleOverride ?? item.year.map(String.init),
+                subtitle: item.year.map(String.init),
                 artPath: item.posterUrl,
                 aspect: 2.0 / 3.0,
                 progress: nil
@@ -64,7 +64,7 @@ extension LibraryEntry {
             PosterCardData(
                 id: item.id,
                 title: item.displayTitle,
-                subtitle: subtitleOverride ?? item.year.map(String.init) ?? strings.common.music,
+                subtitle: item.year.map(String.init) ?? strings.common.music,
                 artPath: item.posterUrl,
                 aspect: 1,
                 progress: nil
@@ -73,8 +73,9 @@ extension LibraryEntry {
             PosterCardData(
                 id: show.id,
                 title: show.displayTitle,
-                subtitle: subtitleOverride
-                    ?? [strings.common.tv, show.year.map(String.init)].compactMap { $0 }.joined(separator: " · "),
+                subtitle: [strings.common.tv, show.year.map(String.init),
+                           show.listingEpisodeCount.map(strings.episodesCount)]
+                    .compactMap { $0 }.joined(separator: " · "),
                 artPath: show.posterUrl,
                 aspect: 2.0 / 3.0,
                 progress: nil

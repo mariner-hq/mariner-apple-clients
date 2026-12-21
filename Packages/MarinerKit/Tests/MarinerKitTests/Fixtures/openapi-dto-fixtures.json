@@ -142,11 +142,13 @@
     "id": "sample",
     "image_url": "sample",
     "item_count": 1,
-    "name": "sample"
+    "key": "science_fiction",
+    "name": "Science Fiction"
   },
   "GenreSummary": {
     "id": "sample",
-    "name": "sample"
+    "key": "science_fiction",
+    "name": "Science Fiction"
   },
   "HlsSession": {
     "active_tiers": [],
@@ -193,14 +195,10 @@
       "album_id": "sample",
       "backdrop_url": "sample",
       "budget": 1,
-      "cast": [],
-      "companies": [],
       "content_rating": "sample",
-      "crew": [],
       "duration_seconds": 1.0,
       "episode_number": 1,
       "favorited": true,
-      "genres": [],
       "has_overrides": true,
       "id": "sample",
       "library_id": "sample",
@@ -224,7 +222,6 @@
       "status": "sample",
       "tagline": "sample",
       "title": "sample",
-      "trailers": [],
       "vote_average": 1.0,
       "vote_count": 1,
       "year": 1

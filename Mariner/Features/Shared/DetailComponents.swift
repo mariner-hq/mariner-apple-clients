@@ -337,7 +337,7 @@ struct GenreChipRow: View {
             DetailSectionView(title: strings.detail.genres) {
                 FlowLayout(spacing: 8) {
                     ForEach(genres) { genre in
-                        TagChipView(text: genre.name)
+                        TagChipView(text: strings.genreName(genre))
                     }
                 }
             }

@@ -314,7 +314,39 @@ extension AppStrings {
         noItemsTitle: "Nenhum item encontrado",
         noItemsBody: "Nada na sua biblioteca está marcado com este gênero ainda.",
         noMatchesTitle: "Sem resultados",
-        noMatchesBody: "Nada neste gênero corresponde aos seus filtros."
+        noMatchesBody: "Nada neste gênero corresponde aos seus filtros.",
+        action: "Ação",
+        adventure: "Aventura",
+        animation: "Animação",
+        comedy: "Comédia",
+        crime: "Crime",
+        documentary: "Documentário",
+        drama: "Drama",
+        family: "Família",
+        fantasy: "Fantasia",
+        history: "História",
+        horror: "Terror",
+        music: "Música",
+        mystery: "Mistério",
+        romance: "Romance",
+        scienceFiction: "Ficção científica",
+        tvMovie: "Filme de TV",
+        thriller: "Suspense",
+        war: "Guerra",
+        western: "Faroeste",
+        actionAdventure: "Ação e aventura",
+        kids: "Infantil",
+        news: "Notícias",
+        reality: "Reality show",
+        sciFiFantasy: "Ficção científica e fantasia",
+        soap: "Novela",
+        talk: "Talk shows",
+        warPolitics: "Guerra e política",
+        suspense: "Tensão",
+        miniSeries: "Minissérie",
+        anime: "Anime",
+        children: "Conteúdo infantil",
+        gameShow: "Programa de competição"
     )
 
     static let portuguesePeople = People(
@@ -509,21 +541,5 @@ extension AppStrings {
         done: "Entendi",
         stepOfFormat: "%d de %d",
         saveError: "Não foi possível salvar seu progresso. Tente novamente."
-    )
-
-    static let portugueseSmartPlaylists = SmartPlaylists(
-        title: "Listas inteligentes",
-        emptyTitle: "Ainda sem listas inteligentes",
-        emptyMessage: "Crie uma playlist inteligente para reunir títulos automaticamente da sua biblioteca.",
-        couldNotLoad: "Não foi possível carregar as listas inteligentes",
-        new: "Nova lista inteligente",
-        edit: "Editar lista inteligente",
-        namePlaceholder: "Nome da lista",
-        save: "Salvar",
-        cancel: "Cancelar",
-        delete: "Excluir",
-        deleteConfirm: "Excluir esta lista inteligente?",
-        defaultSort: "Ordem padrão",
-        couldNotSave: "Não foi possível salvar a lista inteligente"
     )
 }

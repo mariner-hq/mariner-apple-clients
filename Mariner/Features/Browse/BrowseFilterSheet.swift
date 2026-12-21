@@ -276,7 +276,7 @@ struct BrowseFilterSheet: View {
     }
 
     private var genreOptions: [(id: String, name: String)] {
-        var options: [(id: String, name: String)] = genres.genres.map { ($0.id, $0.name) }
+        var options: [(id: String, name: String)] = genres.genres.map { ($0.id, strings.genreName($0)) }
         for id in draft.genres where !options.contains(where: { $0.id == id }) {
             options.append((id, id))
         }

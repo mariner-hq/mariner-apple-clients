@@ -59,7 +59,7 @@ final class SessionUITests: XCTestCase {
         requireElement(details)
         capture("Home")
         details.tap()
-        let genres = text(containing: "Science fiction", in: app)
+        let genres = text(containing: "Science Fiction", in: app)
         let expectedMode = app.staticTexts["Direct play"]
         requireElement(genres)
         requireElement(expectedMode)
@@ -588,7 +588,7 @@ final class SessionUITests: XCTestCase {
         let genres = app.buttons["Genres"]
         reveal(genres, in: app)
         genres.tap()
-        let scienceFiction = app.buttons["Science fiction, 2 titles"]
+        let scienceFiction = app.buttons["Science Fiction, 2 titles"]
         requireElement(scienceFiction)
         capture("Genres")
         scienceFiction.tap()
@@ -661,7 +661,6 @@ final class SessionUITests: XCTestCase {
         let interstellar = app.buttons.containing(NSPredicate(format: "label CONTAINS 'Interstellar'")).firstMatch
         requireElement(dune)
         requireElement(interstellar)
-        requireElement(text(containing: "Director", in: app))
         listToggle.tap()
         requireElement(app.buttons["Grid"])
         capture("Person Credits List")
@@ -871,7 +870,7 @@ final class SessionUITests: XCTestCase {
         let addGroup = app.buttons["Add group"]
         reveal(addGroup, in: app)
         addGroup.tap()
-        let genreChip = app.buttons["Science fiction"]
+        let genreChip = app.buttons["Science Fiction"]
         requireElement(genreChip)
         reveal(genreChip, in: app, maxSwipes: 16)
         genreChip.tap()
@@ -895,7 +894,7 @@ final class SessionUITests: XCTestCase {
         requireElement(card)
         capture("Smart Playlists Populated")
         card.tap()
-        requireElement(app.staticTexts["Mariner score at least 90 or Genre is any of Science fiction"])
+        requireElement(app.staticTexts["Mariner score at least 90 or Genre is any of Science Fiction"])
         requireElement(text(containing: "This list updates itself as your library changes", in: app))
         requireElement(app.staticTexts["2 items"])
         let listToggle = app.buttons["List"]

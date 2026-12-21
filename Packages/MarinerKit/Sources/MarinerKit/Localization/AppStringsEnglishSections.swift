@@ -314,7 +314,39 @@ extension AppStrings {
         noItemsTitle: "No items found",
         noItemsBody: "Nothing in your library is tagged with this genre yet.",
         noMatchesTitle: "No matches",
-        noMatchesBody: "Nothing in this genre matches your filters."
+        noMatchesBody: "Nothing in this genre matches your filters.",
+        action: "Action",
+        adventure: "Adventure",
+        animation: "Animation",
+        comedy: "Comedy",
+        crime: "Crime",
+        documentary: "Documentary",
+        drama: "Drama",
+        family: "Family",
+        fantasy: "Fantasy",
+        history: "History",
+        horror: "Horror",
+        music: "Music",
+        mystery: "Mystery",
+        romance: "Romance",
+        scienceFiction: "Science Fiction",
+        tvMovie: "TV Movie",
+        thriller: "Thriller",
+        war: "War",
+        western: "Western",
+        actionAdventure: "Action & Adventure",
+        kids: "Kids",
+        news: "News",
+        reality: "Reality",
+        sciFiFantasy: "Sci-Fi & Fantasy",
+        soap: "Soap Opera",
+        talk: "Talk Shows",
+        warPolitics: "War & Politics",
+        suspense: "Suspense",
+        miniSeries: "Mini-Series",
+        anime: "Anime",
+        children: "Children",
+        gameShow: "Game Show"
     )
 
     static let englishPeople = People(
@@ -509,21 +541,5 @@ extension AppStrings {
         done: "Got it",
         stepOfFormat: "%d of %d",
         saveError: "Couldn't save your progress. Try again."
-    )
-
-    static let englishSmartPlaylists = SmartPlaylists(
-        title: "Smart playlists",
-        emptyTitle: "No smart playlists yet",
-        emptyMessage: "Create a smart playlist to collect titles automatically from your library.",
-        couldNotLoad: "Could not load smart playlists",
-        new: "New smart playlist",
-        edit: "Edit smart playlist",
-        namePlaceholder: "Playlist name",
-        save: "Save",
-        cancel: "Cancel",
-        delete: "Delete",
-        deleteConfirm: "Delete this smart playlist?",
-        defaultSort: "Default order",
-        couldNotSave: "Could not save smart playlist"
     )
 }

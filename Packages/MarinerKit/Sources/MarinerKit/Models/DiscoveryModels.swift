@@ -17,12 +17,14 @@ public struct Person: Decodable, Sendable, Hashable, Identifiable {
 public struct Genre: Decodable, Sendable, Hashable, Identifiable {
     public let id: String
     public let name: String
+    public let key: String?
     public let itemCount: Int
     public let imageUrl: String?
 
-    public init(id: String, name: String, itemCount: Int, imageUrl: String? = nil) {
+    public init(id: String, name: String, itemCount: Int, imageUrl: String? = nil, key: String? = nil) {
         self.id = id
         self.name = name
+        self.key = key
         self.itemCount = itemCount
         self.imageUrl = imageUrl
     }
@@ -115,31 +117,5 @@ public enum PersonRoleFilter: String, Sendable, CaseIterable, Identifiable, Hash
         case .director: self = .director
         case .writer: self = .writer
         }
-    }
-}
-
-public extension LibraryEntry {
-    /// The character or crew job this person holds on a credited entry.
-    /// TV entries roll episodes up into their show and carry no per-person
-    /// role, matching the server's credits page semantics.
-    func creditRole(forPersonId personId: String) -> String? {
-        let id = personId.trimmedNonEmpty
-        guard let id else { return nil }
-        let item: MediaItem
-        switch self {
-        case let .movie(value), let .music(value):
-            item = value
-        case .tv:
-            return nil
-        }
-        if let cast = item.cast?.first(where: { $0.personId == id }),
-           let character = cast.characterName?.trimmedNonEmpty {
-            return character
-        }
-        if let crew = item.crew?.first(where: { $0.personId == id }),
-           let job = crew.job.trimmedNonEmpty {
-            return job
-        }
-        return nil
     }
 }

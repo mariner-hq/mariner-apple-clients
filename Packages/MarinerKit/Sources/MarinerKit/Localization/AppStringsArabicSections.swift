@@ -314,7 +314,39 @@ extension AppStrings {
         noItemsTitle: "لا عناصر",
         noItemsBody: "لا شيء في مكتبتك موسوم بهذا التصنيف بعد.",
         noMatchesTitle: "لا نتائج",
-        noMatchesBody: "لا شيء في هذا التصنيف يطابق عوامل التصفية."
+        noMatchesBody: "لا شيء في هذا التصنيف يطابق عوامل التصفية.",
+        action: "أكشن",
+        adventure: "مغامرة",
+        animation: "رسوم متحركة",
+        comedy: "كوميديا",
+        crime: "جريمة",
+        documentary: "وثائقي",
+        drama: "دراما",
+        family: "عائلي",
+        fantasy: "فانتازيا",
+        history: "تاريخي",
+        horror: "رعب",
+        music: "موسيقى",
+        mystery: "غموض",
+        romance: "رومانسي",
+        scienceFiction: "خيال علمي",
+        tvMovie: "فيلم تلفزيوني",
+        thriller: "إثارة",
+        war: "حرب",
+        western: "غربي",
+        actionAdventure: "أكشن ومغامرة",
+        kids: "أطفال",
+        news: "أخبار",
+        reality: "واقعي",
+        sciFiFantasy: "خيال علمي وفانتازيا",
+        soap: "دراما مسلسلة",
+        talk: "برامج حوارية",
+        warPolitics: "حرب وسياسة",
+        suspense: "تشويق",
+        miniSeries: "مسلسل قصير",
+        anime: "أنمي",
+        children: "محتوى الأطفال",
+        gameShow: "برنامج مسابقات"
     )
 
     static let arabicPeople = People(
@@ -509,21 +541,5 @@ extension AppStrings {
         done: "فهمت",
         stepOfFormat: "%d من %d",
         saveError: "تعذّر حفظ تقدمك. حاول مرة أخرى."
-    )
-
-    static let arabicSmartPlaylists = SmartPlaylists(
-        title: "القوائم الذكية",
-        emptyTitle: "لا توجد قوائم ذكية بعد",
-        emptyMessage: "أنشئ قائمة تشغيل ذكية لتجميع العناوين تلقائيًا من مكتبتك.",
-        couldNotLoad: "تعذّر تحميل القوائم الذكية",
-        new: "قائمة ذكية جديدة",
-        edit: "تعديل القائمة الذكية",
-        namePlaceholder: "اسم القائمة",
-        save: "حفظ",
-        cancel: "إلغاء",
-        delete: "حذف",
-        deleteConfirm: "حذف هذه القائمة الذكية؟",
-        defaultSort: "الترتيب الافتراضي",
-        couldNotSave: "تعذّر حفظ القائمة الذكية"
     )
 }

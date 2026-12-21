@@ -314,7 +314,39 @@ extension AppStrings {
         noItemsTitle: "Keine Einträge gefunden",
         noItemsBody: "In deiner Mediathek ist noch nichts mit diesem Genre versehen.",
         noMatchesTitle: "Keine Treffer",
-        noMatchesBody: "In diesem Genre passt nichts zu deinen Filtern."
+        noMatchesBody: "In diesem Genre passt nichts zu deinen Filtern.",
+        action: "Action",
+        adventure: "Abenteuer",
+        animation: "Animation",
+        comedy: "Komödie",
+        crime: "Krimi",
+        documentary: "Dokumentation",
+        drama: "Drama",
+        family: "Familie",
+        fantasy: "Fantasy",
+        history: "Historie",
+        horror: "Horror",
+        music: "Musik",
+        mystery: "Mystery",
+        romance: "Romanze",
+        scienceFiction: "Science-Fiction",
+        tvMovie: "TV-Film",
+        thriller: "Thriller",
+        war: "Krieg",
+        western: "Western",
+        actionAdventure: "Action & Abenteuer",
+        kids: "Kinder",
+        news: "Nachrichten",
+        reality: "Reality-TV",
+        sciFiFantasy: "Sci-Fi & Fantasy",
+        soap: "Seifenoper",
+        talk: "Talkshows",
+        warPolitics: "Krieg & Politik",
+        suspense: "Spannung",
+        miniSeries: "Miniserie",
+        anime: "Anime",
+        children: "Kinderprogramme",
+        gameShow: "Spielshow"
     )
 
     static let germanPeople = People(
@@ -509,21 +541,5 @@ extension AppStrings {
         done: "Verstanden",
         stepOfFormat: "%d von %d",
         saveError: "Dein Fortschritt konnte nicht gespeichert werden. Versuche es erneut."
-    )
-
-    static let germanSmartPlaylists = SmartPlaylists(
-        title: "Intelligente Playlists",
-        emptyTitle: "Noch keine intelligenten Playlists",
-        emptyMessage: "Erstelle eine intelligente Playlist, um Titel automatisch aus deiner Mediathek zu sammeln.",
-        couldNotLoad: "Intelligente Playlists konnten nicht geladen werden",
-        new: "Neue intelligente Playlist",
-        edit: "Intelligente Playlist bearbeiten",
-        namePlaceholder: "Playlist-Name",
-        save: "Speichern",
-        cancel: "Abbrechen",
-        delete: "Löschen",
-        deleteConfirm: "Diese intelligente Playlist löschen?",
-        defaultSort: "Standardreihenfolge",
-        couldNotSave: "Intelligente Playlist konnte nicht gespeichert werden"
     )
 }

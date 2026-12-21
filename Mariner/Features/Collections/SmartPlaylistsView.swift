@@ -47,7 +47,7 @@ struct SmartPlaylistDetailView: View {
 
     private var lookups: SmartPlaylistLookupNames {
         var genreNames: [String: String] = [:]
-        for genre in lookup.genres { genreNames[genre.id] = genre.name }
+        for genre in lookup.genres { genreNames[genre.id] = strings.genreName(genre) }
         var libraryNames: [String: String] = [:]
         for library in libraries { libraryNames[library.id] = library.name }
         return SmartPlaylistLookupNames(

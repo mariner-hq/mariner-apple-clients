@@ -297,10 +297,7 @@ struct PersonDetailView: View {
     }
 
     private func cardData(for entry: LibraryEntry) -> PosterCardData {
-        entry.posterCardData(
-            in: strings,
-            subtitleOverride: entry.creditRole(forPersonId: personId)
-        )
+        entry.posterCardData(in: strings)
     }
 
     private func loadPage() async {

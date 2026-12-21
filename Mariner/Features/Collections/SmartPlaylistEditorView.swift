@@ -63,7 +63,7 @@ struct SmartPlaylistEditorView: View {
 
     private var ruleOptions: RuleEditorOptions {
         RuleEditorOptions(
-            genres: lookup.genres.map { ChoiceOption(id: $0.id, label: $0.name) },
+            genres: lookup.genres.map { ChoiceOption(id: $0.id, label: strings.genreName($0)) },
             libraries: libraries.map { ChoiceOption(id: $0.id, label: $0.name) },
             personNames: lookup.personNames,
             peopleResults: lookup.peopleResults

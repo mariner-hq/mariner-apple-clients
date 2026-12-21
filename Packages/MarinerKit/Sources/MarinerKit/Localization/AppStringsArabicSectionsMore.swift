@@ -3,6 +3,22 @@
 import Foundation
 
 extension AppStrings {
+    static let arabicSmartPlaylists = SmartPlaylists(
+        title: "القوائم الذكية",
+        emptyTitle: "لا توجد قوائم ذكية بعد",
+        emptyMessage: "أنشئ قائمة تشغيل ذكية لتجميع العناوين تلقائيًا من مكتبتك.",
+        couldNotLoad: "تعذّر تحميل القوائم الذكية",
+        new: "قائمة ذكية جديدة",
+        edit: "تعديل القائمة الذكية",
+        namePlaceholder: "اسم القائمة",
+        save: "حفظ",
+        cancel: "إلغاء",
+        delete: "حذف",
+        deleteConfirm: "حذف هذه القائمة الذكية؟",
+        defaultSort: "الترتيب الافتراضي",
+        couldNotSave: "تعذّر حفظ القائمة الذكية"
+    )
+
     static let arabicParty = Party(
         title: "جلسات المشاهدة",
         start: "المشاهدة معاً",

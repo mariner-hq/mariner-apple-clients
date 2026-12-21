@@ -314,7 +314,39 @@ extension AppStrings {
         noItemsTitle: "No se encontraron elementos",
         noItemsBody: "Todavía no hay nada en tu biblioteca etiquetado con este género.",
         noMatchesTitle: "Sin coincidencias",
-        noMatchesBody: "Nada en este género coincide con tus filtros."
+        noMatchesBody: "Nada en este género coincide con tus filtros.",
+        action: "Acción",
+        adventure: "Aventura",
+        animation: "Animación",
+        comedy: "Comedia",
+        crime: "Crimen",
+        documentary: "Documental",
+        drama: "Drama",
+        family: "Familia",
+        fantasy: "Fantasía",
+        history: "Historia",
+        horror: "Terror",
+        music: "Música",
+        mystery: "Misterio",
+        romance: "Romance",
+        scienceFiction: "Ciencia ficción",
+        tvMovie: "Película de TV",
+        thriller: "Suspense",
+        war: "Bélica",
+        western: "Western",
+        actionAdventure: "Acción y aventura",
+        kids: "Infantil",
+        news: "Noticias",
+        reality: "Telerrealidad",
+        sciFiFantasy: "Ciencia ficción y fantasía",
+        soap: "Telenovela",
+        talk: "Programas de entrevistas",
+        warPolitics: "Bélica y política",
+        suspense: "Intriga",
+        miniSeries: "Miniserie",
+        anime: "Anime",
+        children: "Contenido infantil",
+        gameShow: "Programa de concursos"
     )
 
     static let spanishPeople = People(
@@ -509,21 +541,5 @@ extension AppStrings {
         done: "Entendido",
         stepOfFormat: "%d de %d",
         saveError: "No se pudo guardar tu progreso; inténtalo de nuevo."
-    )
-
-    static let spanishSmartPlaylists = SmartPlaylists(
-        title: "Listas inteligentes",
-        emptyTitle: "Aún no hay listas inteligentes",
-        emptyMessage: "Crea una lista inteligente para reunir títulos automáticamente de tu biblioteca.",
-        couldNotLoad: "No se pudieron cargar las listas inteligentes",
-        new: "Nueva lista inteligente",
-        edit: "Editar lista inteligente",
-        namePlaceholder: "Nombre de la lista",
-        save: "Guardar",
-        cancel: "Cancelar",
-        delete: "Eliminar",
-        deleteConfirm: "¿Eliminar esta lista inteligente?",
-        defaultSort: "Orden predeterminado",
-        couldNotSave: "No se pudo guardar la lista inteligente"
     )
 }

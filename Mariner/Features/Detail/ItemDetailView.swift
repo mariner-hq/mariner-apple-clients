@@ -356,7 +356,7 @@ private struct ItemDetailContent: View {
     }
 
     private var genres: [String] {
-        (item.genres ?? []).compactMap { $0.name.trimmedNonEmpty }
+        (item.genres ?? []).compactMap { strings.genreName($0).trimmedNonEmpty }
     }
 
     private var playbackMode: String? {
