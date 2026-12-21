@@ -1792,10 +1792,7 @@ struct MacDiscoveryRenderingTests {
                 easyReading: false,
                 width: 420
             )
-            let renderer = ImageRenderer(content: view)
-            renderer.scale = 1
-            let image = try #require(renderer.cgImage)
-            return macDiscoveryAccentPixelCount(image)
+            return macDiscoveryAccentPixelCount(try macTestRenderImage(view))
         }
         let initialsPixels = try accentCount(for: withoutHeadshot)
         let placeholderPixels = try accentCount(for: withHeadshot)
