@@ -3,17 +3,18 @@ import SwiftUI
 
 /// Actionable macOS item detail backed by `ItemDetailStore`: metadata,
 /// credits, missing-source status, Play and Download handlers when supplied by
-/// the shell, and favorites with optimistic refresh and rollback.
+/// the shell, favorites with optimistic refresh and rollback, and the
+/// full-navigation add-to-collection sheet for eligible items.
 struct MacItemDetailView: View {
     @MarinerStrings private var strings
     let itemId: String
     let session: SessionStore.Session
     let refreshRevision: UInt64
     @Environment(SessionStore.self) private var sessionStore
+    @Environment(ThemeStore.self) private var theme: ThemeStore?
     @Environment(\.marinerLayout) private var layout
     @Environment(\.marinerShowsRatingText) private var showsRating
     @Environment(\.locale) private var locale
-    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.macPlay) private var macPlay
     @Environment(\.macDownload) private var macDownload
     @Environment(PartyDiscoveryStore.self) private var partyDiscovery: PartyDiscoveryStore?
@@ -22,6 +23,7 @@ struct MacItemDetailView: View {
     @State private var store = ItemDetailStore()
     @State private var partyStore = PartiesStore()
     @State private var partyError: String?
+    @State private var isAddToCollectionPresented = false
 
     private var effectiveShowsRating: Bool {
         MacDetailActionPolicy.showsRating(
@@ -90,6 +92,12 @@ struct MacItemDetailView: View {
                 sessionStore.handleUnauthorized(for: session.client)
             }
         }
+        .sheet(isPresented: $isAddToCollectionPresented) {
+            if let item = store.state.value {
+                MacAddToCollectionView(item: item, session: session)
+                    .environment(sessionStore)
+            }
+        }
     }
 
     private func content(_ item: MediaItem) -> some View {
@@ -101,6 +109,12 @@ struct MacItemDetailView: View {
             && partyDiscovery != nil
             && openParty != nil
             && eligibility.canTogether
+        let showsAddToCollection = MacCollectionActionPolicy.showsAddToCollection(
+            item: item,
+            theme: theme,
+            layout: layout,
+            profileKind: session.user.profile.kind
+        )
         return VStack(alignment: .leading, spacing: layout.density.detailSpacing) {
             if let refreshError = store.errorMessage {
                 MacLibraryInlineErrorView(message: refreshError) {
@@ -131,12 +145,21 @@ struct MacItemDetailView: View {
                 posterPath: item.posterUrl,
                 client: session.client
             ) {
-                actions(
+                MacItemDetailActionButtons(
                     item: item,
+                    isFavorite: store.isFavorite,
+                    isUpdatingFavorite: store.isUpdatingFavorite,
                     showsPlay: showsPlay,
                     showsDownload: showsDownload,
-                    existingParty: existingParty,
-                    showsTogether: showsTogether
+                    showsAddToCollection: showsAddToCollection,
+                    onPlay: { macPlay?(item) },
+                    onFavorite: toggleFavorite,
+                    onDownload: { macDownload?(item) },
+                    onAddToCollection: { isAddToCollectionPresented = true },
+                    showsTogether: showsTogether,
+                    existingPartySeatCount: existingParty?.seatCount,
+                    isActingOnParty: partyStore.isActing,
+                    onTogether: { handleTogetherAction(itemId: item.id) }
                 )
             }
 
@@ -187,86 +210,6 @@ struct MacItemDetailView: View {
                 client: session.client
             )
         }
-    }
-
-    @ViewBuilder
-    private func actions(
-        item: MediaItem,
-        showsPlay: Bool,
-        showsDownload: Bool,
-        existingParty: PartySummary?,
-        showsTogether: Bool
-    ) -> some View {
-        let favoriteTitle = store.isFavorite ? strings.common.favorited : strings.common.favorite
-        let favoriteAccessibility = store.isFavorite
-            ? strings.common.removeFavorite
-            : strings.common.addFavorite
-        let partyTitle: String = {
-            if let existingParty {
-                return strings.partyJoinWatching(existingParty.seatCount)
-            }
-            return strings.party.start
-        }()
-        let stack: AnyLayout = typeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: MarinerSpacing.sm))
-            : AnyLayout(HStackLayout(alignment: .center, spacing: MarinerSpacing.sm))
-        stack {
-            if showsPlay, let macPlay {
-                MacHomeFocusableButton(
-                    accessibilityLabel: strings.playNamed(item.displayTitle),
-                    action: { macPlay(item) }
-                ) {
-                    MacHomeButtonLabel(
-                        title: strings.common.play,
-                        symbol: "play.fill",
-                        primary: true
-                    )
-                }
-                .help(strings.playNamed(item.displayTitle))
-            }
-            MacHomeFocusableButton(
-                accessibilityLabel: favoriteAccessibility,
-                action: toggleFavorite
-            ) {
-                MacHomeButtonLabel(
-                    title: favoriteTitle,
-                    symbol: store.isFavorite ? "heart.fill" : "heart",
-                    primary: !showsPlay,
-                    busy: store.isUpdatingFavorite
-                )
-            }
-            .disabled(store.isUpdatingFavorite)
-            .help(favoriteAccessibility)
-            if showsDownload, let macDownload {
-                MacHomeFocusableButton(
-                    accessibilityLabel: strings.downloadNamed(item.displayTitle),
-                    action: { macDownload(item) }
-                ) {
-                    MacHomeButtonLabel(
-                        title: strings.downloads.download,
-                        symbol: "arrow.down.circle",
-                        primary: false
-                    )
-                }
-                .help(strings.downloadNamed(item.displayTitle))
-            }
-            if showsTogether {
-                MacHomeFocusableButton(
-                    accessibilityLabel: partyTitle,
-                    action: { handleTogetherAction(itemId: item.id) }
-                ) {
-                    MacHomeButtonLabel(
-                        title: partyTitle,
-                        symbol: existingParty == nil ? "person.2" : "person.2.fill",
-                        primary: !showsPlay && !showsDownload,
-                        busy: existingParty == nil && partyStore.isActing
-                    )
-                }
-                .disabled(partyStore.isActing)
-                .help(partyTitle)
-            }
-        }
-        .padding(.top, MarinerSpacing.xs)
     }
 
     private func handleTogetherAction(itemId: String) {
@@ -347,5 +290,120 @@ struct MacItemDetailView: View {
                 NotificationCenter.default.post(name: .homeFeedDidChange, object: nil)
             }
         }
+    }
+}
+
+/// Adaptive item detail action row. Buttons flow onto new lines when the
+/// window is narrow or translated labels are long, and each label wraps
+/// instead of clipping; action eligibility and callbacks stay owned by the
+/// item detail view and shell.
+struct MacItemDetailActionButtons: View {
+    @MarinerStrings private var strings
+    let item: MediaItem
+    let isFavorite: Bool
+    let isUpdatingFavorite: Bool
+    let showsPlay: Bool
+    let showsDownload: Bool
+    let showsAddToCollection: Bool
+    let onPlay: () -> Void
+    let onFavorite: () -> Void
+    let onDownload: () -> Void
+    let onAddToCollection: () -> Void
+    var showsTogether: Bool = false
+    var existingPartySeatCount: Int?
+    var isActingOnParty: Bool = false
+    var onTogether: (() -> Void)?
+    @Environment(\.layoutDirection) private var layoutDirection
+
+    private var partyTitle: String {
+        if let existingPartySeatCount {
+            return strings.partyJoinWatching(existingPartySeatCount)
+        }
+        return strings.party.start
+    }
+
+    private var favoriteTitle: String {
+        isFavorite ? strings.common.favorited : strings.common.favorite
+    }
+
+    private var favoriteAccessibility: String {
+        isFavorite ? strings.common.removeFavorite : strings.common.addFavorite
+    }
+
+    var body: some View {
+        MacBrowseFlowLayout(
+            spacing: MarinerSpacing.sm,
+            mirrorForRightToLeft: layoutDirection == .rightToLeft
+        ) {
+            if showsPlay {
+                MacHomeFocusableButton(
+                    accessibilityLabel: strings.playNamed(item.displayTitle),
+                    action: onPlay
+                ) {
+                    MacHomeButtonLabel(
+                        title: strings.common.play,
+                        symbol: "play.fill",
+                        primary: true
+                    )
+                }
+                .help(strings.playNamed(item.displayTitle))
+            }
+            MacHomeFocusableButton(
+                accessibilityLabel: favoriteAccessibility,
+                action: onFavorite
+            ) {
+                MacHomeButtonLabel(
+                    title: favoriteTitle,
+                    symbol: isFavorite ? "heart.fill" : "heart",
+                    primary: !showsPlay,
+                    busy: isUpdatingFavorite
+                )
+            }
+            .disabled(isUpdatingFavorite)
+            .help(favoriteAccessibility)
+            if showsDownload {
+                MacHomeFocusableButton(
+                    accessibilityLabel: strings.downloadNamed(item.displayTitle),
+                    action: onDownload
+                ) {
+                    MacHomeButtonLabel(
+                        title: strings.downloads.download,
+                        symbol: "arrow.down.circle",
+                        primary: false
+                    )
+                }
+                .help(strings.downloadNamed(item.displayTitle))
+            }
+            if showsAddToCollection {
+                let addAccessibility = strings.addToCollectionNamed(item.displayTitle)
+                MacHomeFocusableButton(
+                    accessibilityLabel: addAccessibility,
+                    action: onAddToCollection
+                ) {
+                    MacHomeButtonLabel(
+                        title: strings.collections.addToCollection,
+                        symbol: "rectangle.stack.badge.plus",
+                        primary: false
+                    )
+                }
+                .help(addAccessibility)
+            }
+            if showsTogether, let onTogether {
+                MacHomeFocusableButton(
+                    accessibilityLabel: partyTitle,
+                    action: onTogether
+                ) {
+                    MacHomeButtonLabel(
+                        title: partyTitle,
+                        symbol: existingPartySeatCount == nil ? "person.2" : "person.2.fill",
+                        primary: false,
+                        busy: existingPartySeatCount == nil && isActingOnParty
+                    )
+                }
+                .disabled(isActingOnParty)
+                .help(partyTitle)
+            }
+        }
+        .padding(.top, MarinerSpacing.xs)
     }
 }

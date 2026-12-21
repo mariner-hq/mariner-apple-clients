@@ -110,6 +110,51 @@ struct MacCollectionsOverviewModel: Equatable, Sendable {
     }
 }
 
+extension Notification.Name {
+    /// Posted after a collection membership or collection list mutation so
+    /// mounted overview and detail surfaces refresh their shared stores.
+    static let macCollectionsDidChange = Notification.Name("mariner.macCollectionsDidChange")
+}
+
+/// Item detail add-to-collection visibility: shared item eligibility plus the
+/// shell's full-navigation policy. Collections stay hidden for simple and kid
+/// navigation sets and for episodes that have no collection membership.
+@MainActor
+enum MacCollectionActionPolicy {
+    static func navigationSet(
+        theme: ThemeStore?,
+        layout: MarinerThemeLayout,
+        profileKind: String
+    ) -> MarinerNavSet {
+        if let theme {
+            return theme.navigationSet(profileKind: profileKind)
+        }
+        if profileKind == "kid" { return .kid }
+        if profileKind == "grandparent", layout.navSet == .full { return .simple }
+        return layout.navSet
+    }
+
+    static func showsAddToCollection(item: MediaItem, navSet: MarinerNavSet) -> Bool {
+        let fullNavigation = MacLibraryNavigationPolicy
+            .primaryDestinations(for: navSet)
+            .contains(.collections)
+        return fullNavigation
+            && MacDetailActionPolicy.itemEligibility(item: item).canAddToCollection
+    }
+
+    static func showsAddToCollection(
+        item: MediaItem,
+        theme: ThemeStore?,
+        layout: MarinerThemeLayout,
+        profileKind: String
+    ) -> Bool {
+        showsAddToCollection(
+            item: item,
+            navSet: navigationSet(theme: theme, layout: layout, profileKind: profileKind)
+        )
+    }
+}
+
 /// Pure label and formatting helpers shared by the macOS Collections views.
 enum MacCollectionsPresentation {
     static func overviewAccessibilityLabel(

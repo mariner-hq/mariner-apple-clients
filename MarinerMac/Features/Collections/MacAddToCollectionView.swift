@@ -11,6 +11,7 @@ struct MacAddToCollectionView: View {
     @Environment(SessionStore.self) private var sessionStore
     @Environment(\.dismiss) private var dismiss
     @Environment(\.marinerLayout) private var layout
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var store = CollectionsStore()
     @State private var newName = ""
 
@@ -70,15 +71,23 @@ struct MacAddToCollectionView: View {
         }
     }
 
+    @ViewBuilder
     private var createSection: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: MarinerSpacing.sm) {
-                nameField
-                createButton
-            }
+        if typeSize.isAccessibilitySize {
             VStack(alignment: .leading, spacing: MarinerSpacing.sm) {
                 nameField
-                createButton
+                createButton(expands: true)
+            }
+        } else {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: MarinerSpacing.sm) {
+                    nameField
+                    createButton(expands: false)
+                }
+                VStack(alignment: .leading, spacing: MarinerSpacing.sm) {
+                    nameField
+                    createButton(expands: true)
+                }
             }
         }
     }
@@ -92,10 +101,11 @@ struct MacAddToCollectionView: View {
         )
     }
 
-    private var createButton: some View {
+    private func createButton(expands: Bool) -> some View {
         MacCollectionActionButton(
             title: strings.collections.create,
             primary: true,
+            expands: expands,
             isBusy: store.isMutating,
             isEnabled: canCreate,
             accessibilityLabel: strings.collections.create,
@@ -160,6 +170,7 @@ struct MacAddToCollectionView: View {
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                .layoutPriority(1)
                 Spacer(minLength: MarinerSpacing.sm)
                 Image(systemName: collection.containsTarget == true ? "checkmark.circle.fill" : "plus.circle")
                     .font(MarinerTypography.iconBody)
@@ -208,6 +219,7 @@ struct MacAddToCollectionView: View {
                 guard changed,
                       MacCollectionSessionGate.isCurrent(session, in: sessionStore)
                 else { return }
+                NotificationCenter.default.post(name: .macCollectionsDidChange, object: nil)
                 await store.load(client: session.client, containsItemId: item.id)
             }
         }
@@ -227,6 +239,7 @@ struct MacAddToCollectionView: View {
                       MacCollectionSessionGate.isCurrent(session, in: sessionStore)
                 else { return }
                 newName = ""
+                NotificationCenter.default.post(name: .macCollectionsDidChange, object: nil)
                 await store.load(client: session.client, containsItemId: item.id)
             }
         }

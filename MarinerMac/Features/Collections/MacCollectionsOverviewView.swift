@@ -78,6 +78,9 @@ struct MacCollectionsOverviewView: View {
         .onChange(of: refreshRevision) { _, _ in
             reload()
         }
+        .onReceive(NotificationCenter.default.publisher(for: .macCollectionsDidChange)) { _ in
+            reload()
+        }
         .onChange(of: collectionsStore.authExpired) { _, expired in
             if expired {
                 MacCollectionSessionGate.handleExpiry(for: session, in: sessionStore)
@@ -172,7 +175,7 @@ struct MacCollectionsOverviewView: View {
                     ) {
                         isCreatingCollection = true
                     }
-                    newPlaylistButton
+                    newPlaylistButton(expands: false)
                 }
                 .frame(maxWidth: 340)
                 .padding(.horizontal, layout.density.screenMargin)
@@ -191,12 +194,18 @@ struct MacCollectionsOverviewView: View {
                     Text(strings.collectionCount(model.orderedCards.count))
                         .font(MarinerTypography.caption)
                         .foregroundStyle(MarinerPalette.textMuted)
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: MarinerSpacing.sm) {
-                            headerActions
-                        }
+                    if typeSize.isAccessibilitySize {
                         VStack(alignment: .leading, spacing: MarinerSpacing.sm) {
-                            headerActions
+                            headerActions(expands: true)
+                        }
+                    } else {
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: MarinerSpacing.sm) {
+                                headerActions(expands: false)
+                            }
+                            VStack(alignment: .leading, spacing: MarinerSpacing.sm) {
+                                headerActions(expands: true)
+                            }
                         }
                     }
                 }
@@ -231,23 +240,25 @@ struct MacCollectionsOverviewView: View {
     }
 
     @ViewBuilder
-    private var headerActions: some View {
+    private func headerActions(expands: Bool) -> some View {
         MacCollectionActionButton(
             title: strings.collections.new,
             symbol: "rectangle.stack.badge.plus",
             primary: true,
+            expands: expands,
             accessibilityLabel: strings.collections.new
         ) {
             isCreatingCollection = true
         }
-        newPlaylistButton
+        newPlaylistButton(expands: expands)
     }
 
-    private var newPlaylistButton: some View {
+    private func newPlaylistButton(expands: Bool) -> some View {
         MacCollectionActionButton(
             title: strings.collections.newPlaylist,
             symbol: "sparkles",
             primary: false,
+            expands: expands,
             accessibilityLabel: strings.collections.newPlaylist
         ) {
             editorTarget = MacPlaylistEditorTarget(id: "new", playlist: nil)

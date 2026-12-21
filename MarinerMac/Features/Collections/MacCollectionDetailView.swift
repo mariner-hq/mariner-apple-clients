@@ -2,9 +2,10 @@ import MarinerKit
 import SwiftUI
 
 /// Manual collection detail inside the Collections destination. Uses the
-/// shared `BrowseStore` collection scope with sort presets, grid/list modes,
-/// pagination, per-entry removal and confirmed collection deletion while
-/// keeping loaded rows through refresh and page failures.
+/// shared `BrowseStore` collection scope with compound sorts, the integrated
+/// recursive macOS filter editor, grid/list modes, pagination, per-entry
+/// removal and confirmed collection deletion while keeping loaded rows through
+/// refresh and page failures.
 struct MacCollectionDetailView: View {
     @MarinerStrings private var strings
     let collectionId: String
@@ -18,10 +19,15 @@ struct MacCollectionDetailView: View {
     @Environment(\.marinerLayout) private var layout
     @Environment(\.locale) private var locale
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.macBrowseLibraries) private var environmentLibraries
     @State private var browse: BrowseStore
     @State private var collectionsStore = CollectionsStore()
     @State private var viewMode: MacCollectionViewMode = .grid
     @State private var showDeleteConfirm = false
+    @State private var activeFilter = MacBrowseFilterDraft()
+    @State private var showFilters = false
+    @State private var showSort = false
+    @State private var lookup = SmartPlaylistLookupStore()
 
     init(
         collectionId: String,
@@ -54,6 +60,31 @@ struct MacCollectionDetailView: View {
         )
     }
 
+    private var knownLibraries: [MediaLibrary] {
+        environmentLibraries
+    }
+
+    private var chipLookups: SmartPlaylistLookupNames {
+        MacCollectionsPresentation.smartPlaylistLookups(
+            genres: lookup.genres,
+            libraries: knownLibraries,
+            personNames: lookup.personNames,
+            strings: strings
+        )
+    }
+
+    private var filterLookupKey: String {
+        "\(activeFilter.genreIDs().joined(separator: ","))|\(activeFilter.personIDs().joined(separator: ","))"
+    }
+
+    private var hasActiveFilter: Bool {
+        !activeFilter.isEmpty
+    }
+
+    private var sortTitle: String {
+        MacLibrarySortPresets.title(for: browse.sort, in: strings)
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: layout.density.rowSpacing) {
@@ -71,24 +102,44 @@ struct MacCollectionDetailView: View {
         .navigationTitle(collectionName)
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
-                MacLibrarySortMenu(current: browse.sort) { option in
-                    guard MacCollectionSessionGate.isCurrent(session, in: sessionStore) else {
-                        return
-                    }
-                    Task {
-                        await MacCollectionSessionGate.ifCurrent(session, in: sessionStore) {
-                            await browse.setSort(option, client: session.client)
-                        }
-                    }
+                MacBrowseToolbarButton(
+                    icon: viewMode == .list ? "square.grid.2x2" : "list.bullet",
+                    label: viewMode == .list ? strings.browse.gridView : strings.browse.listView
+                ) {
+                    viewMode = viewMode.toggled
+                }
+                MacBrowseToolbarButton(
+                    icon: hasActiveFilter
+                        ? "line.3.horizontal.decrease.circle.fill"
+                        : "line.3.horizontal.decrease.circle",
+                    label: strings.browse.filters,
+                    value: activeFilter.appliedCount > 0
+                        ? strings.appliedFilterCount(activeFilter.appliedCount)
+                        : "",
+                    badgeCount: activeFilter.appliedCount
+                ) {
+                    showFilters = true
+                }
+                MacBrowseToolbarButton(
+                    icon: "arrow.up.arrow.down",
+                    label: strings.browse.sortTitles,
+                    value: sortTitle
+                ) {
+                    showSort = true
                 }
                 .disabled(browse.isLoading && !browse.hasLoaded)
-                MacCollectionViewToggleButton(mode: $viewMode)
             }
         }
         .task {
             await load()
         }
+        .task(id: filterLookupKey) {
+            await loadFilterLookups()
+        }
         .onChange(of: refreshRevision) { _, _ in
+            reload()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .macCollectionsDidChange)) { _ in
             reload()
         }
         .onChange(of: browse.authExpired) { _, expired in
@@ -99,6 +150,30 @@ struct MacCollectionDetailView: View {
         .onChange(of: collectionsStore.authExpired) { _, expired in
             if expired {
                 MacCollectionSessionGate.handleExpiry(for: session, in: sessionStore)
+            }
+        }
+        .onChange(of: lookup.authExpired) { _, expired in
+            if expired {
+                MacCollectionSessionGate.handleExpiry(for: session, in: sessionStore)
+            }
+        }
+        .sheet(isPresented: $showFilters) {
+            MacBrowseFilterSheet(
+                draft: activeFilter,
+                client: session.client,
+                libraries: knownLibraries,
+                onApply: { updated in
+                    applyFilter(updated)
+                }
+            )
+            .environment(sessionStore)
+        }
+        .sheet(isPresented: $showSort) {
+            MacBrowseSortSheet(
+                sorts: browse.sorts,
+                defaultSort: .titleAsc
+            ) { newSorts in
+                applySorts(newSorts)
             }
         }
         .confirmationDialog(
@@ -120,24 +195,16 @@ struct MacCollectionDetailView: View {
             MacCollectionBackButton(title: strings.collections.title) {
                 onBack()
             }
-            HStack(alignment: .top, spacing: MarinerSpacing.md) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(collectionName)
-                        .font(MarinerTypography.screenTitle)
-                        .foregroundStyle(MarinerPalette.textFoam)
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityAddTraits(.isHeader)
-                    countRow
+            if typeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: MarinerSpacing.sm) {
+                    headerTitle
+                    deleteButton
                 }
-                Spacer(minLength: 0)
-                MacCollectionIconButton(
-                    symbol: "trash",
-                    label: strings.collections.delete,
-                    isDestructive: true,
-                    isEnabled: !collectionsStore.isMutating
-                ) {
-                    showDeleteConfirm = true
+            } else {
+                HStack(alignment: .top, spacing: MarinerSpacing.md) {
+                    headerTitle
+                    Spacer(minLength: 0)
+                    deleteButton
                 }
             }
             if let mutationError = collectionsStore.mutationError {
@@ -149,6 +216,30 @@ struct MacCollectionDetailView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityAddTraits(.isStaticText)
             }
+        }
+    }
+
+    private var headerTitle: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(collectionName)
+                .font(MarinerTypography.screenTitle)
+                .foregroundStyle(MarinerPalette.textFoam)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+            countRow
+        }
+        .layoutPriority(1)
+    }
+
+    private var deleteButton: some View {
+        MacCollectionIconButton(
+            symbol: "trash",
+            label: strings.collections.delete,
+            isDestructive: true,
+            isEnabled: !collectionsStore.isMutating
+        ) {
+            showDeleteConfirm = true
         }
     }
 
@@ -182,11 +273,34 @@ struct MacCollectionDetailView: View {
                 action: reload
             )
         case .empty:
-            MacLibraryMessageView(
-                title: strings.collections.noItemsTitle,
-                message: strings.collections.noItemsBody
-            )
+            if hasActiveFilter {
+                VStack(alignment: .leading, spacing: layout.density.rowSpacing) {
+                    MacBrowseActiveFilterChips(
+                        draft: activeFilter,
+                        lookups: chipLookups,
+                        onRemove: removeChip,
+                        onClear: clearFilter
+                    )
+                    MacLibraryMessageView(
+                        title: strings.browse.noMatchesTitle,
+                        message: strings.browse.noMatchesBody
+                    )
+                }
+            } else {
+                MacLibraryMessageView(
+                    title: strings.collections.noItemsTitle,
+                    message: strings.collections.noItemsBody
+                )
+            }
         case .populated:
+            if hasActiveFilter {
+                MacBrowseActiveFilterChips(
+                    draft: activeFilter,
+                    lookups: chipLookups,
+                    onRemove: removeChip,
+                    onClear: clearFilter
+                )
+            }
             if let errorMessage = browse.errorMessage {
                 MacLibraryInlineErrorView(message: errorMessage, retry: reload)
             }
@@ -264,6 +378,53 @@ struct MacCollectionDetailView: View {
         Task {
             await MacCollectionSessionGate.ifCurrent(session, in: sessionStore) {
                 await browse.loadMore(client: session.client)
+            }
+        }
+    }
+
+    private func loadFilterLookups() async {
+        await MacCollectionSessionGate.ifCurrent(session, in: sessionStore) {
+            let genreIDs = activeFilter.genreIDs()
+            let personIDs = activeFilter.personIDs()
+            if !genreIDs.isEmpty, lookup.genres.isEmpty {
+                await lookup.loadGenres(client: session.client)
+                guard MacCollectionSessionGate.isCurrent(session, in: sessionStore),
+                      !Task.isCancelled
+                else { return }
+            }
+            if !personIDs.isEmpty {
+                await lookup.loadPersonNames(ids: personIDs, client: session.client)
+            }
+        }
+    }
+
+    private func removeChip(_ id: UUID) {
+        var updated = activeFilter
+        guard updated.removeNode(id: id) else { return }
+        applyFilter(updated)
+    }
+
+    private func clearFilter() {
+        applyFilter(MacBrowseFilterDraft())
+    }
+
+    private func applyFilter(_ updated: MacBrowseFilterDraft) {
+        guard updated.validationIssue() == nil else { return }
+        let node = updated.appliedNode
+        let previousNode = activeFilter.appliedNode
+        activeFilter = updated
+        guard node != previousNode else { return }
+        Task {
+            await MacCollectionSessionGate.ifCurrent(session, in: sessionStore) {
+                await browse.setFilterNode(node, client: session.client)
+            }
+        }
+    }
+
+    private func applySorts(_ newSorts: [BrowseSort]) {
+        Task {
+            await MacCollectionSessionGate.ifCurrent(session, in: sessionStore) {
+                await browse.setSorts(newSorts, client: session.client)
             }
         }
     }
