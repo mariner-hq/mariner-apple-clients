@@ -12,7 +12,6 @@ struct MacPeopleView: View {
     @Environment(SessionStore.self) private var sessionStore
     @Environment(\.marinerLayout) private var layout
     @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(\.layoutDirection) private var layoutDirection
     @State private var store = PeopleStore()
     @State private var isListView = false
 
@@ -85,10 +84,7 @@ struct MacPeopleView: View {
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
-            MacBrowseFlowLayout(
-                spacing: MarinerSpacing.sm,
-                mirrorForRightToLeft: layoutDirection == .rightToLeft
-            ) {
+            MacBrowseFlowLayout(spacing: MarinerSpacing.sm) {
                 MacBrowseChoiceChip(
                     title: strings.people.allRoles,
                     selected: store.roles.isEmpty

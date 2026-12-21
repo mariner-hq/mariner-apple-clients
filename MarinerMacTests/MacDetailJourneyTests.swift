@@ -445,6 +445,45 @@ private func macDetailAXFind(
     return nil
 }
 
+private func macDetailAXFindContaining(
+    _ element: AXUIElement,
+    text: String,
+    depth: Int = 0
+) -> AXUIElement? {
+    guard depth < 18 else { return nil }
+    let attributes = [
+        kAXTitleAttribute,
+        kAXDescriptionAttribute,
+        kAXValueAttribute,
+    ]
+    for attribute in attributes {
+        if let value = macDetailAXAttribute(element, attribute) as? String,
+           value.contains(text) {
+            return element
+        }
+    }
+    if let children = macDetailAXAttribute(element, kAXChildrenAttribute) as? [AXUIElement] {
+        for child in children {
+            if let found = macDetailAXFindContaining(child, text: text, depth: depth + 1) {
+                return found
+            }
+        }
+    }
+    return nil
+}
+
+private func macDetailAXFrame(_ element: AXUIElement) -> CGRect? {
+    guard let positionValue = macDetailAXAttribute(element, kAXPositionAttribute),
+          let sizeValue = macDetailAXAttribute(element, kAXSizeAttribute)
+    else { return nil }
+    var point = CGPoint.zero
+    var size = CGSize.zero
+    guard AXValueGetValue(positionValue as! AXValue, .cgPoint, &point),
+          AXValueGetValue(sizeValue as! AXValue, .cgSize, &size)
+    else { return nil }
+    return CGRect(origin: point, size: size)
+}
+
 private enum MacDetailWaitError: Error, CustomStringConvertible {
     case unmet(String)
 
@@ -531,6 +570,25 @@ private final class MacDetailHost<Content: View> {
         var strings: [String] = []
         macDetailAXCollectStrings(window, into: &strings)
         return MacDetailAXSnapshot(strings: strings)
+    }
+
+    func windowFrame() -> CGRect? {
+        guard let window = applicationWindow() else { return nil }
+        return macDetailAXFrame(window)
+    }
+
+    func frame(label: String) -> CGRect? {
+        guard let window = applicationWindow(),
+              let element = macDetailAXFind(window, label: label)
+        else { return nil }
+        return macDetailAXFrame(element)
+    }
+
+    func frame(containing text: String) -> CGRect? {
+        guard let window = applicationWindow(),
+              let element = macDetailAXFindContaining(window, text: text)
+        else { return nil }
+        return macDetailAXFrame(element)
     }
 
     func press(label: String, requireEnabled: Bool = false) -> Bool {
@@ -1436,5 +1494,383 @@ struct MacDetailJourneyTests {
         #expect(arabicSnapshot.contains(arabicStrings.detail.sourceUnavailable) == false)
         #expect(arabicSnapshot.contains(arabicEpisodeLabel))
         #expect(arabicSnapshot.contains("TV-14"))
+    }
+
+    @Test("Arabic item detail keeps genres and playback mode in the hero with Play on the right")
+    func arabicItemHeroSummaryAndActionOrder() async throws {
+        let itemJSON = #"{"id":"m1","library_id":"movies","title":"Arrival","year":2016,"favorited":false,"content_rating":"PG-13","runtime":116,"overview":"A quiet crossing.","genres":[{"id":"g1","name":"Drama","key":"drama"},{"id":"g2","name":"Science Fiction","key":"science_fiction"}]}"#
+        let technicalJSON = #"{"probe_state":"ok","summary":{"container":"mp4","video_codec":"h264","audio_codec":"aac","resolution_width":1920,"resolution_height":1080,"duration_seconds":3600}}"#
+        let stub = MacDetailStubSession { request in
+            let path = request.url?.path ?? ""
+            if path == "/api/v1/items/m1" { return .init(json: itemJSON) }
+            if path == "/api/v1/items/m1/technical-info" { return .init(json: technicalJSON) }
+            return .init(status: 404, json: macDetailNotFoundJSON)
+        }
+        defer { await stub.invalidate() }
+        let (sessionStore, session) = try macDetailSession(stub: stub)
+        let host = MacDetailHost(
+            root: macDetailRoot(
+                MacItemDetailView(itemId: "m1", session: session, refreshRevision: 0),
+                sessionStore: sessionStore,
+                locale: .ar,
+                play: { _ in },
+                download: { _ in }
+            ),
+            size: CGSize(width: 1180, height: 1500)
+        )
+        defer { host.tearDown() }
+
+        let strings = AppStrings.forLocale(.ar)
+        let technicalInfo = TechnicalInfo(
+            probeState: "ok",
+            summary: TechnicalSummary(
+                container: "mp4",
+                videoCodec: "h264",
+                audioCodec: "aac",
+                resolutionWidth: 1920,
+                resolutionHeight: 1080
+            )
+        )
+        let modeLabel = try #require(strings.playbackModeLabel(for: technicalInfo))
+        try await macDetailWait("Arabic hero loaded with genres and playback mode") {
+            let snapshot = host.accessibilitySnapshot()
+            return snapshot.contains("Arrival")
+                && snapshot.contains(strings.genres.drama)
+                && snapshot.contains(modeLabel)
+        }
+        try await host.settle()
+
+        let snapshot = host.accessibilitySnapshot()
+        #expect(snapshot.contains(strings.genres.scienceFiction))
+        #expect(snapshot.contains(strings.detail.genres) == false)
+        #expect(snapshot.contains(strings.detail.details))
+        #expect(snapshot.contains("H264"))
+        #expect(snapshot.contains("1920 × 1080"))
+        #expect(snapshot.strings.filter { $0.contains(modeLabel) }.count == 1)
+
+        let play = try #require(host.frame(label: strings.playNamed("Arrival")))
+        let favorite = try #require(host.frame(label: strings.common.addFavorite))
+        let download = try #require(host.frame(label: strings.downloadNamed("Arrival")))
+        let window = try #require(host.windowFrame())
+        #expect(play.maxX > favorite.maxX)
+        #expect(favorite.maxX > download.maxX)
+        #expect(window.maxX - play.maxX < 100)
+        #expect(abs(play.minY - favorite.minY) <= 2)
+        #expect(abs(favorite.minY - download.minY) <= 2)
+
+        let titleFrame = try #require(host.frame(label: "Arrival"))
+        let modeFrame = try #require(host.frame(containing: modeLabel))
+        #expect(modeFrame.midX > window.midX)
+        #expect(modeFrame.minY >= titleFrame.maxY - 2)
+        #expect(modeFrame.maxY <= play.minY + 2)
+    }
+
+    @Test("item detail hides playback mode when technical info fails and recovers from Details retry")
+    func itemPlaybackModeFailureAndRetry() async throws {
+        let itemJSON = #"{"id":"m1","library_id":"movies","title":"Arrival","year":2016,"favorited":false,"content_rating":"PG-13","runtime":116,"overview":"A quiet crossing.","genres":[{"id":"g1","name":"Drama","key":"drama"}]}"#
+        let technicalJSON = #"{"probe_state":"ok","summary":{"container":"mp4","video_codec":"h264","audio_codec":"aac","resolution_width":1920,"resolution_height":1080}}"#
+        let failure = MacDetailURLProtocol.Response(
+            status: 422,
+            json: #"{"code":"invalid","message":"Probe unavailable"}"#
+        )
+        let stub = MacDetailStubSession { request in
+            let path = request.url?.path ?? ""
+            if path == "/api/v1/items/m1" { return .init(json: itemJSON) }
+            if path == "/api/v1/items/m1/technical-info" { return failure }
+            return .init(status: 404, json: macDetailNotFoundJSON)
+        }
+        defer { await stub.invalidate() }
+        let (sessionStore, session) = try macDetailSession(stub: stub)
+        let host = MacDetailHost(
+            root: macDetailRoot(
+                MacItemDetailView(itemId: "m1", session: session, refreshRevision: 0),
+                sessionStore: sessionStore,
+                locale: .en,
+                play: { _ in }
+            ),
+            size: CGSize(width: 1180, height: 1400)
+        )
+        defer { host.tearDown() }
+
+        let strings = AppStrings.forLocale(.en)
+        try await macDetailWait("technical info failure surfaced in Details") {
+            let snapshot = host.accessibilitySnapshot()
+            return snapshot.contains("Arrival")
+                && snapshot.contains("Probe unavailable")
+                && snapshot.contains(strings.common.tryAgain)
+        }
+        try await host.settle()
+        let failedSnapshot = host.accessibilitySnapshot()
+        #expect(failedSnapshot.contains(strings.player.directPlay) == false)
+        #expect(failedSnapshot.contains(strings.player.adaptiveStream) == false)
+        #expect(failedSnapshot.contains(strings.genres.drama))
+
+        stub.setHandler { request in
+            let path = request.url?.path ?? ""
+            if path == "/api/v1/items/m1" { return .init(json: itemJSON) }
+            if path == "/api/v1/items/m1/technical-info" { return .init(json: technicalJSON) }
+            return .init(status: 404, json: macDetailNotFoundJSON)
+        }
+        #expect(host.press(label: strings.common.tryAgain))
+        let modeLabel = strings.player.directPlay
+        try await macDetailWait("technical info retry shows playback mode in hero") {
+            let snapshot = host.accessibilitySnapshot()
+            return snapshot.contains(modeLabel)
+                && snapshot.contains("Probe unavailable") == false
+        }
+        try await host.settle()
+        let recovered = host.accessibilitySnapshot()
+        #expect(recovered.contains(strings.player.adaptiveStream) == false)
+        #expect(recovered.strings.filter { $0.contains(modeLabel) }.count == 1)
+    }
+}
+
+// MARK: - Detail hero geometry
+
+private struct MacDetailActionProbe: View {
+    let locale: AppLocale
+    let width: CGFloat
+    var typeSize: DynamicTypeSize = .large
+    var showsPlay = true
+    var showsDownload = true
+    var showsAddToCollection = true
+    var showsTogether = true
+
+    var body: some View {
+        MacItemDetailActionButtons(
+            item: MediaItem(id: "m1", libraryId: "movies", title: "Arrival"),
+            isFavorite: false,
+            isUpdatingFavorite: false,
+            showsPlay: showsPlay,
+            showsDownload: showsDownload,
+            showsAddToCollection: showsAddToCollection,
+            onPlay: {},
+            onFavorite: {},
+            onDownload: {},
+            onAddToCollection: {},
+            showsTogether: showsTogether,
+            existingPartySeatCount: nil,
+            isActingOnParty: false,
+            onTogether: {}
+        )
+        .frame(maxWidth: min(width, 720), alignment: .leading)
+        .frame(width: width, alignment: .leading)
+        .environment(\.locale, locale.foundationLocale)
+        .environment(
+            \.layoutDirection,
+            locale.direction == .rtl ? .rightToLeft : .leftToRight
+        )
+        .environment(\.dynamicTypeSize, typeSize)
+        .marinerThemeContext(.marinerDark)
+        .background(MarinerPalette.background)
+    }
+}
+
+private struct MacDetailFlowProbe: View {
+    let locale: AppLocale
+    let width: CGFloat
+    let titles: [String]
+
+    var body: some View {
+        MacBrowseFlowLayout(spacing: MarinerSpacing.sm) {
+            ForEach(titles, id: \.self) { title in
+                MacBrowseChoiceChip(title: title, selected: false, action: {})
+            }
+        }
+        .frame(width: width, alignment: .leading)
+        .environment(\.locale, locale.foundationLocale)
+        .environment(
+            \.layoutDirection,
+            locale.direction == .rtl ? .rightToLeft : .leftToRight
+        )
+        .marinerThemeContext(.marinerDark)
+        .frame(width: width, alignment: .leading)
+        .background(MarinerPalette.background)
+    }
+}
+
+@Suite("Mac detail hero geometry", .serialized, .timeLimit(.minutes(1)))
+@MainActor
+struct MacDetailHeroGeometryTests {
+    private func actionLabels(_ strings: AppStrings) -> [String] {
+        [
+            strings.playNamed("Arrival"),
+            strings.common.addFavorite,
+            strings.downloadNamed("Arrival"),
+            strings.addToCollectionNamed("Arrival"),
+            strings.party.start,
+        ]
+    }
+
+    private func waitForFrames<Content: View>(
+        _ host: MacDetailHost<Content>,
+        labels: [String]
+    ) async throws {
+        try await macDetailWait("action frames laid out") {
+            labels.allSatisfy { host.frame(label: $0) != nil }
+        }
+        try await host.settle()
+    }
+
+    private func assertNoOverlaps(_ frames: [CGRect], _ context: String) {
+        for index in frames.indices {
+            for other in frames.indices where other > index {
+                #expect(!frames[index].intersects(frames[other]), "\(context)")
+            }
+        }
+    }
+
+    @Test("Arabic item actions flow right-to-left with Play rightmost; English places Play leftmost")
+    func actionOrderByDirection() async throws {
+        for locale in [AppLocale.ar, .en] {
+            let strings = AppStrings.forLocale(locale)
+            let labels = actionLabels(strings)
+            let active = Array(labels.prefix(3))
+            let host = MacDetailHost(
+                root: MacDetailActionProbe(
+                    locale: locale,
+                    width: 700,
+                    showsAddToCollection: false,
+                    showsTogether: false
+                ),
+                size: CGSize(width: 700, height: 400)
+            )
+            defer { host.tearDown() }
+            try await waitForFrames(host, labels: active)
+            let frames = try active.map { label in try #require(host.frame(label: label)) }
+            let window = try #require(host.windowFrame())
+            for frame in frames {
+                #expect(frame.height >= 44, "\(locale.rawValue)")
+                #expect(frame.minX >= window.minX - 1, "\(locale.rawValue)")
+                #expect(frame.maxX <= window.maxX + 1, "\(locale.rawValue)")
+            }
+            assertNoOverlaps(frames, locale.rawValue)
+            #expect(abs(frames[0].minY - frames[1].minY) <= 2, "\(locale.rawValue)")
+            #expect(abs(frames[1].minY - frames[2].minY) <= 2, "\(locale.rawValue)")
+            if locale == .ar {
+                #expect(frames[0].maxX > frames[1].maxX)
+                #expect(frames[1].maxX > frames[2].maxX)
+                #expect(window.maxX - frames[0].maxX <= 2)
+            } else {
+                #expect(frames[0].minX < frames[1].minX)
+                #expect(frames[1].minX < frames[2].minX)
+                #expect(frames[0].minX - window.minX <= 2)
+            }
+        }
+    }
+
+    @Test("wrapping chips keep RTL order and spacing for browse and people callers")
+    func flowLayoutMirrorsAndSpacesChips() async throws {
+        let titles = ["Alpha", "Beta", "Gamma"]
+        for locale in [AppLocale.ar, .en] {
+            let host = MacDetailHost(
+                root: MacDetailFlowProbe(locale: locale, width: 520, titles: titles),
+                size: CGSize(width: 520, height: 300)
+            )
+            defer { host.tearDown() }
+            try await waitForFrames(host, labels: titles)
+            let frames = try titles.map { title in try #require(host.frame(label: title)) }
+            #expect(abs(frames[0].minY - frames[1].minY) <= 2, "\(locale.rawValue)")
+            #expect(abs(frames[1].minY - frames[2].minY) <= 2, "\(locale.rawValue)")
+            if locale == .ar {
+                #expect(frames[0].maxX > frames[1].maxX)
+                #expect(frames[1].maxX > frames[2].maxX)
+                #expect(abs((frames[0].minX - frames[1].maxX) - MarinerSpacing.sm) <= 1)
+                #expect(abs((frames[1].minX - frames[2].maxX) - MarinerSpacing.sm) <= 1)
+            } else {
+                #expect(frames[0].minX < frames[1].minX)
+                #expect(frames[1].minX < frames[2].minX)
+                #expect(abs((frames[1].minX - frames[0].maxX) - MarinerSpacing.sm) <= 1)
+                #expect(abs((frames[2].minX - frames[1].maxX) - MarinerSpacing.sm) <= 1)
+            }
+        }
+    }
+
+    @Test("item actions wrap inside narrow and accessibility widths with wrapping labels")
+    func actionWrapping() async throws {
+        let english = AppStrings.forLocale(.en)
+        let englishLabels = actionLabels(english)
+        let addLabel = englishLabels[3]
+
+        let wideHost = MacDetailHost(
+            root: MacDetailActionProbe(
+                locale: .en,
+                width: 700,
+                showsPlay: false,
+                showsDownload: false,
+                showsTogether: false
+            ),
+            size: CGSize(width: 700, height: 200)
+        )
+        defer { wideHost.tearDown() }
+        try await waitForFrames(wideHost, labels: [addLabel])
+        let wideAdd = try #require(wideHost.frame(label: addLabel))
+        #expect(wideAdd.height >= 44)
+
+        let narrowHost = MacDetailHost(
+            root: MacDetailActionProbe(locale: .en, width: 130),
+            size: CGSize(width: 130, height: 700)
+        )
+        defer { narrowHost.tearDown() }
+        try await waitForFrames(narrowHost, labels: englishLabels)
+        let narrowFrames = try englishLabels.map { label in
+            try #require(narrowHost.frame(label: label))
+        }
+        let narrowWindow = try #require(narrowHost.windowFrame())
+        #expect(Set(narrowFrames.map { Int($0.minY.rounded()) }).count >= 2)
+        assertNoOverlaps(narrowFrames, "English narrow")
+        for frame in narrowFrames {
+            #expect(frame.height >= 44)
+            #expect(frame.minX >= narrowWindow.minX - 1)
+            #expect(frame.maxX <= narrowWindow.maxX + 1)
+        }
+        #expect(narrowFrames[3].height > wideAdd.height + 2, "wide=\(wideAdd) narrow=\(narrowFrames[3]) all=\(narrowFrames)")
+        for row in Dictionary(grouping: narrowFrames.indices, by: { Int(narrowFrames[$0].minY.rounded()) }).values {
+            let sorted = row.sorted()
+            for pair in zip(sorted, sorted.dropFirst()) {
+                #expect(narrowFrames[pair.0].maxX <= narrowFrames[pair.1].minX + 1)
+            }
+        }
+
+        let arabic = AppStrings.forLocale(.ar)
+        let arabicLabels = actionLabels(arabic)
+        let accessibleHost = MacDetailHost(
+            root: MacDetailActionProbe(
+                locale: .ar,
+                width: 120,
+                typeSize: .accessibility3
+            ),
+            size: CGSize(width: 120, height: 1200)
+        )
+        defer { accessibleHost.tearDown() }
+        try await waitForFrames(accessibleHost, labels: arabicLabels)
+        let accessibleFrames = try arabicLabels.map { label in
+            try #require(accessibleHost.frame(label: label))
+        }
+        let accessibleWindow = try #require(accessibleHost.windowFrame())
+        #expect(Set(accessibleFrames.map { Int($0.minY.rounded()) }).count >= 2)
+        assertNoOverlaps(accessibleFrames, "Arabic accessibility")
+        for frame in accessibleFrames {
+            #expect(frame.height >= 44)
+            #expect(frame.minX >= accessibleWindow.minX - 1)
+            #expect(frame.maxX <= accessibleWindow.maxX + 1)
+        }
+        let topY = try #require(accessibleFrames.map(\.minY).min())
+        let topRow = accessibleFrames.indices.filter {
+            abs(accessibleFrames[$0].minY - topY) <= 2
+        }
+        #expect(topRow.contains(0))
+        #expect(topRow.allSatisfy {
+            accessibleFrames[0].maxX >= accessibleFrames[$0].maxX - 2
+        })
+        for row in Dictionary(grouping: accessibleFrames.indices, by: {
+            Int(accessibleFrames[$0].minY.rounded())
+        }).values {
+            let sorted = row.sorted()
+            for pair in zip(sorted, sorted.dropFirst()) {
+                #expect(accessibleFrames[pair.0].minX >= accessibleFrames[pair.1].maxX - 1)
+            }
+        }
+        #expect(accessibleFrames.contains { $0.height > wideAdd.height + 2 }, "accessible=\(accessibleFrames)")
     }
 }

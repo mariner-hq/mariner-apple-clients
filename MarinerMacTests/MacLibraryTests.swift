@@ -1,3 +1,4 @@
+import AppKit
 import CoreGraphics
 import Foundation
 import MarinerKit
@@ -797,6 +798,153 @@ struct MacLibraryRenderingTests {
         #expect(image.width == 420)
         #expect(image.height > 120)
     }
+
+    @Test("fit artwork shows the full centered wide image while fill keeps cover cropping")
+    func artworkFitVisibility() throws {
+        let image = macLibraryTestWideImage()
+        let size = CGSize(width: 200, height: 200)
+
+        func render(_ mode: MacArtworkContentMode) throws -> NSBitmapImageRep {
+            let view = MacArtworkImage(image: image, contentMode: mode)
+                .frame(width: size.width, height: size.height)
+                .background(MarinerPalette.surfaceContainer)
+                .marinerThemeContext(.marinerDark)
+            let renderer = ImageRenderer(content: view)
+            renderer.scale = 1
+            let rendered = try #require(renderer.cgImage)
+            return NSBitmapImageRep(cgImage: rendered)
+        }
+
+        let fit = try render(.fit)
+        let fill = try render(.fill)
+        #expect(fit.pixelsWide == 200)
+        #expect(fit.pixelsHigh == 200)
+
+        #expect(macLibraryIsRed(fit, x: 3, y: 100))
+        #expect(macLibraryIsBlue(fit, x: 196, y: 100))
+        #expect(macLibraryIsGreen(fit, x: 100, y: 100))
+        #expect(!macLibraryIsGreen(fit, x: 100, y: 4))
+        #expect(!macLibraryIsGreen(fit, x: 100, y: 195))
+
+        let greenRows = (0..<fit.pixelsHigh).filter { macLibraryIsGreen(fit, x: 100, y: $0) }
+        let first = try #require(greenRows.first)
+        let last = try #require(greenRows.last)
+        #expect(abs((last - first + 1) - 112) <= 2)
+        #expect(abs(first - (fit.pixelsHigh - 1 - last)) <= 2)
+
+        #expect(macLibraryIsGreen(fill, x: 3, y: 100))
+        #expect(macLibraryIsGreen(fill, x: 196, y: 100))
+        #expect(macLibraryIsGreen(fill, x: 100, y: 2))
+        #expect(macLibraryIsGreen(fill, x: 100, y: 197))
+
+        let client = MarinerClient(baseURL: try #require(URL(string: "http://mariner.test:7797")))
+        #expect(MacArtwork(client: client, path: "/poster.jpg").contentMode == .fill)
+        #expect(MacArtwork(
+            client: client,
+            path: "/backdrop.jpg",
+            contentMode: .fit
+        ).contentMode == .fit)
+        #expect(MacArtwork(
+            client: client,
+            path: "/backdrop.jpg",
+            rendition: .backdrop,
+            contentMode: .fit
+        ).contentMode == .fit)
+    }
+
+    @Test("detail hero renders with localized summary in Arabic, English and accessibility sizes")
+    func detailHeroRendering() throws {
+        let client = MarinerClient(baseURL: try #require(URL(string: "http://mariner.test:7797")))
+
+        func render(locale: AppLocale, size: DynamicTypeSize, width: CGFloat) throws -> CGImage {
+            let strings = AppStrings.forLocale(locale)
+            let view = MacLibraryDetailHeroView(
+                title: locale == .ar ? "الوصول" : "Arrival",
+                eyebrow: locale == .ar ? "فيلم" : "Film",
+                warningBadge: strings.detail.needsReviewBadge,
+                metadata: ["2016", "PG-13", "1h 56m"],
+                overview: "A linguist meets visitors and learns to listen across time.",
+                backdropPath: nil,
+                posterPath: nil,
+                client: client,
+                genres: [strings.genres.drama, strings.genres.scienceFiction],
+                playbackMode: strings.player.directPlay
+            ) {
+                Text(strings.common.play)
+            }
+            .environment(\.locale, locale.foundationLocale)
+            .environment(
+                \.layoutDirection,
+                locale.direction == .rtl ? .rightToLeft : .leftToRight
+            )
+            .environment(\.dynamicTypeSize, size)
+            .marinerThemeContext(.marinerDark)
+            .frame(width: width)
+            .background(MarinerPalette.background)
+            let renderer = ImageRenderer(content: view)
+            renderer.scale = 1
+            return try #require(renderer.cgImage)
+        }
+
+        let wideEnglish = try render(locale: .en, size: .large, width: 900)
+        let wideArabic = try render(locale: .ar, size: .large, width: 900)
+        let narrowEnglish = try render(locale: .en, size: .large, width: 460)
+        let accessibleArabic = try render(locale: .ar, size: .accessibility3, width: 460)
+
+        #expect(wideEnglish.width == 900)
+        #expect(wideArabic.width == 900)
+        #expect(narrowEnglish.width == 460)
+        #expect(accessibleArabic.width == 460)
+        #expect(wideEnglish.height > 300)
+        #expect(wideArabic.height > 300)
+        #expect(narrowEnglish.height > 300)
+        #expect(accessibleArabic.height > narrowEnglish.height)
+    }
+}
+
+private func macLibraryTestWideImage() -> CGImage {
+    let width = 160
+    let height = 90
+    let colorSpace = CGColorSpaceCreateDeviceRGB()
+    let context = CGContext(
+        data: nil,
+        width: width,
+        height: height,
+        bitsPerComponent: 8,
+        bytesPerRow: width * 4,
+        space: colorSpace,
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+    )!
+    let bounds = CGRect(x: 0, y: 0, width: width, height: height)
+    context.setFillColor(CGColor(red: 0.1, green: 0.8, blue: 0.2, alpha: 1))
+    context.fill(bounds)
+    context.setFillColor(CGColor(red: 0.95, green: 0.1, blue: 0.1, alpha: 1))
+    context.fill(CGRect(x: 0, y: 0, width: 16, height: height))
+    context.setFillColor(CGColor(red: 0.1, green: 0.2, blue: 0.95, alpha: 1))
+    context.fill(CGRect(x: width - 16, y: 0, width: 16, height: height))
+    return context.makeImage()!
+}
+
+private func macLibraryPixel(_ rep: NSBitmapImageRep, x: Int, y: Int) -> (red: CGFloat, green: CGFloat, blue: CGFloat) {
+    guard let color = rep.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB) else {
+        return (0, 0, 0)
+    }
+    return (color.redComponent, color.greenComponent, color.blueComponent)
+}
+
+private func macLibraryIsRed(_ rep: NSBitmapImageRep, x: Int, y: Int) -> Bool {
+    let pixel = macLibraryPixel(rep, x: x, y: y)
+    return pixel.red > 0.7 && pixel.green < 0.35 && pixel.blue < 0.35
+}
+
+private func macLibraryIsGreen(_ rep: NSBitmapImageRep, x: Int, y: Int) -> Bool {
+    let pixel = macLibraryPixel(rep, x: x, y: y)
+    return pixel.green > 0.6 && pixel.red < 0.4 && pixel.blue < 0.4
+}
+
+private func macLibraryIsBlue(_ rep: NSBitmapImageRep, x: Int, y: Int) -> Bool {
+    let pixel = macLibraryPixel(rep, x: x, y: y)
+    return pixel.blue > 0.7 && pixel.red < 0.35 && pixel.green < 0.55
 }
 
 // MARK: - Test support

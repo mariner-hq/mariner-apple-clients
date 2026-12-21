@@ -15,7 +15,6 @@ struct MacBrowseFilterSheet: View {
     @Environment(SessionStore.self) private var sessionStore: SessionStore?
     @Environment(\.marinerLayout) private var layout
     @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(\.layoutDirection) private var layoutDirection
     @State private var draft: MacBrowseFilterDraft
     @State private var lookup = SmartPlaylistLookupStore()
     @State private var personQuery = ""
@@ -350,10 +349,7 @@ struct MacBrowseFilterSheet: View {
                 content()
             }
         } else {
-            MacBrowseFlowLayout(
-                spacing: MarinerSpacing.sm,
-                mirrorForRightToLeft: layoutDirection == .rightToLeft
-            ) {
+            MacBrowseFlowLayout(spacing: MarinerSpacing.sm) {
                 content()
             }
         }
