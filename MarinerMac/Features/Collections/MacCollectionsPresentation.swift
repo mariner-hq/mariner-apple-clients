@@ -155,35 +155,6 @@ enum MacCollectionActionPolicy {
     }
 }
 
-/// Pure gate for the item-detail add-to-collection action. Eligibility comes
-/// from the shared `ItemActionEligibility` rules while visibility follows the
-/// shell's full-navigation destination policy.
-enum MacCollectionAddPolicy {
-    static func showsAction(
-        eligibility: ItemActionEligibility,
-        navigationSet: MarinerNavSet
-    ) -> Bool {
-        guard eligibility.canAddToCollection else { return false }
-        return MacLibraryNavigationPolicy.allowedDestinations(for: navigationSet)
-            .contains(.collections)
-    }
-
-    static func showsAction(
-        item: MediaItem,
-        libraryType: String? = nil,
-        navigationSet: MarinerNavSet
-    ) -> Bool {
-        showsAction(
-            eligibility: ItemActionEligibility(
-                item: item,
-                libraryType: libraryType,
-                hasLocalCopy: false
-            ),
-            navigationSet: navigationSet
-        )
-    }
-}
-
 /// Pure label and formatting helpers shared by the macOS Collections views.
 enum MacCollectionsPresentation {
     static func overviewAccessibilityLabel(

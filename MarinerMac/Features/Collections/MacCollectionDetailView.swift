@@ -195,24 +195,16 @@ struct MacCollectionDetailView: View {
             MacCollectionBackButton(title: strings.collections.title) {
                 onBack()
             }
-            HStack(alignment: .top, spacing: MarinerSpacing.md) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(collectionName)
-                        .font(MarinerTypography.screenTitle)
-                        .foregroundStyle(MarinerPalette.textFoam)
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityAddTraits(.isHeader)
-                    countRow
+            if typeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: MarinerSpacing.sm) {
+                    headerTitle
+                    deleteButton
                 }
-                Spacer(minLength: 0)
-                MacCollectionIconButton(
-                    symbol: "trash",
-                    label: strings.collections.delete,
-                    isDestructive: true,
-                    isEnabled: !collectionsStore.isMutating
-                ) {
-                    showDeleteConfirm = true
+            } else {
+                HStack(alignment: .top, spacing: MarinerSpacing.md) {
+                    headerTitle
+                    Spacer(minLength: 0)
+                    deleteButton
                 }
             }
             if let mutationError = collectionsStore.mutationError {
@@ -224,6 +216,30 @@ struct MacCollectionDetailView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityAddTraits(.isStaticText)
             }
+        }
+    }
+
+    private var headerTitle: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(collectionName)
+                .font(MarinerTypography.screenTitle)
+                .foregroundStyle(MarinerPalette.textFoam)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+            countRow
+        }
+        .layoutPriority(1)
+    }
+
+    private var deleteButton: some View {
+        MacCollectionIconButton(
+            symbol: "trash",
+            label: strings.collections.delete,
+            isDestructive: true,
+            isEnabled: !collectionsStore.isMutating
+        ) {
+            showDeleteConfirm = true
         }
     }
 

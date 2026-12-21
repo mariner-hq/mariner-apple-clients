@@ -69,9 +69,6 @@ struct MacCollectionWrapLayout: Layout {
             ProposedViewSize(width: maxWidth, height: nil)
         )
         if size.width > maxWidth {
-            size = subview.sizeThatFits(
-                ProposedViewSize(width: maxWidth, height: nil)
-            )
             size.width = maxWidth
         }
         return size
@@ -165,6 +162,7 @@ struct MacCollectionActionButton: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .layoutPriority(1)
             }
+            .fixedSize(horizontal: false, vertical: true)
             .foregroundStyle(primary ? MarinerPalette.onPrimary : MarinerPalette.textFoam)
             .padding(.horizontal, layout.density.cardPadding + MarinerSpacing.xs)
             .frame(
