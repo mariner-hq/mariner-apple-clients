@@ -9,6 +9,7 @@ enum MacLibraryDetailHeroLayout {
     static let backdropAspectRatio: CGFloat = 16.0 / 9.0
     static let backdropContentMode: MacArtworkContentMode = .fit
     static let overlayMinimumWidth: CGFloat = 820
+    static let identityStackMinimumWidth: CGFloat = 420
     static let maximumStackedBackdropWidth: CGFloat = 720
 
     static func usesOverlayContent(
@@ -17,6 +18,15 @@ enum MacLibraryDetailHeroLayout {
     ) -> Bool {
         guard availableWidth.isFinite, availableWidth >= overlayMinimumWidth else { return false }
         return !typeSize.isAccessibilitySize
+    }
+
+    static func stacksIdentity(
+        availableWidth: CGFloat,
+        typeSize: DynamicTypeSize
+    ) -> Bool {
+        if typeSize.isAccessibilitySize { return true }
+        guard availableWidth.isFinite, availableWidth > 0 else { return false }
+        return availableWidth < identityStackMinimumWidth
     }
 
     static func backdropHeight(forWidth width: CGFloat) -> CGFloat {
@@ -88,6 +98,13 @@ struct MacLibraryDetailHeroView<Actions: View>: View {
         )
     }
 
+    private var artworkPath: String? {
+        MacDetailActionPolicy.heroArtworkPath(
+            backdrop: backdropPath,
+            poster: posterPath
+        )
+    }
+
     var body: some View {
         Group {
             if usesOverlayContent {
@@ -155,7 +172,7 @@ struct MacLibraryDetailHeroView<Actions: View>: View {
                     MarinerPalette.surfaceContainerLowest
                     MacArtwork(
                         client: client,
-                        path: backdropPath ?? posterPath,
+                        path: artworkPath,
                         rendition: .backdrop,
                         contentMode: MacLibraryDetailHeroLayout.backdropContentMode
                     )
@@ -179,7 +196,7 @@ struct MacLibraryDetailHeroView<Actions: View>: View {
             MarinerPalette.surfaceContainerLowest
             MacArtwork(
                 client: client,
-                path: backdropPath ?? posterPath,
+                path: artworkPath,
                 rendition: .backdrop,
                 contentMode: MacLibraryDetailHeroLayout.backdropContentMode
             )
@@ -189,7 +206,11 @@ struct MacLibraryDetailHeroView<Actions: View>: View {
     }
 
     private func identity(overArt: Bool) -> some View {
-        let stack = typeSize.isAccessibilitySize
+        let stacksPoster = MacLibraryDetailHeroLayout.stacksIdentity(
+            availableWidth: availableWidth,
+            typeSize: typeSize
+        )
+        let stack = stacksPoster
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: layout.density.rowSpacing))
             : AnyLayout(HStackLayout(alignment: .top, spacing: layout.density.rowSpacing))
         return stack {

@@ -27,31 +27,49 @@ struct MacArtwork: View {
     let path: String?
     let contentMode: MacArtworkContentMode
     private let rendition: MacArtworkRendition
+    private let loader: MacArtworkLoader
     @State private var artwork: MacLoadedArtwork?
     @Environment(\.marinerLayout) private var layout
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.macArtworkLoader) private var environmentLoader: MacArtworkLoader?
 
+    @MainActor
     init(
         client: MarinerClient,
         path: String?,
-        contentMode: MacArtworkContentMode = .fill
+        contentMode: MacArtworkContentMode = .fill,
+        loader: MacArtworkLoader = .shared
     ) {
-        self.client = client
-        self.path = path
-        self.contentMode = contentMode
-        rendition = .card
+        self.init(
+            client: client,
+            path: path,
+            rendition: .card,
+            contentMode: contentMode,
+            loader: loader
+        )
     }
 
+    @MainActor
     init(
         client: MarinerClient,
         path: String?,
         rendition: MacArtworkRendition,
-        contentMode: MacArtworkContentMode = .fill
+        contentMode: MacArtworkContentMode = .fill,
+        loader: MacArtworkLoader = .shared
     ) {
         self.client = client
         self.path = path
         self.contentMode = contentMode
         self.rendition = rendition
+        self.loader = loader
+        let key = MacArtworkKey(
+            namespace: client.cacheNamespace,
+            path: path?.trimmedNonEmpty ?? "",
+            rendition: rendition
+        )
+        _artwork = State(initialValue: loader.cachedImage(for: key).map {
+            MacLoadedArtwork(key: key, image: $0)
+        })
     }
 
     private var normalizedPath: String? {
@@ -92,7 +110,12 @@ struct MacArtwork: View {
         let key = currentKey
         guard !Task.isCancelled, let path = normalizedPath else { return }
         guard artwork?.key != key else { return }
-        let loaded = await MacArtworkLoader.shared.image(
+        let activeLoader = environmentLoader ?? loader
+        if let cached = activeLoader.cachedImage(for: key) {
+            artwork = MacLoadedArtwork(key: key, image: cached)
+            return
+        }
+        let loaded = await activeLoader.image(
             for: key,
             path: path,
             client: client

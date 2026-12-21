@@ -1,3 +1,4 @@
+import AppKit
 import CoreGraphics
 import Foundation
 import ImageIO
@@ -186,6 +187,11 @@ private func pngData(width: Int, height: Int) -> Data {
     CGImageDestinationAddImage(destination, image, nil)
     guard CGImageDestinationFinalize(destination) else { return Data() }
     return data as Data
+}
+
+private func macHomeLuminance(_ rep: NSBitmapImageRep, x: Int, y: Int) -> CGFloat {
+    guard let color = rep.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB) else { return 0 }
+    return 0.2126 * color.redComponent + 0.7152 * color.greenComponent + 0.0722 * color.blueComponent
 }
 
 private actor LoadCounter {
@@ -1387,6 +1393,130 @@ struct MacHomeTests {
         #expect(snapshot.contains("rail-0-near"))
         #expect(snapshot.contains("rail-5-far"))
         #expect(snapshot.contains("Rail 5"))
+    }
+
+    @Test("stage scrim darkens the reading edge in left-to-right and right-to-left layouts")
+    func stageScrimMirrorsReadingEdge() throws {
+        func render(_ direction: LayoutDirection) throws -> NSBitmapImageRep {
+            let view = ZStack {
+                Rectangle().fill(MarinerPalette.textFoam)
+                MacHomeStageScrim()
+            }
+            .frame(width: 200, height: 40)
+            .environment(\.layoutDirection, direction)
+            .environment(\.locale, englishLocale)
+            .marinerThemeContext(.marinerDark)
+            let renderer = ImageRenderer(content: view)
+            renderer.scale = 1
+            return NSBitmapImageRep(cgImage: try #require(renderer.cgImage))
+        }
+
+        let ltr = try render(.leftToRight)
+        let ltrLeft = macHomeLuminance(ltr, x: 10, y: 20)
+        let ltrRight = macHomeLuminance(ltr, x: 190, y: 20)
+        #expect(ltrLeft + 0.05 < ltrRight)
+
+        let rtl = try render(.rightToLeft)
+        let rtlLeft = macHomeLuminance(rtl, x: 10, y: 20)
+        let rtlRight = macHomeLuminance(rtl, x: 190, y: 20)
+        #expect(rtlRight + 0.05 < rtlLeft)
+    }
+
+    @Test("Home skeleton hero matches the stacked cinematic stage")
+    func skeletonHeroMatchesStackedStage() {
+        #expect(
+            MacHomeSkeletonHeroStyle.resolve(usesCinematicStage: true, stacksSpotlight: false)
+                == .overlay
+        )
+        #expect(
+            MacHomeSkeletonHeroStyle.resolve(usesCinematicStage: true, stacksSpotlight: true)
+                == .stacked
+        )
+        #expect(
+            MacHomeSkeletonHeroStyle.resolve(usesCinematicStage: false, stacksSpotlight: false)
+                == .simple
+        )
+        #expect(
+            MacHomeSkeletonHeroStyle.resolve(usesCinematicStage: false, stacksSpotlight: true)
+                == .simple
+        )
+        let metrics = MacHomeLayoutMetrics(
+            viewport: CGSize(width: 600, height: 900),
+            layout: MarinerThemeLayout(),
+            typeSize: .large
+        )
+        #expect(metrics.usesCinematicStage)
+        #expect(metrics.stacksSpotlight)
+        #expect(
+            MacHomeSkeletonHeroStyle.resolve(
+                usesCinematicStage: metrics.usesCinematicStage,
+                stacksSpotlight: metrics.stacksSpotlight
+            ) == .stacked
+        )
+    }
+
+    @Test("resume spotlight accessible label keeps the visible Resume action")
+    func resumeSpotlightAccessibilityLabel() {
+        let en = AppStrings.forLocale(.en)
+        let ar = AppStrings.forLocale(.ar)
+        #expect(
+            MacHomeFormatting.playAccessibilityLabel(
+                kind: .resume,
+                title: "Arrival",
+                strings: en
+            ) == "\(en.home.resume), Arrival"
+        )
+        #expect(
+            MacHomeFormatting.playAccessibilityLabel(
+                kind: .resume,
+                title: "الوصول",
+                strings: ar
+            ) == "\(ar.home.resume), الوصول"
+        )
+        #expect(
+            MacHomeFormatting.playAccessibilityLabel(
+                kind: .featured,
+                title: "Arrival",
+                strings: en
+            ) == en.playNamed("Arrival")
+        )
+        #expect(
+            MacHomeFormatting.playAccessibilityLabel(
+                kind: .next,
+                title: "Episode",
+                strings: ar
+            ) == ar.playNamed("Episode")
+        )
+    }
+
+    @Test("remounted artwork seeds from the cached image for the active account")
+    func artworkSeedsFromCache() async throws {
+        let baseURL = try #require(URL(string: "http://mariner.test:7797"))
+        let client = MarinerClient(baseURL: baseURL)
+        let data = pngData(width: 16, height: 24)
+        let path = "/api/v1/items/9/images/poster"
+        let loader = MacArtworkLoader(namespace: client.cacheNamespace, waitForRetry: { _ in })
+        let key = MacArtworkKey(namespace: client.cacheNamespace, path: path, rendition: .card)
+        let loaded = try #require(await loader.image(for: key) { data })
+        #expect(loaded.width == 16)
+        let cached = try #require(loader.cachedImage(for: key))
+        #expect(cached.width == 16)
+        #expect(loader.cachedImage(for: MacArtworkKey(namespace: client.cacheNamespace, path: "/missing.jpg")) == nil)
+        #expect(loader.cachedImage(for: MacArtworkKey(namespace: UUID(), path: path)) == nil)
+
+        let view = MacArtwork(client: client, path: path, loader: loader)
+            .frame(width: 32, height: 48)
+            .marinerThemeContext(.marinerDark)
+        let renderer = ImageRenderer(content: view)
+        renderer.scale = 1
+        let image = try #require(renderer.cgImage)
+        #expect(image.width == 32)
+        #expect(image.height == 48)
+        let rep = NSBitmapImageRep(cgImage: image)
+        let color = try #require(rep.colorAt(x: 4, y: 4)?.usingColorSpace(.deviceRGB))
+        #expect(color.greenComponent > 0.4)
+        #expect(color.blueComponent > 0.35)
+        #expect(color.redComponent < 0.25)
     }
 
     @Test("artwork loader default window allows ten bounded concurrent loads")

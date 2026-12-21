@@ -24,6 +24,17 @@ struct MacHomeMasthead: View {
     }
 }
 
+enum MacHomeSkeletonHeroStyle: Equatable {
+    case overlay
+    case stacked
+    case simple
+
+    static func resolve(usesCinematicStage: Bool, stacksSpotlight: Bool) -> Self {
+        guard usesCinematicStage else { return .simple }
+        return stacksSpotlight ? .stacked : .overlay
+    }
+}
+
 /// Stable loading skeleton shaped like the active hero mode and rails. It never
 /// shows fabricated titles and exposes one localized loading label.
 struct MacHomeSkeletonView: View {
@@ -60,28 +71,25 @@ struct MacHomeSkeletonView: View {
     @ViewBuilder
     private var heroPlaceholder: some View {
         let barMax = max(120, min(320, metrics.spotlightTextMaxWidth))
-        if metrics.usesCinematicStage {
-            ZStack(alignment: .bottomLeading) {
-                MarinerPalette.maritimeGradient
-                VStack(alignment: .leading, spacing: MarinerSpacing.sm) {
-                    skeletonBar(width: 112, height: 14)
-                    skeletonBar(width: barMax, height: metrics.isAccessibilityType ? 44 : 34)
-                    skeletonBar(width: barMax * 0.72, height: 18)
-                    skeletonBar(width: 124, height: 44)
-                }
-                .padding(metrics.stageInset)
-            }
-            .frame(
-                maxWidth: .infinity,
-                minHeight: metrics.stageArtHeight,
-                alignment: .bottomLeading
-            )
-            .clipShape(shape)
-            .overlay(shape.strokeBorder(
-                MarinerPalette.outlineVariant.opacity(0.35),
-                lineWidth: layout.focus.borderWidth
-            ))
-        } else {
+        let style = MacHomeSkeletonHeroStyle.resolve(
+            usesCinematicStage: metrics.usesCinematicStage,
+            stacksSpotlight: metrics.stacksSpotlight
+        )
+        switch style {
+        case .stacked:
+            stackedHeroPlaceholder(barMax: barMax)
+        case .overlay:
+            overlayHeroPlaceholder(barMax: barMax)
+        case .simple:
+            simpleHeroPlaceholder(barMax: barMax)
+        }
+    }
+
+    private func stackedHeroPlaceholder(barMax: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            MarinerPalette.maritimeGradient
+                .frame(height: metrics.stageStackedArtHeight)
+                .frame(maxWidth: .infinity)
             VStack(alignment: .leading, spacing: MarinerSpacing.sm) {
                 skeletonBar(width: 112, height: 14)
                 skeletonBar(width: barMax, height: metrics.isAccessibilityType ? 44 : 34)
@@ -90,12 +98,52 @@ struct MacHomeSkeletonView: View {
             }
             .padding(metrics.stageInset)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(shape.fill(MarinerPalette.surfaceContainer))
-            .overlay(shape.strokeBorder(
-                MarinerPalette.outlineVariant.opacity(0.45),
-                lineWidth: layout.focus.borderWidth
-            ))
         }
+        .background(MarinerPalette.surfaceContainerLow)
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(
+            MarinerPalette.outlineVariant.opacity(0.55),
+            lineWidth: layout.focus.borderWidth
+        ))
+    }
+
+    private func overlayHeroPlaceholder(barMax: CGFloat) -> some View {
+        ZStack(alignment: .bottomLeading) {
+            MarinerPalette.maritimeGradient
+            VStack(alignment: .leading, spacing: MarinerSpacing.sm) {
+                skeletonBar(width: 112, height: 14)
+                skeletonBar(width: barMax, height: metrics.isAccessibilityType ? 44 : 34)
+                skeletonBar(width: barMax * 0.72, height: 18)
+                skeletonBar(width: 124, height: 44)
+            }
+            .padding(metrics.stageInset)
+        }
+        .frame(
+            maxWidth: .infinity,
+            minHeight: metrics.stageArtHeight,
+            alignment: .bottomLeading
+        )
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(
+            MarinerPalette.outlineVariant.opacity(0.35),
+            lineWidth: layout.focus.borderWidth
+        ))
+    }
+
+    private func simpleHeroPlaceholder(barMax: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: MarinerSpacing.sm) {
+            skeletonBar(width: 112, height: 14)
+            skeletonBar(width: barMax, height: metrics.isAccessibilityType ? 44 : 34)
+            skeletonBar(width: barMax * 0.72, height: 18)
+            skeletonBar(width: 124, height: 44)
+        }
+        .padding(metrics.stageInset)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(shape.fill(MarinerPalette.surfaceContainer))
+        .overlay(shape.strokeBorder(
+            MarinerPalette.outlineVariant.opacity(0.45),
+            lineWidth: layout.focus.borderWidth
+        ))
     }
 
     private var skeletonCard: some View {

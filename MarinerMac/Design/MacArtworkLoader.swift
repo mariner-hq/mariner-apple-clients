@@ -3,6 +3,7 @@ import CryptoKit
 import Foundation
 import ImageIO
 import MarinerKit
+import SwiftUI
 
 /// Downsample targets for macOS artwork. Cards and rails decode at a smaller
 /// ceiling than cinematic backdrops, mirroring the shared iOS pipeline.
@@ -174,6 +175,14 @@ final class MacArtworkLoader {
     var activeLoadCount: Int { running.count }
     var queuedLoadCount: Int { queue.count }
     var activeSessionNamespace: UUID? { activeNamespace }
+
+    /// Synchronous cache lookup for the active account so remounted artwork
+    /// (for example a Home rail scrolling back into view) renders the decoded
+    /// image on its first frame instead of flashing the placeholder.
+    func cachedImage(for key: MacArtworkKey) -> CGImage? {
+        guard activeNamespace == key.namespace else { return nil }
+        return cache.object(forKey: key.storageKey)?.image
+    }
 
     func setSession(_ namespace: UUID?) {
         guard activeNamespace != namespace else { return }
@@ -364,6 +373,12 @@ final class MacArtworkLoader {
             return .unavailable
         }
     }
+}
+
+extension EnvironmentValues {
+    /// Optional account-scoped loader override for hosted rendering and
+    /// previews; production views use the shared loader when unset.
+    @Entry var macArtworkLoader: MacArtworkLoader?
 }
 
 protocol MacArtworkDecoding: Sendable {
