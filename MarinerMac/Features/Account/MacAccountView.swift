@@ -35,6 +35,7 @@ struct MacAccountView: View {
     @State private var activeSheet: Sheet?
     @State private var showPinPrompt = false
     @State private var pin = ""
+    @State private var signOutConfirmation = MacAccountSignOutConfirmation()
     @AppStorage(MacAppStorageKeys.easyReading) private var easyReading = false
 
     init(session: SessionStore.Session) {
@@ -172,11 +173,38 @@ struct MacAccountView: View {
             }
         }
         .alert(strings.account.unlockPin, isPresented: $showPinPrompt) {
-            TextField(strings.account.pinLabel, text: $pin)
+            SecureField(strings.account.pinLabel, text: $pin)
             Button(strings.account.unlock) { unlockPin() }
             Button(strings.collections.cancel, role: .cancel) { pin = "" }
         } message: {
             Text(pinAlertMessage)
+        }
+        .onChange(of: showPinPrompt) { _, showing in
+            if !showing {
+                pin = ""
+            }
+        }
+        .confirmationDialog(
+            strings.account.signOutConfirmTitle,
+            isPresented: Binding(
+                get: { signOutConfirmation.isPresented },
+                set: { presented in
+                    if !presented {
+                        signOutConfirmation.cancel()
+                    }
+                }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button(strings.account.signOutConfirmAction, role: .destructive) {
+                guard signOutConfirmation.confirm(), store.isCurrent(session.client) else { return }
+                MacAccountActions.signOut(store: store, client: session.client)
+            }
+            Button(strings.collections.cancel, role: .cancel) {
+                signOutConfirmation.cancel()
+            }
+        } message: {
+            Text(strings.account.signOutConfirmMessage)
         }
     }
 
@@ -344,7 +372,7 @@ struct MacAccountView: View {
 
     private var signOutButton: some View {
         Button(role: .destructive) {
-            MacAccountActions.signOut(store: store, client: session.client)
+            signOutConfirmation.request()
         } label: {
             HStack(spacing: MarinerSpacing.sm) {
                 Image(systemName: "rectangle.portrait.and.arrow.right")
@@ -380,6 +408,7 @@ struct MacAccountView: View {
 
     private func unlockPin() {
         let code = pin
+        pin = ""
         Task {
             let result = await MacAccountActions.unlockPin(
                 code,
@@ -387,9 +416,7 @@ struct MacAccountView: View {
                 store: store,
                 client: session.client
             )
-            if result == .applied {
-                pin = ""
-            } else if account.pinError != nil {
+            if case .failed = result, account.pinError != nil {
                 showPinPrompt = true
             }
         }

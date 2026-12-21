@@ -1153,3 +1153,83 @@ struct MacAccountDeviceTests {
         #expect(log.count(path: "/api/v1/me/devices/d1/revoke") == 0)
     }
 }
+@Suite("Mac explicit sign-out confirmation", .timeLimit(.minutes(1)))
+@MainActor
+struct MacAccountSignOutConfirmationTests {
+    @Test("sign-out waits for explicit confirmation, cancel preserves the session and confirm is fenced")
+    func explicitSignOutSemantics() async throws {
+        let log = MacAccountRequestLog()
+        let stub = MacAccountStubSession { request in
+            log.append(request)
+            if request.url?.path == "/api/v1/auth/logout" {
+                return .init(status: 204, body: Data())
+            }
+            return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+        }
+        defer { stub.invalidate() }
+
+        let rig = try MacAccountRig(stub: stub)
+        let active = try #require(rig.active)
+        #expect(rig.store.downloads?.items.isEmpty == true)
+
+        var confirmation = MacAccountSignOutConfirmation()
+        #expect(!confirmation.isPresented)
+        let unrequestedConfirm = confirmation.confirm()
+        #expect(!unrequestedConfirm)
+        confirmation.request()
+        #expect(confirmation.isPresented)
+        #expect(rig.store.currentSession?.id == active.id)
+        #expect(rig.persistence.load() != nil)
+
+        confirmation.cancel()
+        #expect(!confirmation.isPresented)
+        let cancelledConfirm = confirmation.confirm()
+        #expect(!cancelledConfirm)
+        #expect(rig.store.currentSession?.id == active.id)
+        #expect(rig.persistence.load() != nil)
+        #expect(rig.persistence.load()?.token == "token-1")
+
+        confirmation.request()
+        let confirmed = confirmation.confirm()
+        #expect(confirmed)
+        #expect(!confirmation.isPresented)
+        let repeatedConfirm = confirmation.confirm()
+        #expect(!repeatedConfirm)
+
+        let stale = MarinerClient(baseURL: try macAccountBaseURL(), token: "stale-token")
+        MacAccountActions.signOut(store: rig.store, client: stale)
+        #expect(rig.store.currentSession?.id == active.id)
+        #expect(rig.persistence.load() != nil)
+
+        MacAccountActions.signOut(store: rig.store, client: active.client)
+        #expect(rig.store.currentSession == nil)
+        #expect(rig.persistence.load() == nil)
+        #expect(rig.store.notice == nil)
+        #expect(rig.settings.store == nil)
+    }
+
+    @Test("expiry stays separate from explicit sign-out confirmation")
+    func expiryStaysSeparate() async throws {
+        let log = MacAccountRequestLog()
+        let stub = MacAccountStubSession { request in
+            log.append(request)
+            if request.url?.path == "/api/v1/auth/logout" {
+                return .init(status: 204, body: Data())
+            }
+            return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+        }
+        defer { stub.invalidate() }
+
+        let rig = try MacAccountRig(stub: stub)
+        let active = try #require(rig.active)
+        let confirmation = MacAccountSignOutConfirmation()
+        #expect(!confirmation.isPresented)
+
+        rig.store.handleUnauthorized(for: active.client)
+        #expect(rig.store.currentSession == nil)
+        #expect(rig.persistence.load() == nil)
+        #expect(rig.store.notice != nil)
+        #expect(rig.settings.store == nil)
+        #expect(log.count(path: "/api/v1/auth/logout") == 0)
+    }
+}

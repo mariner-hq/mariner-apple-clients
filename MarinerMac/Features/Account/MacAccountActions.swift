@@ -10,6 +10,28 @@ enum MacAccountActionResult: Equatable, Sendable {
     case failed(String)
 }
 
+/// Explicit sign-out always starts from a confirmation state, independent of
+/// whether local downloads have been loaded or restored yet.
+struct MacAccountSignOutConfirmation: Equatable, Sendable {
+    private(set) var isPresented = false
+
+    mutating func request() {
+        isPresented = true
+    }
+
+    mutating func cancel() {
+        isPresented = false
+    }
+
+    /// Returns true once for an explicit confirmation; dismissing or already
+    /// cancelled prompts cannot trigger sign-out.
+    mutating func confirm() -> Bool {
+        guard isPresented else { return false }
+        isPresented = false
+        return true
+    }
+}
+
 @MainActor
 enum MacAccountActions {
     /// Appearance controls wait for the first boot resolution (or failed-open

@@ -466,6 +466,106 @@ struct MacAccountPreferencesTests {
         #expect(rig.persistence.load() == nil)
     }
 
+    @Test("a cancelled initial preferences load releases hasRequestedLoad for reopen")
+    func cancelledInitialLoadAllowsRetry() async throws {
+        let log = MacAccountRequestLog()
+        let attempts = MacAccountBox(0)
+        let barrier = MacAccountBarrier()
+        let stub = MacAccountStubSession { request in
+            log.append(request)
+            if request.url?.path == "/api/v1/me/preferences" {
+                let attempt = attempts.get()
+                attempts.set(attempt + 1)
+                if attempt == 0 {
+                    return barrier.hold(.init(json: macAccountRegistryJSON()))
+                }
+                return .init(json: macAccountRegistryJSON())
+            }
+            return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+        }
+        defer { stub.invalidate() }
+
+        let rig = try MacAccountRig(stub: stub)
+        let active = try #require(rig.active)
+        let initial = Task {
+            await rig.settings.loadIfNeeded(sessionStore: rig.store, client: active.client)
+        }
+        await barrier.waitForRequest()
+        #expect(rig.settings.hasRequestedLoad)
+        #expect(rig.settings.store?.isLoading == true)
+        initial.cancel()
+        barrier.release()
+        await initial.value
+
+        #expect(!rig.settings.hasRequestedLoad)
+        #expect(rig.settings.store?.preferences.isEmpty == true)
+        #expect(rig.settings.store?.isLoading == false)
+        #expect(rig.settings.store?.errorMessage == nil)
+        let presentation = MacPreferencesPresentation(
+            isSignedIn: rig.store.currentSession != nil,
+            signedOutMessage: "",
+            hasRequestedLoad: rig.settings.hasRequestedLoad,
+            isLoading: rig.settings.store?.isLoading ?? false,
+            hasPreferences: !(rig.settings.store?.visiblePreferences.isEmpty ?? true),
+            errorMessage: rig.settings.store?.errorMessage
+        )
+        #expect(presentation == .loading)
+
+        await rig.settings.loadIfNeeded(sessionStore: rig.store, client: active.client)
+        #expect(rig.settings.hasRequestedLoad)
+        #expect(log.count(path: "/api/v1/me/preferences") == 2)
+        #expect(rig.settings.store?.visiblePreferences.isEmpty == false)
+        #expect(rig.settings.store?.sections.first == "playback")
+    }
+
+    @Test("a cancelled retry after a failed load unlocks reopening preferences")
+    func cancelledRetryAllowsReopen() async throws {
+        let log = MacAccountRequestLog()
+        let attempts = MacAccountBox(0)
+        let barrier = MacAccountBarrier()
+        let stub = MacAccountStubSession { request in
+            log.append(request)
+            if request.url?.path == "/api/v1/me/preferences" {
+                let attempt = attempts.get()
+                attempts.set(attempt + 1)
+                if attempt == 0 {
+                    return .init(status: 422, json: #"{"code":"invalid","message":"load failed"}"#)
+                }
+                if attempt == 1 {
+                    return barrier.hold(.init(json: macAccountRegistryJSON()))
+                }
+                return .init(json: macAccountRegistryJSON())
+            }
+            return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+        }
+        defer { stub.invalidate() }
+
+        let rig = try MacAccountRig(stub: stub)
+        let active = try #require(rig.active)
+        await rig.settings.loadIfNeeded(sessionStore: rig.store, client: active.client)
+        #expect(rig.settings.hasRequestedLoad)
+        #expect(rig.settings.store?.errorMessage == "load failed")
+        #expect(rig.settings.store?.preferences.isEmpty == true)
+
+        let retry = Task {
+            await rig.settings.reload(sessionStore: rig.store, client: active.client)
+        }
+        await barrier.waitForRequest()
+        retry.cancel()
+        barrier.release()
+        await retry.value
+        #expect(!rig.settings.hasRequestedLoad)
+        #expect(rig.settings.store?.preferences.isEmpty == true)
+        #expect(rig.settings.store?.errorMessage == nil)
+        #expect(rig.settings.store?.isLoading == false)
+
+        await rig.settings.loadIfNeeded(sessionStore: rig.store, client: active.client)
+        #expect(rig.settings.hasRequestedLoad)
+        #expect(log.count(path: "/api/v1/me/preferences") == 3)
+        #expect(rig.settings.store?.visiblePreferences.isEmpty == false)
+        #expect(rig.settings.store?.errorMessage == nil)
+    }
+
     @Test("preferences presentation state machine covers loading, failure, empty and populated")
     func presentationStates() {
         let populated = MacPreferencesPresentation(
@@ -574,6 +674,9 @@ struct MacAccountPreferencesTests {
                 strings.account.avatarTitle,
                 strings.account.avatarHint,
                 strings.account.avatarUseInitials,
+                strings.account.signOutConfirmTitle,
+                strings.account.signOutConfirmMessage,
+                strings.account.signOutConfirmAction,
                 strings.preferences.title,
                 strings.preferences.couldNotLoad,
                 strings.preferences.emptyTitle,
@@ -587,6 +690,12 @@ struct MacAccountPreferencesTests {
             #expect(strings.account.restrictionLabel.contains("%@"))
             #expect(strings.account.avatarChangeFormat.contains("%@"))
             #expect(strings.account.deviceActionsFormat.contains("%@"))
+            #expect(
+                strings.account.signOutConfirmMessage.localizedCaseInsensitiveContains(
+                    strings.downloads.title
+                ),
+                "\(locale.rawValue)"
+            )
             #expect(strings.preferences.resetNamedFormat.contains("%@"))
             #expect(strings.preferences.secondsFormat.contains("%d"))
             #expect(strings.preferences.percentFormat.contains("%d"))

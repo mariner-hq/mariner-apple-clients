@@ -44,6 +44,7 @@ final class MacSettingsModel {
         hasRequestedLoad = true
         await store.load(client: client)
         finishLoad(store: store, client: client, sessionStore: sessionStore)
+        resetLoadFlagIfCancelled(store: store)
     }
 
     func reload(sessionStore: SessionStore, client: MarinerClient) async {
@@ -58,6 +59,7 @@ final class MacSettingsModel {
         hasRequestedLoad = true
         await store.load(client: client)
         finishLoad(store: store, client: client, sessionStore: sessionStore)
+        resetLoadFlagIfCancelled(store: store)
     }
 
     @discardableResult
@@ -140,5 +142,16 @@ final class MacSettingsModel {
                 clear()
             }
         }
+    }
+
+    /// A view or sheet dismissal cancels its load task before any preferences
+    /// arrive. Release the requested flag so retry and reopen can load instead
+    /// of getting stuck on an empty, non-retryable state.
+    private func resetLoadFlagIfCancelled(store: PreferencesStore) {
+        guard Task.isCancelled, self.store === store else { return }
+        guard store.preferences.isEmpty, store.errorMessage == nil, !store.isLoading else {
+            return
+        }
+        hasRequestedLoad = false
     }
 }

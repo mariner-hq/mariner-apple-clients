@@ -3175,6 +3175,18 @@
                 "Sign out"
               ],
               [
+                "signOutConfirmTitle",
+                "Sign out of this account?"
+              ],
+              [
+                "signOutConfirmMessage",
+                "This removes this account’s app-managed downloads from this Mac, even if they have not been loaded yet. Your server library and other accounts are not affected."
+              ],
+              [
+                "signOutConfirmAction",
+                "Sign out and remove downloads"
+              ],
+              [
                 "versionFormat",
                 "Mariner for iOS %@"
               ],
@@ -7268,6 +7280,18 @@
               [
                 "signOut",
                 "Se déconnecter"
+              ],
+              [
+                "signOutConfirmTitle",
+                "Se déconnecter de ce compte ?"
+              ],
+              [
+                "signOutConfirmMessage",
+                "Cela supprime les téléchargements gérés par l’application de ce compte sur ce Mac, même s’ils n’ont pas encore été chargés. Votre bibliothèque sur le serveur et les autres comptes ne sont pas affectés."
+              ],
+              [
+                "signOutConfirmAction",
+                "Se déconnecter et supprimer les téléchargements"
               ],
               [
                 "versionFormat",
@@ -11365,6 +11389,18 @@
                 "Abmelden"
               ],
               [
+                "signOutConfirmTitle",
+                "Von diesem Konto abmelden?"
+              ],
+              [
+                "signOutConfirmMessage",
+                "Dadurch werden die von dieser App verwalteten Downloads dieses Kontos auf diesem Mac entfernt, auch wenn sie noch nicht geladen wurden. Deine Bibliothek auf dem Server und andere Konten sind nicht betroffen."
+              ],
+              [
+                "signOutConfirmAction",
+                "Abmelden und Downloads entfernen"
+              ],
+              [
                 "versionFormat",
                 "Mariner für iOS %@"
               ],
@@ -15458,6 +15494,18 @@
               [
                 "signOut",
                 "تسجيل الخروج"
+              ],
+              [
+                "signOutConfirmTitle",
+                "تسجيل الخروج من هذا الحساب؟"
+              ],
+              [
+                "signOutConfirmMessage",
+                "سيؤدي ذلك إلى إزالة التنزيلات التي يديرها التطبيق لهذا الحساب على هذا الجهاز، حتى إذا لم يتم تحميلها بعد. لن تتأثر مكتبتك على الخادم أو الحسابات الأخرى."
+              ],
+              [
+                "signOutConfirmAction",
+                "تسجيل الخروج وإزالة التنزيلات"
               ],
               [
                 "versionFormat",
@@ -19555,6 +19603,18 @@
                 "Cerrar sesión"
               ],
               [
+                "signOutConfirmTitle",
+                "¿Cerrar sesión en esta cuenta?"
+              ],
+              [
+                "signOutConfirmMessage",
+                "Esto elimina las descargas gestionadas por la aplicación de esta cuenta en este Mac, incluso si aún no se han cargado. Tu biblioteca en el servidor y las demás cuentas no se ven afectadas."
+              ],
+              [
+                "signOutConfirmAction",
+                "Cerrar sesión y eliminar descargas"
+              ],
+              [
                 "versionFormat",
                 "Mariner para iOS %@"
               ],
@@ -23648,6 +23708,18 @@
               [
                 "signOut",
                 "Sair"
+              ],
+              [
+                "signOutConfirmTitle",
+                "Sair desta conta?"
+              ],
+              [
+                "signOutConfirmMessage",
+                "Isso remove os downloads gerenciados pelo aplicativo desta conta neste Mac, mesmo que ainda não tenham sido carregados. Sua biblioteca no servidor e as outras contas não são afetadas."
+              ],
+              [
+                "signOutConfirmAction",
+                "Sair e remover downloads"
               ],
               [
                 "versionFormat",
