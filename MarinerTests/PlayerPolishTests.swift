@@ -662,4 +662,3 @@ struct HostedPlayerPolishRenderingTests {
         #expect(muted.sha256 != unmuted.sha256, "mute state changes the compact speaker control")
     }
 }
-
