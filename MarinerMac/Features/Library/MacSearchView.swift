@@ -125,7 +125,7 @@ struct MacSearchView: View {
             }
             .scrollIndicators(.hidden)
         }
-        .frame(minWidth: 720, idealWidth: 820, minHeight: 520, idealHeight: 620)
+        .frame(minWidth: 560, idealWidth: 820, minHeight: 400, idealHeight: 620)
         .background(MarinerPalette.background)
         .task(id: "\(search.query)|\(activeScope.rawValue)") {
             await runSearch()
@@ -193,6 +193,7 @@ struct MacSearchView: View {
                 .tint(MarinerPalette.accent)
                 .autocorrectionDisabled()
                 .focused($isQueryFocused)
+                .frame(minHeight: max(44, layout.targets.minimumTargetHeight))
                 .accessibilityLabel(strings.search.placeholder)
         }
         .padding(.horizontal, layout.density.cardPadding)
@@ -461,7 +462,7 @@ struct MacSearchView: View {
 /// Person match row shown in the People scope. When person navigation is
 /// allowed it is a focusable button; restricted navigation sets keep the row
 /// read-only with no chevron or open action.
-private struct MacLibraryPersonRow: View {
+struct MacLibraryPersonRow: View {
     @MarinerStrings private var strings
     let person: Person
     let client: MarinerClient
@@ -495,17 +496,7 @@ private struct MacLibraryPersonRow: View {
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: MarinerSpacing.sm))
             : AnyLayout(HStackLayout(alignment: .center, spacing: MarinerSpacing.md))
         return rowLayout {
-            Circle()
-                .fill(MarinerPalette.surfaceContainerHigh)
-                .frame(width: 48, height: 48)
-                .overlay {
-                    MacArtwork(client: client, path: person.headshotUrl)
-                }
-                .clipShape(Circle())
-                .overlay(
-                    Circle().stroke(MarinerPalette.outlineVariant.opacity(0.4), lineWidth: 1)
-                )
-                .accessibilityHidden(true)
+            MacPersonAvatar(person: person, client: client, size: 48)
             VStack(alignment: .leading, spacing: 2) {
                 Text(person.name)
                     .font(MarinerTypography.subheadlineSemibold)

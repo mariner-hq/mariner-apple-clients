@@ -2,10 +2,11 @@ import MarinerKit
 import SwiftUI
 
 /// Genre browse listing backed by the shared `BrowseStore` genre scope. Uses
-/// the common macOS results grid/list with keyboard navigation, server sort
-/// presets, pagination, retry states and session-fenced errors. Opening a
-/// credit pushes the item or show target onto the shell's existing path so the
-/// genre route and any earlier history stay behind the back button.
+/// the common macOS results grid/list with keyboard navigation, recursive
+/// filter and compound sort sheets, pagination, retry states and session-fenced
+/// errors. Opening a credit pushes the item or show target onto the shell's
+/// existing path so the genre route and any earlier history stay behind the
+/// back button.
 struct MacGenreBrowseView: View {
     @MarinerStrings private var strings
     let genreId: String
@@ -16,7 +17,9 @@ struct MacGenreBrowseView: View {
     @Environment(SessionStore.self) private var sessionStore
     @Environment(\.marinerLayout) private var layout
     @Environment(\.locale) private var locale
+    @Environment(\.macBrowseLibraries) private var environmentLibraries
     @State private var store: BrowseStore
+    @State private var filterState = MacBrowseFilterSortState(defaultSort: .titleAsc)
     @State private var isListView = false
 
     init(
@@ -50,6 +53,10 @@ struct MacGenreBrowseView: View {
         store.items.map { $0.macBrowseRow(in: strings, locale: locale) }
     }
 
+    private var chipLookups: SmartPlaylistLookupNames {
+        filterState.chipLookups(strings: strings, libraries: environmentLibraries)
+    }
+
     var body: some View {
         Group {
             switch presentation {
@@ -67,14 +74,7 @@ struct MacGenreBrowseView: View {
                     )
                 }
             case .empty:
-                ScrollView {
-                    MacLibraryMessageView(
-                        title: strings.genres.noItemsTitle,
-                        message: strings.genres.noItemsBody
-                    )
-                    .frame(maxWidth: .infinity)
-                    .macLibraryContentWidth()
-                }
+                emptyContent
             case .populated:
                 populatedContent
             }
@@ -90,15 +90,15 @@ struct MacGenreBrowseView: View {
                 ) {
                     isListView.toggle()
                 }
-                MacDiscoverySortMenu(
-                    current: store.sort,
-                    options: MacLibrarySortPresets.options,
-                    label: strings.browse.sortTitles,
-                    isDisabled: store.isLoading && !store.hasLoaded,
-                    onSelect: applySort
-                )
+                MacBrowseFilterSortToolbarButtons(state: filterState, store: store)
             }
         }
+        .macBrowseFilterSort(
+            state: filterState,
+            store: store,
+            client: session.client,
+            libraries: environmentLibraries
+        )
         .task {
             await load()
         }
@@ -110,6 +110,54 @@ struct MacGenreBrowseView: View {
                 MacDiscoverySession.handleExpiry(for: session, in: sessionStore)
             }
         }
+    }
+
+    @ViewBuilder
+    private var emptyContent: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: layout.density.rowSpacing) {
+                if filterState.hasActiveFilter {
+                    activeFilterChips
+                    MacLibraryMessageView(
+                        title: strings.browse.noMatchesTitle,
+                        message: strings.browse.noMatchesBody
+                    )
+                } else {
+                    MacLibraryMessageView(
+                        title: strings.genres.noItemsTitle,
+                        message: strings.genres.noItemsBody
+                    )
+                }
+            }
+            .padding(.horizontal, layout.density.screenMargin)
+            .padding(.vertical, layout.density.rowSpacing)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .macLibraryContentWidth()
+        }
+        .scrollIndicators(.automatic)
+    }
+
+    private var activeFilterChips: some View {
+        MacBrowseActiveFilterChips(
+            draft: filterState.activeFilter,
+            lookups: chipLookups,
+            hidesKind: filterState.hidesKind,
+            onRemove: { id in
+                filterState.removeFilterChip(
+                    id,
+                    store: store,
+                    client: session.client,
+                    sessionStore: sessionStore
+                )
+            },
+            onClear: {
+                filterState.clearFilter(
+                    store: store,
+                    client: session.client,
+                    sessionStore: sessionStore
+                )
+            }
+        )
     }
 
     private var populatedContent: some View {
@@ -127,6 +175,10 @@ struct MacGenreBrowseView: View {
                             .tint(MarinerPalette.accent)
                             .accessibilityLabel(strings.common.loading)
                     }
+                }
+
+                if filterState.hasActiveFilter {
+                    activeFilterChips
                 }
 
                 if let errorMessage = store.errorMessage {
@@ -178,11 +230,4 @@ struct MacGenreBrowseView: View {
         }
     }
 
-    private func applySort(_ option: BrowseSort) {
-        guard MacDiscoverySession.isCurrent(session, in: sessionStore) else { return }
-        Task {
-            guard MacDiscoverySession.isCurrent(session, in: sessionStore) else { return }
-            await store.setSort(option, client: session.client)
-        }
-    }
 }

@@ -379,6 +379,18 @@ private func macDiscoveryAXFind(
     return nil
 }
 
+private func macDiscoveryAXFrame(_ element: AXUIElement) -> CGRect? {
+    guard let positionValue = macDiscoveryAXAttribute(element, kAXPositionAttribute),
+          let sizeValue = macDiscoveryAXAttribute(element, kAXSizeAttribute)
+    else { return nil }
+    var point = CGPoint.zero
+    var size = CGSize.zero
+    guard AXValueGetValue(positionValue as! AXValue, .cgPoint, &point),
+          AXValueGetValue(sizeValue as! AXValue, .cgSize, &size)
+    else { return nil }
+    return CGRect(origin: point, size: size)
+}
+
 private enum MacDiscoveryWaitError: Error, CustomStringConvertible {
     case unmet(String)
 
@@ -411,13 +423,21 @@ private final class MacDiscoveryHost<Content: View> {
     private let hosting: NSHostingView<Content>
     private let identifier: String
 
-    init(root: Content, size: CGSize) {
+    init(
+        root: Content,
+        size: CGSize,
+        styleMask: NSWindow.StyleMask = [.borderless],
+        addsToolbar: Bool = false
+    ) {
         let identifier = "MarinerMacDiscovery-\(UUID().uuidString)"
         let hosting = NSHostingView(rootView: root)
+        if styleMask.contains(.titled) {
+            hosting.sizingOptions = [.minSize]
+        }
         hosting.frame = NSRect(origin: .zero, size: size)
         let window = NSWindow(
             contentRect: NSRect(x: -20000, y: -20000, width: size.width, height: size.height),
-            styleMask: [.borderless],
+            styleMask: styleMask,
             backing: .buffered,
             defer: false
         )
@@ -425,6 +445,11 @@ private final class MacDiscoveryHost<Content: View> {
         window.title = identifier
         window.identifier = NSUserInterfaceItemIdentifier(identifier)
         window.alphaValue = 0
+        if addsToolbar {
+            let toolbar = NSToolbar(identifier: "MarinerMacDiscoveryToolbar")
+            window.toolbar = toolbar
+            window.toolbarStyle = .unified
+        }
         window.contentView = hosting
         hosting.frame = NSRect(origin: .zero, size: size)
         self.hosting = hosting
@@ -477,6 +502,49 @@ private final class MacDiscoveryHost<Content: View> {
         return AXUIElementPerformAction(element, kAXPressAction as CFString) == .success
     }
 
+    func frame(label: String) -> CGRect? {
+        guard let window = applicationWindow(),
+              let element = macDiscoveryAXFind(window, label: label)
+        else { return nil }
+        return macDiscoveryAXFrame(element)
+    }
+
+    func windowFrame() -> CGRect? {
+        guard let window = applicationWindow() else { return nil }
+        return macDiscoveryAXFrame(window)
+    }
+
+    private func allWindows() -> [AXUIElement] {
+        let application = AXUIElementCreateApplication(getpid())
+        return macDiscoveryAXAttribute(application, kAXWindowsAttribute) as? [AXUIElement] ?? []
+    }
+
+    func snapshotAcrossWindows() -> MacDiscoveryAXSnapshot {
+        var strings: [String] = []
+        for window in allWindows() {
+            macDiscoveryAXCollectStrings(window, into: &strings)
+        }
+        return MacDiscoveryAXSnapshot(strings: strings)
+    }
+
+    private func window(containing marker: String) -> AXUIElement? {
+        for window in allWindows() {
+            var strings: [String] = []
+            macDiscoveryAXCollectStrings(window, into: &strings)
+            if strings.contains(where: { $0.contains(marker) }) {
+                return window
+            }
+        }
+        return nil
+    }
+
+    func press(label: String, inWindowContaining marker: String) -> Bool {
+        guard let window = window(containing: marker),
+              let element = macDiscoveryAXFind(window, label: label)
+        else { return false }
+        return AXUIElementPerformAction(element, kAXPressAction as CFString) == .success
+    }
+
     func tearDown() {
         window.orderOut(nil)
         window.contentView = nil
@@ -521,6 +589,37 @@ private func macDiscoveryRoot<Content: View>(
             locale.direction == .rtl ? .rightToLeft : .leftToRight
         )
         .marinerThemeContext(.marinerDark)
+}
+
+@MainActor
+private func macDiscoveryPress(
+    _ host: MacDiscoveryHost<some View>,
+    label: String,
+    timeout: Duration = .seconds(2)
+) async -> Bool {
+    let clock = ContinuousClock()
+    let deadline = clock.now.advanced(by: timeout)
+    while clock.now < deadline {
+        if host.press(label: label) { return true }
+        try? await Task.sleep(for: .milliseconds(25))
+    }
+    return host.press(label: label)
+}
+
+@MainActor
+private func macDiscoveryPressInWindow(
+    _ host: MacDiscoveryHost<some View>,
+    label: String,
+    marker: String,
+    timeout: Duration = .seconds(2)
+) async -> Bool {
+    let clock = ContinuousClock()
+    let deadline = clock.now.advanced(by: timeout)
+    while clock.now < deadline {
+        if host.press(label: label, inWindowContaining: marker) { return true }
+        try? await Task.sleep(for: .milliseconds(25))
+    }
+    return host.press(label: label, inWindowContaining: marker)
 }
 
 @MainActor
@@ -1521,6 +1620,25 @@ struct MacDiscoveryJourneyTests {
 
 // MARK: - Rendering
 
+private func macDiscoveryAccentPixelCount(_ image: CGImage) -> Int {
+    let rep = NSBitmapImageRep(cgImage: image)
+    var count = 0
+    for y in 0..<rep.pixelsHigh {
+        for x in 0..<rep.pixelsWide {
+            guard let color = rep.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB) else {
+                continue
+            }
+            if color.redComponent < 0.25,
+               color.greenComponent > 0.55,
+               color.blueComponent > 0.45,
+               color.greenComponent - color.redComponent > 0.3 {
+                count += 1
+            }
+        }
+    }
+    return count
+}
+
 @Suite("Mac discovery rendering", .serialized)
 @MainActor
 struct MacDiscoveryRenderingTests {
@@ -1650,6 +1768,40 @@ struct MacDiscoveryRenderingTests {
         #expect(rowEasy.height >= row.height)
         #expect(rowAccessible.height >= row.height)
     }
+
+    @Test("search person rows reuse the initials avatar fallback")
+    func searchPersonRowInitialsFallback() throws {
+        let mariner = try client()
+        let withoutHeadshot = Person(
+            id: "p1",
+            name: "Ada Actor",
+            headshotUrl: nil,
+            creditCount: 5
+        )
+        let withHeadshot = Person(
+            id: "p2",
+            name: "Grace Director",
+            headshotUrl: "/api/v1/people/p2/headshot",
+            creditCount: 2
+        )
+        func accentCount(for person: Person) throws -> Int {
+            let view = themed(
+                MacLibraryPersonRow(person: person, client: mariner, onOpen: {}),
+                locale: .en,
+                size: .large,
+                easyReading: false,
+                width: 420
+            )
+            let renderer = ImageRenderer(content: view)
+            renderer.scale = 1
+            let image = try #require(renderer.cgImage)
+            return macDiscoveryAccentPixelCount(image)
+        }
+        let initialsPixels = try accentCount(for: withoutHeadshot)
+        let placeholderPixels = try accentCount(for: withHeadshot)
+        #expect(initialsPixels > 900)
+        #expect(initialsPixels > placeholderPixels * 3)
+    }
 }
 
 
@@ -1725,5 +1877,607 @@ struct MacPillChoiceChipLayoutTests {
         #expect(selectedFrame.height >= 44)
         #expect(plainFrame.height >= 44)
         #expect(selectedFrame.width > plainFrame.width + 6)
+    }
+}
+
+
+// MARK: - G4 browse controls
+
+private func macDiscoveryEntryPage(
+    _ entries: [String],
+    total: Int,
+    nextCursor: String? = nil
+) -> String {
+    let cursor = nextCursor.map { "\"\($0)\"" } ?? "null"
+    return #"{"items":[\#(entries.joined(separator: ","))],"total":\#(total),"offset":0,"limit":40,"next_cursor":\#(cursor)}"#
+}
+
+@Suite("Mac discovery browse controls", .serialized, .timeLimit(.minutes(1)))
+@MainActor
+struct MacDiscoveryBrowseControlTests {
+    @Test("genre filter, compound sort, clear and paging preserve genre scope and fence retired sessions")
+    func genreFilterSortPaging() async throws {
+        let log = MacDiscoveryRequestLog()
+        let stub = MacDiscoveryStubSession { request in
+            log.append(request)
+            guard request.url?.path == "/api/v1/browse" else {
+                return .init(status: 404, json: macDiscoveryNotFoundJSON)
+            }
+            let body = MacDiscoveryRequest(request).bodyObject
+            let cursor = body["cursor"] as? String
+            let sorts = body["sorts"] as? [String] ?? []
+            let hasFilter = body["filter"] != nil
+            if cursor == "cursor-1" || cursor == "cursor-f" {
+                return .init(json: macDiscoveryEntryPage(
+                    [macDiscoveryShowEntryJSON],
+                    total: 3
+                ))
+            }
+            if hasFilter {
+                if sorts.first == "year_desc" {
+                    return .init(json: macDiscoveryEntryPage(
+                        [macDiscoveryMovieEntryJSON],
+                        total: 1
+                    ))
+                }
+                return .init(json: macDiscoveryEntryPage(
+                    [macDiscoveryMovieEntryJSON],
+                    total: 3,
+                    nextCursor: "cursor-f"
+                ))
+            }
+            if sorts.first == "year_desc" {
+                return .init(json: macDiscoveryEntryPage(
+                    [macDiscoveryMovieEntryJSON],
+                    total: 1
+                ))
+            }
+            return .init(json: macDiscoveryEntryPage(
+                [macDiscoveryMovieEntryJSON],
+                total: 3,
+                nextCursor: "cursor-1"
+            ))
+        }
+        defer { await stub.invalidate() }
+        let (sessionStore, session) = try macDiscoverySession(stub: stub)
+        let store = BrowseStore(scope: .genre(id: "g1"), sort: .titleAsc)
+        let state = MacBrowseFilterSortState(defaultSort: .titleAsc)
+
+        await store.load(client: session.client)
+        #expect(store.items.map(\.id) == ["m1"])
+        #expect(store.hasMore)
+        await store.loadMore(client: session.client)
+        #expect(store.items.map(\.id) == ["m1", "s1"])
+
+        var filterDraft = MacBrowseFilterDraft()
+        let genreRootID = filterDraft.root.id
+        let genreClauseID = filterDraft.addClause(toGroup: genreRootID, field: .title)
+        let clauseID = try #require(genreClauseID)
+        filterDraft.updateClause(id: clauseID) { $0.text = "Harbor" }
+        state.applyFilter(
+            filterDraft,
+            to: store,
+            client: session.client,
+            sessionStore: sessionStore
+        )
+        try await macDiscoveryWait("genre filter reload") {
+            log.count(path: "/api/v1/browse", method: "POST") == 3 && !store.isLoading
+        }
+        #expect(state.hasActiveFilter)
+        #expect(state.appliedFilterCount == 1)
+        #expect(store.items.map(\.id) == ["m1"])
+        #expect(store.hasMore)
+
+        await store.loadMore(client: session.client)
+        #expect(store.items.map(\.id) == ["m1", "s1"])
+
+        state.applySorts(
+            [.yearDesc],
+            to: store,
+            client: session.client,
+            sessionStore: sessionStore
+        )
+        try await macDiscoveryWait("genre compound sort reload") {
+            log.count(path: "/api/v1/browse", method: "POST") == 5 && !store.isLoading
+        }
+        #expect(store.sorts == [.yearDesc])
+        #expect(state.hasActiveFilter)
+        #expect(store.items.map(\.id) == ["m1"])
+
+        state.removeFilterChip(
+            clauseID,
+            store: store,
+            client: session.client,
+            sessionStore: sessionStore
+        )
+        try await macDiscoveryWait("genre chip removal reload") {
+            log.count(path: "/api/v1/browse", method: "POST") == 6 && !store.isLoading
+        }
+        #expect(!state.hasActiveFilter)
+        #expect(store.filterNode == nil)
+        #expect(store.sorts == [.yearDesc])
+
+        state.applySorts(
+            [.titleAsc],
+            to: store,
+            client: session.client,
+            sessionStore: sessionStore
+        )
+        try await macDiscoveryWait("genre sort reset reload") {
+            log.count(path: "/api/v1/browse", method: "POST") == 7 && !store.isLoading
+        }
+
+        let requests = log.requests(path: "/api/v1/browse", method: "POST")
+        #expect(requests.count == 7)
+        for request in requests {
+            let body = request.bodyObject
+            let scope = try #require(body["scope"] as? [String: Any])
+            #expect(scope["kind"] as? String == "genre")
+            #expect(scope["id"] as? String == "g1")
+        }
+        #expect(requests[0].bodyObject["sorts"] as? [String] == ["title_asc"])
+        #expect(requests[0].bodyObject["filter"] == nil)
+        #expect(requests[0].bodyObject["cursor"] == nil)
+        #expect(requests[1].bodyObject["cursor"] as? String == "cursor-1")
+
+        let filterBody = requests[2].bodyObject
+        #expect(filterBody["cursor"] == nil)
+        #expect(filterBody["offset"] == nil)
+        #expect(filterBody["sorts"] as? [String] == ["title_asc"])
+        let filterNode = try #require(filterBody["filter"] as? [String: Any])
+        #expect(filterNode["field"] as? String == "title")
+        #expect(filterNode["operator"] as? String == "contains")
+
+        let filteredMoreBody = requests[3].bodyObject
+        #expect(filteredMoreBody["cursor"] as? String == "cursor-f")
+        #expect((filteredMoreBody["filter"] as? [String: Any])?["field"] as? String == "title")
+        #expect(filteredMoreBody["sorts"] as? [String] == ["title_asc"])
+
+        let sortedBody = requests[4].bodyObject
+        #expect(sortedBody["sorts"] as? [String] == ["year_desc"])
+        #expect(sortedBody["cursor"] == nil)
+        #expect(sortedBody["offset"] == nil)
+        #expect((sortedBody["filter"] as? [String: Any])?["field"] as? String == "title")
+
+        let clearedBody = requests[5].bodyObject
+        #expect(clearedBody["filter"] == nil)
+        #expect(clearedBody["sorts"] as? [String] == ["year_desc"])
+        #expect(clearedBody["cursor"] == nil)
+
+        let resetBody = requests[6].bodyObject
+        #expect(resetBody["sorts"] as? [String] == ["title_asc"])
+        #expect(resetBody["filter"] == nil)
+
+        sessionStore.handleUnauthorized(for: session.client)
+        #expect(sessionStore.currentSession == nil)
+        state.applySorts(
+            [.ratingDesc],
+            to: store,
+            client: session.client,
+            sessionStore: sessionStore
+        )
+        state.clearFilter(
+            store: store,
+            client: session.client,
+            sessionStore: sessionStore
+        )
+        try await Task.sleep(for: .milliseconds(120))
+        #expect(log.count(path: "/api/v1/browse", method: "POST") == 7)
+    }
+
+    @Test("person credits preserve person scope through filter, sort, paging and clear")
+    func personCreditFilterSortPaging() async throws {
+        let log = MacDiscoveryRequestLog()
+        let stub = MacDiscoveryStubSession { request in
+            log.append(request)
+            guard request.url?.path == "/api/v1/browse" else {
+                return .init(status: 404, json: macDiscoveryNotFoundJSON)
+            }
+            let body = MacDiscoveryRequest(request).bodyObject
+            let cursor = body["cursor"] as? String
+            let hasFilter = body["filter"] != nil
+            if cursor == "cursor-person" {
+                return .init(json: macDiscoveryEntryPage(
+                    [macDiscoveryShowEntryJSON],
+                    total: 3
+                ))
+            }
+            if hasFilter {
+                return .init(json: macDiscoveryEntryPage(
+                    [macDiscoveryMovieEntryJSON],
+                    total: 2,
+                    nextCursor: "cursor-person"
+                ))
+            }
+            return .init(json: macDiscoveryEntryPage(
+                [macDiscoveryMovieEntryJSON],
+                total: 1
+            ))
+        }
+        defer { await stub.invalidate() }
+        let (sessionStore, session) = try macDiscoverySession(stub: stub)
+        let credits = BrowseStore(scope: .person(id: "p1"), sort: .titleAsc)
+        let state = MacBrowseFilterSortState(defaultSort: .titleAsc)
+        await credits.load(client: session.client)
+        #expect(credits.items.map(\.id) == ["m1"])
+
+        var draft = MacBrowseFilterDraft()
+        let personRootID = draft.root.id
+        let personClause = draft.addClause(toGroup: personRootID, field: .year)
+        let clauseID = try #require(personClause)
+        draft.updateClause(id: clauseID) {
+            $0.text = "2024"
+            $0.setOperator(.gte)
+        }
+        state.applyFilter(draft, to: credits, client: session.client, sessionStore: sessionStore)
+        try await macDiscoveryWait("person filter reload") {
+            log.count(path: "/api/v1/browse", method: "POST") == 2 && !credits.isLoading
+        }
+        #expect(credits.items.map(\.id) == ["m1"])
+        #expect(credits.hasMore)
+        await credits.loadMore(client: session.client)
+        #expect(credits.items.map(\.id) == ["m1", "s1"])
+
+        state.applySorts(
+            [.ratingDesc, .titleAsc],
+            to: credits,
+            client: session.client,
+            sessionStore: sessionStore
+        )
+        try await macDiscoveryWait("person compound sort reload") {
+            log.count(path: "/api/v1/browse", method: "POST") == 4 && !credits.isLoading
+        }
+
+        state.clearFilter(
+            store: credits,
+            client: session.client,
+            sessionStore: sessionStore
+        )
+        try await macDiscoveryWait("person clear filter reload") {
+            log.count(path: "/api/v1/browse", method: "POST") == 5 && !credits.isLoading
+        }
+        #expect(credits.items.map(\.id) == ["m1"])
+
+        let requests = log.requests(path: "/api/v1/browse", method: "POST")
+        #expect(requests.count == 5)
+        for request in requests {
+            let body = request.bodyObject
+            let scope = try #require(body["scope"] as? [String: Any])
+            #expect(scope["kind"] as? String == "person")
+            #expect(scope["id"] as? String == "p1")
+        }
+        #expect(requests[1].bodyObject["sorts"] as? [String] == ["title_asc"])
+        let filterNode = try #require(requests[1].bodyObject["filter"] as? [String: Any])
+        #expect(filterNode["field"] as? String == "year")
+        #expect(filterNode["operator"] as? String == "gte")
+        #expect(requests[2].bodyObject["cursor"] as? String == "cursor-person")
+        #expect((requests[2].bodyObject["filter"] as? [String: Any])?["field"] as? String == "year")
+        #expect(requests[3].bodyObject["sorts"] as? [String] == ["rating_desc", "title_asc"])
+        #expect(requests[3].bodyObject["cursor"] == nil)
+        #expect((requests[3].bodyObject["filter"] as? [String: Any])?["field"] as? String == "year")
+        #expect(requests[4].bodyObject["sorts"] as? [String] == ["rating_desc", "title_asc"])
+        #expect(requests[4].bodyObject["filter"] == nil)
+        #expect(requests[4].bodyObject["cursor"] == nil)
+    }
+
+    @Test("genre and person credits expose native filter and sort sheets")
+    func nativeSheetsForDiscoveryCredits() async throws {
+        let log = MacDiscoveryRequestLog()
+        let stub = MacDiscoveryStubSession { request in
+            log.append(request)
+            let path = request.url?.path ?? ""
+            let method = request.httpMethod ?? "GET"
+            if method == "GET", path == "/api/v1/genres" {
+                return .init(json: macDiscoveryGenresJSON)
+            }
+            if method == "GET", path == "/api/v1/people/p1" {
+                return .init(json: macDiscoveryPersonJSON)
+            }
+            if method == "POST", path == "/api/v1/browse" {
+                return .init(json: macDiscoveryEntryPage(
+                    [macDiscoveryMovieEntryJSON],
+                    total: 1
+                ))
+            }
+            return .init(status: 404, json: macDiscoveryNotFoundJSON)
+        }
+        defer { await stub.invalidate() }
+        let (sessionStore, session) = try macDiscoverySession(stub: stub)
+        let strings = AppStrings.english
+
+        let genreHost = MacDiscoveryHost(
+            root: macDiscoveryRoot(
+                NavigationStack {
+                    MacGenreBrowseView(
+                        genreId: "g1",
+                        title: strings.genres.scienceFiction,
+                        session: session,
+                        refreshRevision: 0,
+                        onOpen: { _ in }
+                    )
+                },
+                sessionStore: sessionStore
+            ),
+            size: CGSize(width: 1000, height: 800),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            addsToolbar: true
+        )
+        defer { genreHost.tearDown() }
+        try await macDiscoveryWait("genre credits loaded") {
+            genreHost.accessibilitySnapshot().contains("Dune: Part Two, 2024")
+        }
+        try await genreHost.settle()
+        #expect(await macDiscoveryPress(genreHost, label: strings.browse.filters))
+        try await macDiscoveryWait("genre filter sheet visible") {
+            genreHost.snapshotAcrossWindows().contains(strings.collections.addRule)
+        }
+        #expect(
+            await macDiscoveryPressInWindow(
+                genreHost,
+                label: strings.collections.cancel,
+                marker: strings.collections.addRule
+            )
+        )
+        try await macDiscoveryWait("genre filter sheet dismissed") {
+            !genreHost.snapshotAcrossWindows().contains(strings.collections.addRule)
+        }
+        try await genreHost.settle()
+        #expect(await macDiscoveryPress(genreHost, label: strings.browse.sortTitles))
+        try await macDiscoveryWait("genre sort sheet visible") {
+            genreHost.snapshotAcrossWindows().contains(strings.browse.addTiebreaker)
+        }
+        #expect(
+            await macDiscoveryPressInWindow(
+                genreHost,
+                label: strings.collections.cancel,
+                marker: strings.browse.addTiebreaker
+            )
+        )
+        try await macDiscoveryWait("genre sort sheet dismissed") {
+            !genreHost.snapshotAcrossWindows().contains(strings.browse.addTiebreaker)
+        }
+        genreHost.tearDown()
+
+        let personHost = MacDiscoveryHost(
+            root: macDiscoveryRoot(
+                MacPersonDetailView(
+                    personId: "p1",
+                    name: "Ada Actor",
+                    session: session,
+                    refreshRevision: 0,
+                    onOpen: { _ in }
+                ),
+                sessionStore: sessionStore
+            ),
+            size: CGSize(width: 1000, height: 800)
+        )
+        defer { personHost.tearDown() }
+        try await macDiscoveryWait("person credits loaded") {
+            personHost.accessibilitySnapshot().contains("Dune: Part Two, 2024")
+        }
+        try await personHost.settle()
+        #expect(await macDiscoveryPress(personHost, label: strings.browse.filters))
+        try await macDiscoveryWait("person filter sheet visible") {
+            personHost.snapshotAcrossWindows().contains(strings.collections.addRule)
+        }
+        #expect(
+            await macDiscoveryPressInWindow(
+                personHost,
+                label: strings.collections.cancel,
+                marker: strings.collections.addRule
+            )
+        )
+        try await macDiscoveryWait("person filter sheet dismissed") {
+            !personHost.snapshotAcrossWindows().contains(strings.collections.addRule)
+        }
+        try await personHost.settle()
+        #expect(await macDiscoveryPress(personHost, label: strings.browse.sortTitles))
+        try await macDiscoveryWait("person sort sheet visible") {
+            personHost.snapshotAcrossWindows().contains(strings.browse.addTiebreaker)
+        }
+        #expect(
+            await macDiscoveryPressInWindow(
+                personHost,
+                label: strings.browse.addTiebreaker,
+                marker: strings.browse.addTiebreaker
+            )
+        )
+        #expect(
+            await macDiscoveryPressInWindow(
+                personHost,
+                label: strings.browse.apply,
+                marker: strings.browse.addTiebreaker
+            )
+        )
+        try await macDiscoveryWait("person compound sort request") {
+            log.requests(path: "/api/v1/browse", method: "POST").last?
+                .bodyObject["sorts"] as? [String] == ["title_asc", "year_desc"]
+                && !personHost.snapshotAcrossWindows().contains(strings.browse.addTiebreaker)
+        }
+        let personSort = try #require(
+            log.requests(path: "/api/v1/browse", method: "POST").last
+        )
+        let personSortScope = try #require(personSort.bodyObject["scope"] as? [String: Any])
+        #expect(personSortScope["kind"] as? String == "person")
+        #expect(personSortScope["id"] as? String == "p1")
+    }
+
+    @Test("genre and person credit pages expire on browse 401 and retired sessions make no requests")
+    func discoveryBrowseAuthFencing() async throws {
+        let genreLog = MacDiscoveryRequestLog()
+        let genreStub = MacDiscoveryStubSession { request in
+            genreLog.append(request)
+            return .init(status: 401, json: macDiscoveryUnauthorizedJSON)
+        }
+        defer { await genreStub.invalidate() }
+        let (genreStore, genreSession) = try macDiscoverySession(stub: genreStub)
+        let genreHost = MacDiscoveryHost(
+            root: macDiscoveryRoot(
+                MacGenreBrowseView(
+                    genreId: "g1",
+                    title: "Science Fiction",
+                    session: genreSession,
+                    refreshRevision: 0,
+                    onOpen: { _ in }
+                ),
+                sessionStore: genreStore
+            ),
+            size: CGSize(width: 1000, height: 800)
+        )
+        defer { genreHost.tearDown() }
+        try await macDiscoveryWait("genre browse 401 expires session") {
+            genreStore.currentSession == nil && genreStore.notice != nil
+        }
+        #expect(genreLog.count(path: "/api/v1/browse") == 1)
+
+        let personLog = MacDiscoveryRequestLog()
+        let personStub = MacDiscoveryStubSession { request in
+            personLog.append(request)
+            if request.url?.path == "/api/v1/people/p1" {
+                return .init(json: macDiscoveryPersonJSON)
+            }
+            if request.url?.path == "/api/v1/browse" {
+                return .init(status: 401, json: macDiscoveryUnauthorizedJSON)
+            }
+            return .init(status: 404, json: macDiscoveryNotFoundJSON)
+        }
+        defer { await personStub.invalidate() }
+        let (personStore, personSession) = try macDiscoverySession(stub: personStub)
+        let personHost = MacDiscoveryHost(
+            root: macDiscoveryRoot(
+                MacPersonDetailView(
+                    personId: "p1",
+                    name: "Ada Actor",
+                    session: personSession,
+                    refreshRevision: 0,
+                    onOpen: { _ in }
+                ),
+                sessionStore: personStore
+            ),
+            size: CGSize(width: 1000, height: 800)
+        )
+        defer { personHost.tearDown() }
+        try await macDiscoveryWait("person credits 401 expires session") {
+            personStore.currentSession == nil && personStore.notice != nil
+        }
+        #expect(personLog.count(path: "/api/v1/browse") == 1)
+
+        let retiredLog = MacDiscoveryRequestLog()
+        let retiredStub = MacDiscoveryStubSession { request in
+            retiredLog.append(request)
+            return .init(status: 404, json: macDiscoveryNotFoundJSON)
+        }
+        defer { await retiredStub.invalidate() }
+        let (retiredStore, retiredSession) = try macDiscoverySession(stub: retiredStub)
+        retiredStore.handleUnauthorized(for: retiredSession.client)
+        #expect(retiredStore.currentSession == nil)
+        let retiredGenre = MacDiscoveryHost(
+            root: macDiscoveryRoot(
+                MacGenreBrowseView(
+                    genreId: "g1",
+                    title: "Science Fiction",
+                    session: retiredSession,
+                    refreshRevision: 0,
+                    onOpen: { _ in }
+                ),
+                sessionStore: retiredStore
+            ),
+            size: CGSize(width: 1000, height: 800)
+        )
+        defer { retiredGenre.tearDown() }
+        let retiredPerson = MacDiscoveryHost(
+            root: macDiscoveryRoot(
+                MacPersonDetailView(
+                    personId: "p1",
+                    name: "Ada Actor",
+                    session: retiredSession,
+                    refreshRevision: 0,
+                    onOpen: { _ in }
+                ),
+                sessionStore: retiredStore
+            ),
+            size: CGSize(width: 1000, height: 800)
+        )
+        defer { retiredPerson.tearDown() }
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(retiredLog.requests.isEmpty)
+    }
+}
+
+
+@Suite("Mac search Easy Reading geometry", .serialized)
+@MainActor
+struct MacSearchEasyReadingGeometryTests {
+    @Test("search sheet fits a 760pt Easy Reading host in both directions")
+    func searchSheetEasyReadingGeometry() async throws {
+        let stub = MacDiscoveryStubSession { request in
+            if request.url?.path == "/api/v1/search" {
+                return .init(json: macDiscoverySearchPeopleJSON)
+            }
+            return .init(status: 404, json: macDiscoveryNotFoundJSON)
+        }
+        defer { await stub.invalidate() }
+        let (sessionStore, session) = try macDiscoverySession(stub: stub)
+        let sheetSize = CGSize(width: 760, height: 600)
+        for locale in [AppLocale.en, .ar] {
+            let strings = AppStrings.forLocale(locale)
+            let search = MacSearchState()
+            search.query = "Ada"
+            search.scope = .people
+            let root = MacSearchView(
+                home: HomeStore(),
+                session: session,
+                search: search,
+                onOpen: { _ in }
+            )
+            .environment(sessionStore)
+            .environment(\.locale, locale.foundationLocale)
+            .environment(
+                \.layoutDirection,
+                locale.direction == .rtl ? .rightToLeft : .leftToRight
+            )
+            .environment(\.dynamicTypeSize, .large)
+            .modifier(MacTypeScaleModifier())
+            .modifier(MacEasyReadingModifier(enabled: true))
+            .marinerThemeContext(.marinerDark)
+            .frame(width: sheetSize.width, height: sheetSize.height)
+            .background(MarinerPalette.background)
+            let host = MacHostedAXHost(root: AnyView(root), size: sheetSize)
+            defer { host.tearDown() }
+            let personLabel = strings.openPerson("Ada Actor")
+            try await macHostedAXWait("search controls \(locale.rawValue)") {
+                host.frame(label: strings.common.close) != nil
+                    && host.frame(label: strings.search.placeholder) != nil
+                    && host.frame(label: strings.search.people) != nil
+                    && host.frame(label: personLabel) != nil
+            }
+            try await host.settle()
+            let window = try #require(host.windowFrame())
+            #expect(abs(window.width - sheetSize.width) <= 1)
+            #expect(abs(window.height - sheetSize.height) <= 1)
+            let labels = [
+                strings.common.close,
+                strings.search.placeholder,
+                strings.search.people,
+                personLabel,
+            ]
+            for label in labels {
+                let frame = try #require(host.frame(label: label))
+                if label == strings.search.placeholder {
+                    #expect(frame.width >= 300, "\(locale.rawValue) \(label) \(frame)")
+                } else {
+                    #expect(frame.width >= 44, "\(locale.rawValue) \(label) \(frame)")
+                    #expect(frame.height >= 44, "\(locale.rawValue) \(label) \(frame)")
+                }
+                #expect(
+                    frame.minX >= window.minX - 1 && frame.maxX <= window.maxX + 1,
+                    "\(locale.rawValue) \(label) \(frame) window \(window)"
+                )
+                #expect(
+                    frame.minY >= window.minY - 1 && frame.maxY <= window.maxY + 1,
+                    "\(locale.rawValue) \(label) \(frame) window \(window)"
+                )
+            }
+        }
     }
 }

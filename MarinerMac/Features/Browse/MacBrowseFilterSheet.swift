@@ -70,7 +70,7 @@ struct MacBrowseFilterSheet: View {
                 .overlay(MarinerPalette.outlineVariant.opacity(0.35))
             footer
         }
-        .frame(minWidth: 720, idealWidth: 820, minHeight: 560, idealHeight: 700)
+        .frame(minWidth: 560, idealWidth: 820, minHeight: 400, idealHeight: 700)
         .background(MarinerPalette.background)
         .task {
             guard let sessionStore, sessionStore.isCurrent(client) else { return }

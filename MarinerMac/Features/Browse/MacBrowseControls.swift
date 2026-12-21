@@ -1,4 +1,5 @@
 import MarinerKit
+import Observation
 import SwiftUI
 
 extension EnvironmentValues {
@@ -202,10 +203,249 @@ struct MacPillChoiceChip: View {
                     lineWidth: selected ? layout.focus.ringWidth : layout.focus.borderWidth
                 )
             )
+            .clipShape(Capsule())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(title)
         .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+/// Shared recursive-filter and compound-sort state for macOS browse
+/// surfaces. One model owns the active draft, lookup names, sheet flags and
+/// session-fenced requests against a `BrowseStore`, so genre and person credit
+/// listings reuse the same native controls as the browsable library surfaces.
+@MainActor
+@Observable
+final class MacBrowseFilterSortState {
+    var activeFilter = MacBrowseFilterDraft()
+    var showFilters = false
+    var showSort = false
+    let defaultSort: BrowseSort
+    let baseFilter: BrowseFilterNode?
+    let hidesKind: Bool
+    let lookup = SmartPlaylistLookupStore()
+
+    init(
+        defaultSort: BrowseSort = .titleAsc,
+        baseFilter: BrowseFilterNode? = nil,
+        hidesKind: Bool = false
+    ) {
+        self.defaultSort = defaultSort
+        self.baseFilter = baseFilter
+        self.hidesKind = hidesKind
+    }
+
+    var hasActiveFilter: Bool { !activeFilter.isEmpty }
+    var appliedFilterCount: Int { activeFilter.appliedCount }
+
+    var filterLookupKey: String {
+        let genres = activeFilter.genreIDs().joined(separator: ",")
+        let people = activeFilter.personIDs().joined(separator: ",")
+        return "\(genres)|\(people)"
+    }
+
+    func chipLookups(
+        strings: AppStrings,
+        libraries: [MediaLibrary]
+    ) -> SmartPlaylistLookupNames {
+        var genreNames: [String: String] = [:]
+        for genre in lookup.genres {
+            genreNames[genre.id] = strings.genreName(genre)
+        }
+        var libraryNames: [String: String] = [:]
+        for library in libraries {
+            libraryNames[library.id] = library.name
+        }
+        return SmartPlaylistLookupNames(
+            genreNames: genreNames,
+            libraryNames: libraryNames,
+            personNames: lookup.personNames
+        )
+    }
+
+    func loadFilterLookups(
+        client: MarinerClient,
+        sessionStore: SessionStore
+    ) async {
+        guard sessionStore.isCurrent(client) else { return }
+        let genreIDs = activeFilter.genreIDs()
+        let personIDs = activeFilter.personIDs()
+        if !genreIDs.isEmpty, lookup.genres.isEmpty {
+            await lookup.loadGenres(client: client)
+            guard sessionStore.isCurrent(client), !Task.isCancelled else { return }
+        }
+        if !personIDs.isEmpty {
+            await lookup.loadPersonNames(ids: personIDs, client: client)
+        }
+    }
+
+    func applyFilter(
+        _ updated: MacBrowseFilterDraft,
+        to store: BrowseStore,
+        client: MarinerClient,
+        sessionStore: SessionStore
+    ) {
+        guard sessionStore.isCurrent(client) else { return }
+        guard updated.validationIssue(including: baseFilter) == nil else { return }
+        let node = updated.appliedNode
+        let previousNode = activeFilter.appliedNode
+        activeFilter = updated
+        guard node != previousNode else { return }
+        Task {
+            guard sessionStore.isCurrent(client) else { return }
+            await store.setFilterNode(node, client: client)
+        }
+    }
+
+    func removeFilterChip(
+        _ id: UUID,
+        store: BrowseStore,
+        client: MarinerClient,
+        sessionStore: SessionStore
+    ) {
+        var updated = activeFilter
+        guard updated.removeNode(id: id) else { return }
+        applyFilter(updated, to: store, client: client, sessionStore: sessionStore)
+    }
+
+    func clearFilter(
+        store: BrowseStore,
+        client: MarinerClient,
+        sessionStore: SessionStore
+    ) {
+        applyFilter(
+            MacBrowseFilterDraft(),
+            to: store,
+            client: client,
+            sessionStore: sessionStore
+        )
+    }
+
+    func applySorts(
+        _ newSorts: [BrowseSort],
+        to store: BrowseStore,
+        client: MarinerClient,
+        sessionStore: SessionStore
+    ) {
+        guard sessionStore.isCurrent(client) else { return }
+        Task {
+            guard sessionStore.isCurrent(client) else { return }
+            await store.setSorts(newSorts, client: client)
+        }
+    }
+}
+
+/// Toolbar filter and compound-sort buttons driven by one shared state model.
+struct MacBrowseFilterSortToolbarButtons: View {
+    @MarinerStrings private var strings
+    let state: MacBrowseFilterSortState
+    let store: BrowseStore
+
+    @ViewBuilder
+    var body: some View {
+        MacBrowseToolbarButton(
+            icon: state.hasActiveFilter
+                ? "line.3.horizontal.decrease.circle.fill"
+                : "line.3.horizontal.decrease.circle",
+            label: strings.browse.filters,
+            value: state.appliedFilterCount > 0
+                ? strings.appliedFilterCount(state.appliedFilterCount)
+                : "",
+            badgeCount: state.appliedFilterCount
+        ) {
+            state.showFilters = true
+        }
+        MacBrowseToolbarButton(
+            icon: "arrow.up.arrow.down",
+            label: strings.browse.sortTitles,
+            value: MacLibrarySortPresets.title(for: store.sort, in: strings)
+        ) {
+            state.showSort = true
+        }
+        .disabled(store.isLoading && !store.hasLoaded)
+    }
+}
+
+private struct MacBrowseFilterSortModifier: ViewModifier {
+    @Environment(SessionStore.self) private var sessionStore
+    let state: MacBrowseFilterSortState
+    let store: BrowseStore
+    let client: MarinerClient
+    let libraries: [MediaLibrary]
+
+    func body(content: Content) -> some View {
+        content
+            .sheet(isPresented: filterSheetBinding) {
+                MacBrowseFilterSheet(
+                    draft: state.activeFilter,
+                    baseFilter: state.baseFilter,
+                    client: client,
+                    libraries: libraries
+                ) { updated in
+                    state.applyFilter(
+                        updated,
+                        to: store,
+                        client: client,
+                        sessionStore: sessionStore
+                    )
+                }
+                .environment(sessionStore)
+            }
+            .sheet(isPresented: sortSheetBinding) {
+                MacBrowseSortSheet(
+                    sorts: store.sorts,
+                    defaultSort: state.defaultSort
+                ) { newSorts in
+                    state.applySorts(
+                        newSorts,
+                        to: store,
+                        client: client,
+                        sessionStore: sessionStore
+                    )
+                }
+            }
+            .task(id: state.filterLookupKey) {
+                await state.loadFilterLookups(client: client, sessionStore: sessionStore)
+            }
+            .onChange(of: state.lookup.authExpired) { _, expired in
+                guard expired, sessionStore.isCurrent(client) else { return }
+                sessionStore.handleUnauthorized(for: client)
+            }
+    }
+
+    private var filterSheetBinding: Binding<Bool> {
+        Binding(
+            get: { state.showFilters },
+            set: { state.showFilters = $0 }
+        )
+    }
+
+    private var sortSheetBinding: Binding<Bool> {
+        Binding(
+            get: { state.showSort },
+            set: { state.showSort = $0 }
+        )
+    }
+}
+
+extension View {
+    /// Installs the shared recursive filter and compound sort sheets,
+    /// active-filter lookup loading and auth-expiry routing for a `BrowseStore`.
+    func macBrowseFilterSort(
+        state: MacBrowseFilterSortState,
+        store: BrowseStore,
+        client: MarinerClient,
+        libraries: [MediaLibrary]
+    ) -> some View {
+        modifier(
+            MacBrowseFilterSortModifier(
+                state: state,
+                store: store,
+                client: client,
+                libraries: libraries
+            )
+        )
     }
 }
 
@@ -355,6 +595,7 @@ struct MacBrowseActiveFilterChips: View {
                     lineWidth: layout.focus.borderWidth
                 )
             )
+            .clipShape(Capsule())
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
