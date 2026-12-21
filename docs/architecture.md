@@ -254,9 +254,16 @@ or notarized release. It implements the full native development scope.
   also works on servers without events. `MacLibraryNavigationPolicy` exposes full
   navigation destinations for standard profiles and simplified Home, Libraries,
   Favorites and Account sets for simple and kid profiles, adding Downloads only
-  when validated local copies exist. The toolbar carries Search and Refresh;
-  `MacAppCommands` drives the same shell actions from native menu commands and
-  stays disabled while signed out, during playback or behind a sheet. Search is
+  when validated local copies exist. The toolbar carries the detail Back
+  control and sidebar toggle beside the sidebar edge, with Search, Refresh and
+  surface filter/sort/view actions on the opposite edge. Because AppKit's
+  unified `NSToolbar` keeps SwiftUI semantic placements physically fixed,
+  `MacToolbarLayoutPolicy` maps the groups per layout direction and mirrors
+  item order; in Arabic RTL the Back and sidebar controls sit on the right and
+  primary actions move left. The Back control hides the native duplicate,
+  preserves Cmd-[ and uses the localized label. `MacAppCommands` drives the
+  same shell actions from native menu commands and stays disabled while signed
+  out, during playback or behind a sheet. Search is
   presented from the shell or Cmd-K and keeps its query and results when
   opening a target. `MacArtworkLoader` loads authenticated artwork off the main
   actor, downsamples, caches and retries within the session's account

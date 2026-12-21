@@ -15,6 +15,7 @@ struct MacBrowseStoreView: View {
     @Environment(SessionStore.self) private var sessionStore
     @Environment(\.marinerLayout) private var layout
     @Environment(\.locale) private var locale
+    @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.macBrowseLibraries) private var environmentLibraries
     @State private var store: BrowseStore
     @State private var activeFilter = MacBrowseFilterDraft()
@@ -88,6 +89,41 @@ struct MacBrowseStoreView: View {
         MacLibrarySortPresets.title(for: store.sort, in: strings)
     }
 
+    private var viewToggleButton: some View {
+        MacBrowseToolbarButton(
+            icon: isListView ? "square.grid.2x2" : "list.bullet",
+            label: isListView ? strings.browse.gridView : strings.browse.listView
+        ) {
+            isListView.toggle()
+        }
+    }
+
+    private var filterButton: some View {
+        MacBrowseToolbarButton(
+            icon: hasActiveFilter
+                ? "line.3.horizontal.decrease.circle.fill"
+                : "line.3.horizontal.decrease.circle",
+            label: strings.browse.filters,
+            value: activeFilter.appliedCount > 0
+                ? strings.appliedFilterCount(activeFilter.appliedCount)
+                : "",
+            badgeCount: activeFilter.appliedCount
+        ) {
+            showFilters = true
+        }
+    }
+
+    private var sortButton: some View {
+        MacBrowseToolbarButton(
+            icon: "arrow.up.arrow.down",
+            label: strings.browse.sortTitles,
+            value: sortTitle
+        ) {
+            showSort = true
+        }
+        .disabled(store.isLoading && !store.hasLoaded)
+    }
+
     var body: some View {
         Group {
             switch presentation {
@@ -113,34 +149,15 @@ struct MacBrowseStoreView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(MarinerPalette.background)
         .navigationTitle(surface.title(in: strings))
-        .toolbar {
-            ToolbarItemGroup(placement: .primaryAction) {
-                MacBrowseToolbarButton(
-                    icon: isListView ? "square.grid.2x2" : "list.bullet",
-                    label: isListView ? strings.browse.gridView : strings.browse.listView
-                ) {
-                    isListView.toggle()
-                }
-                MacBrowseToolbarButton(
-                    icon: hasActiveFilter
-                        ? "line.3.horizontal.decrease.circle.fill"
-                        : "line.3.horizontal.decrease.circle",
-                    label: strings.browse.filters,
-                    value: activeFilter.appliedCount > 0
-                        ? strings.appliedFilterCount(activeFilter.appliedCount)
-                        : "",
-                    badgeCount: activeFilter.appliedCount
-                ) {
-                    showFilters = true
-                }
-                MacBrowseToolbarButton(
-                    icon: "arrow.up.arrow.down",
-                    label: strings.browse.sortTitles,
-                    value: sortTitle
-                ) {
-                    showSort = true
-                }
-                .disabled(store.isLoading && !store.hasLoaded)
+        .macPrimaryToolbar {
+            if MacToolbarLayoutPolicy.reversesOrder(layoutDirection: layoutDirection) {
+                sortButton
+                filterButton
+                viewToggleButton
+            } else {
+                viewToggleButton
+                filterButton
+                sortButton
             }
         }
         .task {

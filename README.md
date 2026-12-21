@@ -40,7 +40,7 @@ The first release focuses on watching movies and television. Server administrati
 
 A native macOS 15 app is available in the **MarinerMac** scheme. The current v1-RC candidate is a locally ad hoc signed development build for Nour testing, not a distribution-signed or notarized release. It includes:
 
-- Native sidebar and toolbar shell with a resizable split view, per-destination navigation history, native menu commands for navigation, Search, Refresh, Easy Reading and Help tour replay, and full navigation plus simplified Home, Libraries, Favorites and Account sets for simple and kid profiles.
+- Native sidebar and toolbar shell with a resizable split view, per-destination navigation history, native menu commands for navigation, Search, Refresh, Easy Reading and Help tour replay, mirrored Arabic RTL toolbar placement and Command-[ back navigation, and full navigation plus simplified Home, Libraries, Favorites and Account sets for simple and kid profiles.
 - Sign-in with Keychain session restore, saved server address and cleartext HTTP warning; Account with profile and avatar edits, watch stats, PIN unlock, password change, device management and explicit sign-out confirmation.
 - Hearth Home with authenticated artwork and Port Light fallback; Movies and TV browsing; search with All, Movies, TV and People scopes; recursive AND/OR filters and compound sorting across libraries, Favorites, genres and person credits; People and Activity.
 - Live updates while the window is active for Home, Activity, downloads, watch parties and account devices on servers that support viewer events.

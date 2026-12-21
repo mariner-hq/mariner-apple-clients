@@ -19,6 +19,7 @@ struct MacCollectionDetailView: View {
     @Environment(\.marinerLayout) private var layout
     @Environment(\.locale) private var locale
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.macBrowseLibraries) private var environmentLibraries
     @State private var browse: BrowseStore
     @State private var collectionsStore = CollectionsStore()
@@ -85,6 +86,41 @@ struct MacCollectionDetailView: View {
         MacLibrarySortPresets.title(for: browse.sort, in: strings)
     }
 
+    private var viewToggleButton: some View {
+        MacBrowseToolbarButton(
+            icon: viewMode == .list ? "square.grid.2x2" : "list.bullet",
+            label: viewMode == .list ? strings.browse.gridView : strings.browse.listView
+        ) {
+            viewMode = viewMode.toggled
+        }
+    }
+
+    private var filterButton: some View {
+        MacBrowseToolbarButton(
+            icon: hasActiveFilter
+                ? "line.3.horizontal.decrease.circle.fill"
+                : "line.3.horizontal.decrease.circle",
+            label: strings.browse.filters,
+            value: activeFilter.appliedCount > 0
+                ? strings.appliedFilterCount(activeFilter.appliedCount)
+                : "",
+            badgeCount: activeFilter.appliedCount
+        ) {
+            showFilters = true
+        }
+    }
+
+    private var sortButton: some View {
+        MacBrowseToolbarButton(
+            icon: "arrow.up.arrow.down",
+            label: strings.browse.sortTitles,
+            value: sortTitle
+        ) {
+            showSort = true
+        }
+        .disabled(browse.isLoading && !browse.hasLoaded)
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: layout.density.rowSpacing) {
@@ -100,34 +136,15 @@ struct MacCollectionDetailView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(MarinerPalette.background)
         .navigationTitle(collectionName)
-        .toolbar {
-            ToolbarItemGroup(placement: .primaryAction) {
-                MacBrowseToolbarButton(
-                    icon: viewMode == .list ? "square.grid.2x2" : "list.bullet",
-                    label: viewMode == .list ? strings.browse.gridView : strings.browse.listView
-                ) {
-                    viewMode = viewMode.toggled
-                }
-                MacBrowseToolbarButton(
-                    icon: hasActiveFilter
-                        ? "line.3.horizontal.decrease.circle.fill"
-                        : "line.3.horizontal.decrease.circle",
-                    label: strings.browse.filters,
-                    value: activeFilter.appliedCount > 0
-                        ? strings.appliedFilterCount(activeFilter.appliedCount)
-                        : "",
-                    badgeCount: activeFilter.appliedCount
-                ) {
-                    showFilters = true
-                }
-                MacBrowseToolbarButton(
-                    icon: "arrow.up.arrow.down",
-                    label: strings.browse.sortTitles,
-                    value: sortTitle
-                ) {
-                    showSort = true
-                }
-                .disabled(browse.isLoading && !browse.hasLoaded)
+        .macPrimaryToolbar {
+            if MacToolbarLayoutPolicy.reversesOrder(layoutDirection: layoutDirection) {
+                sortButton
+                filterButton
+                viewToggleButton
+            } else {
+                viewToggleButton
+                filterButton
+                sortButton
             }
         }
         .task {

@@ -341,9 +341,20 @@ struct MacBrowseFilterSortToolbarButtons: View {
     @MarinerStrings private var strings
     let state: MacBrowseFilterSortState
     let store: BrowseStore
+    var reversesOrder = false
 
     @ViewBuilder
     var body: some View {
+        if reversesOrder {
+            sortButton
+            filterButton
+        } else {
+            filterButton
+            sortButton
+        }
+    }
+
+    private var filterButton: some View {
         MacBrowseToolbarButton(
             icon: state.hasActiveFilter
                 ? "line.3.horizontal.decrease.circle.fill"
@@ -356,6 +367,9 @@ struct MacBrowseFilterSortToolbarButtons: View {
         ) {
             state.showFilters = true
         }
+    }
+
+    private var sortButton: some View {
         MacBrowseToolbarButton(
             icon: "arrow.up.arrow.down",
             label: strings.browse.sortTitles,
