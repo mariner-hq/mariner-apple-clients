@@ -182,38 +182,12 @@ private struct MacLibrarySwitcherView: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: MarinerSpacing.sm) {
                 ForEach(libraries) { library in
-                    let selected = library.id == activeId
-                    Button {
+                    MacPillChoiceChip(
+                        title: library.name,
+                        selected: library.id == activeId
+                    ) {
                         onSelect(library)
-                    } label: {
-                        Text(library.name)
-                            .font(MarinerTypography.subheadlineSemibold)
-                            .foregroundStyle(
-                                selected ? MarinerPalette.onPrimary : MarinerPalette.textFoam
-                            )
-                            .fixedSize(horizontal: true, vertical: false)
-                            .padding(.horizontal, MarinerSpacing.lg)
-                            .frame(minHeight: max(44, layout.targets.minimumTargetHeight))
-                            .background(
-                                Capsule().fill(
-                                    selected
-                                        ? MarinerPalette.accent
-                                        : MarinerPalette.surfaceContainerHigh
-                                )
-                            )
-                            .overlay(
-                                Capsule().stroke(
-                                    selected
-                                        ? MarinerPalette.accent
-                                        : MarinerPalette.outlineVariant.opacity(0.6),
-                                    lineWidth: selected
-                                        ? layout.focus.ringWidth
-                                        : layout.focus.borderWidth
-                                )
-                            )
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(selected ? .isSelected : [])
                 }
             }
             .padding(.vertical, 2)

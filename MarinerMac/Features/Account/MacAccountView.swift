@@ -282,6 +282,7 @@ struct MacAccountView: View {
                             .foregroundStyle(MarinerPalette.textMuted)
                             .fixedSize(horizontal: false, vertical: true)
                     }
+                    Spacer(minLength: MarinerSpacing.md)
                 }
             }
             .toggleStyle(.switch)

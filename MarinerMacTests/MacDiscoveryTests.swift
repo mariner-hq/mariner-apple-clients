@@ -1651,3 +1651,79 @@ struct MacDiscoveryRenderingTests {
         #expect(rowAccessible.height >= row.height)
     }
 }
+
+
+@Suite("Mac search people suggestion", .serialized)
+@MainActor
+struct MacSearchPeopleSuggestionTests {
+    @Test("people scope hides media title suggestions while keeping person rows")
+    func peopleScopeSuggestion() async throws {
+        let response = #"{"items":[],"people":[{"id":"p1","name":"Ada Actor","headshot_url":null,"credit_count":5}],"suggestion":"Ada Actor","total":0,"offset":0,"limit":20}"#
+        let stub = MacDiscoveryStubSession { request in
+            if request.url?.path == "/api/v1/search" {
+                return .init(json: response)
+            }
+            return .init(status: 404, json: macDiscoveryNotFoundJSON)
+        }
+        defer { await stub.invalidate() }
+        let (sessionStore, session) = try macDiscoverySession(stub: stub)
+        let strings = AppStrings.english
+        let search = MacSearchState()
+        search.query = "Ada"
+        search.scope = .people
+        let host = MacDiscoveryHost(
+            root: macDiscoveryRoot(
+                MacSearchView(
+                    home: HomeStore(),
+                    session: session,
+                    search: search,
+                    onOpen: { _ in }
+                ),
+                sessionStore: sessionStore
+            ),
+            size: CGSize(width: 920, height: 760)
+        )
+        defer { host.tearDown() }
+        try await macDiscoveryWait("people search row") {
+            host.accessibilitySnapshot().contains(strings.openPerson("Ada Actor"))
+        }
+        let snapshot = host.accessibilitySnapshot()
+        #expect(!snapshot.contains(strings.suggestion("Ada Actor")))
+        #expect(snapshot.contains(strings.openPerson("Ada Actor")))
+    }
+}
+
+@Suite("Mac selection pill chip layout", .serialized)
+@MainActor
+struct MacPillChoiceChipLayoutTests {
+    @Test("selected pill chip shows a checkmark and keeps a 44pt target")
+    func selectedScopeChipGeometry() async throws {
+        func host(selected: Bool) -> MacHostedAXHost<AnyView> {
+            let chip = MacPillChoiceChip(title: "Movies", selected: selected, action: {})
+                .environment(\.locale, Locale(identifier: "en"))
+                .environment(\.layoutDirection, .leftToRight)
+                .environment(\.dynamicTypeSize, .large)
+                .marinerThemeContext(.marinerDark)
+                .frame(width: 240, height: 100)
+                .background(MarinerPalette.background)
+            return MacHostedAXHost(root: AnyView(chip), size: CGSize(width: 240, height: 100))
+        }
+        let selectedHost = host(selected: true)
+        defer { selectedHost.tearDown() }
+        let plainHost = host(selected: false)
+        defer { plainHost.tearDown() }
+        try await macHostedAXWait("selected scope chip") {
+            selectedHost.frame(label: "Movies") != nil
+        }
+        try await macHostedAXWait("unselected scope chip") {
+            plainHost.frame(label: "Movies") != nil
+        }
+        try await selectedHost.settle()
+        try await plainHost.settle()
+        let selectedFrame = try #require(selectedHost.frame(label: "Movies"))
+        let plainFrame = try #require(plainHost.frame(label: "Movies"))
+        #expect(selectedFrame.height >= 44)
+        #expect(plainFrame.height >= 44)
+        #expect(selectedFrame.width > plainFrame.width + 6)
+    }
+}

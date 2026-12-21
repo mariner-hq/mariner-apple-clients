@@ -115,6 +115,7 @@ struct MacBrowseIconButton: View {
 struct MacBrowseChoiceChip: View {
     let title: String
     let selected: Bool
+    var accessibilityLabel: String? = nil
     let action: () -> Void
     @Environment(\.marinerLayout) private var layout
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -156,6 +157,51 @@ struct MacBrowseChoiceChip: View {
                     )
             )
             .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(accessibilityLabel ?? title)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+/// Capsule selection chip shared by search scope tabs and the library
+/// switcher. The selected state adds a checkmark so selection never relies on
+/// the accent fill alone, while keeping a 44pt target and the pill shape.
+struct MacPillChoiceChip: View {
+    let title: String
+    let selected: Bool
+    let action: () -> Void
+    @Environment(\.marinerLayout) private var layout
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                if selected {
+                    Image(systemName: "checkmark")
+                        .font(MarinerTypography.caption2.weight(.bold))
+                        .accessibilityHidden(true)
+                }
+                Text(title)
+                    .font(MarinerTypography.subheadlineSemibold)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+            .foregroundStyle(selected ? MarinerPalette.onPrimary : MarinerPalette.textFoam)
+            .padding(.horizontal, MarinerSpacing.lg)
+            .frame(minHeight: max(44, layout.targets.minimumTargetHeight))
+            .background(
+                Capsule().fill(
+                    selected ? MarinerPalette.accent : MarinerPalette.surfaceContainerHigh
+                )
+            )
+            .overlay(
+                Capsule().stroke(
+                    selected
+                        ? MarinerPalette.accent
+                        : MarinerPalette.outlineVariant.opacity(0.6),
+                    lineWidth: selected ? layout.focus.ringWidth : layout.focus.borderWidth
+                )
+            )
         }
         .buttonStyle(.plain)
         .accessibilityLabel(title)

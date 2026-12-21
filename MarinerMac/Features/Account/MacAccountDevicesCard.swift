@@ -1,6 +1,24 @@
 import MarinerKit
 import SwiftUI
 
+/// Device activity wording for the macOS Account list. The shared helper
+/// prefixes every status with "Last active", which reads "Last active Active
+/// now" for a device seen inside the active window; the Mac list shows the
+/// active status on its own while preserving the shared wording otherwise.
+enum MacAccountDeviceActivity {
+    static func label(
+        for device: UserDevice,
+        strings: AppStrings,
+        now: Date = Date(),
+        locale: Locale = .current
+    ) -> String {
+        if device.isActiveNow(now: now) {
+            return strings.account.activeNow
+        }
+        return device.lastActiveText(strings: strings, now: now, locale: locale)
+    }
+}
+
 /// Device list for the macOS Account destination with rename, merge and
 /// revoke actions through the shared `DevicesStore`. Merge requires explicit
 /// confirmation; every mutation refreshes the authoritative server listing.
@@ -131,7 +149,8 @@ struct MacAccountDevicesCard: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 TimelineView(.periodic(from: .now, by: 30)) { context in
-                    let lastActive = device.lastActiveText(
+                    let lastActive = MacAccountDeviceActivity.label(
+                        for: device,
                         strings: strings,
                         now: context.date,
                         locale: locale

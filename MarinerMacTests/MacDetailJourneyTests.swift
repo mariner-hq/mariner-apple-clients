@@ -477,9 +477,26 @@ func macHostedAXCollectStrings(
 func macHostedAXFind(
     _ element: AXUIElement,
     label: String,
+    role: String? = nil,
     depth: Int = 0
 ) -> AXUIElement? {
     guard depth < 18 else { return nil }
+    if let role,
+       (macHostedAXAttribute(element, kAXRoleAttribute) as? String) != role {
+        if let children = macHostedAXAttribute(element, kAXChildrenAttribute) as? [AXUIElement] {
+            for child in children {
+                if let found = macHostedAXFind(
+                    child,
+                    label: label,
+                    role: role,
+                    depth: depth + 1
+                ) {
+                    return found
+                }
+            }
+        }
+        return nil
+    }
     let attributes = [
         kAXTitleAttribute,
         kAXDescriptionAttribute,
@@ -493,7 +510,12 @@ func macHostedAXFind(
     }
     if let children = macHostedAXAttribute(element, kAXChildrenAttribute) as? [AXUIElement] {
         for child in children {
-            if let found = macHostedAXFind(child, label: label, depth: depth + 1) {
+            if let found = macHostedAXFind(
+                child,
+                label: label,
+                role: role,
+                depth: depth + 1
+            ) {
                 return found
             }
         }
@@ -662,9 +684,9 @@ final class MacHostedAXHost<Content: View> {
         return macHostedAXFrame(window)
     }
 
-    func frame(label: String) -> CGRect? {
+    func frame(label: String, role: String? = nil) -> CGRect? {
         guard let window = applicationWindow(),
-              let element = macHostedAXFind(window, label: label)
+              let element = macHostedAXFind(window, label: label, role: role)
         else { return nil }
         return macHostedAXFrame(element)
     }
