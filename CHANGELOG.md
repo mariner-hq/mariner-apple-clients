@@ -27,7 +27,8 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Mac solo playback shortcuts for mute, Picture in Picture and skip markers.
   Escape exits full screen first. Trickplay previews now share in-flight
   requests across cancellations and report expired sessions.
-- Native Mac downloads with prepared-copy options, device-side saved copies,
+- Native Mac downloads with optional HDR or 10-bit preservation for eligible
+  prepared copies, device-side saved copies,
   cancel, retry and delete, account-scoped offline copies with per-copy resume
   and recovery, and sign-out cleanup retry.
 - Mac server themes, six locales with RTL layout direction, Easy Reading and

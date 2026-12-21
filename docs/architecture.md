@@ -301,7 +301,9 @@ or notarized release. It implements the full native development scope.
   local copy.
 - **Downloads and offline copies.** `SessionStore` exposes one account-scoped
   `DownloadsStore` shared by the shell and player. Item detail opens the
-  prepared-copy options sheet; the Downloads destination separates server
+  prepared-copy options sheet. HDR/10-bit is opt-in and requires advertised
+  support, HDR or high-bit-depth source metadata and an HEVC or AV1 selection.
+  The Downloads destination separates server
   preparation from device availability and offers save, offline play, cancel,
   retry and confirmed delete. Local copies use the shared validated offline
   repository, per-copy resume and sign-out cleanup; a failed local cleanup
