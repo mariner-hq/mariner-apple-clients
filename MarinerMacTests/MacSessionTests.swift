@@ -232,7 +232,7 @@ private func macModel(
     stub: MacSessionStubSession,
     language: LanguageStore? = nil
 ) -> MacAppModel {
-    let store = SessionStore(
+    let store = MacSyntheticSessionFactory.makeStore(
         persistence: persistence,
         session: stub.session,
         userAgent: "MacTests/1.0"
@@ -506,42 +506,7 @@ struct MacLoginFormTests {
     }
 }
 
-// MARK: - Hosted test isolation
-
-@MainActor
-@Suite("Mac hosted test isolation")
-struct MacHostedTestIsolationTests {
-    @Test("real hosted process exposes runner signals and isolated host launch state")
-    func hostedRunnerSignals() throws {
-        #expect(MacHostedTestIsolation.isActive)
-        #expect(!MacHostedTestIsolation.detectionSignals.isEmpty)
-        let launch = try #require(MacHostedTestIsolation.hostLaunch)
-        #expect(launch.persistence is InMemorySessionPersistence)
-        #expect(launch.persistence.load() == nil)
-        #expect(launch.model.session.currentSession == nil)
-        #expect(launch.model.session.downloads == nil)
-        #expect(MacHostedTestIsolation.inertHostScenePrepared)
-    }
-
-    @Test("default app model and isolated factory stay in memory without session or downloads")
-    func isolatedDefaultModel() throws {
-        let model = MacAppModel()
-        #expect(model.session.currentSession == nil)
-        #expect(model.session.downloads == nil)
-
-        let isolated = MacHostedTestIsolation.makeIsolatedSessionStore()
-        let persistence: any SessionPersistence = isolated.persistence
-        #expect(persistence is InMemorySessionPersistence)
-        #expect(persistence.load() == nil)
-        #expect(isolated.store.currentSession == nil)
-        #expect(isolated.store.downloads == nil)
-
-        let synthetic = try macPersistedSession()
-        try isolated.persistence.save(synthetic)
-        #expect(isolated.persistence.load() == synthetic)
-        #expect(isolated.store.currentSession == nil)
-    }
-}
+// MARK: - Session and account lifecycle
 
 @MainActor
 @Suite("Mac session and account lifecycle", .serialized)

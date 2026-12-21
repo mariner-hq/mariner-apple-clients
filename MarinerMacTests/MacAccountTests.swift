@@ -427,7 +427,7 @@ struct MacAccountRig {
                 user: user
             )
         )
-        let session = SessionStore(
+        let session = MacSyntheticSessionFactory.makeStore(
             persistence: persistence,
             session: stub.session,
             userAgent: "MacTests/1.0"

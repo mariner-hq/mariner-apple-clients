@@ -184,7 +184,10 @@ private func macCollectionTestSession(
         deviceToken: "device-1",
         user: macCollectionTestUser()
     ))
-    let store = SessionStore(persistence: persistence, session: stub.session)
+    let store = MacSyntheticSessionFactory.makeStore(
+        persistence: persistence,
+        session: stub.session
+    )
     let session = try #require(store.currentSession)
     return (store, session)
 }

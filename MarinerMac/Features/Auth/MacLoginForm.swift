@@ -8,10 +8,19 @@ struct MacLoginForm: Equatable, Sendable {
     var username: String
     var password: String
 
-    init(restoredAddress: String? = ServerAddress.restoreLastAddress()) {
+    init(restoredAddress: String? = MacLoginForm.restoredAddressForLaunch()) {
         serverAddress = restoredAddress ?? ""
         username = ""
         password = ""
+    }
+
+    /// Restores the saved server address for normal launches. Hosted test
+    /// views start empty so they never read or rewrite the real defaults store.
+    static func restoredAddressForLaunch() -> String? {
+        #if DEBUG
+        if MacHostedTestRunner.isActive { return nil }
+        #endif
+        return ServerAddress.restoreLastAddress()
     }
 
     var canSubmit: Bool {

@@ -643,7 +643,7 @@ private func macDetailSession(
             user: user
         )
     )
-    let store = SessionStore(
+    let store = MacSyntheticSessionFactory.makeStore(
         persistence: persistence,
         session: stub.session,
         userAgent: "MacDetailTests/1.0"

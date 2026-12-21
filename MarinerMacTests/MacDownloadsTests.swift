@@ -705,8 +705,14 @@ struct MacDownloadsSessionTests {
         let secondPersistence = InMemorySessionPersistence(
             initial: macDownloadsPersistedSession(baseURL: baseURL, token: "token-2", userID: "u2")
         )
-        let first = SessionStore(persistence: firstPersistence, session: stub.session)
-        let second = SessionStore(persistence: secondPersistence, session: stub.session)
+        let first = MacSyntheticSessionFactory.makeStore(
+            persistence: firstPersistence,
+            session: stub.session
+        )
+        let second = MacSyntheticSessionFactory.makeStore(
+            persistence: secondPersistence,
+            session: stub.session
+        )
         let firstDownloads = try #require(first.downloads)
         let secondDownloads = try #require(second.downloads)
         #expect(firstDownloads.directory != secondDownloads.directory)
@@ -737,7 +743,10 @@ struct MacDownloadsSessionTests {
         let persistence = InMemorySessionPersistence(
             initial: macDownloadsPersistedSession(baseURL: baseURL)
         )
-        let sessionStore = SessionStore(persistence: persistence, session: stub.session)
+        let sessionStore = MacSyntheticSessionFactory.makeStore(
+            persistence: persistence,
+            session: stub.session
+        )
         let active = try #require(sessionStore.currentSession)
         let temp = macDownloadsTemporaryDirectory()
         defer { try? FileManager.default.removeItem(at: temp) }
@@ -767,7 +776,10 @@ struct MacDownloadsSessionTests {
         let optionsPersistence = InMemorySessionPersistence(
             initial: macDownloadsPersistedSession(baseURL: baseURL, token: "token-2", userID: "u2")
         )
-        let optionsSession = SessionStore(persistence: optionsPersistence, session: stub.session)
+        let optionsSession = MacSyntheticSessionFactory.makeStore(
+            persistence: optionsPersistence,
+            session: stub.session
+        )
         let optionsActive = try #require(optionsSession.currentSession)
         #expect(MacDownloadsAuthorization.routeOptionsExpiry(
             authExpired: true,
