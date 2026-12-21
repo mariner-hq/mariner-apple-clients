@@ -27,6 +27,9 @@ by the gap IDs in section 11.
 - **G3, implemented:** `MacRelatedTitlesSection` adds keyboard-focusable
   recommendations to eligible item, show and season details. Hosted tests
   exercise navigation, empty results, retry, authenticated artwork and expiry.
+- **G4, implemented:** `MacGenreBrowseView` and `MacPersonDetailView` share
+  recursive filters, active chips and compound sorting. Hosted tests cover
+  scope preservation, pagination, reset and session expiry.
 - **G5, prepared downloads only:** `MacDownloadOptionsDraft` and
   `MacDownloadOptionsView` offer HDR or 10-bit when the server, source and
   selected codec qualify. The default is off. This does not add an HDR

@@ -20,6 +20,8 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   discovery and account devices, with download polling available on older servers.
 - Mac detail pages show related titles and let viewers search, preview,
   download and remove subtitles on eligible videos.
+- Mac genre and person credit listings now support recursive filters and
+  multi-key sorting. Search and filter sheets fit narrower Easy Reading windows.
 - Mac poster grids release offscreen artwork and use smaller decoded images
   for list thumbnails and standard poster cards.
 - Native Mac solo playback integrated over the shared `MarinerKit` engine:

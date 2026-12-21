@@ -182,7 +182,7 @@ struct MacDetailRelatedTitlesTests {
         let posterKey = MacArtworkKey(
             namespace: session.client.cacheNamespace,
             path: "/poster-m2.jpg",
-            rendition: .card
+            rendition: .poster
         )
         try await macHostedAXWait("authenticated related poster decoded") {
             loader.cachedImage(for: posterKey) != nil
