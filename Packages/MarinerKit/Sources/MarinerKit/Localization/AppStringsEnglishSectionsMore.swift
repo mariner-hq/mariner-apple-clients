@@ -357,8 +357,6 @@ extension AppStrings {
         playbackModeFormat: "Playback mode: %@",
         seek: "Seek",
         closePlayer: "Close player",
-        minimizePlayer: "Minimize player",
-        expandPlayer: "Expand player",
         goBack10: "Go back 10 seconds",
         goForward10: "Go forward 10 seconds",
         playbackFailed: "Playback failed.",

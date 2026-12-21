@@ -357,8 +357,6 @@ extension AppStrings {
         playbackModeFormat: "وضع التشغيل: %@",
         seek: "الموضع",
         closePlayer: "إغلاق المشغّل",
-        minimizePlayer: "تصغير المشغّل",
-        expandPlayer: "توسيع المشغّل",
         goBack10: "الرجوع 10 ثوانٍ",
         goForward10: "التقدّم 10 ثوانٍ",
         playbackFailed: "فشل التشغيل.",

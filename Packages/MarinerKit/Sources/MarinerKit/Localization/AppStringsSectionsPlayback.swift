@@ -276,8 +276,6 @@ extension AppStrings {
         public let playbackModeFormat: String
         public let seek: String
         public let closePlayer: String
-        public let minimizePlayer: String
-        public let expandPlayer: String
         public let goBack10: String
         public let goForward10: String
         public let playbackFailed: String

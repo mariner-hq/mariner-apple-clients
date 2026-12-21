@@ -357,8 +357,6 @@ extension AppStrings {
         playbackModeFormat: "Mode de lecture : %@",
         seek: "Position",
         closePlayer: "Fermer le lecteur",
-        minimizePlayer: "Réduire le lecteur",
-        expandPlayer: "Agrandir le lecteur",
         goBack10: "Reculer de 10 secondes",
         goForward10: "Avancer de 10 secondes",
         playbackFailed: "La lecture a échoué.",
