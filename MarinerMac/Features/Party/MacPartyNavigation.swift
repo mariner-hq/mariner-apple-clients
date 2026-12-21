@@ -34,6 +34,12 @@ final class MacPartyRoute {
         lobbyPartyId = nil
     }
 
+    /// Ignores a delayed leave completion from a lobby that is no longer open.
+    func closeLobby(id: String) {
+        guard lobbyPartyId == id else { return }
+        lobbyPartyId = nil
+    }
+
     func presentLive(_ id: String) {
         guard let id = id.trimmedNonEmpty, lobbyPartyId == id else { return }
         livePartyId = id

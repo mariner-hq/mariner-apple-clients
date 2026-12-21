@@ -549,7 +549,7 @@ struct MacPartyLivePlayerView: View {
         isLeaving = true
         retryTask?.cancel()
         retryTask = nil
-        guard model.beginLeaveAndTearDown() != nil else { return }
+        _ = model.beginLeaveAndTearDown()
         onClose()
     }
 }

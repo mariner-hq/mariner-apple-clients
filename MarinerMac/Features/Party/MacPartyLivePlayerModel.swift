@@ -67,6 +67,7 @@ final class MacPartyLivePlayerModel {
     @ObservationIgnored private var streamID: UUID?
     @ObservationIgnored private var viewerId: String?
     @ObservationIgnored private var attachmentTask: Task<Void, Never>?
+    @ObservationIgnored private var initialAttachTask: Task<Void, Error>?
     @ObservationIgnored private var seekTask: Task<Void, Never>?
     @ObservationIgnored private var subtitleTask: Task<Void, Never>?
     @ObservationIgnored private var burnTimeoutTask: Task<Void, Never>?
@@ -164,10 +165,28 @@ final class MacPartyLivePlayerModel {
             }
             configureSystemIntegration()
             startSubtitleDiscovery(itemId: fetched.itemId)
-            // Room snapshots must stay authoritative while the initial
-            // playlist is still warming up.
+            // Room snapshots stay authoritative while the playlist warms up.
             startStream()
-            try await attach(session: session, transport: transport, duration: fetched.durationSeconds)
+            let attachTask = Task { [engine] in
+                try await engine.attachParty(
+                    session: session,
+                    transport: transport,
+                    duration: fetched.durationSeconds,
+                    volume: nil
+                )
+            }
+            initialAttachTask = attachTask
+            do {
+                try await withTaskCancellationHandler {
+                    try await attachTask.value
+                } onCancel: {
+                    attachTask.cancel()
+                }
+            } catch {
+                if generation == self.generation { initialAttachTask = nil }
+                throw error
+            }
+            if generation == self.generation { initialAttachTask = nil }
             guard isCurrent(generation) else {
                 stopCancelledLoad(generation: generation)
                 return
@@ -176,9 +195,7 @@ final class MacPartyLivePlayerModel {
             stopCancelledLoad(generation: generation)
         } catch {
             guard isCurrent(generation) else { return }
-            // A failed attach is terminal until Retry: stop the room stream
-            // and system integration so later transport snapshots cannot
-            // re-attach or revive playback behind the failed state.
+            // Failed attach is terminal until Retry; later snapshots stay inert.
             stopStream()
             systemIntegration?.stop()
             engine.fail(error)
@@ -186,8 +203,7 @@ final class MacPartyLivePlayerModel {
     }
 
     private func stopCancelledLoad(generation: Int) {
-        // A cancelled load owns no live room; stop any local stream and system
-        // integration it started unless a replacement or teardown already did.
+        // A cancelled load owns no live room unless a replacement or teardown did.
         guard generation == self.generation else { return }
         stopStream()
         systemIntegration?.stop()
@@ -434,21 +450,6 @@ final class MacPartyLivePlayerModel {
         systemIntegration?.stop()
     }
 
-    // MARK: - Session attachment
-
-    private func attach(
-        session: PartySessionInfo,
-        transport: PartyTransport,
-        duration: Double
-    ) async throws {
-        try await engine.attachParty(
-            session: session,
-            transport: transport,
-            duration: duration,
-            volume: nil
-        )
-    }
-
     private func isCurrent(_ generation: Int) -> Bool {
         self.generation == generation && !Task.isCancelled && !engine.isTornDown && !leftParty
     }
@@ -472,6 +473,8 @@ final class MacPartyLivePlayerModel {
         streamID = nil
         attachmentTask?.cancel()
         attachmentTask = nil
+        initialAttachTask?.cancel()
+        initialAttachTask = nil
         seekTask?.cancel()
         seekTask = nil
         streamTask?.cancel()
@@ -686,10 +689,11 @@ final class MacPartyLivePlayerModel {
                 guard let self, !Task.isCancelled,
                       self.detail?.transport?.session?.sessionId == session.sessionId else { return }
                 do {
-                    try await self.attach(
+                    try await self.engine.attachParty(
                         session: session,
                         transport: transport,
-                        duration: duration
+                        duration: duration,
+                        volume: nil
                     )
                 } catch {
                     guard !Task.isCancelled, !(error is CancellationError) else { return }

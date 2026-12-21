@@ -630,4 +630,86 @@ struct MacPartyLobbyTests {
         #expect(snapshot.contains(strings.party.everyoneReady) == false)
         #expect(snapshot.contains(strings.partySeatsReady(1, 2)))
     }
+
+    @Test("a delayed lobby leave cannot close a different room opened later")
+    func delayedLeaveCannotCloseLaterRoom() async throws {
+        let log = MacPartyRequestLog()
+        let gate = MacPartyLobbyReloadGate()
+        let p1Detail = try macPartyDetailJSON(
+            id: "p1",
+            itemTitle: "Arrival",
+            state: "lobby",
+            seats: [
+                macPartySeatObject(userId: "u-host", displayName: "Nora"),
+                macPartySeatObject(
+                    userId: "u1",
+                    displayName: "Ada",
+                    ready: false,
+                    connected: true
+                ),
+            ],
+            transport: nil
+        )
+        let p2Detail = try macPartyDetailJSON(
+            id: "p2",
+            itemId: "m2",
+            itemTitle: "Dune",
+            state: "lobby",
+            seats: [macPartySeatObject(userId: "u-host", displayName: "Nora")],
+            transport: nil
+        )
+        let stub = MacPartyStubSession { request in
+            log.append(request)
+            let path = request.url?.path ?? ""
+            let method = request.httpMethod ?? "GET"
+            switch (method, path) {
+            case ("GET", "/api/v1/parties/p1"):
+                return .init(json: p1Detail)
+            case ("GET", "/api/v1/parties/p2"):
+                return .init(json: p2Detail)
+            case ("GET", "/api/v1/parties/p1/events"), ("GET", "/api/v1/parties/p2/events"):
+                return .init(text: "")
+            case ("POST", "/api/v1/parties/p1/leave"):
+                gate.markWaiting()
+                gate.waitForRelease()
+                return .init(status: 204)
+            default:
+                return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+            }
+        }
+        defer { gate.releaseBlocked() }
+        defer { await stub.invalidate() }
+        let (sessionStore, session) = try macPartyMakeSession(stub: stub)
+        let route = MacPartyRoute()
+        route.openLobby("p1")
+        let host = MacPartyHost(
+            root: macPartyHubRoot(session: session, sessionStore: sessionStore, route: route),
+            size: hostSize
+        )
+        defer { host.tearDown() }
+        let strings = AppStrings.forLocale(.en)
+
+        try await macPartyWait("first lobby loaded for leave") {
+            log.count(path: "/api/v1/parties/p1") == 1
+                && host.accessibilitySnapshot().contains(strings.party.leave)
+        }
+        try await host.settle()
+        #expect(host.press(label: strings.party.leave))
+        try await macPartyWait("delayed leave request in flight") {
+            log.count(path: "/api/v1/parties/p1/leave", method: "POST") == 1
+                && gate.hasWaitingRequest
+        }
+        route.closeLobby()
+        route.openLobby("p2")
+        try await macPartyWait("second lobby opened before first leave completes") {
+            log.count(path: "/api/v1/parties/p2") == 1
+                && host.accessibilitySnapshot().contains("Dune")
+        }
+        gate.releaseBlocked()
+        try await Task.sleep(for: .milliseconds(180))
+        #expect(route.lobbyPartyId == "p2")
+        #expect(route.livePartyId == nil)
+        #expect(host.accessibilitySnapshot().contains("Dune"))
+        #expect(log.count(path: "/api/v1/parties/p1/leave", method: "POST") == 1)
+    }
 }

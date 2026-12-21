@@ -38,6 +38,11 @@ struct MacPartyPolicyTests {
         #expect(route.lobbyPartyId == nil)
 
         route.openLobby("p1")
+        route.closeLobby(id: "p2")
+        #expect(route.lobbyPartyId == "p1")
+        route.closeLobby(id: "p1")
+        #expect(route.lobbyPartyId == nil)
+        route.openLobby("p1")
         route.presentLive("p1")
         route.openLobby("p2")
         #expect(route.livePartyId == nil)
