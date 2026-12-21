@@ -429,7 +429,11 @@ extension AppStrings {
         subtitleCueLoading: "جارٍ تحميل مسار الترجمة...",
         subtitleCueFailed: "تعذّر تحميل مسار الترجمة هذا.",
         subtitleUnsupportedGroup: "ترجمات غير مدعومة",
-        subtitleUnsupportedHint: "لا يمكن عرض صيغة الترجمة هذه في المشغّل."
+        subtitleUnsupportedHint: "لا يمكن عرض صيغة الترجمة هذه في المشغّل.",
+        volume: "مستوى الصوت",
+        enterFullScreen: "الدخول إلى ملء الشاشة",
+        exitFullScreen: "الخروج من ملء الشاشة",
+        exitPictureInPicture: "الخروج من صورة داخل صورة"
     )
 
     static let arabicErrors = Errors(

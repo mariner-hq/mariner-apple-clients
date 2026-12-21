@@ -3781,6 +3781,22 @@
               [
                 "subtitleUnsupportedHint",
                 "This subtitle format cannot be shown in the player."
+              ],
+              [
+                "volume",
+                "Volume"
+              ],
+              [
+                "enterFullScreen",
+                "Enter full screen"
+              ],
+              [
+                "exitFullScreen",
+                "Exit full screen"
+              ],
+              [
+                "exitPictureInPicture",
+                "Exit Picture in Picture"
               ]
             ]
           }
@@ -7876,6 +7892,22 @@
               [
                 "subtitleUnsupportedHint",
                 "Ce format de sous-titres ne peut pas être affiché dans le lecteur."
+              ],
+              [
+                "volume",
+                "Volume"
+              ],
+              [
+                "enterFullScreen",
+                "Passer en plein écran"
+              ],
+              [
+                "exitFullScreen",
+                "Quitter le plein écran"
+              ],
+              [
+                "exitPictureInPicture",
+                "Quitter l'image dans l'image"
               ]
             ]
           }
@@ -11971,6 +12003,22 @@
               [
                 "subtitleUnsupportedHint",
                 "Dieses Untertitelformat kann im Player nicht angezeigt werden."
+              ],
+              [
+                "volume",
+                "Lautstärke"
+              ],
+              [
+                "enterFullScreen",
+                "Vollbild ein"
+              ],
+              [
+                "exitFullScreen",
+                "Vollbild aus"
+              ],
+              [
+                "exitPictureInPicture",
+                "Bild-in-Bild beenden"
               ]
             ]
           }
@@ -16066,6 +16114,22 @@
               [
                 "subtitleUnsupportedHint",
                 "لا يمكن عرض صيغة الترجمة هذه في المشغّل."
+              ],
+              [
+                "volume",
+                "مستوى الصوت"
+              ],
+              [
+                "enterFullScreen",
+                "الدخول إلى ملء الشاشة"
+              ],
+              [
+                "exitFullScreen",
+                "الخروج من ملء الشاشة"
+              ],
+              [
+                "exitPictureInPicture",
+                "الخروج من صورة داخل صورة"
               ]
             ]
           }
@@ -20161,6 +20225,22 @@
               [
                 "subtitleUnsupportedHint",
                 "Este formato de subtítulos no se puede mostrar en el reproductor."
+              ],
+              [
+                "volume",
+                "Volumen"
+              ],
+              [
+                "enterFullScreen",
+                "Entrar en pantalla completa"
+              ],
+              [
+                "exitFullScreen",
+                "Salir de pantalla completa"
+              ],
+              [
+                "exitPictureInPicture",
+                "Salir de imagen en imagen"
               ]
             ]
           }
@@ -24256,6 +24336,22 @@
               [
                 "subtitleUnsupportedHint",
                 "Este formato de legenda não pode ser exibido no player."
+              ],
+              [
+                "volume",
+                "Volume"
+              ],
+              [
+                "enterFullScreen",
+                "Entrar em tela cheia"
+              ],
+              [
+                "exitFullScreen",
+                "Sair da tela cheia"
+              ],
+              [
+                "exitPictureInPicture",
+                "Sair do Picture in Picture"
               ]
             ]
           }

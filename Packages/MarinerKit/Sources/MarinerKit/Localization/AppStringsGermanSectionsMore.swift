@@ -429,7 +429,11 @@ extension AppStrings {
         subtitleCueLoading: "Untertitelspur wird geladen...",
         subtitleCueFailed: "Diese Untertitelspur konnte nicht geladen werden.",
         subtitleUnsupportedGroup: "Nicht unterstützte Untertitel",
-        subtitleUnsupportedHint: "Dieses Untertitelformat kann im Player nicht angezeigt werden."
+        subtitleUnsupportedHint: "Dieses Untertitelformat kann im Player nicht angezeigt werden.",
+        volume: "Lautstärke",
+        enterFullScreen: "Vollbild ein",
+        exitFullScreen: "Vollbild aus",
+        exitPictureInPicture: "Bild-in-Bild beenden"
     )
 
     static let germanErrors = Errors(

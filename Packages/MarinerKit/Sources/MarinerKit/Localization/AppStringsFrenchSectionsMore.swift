@@ -429,7 +429,11 @@ extension AppStrings {
         subtitleCueLoading: "Chargement de la piste de sous-titres...",
         subtitleCueFailed: "Impossible de charger cette piste de sous-titres.",
         subtitleUnsupportedGroup: "Sous-titres non pris en charge",
-        subtitleUnsupportedHint: "Ce format de sous-titres ne peut pas être affiché dans le lecteur."
+        subtitleUnsupportedHint: "Ce format de sous-titres ne peut pas être affiché dans le lecteur.",
+        volume: "Volume",
+        enterFullScreen: "Passer en plein écran",
+        exitFullScreen: "Quitter le plein écran",
+        exitPictureInPicture: "Quitter l'image dans l'image"
     )
 
     static let frenchErrors = Errors(

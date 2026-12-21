@@ -429,7 +429,11 @@ extension AppStrings {
         subtitleCueLoading: "Cargando pista de subtítulos...",
         subtitleCueFailed: "No se ha podido cargar esta pista de subtítulos.",
         subtitleUnsupportedGroup: "Subtítulos no compatibles",
-        subtitleUnsupportedHint: "Este formato de subtítulos no se puede mostrar en el reproductor."
+        subtitleUnsupportedHint: "Este formato de subtítulos no se puede mostrar en el reproductor.",
+        volume: "Volumen",
+        enterFullScreen: "Entrar en pantalla completa",
+        exitFullScreen: "Salir de pantalla completa",
+        exitPictureInPicture: "Salir de imagen en imagen"
     )
 
     static let spanishErrors = Errors(
