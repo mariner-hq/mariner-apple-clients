@@ -20,6 +20,7 @@ struct MacPartyHubView: View {
                     onBack: { route.closeLobby() },
                     onWatchLive: { route.presentLive(partyId) }
                 )
+                .id(partyId)
             } else {
                 MacPartiesView(
                     session: session,

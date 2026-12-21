@@ -63,14 +63,21 @@ final class MacPlayerRoute {
     }
 
     func dismiss() {
+        let current = presentation
         presentation = nil
+        current?.windowController.finish()
     }
 
     func reset() {
+        let current = presentation
         presentation = nil
+        current?.windowController.finish()
     }
 
     private func present(_ request: MacPlayerRequest, sessionID: UUID?) {
+        // Restore any previous window chrome before capturing the next
+        // presentation, even if its view never got a chance to disappear.
+        presentation?.windowController.finish()
         let controller = MacPlayerWindowController()
         controller.captureFromKeyWindow()
         presentation = MacPlayerPresentation(

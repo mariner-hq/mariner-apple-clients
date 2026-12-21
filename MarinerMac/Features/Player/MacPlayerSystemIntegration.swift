@@ -184,6 +184,7 @@ final class MacPlayerSystemIntegration {
     private var remoteCommandTargets: [(MPRemoteCommand, Any)] = []
     private var generation = 0
     private var active = false
+    var isRunning: Bool { active }
     private var onPlay: @MainActor () async -> Void = {}
     private var onPause: @MainActor () async -> Void = {}
     private var onToggle: @MainActor () async -> Void = {}

@@ -16,6 +16,7 @@ struct MacPartyLobbyView: View {
     @State private var store = PartiesStore()
     @State private var showJoinLiveConfirm = false
     @State private var membershipLost = false
+    @State private var reloadTask: Task<Void, Never>?
 
     private var presentation: MacPartyLobbyPresentation {
         MacPartyLobbyPresentation(
@@ -82,6 +83,8 @@ struct MacPartyLobbyView: View {
             }
         }
         .onDisappear {
+            reloadTask?.cancel()
+            reloadTask = nil
             store.stopStream()
         }
         .sheet(isPresented: $showJoinLiveConfirm) {
@@ -188,7 +191,8 @@ struct MacPartyLobbyView: View {
 
     private func reload() {
         guard sessionStore.isCurrent(session.client) else { return }
-        Task {
+        reloadTask?.cancel()
+        reloadTask = Task {
             await store.loadDetail(id: partyId, client: session.client)
             guard !Task.isCancelled, sessionStore.isCurrent(session.client) else { return }
             syncStream()

@@ -28,6 +28,17 @@ extension MacPlayerModel {
         updateSystemNowPlaying()
     }
 
+    /// Clears Now Playing metadata and remote commands once a session enters
+    /// a terminal phase, while loading and ready keep the integration active.
+    func phaseDidChange(_ phase: Phase) {
+        switch phase {
+        case .failed, .unavailable:
+            systemIntegration?.stop()
+        case .idle, .loading, .ready:
+            break
+        }
+    }
+
     func updateSystemNowPlaying() {
         systemIntegration?.updateNowPlaying(
             title: item?.displayTitle,

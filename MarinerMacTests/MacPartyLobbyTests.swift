@@ -4,6 +4,36 @@ import SwiftUI
 import Testing
 @testable import MarinerMac
 
+private final class MacPartyLobbyReloadGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private let release = DispatchSemaphore(value: 0)
+    private var attempts = 0
+    private var waiting = false
+
+    func nextAttempt() -> Int {
+        lock.withLock {
+            attempts += 1
+            return attempts
+        }
+    }
+
+    func markWaiting() {
+        lock.withLock { waiting = true }
+    }
+
+    var hasWaitingRequest: Bool {
+        lock.withLock { waiting }
+    }
+
+    func waitForRelease() {
+        _ = release.wait(timeout: .now() + 3)
+    }
+
+    func releaseBlocked() {
+        release.signal()
+    }
+}
+
 private final class MacPartyLobbyServerState: @unchecked Sendable {
     private let lock = NSLock()
     private var stage = "open"
@@ -231,6 +261,118 @@ struct MacPartyLobbyTests {
         let startIndex = try #require(paths.firstIndex(of: "POST /api/v1/parties/p1/start"))
         let leaveIndex = try #require(paths.firstIndex(of: "POST /api/v1/parties/p1/leave"))
         #expect(joinIndex < readyIndex && readyIndex < startIndex && startIndex < leaveIndex)
+    }
+
+    @Test("switching rooms replaces lobby state instead of retaining stale detail")
+    func directRoomSwitchUsesFreshState() async throws {
+        let log = MacPartyRequestLog()
+        let firstDetail = try macPartyDetailJSON(
+            id: "p1",
+            itemId: "m1",
+            itemTitle: "Arrival",
+            state: "lobby",
+            seats: [macPartySeatObject(userId: "u-host", displayName: "Nora")]
+        )
+        let stub = MacPartyStubSession { request in
+            log.append(request)
+            let path = request.url?.path ?? ""
+            if path == "/api/v1/parties/p1" { return .init(json: firstDetail) }
+            if path == "/api/v1/parties/p2" {
+                return .init(status: 422, json: #"{"code":"invalid","message":"Party unavailable"}"#)
+            }
+            return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+        }
+        defer { await stub.invalidate() }
+        let (sessionStore, session) = try macPartyMakeSession(stub: stub)
+        let route = MacPartyRoute()
+        route.openLobby("p1")
+        let host = MacPartyHost(
+            root: macPartyHubRoot(session: session, sessionStore: sessionStore, route: route),
+            size: hostSize
+        )
+        defer { host.tearDown() }
+        let strings = AppStrings.forLocale(.en)
+
+        try await macPartyWait("first lobby loaded") {
+            log.count(path: "/api/v1/parties/p1") == 1
+                && host.accessibilitySnapshot().contains("Arrival")
+        }
+        route.openLobby("p2")
+        try await macPartyWait("second room load failed cleanly") {
+            log.count(path: "/api/v1/parties/p2") == 1
+                && host.accessibilitySnapshot().contains(strings.party.couldNotLoad)
+        }
+        try await host.settle()
+        let snapshot = host.accessibilitySnapshot()
+        #expect(snapshot.contains(strings.party.couldNotLoad))
+        #expect(snapshot.contains("Party unavailable"))
+        #expect(!snapshot.contains("Arrival"))
+    }
+
+    @Test("leaving a lobby while retrying cancels the reload and never arms a stream")
+    func leavingDuringReloadCancelsStream() async throws {
+        let log = MacPartyRequestLog()
+        let gate = MacPartyLobbyReloadGate()
+        defer { gate.releaseBlocked() }
+        let joinedDetail = try macPartyDetailJSON(
+            id: "p1",
+            itemTitle: "Arrival",
+            state: "lobby",
+            seats: [
+                macPartySeatObject(userId: "u-host", displayName: "Nora"),
+                macPartySeatObject(
+                    userId: "u1",
+                    displayName: "Ada",
+                    ready: false,
+                    connected: true
+                ),
+            ]
+        )
+        let stub = MacPartyStubSession { request in
+            log.append(request)
+            let path = request.url?.path ?? ""
+            let method = request.httpMethod ?? "GET"
+            switch (method, path) {
+            case ("GET", "/api/v1/parties"):
+                return .init(json: "[]")
+            case ("GET", "/api/v1/parties/p1"):
+                if gate.nextAttempt() == 1 {
+                    return .init(status: 422, json: #"{"code":"invalid","message":"Party unavailable"}"#)
+                }
+                gate.markWaiting()
+                gate.waitForRelease()
+                return .init(json: joinedDetail)
+            case ("GET", "/api/v1/parties/p1/events"):
+                return .init(text: "")
+            default:
+                return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+            }
+        }
+        defer { await stub.invalidate() }
+        let (sessionStore, session) = try macPartyMakeSession(stub: stub)
+        let route = MacPartyRoute()
+        route.openLobby("p1")
+        let host = MacPartyHost(
+            root: macPartyHubRoot(session: session, sessionStore: sessionStore, route: route),
+            size: hostSize
+        )
+        defer { host.tearDown() }
+        let strings = AppStrings.forLocale(.en)
+
+        try await macPartyWait("failed lobby offers retry") {
+            log.count(path: "/api/v1/parties/p1") == 1
+                && host.accessibilitySnapshot().contains(strings.common.tryAgain)
+        }
+        try await host.settle()
+        #expect(host.press(label: strings.common.tryAgain))
+        try await macPartyWait("retry request in flight") {
+            log.count(path: "/api/v1/parties/p1") == 2 && gate.hasWaitingRequest
+        }
+        route.closeLobby()
+        try await host.settle()
+        gate.releaseBlocked()
+        try await Task.sleep(for: .milliseconds(180))
+        #expect(log.count(path: "/api/v1/parties/p1/events") == 0)
     }
 
     @Test("joining a live room keeps the confirmation open through a failed attempt and retries")
