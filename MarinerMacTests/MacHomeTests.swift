@@ -211,6 +211,69 @@ private actor ArtworkGate {
     }
 }
 
+private actor ArtworkDecodeGate {
+    private let entries: AsyncStream<String>.Continuation
+    private var waiters: [String: CheckedContinuation<Void, Never>] = [:]
+    private var active = 0
+    private var peak = 0
+    private var released = false
+
+    init(entries: AsyncStream<String>.Continuation) {
+        self.entries = entries
+    }
+
+    func enter(_ name: String) async {
+        active += 1
+        peak = max(peak, active)
+        entries.yield(name)
+        if !released {
+            await withCheckedContinuation { continuation in
+                if released {
+                    continuation.resume()
+                } else {
+                    waiters[name] = continuation
+                }
+            }
+        }
+        active -= 1
+    }
+
+    func releaseAll() {
+        released = true
+        let pending = waiters
+        waiters.removeAll()
+        for continuation in pending.values {
+            continuation.resume()
+        }
+    }
+
+    var peakConcurrency: Int { peak }
+}
+
+private struct GatedArtworkDecoder: MacArtworkDecoding {
+    let gate: ArtworkDecodeGate
+    let inner: MacArtworkDecoder
+
+    func decode(_ data: Data, rendition: MacArtworkRendition) async -> MacDecodedArtwork? {
+        await gate.enter(UUID().uuidString)
+        return await inner.decode(data, rendition: rendition)
+    }
+}
+
+private struct MacHomeRailProbeItem: Identifiable {
+    let id: Int
+}
+
+private struct MacHomeRailProbeLabel: View {
+    let index: Int
+    @Environment(\.macHomeArtworkActive) private var isActive
+
+    var body: some View {
+        Text(isActive ? "rail-\(index)-near" : "rail-\(index)-far")
+            .frame(width: 120, height: 220)
+    }
+}
+
 private final class MacArtworkURLProtocol: URLProtocol {
     private final class State: @unchecked Sendable {
         private let lock = NSLock()
@@ -676,6 +739,23 @@ struct MacHomeTests {
         #expect(standard.targetHeight == 44)
         #expect(standard.spotlightTextMaxWidth <= standard.contentWidth)
         #expect(abs(standard.cardAspectRatio - 2.0 / 3.0) < 0.0001)
+        #expect(!standard.stacksTogether)
+        #expect(
+            MacHomeLayoutMetrics.togetherColumnWidthRange.contains(standard.togetherColumnWidth)
+        )
+        #expect(standard.togetherColumnWidth == 320)
+
+        let midWide = MacHomeLayoutMetrics(
+            viewport: CGSize(width: 1000, height: 900),
+            layout: MarinerThemeLayout(),
+            typeSize: .large
+        )
+        #expect(midWide.contentWidth == 960)
+        #expect(!midWide.stacksTogether)
+        #expect(
+            MacHomeLayoutMetrics.togetherColumnWidthRange.contains(midWide.togetherColumnWidth)
+        )
+        #expect(midWide.togetherColumnWidth < standard.togetherColumnWidth)
 
         let narrow = MacHomeLayoutMetrics(
             viewport: CGSize(width: 800, height: 900),
@@ -685,6 +765,10 @@ struct MacHomeTests {
         #expect(narrow.contentWidth == 760)
         #expect(narrow.stageArtHeight < standard.stageArtHeight)
         #expect(!narrow.stacksSpotlight)
+        #expect(narrow.stacksTogether)
+        #expect(
+            MacHomeLayoutMetrics.togetherColumnWidthRange.contains(narrow.togetherColumnWidth)
+        )
 
         let narrowWindow = MacHomeLayoutMetrics(
             viewport: CGSize(width: 600, height: 900),
@@ -693,6 +777,7 @@ struct MacHomeTests {
         )
         #expect(narrowWindow.contentWidth == 560)
         #expect(narrowWindow.stacksSpotlight)
+        #expect(narrowWindow.stacksTogether)
 
         let short = MacHomeLayoutMetrics(
             viewport: CGSize(width: 2000, height: 450),
@@ -708,6 +793,7 @@ struct MacHomeTests {
         )
         #expect(largeType.isAccessibilityType)
         #expect(largeType.stacksSpotlight)
+        #expect(largeType.stacksTogether)
         #expect(largeType.stageArtHeight >= standard.stageArtHeight)
         #expect(largeType.cardWidth > standard.cardWidth)
         #expect(largeType.wideCardWidth > standard.wideCardWidth)
@@ -786,6 +872,7 @@ struct MacHomeTests {
             typeSize: .large
         )
         #expect(boxed.contentWidth == 760)
+        #expect(boxed.stacksTogether)
 
         let landscape = MacHomeLayoutMetrics(
             viewport: CGSize(width: 1440, height: 900),
@@ -1231,5 +1318,256 @@ struct MacHomeTests {
             let image = await task.value
             #expect(image != nil)
         }
+    }
+
+    @Test("Home rails near the viewport activate artwork while far rails keep placeholders")
+    func homeViewportVisibility() async throws {
+        #expect(
+            MacHomeViewport.isNearViewport(
+                frame: CGRect(x: 0, y: 0, width: 400, height: 200),
+                viewportHeight: 600
+            )
+        )
+        #expect(
+            MacHomeViewport.isNearViewport(
+                frame: CGRect(x: 0, y: 700, width: 400, height: 200),
+                viewportHeight: 600
+            )
+        )
+        #expect(
+            !MacHomeViewport.isNearViewport(
+                frame: CGRect(x: 0, y: 1200, width: 400, height: 200),
+                viewportHeight: 600
+            )
+        )
+        #expect(
+            !MacHomeViewport.isNearViewport(
+                frame: CGRect(x: 0, y: -1200, width: 400, height: 200),
+                viewportHeight: 600
+            )
+        )
+        #expect(
+            MacHomeViewport.isNearViewport(
+                frame: CGRect(x: 0, y: 5000, width: 400, height: 200),
+                viewportHeight: .infinity
+            )
+        )
+        #expect(!MacHomeViewport.isNearViewport(frame: .zero, viewportHeight: 600))
+
+        let metrics = MacHomeLayoutMetrics(
+            viewport: CGSize(width: 600, height: 360),
+            layout: MarinerThemeLayout(),
+            typeSize: .large
+        )
+        let root = ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(0..<6, id: \.self) { index in
+                    MacHomeRow(
+                        title: "Rail \(index)",
+                        items: [MacHomeRailProbeItem(id: index)],
+                        metrics: metrics
+                    ) { item in
+                        MacHomeRailProbeLabel(index: item.id)
+                    }
+                }
+            }
+        }
+        .coordinateSpace(name: MacHomeViewport.coordinateSpaceName)
+        .environment(\.macHomeViewportHeight, 360)
+        .environment(\.marinerLayout, MarinerThemeLayout())
+        .marinerThemeContext(.marinerDark)
+        .frame(width: 600, height: 360)
+        let host = MacPartyHost(root: root, size: CGSize(width: 600, height: 360))
+        defer { host.tearDown() }
+        try await macPartyWait("first Home rail near viewport") {
+            host.accessibilitySnapshot().contains("rail-0-near")
+        }
+        try await host.settle()
+        let snapshot = host.accessibilitySnapshot()
+        #expect(snapshot.contains("rail-0-near"))
+        #expect(snapshot.contains("rail-5-far"))
+        #expect(snapshot.contains("Rail 5"))
+    }
+
+    @Test("artwork loader default window allows ten bounded concurrent loads")
+    func artworkLoaderDefaultConcurrencyWindow() async throws {
+        #expect((8...12).contains(MacArtworkLoader.defaultMaxConcurrentLoads))
+        let limit = MacArtworkLoader.defaultMaxConcurrentLoads
+        let namespace = UUID()
+        let enqueued = AsyncStream<Void>.makeStream()
+        let loader = MacArtworkLoader(
+            namespace: namespace,
+            waitForRetry: { _ in },
+            onWaiterCountChange: { _, count in
+                if count == 1 { enqueued.continuation.yield(()) }
+            }
+        )
+        let data = pngData(width: 4, height: 4)
+        let gate = ArtworkGate()
+        let started = AsyncStream<String>.makeStream()
+        let total = limit + 2
+        let tasks = (0..<total).map { index in
+            let name = "img-\(index)"
+            let key = MacArtworkKey(namespace: namespace, path: "/\(name)")
+            return Task {
+                await loader.image(for: key) {
+                    await gate.wait(name, started: started.continuation)
+                    return data
+                }
+            }
+        }
+        for await _ in enqueued.stream.prefix(total) {}
+        enqueued.continuation.finish()
+        var iterator = started.stream.makeAsyncIterator()
+        var activeNames: [String] = []
+        for _ in 0..<limit {
+            if let name = await iterator.next() {
+                activeNames.append(name)
+            }
+        }
+        #expect(activeNames.count == limit)
+        #expect(Set(activeNames).count == limit)
+        #expect(loader.activeLoadCount == limit)
+        #expect(loader.queuedLoadCount == total - limit)
+        for name in activeNames {
+            await gate.release(name)
+        }
+        var queuedNames: [String] = []
+        for _ in 0..<(total - limit) {
+            if let name = await iterator.next() {
+                queuedNames.append(name)
+            }
+        }
+        started.continuation.finish()
+        #expect(queuedNames.count == total - limit)
+        #expect(Set(activeNames + queuedNames).count == total)
+        for name in queuedNames {
+            await gate.release(name)
+        }
+        for task in tasks {
+            let image = await task.value
+            #expect(image != nil)
+        }
+    }
+
+    @Test("artwork loader decodes independent images concurrently")
+    func artworkLoaderDecodesConcurrently() async throws {
+        let namespace = UUID()
+        let entries = AsyncStream<String>.makeStream()
+        let gate = ArtworkDecodeGate(entries: entries.continuation)
+        let decoder = GatedArtworkDecoder(
+            gate: gate,
+            inner: MacArtworkDecoder(maxSourcePixels: MacArtworkLoader.defaultMaxDecodedPixels)
+        )
+        let loader = MacArtworkLoader(
+            namespace: namespace,
+            decoder: decoder,
+            waitForRetry: { _ in }
+        )
+        let data = pngData(width: 4, height: 4)
+        let keys = [
+            MacArtworkKey(namespace: namespace, path: "/decode-a"),
+            MacArtworkKey(namespace: namespace, path: "/decode-b"),
+        ]
+        let tasks = keys.map { key in
+            Task {
+                await loader.image(for: key) { data }
+            }
+        }
+        let timeout = Task {
+            do {
+                try await Task.sleep(for: .seconds(3))
+            } catch {
+                return
+            }
+            entries.continuation.finish()
+        }
+        var received: [String] = []
+        var iterator = entries.stream.makeAsyncIterator()
+        while received.count < keys.count, let name = await iterator.next() {
+            received.append(name)
+        }
+        timeout.cancel()
+        entries.continuation.finish()
+        guard received.count == keys.count else {
+            Issue.record("Independent artwork decodes did not overlap")
+            await gate.releaseAll()
+            for task in tasks {
+                _ = await task.value
+            }
+            return
+        }
+        #expect(await gate.peakConcurrency == 2)
+        #expect(loader.activeLoadCount == 2)
+        await gate.releaseAll()
+        for task in tasks {
+            let image = await task.value
+            #expect(image != nil)
+        }
+    }
+
+    @Test("artwork loader prioritizes spotlight backdrops ahead of queued rail cards")
+    func artworkLoaderPrioritizesSpotlightBackdrop() async throws {
+        let namespace = UUID()
+        let enqueued = AsyncStream<Void>.makeStream()
+        let loader = MacArtworkLoader(
+            namespace: namespace,
+            maxConcurrentLoads: 1,
+            waitForRetry: { _ in },
+            onWaiterCountChange: { _, count in
+                if count == 1 { enqueued.continuation.yield(()) }
+            }
+        )
+        let data = pngData(width: 4, height: 4)
+        let gate = ArtworkGate()
+        let started = AsyncStream<String>.makeStream()
+        let busyKey = MacArtworkKey(namespace: namespace, path: "/busy")
+        let busy = Task {
+            await loader.image(for: busyKey) {
+                await gate.wait("/busy", started: started.continuation)
+                return data
+            }
+        }
+        var startedIterator = started.stream.makeAsyncIterator()
+        #expect(await startedIterator.next() == "/busy")
+        #expect(loader.activeLoadCount == 1)
+
+        let queuedCardKey = MacArtworkKey(
+            namespace: namespace,
+            path: "/queued-card",
+            rendition: .card
+        )
+        let queuedBackdropKey = MacArtworkKey(
+            namespace: namespace,
+            path: "/queued-backdrop",
+            rendition: .backdrop
+        )
+        let queuedCard = Task {
+            await loader.image(for: queuedCardKey) {
+                await gate.wait("/queued-card", started: started.continuation)
+                return data
+            }
+        }
+        let queuedBackdrop = Task {
+            await loader.image(for: queuedBackdropKey) {
+                await gate.wait("/queued-backdrop", started: started.continuation)
+                return data
+            }
+        }
+        for await _ in enqueued.stream.prefix(3) {}
+        enqueued.continuation.finish()
+        #expect(loader.activeLoadCount == 1)
+        #expect(loader.queuedLoadCount == 2)
+        await gate.release("/busy")
+        #expect(await startedIterator.next() == "/queued-backdrop")
+        #expect(loader.queuedLoadCount == 1)
+        await gate.release("/queued-backdrop")
+        #expect(await startedIterator.next() == "/queued-card")
+        await gate.release("/queued-card")
+        started.continuation.finish()
+        let images = await (busy.value, queuedCard.value, queuedBackdrop.value)
+        #expect(images.0 != nil)
+        #expect(images.1 != nil)
+        #expect(images.2 != nil)
     }
 }

@@ -17,28 +17,44 @@ struct MacPartyHomeTogetherView: View {
     @State private var partyStore = PartiesStore()
     @State private var localError: String?
 
-    private var presentation: HomeTogetherSpotlight {
-        guard fullNavigation, let discovery else { return .hidden }
+    /// Shared eligibility resolution for Home's top composition and this view.
+    /// The parent uses the same result to reserve no side column when hidden.
+    static func presentation(
+        selection: HomeSpotlight,
+        fullNavigation: Bool,
+        showsSpotlight: Bool,
+        discovery: PartyDiscoveryStore?,
+        openParty: MacPartyOpenAction?
+    ) -> HomeTogetherSpotlight {
+        guard openParty != nil, fullNavigation, let discovery else { return .hidden }
         return HomeTogether.spotlight(
             selection: selection,
             parties: discovery.summaries,
             partiesAvailable: discovery.isAvailable,
-            showsSpotlight: layout.hero.showsSpotlight,
+            showsSpotlight: showsSpotlight,
             fullNavigation: fullNavigation
+        )
+    }
+
+    private var presentation: HomeTogetherSpotlight {
+        Self.presentation(
+            selection: selection,
+            fullNavigation: fullNavigation,
+            showsSpotlight: layout.hero.showsSpotlight,
+            discovery: discovery,
+            openParty: openParty
         )
     }
 
     var body: some View {
         Group {
-            if openParty != nil {
-                switch presentation {
-                case .hidden:
-                    EmptyView()
-                case let .room(room):
-                    roomCard(room)
-                case let .invite(itemId, title, posterUrl):
-                    inviteCard(itemId: itemId, title: title, posterUrl: posterUrl)
-                }
+            switch presentation {
+            case .hidden:
+                EmptyView()
+            case let .room(room):
+                roomCard(room)
+            case let .invite(itemId, title, posterUrl):
+                inviteCard(itemId: itemId, title: title, posterUrl: posterUrl)
             }
         }
         .onChange(of: partyStore.authExpired) { _, expired in
@@ -128,35 +144,38 @@ struct MacPartyHomeTogetherView: View {
                     .font(MarinerTypography.caption)
                     .foregroundStyle(MarinerPalette.textMuted)
                     .fixedSize(horizontal: false, vertical: true)
-                MacHomeFocusableButton(
-                    accessibilityLabel: "\(strings.home.openRoom), \(room.itemTitle)",
-                    action: { openParty?(room.id) }
-                ) {
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(strings.home.openRoom)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Image(systemName: "arrow.up.right")
-                            .accessibilityHidden(true)
+                HStack(alignment: .center, spacing: 0) {
+                    MacHomeFocusableButton(
+                        accessibilityLabel: "\(strings.home.openRoom), \(room.itemTitle)",
+                        action: { openParty?(room.id) }
+                    ) {
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            Text(strings.home.openRoom)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Image(systemName: "arrow.up.right")
+                                .accessibilityHidden(true)
+                        }
+                        .font(MarinerTypography.subheadlineSemibold)
+                        .foregroundStyle(MarinerPalette.textFoam)
+                        .padding(.horizontal, layout.density.rowSpacing + 6)
+                        .frame(
+                            minHeight: max(44, layout.targets.minimumTargetHeight)
+                        )
+                        .background(
+                            RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
+                                .fill(MarinerPalette.surfaceContainerHigh)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
+                                .stroke(
+                                    MarinerPalette.outlineVariant.opacity(0.8),
+                                    lineWidth: layout.focus.borderWidth
+                                )
+                        )
                     }
-                    .font(MarinerTypography.subheadlineSemibold)
-                    .foregroundStyle(MarinerPalette.textFoam)
-                    .padding(.horizontal, layout.density.rowSpacing + 6)
-                    .frame(
-                        minHeight: max(44, layout.targets.minimumTargetHeight)
-                    )
-                    .background(
-                        RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
-                            .fill(MarinerPalette.surfaceContainerHigh)
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
-                            .stroke(
-                                MarinerPalette.outlineVariant.opacity(0.8),
-                                lineWidth: layout.focus.borderWidth
-                            )
-                    )
+                    .help(strings.home.openRoom)
+                    Spacer(minLength: 0)
                 }
-                .help(strings.home.openRoom)
             }
         }
     }
@@ -174,44 +193,46 @@ struct MacPartyHomeTogetherView: View {
                     .foregroundStyle(MarinerPalette.onSurfaceVariant)
                     .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
                     .fixedSize(horizontal: false, vertical: true)
-                MacHomeFocusableButton(
-                    accessibilityLabel: strings.party.start,
-                    action: { startParty(itemId: itemId) }
-                ) {
-                    HStack(alignment: .firstTextBaseline, spacing: MarinerSpacing.sm) {
-                        if partyStore.isActing {
-                            ProgressView()
-                                .controlSize(.small)
-                                .tint(MarinerPalette.textFoam)
-                                .accessibilityHidden(true)
-                        } else {
-                            Image(systemName: "person.2.fill")
-                                .accessibilityHidden(true)
+                HStack(alignment: .center, spacing: 0) {
+                    MacHomeFocusableButton(
+                        accessibilityLabel: strings.party.start,
+                        action: { startParty(itemId: itemId) }
+                    ) {
+                        HStack(alignment: .firstTextBaseline, spacing: MarinerSpacing.sm) {
+                            if partyStore.isActing {
+                                ProgressView()
+                                    .controlSize(.small)
+                                    .tint(MarinerPalette.textFoam)
+                                    .accessibilityHidden(true)
+                            } else {
+                                Image(systemName: "person.2.fill")
+                                    .accessibilityHidden(true)
+                            }
+                            Text(strings.party.start)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
-                        Text(strings.party.start)
-                            .fixedSize(horizontal: false, vertical: true)
+                        .font(MarinerTypography.subheadlineSemibold)
+                        .foregroundStyle(MarinerPalette.textFoam)
+                        .padding(.horizontal, layout.density.rowSpacing + 6)
+                        .frame(
+                            minHeight: max(44, layout.targets.minimumTargetHeight)
+                        )
+                        .background(
+                            RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
+                                .fill(MarinerPalette.surfaceContainerHigh)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
+                                .stroke(
+                                    MarinerPalette.outlineVariant.opacity(0.8),
+                                    lineWidth: layout.focus.borderWidth
+                                )
+                        )
                     }
-                    .font(MarinerTypography.subheadlineSemibold)
-                    .foregroundStyle(MarinerPalette.textFoam)
-                    .padding(.horizontal, layout.density.rowSpacing + 6)
-                    .frame(
-                        maxWidth: .infinity,
-                        minHeight: max(44, layout.targets.minimumTargetHeight)
-                    )
-                    .background(
-                        RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
-                            .fill(MarinerPalette.surfaceContainerHigh)
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
-                            .stroke(
-                                MarinerPalette.outlineVariant.opacity(0.8),
-                                lineWidth: layout.focus.borderWidth
-                            )
-                    )
+                    .disabled(partyStore.isActing)
+                    .help(strings.party.start)
+                    Spacer(minLength: 0)
                 }
-                .disabled(partyStore.isActing)
-                .help(strings.party.start)
                 if let message = localError ?? partyStore.actionError, !message.isEmpty {
                     Text(message)
                         .font(MarinerTypography.caption)

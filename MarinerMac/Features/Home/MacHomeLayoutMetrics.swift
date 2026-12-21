@@ -4,9 +4,12 @@ import SwiftUI
 
 /// Pure responsive metrics for the macOS Home surface. The viewport keeps a
 /// contained reading column, scales the cinematic stage and rail cards with
-/// theme density and Dynamic Type, and switches the spotlight to a stacked
-/// composition when large text or a narrow window needs vertical flow.
+/// theme density and Dynamic Type, and switches the spotlight and Together
+/// card to stacked compositions when large text or a narrow window needs
+/// vertical flow.
 struct MacHomeLayoutMetrics: Equatable, Sendable {
+    static let togetherColumnWidthRange: ClosedRange<CGFloat> = 280...320
+    static let togetherSideBySideMinimumContentWidth: CGFloat = 860
     let viewport: CGSize
     let horizontalPadding: CGFloat
     let contentWidth: CGFloat
@@ -26,6 +29,8 @@ struct MacHomeLayoutMetrics: Equatable, Sendable {
     let showsSpotlight: Bool
     let usesCinematicStage: Bool
     let stacksSpotlight: Bool
+    let togetherColumnWidth: CGFloat
+    let stacksTogether: Bool
     let usesSolidChrome: Bool
     let usesLandscapeCards: Bool
     let isAccessibilityType: Bool
@@ -52,6 +57,12 @@ struct MacHomeLayoutMetrics: Equatable, Sendable {
         let landscape = layout.cards.usesLandscapeAspect
         let cinematic = layout.hero == .cinema && layout.chrome.showsBackdropArtwork
         let stacked = cinematic && (accessibility || content < 700)
+        let togetherStacks = accessibility
+            || content < Self.togetherSideBySideMinimumContentWidth
+        let togetherWidth = min(
+            Self.togetherColumnWidthRange.upperBound,
+            max(Self.togetherColumnWidthRange.lowerBound, content * 0.26)
+        )
         let idealStage = max(240, min(560, content * (accessibility ? 0.5 : 0.42)))
         let viewportCap = max(180, height * (accessibility ? 0.64 : 0.58))
         let stageHeight = cinematic ? max(200, min(idealStage, viewportCap)) : 0
@@ -81,6 +92,8 @@ struct MacHomeLayoutMetrics: Equatable, Sendable {
         showsSpotlight = layout.hero.showsSpotlight
         usesCinematicStage = cinematic
         stacksSpotlight = stacked
+        togetherColumnWidth = togetherWidth
+        stacksTogether = togetherStacks
         usesSolidChrome = layout.chrome.usesSolidChrome
         usesLandscapeCards = landscape
         isAccessibilityType = accessibility

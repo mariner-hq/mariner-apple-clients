@@ -62,6 +62,8 @@ struct MacHomeView: View {
             }
             .scrollIndicators(.automatic)
             .background(MarinerPalette.background)
+            .coordinateSpace(name: MacHomeViewport.coordinateSpaceName)
+            .environment(\.macHomeViewportHeight, proxy.size.height)
         }
         .background(MarinerPalette.background.ignoresSafeArea())
         .task(id: pollsPartyDiscovery) {
@@ -137,25 +139,32 @@ struct MacHomeLoadedContent: View {
     let fullNavigation: Bool
     let onOpen: (MacMediaTarget) -> Void
     let retry: () -> Void
+    @Environment(PartyDiscoveryStore.self) private var partyDiscovery: PartyDiscoveryStore?
+    @Environment(\.macOpenParty) private var openParty: MacPartyOpenAction?
+    @Environment(\.marinerLayout) private var layout
+
+    private var togetherPresentation: HomeTogetherSpotlight {
+        MacPartyHomeTogetherView.presentation(
+            selection: togetherSelection,
+            fullNavigation: fullNavigation,
+            showsSpotlight: layout.hero.showsSpotlight,
+            discovery: partyDiscovery,
+            openParty: openParty
+        )
+    }
+
+    private var hasTogetherPresentation: Bool {
+        togetherPresentation != .hidden
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: metrics.sectionSpacing) {
             if let refreshError = refreshError?.trimmedNonEmpty {
                 MacHomeRefreshErrorView(message: refreshError, retry: retry)
             }
-            if let spotlight = snapshot.spotlight {
-                MacHomeSpotlightView(
-                    presentation: spotlight,
-                    client: client,
-                    metrics: metrics,
-                    onOpen: onOpen
-                )
+            if snapshot.spotlight != nil || hasTogetherPresentation {
+                topComposition
             }
-            MacPartyHomeTogetherView(
-                selection: togetherSelection,
-                client: client,
-                fullNavigation: fullNavigation
-            )
             if let emptyState = snapshot.emptyState {
                 MacHomeMessageStateView(
                     title: emptyState.title(in: strings),
@@ -167,6 +176,54 @@ struct MacHomeLoadedContent: View {
                     rowViews
                 }
             }
+        }
+    }
+
+    private func spotlightView(_ presentation: MacHomeSpotlightPresentation) -> some View {
+        MacHomeSpotlightView(
+            presentation: presentation,
+            client: client,
+            metrics: metrics,
+            onOpen: onOpen
+        )
+    }
+
+    private var togetherView: some View {
+        MacPartyHomeTogetherView(
+            selection: togetherSelection,
+            client: client,
+            fullNavigation: fullNavigation
+        )
+    }
+
+    @ViewBuilder
+    private var topComposition: some View {
+        let showsTogether = hasTogetherPresentation
+        if let spotlight = snapshot.spotlight {
+            if showsTogether {
+                if metrics.stacksTogether {
+                    VStack(alignment: .leading, spacing: metrics.sectionSpacing) {
+                        spotlightView(spotlight)
+                        togetherView
+                    }
+                } else {
+                    HStack(alignment: .top, spacing: metrics.cardSpacing) {
+                        spotlightView(spotlight)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        togetherView
+                            .frame(width: metrics.togetherColumnWidth)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            } else {
+                spotlightView(spotlight)
+            }
+        } else if showsTogether {
+            togetherView
+                .frame(
+                    maxWidth: metrics.stacksTogether ? .infinity : metrics.togetherColumnWidth,
+                    alignment: .leading
+                )
         }
     }
 

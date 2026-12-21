@@ -1,16 +1,46 @@
+import CoreGraphics
 import MarinerKit
 import SwiftUI
 
+extension EnvironmentValues {
+    /// Vertical scroll viewport height measured by `MacHomeView`, used to
+    /// activate rail artwork near the viewport without hiding row semantics.
+    @Entry var macHomeViewportHeight: CGFloat = .infinity
+
+    /// True while a rail is close enough to the viewport to mount its artwork.
+    @Entry var macHomeArtworkActive: Bool = true
+}
+
+enum MacHomeViewport {
+    static let coordinateSpaceName = "MacHomeScroll"
+    static let prefetchMargin: CGFloat = 260
+
+    static func isNearViewport(
+        frame: CGRect,
+        viewportHeight: CGFloat,
+        margin: CGFloat = prefetchMargin
+    ) -> Bool {
+        guard !frame.isNull, !frame.isEmpty else { return false }
+        guard viewportHeight.isFinite, viewportHeight > 0 else { return true }
+        return frame.maxY >= -margin && frame.minY <= viewportHeight + margin
+    }
+}
+
 /// Titled horizontal rail preserving server order. macOS keyboard focus moves
-/// through each card button; arrow keys move within the focus section.
+/// through each card button; arrow keys move within the focus section. Rows
+/// stay in the vertical stack so VoiceOver sees every title and card, while
+/// artwork only mounts once the rail is near the viewport.
 struct MacHomeRow<Item: Identifiable, Content: View>: View {
     let title: String
     let items: [Item]
     let metrics: MacHomeLayoutMetrics
     @ViewBuilder let content: (Item) -> Content
     @Environment(\.marinerLayout) private var layout
+    @Environment(\.macHomeViewportHeight) private var viewportHeight
+    @State private var isNearViewport = false
 
     var body: some View {
+        let measuredViewportHeight = viewportHeight
         VStack(alignment: .leading, spacing: layout.density.rowSpacing + 4) {
             Text(title)
                 .font(MarinerTypography.itemTitle)
@@ -22,6 +52,7 @@ struct MacHomeRow<Item: Identifiable, Content: View>: View {
                     ForEach(items) { item in
                         content(item)
                             .fixedSize(horizontal: false, vertical: true)
+                            .environment(\.macHomeArtworkActive, isNearViewport)
                     }
                 }
                 .scrollTargetLayout()
@@ -29,6 +60,29 @@ struct MacHomeRow<Item: Identifiable, Content: View>: View {
             }
             .scrollTargetBehavior(.viewAligned)
             .focusSection()
+        }
+        .onGeometryChange(for: Bool.self) { proxy in
+            MacHomeViewport.isNearViewport(
+                frame: proxy.frame(in: .named(MacHomeViewport.coordinateSpaceName)),
+                viewportHeight: measuredViewportHeight
+            )
+        } action: { isNearViewport = $0 }
+    }
+}
+
+/// Mounts authenticated card artwork only while the owning rail is near the
+/// viewport; far rails keep the same Port Light placeholder without queuing
+/// network or decode work.
+struct MacHomeCardArtwork: View {
+    let client: MarinerClient
+    let path: String?
+    @Environment(\.macHomeArtworkActive) private var isActive
+
+    var body: some View {
+        if isActive {
+            MacArtwork(client: client, path: path, rendition: .card)
+        } else {
+            MacArtworkPlaceholder()
         }
     }
 }
@@ -69,7 +123,7 @@ struct MacHomeWideCard: View {
                 action: { onOpen(data.target) }
             ) {
                 VStack(alignment: .leading, spacing: layout.density.textSpacing) {
-                    MacArtwork(client: client, path: data.artPath, rendition: .card)
+                    MacHomeCardArtwork(client: client, path: data.artPath)
                         .frame(width: metrics.wideCardWidth, height: artHeight)
                         .overlay(alignment: .bottom) {
                             if let progress = data.progress {
@@ -174,7 +228,7 @@ struct MacHomePosterCard: View {
             action: { onOpen(data.target) }
         ) {
             VStack(alignment: .leading, spacing: layout.density.textSpacing) {
-                MacArtwork(client: client, path: data.artPath, rendition: .card)
+                MacHomeCardArtwork(client: client, path: data.artPath)
                     .frame(width: metrics.cardWidth, height: artHeight)
                     .overlay(alignment: .bottom) {
                         if let progress = data.progress {
