@@ -3,10 +3,12 @@ import MarinerKit
 import SwiftUI
 
 /// Signed-in macOS shell: a native resizable, collapsible sidebar around a
-/// detail navigation stack. The shell owns the shared Home feed so Home,
-/// Libraries and search reuse one request, uses the account-scoped
-/// SessionStore downloads store, and keeps navigation state stable across
-/// server theme, locale, RTL and Easy Reading changes.
+/// detail navigation stack. The split is an RTL-aware `HStack` so the sidebar
+/// mirrors to the trailing edge in Arabic without recreating native split view
+/// controllers during a live language change. The shell owns the shared Home
+/// feed so Home, Libraries and search reuse one request, uses the
+/// account-scoped SessionStore downloads store, and keeps navigation state
+/// stable across server theme, locale, RTL and Easy Reading changes.
 struct MacLibraryShell: View {
     let session: SessionStore.Session
     @Environment(SessionStore.self) private var sessionStore
@@ -15,13 +17,16 @@ struct MacLibraryShell: View {
     @Environment(\.macPlay) private var inheritedPlay
     @Environment(\.macPlayOffline) private var inheritedPlayOffline
     @Environment(\.macPlayerPresented) private var macPlayerPresented
+    @Environment(\.layoutDirection) private var layoutDirection
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @MarinerStrings private var strings
     @State private var home = HomeStore()
     @State private var activity = ActivityStore()
     @State private var search = MacSearchState()
     @State private var navigation = MacLibraryNavigationState()
     @State private var onboarding = MacOnboardingModel()
-    @State private var columnVisibility: NavigationSplitViewVisibility = .all
+    @State private var sidebarWidth: CGFloat = MacLibraryLayout.sidebarIdealWidth
+    @State private var isSidebarVisible = true
     @State private var refreshRevision: UInt64 = 0
     @State private var isSearchPresented = false
     @State private var pendingSearchTarget: MacMediaTarget?
@@ -141,6 +146,7 @@ struct MacLibraryShell: View {
         let allowed = Set(allowedDestinations)
         return MacLibraryCommandActions(
             availableDestinations: allowed,
+            isSidebarVisible: isSidebarVisible,
             selectDestination: { destination in
                 guard allowed.contains(destination),
                       !macPlayerPresented,
@@ -163,6 +169,9 @@ struct MacLibraryShell: View {
                       sessionStore.isCurrent(session.client)
                 else { return }
                 onboarding.presentReplay()
+            },
+            toggleSidebar: {
+                toggleSidebar()
             }
         )
     }
@@ -216,27 +225,12 @@ struct MacLibraryShell: View {
     }
 
     private var shellContent: some View {
-        NavigationSplitView(columnVisibility: $columnVisibility) {
-            MacLibrarySidebar(
-                session: session,
-                selection: navigation.selection,
-                destinations: destinations,
-                onSelect: { destination in
-                    if destination != .parties {
-                        partyRoute.closeLobby()
-                    }
-                    navigation.select(destination)
-                }
-            )
-            .navigationSplitViewColumnWidth(
-                min: MacLibraryLayout.sidebarMinimumWidth,
-                ideal: MacLibraryLayout.sidebarIdealWidth,
-                max: MacLibraryLayout.sidebarMaximumWidth
-            )
-        } detail: {
+        HStack(spacing: 0) {
+            sidebarColumn
+            sidebarDivider
             detailColumn
         }
-        .navigationSplitViewStyle(.balanced)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(MarinerPalette.background)
         .task(id: language.metadataRevision) {
             await MacLibraryHomeFeed.load(
@@ -326,6 +320,42 @@ struct MacLibraryShell: View {
             )
             .environment(sessionStore)
         }
+    }
+
+    private var sidebarColumn: some View {
+        ZStack {
+            if isSidebarVisible {
+                MacLibrarySidebar(
+                    session: session,
+                    selection: navigation.selection,
+                    destinations: destinations,
+                    onSelect: { destination in
+                        if destination != .parties {
+                            partyRoute.closeLobby()
+                        }
+                        navigation.select(destination)
+                    }
+                )
+            }
+        }
+        .frame(width: isSidebarVisible ? sidebarWidth : 0)
+        .frame(maxHeight: .infinity)
+        .clipped()
+    }
+
+    private var sidebarDivider: some View {
+        ZStack {
+            if isSidebarVisible {
+                MacLibrarySidebarDivider(
+                    width: $sidebarWidth,
+                    isSidebarVisible: isSidebarVisible,
+                    onCollapse: { setSidebarVisible(false) },
+                    onToggle: { toggleSidebar() }
+                )
+            }
+        }
+        .frame(width: isSidebarVisible ? MacLibraryLayout.sidebarDividerWidth : 0)
+        .frame(maxHeight: .infinity)
     }
 
     @ViewBuilder
@@ -450,11 +480,32 @@ struct MacLibraryShell: View {
         .background(MarinerPalette.background)
         .environment(\.macBrowseLibraries, accessibleVideoLibraries)
         .toolbar {
+            ToolbarItem(placement: .navigation) {
+                sidebarToggleToolbarButton
+            }
             ToolbarItemGroup(placement: .primaryAction) {
                 searchToolbarButton
                 refreshToolbarButton
             }
         }
+    }
+
+    private var sidebarToggleToolbarButton: some View {
+        let title = MacSidebarCopy.toggleTitle(
+            isVisible: isSidebarVisible,
+            for: language.current.locale
+        )
+        return Button(action: toggleSidebar) {
+            Label(
+                title,
+                systemImage: layoutDirection == .rightToLeft ? "sidebar.right" : "sidebar.left"
+            )
+            .labelStyle(.iconOnly)
+            .frame(minWidth: 44, minHeight: 44, alignment: .center)
+            .contentShape(Rectangle())
+        }
+        .accessibilityLabel(title)
+        .help(title)
     }
 
     private var searchToolbarButton: some View {
@@ -582,6 +633,21 @@ struct MacLibraryShell: View {
     private func handleUnauthorized() {
         guard sessionStore.isCurrent(session.client) else { return }
         sessionStore.handleUnauthorized(for: session.client)
+    }
+
+    private func toggleSidebar() {
+        setSidebarVisible(!isSidebarVisible)
+    }
+
+    private func setSidebarVisible(_ visible: Bool) {
+        guard isSidebarVisible != visible else { return }
+        if reduceMotion {
+            isSidebarVisible = visible
+        } else {
+            withAnimation(.easeOut(duration: 0.18)) {
+                isSidebarVisible = visible
+            }
+        }
     }
 }
 

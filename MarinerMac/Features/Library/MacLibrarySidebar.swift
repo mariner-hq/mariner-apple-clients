@@ -1,3 +1,4 @@
+import AppKit
 import MarinerKit
 import SwiftUI
 
@@ -176,6 +177,127 @@ struct MacLibrarySidebar: View {
                 .frame(width: 36, height: 36)
                 .background(Circle().fill(MarinerPalette.accent))
                 .accessibilityHidden(true)
+        }
+    }
+}
+
+/// Native-style split divider between the sidebar and the detail surface.
+/// It stays in the same trailing position in both layout directions through
+/// the owning `HStack`, drags relative to the physical pointer direction and
+/// exposes an adjustable accessibility element for keyboard and VoiceOver.
+struct MacLibrarySidebarDivider: View {
+    @Binding var width: CGFloat
+    let isSidebarVisible: Bool
+    let onCollapse: () -> Void
+    let onToggle: () -> Void
+    @Environment(\.layoutDirection) private var layoutDirection
+    @Environment(\.locale) private var locale
+    @State private var dragStartWidth: CGFloat?
+
+    private var copyLocale: AppLocale {
+        LocaleResolver.matchLocale(locale.identifier) ?? .en
+    }
+
+    var body: some View {
+        ZStack {
+            Rectangle()
+                .fill(MarinerPalette.outlineVariant.opacity(0.35))
+                .frame(width: 1)
+        }
+        .frame(width: isSidebarVisible ? MacLibraryLayout.sidebarDividerWidth : 0)
+        .frame(maxHeight: .infinity)
+        .contentShape(Rectangle())
+        .gesture(resizeGesture, including: isSidebarVisible ? .all : .none)
+        .simultaneousGesture(
+            TapGesture(count: 2).onEnded {
+                guard isSidebarVisible else { return }
+                onToggle()
+            }
+        )
+        .modifier(MacResizeCursorModifier(isActive: isSidebarVisible))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(MacSidebarCopy.dividerLabel(for: copyLocale))
+        .accessibilityValue(Text(verbatim: "\(Int(width.rounded()))"))
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment:
+                width = MacLibraryLayout.adjustedSidebarWidth(
+                    width,
+                    delta: MacLibraryLayout.sidebarResizeStep
+                )
+            case .decrement:
+                width = MacLibraryLayout.adjustedSidebarWidth(
+                    width,
+                    delta: -MacLibraryLayout.sidebarResizeStep
+                )
+            @unknown default:
+                break
+            }
+        }
+        .accessibilityHidden(!isSidebarVisible)
+        .accessibilityIdentifier("macLibrarySidebarDivider")
+    }
+
+    private var resizeGesture: some Gesture {
+        DragGesture(minimumDistance: 1, coordinateSpace: .global)
+            .onChanged { value in
+                guard isSidebarVisible else { return }
+                let start = dragStartWidth ?? width
+                if dragStartWidth == nil {
+                    dragStartWidth = start
+                }
+                width = MacLibraryLayout.sidebarWidth(
+                    startingAt: start,
+                    dragTranslation: value.translation.width,
+                    layoutDirection: layoutDirection
+                )
+            }
+            .onEnded { value in
+                guard let start = dragStartWidth else { return }
+                dragStartWidth = nil
+                if MacLibraryLayout.shouldCollapseSidebar(
+                    startingAt: start,
+                    dragTranslation: value.translation.width,
+                    layoutDirection: layoutDirection
+                ) {
+                    onCollapse()
+                } else {
+                    width = MacLibraryLayout.sidebarWidth(
+                        startingAt: start,
+                        dragTranslation: value.translation.width,
+                        layoutDirection: layoutDirection
+                    )
+                }
+            }
+    }
+}
+
+private struct MacResizeCursorModifier: ViewModifier {
+    let isActive: Bool
+    @State private var cursorPushed = false
+
+    func body(content: Content) -> some View {
+        content
+            .onHover { hovering in
+                updateCursor(hovering && isActive)
+            }
+            .onChange(of: isActive) { _, active in
+                if !active {
+                    updateCursor(false)
+                }
+            }
+            .onDisappear {
+                updateCursor(false)
+            }
+    }
+
+    private func updateCursor(_ active: Bool) {
+        if active && !cursorPushed {
+            NSCursor.resizeLeftRight.push()
+            cursorPushed = true
+        } else if !active && cursorPushed {
+            NSCursor.pop()
+            cursorPushed = false
         }
     }
 }

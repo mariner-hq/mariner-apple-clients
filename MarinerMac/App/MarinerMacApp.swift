@@ -22,7 +22,8 @@ struct MarinerMacApp: App {
     }
 
     var body: some Scene {
-        let strings = AppStrings.forLocale(model.language.current.locale)
+        let locale = model.language.current.locale
+        let strings = AppStrings.forLocale(locale)
         Window(MacWindowMetrics.title, id: MacWindowMetrics.libraryWindowID) {
             MacRootView()
                 .modifier(
@@ -37,8 +38,7 @@ struct MarinerMacApp: App {
         .defaultSize(width: MacWindowMetrics.defaultWidth, height: MacWindowMetrics.defaultHeight)
         .windowResizability(.contentMinSize)
         .commands {
-            SidebarCommands()
-            MacAppCommands(strings: strings, easyReading: $easyReading)
+            MacAppCommands(strings: strings, locale: locale, easyReading: $easyReading)
         }
 
         Settings {

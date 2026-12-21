@@ -34,13 +34,59 @@ enum MacWindowSheetProbe {
 @MainActor
 struct MacLibraryCommandActions {
     let availableDestinations: Set<MacLibraryDestination>
+    let isSidebarVisible: Bool
     let selectDestination: (MacLibraryDestination) -> Void
     let openSearch: () -> Void
     let refresh: () -> Void
     let openTour: () -> Void
+    let toggleSidebar: () -> Void
 
     func canNavigate(to destination: MacLibraryDestination) -> Bool {
         availableDestinations.contains(destination)
+    }
+}
+
+/// App-local sidebar chrome copy for the custom RTL-aware split, which
+/// replaces the system NavigationSplitView supplied sidebar toggle. Values
+/// mirror the system Hide Sidebar and Show Sidebar strings in every shipped
+/// locale so the View menu and toolbar stay localized without changing the
+/// shared catalogue in this fix.
+enum MacSidebarCopy {
+    static func toggleTitle(isVisible: Bool, for locale: AppLocale) -> String {
+        isVisible ? hideTitle(for: locale) : showTitle(for: locale)
+    }
+
+    static func hideTitle(for locale: AppLocale) -> String {
+        switch locale {
+        case .en: "Hide Sidebar"
+        case .fr: "Masquer la barre latérale"
+        case .de: "Seitenleiste ausblenden"
+        case .ar: "إخفاء الشريط الجانبي"
+        case .es: "Ocultar barra lateral"
+        case .pt: "Ocultar Barra Lateral"
+        }
+    }
+
+    static func showTitle(for locale: AppLocale) -> String {
+        switch locale {
+        case .en: "Show Sidebar"
+        case .fr: "Afficher la barre latérale"
+        case .de: "Seitenleiste einblenden"
+        case .ar: "إظهار الشريط الجانبي"
+        case .es: "Mostrar barra lateral"
+        case .pt: "Mostrar Barra Lateral"
+        }
+    }
+
+    static func dividerLabel(for locale: AppLocale) -> String {
+        switch locale {
+        case .en: "Sidebar width"
+        case .fr: "Largeur de la barre latérale"
+        case .de: "Breite der Seitenleiste"
+        case .ar: "عرض الشريط الجانبي"
+        case .es: "Ancho de la barra lateral"
+        case .pt: "Largura da barra lateral"
+        }
     }
 }
 
@@ -67,10 +113,24 @@ extension EnvironmentValues {
 /// out, while the Settings window is key, during playback or behind a sheet.
 struct MacAppCommands: Commands {
     let strings: AppStrings
+    let locale: AppLocale
     let easyReading: Binding<Bool>
     @FocusedValue(\.macLibraryCommands) private var commands
 
     var body: some Commands {
+        CommandGroup(replacing: .sidebar) {
+            Button(
+                MacSidebarCopy.toggleTitle(
+                    isVisible: commands?.isSidebarVisible ?? true,
+                    for: locale
+                )
+            ) {
+                commands?.toggleSidebar()
+            }
+            .keyboardShortcut("s", modifiers: [.command, .control])
+            .disabled(commands == nil)
+        }
+
         CommandGroup(after: .sidebar) {
             Button(strings.tabs.home) {
                 commands?.selectDestination(.home)

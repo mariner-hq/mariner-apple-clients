@@ -210,6 +210,85 @@ struct MacLibraryLayoutAndPresentationTests {
         )
     }
 
+    @Test("sidebar resize respects RTL pointer direction, clamp and collapse threshold")
+    func sidebarResizePolicy() {
+        #expect(MacLibraryLayout.sidebarDividerWidth == 9)
+        #expect(MacLibraryLayout.sidebarResizeStep == 20)
+        #expect(MacLibraryLayout.clampedSidebarWidth(100) == 180)
+        #expect(MacLibraryLayout.clampedSidebarWidth(500) == 320)
+        #expect(MacLibraryLayout.clampedSidebarWidth(.nan) == 220)
+        #expect(
+            MacLibraryLayout.sidebarWidth(
+                startingAt: 220,
+                dragTranslation: 40,
+                layoutDirection: .leftToRight
+            ) == 260
+        )
+        #expect(
+            MacLibraryLayout.sidebarWidth(
+                startingAt: 220,
+                dragTranslation: 40,
+                layoutDirection: .rightToLeft
+            ) == 180
+        )
+        #expect(
+            MacLibraryLayout.sidebarWidth(
+                startingAt: 220,
+                dragTranslation: -100,
+                layoutDirection: .rightToLeft
+            ) == 320
+        )
+        #expect(
+            MacLibraryLayout.sidebarWidth(
+                startingAt: 220,
+                dragTranslation: -100,
+                layoutDirection: .leftToRight
+            ) == 180
+        )
+        #expect(
+            MacLibraryLayout.shouldCollapseSidebar(
+                startingAt: 220,
+                dragTranslation: -130,
+                layoutDirection: .leftToRight
+            )
+        )
+        #expect(
+            !MacLibraryLayout.shouldCollapseSidebar(
+                startingAt: 220,
+                dragTranslation: -100,
+                layoutDirection: .leftToRight
+            )
+        )
+        #expect(
+            MacLibraryLayout.shouldCollapseSidebar(
+                startingAt: 220,
+                dragTranslation: 130,
+                layoutDirection: .rightToLeft
+            )
+        )
+        #expect(MacLibraryLayout.adjustedSidebarWidth(220, delta: 20) == 240)
+        #expect(MacLibraryLayout.adjustedSidebarWidth(320, delta: 20) == 320)
+        #expect(MacLibraryLayout.adjustedSidebarWidth(180, delta: -20) == 180)
+    }
+
+    @Test("sidebar chrome copy is localized in every shipped locale")
+    func sidebarCopy() {
+        for locale in AppLocale.allCases {
+            let hide = MacSidebarCopy.hideTitle(for: locale)
+            let show = MacSidebarCopy.showTitle(for: locale)
+            let divider = MacSidebarCopy.dividerLabel(for: locale)
+            #expect(!hide.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            #expect(!show.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            #expect(!divider.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            #expect(hide != show)
+            #expect(MacSidebarCopy.toggleTitle(isVisible: true, for: locale) == hide)
+            #expect(MacSidebarCopy.toggleTitle(isVisible: false, for: locale) == show)
+        }
+        #expect(MacSidebarCopy.hideTitle(for: .ar) == "إخفاء الشريط الجانبي")
+        #expect(MacSidebarCopy.showTitle(for: .ar) == "إظهار الشريط الجانبي")
+        #expect(MacSidebarCopy.dividerLabel(for: .ar) == "عرض الشريط الجانبي")
+    }
+
     @Test("poster grid columns adapt to text size and theme card role")
     func posterColumns() {
         let standard = MarinerThemeLayout.marinerDark
