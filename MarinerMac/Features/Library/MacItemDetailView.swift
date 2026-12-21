@@ -115,6 +115,16 @@ struct MacItemDetailView: View {
             layout: layout,
             profileKind: session.user.profile.kind
         )
+        let genres = MacDetailActionPolicy.heroGenres(
+            item.genres ?? [],
+            strings: strings
+        )
+        let playbackMode = MacDetailActionPolicy.itemPlaybackMode(
+            technicalInfo: store.technicalInfo,
+            technicalError: store.technicalInfoError,
+            showsPlay: showsPlay,
+            strings: strings
+        )
         return VStack(alignment: .leading, spacing: layout.density.detailSpacing) {
             if let refreshError = store.errorMessage {
                 MacLibraryInlineErrorView(message: refreshError) {
@@ -143,7 +153,9 @@ struct MacItemDetailView: View {
                 overview: item.overview,
                 backdropPath: item.backdropUrl,
                 posterPath: item.posterUrl,
-                client: session.client
+                client: session.client,
+                genres: genres,
+                playbackMode: playbackMode
             ) {
                 MacItemDetailActionButtons(
                     item: item,
@@ -175,8 +187,6 @@ struct MacItemDetailView: View {
             if eligibility.isMissing {
                 sourceUnavailableStatus
             }
-
-            MacLibraryGenresSection(genres: item.genres ?? [])
 
             let rows = detailRows(for: item)
             if !rows.isEmpty || store.technicalInfoError != nil {
@@ -313,7 +323,6 @@ struct MacItemDetailActionButtons: View {
     var existingPartySeatCount: Int?
     var isActingOnParty: Bool = false
     var onTogether: (() -> Void)?
-    @Environment(\.layoutDirection) private var layoutDirection
 
     private var partyTitle: String {
         if let existingPartySeatCount {
@@ -331,10 +340,7 @@ struct MacItemDetailActionButtons: View {
     }
 
     var body: some View {
-        MacBrowseFlowLayout(
-            spacing: MarinerSpacing.sm,
-            mirrorForRightToLeft: layoutDirection == .rightToLeft
-        ) {
+        MacBrowseFlowLayout(spacing: MarinerSpacing.sm) {
             if showsPlay {
                 MacHomeFocusableButton(
                     accessibilityLabel: strings.playNamed(item.displayTitle),

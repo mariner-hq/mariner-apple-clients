@@ -45,6 +45,29 @@ enum MacDetailActionPolicy {
         hasPlayHandler && itemEligibility(item: episode).canPlay
     }
 
+    /// Localized genre names for the item detail hero in source order, with
+    /// blank catalogue entries omitted.
+    static func heroGenres(
+        _ genres: [GenreSummary],
+        strings: AppStrings
+    ) -> [String] {
+        genres.compactMap { strings.genreName($0).trimmedNonEmpty }
+    }
+
+    /// Playback or transcode mode shown beside the item hero metadata. It is
+    /// only reported when Play is offered, the technical probe succeeded and
+    /// the shared planner recognizes a verified mode; loading, failed or
+    /// incomplete probes never predict the player's fallback.
+    static func itemPlaybackMode(
+        technicalInfo: TechnicalInfo?,
+        technicalError: String?,
+        showsPlay: Bool,
+        strings: AppStrings
+    ) -> String? {
+        guard showsPlay, technicalError == nil, let technicalInfo else { return nil }
+        return strings.playbackModeLabel(for: technicalInfo)?.trimmedNonEmpty
+    }
+
     static func episodeMetadata(
         _ episode: MediaItem,
         showsRating: Bool,

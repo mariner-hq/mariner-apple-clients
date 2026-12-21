@@ -7,28 +7,50 @@ private struct MacLoadedArtwork {
     let image: CGImage
 }
 
-/// Authenticated app artwork that fills and clips its proposed frame. Paths
-/// resolve through `MarinerClient.fetchImageData`, so relative server routes
-/// carry the session credential and third-party artwork stays credential-free.
-/// Missing, loading and failed art shows the Port Light mark on the maritime
-/// gradient. Callers frame and corner-clip this view; it never assumes a size.
+/// How loaded artwork fills its proposed frame. Fill crops to cover the frame
+/// (the default for cards and posters); fit preserves the source aspect ratio,
+/// centers the complete image and leaves the matched surface visible around it.
+enum MacArtworkContentMode: Sendable, Hashable {
+    case fill
+    case fit
+}
+
+/// Authenticated app artwork framed by its caller. Fill crop is the default;
+/// fit renders the complete source image centered inside the proposed frame.
+/// Paths resolve through `MarinerClient.fetchImageData`, so relative server
+/// routes carry the session credential and third-party artwork stays
+/// credential-free. Missing, loading and failed art shows the Port Light mark
+/// on the maritime gradient. Callers frame and corner-clip this view; it never
+/// assumes a size.
 struct MacArtwork: View {
     let client: MarinerClient
     let path: String?
+    let contentMode: MacArtworkContentMode
     private let rendition: MacArtworkRendition
     @State private var artwork: MacLoadedArtwork?
     @Environment(\.marinerLayout) private var layout
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    init(client: MarinerClient, path: String?) {
+    init(
+        client: MarinerClient,
+        path: String?,
+        contentMode: MacArtworkContentMode = .fill
+    ) {
         self.client = client
         self.path = path
+        self.contentMode = contentMode
         rendition = .card
     }
 
-    init(client: MarinerClient, path: String?, rendition: MacArtworkRendition) {
+    init(
+        client: MarinerClient,
+        path: String?,
+        rendition: MacArtworkRendition,
+        contentMode: MacArtworkContentMode = .fill
+    ) {
         self.client = client
         self.path = path
+        self.contentMode = contentMode
         self.rendition = rendition
     }
 
@@ -48,11 +70,8 @@ struct MacArtwork: View {
         GeometryReader { proxy in
             ZStack {
                 if let artwork, artwork.key == currentKey {
-                    Image(decorative: artwork.image, scale: 1)
-                        .resizable()
-                        .aspectRatio(contentMode: .fill)
+                    MacArtworkImage(image: artwork.image, contentMode: contentMode)
                         .frame(width: proxy.size.width, height: proxy.size.height)
-                        .clipped()
                         .transition(.opacity)
                 } else {
                     MacArtworkPlaceholder()
@@ -83,6 +102,28 @@ struct MacArtwork: View {
         withAnimation(animate ? .easeOut(duration: 0.22) : nil) {
             artwork = loaded.map { MacLoadedArtwork(key: key, image: $0) }
         }
+    }
+}
+
+/// Decorative raster artwork in a fixed frame. Fill covers and clips the
+/// frame; fit preserves aspect ratio and centers the entire image.
+struct MacArtworkImage: View {
+    let image: CGImage
+    var contentMode: MacArtworkContentMode = .fill
+
+    var body: some View {
+        GeometryReader { proxy in
+            Image(decorative: image, scale: 1)
+                .resizable()
+                .aspectRatio(contentMode: contentMode == .fit ? .fit : .fill)
+                .frame(
+                    width: proxy.size.width,
+                    height: proxy.size.height,
+                    alignment: .center
+                )
+                .clipped()
+        }
+        .accessibilityHidden(true)
     }
 }
 

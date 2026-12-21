@@ -329,17 +329,22 @@ struct MacBrowseActiveFilterChips: View {
     }
 }
 
-/// Wrapping chip layout that mirrors its line start direction for RTL.
+/// Wrapping flow layout for chips and detail actions. Rows pack from leading
+/// to trailing in the layout's coordinate space; SwiftUI mirrors custom layout
+/// placement in right-to-left environments, so the first item sits at the
+/// leading (right) edge and rows flow right-to-left without manual mirroring.
+/// The intrinsic width shrinks to the widest row, and items clamp to the
+/// proposed width and are measured again at that width so labels wrap instead
+/// of clipping in narrow windows or at accessibility sizes.
 struct MacBrowseFlowLayout: Layout {
     var spacing: CGFloat = MarinerSpacing.sm
-    let mirrorForRightToLeft: Bool
 
     func sizeThatFits(
         proposal: ProposedViewSize,
         subviews: Subviews,
         cache: inout ()
     ) -> CGSize {
-        let maxWidth = proposal.width.flatMap { $0.isFinite ? $0 : nil }
+        let maxWidth = proposal.width.flatMap { $0.isFinite ? max(0, $0) : nil }
         let metrics = layout(subviews: subviews, maxWidth: maxWidth)
         return CGSize(width: metrics.width, height: metrics.height)
     }
@@ -356,13 +361,8 @@ struct MacBrowseFlowLayout: Layout {
         for row in metrics.rows {
             for item in row.items {
                 let size = item.size
-                let rawX = item.x
-                let x = mirrorForRightToLeft
-                    ? bounds.maxX - rawX - size.width
-                    : bounds.minX + rawX
-                let y = bounds.minY + row.y
                 subviews[index].place(
-                    at: CGPoint(x: x, y: y),
+                    at: CGPoint(x: bounds.minX + item.x, y: bounds.minY + row.y),
                     anchor: .topLeading,
                     proposal: ProposedViewSize(width: size.width, height: size.height)
                 )
@@ -393,38 +393,46 @@ struct MacBrowseFlowLayout: Layout {
         var currentItems: [Item] = []
         var currentX: CGFloat = 0
         var currentHeight: CGFloat = 0
+        var rowWidth: CGFloat = 0
         var y: CGFloat = 0
         var widestRow: CGFloat = 0
-        let limit = maxWidth
 
         func flushRow() {
             guard !currentItems.isEmpty else { return }
             rows.append(Row(y: y, height: currentHeight, items: currentItems))
             y += currentHeight + spacing
-            widestRow = max(widestRow, currentX > 0 ? currentX - spacing : 0)
+            widestRow = max(widestRow, rowWidth)
             currentItems = []
             currentX = 0
             currentHeight = 0
+            rowWidth = 0
         }
 
         for subview in subviews {
-            var size = subview.sizeThatFits(ProposedViewSize(width: limit, height: nil))
-            if let limit, limit > 0, size.width > limit {
-                size.width = limit
-                size.height = max(size.height, subview.sizeThatFits(
-                    ProposedViewSize(width: limit, height: nil)
-                ).height)
-            }
-            if let limit, currentX > 0, currentX + size.width > limit {
+            let size = fittedSize(for: subview, maxWidth: maxWidth)
+            if let maxWidth, maxWidth > 0, !currentItems.isEmpty,
+               currentX + size.width > maxWidth {
                 flushRow()
             }
             currentItems.append(Item(size: size, x: currentX))
             currentX += size.width + spacing
+            rowWidth = max(rowWidth, currentItems.last.map { $0.x + $0.size.width } ?? 0)
             currentHeight = max(currentHeight, size.height)
         }
         flushRow()
         let height = rows.isEmpty ? 0 : max(0, y - spacing)
-        let width = limit.map { min($0, widestRow) } ?? widestRow
+        let width = maxWidth.map { min($0, widestRow) } ?? widestRow
         return Metrics(width: width, height: height, rows: rows)
+    }
+
+    private func fittedSize(for subview: LayoutSubview, maxWidth: CGFloat?) -> CGSize {
+        guard let maxWidth, maxWidth > 0 else {
+            return subview.sizeThatFits(.unspecified)
+        }
+        var size = subview.sizeThatFits(ProposedViewSize(width: maxWidth, height: nil))
+        if size.width > maxWidth {
+            size.width = maxWidth
+        }
+        return size
     }
 }

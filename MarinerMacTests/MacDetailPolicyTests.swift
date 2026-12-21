@@ -1,5 +1,6 @@
 import Foundation
 import MarinerKit
+import SwiftUI
 import Testing
 @testable import MarinerMac
 
@@ -314,5 +315,134 @@ struct MacDetailActionPolicyTests {
         #expect(first != .show("s1"))
         #expect(first != .item("sea1"))
         #expect(first != .library("sea1"))
+    }
+
+    @Test("item hero genres localize through the shared helper and omit blank entries")
+    func itemHeroGenres() {
+        let genres = [
+            GenreSummary(id: "g1", name: "Drama", key: "drama"),
+            GenreSummary(id: "g2", name: "   ", key: nil),
+            GenreSummary(id: "g3", name: "Science Fiction", key: "science_fiction"),
+            GenreSummary(id: "g4", name: "space opera", key: nil),
+        ]
+        for locale in AppLocale.allCases {
+            let strings = AppStrings.forLocale(locale)
+            let names = MacDetailActionPolicy.heroGenres(genres, strings: strings)
+            #expect(names.count == 3, "\(locale.rawValue)")
+            #expect(names[0] == strings.genres.drama)
+            #expect(names[1] == strings.genres.scienceFiction)
+            #expect(names[2] == "Space Opera")
+            #expect(names.allSatisfy { !$0.isEmpty })
+        }
+    }
+
+    @Test("item playback mode is truthful across probe results, errors and Play eligibility")
+    func itemPlaybackMode() {
+        let strings = AppStrings.english
+        let direct = TechnicalInfo(
+            probeState: "ok",
+            summary: TechnicalSummary(
+                container: "mp4",
+                videoCodec: "h264",
+                audioCodec: "aac",
+                resolutionWidth: 1920,
+                resolutionHeight: 1080
+            )
+        )
+        let adaptive = TechnicalInfo(
+            probeState: "ok",
+            summary: TechnicalSummary(
+                container: "mkv",
+                videoCodec: "h264",
+                audioCodec: "aac"
+            )
+        )
+        let pending = TechnicalInfo(
+            probeState: "pending",
+            summary: TechnicalSummary(container: "mp4", videoCodec: "h264")
+        )
+        let failedProbe = TechnicalInfo(probeState: "error", summary: nil)
+
+        #expect(MacDetailActionPolicy.itemPlaybackMode(
+            technicalInfo: direct,
+            technicalError: nil,
+            showsPlay: true,
+            strings: strings
+        ) == strings.player.directPlay)
+        #expect(MacDetailActionPolicy.itemPlaybackMode(
+            technicalInfo: adaptive,
+            technicalError: nil,
+            showsPlay: true,
+            strings: strings
+        ) == strings.player.adaptiveStream)
+        #expect(MacDetailActionPolicy.itemPlaybackMode(
+            technicalInfo: pending,
+            technicalError: nil,
+            showsPlay: true,
+            strings: strings
+        ) == nil)
+        #expect(MacDetailActionPolicy.itemPlaybackMode(
+            technicalInfo: failedProbe,
+            technicalError: nil,
+            showsPlay: true,
+            strings: strings
+        ) == nil)
+        #expect(MacDetailActionPolicy.itemPlaybackMode(
+            technicalInfo: nil,
+            technicalError: nil,
+            showsPlay: true,
+            strings: strings
+        ) == nil)
+        #expect(MacDetailActionPolicy.itemPlaybackMode(
+            technicalInfo: direct,
+            technicalError: "probe unavailable",
+            showsPlay: true,
+            strings: strings
+        ) == nil)
+        #expect(MacDetailActionPolicy.itemPlaybackMode(
+            technicalInfo: direct,
+            technicalError: nil,
+            showsPlay: false,
+            strings: strings
+        ) == nil)
+
+        let rows = ItemDetailMetadata.rows(
+            item: policyMovie("m1"),
+            technicalSummary: direct.summary,
+            strings: strings,
+            locale: AppLocale.en.foundationLocale
+        )
+        let values = rows.map(\.value)
+        let labels = rows.map(\.label)
+        #expect(values.contains("H264 · 1920 × 1080"))
+        #expect(values.contains("AAC"))
+        #expect(!values.contains(strings.player.directPlay))
+        #expect(!values.contains(strings.player.adaptiveStream))
+        #expect(!labels.contains(strings.detail.genres))
+    }
+
+    @Test("hero backdrop keeps 16:9 fit geometry and switches composition by width and type size")
+    func heroBackdropComposition() {
+        #expect(abs(MacLibraryDetailHeroLayout.backdropAspectRatio - 16.0 / 9.0) < 0.0001)
+        #expect(MacLibraryDetailHeroLayout.backdropContentMode == .fit)
+        #expect(MacLibraryDetailHeroLayout.backdropHeight(forWidth: 960) == 540)
+        #expect(MacLibraryDetailHeroLayout.backdropHeight(forWidth: 0) == 0)
+        #expect(MacLibraryDetailHeroLayout.backdropHeight(forWidth: 600) == 337.5)
+        #expect(MacLibraryDetailHeroLayout.usesOverlayContent(
+            availableWidth: 960,
+            typeSize: .large
+        ))
+        #expect(!MacLibraryDetailHeroLayout.usesOverlayContent(
+            availableWidth: 700,
+            typeSize: .large
+        ))
+        #expect(!MacLibraryDetailHeroLayout.usesOverlayContent(
+            availableWidth: 960,
+            typeSize: .accessibility2
+        ))
+        #expect(!MacLibraryDetailHeroLayout.usesOverlayContent(
+            availableWidth: 0,
+            typeSize: .large
+        ))
     }
 }

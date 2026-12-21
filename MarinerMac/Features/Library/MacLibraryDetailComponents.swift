@@ -1,8 +1,36 @@
 import MarinerKit
 import SwiftUI
 
-/// Backdrop, poster, title, badge, metadata, overview and optional action
-/// header shared by item, show and season detail pages.
+/// Responsive composition rules for the detail hero. Wide, non-accessibility
+/// layouts place the identity and actions over a scrim on a contained 16:9
+/// stage; narrow and accessibility layouts stack the complete artwork above
+/// the identity so text never relies on the artwork for contrast.
+enum MacLibraryDetailHeroLayout {
+    static let backdropAspectRatio: CGFloat = 16.0 / 9.0
+    static let backdropContentMode: MacArtworkContentMode = .fit
+    static let overlayMinimumWidth: CGFloat = 820
+    static let maximumStackedBackdropWidth: CGFloat = 720
+
+    static func usesOverlayContent(
+        availableWidth: CGFloat,
+        typeSize: DynamicTypeSize
+    ) -> Bool {
+        guard availableWidth.isFinite, availableWidth >= overlayMinimumWidth else { return false }
+        return !typeSize.isAccessibilitySize
+    }
+
+    static func backdropHeight(forWidth width: CGFloat) -> CGFloat {
+        guard width.isFinite, width > 0 else { return 0 }
+        return width / backdropAspectRatio
+    }
+}
+
+/// Backdrop, poster, title, badges, metadata, overview, item summary and
+/// optional actions header shared by item, show and season detail pages. The
+/// wide backdrop renders its complete source image centered with fit scaling
+/// on a matched surface, overlaid by readable on-media text with a scrim in
+/// wide layouts and stacked beneath the artwork at narrow or accessibility
+/// sizes.
 struct MacLibraryDetailHeroView<Actions: View>: View {
     let title: String
     var eyebrow: String?
@@ -13,10 +41,13 @@ struct MacLibraryDetailHeroView<Actions: View>: View {
     let backdropPath: String?
     let posterPath: String?
     let client: MarinerClient
+    let genres: [String]
+    let playbackMode: String?
     let actions: () -> Actions
     @Environment(\.locale) private var locale
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.marinerLayout) private var layout
+    @State private var availableWidth: CGFloat = 0
 
     init(
         title: String,
@@ -28,6 +59,8 @@ struct MacLibraryDetailHeroView<Actions: View>: View {
         backdropPath: String?,
         posterPath: String?,
         client: MarinerClient,
+        genres: [String] = [],
+        playbackMode: String? = nil,
         @ViewBuilder actions: @escaping () -> Actions
     ) {
         self.title = title
@@ -39,74 +72,208 @@ struct MacLibraryDetailHeroView<Actions: View>: View {
         self.backdropPath = backdropPath
         self.posterPath = posterPath
         self.client = client
+        self.genres = genres
+        self.playbackMode = playbackMode
         self.actions = actions
     }
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: layout.density.rowSpacing) {
-            Rectangle()
-                .fill(MarinerPalette.surfaceContainer)
-                .frame(maxWidth: .infinity)
-                .frame(height: 220)
-                .overlay {
-                    MacArtwork(client: client, path: backdropPath ?? posterPath)
-                }
-                .clipped()
-                .clipShape(RoundedRectangle(cornerRadius: MarinerRadius.large, style: .continuous))
-                .overlay {
-                    LinearGradient(
-                        colors: [.clear, MarinerPalette.overlayScrim],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                    .clipShape(RoundedRectangle(cornerRadius: MarinerRadius.large, style: .continuous))
-                    .allowsHitTesting(false)
-                }
-                .accessibilityHidden(true)
+    private var heroShape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: MarinerRadius.large, style: .continuous)
+    }
 
-            let identity = typeSize.isAccessibilitySize
-                ? AnyLayout(VStackLayout(alignment: .leading, spacing: layout.density.rowSpacing))
-                : AnyLayout(HStackLayout(alignment: .top, spacing: layout.density.rowSpacing))
-            identity {
-                poster
-                VStack(alignment: .leading, spacing: 6) {
-                    if let eyebrow = eyebrow?.trimmedNonEmpty {
-                        Text(eyebrow.uppercased())
-                            .font(MarinerTypography.captionSemibold)
-                            .tracking(1.1)
-                            .foregroundStyle(MarinerPalette.accent)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    Text(title)
-                        .font(typeSize.isAccessibilitySize ? MarinerTypography.screenTitle : MarinerTypography.hero)
-                        .foregroundStyle(MarinerPalette.textFoam)
+    private var usesOverlayContent: Bool {
+        MacLibraryDetailHeroLayout.usesOverlayContent(
+            availableWidth: availableWidth,
+            typeSize: typeSize
+        )
+    }
+
+    var body: some View {
+        Group {
+            if usesOverlayContent {
+                overlayHero
+            } else {
+                stackedHero
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            proxy.size.width
+        } action: { width in
+            availableWidth = width
+        }
+    }
+
+    private var overlayHero: some View {
+        ZStack(alignment: .bottomLeading) {
+            Color.clear
+                .aspectRatio(MacLibraryDetailHeroLayout.backdropAspectRatio, contentMode: .fit)
+                .frame(maxWidth: .infinity)
+            VStack(alignment: .leading, spacing: layout.density.rowSpacing) {
+                identity(overArt: true)
+                overviewText(overArt: true)
+                summary(overArt: true)
+                actionsSection
+            }
+            .frame(maxWidth: 820, alignment: .leading)
+            .padding(layout.density.cardPadding + MarinerSpacing.sm)
+            .frame(maxWidth: .infinity, alignment: .bottomLeading)
+        }
+        .background {
+            backdropSurface
+        }
+        .clipShape(heroShape)
+        .overlay(
+            heroShape.strokeBorder(
+                MarinerPalette.outlineVariant.opacity(
+                    layout.chrome.usesSolidChrome ? 0.65 : 0.35
+                ),
+                lineWidth: layout.focus.borderWidth
+            )
+        )
+    }
+
+    private var stackedHero: some View {
+        VStack(alignment: .leading, spacing: layout.density.rowSpacing) {
+            stackedBackdrop
+            VStack(alignment: .leading, spacing: layout.density.rowSpacing) {
+                identity(overArt: false)
+                overviewText(overArt: false)
+                summary(overArt: false)
+                actionsSection
+            }
+            .frame(maxWidth: 820, alignment: .leading)
+        }
+    }
+
+    private var stackedBackdrop: some View {
+        Color.clear
+            .aspectRatio(MacLibraryDetailHeroLayout.backdropAspectRatio, contentMode: .fit)
+            .frame(maxWidth: MacLibraryDetailHeroLayout.maximumStackedBackdropWidth)
+            .background {
+                ZStack {
+                    MarinerPalette.surfaceContainerLowest
+                    MacArtwork(
+                        client: client,
+                        path: backdropPath ?? posterPath,
+                        rendition: .backdrop,
+                        contentMode: MacLibraryDetailHeroLayout.backdropContentMode
+                    )
+                }
+            }
+            .clipShape(heroShape)
+            .overlay(
+                heroShape.strokeBorder(
+                    MarinerPalette.outlineVariant.opacity(
+                        layout.chrome.usesSolidChrome ? 0.65 : 0.35
+                    ),
+                    lineWidth: layout.focus.borderWidth
+                )
+            )
+            .accessibilityHidden(true)
+            .frame(maxWidth: .infinity)
+    }
+
+    private var backdropSurface: some View {
+        ZStack {
+            MarinerPalette.surfaceContainerLowest
+            MacArtwork(
+                client: client,
+                path: backdropPath ?? posterPath,
+                rendition: .backdrop,
+                contentMode: MacLibraryDetailHeroLayout.backdropContentMode
+            )
+            MacLibraryHeroScrim()
+        }
+        .accessibilityHidden(true)
+    }
+
+    private func identity(overArt: Bool) -> some View {
+        let stack = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: layout.density.rowSpacing))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: layout.density.rowSpacing))
+        return stack {
+            poster
+            VStack(alignment: .leading, spacing: 6) {
+                if let eyebrow = eyebrow?.trimmedNonEmpty {
+                    Text(eyebrow.uppercased())
+                        .font(MarinerTypography.captionSemibold)
+                        .tracking(1.1)
+                        .foregroundStyle(overArt ? MarinerPalette.onMedia : MarinerPalette.accent)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Text(title)
+                    .font(typeSize.isAccessibilitySize ? MarinerTypography.screenTitle : MarinerTypography.hero)
+                    .foregroundStyle(overArt ? MarinerPalette.onMedia : MarinerPalette.textFoam)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+                badges
+                if !metadata.isEmpty {
+                    Text(MacMediaFormatting.metadataLine(metadata, locale: locale))
+                        .font(MarinerTypography.subheadline)
+                        .foregroundStyle(
+                            overArt
+                                ? MarinerPalette.onMedia.opacity(0.88)
+                                : MarinerPalette.onSurfaceVariant
+                        )
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    @ViewBuilder
+    private func overviewText(overArt: Bool) -> some View {
+        if let overview = overview?.trimmedNonEmpty {
+            Text(overview)
+                .font(MarinerTypography.body)
+                .lineSpacing(3)
+                .foregroundStyle(
+                    overArt ? MarinerPalette.onMedia.opacity(0.9) : MarinerPalette.onSurfaceVariant
+                )
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: 720, alignment: .leading)
+        }
+    }
+
+    @ViewBuilder
+    private func summary(overArt: Bool) -> some View {
+        let genreNames = genres.compactMap(\.trimmedNonEmpty)
+        let mode = playbackMode?.trimmedNonEmpty
+        if !genreNames.isEmpty || mode != nil {
+            VStack(alignment: .leading, spacing: MarinerSpacing.xs) {
+                if !genreNames.isEmpty {
+                    Text(MacMediaFormatting.metadataLine(genreNames, locale: locale))
+                        .font(MarinerTypography.subheadline)
+                        .foregroundStyle(
+                            overArt
+                                ? MarinerPalette.onMedia.opacity(0.86)
+                                : MarinerPalette.onSurfaceVariant
+                        )
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityAddTraits(.isHeader)
-                    badges
-                    if !metadata.isEmpty {
-                        Text(MacMediaFormatting.metadataLine(metadata, locale: locale))
-                            .font(MarinerTypography.subheadline)
-                            .foregroundStyle(MarinerPalette.onSurfaceVariant)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                if let mode {
+                    Text(mode)
+                        .font(MarinerTypography.footnoteSemibold)
+                        .foregroundStyle(overArt ? MarinerPalette.onMedia : MarinerPalette.accent)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
 
-            if let overview = overview?.trimmedNonEmpty {
-                Text(overview)
-                    .font(MarinerTypography.body)
-                    .lineSpacing(3)
-                    .foregroundStyle(MarinerPalette.onSurfaceVariant)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: 720, alignment: .leading)
-            }
-
-            if Actions.self != EmptyView.self {
-                actions()
-                    .frame(maxWidth: 720, alignment: .leading)
-            }
+    @ViewBuilder
+    private var actionsSection: some View {
+        if Actions.self != EmptyView.self {
+            actions()
+                .frame(maxWidth: 720, alignment: .leading)
         }
     }
 
@@ -147,6 +314,30 @@ struct MacLibraryDetailHeroView<Actions: View>: View {
     }
 }
 
+/// Scrim over the wide backdrop behind on-media hero text. It darkens the
+/// lower portion with the theme's overlay token so on-media text stays
+/// readable in dark and light themes alike.
+private struct MacLibraryHeroScrim: View {
+    var body: some View {
+        ZStack {
+            MarinerPalette.overlayScrim.opacity(0.18)
+            LinearGradient(
+                stops: [
+                    .init(color: .clear, location: 0),
+                    .init(color: MarinerPalette.overlayScrim.opacity(0.35), location: 0.22),
+                    .init(color: MarinerPalette.overlayScrim.opacity(0.78), location: 0.52),
+                    .init(color: MarinerPalette.overlayScrim.opacity(0.95), location: 0.82),
+                    .init(color: MarinerPalette.overlayScrim, location: 1),
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
 extension MacLibraryDetailHeroView where Actions == EmptyView {
     init(
         title: String,
@@ -157,7 +348,9 @@ extension MacLibraryDetailHeroView where Actions == EmptyView {
         overview: String?,
         backdropPath: String?,
         posterPath: String?,
-        client: MarinerClient
+        client: MarinerClient,
+        genres: [String] = [],
+        playbackMode: String? = nil
     ) {
         self.init(
             title: title,
@@ -169,6 +362,8 @@ extension MacLibraryDetailHeroView where Actions == EmptyView {
             backdropPath: backdropPath,
             posterPath: posterPath,
             client: client,
+            genres: genres,
+            playbackMode: playbackMode,
             actions: { EmptyView() }
         )
     }

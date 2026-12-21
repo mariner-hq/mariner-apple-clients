@@ -25,7 +25,6 @@ struct MacBrowseFilterClauseRow: View {
     @Binding var personQuery: String
     @Environment(\.marinerLayout) private var layout
     @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(\.layoutDirection) private var layoutDirection
 
     private static let contentRatings = [
         "G", "PG", "PG-13", "R", "NC-17",
@@ -467,10 +466,7 @@ struct MacBrowseFilterClauseRow: View {
                 content()
             }
         } else {
-            MacBrowseFlowLayout(
-                spacing: MarinerSpacing.sm,
-                mirrorForRightToLeft: layoutDirection == .rightToLeft
-            ) {
+            MacBrowseFlowLayout(spacing: MarinerSpacing.sm) {
                 content()
             }
         }
