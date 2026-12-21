@@ -41,6 +41,18 @@ private func macPartyLiveDetailJSON(
 
 private let macPartyBurnableSubtitlesJSON = #"[{"id":"t1","media_item_id":"m1","format":"pgs","source":"embedded","servable":false,"burnable":true,"forced":false,"is_default":false,"hearing_impaired":false,"language":"ar","title":"Arabic"}]"#
 
+private final class MacPartySSEReleaseGate: @unchecked Sendable {
+    private let release = DispatchSemaphore(value: 0)
+
+    func waitForRelease() {
+        _ = release.wait(timeout: .now() + 3)
+    }
+
+    func releaseBlocked() {
+        release.signal()
+    }
+}
+
 @Suite("Mac party live playback model", .serialized, .timeLimit(.minutes(2)))
 @MainActor
 struct MacPartyLiveModelTests {
@@ -264,6 +276,129 @@ struct MacPartyLiveModelTests {
         #expect(model.unreadChatCount == 0)
         #expect(model.toasts.isEmpty)
         #expect(model.detail?.recentChat.last?.body == "Again")
+    }
+
+    @Test("failed attach tears down the room stream and system integration")
+    func failedAttachCleansUpStream() async throws {
+        let log = MacPartyRequestLog()
+        let detail = try macPartyLiveDetailJSON()
+        let transportEvent = try macPartySSEEvent([
+            "event": "party.transport",
+            "transport": macPartyTransportObject(
+                playing: true,
+                positionSeconds: 12,
+                session: macPartySessionObject(id: "s1", startSeconds: 0)
+            ),
+        ])
+        let gate = MacPartySSEReleaseGate()
+        let stub = MacPartyStubSession { request in
+            log.append(request)
+            let path = request.url?.path ?? ""
+            switch path {
+            case "/api/v1/parties/p1":
+                return .init(json: detail)
+            case "/api/v1/items/m1/subtitles":
+                return .init(json: macPartyBurnableSubtitlesJSON)
+            case "/api/v1/parties/p1/events":
+                gate.waitForRelease()
+                return .init(text: transportEvent)
+            default:
+                return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+            }
+        }
+        defer { await stub.invalidate() }
+        defer { gate.releaseBlocked() }
+        let client = try macPartyClient(stub: stub)
+        let player = MacPartyFakePlayer()
+        let service = MacPartyFakeService()
+        service.waitError = MarinerError.invalidResponse
+        let integration = MacPlayerSystemIntegration()
+        let model = MacPartyLivePlayerModel(
+            partyId: "p1",
+            client: client,
+            player: player,
+            serviceOverride: service,
+            systemIntegration: integration
+        )
+        defer {
+            model.tearDown()
+            integration.stop()
+        }
+
+        await model.load(viewerId: "u1")
+        guard case .failed = model.phase else {
+            Issue.record("Expected failed phase after playlist wait failure")
+            return
+        }
+        #expect(service.waitPaths == ["/api/v1/hls/s1/master.m3u8"])
+        #expect(!integration.isRunning)
+        service.waitError = nil
+        gate.releaseBlocked()
+        try await Task.sleep(for: .milliseconds(160))
+        #expect(service.waitPaths.count == 1)
+        #expect(player.installed.isEmpty)
+        guard case .failed = model.phase else {
+            Issue.record("Expected failed phase to remain terminal")
+            return
+        }
+        #expect(log.count(path: "/api/v1/parties/p1") == 1)
+    }
+
+    @Test("torn-down party sessions reject chat, retry and subtitle requests")
+    func teardownRejectsLateRequests() async throws {
+        let log = MacPartyRequestLog()
+        let detail = try macPartyLiveDetailJSON()
+        let stub = MacPartyStubSession { request in
+            log.append(request)
+            let path = request.url?.path ?? ""
+            let method = request.httpMethod ?? "GET"
+            switch (method, path) {
+            case ("GET", "/api/v1/parties/p1"):
+                return .init(json: detail)
+            case ("GET", "/api/v1/items/m1/subtitles"):
+                return .init(json: macPartyBurnableSubtitlesJSON)
+            case ("GET", "/api/v1/parties/p1/events"):
+                return .init(text: "")
+            case ("POST", "/api/v1/parties/p1/chat"):
+                return .init(status: 204)
+            default:
+                return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+            }
+        }
+        defer { await stub.invalidate() }
+        let client = try macPartyClient(stub: stub)
+        let player = MacPartyFakePlayer()
+        let service = MacPartyFakeService()
+        let model = MacPartyLivePlayerModel(
+            partyId: "p1",
+            client: client,
+            player: player,
+            serviceOverride: service,
+            systemIntegration: nil
+        )
+
+        await model.load(viewerId: "u1")
+        try await macPartyWait("subtitle discovery loaded") {
+            model.subtitleDiscoveryPhase == .loaded
+        }
+        let partyRequests = log.count(path: "/api/v1/parties/p1")
+        let subtitleRequests = log.count(path: "/api/v1/items/m1/subtitles")
+        let installed = player.installed.count
+        model.tearDown()
+        #expect(model.engine.isTornDown)
+
+        #expect(await model.sendChat("late message") == false)
+        await model.sendReaction("🔥")
+        await model.retry(viewerId: "u1")
+        model.retrySharedSubtitleTracks()
+        model.loadSharedSubtitleTracks()
+        try await Task.sleep(for: .milliseconds(100))
+
+        #expect(log.count(path: "/api/v1/parties/p1") == partyRequests)
+        #expect(log.count(path: "/api/v1/items/m1/subtitles") == subtitleRequests)
+        #expect(log.count(path: "/api/v1/parties/p1/chat", method: "POST") == 0)
+        #expect(player.installed.count == installed)
+        #expect(!model.authExpired)
     }
 
     @Test("failed loads retry with a fresh room snapshot and invalid sessions expire")

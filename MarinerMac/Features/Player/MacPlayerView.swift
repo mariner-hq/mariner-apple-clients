@@ -88,6 +88,7 @@ struct MacPlayerView: View {
             if phase != .ready {
                 pictureInPicture.stop()
             }
+            model.phaseDidChange(phase)
         }
         .onExitCommand(perform: close)
     }
@@ -97,7 +98,7 @@ struct MacPlayerView: View {
         if let downloads, !downloads.isInvalidated {
             await downloads.restoreLocalCopies()
         }
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled, sessionStore.isCurrent(session.client) else { return }
         switch request {
         case let .online(item):
             if let downloads, !downloads.isInvalidated,
@@ -128,8 +129,9 @@ struct MacPlayerView: View {
     }
 
     private func configureWindowController() {
-        windowController.setWindowCloseHandler { [model] in
+        windowController.setWindowCloseHandler { [model, onClose] in
             _ = model.finishSession()
+            onClose()
         }
         windowController.installKeyMonitor { [model, windowController, onClose] action in
             switch action {

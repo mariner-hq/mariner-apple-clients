@@ -137,7 +137,7 @@ final class MacPartyLivePlayerModel {
 
     func load(viewerId: String?) async {
         self.viewerId = viewerId
-        guard !Task.isCancelled, !leftParty else { return }
+        guard !Task.isCancelled, !leftParty, !engine.isTornDown else { return }
         stopStream()
         resetInteractionState()
         actionError = nil
@@ -156,13 +156,13 @@ final class MacPartyLivePlayerModel {
                 engine.fail(message: strings.party.actionFailed)
                 return
             }
-            configureSystemIntegration()
             guard let transport = fetched.transport,
                   let session = transport.session
             else {
                 engine.fail(message: strings.party.endedNote)
                 return
             }
+            configureSystemIntegration()
             startSubtitleDiscovery(itemId: fetched.itemId)
             // Room snapshots must stay authoritative while the initial
             // playlist is still warming up.
@@ -172,13 +172,24 @@ final class MacPartyLivePlayerModel {
             // The view went away mid-load; teardown owns cleanup.
         } catch {
             guard isCurrent(generation) else { return }
+            // A failed attach is terminal until Retry: stop the room stream
+            // and system integration so later transport snapshots cannot
+            // re-attach or revive playback behind the failed state.
+            stopStream()
+            systemIntegration?.stop()
             engine.fail(error)
         }
     }
 
     func retry(viewerId: String?) async {
-        guard !leftParty else { return }
+        guard !leftParty, !engine.isTornDown, !engine.authExpired else { return }
         await load(viewerId: viewerId)
+    }
+
+    func phaseDidChange(_ phase: Phase) {
+        if case .failed = phase {
+            systemIntegration?.stop()
+        }
     }
 
     func togglePlayback() async {
@@ -208,7 +219,9 @@ final class MacPartyLivePlayerModel {
     @discardableResult
     func sendChat(_ text: String) async -> Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return false }
+        guard !trimmed.isEmpty, !leftParty, !engine.isTornDown, !Task.isCancelled else {
+            return false
+        }
         chatSendFailed = false
         pendingChatCount += 1
         defer { pendingChatCount -= 1 }
@@ -220,16 +233,18 @@ final class MacPartyLivePlayerModel {
         } catch PartyChatOutboxError.cancelled {
             return false
         } catch MarinerError.unauthorized {
+            guard !Task.isCancelled, !leftParty, !engine.isTornDown else { return false }
             engine.markAuthExpired()
             return false
         } catch {
-            guard !Task.isCancelled else { return false }
+            guard !Task.isCancelled, !leftParty, !engine.isTornDown else { return false }
             chatSendFailed = true
             return false
         }
     }
 
     func sendReaction(_ emoji: String) async {
+        guard !leftParty, !engine.isTornDown, !Task.isCancelled else { return }
         chatSendFailed = false
         pendingChatCount += 1
         defer { pendingChatCount -= 1 }
@@ -238,9 +253,10 @@ final class MacPartyLivePlayerModel {
         } catch is CancellationError {
         } catch PartyChatOutboxError.cancelled {
         } catch MarinerError.unauthorized {
+            guard !Task.isCancelled, !leftParty, !engine.isTornDown else { return }
             engine.markAuthExpired()
         } catch {
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, !leftParty, !engine.isTornDown else { return }
             chatSendFailed = true
         }
     }
@@ -264,7 +280,8 @@ final class MacPartyLivePlayerModel {
     }
 
     func loadSharedSubtitleTracks() {
-        guard let itemId = detail?.itemId, !itemId.isEmpty else { return }
+        guard !leftParty, !engine.isTornDown,
+              let itemId = detail?.itemId, !itemId.isEmpty else { return }
         startSubtitleDiscovery(itemId: itemId)
     }
 
@@ -286,6 +303,7 @@ final class MacPartyLivePlayerModel {
     }
 
     private func startSubtitleDiscovery(itemId: String) {
+        guard !leftParty, !engine.isTornDown else { return }
         subtitleTask?.cancel()
         subtitleDiscoveryPhase = .loading
         let generation = generation
@@ -305,7 +323,11 @@ final class MacPartyLivePlayerModel {
                 self.subtitleDiscoveryPhase = .loaded
             } catch is CancellationError {
             } catch MarinerError.unauthorized {
-                guard !Task.isCancelled, self.generation == generation else { return }
+                guard !Task.isCancelled,
+                      self.generation == generation,
+                      !self.leftParty,
+                      !self.engine.isTornDown
+                else { return }
                 self.subtitleDiscoveryPhase = .failed
                 self.engine.markAuthExpired()
             } catch {
@@ -418,7 +440,6 @@ final class MacPartyLivePlayerModel {
         burnRequestFailed = false
         seekHold = nil
         chatSendFailed = false
-        pendingChatCount = 0
     }
 
     private func stopStream() {
@@ -646,7 +667,10 @@ final class MacPartyLivePlayerModel {
                         duration: duration
                     )
                 } catch {
-                    guard !Task.isCancelled else { return }
+                    guard !Task.isCancelled, !(error is CancellationError) else { return }
+                    guard !self.engine.isTornDown else { return }
+                    self.stopStream()
+                    self.systemIntegration?.stop()
                     self.engine.fail(error)
                 }
             }

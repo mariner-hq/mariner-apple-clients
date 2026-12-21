@@ -78,6 +78,9 @@ struct MacPartyLivePlayerView: View {
                 sessionStore.handleUnauthorized(for: session.client)
             }
         }
+        .onChange(of: model.phase) { _, phase in
+            model.phaseDidChange(phase)
+        }
         .sheet(isPresented: $showChat) {
             MacPartyChatView(model: model, myUserId: session.user.id)
         }
@@ -530,7 +533,7 @@ struct MacPartyLivePlayerView: View {
     }
 
     private func retry() {
-        guard !isLeaving else { return }
+        guard !isLeaving, sessionStore.isCurrent(session.client) else { return }
         scrubValue = nil
         Task {
             await model.retry(viewerId: session.user.id)

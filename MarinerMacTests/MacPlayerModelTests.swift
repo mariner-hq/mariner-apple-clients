@@ -595,6 +595,40 @@ struct MacPlayerOnlineAdapterTests {
         })
     }
 
+    @Test("a late load after finish is ignored and never resurrects the torn-down engine")
+    func lateLoadAfterFinishIsIgnored() async throws {
+        let log = MacPlayerRequestLog()
+        let fixture = MacPlayerOnlineFixture(
+            savedStateJSON: nil,
+            preferencesJSON: macPlayerPreferencesJSON(resumeBehaviour: "resume")
+        )
+        let stub = MacPlayerStubSession(handler: macPlayerOnlineHandler(log: log, fixture: fixture))
+        defer { await stub.invalidate() }
+        let client = MarinerClient(baseURL: macPlayerBaseURL, token: "viewer-token", session: stub.session)
+        let player = MacPlayerFakePlayer()
+        let service = MacPlayerFakeService()
+        service.streamURLResult = directStreamURL
+        let model = MacPlayerModel(player: player, serviceOverride: service, systemIntegration: nil)
+        defer { model.tearDown() }
+
+        await model.load(itemId: "m1", client: client)
+        await model.engine.handle(.itemStatus(.readyToPlay, message: nil))
+        #expect(player.installed.count == 1)
+        let completion = model.finishSession()
+        await completion?.value
+        #expect(model.engine.isTornDown)
+        let itemRequests = log.count(path: "/api/v1/items/m1")
+
+        await model.load(itemId: "m1", client: client)
+        await model.loadOffline(
+            item: MediaItem(id: "m1", libraryId: "downloads", title: "Local", favorited: false),
+            localURL: URL(fileURLWithPath: "/dev/null")
+        )
+        #expect(log.count(path: "/api/v1/items/m1") == itemRequests)
+        #expect(player.installed.count == 1)
+        #expect(model.engine.isTornDown)
+    }
+
     @Test("trickplay manifest loads through extras and offline playback never requests it")
     func trickplayExtrasAndOfflineIsolation() async throws {
         let spriteData = try macPlayerPNGData(width: 64, height: 18)

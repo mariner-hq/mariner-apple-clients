@@ -52,6 +52,25 @@ private final class MacPlayerFakeWindow: NSWindow {
 }
 
 @MainActor
+private final class MacPlayerSimulatedFullScreenWindow: NSWindow {
+    var simulatedFullScreen = false
+    var toggleFullScreenCalls = 0
+
+    override var styleMask: NSWindow.StyleMask {
+        get {
+            simulatedFullScreen
+                ? [.titled, .fullScreen]
+                : [.titled, .closable, .miniaturizable, .resizable]
+        }
+        set {}
+    }
+
+    override func toggleFullScreen(_ sender: Any?) {
+        toggleFullScreenCalls += 1
+    }
+}
+
+@MainActor
 private func macPlayerKeyEvent(
     window: NSWindow,
     keyCode: UInt16,
@@ -174,6 +193,97 @@ struct MacPlayerSystemAndInputTests {
         let secondOnline = try #require(route.presentation)
         #expect(secondOnline.id != onlineID)
         #expect(secondOnline.id != offline.id)
+    }
+
+    @Test("terminal phases stop system integration and remove Now Playing ownership")
+    func terminalPhaseStopsSystemIntegration() async throws {
+        let integration = MacPlayerSystemIntegration()
+        defer { integration.stop() }
+        let player = MacPlayerFakePlayer()
+        let model = MacPlayerModel(
+            player: player,
+            serviceOverride: MacPlayerFakeService(),
+            systemIntegration: integration
+        )
+        defer { model.tearDown() }
+        await model.loadOffline(
+            item: MediaItem(id: "offline", libraryId: "downloads", title: "Offline", favorited: false),
+            localURL: URL(fileURLWithPath: "/dev/null")
+        )
+        #expect(integration.isRunning)
+        await model.engine.handle(.itemStatus(.failed, message: "decode failed"))
+        guard case .failed = model.phase else {
+            Issue.record("Expected failed phase")
+            return
+        }
+        model.phaseDidChange(model.phase)
+        #expect(!integration.isRunning)
+    }
+
+    @Test("route dismissal and reset finish an adopted window controller")
+    func routeCleanupRestoresWindow() throws {
+        let window = NSWindow(
+            contentRect: NSRect(x: -20000, y: -20000, width: 640, height: 360),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.alphaValue = 0
+        let container = NSView(frame: NSRect(x: 0, y: 0, width: 640, height: 360))
+        let initial = MacPlayerFirstResponder(frame: NSRect(x: 0, y: 0, width: 100, height: 100))
+        let other = MacPlayerFirstResponder(frame: NSRect(x: 100, y: 0, width: 100, height: 100))
+        container.addSubview(initial)
+        container.addSubview(other)
+        window.contentView = container
+        let toolbar = NSToolbar(identifier: "mac-player-route-test")
+        window.toolbar = toolbar
+        toolbar.isVisible = true
+        window.titleVisibility = .visible
+        window.titlebarAppearsTransparent = false
+        let originalBackground = NSColor(MarinerPalette.background)
+        window.backgroundColor = originalBackground
+        window.collectionBehavior = []
+        window.orderFrontRegardless()
+        defer { window.close() }
+        #expect(window.makeFirstResponder(initial))
+
+        let route = MacPlayerRoute()
+        let item = MediaItem(
+            id: "m1",
+            libraryId: "movies",
+            title: "Arrival",
+            favorited: false
+        )
+        route.play(item)
+        let first = try #require(route.presentation)
+        first.windowController.attach(window: window)
+        #expect(!toolbar.isVisible)
+        #expect(window.collectionBehavior.contains(.fullScreenPrimary))
+        #expect(window.makeFirstResponder(other))
+        route.dismiss()
+        #expect(route.presentation == nil)
+        #expect(toolbar.isVisible)
+        #expect(window.titleVisibility == .visible)
+        #expect(!window.titlebarAppearsTransparent)
+        #expect(window.backgroundColor?.isEqual(originalBackground) == true)
+        #expect(window.collectionBehavior == [])
+        #expect(window.firstResponder === initial)
+
+        route.play(item)
+        let second = try #require(route.presentation)
+        second.windowController.attach(window: window)
+        #expect(!toolbar.isVisible)
+        route.playOffline(itemId: "m1", downloadID: "d1")
+        #expect(toolbar.isVisible)
+        #expect(window.collectionBehavior == [])
+        let third = try #require(route.presentation)
+        third.windowController.attach(window: window)
+        #expect(!toolbar.isVisible)
+        route.reset()
+        #expect(route.presentation == nil)
+        #expect(toolbar.isVisible)
+        #expect(window.collectionBehavior == [])
     }
 
     @Test("surface layer adapter keeps one AVPlayerLayer across player and size changes")
@@ -401,6 +511,49 @@ struct MacPlayerSystemAndInputTests {
         #expect(abs(tint.redComponent - expected.redComponent) < 0.01)
         #expect(abs(tint.greenComponent - expected.greenComponent) < 0.01)
         #expect(abs(tint.blueComponent - expected.blueComponent) < 0.01)
+    }
+
+    @Test("full screen exit keeps its controller alive until focus and collection behavior restore")
+    func fullScreenExitRetainsControllerUntilCompletion() async throws {
+        let window = MacPlayerSimulatedFullScreenWindow(
+            contentRect: NSRect(x: -20000, y: -20000, width: 640, height: 360),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.alphaValue = 0
+        let container = NSView(frame: NSRect(x: 0, y: 0, width: 640, height: 360))
+        let initial = MacPlayerFirstResponder(frame: NSRect(x: 0, y: 0, width: 100, height: 100))
+        let other = MacPlayerFirstResponder(frame: NSRect(x: 100, y: 0, width: 100, height: 100))
+        container.addSubview(initial)
+        container.addSubview(other)
+        window.contentView = container
+        window.collectionBehavior = []
+        window.orderFrontRegardless()
+        defer { window.close() }
+        #expect(window.makeFirstResponder(initial))
+
+        var controller: MacPlayerWindowController? = MacPlayerWindowController()
+        weak let weakController = controller
+        controller?.attach(window: window)
+        #expect(window.collectionBehavior.contains(.fullScreenPrimary))
+        #expect(window.makeFirstResponder(other))
+        window.simulatedFullScreen = true
+        controller?.finish()
+        controller = nil
+
+        #expect(weakController != nil)
+        #expect(window.toggleFullScreenCalls == 1)
+        NotificationCenter.default.post(
+            name: NSWindow.didExitFullScreenNotification,
+            object: window
+        )
+        try await macPlayerWait("full screen exit completion restores window") {
+            window.collectionBehavior == [] && window.firstResponder === initial
+        }
+        #expect(window.collectionBehavior == [])
+        #expect(window.firstResponder === initial)
     }
 
     @Test("full screen control hides shell chrome, tracks native state and restores focus")

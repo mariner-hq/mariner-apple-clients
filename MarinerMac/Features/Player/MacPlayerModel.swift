@@ -265,7 +265,7 @@ final class MacPlayerModel {
     }
 
     private func prepare(itemId: String) async -> Int? {
-        guard !Task.isCancelled else { return nil }
+        guard !Task.isCancelled, !engine.isTornDown else { return nil }
         loadGeneration += 1
         let generation = loadGeneration
         cancelExtras()
@@ -389,6 +389,7 @@ final class MacPlayerModel {
                     plan = PlaybackPlan(mode: .hls, reason: .playbackError)
                 }
                 subtitleSession.allowsImageBurnInSelection = engine.sourceKind == .hls
+                configureSystemIntegration()
                 if extrasTask == nil {
                     startExtras(itemId: itemId, client: client)
                 }

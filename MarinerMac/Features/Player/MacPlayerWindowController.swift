@@ -230,14 +230,16 @@ final class MacPlayerWindowController {
 
     private func scheduleFocusRestoreFallback() {
         focusRestoreFallback?.cancel()
-        focusRestoreFallback = Task { @MainActor [weak self] in
+        // Keep the controller alive until the asynchronous full-screen exit
+        // lands or the fallback completes; the presentation is already gone.
+        focusRestoreFallback = Task { @MainActor [self] in
             do {
                 try await Task.sleep(for: .seconds(2))
             } catch {
                 return
             }
-            guard let self, self.awaitingFullScreenExit else { return }
-            self.completeFullScreenExit()
+            guard awaitingFullScreenExit else { return }
+            completeFullScreenExit()
         }
     }
 
