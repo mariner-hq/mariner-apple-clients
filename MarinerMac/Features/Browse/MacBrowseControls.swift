@@ -1,0 +1,430 @@
+import MarinerKit
+import SwiftUI
+
+extension EnvironmentValues {
+    /// Accessible video libraries supplied by the hosting library screen so
+    /// the filter editor can offer real names for the library clause.
+    @Entry var macBrowseLibraries: [MediaLibrary] = []
+}
+
+/// Accent action button on Mariner surfaces, honoring Reduce Motion and the
+/// active theme's target height role.
+struct MacBrowsePrimaryButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.marinerLayout) private var layout
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(MarinerTypography.subheadlineSemibold)
+            .foregroundStyle(isEnabled ? MarinerPalette.onPrimary : MarinerPalette.textMuted)
+            .padding(.horizontal, layout.density.rowSpacing + 6)
+            .frame(minHeight: max(44, layout.targets.minimumTargetHeight))
+            .background(
+                RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
+                    .fill(
+                        isEnabled
+                            ? MarinerPalette.accent
+                            : MarinerPalette.surfaceContainerHigh
+                    )
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
+                    .stroke(
+                        isEnabled
+                            ? MarinerPalette.accent
+                            : MarinerPalette.outlineVariant.opacity(0.5),
+                        lineWidth: layout.focus.borderWidth
+                    )
+            )
+            .scaleEffect(
+                configuration.isPressed && isEnabled && !reduceMotion && layout.motion.allowsMotion
+                    ? 0.985
+                    : 1
+            )
+            .animation(
+                layout.motion.animation(.easeOut(duration: 0.12), reduceMotion: reduceMotion),
+                value: configuration.isPressed
+            )
+    }
+}
+
+/// Compact toolbar icon button with an accessible label and optional value
+/// and active-count badge.
+struct MacBrowseToolbarButton: View {
+    let icon: String
+    let label: String
+    var value: String = ""
+    var badgeCount: Int = 0
+    let action: () -> Void
+    @Environment(\.marinerLayout) private var layout
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(MarinerTypography.iconBody)
+                .foregroundStyle(MarinerPalette.textFoam)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+                .overlay(alignment: .topTrailing) {
+                    if badgeCount > 0 {
+                        Text("\(badgeCount)")
+                            .font(MarinerTypography.caption2.weight(.bold))
+                            .foregroundStyle(MarinerPalette.onPrimary)
+                            .padding(.horizontal, 4)
+                            .frame(minWidth: 16, minHeight: 16)
+                            .background(Capsule().fill(MarinerPalette.accent))
+                            .offset(x: 2, y: -2)
+                            .accessibilityHidden(true)
+                    }
+                }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .macAccessibilityValue(value)
+        .help(label)
+    }
+}
+
+/// Icon-only action with a 44pt hit target and localized label.
+struct MacBrowseIconButton: View {
+    let icon: String
+    let label: String
+    var tint: Color = MarinerPalette.textMuted
+    let action: () -> Void
+    @Environment(\.marinerLayout) private var layout
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(MarinerTypography.iconBody)
+                .foregroundStyle(tint)
+                .frame(
+                    minWidth: 44,
+                    minHeight: max(44, layout.targets.minimumTargetHeight)
+                )
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .help(label)
+    }
+}
+
+/// Styled selectable chip shared by filter choices and match-mode controls.
+struct MacBrowseChoiceChip: View {
+    let title: String
+    let selected: Bool
+    let action: () -> Void
+    @Environment(\.marinerLayout) private var layout
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                if selected {
+                    Image(systemName: "checkmark")
+                        .font(MarinerTypography.caption2.weight(.bold))
+                        .accessibilityHidden(true)
+                }
+                Text(title)
+                    .font(MarinerTypography.footnoteSemibold)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .foregroundStyle(selected ? MarinerPalette.onPrimary : MarinerPalette.textFoam)
+            .padding(.horizontal, MarinerSpacing.md)
+            .frame(
+                minHeight: max(44, layout.targets.minimumTargetHeight),
+                alignment: .leading
+            )
+            .frame(
+                maxWidth: typeSize.isAccessibilitySize ? .infinity : nil,
+                alignment: .leading
+            )
+            .background(
+                RoundedRectangle(cornerRadius: MarinerRadius.chip, style: .continuous)
+                    .fill(selected ? MarinerPalette.accent : MarinerPalette.surfaceContainerHigh)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: MarinerRadius.chip, style: .continuous)
+                    .stroke(
+                        selected
+                            ? MarinerPalette.accent
+                            : MarinerPalette.outlineVariant.opacity(0.6),
+                        lineWidth: layout.focus.borderWidth
+                    )
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+/// Capsule menu label shared by field, operator, provider and metric pickers.
+struct MacBrowseMenuLabel: View {
+    let title: String
+    @Environment(\.marinerLayout) private var layout
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(title)
+                .font(MarinerTypography.subheadlineSemibold)
+                .foregroundStyle(MarinerPalette.textFoam)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 4)
+            Image(systemName: "chevron.up.chevron.down")
+                .font(MarinerTypography.captionSemibold)
+                .foregroundStyle(MarinerPalette.textMuted)
+                .accessibilityHidden(true)
+        }
+        .padding(.horizontal, MarinerSpacing.md)
+        .frame(
+            minWidth: typeSize.isAccessibilitySize ? nil : 120,
+            maxWidth: typeSize.isAccessibilitySize ? .infinity : nil,
+            minHeight: max(44, layout.targets.minimumTargetHeight),
+            alignment: .leading
+        )
+        .background(
+            RoundedRectangle(cornerRadius: MarinerRadius.chip, style: .continuous)
+                .fill(MarinerPalette.surfaceContainerHigh)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: MarinerRadius.chip, style: .continuous)
+                .stroke(MarinerPalette.outlineVariant.opacity(0.6), lineWidth: layout.focus.borderWidth)
+        )
+        .contentShape(Rectangle())
+    }
+}
+
+/// Plain text field using theme surfaces and a visible focus ring.
+struct MacBrowseTextField: View {
+    let placeholder: String
+    @Binding var text: String
+    let accessibilityLabel: String
+    @Environment(\.marinerLayout) private var layout
+    @FocusState private var isFocused: Bool
+
+    var body: some View {
+        TextField(placeholder, text: $text)
+            .textFieldStyle(.plain)
+            .font(MarinerTypography.subheadline)
+            .foregroundStyle(MarinerPalette.textFoam)
+            .tint(MarinerPalette.accent)
+            .autocorrectionDisabled()
+            .focused($isFocused)
+            .padding(.horizontal, MarinerSpacing.md)
+            .frame(minHeight: max(44, layout.targets.minimumTargetHeight))
+            .background(
+                RoundedRectangle(cornerRadius: MarinerRadius.chip, style: .continuous)
+                    .fill(MarinerPalette.surfaceContainerHigh)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: MarinerRadius.chip, style: .continuous)
+                    .stroke(
+                        isFocused
+                            ? MarinerPalette.accent.opacity(layout.focus.ringOpacity)
+                            : MarinerPalette.outlineVariant.opacity(0.65),
+                        lineWidth: isFocused ? layout.focus.ringWidth : layout.focus.borderWidth
+                    )
+            )
+            .accessibilityLabel(accessibilityLabel)
+    }
+}
+
+/// Removable active filter chips shared by Movies, TV, libraries and
+/// Favorites. Chip labels resolve names through the same shared summary
+/// formatter as smart playlists; tapping a chip removes that clause.
+struct MacBrowseActiveFilterChips: View {
+    @MarinerStrings private var strings
+    let draft: MacBrowseFilterDraft
+    var lookups: SmartPlaylistLookupNames = SmartPlaylistLookupNames()
+    var hidesKind = false
+    let onRemove: (UUID) -> Void
+    let onClear: () -> Void
+    @Environment(\.marinerLayout) private var layout
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var chips: [MacBrowseFilterChip] {
+        draft.chips(strings: strings, lookups: lookups, hidesKind: hidesKind)
+    }
+
+    var body: some View {
+        if !chips.isEmpty {
+            if typeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: MarinerSpacing.sm) {
+                    ForEach(chips) { chip in
+                        chipButton(chip)
+                    }
+                    clearButton
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: MarinerSpacing.sm) {
+                        ForEach(chips) { chip in
+                            chipButton(chip)
+                        }
+                        clearButton
+                    }
+                    .padding(.vertical, 2)
+                }
+            }
+        }
+    }
+
+    private func chipButton(_ chip: MacBrowseFilterChip) -> some View {
+        Button {
+            onRemove(chip.id)
+        } label: {
+            HStack(spacing: 5) {
+                Text(chip.label)
+                    .font(MarinerTypography.footnoteSemibold)
+                    .foregroundStyle(MarinerPalette.textFoam)
+                    .multilineTextAlignment(.leading)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                Image(systemName: "xmark")
+                    .font(MarinerTypography.caption2.weight(.bold))
+                    .foregroundStyle(MarinerPalette.textFoam)
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, MarinerSpacing.md)
+            .frame(
+                minHeight: max(44, layout.targets.minimumTargetHeight),
+                alignment: .leading
+            )
+            .frame(
+                maxWidth: typeSize.isAccessibilitySize ? .infinity : nil,
+                alignment: .leading
+            )
+            .background(Capsule().fill(MarinerPalette.accent.opacity(0.18)))
+            .overlay(
+                Capsule().stroke(
+                    MarinerPalette.accent.opacity(layout.focus.ringOpacity),
+                    lineWidth: layout.focus.borderWidth
+                )
+            )
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(String(format: strings.browse.removeFilterNamedFormat, chip.label))
+    }
+
+    private var clearButton: some View {
+        Button(action: onClear) {
+            Text(strings.browse.clearAll)
+                .font(MarinerTypography.footnoteSemibold)
+                .foregroundStyle(MarinerPalette.textFoam)
+                .frame(minHeight: max(44, layout.targets.minimumTargetHeight))
+                .padding(.horizontal, MarinerSpacing.xs)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(strings.browse.clearAll)
+    }
+}
+
+/// Wrapping chip layout that mirrors its line start direction for RTL.
+struct MacBrowseFlowLayout: Layout {
+    var spacing: CGFloat = MarinerSpacing.sm
+    let mirrorForRightToLeft: Bool
+
+    func sizeThatFits(
+        proposal: ProposedViewSize,
+        subviews: Subviews,
+        cache: inout ()
+    ) -> CGSize {
+        let maxWidth = proposal.width.flatMap { $0.isFinite ? $0 : nil }
+        let metrics = layout(subviews: subviews, maxWidth: maxWidth)
+        return CGSize(width: metrics.width, height: metrics.height)
+    }
+
+    func placeSubviews(
+        in bounds: CGRect,
+        proposal: ProposedViewSize,
+        subviews: Subviews,
+        cache: inout ()
+    ) {
+        let maxWidth = bounds.width.isFinite ? max(0, bounds.width) : nil
+        let metrics = layout(subviews: subviews, maxWidth: maxWidth)
+        var index = 0
+        for row in metrics.rows {
+            for item in row.items {
+                let size = item.size
+                let rawX = item.x
+                let x = mirrorForRightToLeft
+                    ? bounds.maxX - rawX - size.width
+                    : bounds.minX + rawX
+                let y = bounds.minY + row.y
+                subviews[index].place(
+                    at: CGPoint(x: x, y: y),
+                    anchor: .topLeading,
+                    proposal: ProposedViewSize(width: size.width, height: size.height)
+                )
+                index += 1
+            }
+        }
+    }
+
+    private struct Item {
+        let size: CGSize
+        let x: CGFloat
+    }
+
+    private struct Row {
+        let y: CGFloat
+        let height: CGFloat
+        let items: [Item]
+    }
+
+    private struct Metrics {
+        let width: CGFloat
+        let height: CGFloat
+        let rows: [Row]
+    }
+
+    private func layout(subviews: Subviews, maxWidth: CGFloat?) -> Metrics {
+        var rows: [Row] = []
+        var currentItems: [Item] = []
+        var currentX: CGFloat = 0
+        var currentHeight: CGFloat = 0
+        var y: CGFloat = 0
+        var widestRow: CGFloat = 0
+        let limit = maxWidth
+
+        func flushRow() {
+            guard !currentItems.isEmpty else { return }
+            rows.append(Row(y: y, height: currentHeight, items: currentItems))
+            y += currentHeight + spacing
+            widestRow = max(widestRow, currentX > 0 ? currentX - spacing : 0)
+            currentItems = []
+            currentX = 0
+            currentHeight = 0
+        }
+
+        for subview in subviews {
+            var size = subview.sizeThatFits(ProposedViewSize(width: limit, height: nil))
+            if let limit, limit > 0, size.width > limit {
+                size.width = limit
+                size.height = max(size.height, subview.sizeThatFits(
+                    ProposedViewSize(width: limit, height: nil)
+                ).height)
+            }
+            if let limit, currentX > 0, currentX + size.width > limit {
+                flushRow()
+            }
+            currentItems.append(Item(size: size, x: currentX))
+            currentX += size.width + spacing
+            currentHeight = max(currentHeight, size.height)
+        }
+        flushRow()
+        let height = rows.isEmpty ? 0 : max(0, y - spacing)
+        let width = limit.map { min($0, widestRow) } ?? widestRow
+        return Metrics(width: width, height: height, rows: rows)
+    }
+}
