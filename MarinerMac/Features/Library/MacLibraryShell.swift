@@ -3,8 +3,9 @@ import SwiftUI
 
 /// Signed-in macOS shell: a native resizable, collapsible sidebar around a
 /// detail navigation stack. The shell owns the shared Home feed so Home,
-/// Libraries and search reuse one request, and keeps navigation state stable
-/// across server theme, locale, RTL and Easy Reading changes.
+/// Libraries and search reuse one request, uses the account-scoped
+/// SessionStore downloads store, and keeps navigation state stable across
+/// server theme, locale, RTL and Easy Reading changes.
 struct MacLibraryShell: View {
     let session: SessionStore.Session
     @Environment(SessionStore.self) private var sessionStore
@@ -17,6 +18,7 @@ struct MacLibraryShell: View {
     @State private var refreshRevision: UInt64 = 0
     @State private var isSearchPresented = false
     @State private var pendingSearchTarget: MacMediaTarget?
+    @State private var downloadRequest: MacDownloadRequest?
 
     init(session: SessionStore.Session) {
         self.session = session
@@ -26,8 +28,31 @@ struct MacLibraryShell: View {
         theme.navigationSet(profileKind: session.user.profile.kind)
     }
 
+    private var downloads: DownloadsStore? {
+        sessionStore.downloads
+    }
+
+    private var hasLocalDownloads: Bool {
+        guard let downloads else { return false }
+        return !downloads.localFiles.isEmpty
+    }
+
     private var destinations: [MacLibraryDestination] {
-        MacLibraryNavigationPolicy.primaryDestinations(for: navSet)
+        MacLibraryNavigationPolicy.primaryDestinations(
+            for: navSet,
+            hasLocalDownloads: hasLocalDownloads
+        )
+    }
+
+    private var allowedDestinations: [MacLibraryDestination] {
+        MacLibraryNavigationPolicy.allowedDestinations(
+            for: navSet,
+            hasLocalDownloads: hasLocalDownloads
+        )
+    }
+
+    private var downloadsAuthExpired: Bool {
+        downloads?.authExpired ?? false
     }
 
     private var pathBinding: Binding<[MacMediaTarget]> {
@@ -42,6 +67,21 @@ struct MacLibraryShell: View {
     }
 
     var body: some View {
+        shellWithDownloads
+            .environment(\.macDownload, macDownloadHandler)
+    }
+
+    @ViewBuilder
+    private var shellWithDownloads: some View {
+        if let downloads {
+            shellContent
+                .environment(downloads)
+        } else {
+            shellContent
+        }
+    }
+
+    private var shellContent: some View {
         NavigationSplitView(columnVisibility: $columnVisibility) {
             MacLibrarySidebar(
                 session: session,
@@ -69,6 +109,9 @@ struct MacLibraryShell: View {
                 metadataRevision: language.metadataRevision
             )
         }
+        .task(id: navSet) {
+            await prepareDownloads(for: navSet)
+        }
         .onReceive(NotificationCenter.default.publisher(for: .homeFeedDidChange)) { _ in
             Task {
                 await MacLibraryHomeFeed.refresh(
@@ -81,10 +124,24 @@ struct MacLibraryShell: View {
         .onChange(of: home.authExpired) { _, expired in
             if expired { handleUnauthorized() }
         }
+        .onChange(of: downloadsAuthExpired, initial: true) { _, expired in
+            guard expired, let downloads else { return }
+            MacDownloadsAuthorization.routeExpiredSession(
+                downloads: downloads,
+                sessionStore: sessionStore,
+                client: session.client
+            )
+        }
         .onChange(of: navSet) { _, newValue in
             navigation.normalize(
-                for: MacLibraryNavigationPolicy.allowedDestinations(for: newValue)
+                for: MacLibraryNavigationPolicy.allowedDestinations(
+                    for: newValue,
+                    hasLocalDownloads: hasLocalDownloads
+                )
             )
+        }
+        .onChange(of: hasLocalDownloads) { _, _ in
+            navigation.normalize(for: allowedDestinations)
         }
         .sheet(isPresented: $isSearchPresented, onDismiss: openPendingSearchTarget) {
             MacSearchView(
@@ -96,6 +153,9 @@ struct MacLibraryShell: View {
                 }
             )
             .environment(sessionStore)
+        }
+        .sheet(item: $downloadRequest) { request in
+            downloadOptionsSheet(for: request)
         }
     }
 
@@ -137,6 +197,21 @@ struct MacLibraryShell: View {
                 onOpen: { target in open(target) },
                 onBrowseLibraries: { navigation.select(.libraries) }
             )
+        case .downloads:
+            if let downloads {
+                MacDownloadsView(
+                    session: session,
+                    downloads: downloads,
+                    refreshRevision: rootRefreshRevision
+                )
+            } else {
+                ScrollView {
+                    MacLibraryMessageView(
+                        title: strings.downloads.couldNotLoad,
+                        message: strings.downloads.downloadsFailed
+                    )
+                }
+            }
         case .account:
             MacLibraryAccountDestination(
                 session: session,
@@ -198,6 +273,59 @@ struct MacLibraryShell: View {
         .keyboardShortcut("r", modifiers: .command)
         .accessibilityLabel(strings.common.tryAgain)
         .help(strings.common.tryAgain)
+    }
+
+    private var macDownloadHandler: (@MainActor @Sendable (MediaItem) -> Void)? {
+        { item in
+            presentDownloadOptions(for: item)
+        }
+    }
+
+    @ViewBuilder
+    private func downloadOptionsSheet(for request: MacDownloadRequest) -> some View {
+        if let downloads {
+            MacDownloadOptionsView(
+                item: request.item,
+                session: session,
+                downloads: downloads,
+                onViewDownloads: downloadsNavigationAction
+            )
+        } else {
+            MacLibraryMessageView(
+                title: strings.downloads.couldNotLoad,
+                message: strings.downloads.downloadsFailed
+            )
+            .frame(minWidth: 420, minHeight: 260)
+            .background(MarinerPalette.background)
+        }
+    }
+
+    private var downloadsNavigationAction: (() -> Void)? {
+        guard allowedDestinations.contains(.downloads) else { return nil }
+        return {
+            downloadRequest = nil
+            navigation.select(.downloads)
+        }
+    }
+
+    private func presentDownloadOptions(for item: MediaItem) {
+        guard sessionStore.isCurrent(session.client),
+              sessionStore.downloads != nil,
+              MacDownloadRequestPolicy.isEligible(item)
+        else { return }
+        downloadRequest = MacDownloadRequest(item: item)
+    }
+
+    private func prepareDownloads(for navSet: MarinerNavSet) async {
+        guard sessionStore.isCurrent(session.client),
+              let downloads = sessionStore.downloads
+        else { return }
+        // Full navigation restores local copies when Downloads opens. Simple
+        // and kid profiles expose Downloads only when validated local copies
+        // exist, so restore those snapshots for the sidebar up front.
+        guard navSet != .full else { return }
+        await downloads.restoreLocalCopies()
+        downloads.startMonitoring(client: session.client)
     }
 
     private func open(_ target: MacMediaTarget) {
@@ -279,6 +407,12 @@ private struct MacLibraryRouteView: View {
         case let .show(id):
             MacShowDetailView(
                 showId: id,
+                session: session,
+                refreshRevision: refreshRevision
+            )
+        case let .season(id):
+            MacSeasonDetailView(
+                seasonId: id,
                 session: session,
                 refreshRevision: refreshRevision
             )

@@ -1,0 +1,1429 @@
+import AppKit
+import ApplicationServices
+import CoreGraphics
+import Foundation
+import MarinerKit
+import Observation
+import SwiftUI
+import Testing
+@testable import MarinerMac
+
+// MARK: - Local fixture transport
+
+private final class MacDetailURLProtocol: URLProtocol {
+    struct Response: Sendable {
+        let status: Int
+        let headers: [String: String]
+        let body: Data
+
+        init(
+            status: Int = 200,
+            headers: [String: String] = ["Content-Type": "application/json"],
+            json: String = "{}"
+        ) {
+            self.status = status
+            self.headers = headers
+            body = Data(json.utf8)
+        }
+    }
+
+    typealias Handler = @Sendable (URLRequest) throws -> Response
+    fileprivate static let tokenHeader = "X-Mariner-Mac-Detail-Stub"
+
+    private final class Registry: @unchecked Sendable {
+        private let lock = NSLock()
+        private var boxes: [String: MacDetailHandlerBox] = [:]
+
+        func register(_ box: MacDetailHandlerBox, for token: String) {
+            lock.withLock { boxes[token] = box }
+        }
+
+        func box(for token: String?) -> MacDetailHandlerBox? {
+            guard let token else { return nil }
+            return lock.withLock { boxes[token] }
+        }
+
+        func unregister(_ token: String) {
+            lock.withLock { boxes[token] = nil }
+        }
+    }
+
+    private static let registry = Registry()
+
+    fileprivate static func register(_ box: MacDetailHandlerBox, for token: String) {
+        registry.register(box, for: token)
+    }
+
+    fileprivate static func unregister(_ token: String) {
+        registry.unregister(token)
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        guard let token = request.value(forHTTPHeaderField: Self.tokenHeader),
+              let box = Self.registry.box(for: token)
+        else {
+            client?.urlProtocol(self, didFailWithError: URLError(.unsupportedURL))
+            return
+        }
+        do {
+            let stub = try box.call(request)
+            guard let url = request.url,
+                  let response = HTTPURLResponse(
+                      url: url,
+                      statusCode: stub.status,
+                      httpVersion: "HTTP/1.1",
+                      headerFields: stub.headers
+                  )
+            else {
+                client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
+                return
+            }
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            if !stub.body.isEmpty {
+                client?.urlProtocol(self, didLoad: stub.body)
+            }
+            client?.urlProtocolDidFinishLoading(self)
+        } catch {
+            client?.urlProtocol(self, didFailWithError: error)
+        }
+    }
+
+    override func stopLoading() {}
+}
+
+private final class MacDetailHandlerBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var handler: MacDetailURLProtocol.Handler
+
+    init(_ handler: @escaping MacDetailURLProtocol.Handler) {
+        self.handler = handler
+    }
+
+    func set(_ handler: @escaping MacDetailURLProtocol.Handler) {
+        lock.withLock { self.handler = handler }
+    }
+
+    func call(_ request: URLRequest) throws -> MacDetailURLProtocol.Response {
+        let current = lock.withLock { handler }
+        return try current(request)
+    }
+}
+
+private final class MacDetailStubSession: @unchecked Sendable {
+    let session: URLSession
+    private let token: String
+    private let box: MacDetailHandlerBox
+
+    init(handler: @escaping MacDetailURLProtocol.Handler) {
+        let token = UUID().uuidString
+        self.token = token
+        let box = MacDetailHandlerBox(handler)
+        self.box = box
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MacDetailURLProtocol.self]
+        configuration.urlCache = nil
+        configuration.httpCookieStorage = nil
+        configuration.httpShouldSetCookies = false
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        configuration.httpAdditionalHeaders = [MacDetailURLProtocol.tokenHeader: token]
+        session = URLSession(configuration: configuration)
+        MacDetailURLProtocol.register(box, for: token)
+    }
+
+    func setHandler(_ handler: @escaping MacDetailURLProtocol.Handler) {
+        box.set(handler)
+    }
+
+    func invalidate() {
+        MacDetailURLProtocol.unregister(token)
+        session.invalidateAndCancel()
+    }
+
+    deinit {
+        MacDetailURLProtocol.unregister(token)
+    }
+}
+
+private func macDetailRequestBody(_ request: URLRequest) -> Data {
+    if let body = request.httpBody { return body }
+    guard let stream = request.httpBodyStream else { return Data() }
+    stream.open()
+    defer { stream.close() }
+    var data = Data()
+    var buffer = [UInt8](repeating: 0, count: 4096)
+    while stream.hasBytesAvailable {
+        let read = stream.read(&buffer, maxLength: buffer.count)
+        if read <= 0 { break }
+        data.append(buffer, count: read)
+    }
+    return data
+}
+
+private struct MacDetailRequest: Sendable {
+    let method: String
+    let path: String
+    let query: [String: String]
+    let headers: [String: String]
+    let body: Data
+
+    init(_ request: URLRequest) {
+        method = request.httpMethod ?? "GET"
+        let url = request.url
+        path = url?.path ?? ""
+        let components = url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false) }
+        var query: [String: String] = [:]
+        for item in components?.queryItems ?? [] {
+            query[item.name] = item.value ?? ""
+        }
+        self.query = query
+        var fields = request.allHTTPHeaderFields ?? [:]
+        fields = fields.filter {
+            $0.key.caseInsensitiveCompare("X-Mariner-Mac-Detail-Stub") != .orderedSame
+        }
+        headers = fields
+        body = macDetailRequestBody(request)
+    }
+
+    func header(_ name: String) -> String? {
+        headers.first { $0.key.caseInsensitiveCompare(name) == .orderedSame }?.value
+    }
+}
+
+private final class MacDetailRequestLog: @unchecked Sendable {
+    private let lock = NSLock()
+    private var storage: [MacDetailRequest] = []
+
+    var requests: [MacDetailRequest] {
+        lock.withLock { storage }
+    }
+
+    func append(_ request: URLRequest) {
+        let recorded = MacDetailRequest(request)
+        lock.withLock { storage.append(recorded) }
+    }
+
+    func requests(path: String, method: String? = nil) -> [MacDetailRequest] {
+        lock.withLock {
+            storage.filter { request in
+                guard request.path == path else { return false }
+                if let method { return request.method == method }
+                return true
+            }
+        }
+    }
+
+    func count(path: String, method: String? = nil) -> Int {
+        requests(path: path, method: method).count
+    }
+}
+
+// MARK: - Local fixtures
+
+private let macDetailBaseURLString = "http://mariner.detail.test:7797"
+
+private let macDetailUser = User(
+    id: "u1",
+    username: "viewer",
+    displayName: "Viewer",
+    isAdmin: false,
+    profile: UserProfile(id: "p1", displayName: "Viewer", kind: "standard")
+)
+
+private let macDetailKidUser = User(
+    id: "u2",
+    username: "kid",
+    displayName: "Kid",
+    isAdmin: false,
+    profile: UserProfile(id: "p2", displayName: "Kid", kind: "kid")
+)
+
+private let macDetailTechnicalJSON = #"{"probe_state":"ok","summary":{"container":"mp4","video_codec":"h264","audio_codec":"aac","duration_seconds":3600,"created_at":1,"updated_at":2}}"#
+private let macDetailUnauthorizedJSON = #"{"code":"unauthorized","message":"expired"}"#
+private let macDetailNotFoundJSON = #"{"code":"not_found","message":"missing"}"#
+
+private func macDetailMovieJSON(
+    _ id: String,
+    title: String,
+    year: Int = 2021,
+    rating: String? = "PG-13",
+    runtime: Int? = 116,
+    missing: Int? = nil,
+    favorited: Bool = false,
+    overview: String? = "A quiet crossing.",
+    position: Double? = nil,
+    duration: Double? = nil
+) -> String {
+    var fields = [
+        "\"id\":\"\(id)\"",
+        "\"library_id\":\"movies\"",
+        "\"title\":\"\(title)\"",
+        "\"year\":\(year)",
+        "\"favorited\":\(favorited)",
+    ]
+    if let rating { fields.append("\"content_rating\":\"\(rating)\"") }
+    if let runtime { fields.append("\"runtime\":\(runtime)") }
+    if let missing { fields.append("\"missing_since\":\(missing)") }
+    if let overview { fields.append("\"overview\":\"\(overview)\"") }
+    if let position { fields.append("\"position_seconds\":\(position)") }
+    if let duration { fields.append("\"duration_seconds\":\(duration)") }
+    return "{" + fields.joined(separator: ",") + "}"
+}
+
+private func macDetailEpisodeJSON(
+    _ id: String,
+    title: String,
+    number: Int,
+    missing: Int? = nil,
+    rating: String? = "TV-14",
+    runtime: Int? = 47,
+    overview: String? = "An episode overview."
+) -> String {
+    var fields = [
+        "\"id\":\"\(id)\"",
+        "\"library_id\":\"shows\"",
+        "\"title\":\"\(title)\"",
+        "\"episode_number\":\(number)",
+        "\"season_number\":1",
+        "\"show_title\":\"Harbor Lights\"",
+        "\"season_id\":\"sea1\"",
+        "\"favorited\":false",
+    ]
+    if let missing { fields.append("\"missing_since\":\(missing)") }
+    if let rating { fields.append("\"content_rating\":\"\(rating)\"") }
+    if let runtime { fields.append("\"runtime\":\(runtime)") }
+    if let overview { fields.append("\"overview\":\"\(overview)\"") }
+    return "{" + fields.joined(separator: ",") + "}"
+}
+
+private func macDetailShowJSON(
+    _ id: String,
+    title: String,
+    seasons: [(id: String, number: Int, name: String)]
+) -> String {
+    let seasonJSON = seasons.map { season in
+        #"{"id":"\#(season.id)","show_id":"\#(id)","season_number":\#(season.number),"name":"\#(season.name)"}"#
+    }.joined(separator: ",")
+    return """
+    {"show":{"id":"\(id)","library_id":"shows","title":"\(title)","year":2020,"content_rating":"TV-14","overview":"A harbor mystery.","favorited":false},"seasons":[\(seasonJSON)],"cast":[],"crew":[],"trailers":[],"companies":[],"genres":[{"id":"g1","name":"Drama","key":"drama"}]}
+    """
+}
+
+private func macDetailSeasonJSON(
+    _ id: String,
+    showTitle: String,
+    number: Int = 1,
+    name: String? = "Season One",
+    overview: String? = "First season."
+) -> String {
+    var fields = [
+        "\"id\":\"\(id)\"",
+        "\"show_id\":\"s1\"",
+        "\"season_number\":\(number)",
+    ]
+    if let name { fields.append("\"name\":\"\(name)\"") }
+    if let overview { fields.append("\"overview\":\"\(overview)\"") }
+    fields.append("\"year\":2020")
+    let season = "{" + fields.joined(separator: ",") + "}"
+    return """
+    {"season":\(season),"show":{"id":"s1","title":"\(showTitle)"},"cast":[],"crew":[],"trailers":[],"genres":[{"id":"g1","name":"Drama","key":"drama"}]}
+    """
+}
+
+private func macDetailEpisodesPageJSON(
+    offset: Int,
+    limit: Int,
+    total: Int,
+    episodes: [String]
+) -> String {
+    let items = episodes.joined(separator: ",")
+    return #"{"items":[\#(items)],"total":\#(total),"offset":\#(offset),"limit":\#(limit),"next_cursor":null}"#
+}
+
+private let macDetailHomeJSON = """
+{
+  "libraries": [
+    {"id":"movies","name":"Movies","type":"movie","path":"/media/movies","scan_status":"idle","item_count":3},
+    {"id":"shows","name":"Shows","type":"tv","path":"/media/tv","scan_status":"idle","item_count":2}
+  ],
+  "featured": [
+    {"kind":"movie","item":{"id":"beacon","library_id":"movies","title":"Beacon","year":2019,"favorited":false}},
+    {"kind":"tv","show":{"id":"harbor","library_id":"shows","title":"Harbor Lights","year":2020},"episode_count":2}
+  ],
+  "continue_watching": [
+    {"id":"voyage","library_id":"movies","title":"The Long Voyage","year":2021,"overview":"A quiet crossing.","position_seconds":1500,"duration_seconds":3600,"content_rating":"PG-13","runtime":120,"favorited":false},
+    {"id":"gone","library_id":"movies","title":"Gone","missing_since":1700000000,"position_seconds":30,"duration_seconds":120,"favorited":false},
+    {"id":"second","library_id":"movies","title":"Second","position_seconds":10,"duration_seconds":100,"favorited":false}
+  ],
+  "up_next": [
+    {"id":"next","library_id":"shows","title":"Episode 2","episode_number":2,"season_number":1,"show_title":"Harbor Lights","favorited":false},
+    {"id":"next-gone","library_id":"shows","title":"Next Gone","episode_number":3,"season_number":1,"show_title":"Harbor Lights","missing_since":1700000000,"favorited":false}
+  ],
+  "favorites": [
+    {"id":"beacon-fav","library_id":"movies","title":"Beacon","year":2019,"favorited":true}
+  ],
+  "recently_added": [
+    {"library":{"id":"movies","name":"Movies","type":"movie","path":"/media/movies","scan_status":"idle","item_count":3},"recently_added":[
+      {"kind":"movie","item":{"id":"beacon","library_id":"movies","title":"Beacon","year":2019,"favorited":false}}
+    ]}
+  ]
+}
+"""
+
+// MARK: - Offscreen hosted SwiftUI helpers
+
+private struct MacDetailAXSnapshot {
+    let strings: [String]
+
+    func contains(_ text: String) -> Bool {
+        strings.contains { $0.contains(text) }
+    }
+}
+
+private func macDetailAXAttribute(_ element: AXUIElement, _ attribute: String) -> Any? {
+    var value: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success else {
+        return nil
+    }
+    return value
+}
+
+private func macDetailAXCollectStrings(
+    _ element: AXUIElement,
+    depth: Int = 0,
+    into strings: inout [String]
+) {
+    guard depth < 18 else { return }
+    let attributes = [
+        kAXIdentifierAttribute,
+        kAXTitleAttribute,
+        kAXDescriptionAttribute,
+        kAXValueAttribute,
+        kAXHelpAttribute,
+    ]
+    for attribute in attributes {
+        if let text = macDetailAXAttribute(element, attribute) as? String {
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty {
+                strings.append(trimmed)
+            }
+        }
+    }
+    if let children = macDetailAXAttribute(element, kAXChildrenAttribute) as? [AXUIElement] {
+        for child in children {
+            macDetailAXCollectStrings(child, depth: depth + 1, into: &strings)
+        }
+    }
+}
+
+private func macDetailAXFind(
+    _ element: AXUIElement,
+    label: String,
+    depth: Int = 0
+) -> AXUIElement? {
+    guard depth < 18 else { return nil }
+    let attributes = [
+        kAXTitleAttribute,
+        kAXDescriptionAttribute,
+        kAXValueAttribute,
+    ]
+    for attribute in attributes {
+        if let text = macDetailAXAttribute(element, attribute) as? String,
+           text.trimmingCharacters(in: .whitespacesAndNewlines) == label {
+            return element
+        }
+    }
+    if let children = macDetailAXAttribute(element, kAXChildrenAttribute) as? [AXUIElement] {
+        for child in children {
+            if let found = macDetailAXFind(child, label: label, depth: depth + 1) {
+                return found
+            }
+        }
+    }
+    return nil
+}
+
+private enum MacDetailWaitError: Error, CustomStringConvertible {
+    case unmet(String)
+
+    var description: String {
+        switch self {
+        case let .unmet(description): "Timed out waiting for \(description)"
+        }
+    }
+}
+
+@MainActor
+private func macDetailWait(
+    _ description: String,
+    timeout: Duration = .seconds(5),
+    _ condition: @MainActor () -> Bool
+) async throws {
+    let clock = ContinuousClock()
+    let deadline = clock.now.advanced(by: timeout)
+    while clock.now < deadline {
+        if condition() { return }
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    if condition() { return }
+    throw MacDetailWaitError.unmet(description)
+}
+
+@MainActor
+private final class MacDetailHost<Content: View> {
+    private let window: NSWindow
+    private let hosting: NSHostingView<Content>
+    private let identifier: String
+
+    init(root: Content, size: CGSize) {
+        let identifier = "MarinerMacDetail-\(UUID().uuidString)"
+        let hosting = NSHostingView(rootView: root)
+        hosting.frame = NSRect(origin: .zero, size: size)
+        let window = NSWindow(
+            contentRect: NSRect(x: -20000, y: -20000, width: size.width, height: size.height),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.title = identifier
+        window.identifier = NSUserInterfaceItemIdentifier(identifier)
+        window.alphaValue = 0
+        window.contentView = hosting
+        hosting.frame = NSRect(origin: .zero, size: size)
+        self.hosting = hosting
+        self.window = window
+        self.identifier = identifier
+        window.orderFrontRegardless()
+        layout()
+    }
+
+    func layout() {
+        hosting.layoutSubtreeIfNeeded()
+        window.contentView?.layoutSubtreeIfNeeded()
+    }
+
+    func settle() async throws {
+        try await Task.sleep(for: .milliseconds(120))
+        layout()
+    }
+
+    private func applicationWindow() -> AXUIElement? {
+        let application = AXUIElementCreateApplication(getpid())
+        guard let windows = macDetailAXAttribute(application, kAXWindowsAttribute) as? [AXUIElement]
+        else { return nil }
+        for window in windows {
+            let windowIdentifier = macDetailAXAttribute(window, kAXIdentifierAttribute) as? String
+            let windowTitle = macDetailAXAttribute(window, kAXTitleAttribute) as? String
+            if windowIdentifier == identifier || windowTitle == identifier {
+                return window
+            }
+        }
+        return nil
+    }
+
+    func accessibilitySnapshot() -> MacDetailAXSnapshot {
+        guard let window = applicationWindow() else {
+            return MacDetailAXSnapshot(strings: [])
+        }
+        var strings: [String] = []
+        macDetailAXCollectStrings(window, into: &strings)
+        return MacDetailAXSnapshot(strings: strings)
+    }
+
+    func press(label: String) -> Bool {
+        guard let window = applicationWindow(),
+              let element = macDetailAXFind(window, label: label)
+        else { return false }
+        return AXUIElementPerformAction(element, kAXPressAction as CFString) == .success
+    }
+
+    func tearDown() {
+        window.orderOut(nil)
+        window.contentView = nil
+        hosting.removeFromSuperview()
+    }
+}
+
+// MARK: - Session and recorder helpers
+
+@MainActor
+private final class MacDetailRecorder {
+    private(set) var played: [MediaItem] = []
+    private(set) var downloaded: [MediaItem] = []
+    private(set) var opened: [MacMediaTarget] = []
+
+    func recordPlay(_ item: MediaItem) {
+        played.append(item)
+    }
+
+    func recordDownload(_ item: MediaItem) {
+        downloaded.append(item)
+    }
+
+    func recordOpen(_ target: MacMediaTarget) {
+        opened.append(target)
+    }
+}
+
+@MainActor
+private func macDetailSession(
+    stub: MacDetailStubSession,
+    user: User = macDetailUser
+) throws -> (SessionStore, SessionStore.Session) {
+    let baseURL = try #require(URL(string: macDetailBaseURLString))
+    let persistence = InMemorySessionPersistence(
+        initial: PersistedSession(
+            serverURL: baseURL,
+            token: "token-1",
+            deviceToken: "dev-1",
+            user: user
+        )
+    )
+    let store = SessionStore(
+        persistence: persistence,
+        session: stub.session,
+        userAgent: "MacDetailTests/1.0"
+    )
+    let active = try #require(store.currentSession)
+    return (store, active)
+}
+
+@MainActor
+private func macDetailRoot<Content: View>(
+    _ content: Content,
+    sessionStore: SessionStore,
+    locale: AppLocale = .en,
+    play: (@MainActor @Sendable (MediaItem) -> Void)? = nil,
+    download: (@MainActor @Sendable (MediaItem) -> Void)? = nil
+) -> some View {
+    content
+        .environment(sessionStore)
+        .environment(\.locale, locale.foundationLocale)
+        .environment(
+            \.layoutDirection,
+            locale.direction == .rtl ? .rightToLeft : .leftToRight
+        )
+        .environment(\.macPlay, play)
+        .environment(\.macDownload, download)
+        .marinerThemeContext(.marinerDark)
+}
+
+@MainActor
+@Observable
+private final class MacDetailPathModel {
+    var path: [MacMediaTarget]
+
+    init(path: [MacMediaTarget]) {
+        self.path = path
+    }
+}
+
+private struct MacDetailTestRoutes: View {
+    let session: SessionStore.Session
+    let refreshRevision: UInt64
+    @Bindable var pathModel: MacDetailPathModel
+
+    var body: some View {
+        NavigationStack(path: $pathModel.path) {
+            Color.clear
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .navigationDestination(for: MacMediaTarget.self) { target in
+                    switch target {
+                    case let .item(id):
+                        MacItemDetailView(
+                            itemId: id,
+                            session: session,
+                            refreshRevision: refreshRevision
+                        )
+                    case let .show(id):
+                        MacShowDetailView(
+                            showId: id,
+                            session: session,
+                            refreshRevision: refreshRevision
+                        )
+                    case let .season(id):
+                        MacSeasonDetailView(
+                            seasonId: id,
+                            session: session,
+                            refreshRevision: refreshRevision
+                        )
+                    case let .library(id):
+                        Text(id)
+                    }
+                }
+        }
+    }
+}
+
+private final class MacDetailCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var storage = 0
+
+    var value: Int {
+        lock.withLock { storage }
+    }
+
+    func increment() {
+        lock.withLock { storage += 1 }
+    }
+}
+
+private struct MacDetailNotificationProbe: View {
+    let counter: MacDetailCounter
+
+    var body: some View {
+        Color.clear
+            .frame(width: 0, height: 0)
+            .onReceive(NotificationCenter.default.publisher(for: .homeFeedDidChange)) { _ in
+                counter.increment()
+            }
+    }
+}
+
+// MARK: - Hosted journey tests
+
+@Suite("Mac detail watch journey", .serialized, .timeLimit(.minutes(1)))
+@MainActor
+struct MacDetailJourneyTests {
+    private let hostSize = CGSize(width: 1180, height: 1000)
+
+    @Test("item detail offers Play, Download and favorites with refresh and rollback")
+    func itemDetailActionsAndFavorites() async throws {
+        let log = MacDetailRequestLog()
+        let success = MacDetailURLProtocol.Response(status: 204, headers: [:], json: "")
+        let stub = MacDetailStubSession { request in
+            log.append(request)
+            let path = request.url?.path ?? ""
+            let method = request.httpMethod ?? "GET"
+            if method == "GET", path == "/api/v1/items/m1" {
+                return .init(json: macDetailMovieJSON("m1", title: "Arrival"))
+            }
+            if method == "GET", path == "/api/v1/items/m1/technical-info" {
+                return .init(json: macDetailTechnicalJSON)
+            }
+            if (method == "PUT" || method == "DELETE"), path == "/api/v1/favorites/m1" {
+                return .init(status: 422, json: #"{"code":"invalid","message":"Favorite failed"}"#)
+            }
+            return .init(status: 404, json: macDetailNotFoundJSON)
+        }
+        defer { stub.invalidate() }
+        let (sessionStore, session) = try macDetailSession(stub: stub)
+        let recorder = MacDetailRecorder()
+        let feedChanges = MacDetailCounter()
+        let host = MacDetailHost(
+            root: macDetailRoot(
+                ZStack {
+                    MacItemDetailView(itemId: "m1", session: session, refreshRevision: 0)
+                    MacDetailNotificationProbe(counter: feedChanges)
+                },
+                sessionStore: sessionStore,
+                play: { item in recorder.recordPlay(item) },
+                download: { item in recorder.recordDownload(item) }
+            ),
+            size: hostSize
+        )
+        defer { host.tearDown() }
+
+        let strings = AppStrings.forLocale(.en)
+        try await macDetailWait("item detail loaded") {
+            host.accessibilitySnapshot().contains("Arrival")
+        }
+        try await host.settle()
+        let snapshot = host.accessibilitySnapshot()
+        #expect(snapshot.contains(strings.playNamed("Arrival")))
+        #expect(snapshot.contains(strings.downloadNamed("Arrival")))
+        #expect(snapshot.contains(strings.common.addFavorite))
+        #expect(log.count(path: "/api/v1/items/m1") == 1)
+
+        #expect(host.press(label: strings.playNamed("Arrival")))
+        #expect(host.press(label: strings.downloadNamed("Arrival")))
+        try await macDetailWait("handlers received item") {
+            recorder.played.map(\.id) == ["m1"] && recorder.downloaded.map(\.id) == ["m1"]
+        }
+
+        #expect(host.press(label: strings.common.addFavorite))
+        try await macDetailWait("favorite failure rolled back") {
+            let snapshot = host.accessibilitySnapshot()
+            return snapshot.contains("Favorite failed")
+                && snapshot.contains(strings.common.addFavorite)
+                && snapshot.contains(strings.common.removeFavorite) == false
+        }
+        let firstRequest = log.requests(path: "/api/v1/favorites/m1").first
+        #expect(log.requests(path: "/api/v1/favorites/m1").map(\.method) == ["PUT"])
+        #expect(firstRequest?.header("Authorization") == "Bearer token-1")
+        #expect(feedChanges.value == 0)
+
+        stub.setHandler { request in
+            log.append(request)
+            let path = request.url?.path ?? ""
+            let method = request.httpMethod ?? "GET"
+            if method == "GET", path == "/api/v1/items/m1" {
+                return .init(json: macDetailMovieJSON("m1", title: "Arrival"))
+            }
+            if method == "GET", path == "/api/v1/items/m1/technical-info" {
+                return .init(json: macDetailTechnicalJSON)
+            }
+            if (method == "PUT" || method == "DELETE"), path == "/api/v1/favorites/m1" {
+                return success
+            }
+            return .init(status: 404, json: macDetailNotFoundJSON)
+        }
+
+        #expect(host.press(label: strings.common.addFavorite))
+        try await macDetailWait("favorite add succeeded") {
+            let snapshot = host.accessibilitySnapshot()
+            return snapshot.contains(strings.common.removeFavorite)
+                && !snapshot.contains("Favorite failed")
+        }
+        #expect(log.requests(path: "/api/v1/favorites/m1").map(\.method) == ["PUT", "PUT"])
+        try await macDetailWait("favorite add announced Home refresh") {
+            feedChanges.value == 1
+        }
+
+        #expect(host.press(label: strings.common.removeFavorite))
+        try await macDetailWait("favorite removal succeeded") {
+            let snapshot = host.accessibilitySnapshot()
+            return snapshot.contains(strings.common.addFavorite)
+                && !snapshot.contains(strings.common.removeFavorite)
+        }
+        try await macDetailWait("favorite removal announced Home refresh") {
+            feedChanges.value == 2
+        }
+        #expect(log.requests(path: "/api/v1/favorites/m1").map(\.method) == ["PUT", "PUT", "DELETE"])
+    }
+
+    @Test("item detail hides Play and Download for a missing source and when handlers are absent")
+    func itemDetailMissingSourceAndHandlerGating() async throws {
+        let stub = MacDetailStubSession { request in
+            let path = request.url?.path ?? ""
+            if path.hasSuffix("/technical-info") {
+                return .init(json: macDetailTechnicalJSON)
+            }
+            if path == "/api/v1/items/missing" {
+                return .init(json: macDetailMovieJSON(
+                    "missing",
+                    title: "Lost Film",
+                    missing: 1_700_000_000
+                ))
+            }
+            return .init(status: 404, json: macDetailNotFoundJSON)
+        }
+        defer { stub.invalidate() }
+        let (sessionStore, session) = try macDetailSession(stub: stub)
+        let strings = AppStrings.forLocale(.en)
+
+        let withHandlers = MacDetailHost(
+            root: macDetailRoot(
+                MacItemDetailView(itemId: "missing", session: session, refreshRevision: 0),
+                sessionStore: sessionStore,
+                play: { _ in },
+                download: { _ in }
+            ),
+            size: hostSize
+        )
+        defer { withHandlers.tearDown() }
+        try await macDetailWait("missing item loaded") {
+            withHandlers.accessibilitySnapshot().contains("Lost Film")
+        }
+        try await withHandlers.settle()
+        let snapshot = withHandlers.accessibilitySnapshot()
+        #expect(snapshot.contains(strings.detail.sourceUnavailable))
+        #expect(snapshot.contains(strings.playNamed("Lost Film")) == false)
+        #expect(snapshot.contains(strings.downloadNamed("Lost Film")) == false)
+        #expect(snapshot.contains(strings.common.addFavorite))
+
+        let withoutHandlers = MacDetailHost(
+            root: macDetailRoot(
+                MacItemDetailView(itemId: "missing", session: session, refreshRevision: 0),
+                sessionStore: sessionStore
+            ),
+            size: hostSize
+        )
+        defer { withoutHandlers.tearDown() }
+        try await macDetailWait("missing item loaded without handlers") {
+            withoutHandlers.accessibilitySnapshot().contains("Lost Film")
+        }
+        try await withoutHandlers.settle()
+        let bare = withoutHandlers.accessibilitySnapshot()
+        #expect(bare.contains(strings.playNamed("Lost Film")) == false)
+        #expect(bare.contains(strings.downloadNamed("Lost Film")) == false)
+    }
+
+    @Test("item detail favorite 401 routes session expiry through the shared handler")
+    func itemDetailFavoriteExpiry() async throws {
+        let stub = MacDetailStubSession { request in
+            let path = request.url?.path ?? ""
+            let method = request.httpMethod ?? "GET"
+            if method == "GET", path == "/api/v1/items/m1" {
+                return .init(json: macDetailMovieJSON("m1", title: "Arrival"))
+            }
+            if method == "GET", path == "/api/v1/items/m1/technical-info" {
+                return .init(json: macDetailTechnicalJSON)
+            }
+            if method == "PUT", path == "/api/v1/favorites/m1" {
+                return .init(status: 401, json: macDetailUnauthorizedJSON)
+            }
+            return .init(status: 404, json: macDetailNotFoundJSON)
+        }
+        defer { stub.invalidate() }
+        let (sessionStore, session) = try macDetailSession(stub: stub)
+        let host = MacDetailHost(
+            root: macDetailRoot(
+                MacItemDetailView(itemId: "m1", session: session, refreshRevision: 0),
+                sessionStore: sessionStore
+            ),
+            size: hostSize
+        )
+        defer { host.tearDown() }
+
+        let strings = AppStrings.forLocale(.en)
+        try await macDetailWait("item detail loaded before expiry") {
+            host.accessibilitySnapshot().contains("Arrival")
+        }
+        try await host.settle()
+        #expect(host.press(label: strings.common.addFavorite))
+        try await macDetailWait("session expired on favorite 401") {
+            sessionStore.currentSession == nil
+        }
+        #expect(sessionStore.notice != nil)
+    }
+
+    @Test("show detail Play uses the shared first present episode lookup and seasons navigate")
+    func showFirstPresentPlayAndSeasonNavigation() async throws {
+        let log = MacDetailRequestLog()
+        let showJSON = macDetailShowJSON(
+            "s1",
+            title: "Harbor Lights",
+            seasons: [
+                ("sea1", 1, "Season One"),
+                ("sea2", 2, "Season Two"),
+            ]
+        )
+        let season1Page = macDetailEpisodesPageJSON(
+            offset: 0,
+            limit: 100,
+            total: 1,
+            episodes: [
+                macDetailEpisodeJSON("s1e1", title: "Missing Opener", number: 1, missing: 1_700_000_000),
+            ]
+        )
+        let season2Page = macDetailEpisodesPageJSON(
+            offset: 0,
+            limit: 100,
+            total: 2,
+            episodes: [
+                macDetailEpisodeJSON("s2e1", title: "Harbor Return", number: 1),
+                macDetailEpisodeJSON("s2e2", title: "Tide Line", number: 2),
+            ]
+        )
+        let season1Detail = macDetailSeasonJSON("sea1", showTitle: "Harbor Lights", number: 1, name: "Season One")
+        let season1DetailPage = macDetailEpisodesPageJSON(
+            offset: 0,
+            limit: 20,
+            total: 1,
+            episodes: [
+                macDetailEpisodeJSON("s1e1", title: "Missing Opener", number: 1, missing: 1_700_000_000),
+            ]
+        )
+        let stub = MacDetailStubSession { request in
+            log.append(request)
+            let path = request.url?.path ?? ""
+            let query = URLComponents(url: request.url ?? URL(fileURLWithPath: "/"), resolvingAgainstBaseURL: false)?
+                .queryItems ?? []
+            let offset = query.first(where: { $0.name == "offset" })?.value ?? "0"
+            let limit = query.first(where: { $0.name == "limit" })?.value ?? ""
+            switch path {
+            case "/api/v1/shows/s1":
+                return .init(json: showJSON)
+            case "/api/v1/seasons/sea1/items":
+                if limit == "100" { return .init(json: season1Page) }
+                return .init(json: offset == "0" ? season1DetailPage : macDetailEpisodesPageJSON(
+                    offset: 0, limit: 20, total: 1, episodes: []
+                ))
+            case "/api/v1/seasons/sea2/items":
+                return .init(json: season2Page)
+            case "/api/v1/seasons/sea1":
+                return .init(json: season1Detail)
+            case "/api/v1/items/s1e1":
+                return .init(json: macDetailEpisodeJSON(
+                    "s1e1",
+                    title: "Missing Opener",
+                    number: 1,
+                    missing: 1_700_000_000
+                ))
+            case "/api/v1/items/s1e1/technical-info":
+                return .init(json: macDetailTechnicalJSON)
+            default:
+                return .init(status: 404, json: macDetailNotFoundJSON)
+            }
+        }
+        defer { stub.invalidate() }
+        let (sessionStore, session) = try macDetailSession(stub: stub)
+        let recorder = MacDetailRecorder()
+        let pathModel = MacDetailPathModel(path: [.show("s1")])
+        let host = MacDetailHost(
+            root: macDetailRoot(
+                MacDetailTestRoutes(
+                    session: session,
+                    refreshRevision: 0,
+                    pathModel: pathModel
+                ),
+                sessionStore: sessionStore,
+                play: { item in recorder.recordPlay(item) }
+            ),
+            size: CGSize(width: 1180, height: 1400)
+        )
+        defer { host.tearDown() }
+
+        let strings = AppStrings.forLocale(.en)
+        try await macDetailWait("show detail loaded with first present episode") {
+            let snapshot = host.accessibilitySnapshot()
+            return snapshot.contains("Harbor Lights")
+                && snapshot.contains(strings.playNamed("Harbor Return"))
+        }
+        try await host.settle()
+        #expect(pathModel.path == [.show("s1")])
+        #expect(log.requests(path: "/api/v1/shows/s1").count == 1)
+        #expect(log.requests(path: "/api/v1/seasons/sea1/items").count == 1)
+        #expect(log.requests(path: "/api/v1/seasons/sea2/items").count == 1)
+        #expect(log.requests(path: "/api/v1/seasons/sea2/items").first?.query["limit"] == "100")
+        #expect(host.accessibilitySnapshot().contains(strings.playNamed("Missing Opener")) == false)
+        #expect(host.accessibilitySnapshot().contains(strings.openDetails("Season One")))
+
+        #expect(host.press(label: strings.playNamed("Harbor Return")))
+        try await macDetailWait("show Play handler called with first present episode") {
+            recorder.played.map(\.id) == ["s2e1"]
+        }
+
+        #expect(host.press(label: strings.openDetails("Season One")))
+        try await macDetailWait("season detail loaded after navigation") {
+            pathModel.path == [.show("s1"), .season("sea1")]
+                && log.count(path: "/api/v1/seasons/sea1") == 1
+                && host.accessibilitySnapshot().contains(strings.detail.episodes)
+                && host.accessibilitySnapshot().contains(strings.detail.sourceUnavailable)
+        }
+        try await host.settle()
+        #expect(pathModel.path == [.show("s1"), .season("sea1")])
+        #expect(host.accessibilitySnapshot().contains(strings.playNamed("Missing Opener")) == false)
+        #expect(host.accessibilitySnapshot().contains(strings.openDetails("E1 Missing Opener")))
+        #expect(log.requests(path: "/api/v1/seasons/sea1/items").contains { $0.query["limit"] == "20" })
+
+        let missingEpisode = MediaItem(
+            id: "s1e1",
+            libraryId: "shows",
+            title: "Missing Opener",
+            episodeNumber: 1,
+            seasonNumber: 1,
+            showTitle: "Harbor Lights",
+            seasonId: "sea1",
+            contentRating: "TV-14",
+            runtime: 47,
+            missingSince: 1_700_000_000
+        )
+        let episodeDetailLabel = MacDetailActionPolicy.episodeDetailAccessibilityLabel(
+            missingEpisode,
+            showsRating: true,
+            strings: strings,
+            locale: AppLocale.en.foundationLocale
+        )
+        #expect(host.press(label: episodeDetailLabel))
+        try await macDetailWait("episode detail loaded after navigation") {
+            pathModel.path == [.show("s1"), .season("sea1"), .item("s1e1")]
+                && log.count(path: "/api/v1/items/s1e1") == 1
+                && host.accessibilitySnapshot().contains(strings.common.addFavorite)
+        }
+        try await host.settle()
+        let episodeSnapshot = host.accessibilitySnapshot()
+        #expect(episodeSnapshot.contains(strings.detail.sourceUnavailable))
+        #expect(episodeSnapshot.contains(strings.playNamed("Missing Opener")) == false)
+        #expect(episodeSnapshot.contains(strings.common.addFavorite))
+
+        pathModel.path.removeLast()
+        try await macDetailWait("back returns to season from episode") {
+            pathModel.path == [.show("s1"), .season("sea1")]
+                && host.accessibilitySnapshot().contains(strings.openDetails("E1 Missing Opener"))
+                && !host.accessibilitySnapshot().contains(strings.common.addFavorite)
+        }
+
+        pathModel.path.removeLast()
+        try await macDetailWait("back returns to show from season") {
+            let snapshot = host.accessibilitySnapshot()
+            return pathModel.path == [.show("s1")]
+                && snapshot.contains(strings.openDetails("Season One"))
+                && snapshot.contains(strings.playNamed("Harbor Return"))
+        }
+
+        pathModel.path.removeLast()
+        try await macDetailWait("back returns to root from show") {
+            pathModel.path.isEmpty
+                && !host.accessibilitySnapshot().contains(strings.openDetails("Season One"))
+        }
+    }
+
+    @Test("shell bound route pushes show, season and episode through MacMediaTarget")
+    func shellRoutePushesShowSeasonEpisode() async throws {
+        let log = MacDetailRequestLog()
+        let homeJSON = """
+        {
+          "libraries": [
+            {"id":"shows","name":"Shows","type":"tv","path":"/media/tv","scan_status":"idle","item_count":2}
+          ],
+          "featured": [
+            {"kind":"tv","show":{"id":"harbor","library_id":"shows","title":"Harbor Lights","year":2020,"favorited":false},"episode_count":2}
+          ],
+          "continue_watching": [],
+          "up_next": [],
+          "favorites": [],
+          "recently_added": []
+        }
+        """
+        let showJSON = macDetailShowJSON(
+            "harbor",
+            title: "Harbor Lights",
+            seasons: [("sea1", 1, "Season One")]
+        )
+        let seasonJSON = macDetailSeasonJSON(
+            "sea1",
+            showTitle: "Harbor Lights",
+            number: 1,
+            name: "Season One"
+        )
+        let lookupPage = macDetailEpisodesPageJSON(
+            offset: 0,
+            limit: 100,
+            total: 1,
+            episodes: [macDetailEpisodeJSON("e1", title: "Pilot", number: 1)]
+        )
+        let episodePage = macDetailEpisodesPageJSON(
+            offset: 0,
+            limit: 20,
+            total: 1,
+            episodes: [macDetailEpisodeJSON("e1", title: "Pilot", number: 1)]
+        )
+        let stub = MacDetailStubSession { request in
+            log.append(request)
+            let path = request.url?.path ?? ""
+            let query = URLComponents(url: request.url ?? URL(fileURLWithPath: "/"), resolvingAgainstBaseURL: false)?
+                .queryItems ?? []
+            let limit = query.first(where: { $0.name == "limit" })?.value ?? ""
+            switch path {
+            case "/api/v1/home":
+                return .init(json: homeJSON)
+            case "/api/v1/shows/harbor":
+                return .init(json: showJSON)
+            case "/api/v1/seasons/sea1":
+                return .init(json: seasonJSON)
+            case "/api/v1/seasons/sea1/items":
+                return .init(json: limit == "100" ? lookupPage : episodePage)
+            case "/api/v1/items/e1":
+                return .init(json: macDetailEpisodeJSON("e1", title: "Pilot", number: 1))
+            case "/api/v1/items/e1/technical-info":
+                return .init(json: macDetailTechnicalJSON)
+            default:
+                return .init(status: 404, json: macDetailNotFoundJSON)
+            }
+        }
+        defer { stub.invalidate() }
+        let (sessionStore, session) = try macDetailSession(stub: stub)
+        let recorder = MacDetailRecorder()
+        let theme = ThemeStore()
+        let language = LanguageStore(deviceLanguage: "en")
+        let host = MacDetailHost(
+            root: macDetailRoot(
+                MacLibraryShell(session: session)
+                    .environment(theme)
+                    .environment(language),
+                sessionStore: sessionStore,
+                play: { item in recorder.recordPlay(item) }
+            ),
+            size: CGSize(width: 1280, height: 1400)
+        )
+        defer { host.tearDown() }
+
+        let strings = AppStrings.forLocale(.en)
+        try await macDetailWait("shell Home loaded spotlight show") {
+            let snapshot = host.accessibilitySnapshot()
+            return log.count(path: "/api/v1/home") == 1
+                && snapshot.contains(strings.openDetails("Harbor Lights"))
+        }
+        try await host.settle()
+        #expect(host.press(label: strings.openDetails("Harbor Lights")))
+        try await macDetailWait("shell show detail loaded") {
+            let snapshot = host.accessibilitySnapshot()
+            return log.count(path: "/api/v1/shows/harbor") == 1
+                && snapshot.contains(strings.openDetails("Season One"))
+                && snapshot.contains(strings.playNamed("Pilot"))
+        }
+        try await host.settle()
+        #expect(host.press(label: strings.openDetails("Season One")))
+        let pilot = MediaItem(
+            id: "e1",
+            libraryId: "shows",
+            title: "Pilot",
+            episodeNumber: 1,
+            seasonNumber: 1,
+            showTitle: "Harbor Lights",
+            seasonId: "sea1",
+            contentRating: "TV-14",
+            runtime: 47
+        )
+        let pilotDetailLabel = MacDetailActionPolicy.episodeDetailAccessibilityLabel(
+            pilot,
+            showsRating: true,
+            strings: strings,
+            locale: AppLocale.en.foundationLocale
+        )
+        try await macDetailWait("shell season detail loaded from MacMediaTarget season") {
+            let snapshot = host.accessibilitySnapshot()
+            return log.count(path: "/api/v1/seasons/sea1") == 1
+                && snapshot.contains(pilotDetailLabel)
+        }
+        try await host.settle()
+        #expect(host.press(label: pilotDetailLabel))
+        try await macDetailWait("shell episode detail loaded from MacMediaTarget item") {
+            let snapshot = host.accessibilitySnapshot()
+            return log.count(path: "/api/v1/items/e1") == 1
+                && snapshot.contains(strings.common.addFavorite)
+        }
+    }
+
+    @Test("season detail paginates episodes, hides missing Play and passes the played item")
+    func seasonPaginationAndMissingSources() async throws {
+        let log = MacDetailRequestLog()
+        let seasonDetail = macDetailSeasonJSON(
+            "sea1",
+            showTitle: "Harbor Lights",
+            number: 1,
+            name: "Season One",
+            overview: "First season."
+        )
+        let firstPageEpisodes = (0..<20).map { index in
+            if index == 0 {
+                return macDetailEpisodeJSON(
+                    "e0",
+                    title: "Missing Episode",
+                    number: 1,
+                    missing: 1_700_000_000
+                )
+            }
+            return macDetailEpisodeJSON("e\(index)", title: "Episode \(index + 1)", number: index + 1)
+        }
+        let secondPageEpisodes = [
+            macDetailEpisodeJSON("e20", title: "Episode 21", number: 21),
+            macDetailEpisodeJSON("e21", title: "Episode 22", number: 22),
+        ]
+        let stub = MacDetailStubSession { request in
+            log.append(request)
+            let path = request.url?.path ?? ""
+            let query = URLComponents(url: request.url ?? URL(fileURLWithPath: "/"), resolvingAgainstBaseURL: false)?
+                .queryItems ?? []
+            let offset = query.first(where: { $0.name == "offset" })?.value ?? "0"
+            let limit = query.first(where: { $0.name == "limit" })?.value ?? "20"
+            switch path {
+            case "/api/v1/seasons/sea1":
+                return .init(json: seasonDetail)
+            case "/api/v1/seasons/sea1/items":
+                if offset == "0" {
+                    return .init(json: macDetailEpisodesPageJSON(
+                        offset: 0,
+                        limit: Int(limit) ?? 20,
+                        total: 22,
+                        episodes: firstPageEpisodes
+                    ))
+                }
+                return .init(json: macDetailEpisodesPageJSON(
+                    offset: 20,
+                    limit: 20,
+                    total: 22,
+                    episodes: secondPageEpisodes
+                ))
+            default:
+                return .init(status: 404, json: macDetailNotFoundJSON)
+            }
+        }
+        defer { stub.invalidate() }
+        let (sessionStore, session) = try macDetailSession(stub: stub)
+        let recorder = MacDetailRecorder()
+        let host = MacDetailHost(
+            root: macDetailRoot(
+                MacSeasonDetailView(seasonId: "sea1", session: session, refreshRevision: 0),
+                sessionStore: sessionStore,
+                play: { item in recorder.recordPlay(item) }
+            ),
+            size: CGSize(width: 1180, height: 4200)
+        )
+        defer { host.tearDown() }
+
+        let strings = AppStrings.forLocale(.en)
+        try await macDetailWait("season detail loaded with paginated episodes") {
+            let snapshot = host.accessibilitySnapshot()
+            return snapshot.contains("Season One")
+                && snapshot.contains(strings.episodesCount(22))
+                && snapshot.contains(strings.common.loadMore)
+        }
+        try await host.settle()
+        let firstSnapshot = host.accessibilitySnapshot()
+        #expect(firstSnapshot.contains("Episode 20"))
+        #expect(firstSnapshot.contains(strings.detail.sourceUnavailable))
+        #expect(firstSnapshot.contains(strings.playNamed("Missing Episode")) == false)
+        #expect(firstSnapshot.contains(strings.playNamed("Episode 2")))
+        #expect(firstSnapshot.contains(strings.openDetails("E1 Missing Episode")))
+        #expect(log.requests(path: "/api/v1/seasons/sea1/items").count == 1)
+        #expect(log.requests(path: "/api/v1/seasons/sea1/items").first?.query["offset"] == "0")
+        #expect(log.requests(path: "/api/v1/seasons/sea1/items").first?.query["limit"] == "20")
+
+        #expect(host.press(label: strings.playNamed("Episode 2")))
+        try await macDetailWait("season Play handler called") {
+            recorder.played.map(\.id) == ["e1"]
+        }
+
+        #expect(host.press(label: strings.common.loadMore))
+        try await macDetailWait("second episode page loaded") {
+            let snapshot = host.accessibilitySnapshot()
+            return snapshot.contains("Episode 21")
+                && snapshot.contains("Episode 22")
+                && !snapshot.contains(strings.common.loadMore)
+        }
+        let itemRequests = log.requests(path: "/api/v1/seasons/sea1/items")
+        #expect(itemRequests.count == 2)
+        #expect(itemRequests.last?.query["offset"] == "20")
+        #expect(itemRequests.last?.query["limit"] == "20")
+        #expect(log.count(path: "/api/v1/seasons/sea1") == 1)
+        #expect(host.accessibilitySnapshot().contains(strings.playNamed("Episode 22")))
+    }
+
+    @Test("Home spotlight and Continue watching play directly while retaining Open Details")
+    func homeDirectPlayAndOpenDetails() async throws {
+        let log = MacDetailRequestLog()
+        let stub = MacDetailStubSession { request in
+            log.append(request)
+            if request.url?.path == "/api/v1/home" {
+                return .init(json: macDetailHomeJSON)
+            }
+            return .init(status: 404, json: macDetailNotFoundJSON)
+        }
+        defer { stub.invalidate() }
+        let (sessionStore, session) = try macDetailSession(stub: stub)
+        let home = HomeStore()
+        await home.load(client: session.client)
+        let recorder = MacDetailRecorder()
+        let host = MacDetailHost(
+            root: macDetailRoot(
+                MacHomeView(
+                    store: home,
+                    session: session,
+                    onOpen: { target in recorder.recordOpen(target) }
+                ),
+                sessionStore: sessionStore,
+                play: { item in recorder.recordPlay(item) }
+            ),
+            size: CGSize(width: 1280, height: 1400)
+        )
+        defer { host.tearDown() }
+
+        let strings = AppStrings.forLocale(.en)
+        try await macDetailWait("Home loaded") {
+            host.accessibilitySnapshot().contains("The Long Voyage")
+        }
+        try await host.settle()
+        let snapshot = host.accessibilitySnapshot()
+        #expect(snapshot.contains(strings.playNamed("The Long Voyage")))
+        #expect(snapshot.contains(strings.openDetails("The Long Voyage")))
+        #expect(snapshot.contains(strings.playNamed("Second")))
+        #expect(snapshot.contains(strings.playNamed("Gone")) == false)
+        #expect(snapshot.contains(strings.playNamed("Next Gone")) == false)
+        #expect(snapshot.contains("Gone"))
+        #expect(log.count(path: "/api/v1/home") == 1)
+        #expect(log.requests.count == 1)
+
+        #expect(host.press(label: strings.playNamed("The Long Voyage")))
+        try await macDetailWait("spotlight direct Play called") {
+            recorder.played.map(\.id) == ["voyage"]
+        }
+        #expect(log.requests.count == 1, "Direct Play must not fan out network requests")
+
+        #expect(host.press(label: strings.openDetails("The Long Voyage")))
+        try await macDetailWait("spotlight Open Details retained") {
+            recorder.opened == [.item("voyage")]
+        }
+
+        #expect(host.press(label: strings.playNamed("Second")))
+        try await macDetailWait("Continue watching direct Play called") {
+            recorder.played.map(\.id) == ["voyage", "second"]
+        }
+        #expect(log.requests.count == 1, "Continue watching Play must not fan out network requests")
+    }
+
+    @Test("kid profiles hide ratings across item detail and localized Arabic layout renders")
+    func kidRatingsAndArabicLayout() async throws {
+        let log = MacDetailRequestLog()
+        let stub = MacDetailStubSession { request in
+            log.append(request)
+            let path = request.url?.path ?? ""
+            if path.hasSuffix("/technical-info") {
+                return .init(json: macDetailTechnicalJSON)
+            }
+            if path == "/api/v1/items/m1" {
+                return .init(json: macDetailMovieJSON("m1", title: "Arrival", rating: "PG-13"))
+            }
+            if path == "/api/v1/seasons/sea1" {
+                return .init(json: macDetailSeasonJSON("sea1", showTitle: "Harbor Lights", name: "الموسم الأول"))
+            }
+            if path == "/api/v1/seasons/sea1/items" {
+                return .init(json: macDetailEpisodesPageJSON(
+                    offset: 0,
+                    limit: 20,
+                    total: 1,
+                    episodes: [
+                        macDetailEpisodeJSON("e1", title: "الحلقة", number: 1, rating: "TV-14"),
+                    ]
+                ))
+            }
+            return .init(status: 404, json: macDetailNotFoundJSON)
+        }
+        defer { stub.invalidate() }
+        let (kidStore, kidSession) = try macDetailSession(stub: stub, user: macDetailKidUser)
+
+        let itemHost = MacDetailHost(
+            root: macDetailRoot(
+                MacItemDetailView(itemId: "m1", session: kidSession, refreshRevision: 0),
+                sessionStore: kidStore
+            ),
+            size: hostSize
+        )
+        defer { itemHost.tearDown() }
+        try await macDetailWait("kid item detail loaded") {
+            itemHost.accessibilitySnapshot().contains("Arrival")
+        }
+        try await itemHost.settle()
+        #expect(itemHost.accessibilitySnapshot().contains("PG-13") == false)
+
+        let (arabicStore, arabicSession) = try macDetailSession(stub: stub)
+        let arabicStrings = AppStrings.forLocale(.ar)
+        let seasonHost = MacDetailHost(
+            root: macDetailRoot(
+                MacSeasonDetailView(seasonId: "sea1", session: arabicSession, refreshRevision: 0),
+                sessionStore: arabicStore,
+                locale: .ar
+            ),
+            size: CGSize(width: 1180, height: 1400)
+        )
+        defer { seasonHost.tearDown() }
+        let arabicEpisodeLabel = arabicStrings.openDetails(
+            arabicStrings.episodeNumber(1, locale: AppLocale.ar.foundationLocale) + " الحلقة"
+        )
+        try await macDetailWait("Arabic season detail loaded") {
+            let snapshot = seasonHost.accessibilitySnapshot()
+            return snapshot.contains(arabicStrings.detail.episodes)
+                && snapshot.contains(arabicEpisodeLabel)
+        }
+        try await seasonHost.settle()
+        let arabicSnapshot = seasonHost.accessibilitySnapshot()
+        #expect(arabicSnapshot.contains(arabicStrings.detail.sourceUnavailable) == false)
+        #expect(arabicSnapshot.contains(arabicEpisodeLabel))
+        #expect(arabicSnapshot.contains("TV-14"))
+    }
+}

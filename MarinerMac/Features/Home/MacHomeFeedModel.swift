@@ -18,6 +18,40 @@ struct MacHomeSpotlightPresentation: Equatable {
     let progress: Double?
     let duration: Double?
     let target: MacMediaTarget
+    let mediaItem: MediaItem?
+
+    init(
+        kind: Kind,
+        id: String,
+        label: String,
+        title: String,
+        metadata: String?,
+        overview: String?,
+        artPath: String?,
+        progress: Double?,
+        duration: Double?,
+        target: MacMediaTarget,
+        mediaItem: MediaItem? = nil
+    ) {
+        self.kind = kind
+        self.id = id
+        self.label = label
+        self.title = title
+        self.metadata = metadata
+        self.overview = overview
+        self.artPath = artPath
+        self.progress = progress
+        self.duration = duration
+        self.target = target
+        self.mediaItem = mediaItem
+    }
+
+    /// The backing item when the spotlight can start playback directly. Shows
+    /// have no single playable file and missing sources stay ineligible.
+    var playableItem: MediaItem? {
+        guard let mediaItem, ItemActionEligibility(item: mediaItem).canPlay else { return nil }
+        return mediaItem
+    }
 }
 
 struct MacHomeWideCardData: Identifiable, Equatable {
@@ -28,6 +62,32 @@ struct MacHomeWideCardData: Identifiable, Equatable {
     let progress: Double?
     let duration: Double?
     let target: MacMediaTarget
+    let mediaItem: MediaItem?
+
+    init(
+        id: String,
+        title: String,
+        subtitle: String?,
+        artPath: String?,
+        progress: Double?,
+        duration: Double?,
+        target: MacMediaTarget,
+        mediaItem: MediaItem? = nil
+    ) {
+        self.id = id
+        self.title = title
+        self.subtitle = subtitle
+        self.artPath = artPath
+        self.progress = progress
+        self.duration = duration
+        self.target = target
+        self.mediaItem = mediaItem
+    }
+
+    var playableItem: MediaItem? {
+        guard let mediaItem, ItemActionEligibility(item: mediaItem).canPlay else { return nil }
+        return mediaItem
+    }
 }
 
 struct MacHomePosterCardData: Identifiable, Equatable {
@@ -99,7 +159,8 @@ struct MacHomeFeedSnapshot: Equatable {
                     ),
                     progress: item.progressFraction,
                     duration: item.durationSeconds,
-                    target: .item(item.id)
+                    target: .item(item.id),
+                    mediaItem: item
                 )
             }
 
@@ -121,7 +182,8 @@ struct MacHomeFeedSnapshot: Equatable {
                     ),
                     progress: item.progressFraction,
                     duration: item.durationSeconds,
-                    target: .item(item.id)
+                    target: .item(item.id),
+                    mediaItem: item
                 )
             }
 
@@ -280,7 +342,8 @@ enum MacHomeFormatting {
                 artPath: artPath(backdrop: item.backdropUrl, poster: item.posterUrl),
                 progress: item.progressFraction,
                 duration: item.durationSeconds,
-                target: .item(item.id)
+                target: .item(item.id),
+                mediaItem: item
             )
         case let .next(item):
             return MacHomeSpotlightPresentation(
@@ -293,7 +356,8 @@ enum MacHomeFormatting {
                 artPath: artPath(backdrop: item.backdropUrl, poster: item.posterUrl),
                 progress: nil,
                 duration: nil,
-                target: .item(item.id)
+                target: .item(item.id),
+                mediaItem: item
             )
         case let .featured(entry):
             switch entry {
@@ -326,7 +390,8 @@ enum MacHomeFormatting {
                     artPath: artPath(backdrop: item.backdropUrl, poster: item.posterUrl),
                     progress: nil,
                     duration: nil,
-                    target: .item(item.id)
+                    target: .item(item.id),
+                    mediaItem: item
                 )
             case .music:
                 return nil

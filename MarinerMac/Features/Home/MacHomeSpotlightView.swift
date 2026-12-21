@@ -13,6 +13,7 @@ struct MacHomeSpotlightView: View {
     let onOpen: (MacMediaTarget) -> Void
     @Environment(\.marinerLayout) private var layout
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.macPlay) private var macPlay
 
     private var stageShape: RoundedRectangle {
         RoundedRectangle(cornerRadius: MarinerRadius.large, style: .continuous)
@@ -138,6 +139,35 @@ struct MacHomeSpotlightView: View {
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            spotlightActions(overArt: overArt)
+                .padding(.top, MarinerSpacing.sm)
+        }
+        .multilineTextAlignment(.leading)
+    }
+
+    @ViewBuilder
+    private func spotlightActions(overArt: Bool) -> some View {
+        let playableItem = presentation.playableItem
+        let showsPlay = playableItem != nil && macPlay != nil
+        let stack: AnyLayout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: MarinerSpacing.sm))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: MarinerSpacing.sm))
+        stack {
+            if let item = playableItem, let macPlay {
+                MacHomeFocusableButton(
+                    accessibilityLabel: strings.playNamed(presentation.title),
+                    action: { macPlay(item) }
+                ) {
+                    MacHomeButtonLabel(
+                        title: presentation.kind == .resume
+                            ? strings.home.resume
+                            : strings.common.play,
+                        symbol: "play.fill",
+                        primary: true
+                    )
+                }
+                .help(strings.playNamed(presentation.title))
+            }
             MacHomeFocusableButton(
                 accessibilityLabel: strings.openDetails(presentation.title),
                 action: { onOpen(presentation.target) }
@@ -145,12 +175,10 @@ struct MacHomeSpotlightView: View {
                 MacHomeButtonLabel(
                     title: strings.detail.details,
                     symbol: "info.circle",
-                    primary: !overArt
+                    primary: showsPlay ? false : !overArt
                 )
             }
-            .padding(.top, MarinerSpacing.sm)
         }
-        .multilineTextAlignment(.leading)
     }
 
     private func eyebrow(overArt: Bool) -> some View {
