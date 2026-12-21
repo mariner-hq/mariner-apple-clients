@@ -205,7 +205,7 @@ struct MacTypeScaleModifier: ViewModifier {
             ? 1
             : MacTypeScalePolicy.layoutScale(systemSize: currentSize, scale: layout.typeScale)
         return content
-            .dynamicTypeSize(resolved)
+            .dynamicTypeSize(scaleApplied ? currentSize : resolved)
             .modifier(MacScaledContentModifier(scale: scale))
     }
 }

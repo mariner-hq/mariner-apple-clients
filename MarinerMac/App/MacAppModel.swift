@@ -26,7 +26,9 @@ final class MacAppModel {
         self.language = language
         theme.bind(to: session.currentSession?.client)
         language.bind(to: session.currentSession?.client)
+        MacArtworkLoader.shared.setSession(session.currentSession?.client.cacheNamespace)
         session.onSessionChange = { [weak self] _, next in
+            MacArtworkLoader.shared.setSession(next?.client.cacheNamespace)
             self?.theme.bind(to: next?.client)
             self?.language.bind(to: next?.client)
         }

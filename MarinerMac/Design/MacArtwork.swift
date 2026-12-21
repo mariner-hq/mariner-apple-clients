@@ -44,16 +44,6 @@ struct MacArtwork: View {
         )
     }
 
-    private struct LoadID: Equatable {
-        let key: MacArtworkKey
-        let path: String?
-        let namespace: UUID
-    }
-
-    private var loadID: LoadID {
-        LoadID(key: currentKey, path: normalizedPath, namespace: client.cacheNamespace)
-    }
-
     var body: some View {
         GeometryReader { proxy in
             ZStack {
@@ -72,7 +62,7 @@ struct MacArtwork: View {
             .clipped()
         }
         .accessibilityHidden(true)
-        .task(id: loadID) {
+        .task(id: currentKey) {
             await load()
         }
     }
@@ -81,7 +71,6 @@ struct MacArtwork: View {
     private func load() async {
         guard !Task.isCancelled else { return }
         let key = currentKey
-        MacArtworkLoader.shared.setSession(client.cacheNamespace)
         guard !Task.isCancelled, let path = normalizedPath else { return }
         guard artwork?.key != key else { return }
         let loaded = await MacArtworkLoader.shared.image(

@@ -228,8 +228,7 @@ struct MacLibraryShell: View {
     }
 }
 
-/// Hosts the shared Home surface owned by the other mac feature worker while
-/// giving the detail column its stable toolbar title.
+/// Keeps the toolbar title stable while the Home feed loads.
 private struct MacLibraryHomeDestination: View {
     @MarinerStrings private var strings
     let home: HomeStore
