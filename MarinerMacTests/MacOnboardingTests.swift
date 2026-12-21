@@ -398,9 +398,7 @@ struct MacWelcomeTourRenderingTests {
             typeSize: typeSize,
             size: size
         )
-        let renderer = ImageRenderer(content: view)
-        renderer.scale = 1
-        return try #require(renderer.cgImage)
+        return try macTestRenderImage(view)
     }
 
     private func renderSheet(
@@ -424,9 +422,7 @@ struct MacWelcomeTourRenderingTests {
             typeSize: typeSize,
             size: size
         )
-        let renderer = ImageRenderer(content: view)
-        renderer.scale = 1
-        return try #require(renderer.cgImage)
+        return try macTestRenderImage(view)
     }
 
     private func signature(_ image: CGImage) throws -> Data {

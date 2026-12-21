@@ -4,6 +4,7 @@ import CoreGraphics
 import Foundation
 @testable import MarinerKit
 import SwiftUI
+import Synchronization
 import Testing
 @testable import MarinerMac
 
@@ -55,23 +56,18 @@ private struct MacSyntheticSessionStorage: Sendable {
     let defaultsSuiteName: String
 }
 
-private nonisolated(unsafe) var macSyntheticSessionStorages: [MacSyntheticSessionStorage] = []
+private let macSyntheticSessionStorages = Mutex<[MacSyntheticSessionStorage]>([])
 
 private func macSyntheticSessionCleanupAtExit() {
-    let preferences = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)
-        .first?
-        .appendingPathComponent("Preferences", isDirectory: true)
-    for storage in macSyntheticSessionStorages {
+    let storages = macSyntheticSessionStorages.withLock { storage in
+        defer { storage.removeAll() }
+        return storage
+    }
+    for storage in storages {
         UserDefaults(suiteName: storage.defaultsSuiteName)?
             .removePersistentDomain(forName: storage.defaultsSuiteName)
-        if let preferences {
-            try? FileManager.default.removeItem(
-                at: preferences.appendingPathComponent("\(storage.defaultsSuiteName).plist")
-            )
-        }
         try? FileManager.default.removeItem(at: storage.root)
     }
-    macSyntheticSessionStorages.removeAll()
 }
 
 private let macSyntheticSessionCleanupRegistration: Void = {
@@ -99,9 +95,9 @@ enum MacSyntheticSessionFactory {
             preconditionFailure("Could not create isolated synthetic test defaults suite")
         }
         defaults.removePersistentDomain(forName: suiteName)
-        macSyntheticSessionStorages.append(
-            MacSyntheticSessionStorage(root: root, defaultsSuiteName: suiteName)
-        )
+        macSyntheticSessionStorages.withLock { storage in
+            storage.append(MacSyntheticSessionStorage(root: root, defaultsSuiteName: suiteName))
+        }
         let offline = SessionDownloads(root: root, defaults: defaults)
         return SessionStore(
             persistence: persistence,
@@ -959,6 +955,78 @@ final class MacPartyHost<Content: View> {
     }
 }
 
+/// Shared offscreen `NSHostingView` renderer for SwiftUI snapshot checks.
+/// Hosting the view in a real (off-screen) window establishes a view body
+/// context, unlike `ImageRenderer`, so views with `@FocusState` render
+/// without constant-binding runtime warnings. The bitmap uses the requested
+/// pixel `scale` with one point per pixel by default.
+@MainActor
+func macTestRenderImage<Content: View>(
+    _ content: Content,
+    scale: CGFloat = 1
+) throws -> CGImage {
+    let hosting = NSHostingView(rootView: content)
+    hosting.layoutSubtreeIfNeeded()
+    let size = hosting.fittingSize
+    guard size.width > 0, size.height > 0 else {
+        throw MacTestRenderError.emptyContent
+    }
+    let pixelWidth = max(1, Int((size.width * scale).rounded()))
+    let pixelHeight = max(1, Int((size.height * scale).rounded()))
+    let window = NSWindow(
+        contentRect: NSRect(x: -20000, y: -20000, width: size.width, height: size.height),
+        styleMask: [.borderless],
+        backing: .buffered,
+        defer: false
+    )
+    window.isReleasedWhenClosed = false
+    window.alphaValue = 0
+    window.contentView = hosting
+    hosting.frame = NSRect(origin: .zero, size: size)
+    window.orderFrontRegardless()
+    defer {
+        window.orderOut(nil)
+        window.contentView = nil
+        hosting.removeFromSuperview()
+    }
+    hosting.layoutSubtreeIfNeeded()
+    hosting.displayIfNeeded()
+    guard let representation = NSBitmapImageRep(
+        bitmapDataPlanes: nil,
+        pixelsWide: pixelWidth,
+        pixelsHigh: pixelHeight,
+        bitsPerSample: 8,
+        samplesPerPixel: 4,
+        hasAlpha: true,
+        isPlanar: false,
+        colorSpaceName: .deviceRGB,
+        bytesPerRow: 0,
+        bitsPerPixel: 0
+    ) else {
+        throw MacTestRenderError.unrenderable
+    }
+    representation.size = size
+    hosting.cacheDisplay(in: NSRect(origin: .zero, size: size), to: representation)
+    guard let image = representation.cgImage else {
+        throw MacTestRenderError.unrenderable
+    }
+    return image
+}
+
+private enum MacTestRenderError: Error, CustomStringConvertible {
+    case emptyContent
+    case unrenderable
+
+    var description: String {
+        switch self {
+        case .emptyContent:
+            "SwiftUI content produced an empty fitting size"
+        case .unrenderable:
+            "Could not rasterize the hosted SwiftUI view"
+        }
+    }
+}
+
 @MainActor
 func macPartyRender<Content: View>(
     _ view: Content,
@@ -978,9 +1046,7 @@ func macPartyRender<Content: View>(
         .environment(\.dynamicTypeSize, typeSize)
         .frame(width: width)
         .background(MarinerPalette.background)
-    let renderer = ImageRenderer(content: content)
-    renderer.scale = 1
-    return try #require(renderer.cgImage)
+    return try macTestRenderImage(content)
 }
 
 @Suite("Mac party synthetic fixtures")

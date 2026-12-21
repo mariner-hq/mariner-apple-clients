@@ -79,9 +79,7 @@ struct MacBrowseRenderingTests {
             .marinerThemeContext(.marinerDark)
             .frame(width: 520)
             .background(MarinerPalette.background)
-            let renderer = ImageRenderer(content: view)
-            renderer.scale = 1
-            return try #require(renderer.cgImage)
+            return try macTestRenderImage(view)
         }
 
         let grid = try render(isList: false, locale: .en, size: .large)
@@ -122,9 +120,7 @@ struct MacBrowseRenderingTests {
             .marinerThemeContext(.marinerDark)
             .frame(width: 480, alignment: .leading)
             .background(MarinerPalette.background)
-            let renderer = ImageRenderer(content: view)
-            renderer.scale = 1
-            return try #require(renderer.cgImage)
+            return try macTestRenderImage(view)
         }
 
         let chips = try renderChips(locale: .en, size: .large)
@@ -146,9 +142,7 @@ struct MacBrowseRenderingTests {
         .environment(\.dynamicTypeSize, .accessibility2)
         .marinerThemeContext(.marinerDark)
         .frame(width: 820, height: 700)
-        let renderer = ImageRenderer(content: sheet)
-        renderer.scale = 1
-        let sheetImage = try #require(renderer.cgImage)
+        let sheetImage = try macTestRenderImage(sheet)
         #expect(sheetImage.width == 820)
         #expect(sheetImage.height == 700)
     }

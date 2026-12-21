@@ -124,9 +124,7 @@ struct MacCollectionRenderingTests {
             .marinerThemeContext(.marinerDark)
             .frame(width: width)
             .background(MarinerPalette.background)
-        let renderer = ImageRenderer(content: styled)
-        renderer.scale = 1
-        return try #require(renderer.cgImage)
+        return try macTestRenderImage(styled)
     }
 
     @Test("overview cards render in left-to-right, right-to-left and accessibility sizes")
