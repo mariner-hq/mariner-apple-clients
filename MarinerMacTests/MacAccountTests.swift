@@ -1,5 +1,6 @@
 import Foundation
 import MarinerKit
+import SwiftUI
 import Testing
 @testable import MarinerMac
 
@@ -1068,6 +1069,60 @@ struct MacAccountDeviceTests {
         #expect(devices.errorMessage == nil && !devices.authExpired)
     }
 
+    @Test("active device status does not repeat Last active and keeps relative wording otherwise")
+    func deviceActivityWording() throws {
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        func decode(_ json: String) throws -> UserDevice {
+            let decoder = JSONDecoder()
+            decoder.keyDecodingStrategy = .convertFromSnakeCase
+            return try decoder.decode(UserDevice.self, from: Data(json.utf8))
+        }
+        let active = try decode(macAccountDeviceJSON(
+            id: "active",
+            name: "Phone",
+            platform: "iOS",
+            lastSeen: Int(now.timeIntervalSince1970) - 30
+        ))
+        let inactive = try decode(macAccountDeviceJSON(
+            id: "idle",
+            name: "TV",
+            platform: "webOS",
+            lastSeen: Int(now.timeIntervalSince1970) - 7200
+        ))
+        let strings = AppStrings.english
+        let activeLabel = MacAccountDeviceActivity.label(
+            for: active,
+            strings: strings,
+            now: now,
+            locale: Locale(identifier: "en")
+        )
+        #expect(activeLabel == strings.account.activeNow)
+        #expect(!activeLabel.contains(strings.account.lastActive))
+        let inactiveLabel = MacAccountDeviceActivity.label(
+            for: inactive,
+            strings: strings,
+            now: now,
+            locale: Locale(identifier: "en")
+        )
+        #expect(inactiveLabel == inactive.lastActiveText(
+            strings: strings,
+            now: now,
+            locale: Locale(identifier: "en")
+        ))
+        #expect(inactiveLabel.hasPrefix(strings.account.lastActive))
+        for locale in AppLocale.allCases {
+            let localized = AppStrings.forLocale(locale)
+            #expect(
+                MacAccountDeviceActivity.label(
+                    for: active,
+                    strings: localized,
+                    now: now,
+                    locale: locale.foundationLocale
+                ) == localized.account.activeNow
+            )
+        }
+    }
+
     @Test("device failures preserve the list and confirmed 401 expires only current sessions")
     func deviceFailuresAndExpiry() async throws {
         let log = MacAccountRequestLog()
@@ -1232,5 +1287,77 @@ struct MacAccountSignOutConfirmationTests {
         #expect(rig.store.notice != nil)
         #expect(rig.settings.store == nil)
         #expect(log.count(path: "/api/v1/auth/logout") == 0)
+    }
+}
+
+
+private struct MacAccountLayoutProbeView: View {
+    let rig: MacAccountRig
+    let session: SessionStore.Session
+    let locale: AppLocale
+
+    var body: some View {
+        MacAccountView(session: session)
+            .environment(rig.app.session)
+            .environment(rig.app.theme)
+            .environment(rig.app.language)
+            .environment(rig.settings)
+            .tint(MarinerPalette.accent)
+            .environment(\.locale, locale.foundationLocale)
+            .environment(
+                \.layoutDirection,
+                locale.direction == .rtl ? .rightToLeft : .leftToRight
+            )
+            .modifier(MacTypeScaleModifier())
+            .modifier(MacEasyReadingModifier(enabled: false))
+            .marinerThemeContext(.marinerDark)
+            .frame(width: 1000, height: 1000)
+            .background(MarinerPalette.background)
+    }
+}
+
+@Suite("Mac account settings layout", .serialized, .timeLimit(.minutes(1)))
+@MainActor
+struct MacAccountSettingsLayoutTests {
+    @Test("Easy Reading switch aligns to the trailing edge in left-to-right and right-to-left")
+    func easyReadingToggleAlignment() async throws {
+        let stub = MacAccountStubSession { request in
+            switch request.url?.path {
+            case "/api/v1/me/stats":
+                return .init(json: macAccountStatsJSON())
+            case "/api/v1/me/devices":
+                return .init(json: macAccountDeviceListJSON([
+                    macAccountDeviceJSON(id: "d1", name: "Phone", platform: "iOS"),
+                ]))
+            default:
+                return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+            }
+        }
+        defer { await stub.invalidate() }
+        let rig = try MacAccountRig(stub: stub)
+        let active = try #require(rig.active)
+
+        for locale in [AppLocale.en, .ar] {
+            let host = MacHostedAXHost(
+                root: MacAccountLayoutProbeView(rig: rig, session: active, locale: locale),
+                size: CGSize(width: 1000, height: 1000)
+            )
+            defer { host.tearDown() }
+            try await macHostedAXWait("Easy Reading switch \(locale.rawValue)") {
+                host.frame(label: AppStrings.forLocale(locale).meta.easyReading, role: "AXCheckBox") != nil
+            }
+            try await host.settle()
+            let windowFrame = try #require(host.windowFrame())
+            let toggleFrame = try #require(
+                host.frame(label: AppStrings.forLocale(locale).meta.easyReading, role: "AXCheckBox")
+            )
+            #expect(toggleFrame.width >= 44)
+            let relativeMidX = toggleFrame.midX - windowFrame.minX
+            if locale == .en {
+                #expect(relativeMidX > 700)
+            } else {
+                #expect(relativeMidX < 300)
+            }
+        }
     }
 }

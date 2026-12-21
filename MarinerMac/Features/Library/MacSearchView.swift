@@ -90,6 +90,13 @@ struct MacSearchView: View {
         search.query.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// The server's media-title suggestion does not help when the viewer is
+    /// already looking at the People scope, so keep it out of that tab.
+    private func mediaSuggestion(_ results: SearchResponse) -> String? {
+        guard activeScope != .people else { return nil }
+        return results.suggestion?.trimmedNonEmpty
+    }
+
     private var presentation: SearchPresentation {
         SearchPresentation(
             hasQuery: !trimmedQuery.isEmpty,
@@ -213,43 +220,18 @@ struct MacSearchView: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: MarinerSpacing.sm) {
                 ForEach(availableScopes) { option in
-                    scopeChip(option)
+                    MacPillChoiceChip(
+                        title: scopeTitle(option),
+                        selected: activeScope == option
+                    ) {
+                        search.scope = option
+                    }
                 }
             }
             .padding(.vertical, 2)
         }
         .padding(.horizontal, layout.density.screenMargin)
         .padding(.top, MarinerSpacing.md)
-    }
-
-    private func scopeChip(_ option: SearchScope) -> some View {
-        let selected = activeScope == option
-        return Button {
-            search.scope = option
-        } label: {
-            Text(scopeTitle(option))
-                .font(MarinerTypography.subheadlineSemibold)
-                .foregroundStyle(selected ? MarinerPalette.onPrimary : MarinerPalette.textFoam)
-                .fixedSize(horizontal: true, vertical: false)
-                .padding(.horizontal, MarinerSpacing.lg)
-                .frame(minHeight: max(44, layout.targets.minimumTargetHeight))
-                .background(
-                    Capsule().fill(
-                        selected ? MarinerPalette.accent : MarinerPalette.surfaceContainerHigh
-                    )
-                )
-                .overlay(
-                    Capsule().stroke(
-                        selected
-                            ? MarinerPalette.accent
-                            : MarinerPalette.outlineVariant.opacity(0.6),
-                        lineWidth: selected ? layout.focus.ringWidth : layout.focus.borderWidth
-                    )
-                )
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(scopeTitle(option))
-        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private func scopeTitle(_ option: SearchScope) -> String {
@@ -277,7 +259,7 @@ struct MacSearchView: View {
             )
         case let .empty(results):
             VStack(spacing: layout.density.rowSpacing) {
-                if let suggestion = results.suggestion?.trimmedNonEmpty {
+                if let suggestion = mediaSuggestion(results) {
                     suggestionButton(suggestion)
                 }
                 MacLibraryMessageView(
@@ -287,7 +269,7 @@ struct MacSearchView: View {
             }
         case let .tabEmpty(results, tabScope):
             VStack(spacing: layout.density.rowSpacing) {
-                if let suggestion = results.suggestion?.trimmedNonEmpty {
+                if let suggestion = mediaSuggestion(results) {
                     suggestionButton(suggestion)
                 }
                 MacLibraryMessageView(
@@ -301,7 +283,7 @@ struct MacSearchView: View {
             filteredEmptyContent(results)
         case let .peopleOnly(results):
             VStack(spacing: layout.density.rowSpacing) {
-                if let suggestion = results.suggestion?.trimmedNonEmpty {
+                if let suggestion = mediaSuggestion(results) {
                     suggestionButton(suggestion)
                 }
                 if allowsPeople {
@@ -345,7 +327,7 @@ struct MacSearchView: View {
 
     private func resultsContent(_ results: SearchResponse) -> some View {
         VStack(alignment: .leading, spacing: MarinerSpacing.sm) {
-            if let suggestion = results.suggestion?.trimmedNonEmpty {
+            if let suggestion = mediaSuggestion(results) {
                 suggestionButton(suggestion)
             }
             if let errorMessage = search.store.errorMessage {
@@ -391,7 +373,7 @@ struct MacSearchView: View {
 
     private func filteredEmptyContent(_ results: SearchResponse) -> some View {
         VStack(spacing: layout.density.rowSpacing) {
-            if let suggestion = results.suggestion?.trimmedNonEmpty {
+            if let suggestion = mediaSuggestion(results) {
                 suggestionButton(suggestion)
             }
             MacLibraryMessageView(

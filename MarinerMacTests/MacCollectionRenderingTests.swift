@@ -276,6 +276,77 @@ struct MacCollectionRenderingTests {
             }
         }
     }
+
+    @Test("rule editor choice chips show a checkmark for selection and keep 44pt targets")
+    func ruleEditorChoiceChipSelection() async throws {
+        func host(selected: Bool) -> MacHostedAXHost<AnyView> {
+            let chip = MacBrowseChoiceChip(
+                title: "Drama",
+                selected: selected,
+                action: {}
+            )
+            .environment(\.locale, Locale(identifier: "en"))
+            .environment(\.layoutDirection, .leftToRight)
+            .environment(\.dynamicTypeSize, .large)
+            .marinerThemeContext(.marinerDark)
+            .frame(width: 220, height: 100)
+            .background(MarinerPalette.background)
+            return MacHostedAXHost(root: AnyView(chip), size: CGSize(width: 220, height: 100))
+        }
+        let selectedHost = host(selected: true)
+        defer { selectedHost.tearDown() }
+        let plainHost = host(selected: false)
+        defer { plainHost.tearDown() }
+        try await macHostedAXWait("selected choice chip") {
+            selectedHost.frame(label: "Drama") != nil
+        }
+        try await macHostedAXWait("unselected choice chip") {
+            plainHost.frame(label: "Drama") != nil
+        }
+        try await selectedHost.settle()
+        try await plainHost.settle()
+        let selectedFrame = try #require(selectedHost.frame(label: "Drama"))
+        let plainFrame = try #require(plainHost.frame(label: "Drama"))
+        #expect(selectedFrame.height >= 44)
+        #expect(plainFrame.height >= 44)
+        #expect(selectedFrame.width > plainFrame.width + 6)
+    }
+
+    @Test("rule editor clause delete button sits at the trailing edge in both directions")
+    func ruleEditorClauseDeleteTrailing() async throws {
+        let playlist = try decodedPlaylist()
+        for locale in [AppLocale.en, .ar] {
+            let strings = AppStrings.forLocale(locale)
+            let probe = MacCollectionRuleRenderProbe(playlist: playlist, options: options())
+                .environment(\.locale, locale.foundationLocale)
+                .environment(
+                    \.layoutDirection,
+                    locale.direction == .rtl ? .rightToLeft : .leftToRight
+                )
+                .environment(\.dynamicTypeSize, .large)
+                .marinerThemeContext(.marinerDark)
+                .frame(width: 720, height: 900, alignment: .topLeading)
+                .background(MarinerPalette.background)
+            let host = MacHostedAXHost(
+                root: AnyView(probe),
+                size: CGSize(width: 720, height: 900)
+            )
+            defer { host.tearDown() }
+            let removeLabel = strings.removeRuleLabel(1)
+            try await macHostedAXWait("clause delete \(locale.rawValue)") {
+                host.frame(label: removeLabel) != nil
+            }
+            try await host.settle()
+            let window = try #require(host.windowFrame())
+            let remove = try #require(host.frame(label: removeLabel))
+            let relativeMidX = remove.midX - window.minX
+            if locale == .en {
+                #expect(relativeMidX > 600)
+            } else {
+                #expect(relativeMidX < 120)
+            }
+        }
+    }
 }
 
 

@@ -100,30 +100,12 @@ struct MacRuleGroupEditorView: View {
         label: String,
         action: @escaping () -> Void
     ) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(MarinerTypography.footnoteSemibold)
-                .foregroundStyle(selected ? MarinerPalette.onPrimary : MarinerPalette.textFoam)
-                .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, MarinerSpacing.md)
-                .frame(minHeight: max(44, layout.targets.minimumTargetHeight))
-                .background(
-                    Capsule().fill(
-                        selected ? MarinerPalette.accent : MarinerPalette.surfaceContainer
-                    )
-                )
-                .overlay(
-                    Capsule().stroke(
-                        selected ? MarinerPalette.accent : MarinerPalette.outlineVariant.opacity(0.5),
-                        lineWidth: layout.focus.borderWidth
-                    )
-                )
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(selected ? .isSelected : [])
-        .accessibilityLabel("\(label), \(title)")
+        MacBrowseChoiceChip(
+            title: title,
+            selected: selected,
+            accessibilityLabel: "\(label), \(title)",
+            action: action
+        )
     }
 
     private func addButton(
@@ -211,16 +193,21 @@ struct MacRuleClauseEditorView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: MarinerSpacing.sm) {
-            MacBrowseFlowLayout(spacing: MarinerSpacing.sm) {
-                fieldMenu
-                if !operatorOptions.isEmpty {
-                    operatorMenu
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: MarinerSpacing.sm) {
+                    fieldMenu
+                    if !operatorOptions.isEmpty {
+                        operatorMenu
+                    }
+                    Spacer(minLength: MarinerSpacing.sm)
+                    removeButton
                 }
-                MacCollectionIconButton(
-                    symbol: "trash",
-                    label: strings.removeRuleLabel(index)
-                ) {
-                    draft.removeNode(id: nodeID)
+                MacBrowseFlowLayout(spacing: MarinerSpacing.sm) {
+                    fieldMenu
+                    if !operatorOptions.isEmpty {
+                        operatorMenu
+                    }
+                    removeButton
                 }
             }
             MacRuleClauseValueView(
@@ -262,6 +249,15 @@ struct MacRuleClauseEditorView: View {
             menuLabel(strings.smartPlaylistFieldLabel(clause.field))
         }
         .accessibilityLabel(strings.ruleFieldLabel(index))
+    }
+
+    private var removeButton: some View {
+        MacCollectionIconButton(
+            symbol: "trash",
+            label: strings.removeRuleLabel(index)
+        ) {
+            draft.removeNode(id: nodeID)
+        }
     }
 
     private var operatorMenu: some View {

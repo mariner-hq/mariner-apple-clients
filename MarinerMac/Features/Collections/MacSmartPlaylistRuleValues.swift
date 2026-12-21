@@ -130,28 +130,13 @@ struct MacRuleClauseValueView: View {
         MacBrowseFlowLayout(spacing: MarinerSpacing.sm) {
             ForEach([true, false], id: \.self) { flag in
                 let title = flag ? strings.collections.watchedYes : strings.collections.watchedNo
-                Button {
+                MacBrowseChoiceChip(
+                    title: title,
+                    selected: current == flag,
+                    accessibilityLabel: strings.ruleValueLabel(index) + ", " + title
+                ) {
                     updateValue(.bool(flag))
-                } label: {
-                    Text(title)
-                        .font(MarinerTypography.footnoteSemibold)
-                        .foregroundStyle(
-                            current == flag ? MarinerPalette.onPrimary : MarinerPalette.textFoam
-                        )
-                        .padding(.horizontal, MarinerSpacing.md)
-                        .frame(minHeight: max(44, layout.targets.minimumTargetHeight))
-                        .background(
-                            Capsule().fill(
-                                current == flag
-                                    ? MarinerPalette.accent
-                                    : MarinerPalette.surfaceContainerHigh
-                            )
-                        )
-                        .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(current == flag ? .isSelected : [])
-                .accessibilityLabel(strings.ruleValueLabel(index) + ", " + title)
             }
         }
     }
@@ -196,42 +181,16 @@ struct MacRuleClauseValueView: View {
                 MacBrowseFlowLayout(spacing: MarinerSpacing.sm) {
                     ForEach(items) { option in
                         let selected = values.contains(option.id)
-                        Button {
+                        MacBrowseChoiceChip(title: option.label, selected: selected) {
                             let next = selected
                                 ? values.filter { $0 != option.id }
                                 : values + [option.id]
                             updateValue(.textList(next))
-                        } label: {
-                            choiceLabel(option.label, selected: selected)
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityAddTraits(selected ? .isSelected : [])
                     }
                 }
             }
         }
-    }
-
-    private func choiceLabel(_ label: String, selected: Bool) -> some View {
-        Text(label)
-            .font(MarinerTypography.footnoteSemibold)
-            .foregroundStyle(selected ? MarinerPalette.onPrimary : MarinerPalette.textFoam)
-            .multilineTextAlignment(.leading)
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.horizontal, MarinerSpacing.md)
-            .frame(minHeight: max(44, layout.targets.minimumTargetHeight))
-            .background(
-                Capsule().fill(
-                    selected ? MarinerPalette.accent : MarinerPalette.surfaceContainerHigh
-                )
-            )
-            .overlay(
-                Capsule().stroke(
-                    selected ? MarinerPalette.accent : MarinerPalette.outlineVariant.opacity(0.5),
-                    lineWidth: layout.focus.borderWidth
-                )
-            )
-            .contentShape(Rectangle())
     }
 
     private func freeformListField(_ values: [String]) -> some View {
@@ -328,34 +287,12 @@ struct MacRulePersonControl: View {
                 MacBrowseFlowLayout(spacing: MarinerSpacing.sm) {
                     ForEach(options.peopleResults) { person in
                         let active = values.contains(person.id)
-                        Button {
+                        MacBrowseChoiceChip(title: person.name, selected: active) {
                             let next = active
                                 ? values.filter { $0 != person.id }
                                 : values + [person.id]
                             update(next)
-                        } label: {
-                            Text(person.name)
-                                .font(MarinerTypography.footnoteSemibold)
-                                .foregroundStyle(
-                                    active ? MarinerPalette.onPrimary : MarinerPalette.textFoam
-                                )
-                                .multilineTextAlignment(.leading)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .padding(.horizontal, MarinerSpacing.md)
-                                .frame(
-                                    minHeight: max(44, layout.targets.minimumTargetHeight)
-                                )
-                                .background(
-                                    Capsule().fill(
-                                        active
-                                            ? MarinerPalette.accent
-                                            : MarinerPalette.surfaceContainerHigh
-                                    )
-                                )
-                                .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityAddTraits(active ? .isSelected : [])
                     }
                 }
             }
