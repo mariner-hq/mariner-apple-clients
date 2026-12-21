@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import MarinerKit
 import Testing
+@testable import MarinerMac
 
 @Suite("MarinerMac packaged resources")
 @MainActor
@@ -153,5 +154,29 @@ struct MacResourceTests {
         let prompt = try #require(strings["NSLocalNetworkUsageDescription"] as? String)
         #expect(!prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         return prompt
+    }
+}
+
+@Suite("MarinerMac hosted test launch isolation")
+@MainActor
+struct MacHostedLaunchIsolationTests {
+    @Test("real hosted app launch uses an isolated in-memory session and inert scene")
+    func realHostedLaunchIsolation() async throws {
+        #expect(NSApplication.shared.isRunning)
+        #expect(Bundle.main.bundleIdentifier == "com.marinerhq.marinermac")
+        #expect(MacHostedTestIsolation.isActive)
+        let launch = try #require(MacHostedTestIsolation.hostLaunch)
+        #expect(launch.persistence is InMemorySessionPersistence)
+        #expect(launch.persistence.load() == nil)
+        #expect(launch.model.session.currentSession == nil)
+        #expect(launch.model.session.downloads == nil)
+        #expect(MacHostedTestIsolation.inertHostScenePrepared)
+
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: .seconds(5))
+        while !MacHostedTestIsolation.inertHostSceneMounted && clock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(MacHostedTestIsolation.inertHostSceneMounted)
     }
 }
