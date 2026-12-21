@@ -38,9 +38,14 @@ Mariner/                    iOS app target (SwiftUI, Swift 6 strict concurrency)
   Resources/                Info.plist, Assets.xcassets (AppIcon, Port Light, colors)
 MarinerTests/               iOS app-level Swift Testing target (artwork pipeline, view smoke)
 MarinerUITests/             Native XCUITest journeys and populated screen captures on disposable simulators
-MarinerMac/                 macOS 15 development app target (SwiftUI, Swift 6, ad hoc signed)
+MarinerMac/                 macOS 15 native development RC app (SwiftUI, Swift 6, ad hoc signed)
+  App/                      App model, root, scene chrome, native menu commands
+  Design/                   Authenticated macOS artwork loader and shared visuals
+  Features/<Feature>/       Auth, Home, Library, Browse, Detail, Search, Collections,
+                            Discovery, Downloads, Party, Player, Account, Settings,
+                            Activity, Onboarding
   Resources/                Info.plist, entitlements, PrivacyInfo, localized prompts, PortLight, Mac AppIcon
-MarinerMacTests/            Hosted macOS Swift Testing target (resource verification, M1 app tests)
+MarinerMacTests/            Hosted macOS Swift Testing target (resources, models/stores, rendering, hosted journeys)
 Packages/MarinerKit/        Shared Swift package for iOS / macOS / tvOS
   Sources/MarinerKit/
     API/                    MarinerClient (only networking boundary), ServerAddress, errors
@@ -58,7 +63,8 @@ scripts/
 .agents/decisions/          ADRs + generated index (README.md); read README first
 docs/
   architecture.md           Stable shape: layers, server contract, artwork, design tokens
-  testing.md                Test strategy, gates, simulator smoke checks
+  testing.md                Test strategy, gates, simulator and macOS smoke checks
+  release.md                iOS release runbook and macOS v1-RC validation boundary
 ```
 
 ## Toolchain
@@ -137,11 +143,20 @@ Commands:
 
 - Feature folders under `Mariner/Features/<Feature>/`; shared chrome in
   `Mariner/Design/`; shared cross-feature views in `Mariner/Features/Shared/`.
-- The macOS development app lives in `MarinerMac/` and consumes `MarinerKit`
-  for auth, API, stores, tokens and localization. Its M1 scope is sign-in,
-  Home, library browse and account (development build; no playback claims,
-  ADR-017). Keep macOS idioms native (menus/windows/keyboard) rather than
-  porting touch layouts.
+- The macOS app lives in `MarinerMac/` and consumes `MarinerKit` for auth,
+  API, stores, tokens, playback and localization. Its v1-RC development scope
+  covers the native sidebar/toolbar shell and menu commands, sign-in, Home and
+  authenticated artwork, library browse/search with recursive filters and
+  sorting, details/seasons/episodes/favorites, integrated solo playback
+  (resume, direct play and HLS fallback, full screen, trickplay, PiP/AirPlay
+  integration, settings, Next Up), downloads and offline copies with recovery,
+  collections and smart playlists, watch parties, genres/people/Activity,
+  onboarding and Help replay, account and Settings, themes, six locales with
+  RTL and Easy Reading (ADR-017). It is a locally ad hoc signed development
+  release candidate for Nour testing, not distribution signed or notarized.
+  Keep macOS idioms native (menus/windows/keyboard) rather than porting touch
+  layouts. Manual and hardware validation still required before any
+  distribution claim is listed in `docs/testing.md`.
 - Views coordinate and render; `@Observable @MainActor` stores own async state
   (`HomeStore`, `SessionStore`). Pure derivations are computed, not synced.
 - Styling uses `MarinerPalette` semantic tokens only. No raw color literals
@@ -179,8 +194,9 @@ Commands:
   `Config/Signing.xcconfig` loads it optionally for physical devices.
 - `MarinerMac` signs ad hoc (`CODE_SIGN_IDENTITY = "-"`, manual style) with
   App Sandbox and the network client entitlement. Never add a team ID or
-  secret to `project.yml` or `Mariner.xcodeproj` for the Mac development build
-  (ADR-017). Both apps ship `PrivacyInfo.xcprivacy` and six localized
+  secret to `project.yml` or `Mariner.xcodeproj` for the Mac development
+  candidate (ADR-017); it is for local testing, not distribution signing or
+  notarization. Both apps ship `PrivacyInfo.xcprivacy` and six localized
   `InfoPlist.strings` with `NSLocalNetworkUsageDescription` under their
   `Resources/` directories.
 - No new third-party dependencies without a new ADR and guard allowlist update.
@@ -222,8 +238,10 @@ against `HEAD` (including staged/untracked) and runs the applicable gates;
   XCTest is reserved for XCUIApplication automation in `MarinerUITests/` (ADR-004).
 - `macos-build` -- macOS Debug app build, ad hoc local signing and sandbox
   entitlement verification, warnings treated as failures (macOS/project changes)
-- `macos-test` -- hosted `MarinerMacTests` Swift Testing suite on macOS,
-  warnings treated as failures (macOS/project changes)
+- `macos-test` -- hosted `MarinerMacTests` Swift Testing suite on macOS
+  (resources, models/stores, rendering and hosted journeys), warnings treated
+  as failures (macOS/project changes); remaining manual/hardware checks are in
+  `docs/testing.md`
 - `project-drift` -- regenerates `Mariner.xcodeproj` from `project.yml` and diffs (project changes; `--all`)
 - `--only=a,b`, `--skip=a,b`, `--list`, `--scope=kit|app|mac|docs|all`, `--base=<ref>`
 
@@ -239,8 +257,9 @@ change the guard in the same PR with an ADR amendment; do not bypass it.
   - Shared/app: `docs/architecture.md` for contract/layer changes;
     `docs/testing.md` for test/gate changes.
   - Harness: `AGENTS.md`, `CONTRIBUTING.md`, `docs/testing.md`.
-  - New user-facing behavior: update `README.md` "What works today" and the
-    server repo's user docs when available (not invented claims).
+  - New user-facing behavior: update `README.md` "What works today",
+    `CHANGELOG.md` under Unreleased and the server repo's user docs when
+    available (not invented claims).
   - Licensing/scaffolding: keep `LICENSE-MIT`, `LICENSE-APACHE`, `NOTICE`,
     `CODE_OF_CONDUCT.md`, `SECURITY.md` and `CHANGELOG.md` in sync with the
     project state.

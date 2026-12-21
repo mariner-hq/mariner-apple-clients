@@ -35,8 +35,10 @@ Two things to know before you start:
 ## Before your first PR
 
 For physical iOS devices, use [local device signing](docs/testing.md#local-device-signing)
-to keep your team ID out of the generated Xcode project. The macOS development
-app needs no team: it signs ad hoc locally and runs in App Sandbox (ADR-017).
+to keep your team ID out of the generated Xcode project. The macOS 15
+`MarinerMac` v1-RC development candidate needs no team: it signs ad hoc locally
+and runs in App Sandbox. It is for local testing, not a distribution-signed or
+notarized release (ADR-017).
 
 1. **Read the task queue** -- the project tracker tracks every task by its
    tracker ID. If your change maps to a pending task, say so in the PR; if it
@@ -111,12 +113,19 @@ contributor will hit in their first PR are:
   The iOS app lives in `Mariner/`, the macOS 15 development app lives in
   `MarinerMac/`, and both consume `MarinerKit`; platform shells stay native
   to each platform.
-- **macOS development build (ADR-017).** `MarinerMac` is an ad hoc signed
-  local development build with no team or secrets in the project. Its M1
-  scope is sign-in, Home, library browse and account, documented honestly
-  with no playback claims. It runs in App Sandbox with the network client
-  entitlement and ships the shared Port Light, macOS AppIcon, privacy manifest
-  and six localized system prompts.
+- **macOS v1-RC development candidate (ADR-017).** `MarinerMac` is a locally
+  ad hoc signed macOS 15 development release candidate for Nour testing, with
+  no team or secrets in the project and no distribution signing or
+  notarization. Its full native scope covers the sidebar/toolbar shell and menu
+  commands, sign-in, Home and artwork, browse/search with recursive filters
+  and sorting, details and favorites, integrated solo playback, downloads and
+  offline recovery, collections and smart playlists, watch parties,
+  genres/people/Activity, onboarding and Help replay, account and Settings,
+  themes, six locales with RTL and Easy Reading. It runs in App Sandbox with
+  the network client entitlement and ships the shared Port Light, macOS
+  AppIcon, privacy manifest and six localized system prompts. Automated
+  coverage lives in `MarinerMacTests`; remaining manual and hardware checks
+  are in `docs/testing.md`.
 - **One networking boundary (ADR-002).** `MarinerKit/API/MarinerClient.swift`
   is the only code that builds URLs, calls `URLSession` or attaches auth
   headers. Views and stores call typed async endpoints; errors map to
@@ -163,8 +172,9 @@ Test placement follows the code:
 - Every new client method, DTO decoder, session transition and error mapping
   ships with tests. Keep app logic in Swift Testing; only native UI automation
   under `MarinerUITests/` uses XCTest (ADR-004). `MarinerMacTests` is a hosted
-  Swift Testing target covering macOS app behavior and packaged resources. See
-  `docs/testing.md` for simulator/macOS flows and manual smoke checks.
+  Swift Testing target covering packaged resources, macOS models and stores,
+  rendering and hosted journeys. See `docs/testing.md` for simulator/macOS
+  flows and the remaining manual and hardware checks.
 
 ## Documentation must stay in sync
 
@@ -178,6 +188,8 @@ leave all documentation points updated. In practice:
 - **`docs/testing.md`** documents the harness, gates and test strategy.
 - **`README.md`** is the warm, user-facing entry point. Keep engineering detail
   out of it when `docs/` or `AGENTS.md` already owns it.
+- **`CHANGELOG.md`** records notable user-facing changes under Unreleased, and
+  `docs/release.md` owns release distribution steps and validation boundaries.
 - **User-facing documentation** (install guides, feature guides, API guide,
   roadmap) lives in the separate
   [`mariner-docs`](https://github.com/mariner-hq/mariner-docs) repository.
@@ -226,7 +238,9 @@ The gates are separate scripts you can run alone:
 - `scripts/verify/macos-build.sh` -- macOS 15 Debug build, ad hoc local
   signature and sandbox entitlement checks; compiler warnings fail the gate.
 - `scripts/verify/macos-test.sh` -- hosted `MarinerMacTests` Swift Testing
-  suite on macOS; compiler warnings fail the gate.
+  suite on macOS covering packaged resources, models and stores, rendering and
+  hosted journeys; compiler warnings fail the gate. Manual and hardware
+  validation for the v1-RC candidate is listed in `docs/testing.md`.
 - `scripts/verify/project-drift.sh` -- regenerates `Mariner.xcodeproj` from
   `project.yml` and fails on drift.
 
