@@ -78,6 +78,9 @@ struct MacCollectionsOverviewView: View {
         .onChange(of: refreshRevision) { _, _ in
             reload()
         }
+        .onReceive(NotificationCenter.default.publisher(for: .macCollectionsDidChange)) { _ in
+            reload()
+        }
         .onChange(of: collectionsStore.authExpired) { _, expired in
             if expired {
                 MacCollectionSessionGate.handleExpiry(for: session, in: sessionStore)

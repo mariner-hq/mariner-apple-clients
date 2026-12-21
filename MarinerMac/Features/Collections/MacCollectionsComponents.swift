@@ -7,50 +7,108 @@ struct MacCollectionChoice: Identifiable, Hashable, Sendable {
     let label: String
 }
 
-/// Wrapping layout for rule chips and compact controls. Rows flow from the
-/// leading edge and mirror naturally in right-to-left layouts.
+/// Wrapping layout for rule chips and action labels. Rows flow from the
+/// leading edge and mirror naturally in right-to-left layouts. Children are
+/// measured with the available width so long localized labels wrap instead of
+/// clipping on narrow windows or at accessibility text sizes.
 struct MacCollectionWrapLayout: Layout {
     var spacing: CGFloat = 8
     var mirrorForRightToLeft = false
 
+    private struct Item {
+        let size: CGSize
+        let leading: CGFloat
+    }
+
+    private struct Row {
+        let y: CGFloat
+        let height: CGFloat
+        let items: [Item]
+    }
+
+    private struct Metrics {
+        let rows: [Row]
+        let size: CGSize
+    }
+
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let maxWidth = proposal.width ?? .infinity
-        var x: CGFloat = 0
-        var y: CGFloat = 0
-        var rowHeight: CGFloat = 0
-        var maxRowWidth: CGFloat = 0
-        for subview in subviews {
-            let size = subview.sizeThatFits(.unspecified)
-            if x > 0 && x + size.width > maxWidth {
-                x = 0
-                y += rowHeight + spacing
-                rowHeight = 0
-            }
-            x += size.width + spacing
-            rowHeight = max(rowHeight, size.height)
-            maxRowWidth = max(maxRowWidth, x - spacing)
-        }
-        return CGSize(width: min(maxRowWidth, maxWidth), height: y + rowHeight)
+        let limit = finiteWidth(proposal.width)
+        return metrics(subviews: subviews, maxWidth: limit).size
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        var leading: CGFloat = 0
-        var y = bounds.minY
-        var rowHeight: CGFloat = 0
-        for subview in subviews {
-            let size = subview.sizeThatFits(.unspecified)
-            if leading > 0 && leading + size.width > bounds.width {
-                leading = 0
-                y += rowHeight + spacing
-                rowHeight = 0
+        let limit = finiteWidth(proposal.width)
+            ?? finiteWidth(bounds.width)
+        let rows = metrics(subviews: subviews, maxWidth: limit).rows
+        var index = 0
+        for row in rows {
+            for item in row.items {
+                let x = mirrorForRightToLeft
+                    ? bounds.maxX - item.leading - item.size.width
+                    : bounds.minX + item.leading
+                subviews[index].place(
+                    at: CGPoint(x: x, y: bounds.minY + row.y),
+                    anchor: .topLeading,
+                    proposal: ProposedViewSize(item.size)
+                )
+                index += 1
             }
-            let x = mirrorForRightToLeft
-                ? bounds.maxX - leading - size.width
-                : bounds.minX + leading
-            subview.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
+        }
+    }
+
+    private func finiteWidth(_ width: CGFloat?) -> CGFloat? {
+        guard let width, width.isFinite else { return nil }
+        return max(0, width)
+    }
+
+    private func measuredSize(of subview: LayoutSubview, maxWidth: CGFloat?) -> CGSize {
+        guard let maxWidth else {
+            return subview.sizeThatFits(.unspecified)
+        }
+        var size = subview.sizeThatFits(
+            ProposedViewSize(width: maxWidth, height: nil)
+        )
+        if size.width > maxWidth {
+            size = subview.sizeThatFits(
+                ProposedViewSize(width: maxWidth, height: nil)
+            )
+            size.width = maxWidth
+        }
+        return size
+    }
+
+    private func metrics(subviews: Subviews, maxWidth: CGFloat?) -> Metrics {
+        var rows: [Row] = []
+        var currentItems: [Item] = []
+        var leading: CGFloat = 0
+        var y: CGFloat = 0
+        var rowHeight: CGFloat = 0
+        var widestRow: CGFloat = 0
+
+        func flushRow() {
+            guard !currentItems.isEmpty else { return }
+            rows.append(Row(y: y, height: rowHeight, items: currentItems))
+            widestRow = max(widestRow, leading > 0 ? leading - spacing : 0)
+            y += rowHeight + spacing
+            currentItems = []
+            leading = 0
+            rowHeight = 0
+        }
+
+        for subview in subviews {
+            let size = measuredSize(of: subview, maxWidth: maxWidth)
+            if let maxWidth, !currentItems.isEmpty, leading + size.width > maxWidth {
+                flushRow()
+            }
+            currentItems.append(Item(size: size, leading: leading))
             leading += size.width + spacing
             rowHeight = max(rowHeight, size.height)
         }
+        flushRow()
+
+        let height = rows.isEmpty ? 0 : max(0, y - spacing)
+        let width = maxWidth.map { min($0, widestRow) } ?? widestRow
+        return Metrics(rows: rows, size: CGSize(width: width, height: height))
     }
 }
 
@@ -83,13 +141,14 @@ struct MacCollectionActionButton: View {
     let accessibilityLabel: String
     let action: () -> Void
     @Environment(\.marinerLayout) private var layout
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         MacHomeFocusableButton(
             accessibilityLabel: accessibilityLabel,
             action: action
         ) {
-            HStack(spacing: MarinerSpacing.sm) {
+            HStack(alignment: .center, spacing: MarinerSpacing.sm) {
                 if isBusy {
                     ProgressView()
                         .controlSize(.small)
@@ -104,11 +163,12 @@ struct MacCollectionActionButton: View {
                     .font(MarinerTypography.bodySemibold)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
+                    .layoutPriority(1)
             }
             .foregroundStyle(primary ? MarinerPalette.onPrimary : MarinerPalette.textFoam)
             .padding(.horizontal, layout.density.cardPadding + MarinerSpacing.xs)
             .frame(
-                maxWidth: expands ? .infinity : nil,
+                maxWidth: expands || typeSize.isAccessibilitySize ? .infinity : nil,
                 minHeight: max(44, layout.targets.minimumTargetHeight)
             )
             .background(
@@ -285,6 +345,7 @@ struct MacCollectionsSheetHeader: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
+            .layoutPriority(1)
             Spacer(minLength: 0)
             MacCollectionIconButton(
                 symbol: "xmark",
@@ -344,6 +405,7 @@ struct MacCollectionNameSheet: View {
     let onConfirm: (String) -> Void
     @Environment(\.dismiss) private var dismiss
     @Environment(\.marinerLayout) private var layout
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var name: String
 
     init(
@@ -378,35 +440,51 @@ struct MacCollectionNameSheet: View {
                 )
             }
             .padding(.horizontal, layout.density.screenMargin)
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: MarinerSpacing.sm) {
-                    Spacer(minLength: 0)
-                    cancelButton
-                    confirmButton
-                }
-                VStack(alignment: .leading, spacing: MarinerSpacing.sm) {
-                    confirmButton
-                    cancelButton
-                }
-            }
-            .padding(.horizontal, layout.density.screenMargin)
-            .padding(.bottom, layout.density.rowSpacing)
+            footerActions
+                .padding(.horizontal, layout.density.screenMargin)
+                .padding(.bottom, layout.density.rowSpacing)
         }
         .frame(minWidth: 380, idealWidth: 440)
         .background(MarinerPalette.background)
     }
 
-    private var cancelButton: some View {
-        Button(strings.collections.cancel) {
-            dismiss()
+    @ViewBuilder
+    private var footerActions: some View {
+        if typeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: MarinerSpacing.sm) {
+                confirmButton(expands: true)
+                cancelButton(expands: true)
+            }
+        } else {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: MarinerSpacing.sm) {
+                    Spacer(minLength: 0)
+                    cancelButton(expands: false)
+                    confirmButton(expands: false)
+                }
+                VStack(alignment: .leading, spacing: MarinerSpacing.sm) {
+                    confirmButton(expands: true)
+                    cancelButton(expands: true)
+                }
+            }
         }
-        .buttonStyle(MacLibrarySecondaryButtonStyle())
     }
 
-    private var confirmButton: some View {
+    private func cancelButton(expands: Bool) -> some View {
+        MacCollectionActionButton(
+            title: strings.collections.cancel,
+            primary: false,
+            expands: expands,
+            accessibilityLabel: strings.collections.cancel,
+            action: { dismiss() }
+        )
+    }
+
+    private func confirmButton(expands: Bool) -> some View {
         MacCollectionActionButton(
             title: confirmTitle,
             primary: true,
+            expands: expands,
             isEnabled: !trimmedName.isEmpty,
             accessibilityLabel: confirmTitle,
             action: confirm

@@ -503,6 +503,107 @@ struct MacCollectionCRUDNetworkTests {
         #expect(browse.errorMessage != nil)
         #expect(browse.hasLoaded)
     }
+
+    @Test("collection detail keeps collection scope across filters, compound sorts and pages")
+    func collectionDetailFilterSortPageScope() async throws {
+        let log = MacCollectionTestLog()
+        let stub = MacCollectionTestStubSession { request in
+            log.append(request)
+            guard request.httpMethod == "POST", request.url?.path == "/api/v1/browse" else {
+                return .init(status: 404, json: #"{"code":"not_found","message":"No route"}"#)
+            }
+            let body = try macCollectionJSON(request)
+            let sorts = body["sorts"] as? [String] ?? []
+            let cursor = body["cursor"] as? String
+            if cursor == "cursor-s1" {
+                return .init(json: """
+                {"items":[{"kind":"movie","item":{"id":"m3","library_id":"films","title":"Harbor Three","favorited":false}}],"total":2,"offset":2,"limit":40,"next_cursor":null}
+                """)
+            }
+            if body["filter"] != nil {
+                if sorts == ["added_desc", "year_asc"] {
+                    return .init(json: """
+                    {"items":[{"kind":"movie","item":{"id":"m2","library_id":"films","title":"Harbor Two","favorited":false}}],"total":2,"offset":0,"limit":40,"next_cursor":"cursor-s1"}
+                    """)
+                }
+                return .init(json: """
+                {"items":[{"kind":"movie","item":{"id":"m1","library_id":"films","title":"Harbor One","favorited":false}}],"total":2,"offset":0,"limit":40,"next_cursor":"cursor-f1"}
+                """)
+            }
+            return .init(json: """
+            {"items":[{"kind":"movie","item":{"id":"m1","library_id":"films","title":"Harbor One","favorited":false}},{"kind":"movie","item":{"id":"m2","library_id":"films","title":"Harbor Two","favorited":false}}],"total":3,"offset":0,"limit":40,"next_cursor":"cursor-i1"}
+            """)
+        }
+        defer { stub.invalidate() }
+        let (_, session) = try macCollectionTestSession(stub: stub)
+        let browse = BrowseStore(scope: .collection(id: "c1"), sort: .titleAsc)
+        let filter = BrowseFilterNode.clause(
+            field: .title,
+            op: .contains,
+            value: .text("Harbor")
+        )
+
+        await browse.load(client: session.client)
+        #expect(browse.items.map(\.id) == ["m1", "m2"])
+        #expect(browse.hasMore)
+
+        await browse.setFilterNode(filter, client: session.client)
+        #expect(browse.filterNode == filter)
+        #expect(browse.items.map(\.id) == ["m1"])
+        #expect(browse.hasMore)
+
+        await browse.setSorts([.addedDesc, .yearAsc], client: session.client)
+        #expect(browse.sorts == [.addedDesc, .yearAsc])
+        #expect(browse.filterNode == filter)
+        #expect(browse.items.map(\.id) == ["m2"])
+        #expect(browse.hasMore)
+
+        await browse.loadMore(client: session.client)
+        #expect(browse.items.map(\.id) == ["m2", "m3"])
+        #expect(!browse.hasMore)
+
+        let invalid = BrowseFilterNode.group(conjunction: "or", children: [])
+        let requestsBeforeInvalid = log.requests.count
+        await browse.setFilterNode(invalid, client: session.client)
+        #expect(log.requests.count == requestsBeforeInvalid)
+        #expect(browse.filterNode == filter)
+        #expect(browse.items.map(\.id) == ["m2", "m3"])
+
+        let requests = log.requests
+        #expect(requests.count == 4)
+        for request in requests {
+            #expect(request.url?.path == "/api/v1/browse")
+            let body = try macCollectionJSON(request)
+            let scope = try #require(body["scope"] as? [String: Any])
+            #expect(scope["kind"] as? String == "collection")
+            #expect(scope["id"] as? String == "c1")
+            #expect(body["limit"] as? Int == 40)
+            #expect(browse.scope == .collection(id: "c1"))
+        }
+
+        let initial = try macCollectionJSON(requests[0])
+        #expect(initial["sorts"] as? [String] == ["title_asc"])
+        #expect(initial["filter"] == nil)
+
+        let filtered = try macCollectionJSON(requests[1])
+        #expect(filtered["sorts"] as? [String] == ["title_asc"])
+        let filteredNode = try #require(filtered["filter"] as? [String: Any])
+        #expect(filteredNode["field"] as? String == "title")
+        #expect(filteredNode["operator"] as? String == "contains")
+        let filteredValue = try #require(filteredNode["value"] as? [String: Any])
+        #expect(filteredValue["type"] as? String == "text")
+        #expect(filteredValue["value"] as? String == "Harbor")
+
+        let sorted = try macCollectionJSON(requests[2])
+        #expect(sorted["sorts"] as? [String] == ["added_desc", "year_asc"])
+        #expect(sorted["filter"] != nil)
+
+        let paged = try macCollectionJSON(requests[3])
+        #expect(paged["sort"] == nil)
+        #expect(paged["sorts"] as? [String] == ["added_desc", "year_asc"])
+        #expect(paged["cursor"] as? String == "cursor-s1")
+        #expect(paged["filter"] != nil)
+    }
 }
 
 // MARK: - Smart playlist flows

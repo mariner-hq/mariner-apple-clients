@@ -200,6 +200,61 @@ struct MacCollectionRenderingTests {
         #expect(accessible.height > 200)
     }
 
+    @Test("item detail actions wrap onto new lines at narrow widths and accessibility sizes")
+    func itemDetailActionsWrap() throws {
+        let item = MediaItem(
+            id: "long-film",
+            libraryId: "movies",
+            title: "The Extraordinarily Long Voyage of the Harbor",
+            year: 2021
+        )
+        let actions = MacItemDetailActionButtons(
+            item: item,
+            isFavorite: false,
+            isUpdatingFavorite: false,
+            showsPlay: true,
+            showsDownload: true,
+            showsAddToCollection: true,
+            onPlay: {},
+            onFavorite: {},
+            onDownload: {},
+            onAddToCollection: {}
+        )
+        let wide = try render(actions, locale: .en, size: .large, width: 820)
+        let narrow = try render(actions, locale: .en, size: .large, width: 260)
+        let arabicNarrow = try render(actions, locale: .ar, size: .large, width: 260)
+        let accessible = try render(actions, locale: .de, size: .accessibility3, width: 260)
+        #expect(wide.width == 820)
+        #expect(narrow.width == 260)
+        #expect(arabicNarrow.width == 260)
+        #expect(accessible.width == 260)
+        #expect(wide.height < narrow.height)
+        #expect(accessible.height >= narrow.height)
+        #expect(accessible.height > wide.height)
+        #expect(arabicNarrow.height > 0)
+    }
+
+    @Test("collection action buttons wrap long localized labels at narrow widths")
+    func collectionActionLabelWrapping() throws {
+        let strings = AppStrings.german
+        let title = strings.collections.addToCollection
+        let button = MacCollectionActionButton(
+            title: title,
+            symbol: "rectangle.stack.badge.plus",
+            primary: false,
+            accessibilityLabel: title,
+            action: {}
+        )
+        let wide = try render(button, locale: .de, size: .large, width: 420)
+        let narrow = try render(button, locale: .de, size: .large, width: 140)
+        let accessible = try render(button, locale: .de, size: .accessibility3, width: 140)
+        #expect(wide.width == 420)
+        #expect(narrow.width == 140)
+        #expect(accessible.width == 140)
+        #expect(narrow.height > wide.height)
+        #expect(accessible.height >= narrow.height)
+    }
+
     @Test("all six locales resolve localized collection screen copy")
     func sixLocaleCopy() {
         for locale in AppLocale.allCases {

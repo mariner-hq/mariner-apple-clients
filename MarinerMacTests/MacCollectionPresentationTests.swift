@@ -229,6 +229,111 @@ struct MacCollectionsOverviewModelTests {
     }
 }
 
+@Suite("Mac collection action policy")
+@MainActor
+struct MacCollectionActionPolicyTests {
+    private func movie(
+        _ id: String = "m1",
+        missing: Int? = nil,
+        albumId: String? = nil,
+        seasonId: String? = nil
+    ) -> MediaItem {
+        MediaItem(
+            id: id,
+            libraryId: albumId == nil ? "movies" : "music",
+            title: "Arrival",
+            seasonId: seasonId,
+            albumId: albumId,
+            missingSince: missing
+        )
+    }
+
+    @Test("add to collection requires shared item eligibility and full navigation")
+    func addToCollectionVisibility() {
+        let film = movie()
+        #expect(MacCollectionActionPolicy.showsAddToCollection(item: film, navSet: .full))
+        #expect(MacCollectionActionPolicy.showsAddToCollection(item: film, navSet: .simple) == false)
+        #expect(MacCollectionActionPolicy.showsAddToCollection(item: film, navSet: .kid) == false)
+
+        let episode = movie("e1", seasonId: "sea1")
+        #expect(episode.seasonId == "sea1")
+        #expect(
+            MacCollectionActionPolicy.showsAddToCollection(item: episode, navSet: .full) == false
+        )
+        let music = movie("song", albumId: "album")
+        #expect(MacCollectionActionPolicy.showsAddToCollection(item: music, navSet: .full))
+        let missing = movie("gone", missing: 1_700_000_000)
+        #expect(MacCollectionActionPolicy.showsAddToCollection(item: missing, navSet: .full))
+    }
+
+    @Test("navigation set falls back to layout and profile restrictions without a theme store")
+    func navigationSetFallback() {
+        let full = MarinerThemeLayout(navSet: .full)
+        let simple = MarinerThemeLayout(navSet: .simple)
+        let kid = MarinerThemeLayout(navSet: .kid)
+
+        #expect(
+            MacCollectionActionPolicy.navigationSet(
+                theme: nil,
+                layout: full,
+                profileKind: "standard"
+            ) == .full
+        )
+        #expect(
+            MacCollectionActionPolicy.navigationSet(
+                theme: nil,
+                layout: full,
+                profileKind: "grandparent"
+            ) == .simple
+        )
+        #expect(
+            MacCollectionActionPolicy.navigationSet(
+                theme: nil,
+                layout: full,
+                profileKind: "kid"
+            ) == .kid
+        )
+        #expect(
+            MacCollectionActionPolicy.navigationSet(
+                theme: nil,
+                layout: simple,
+                profileKind: "standard"
+            ) == .simple
+        )
+        #expect(
+            MacCollectionActionPolicy.navigationSet(
+                theme: nil,
+                layout: kid,
+                profileKind: "standard"
+            ) == .kid
+        )
+        #expect(
+            MacCollectionActionPolicy.showsAddToCollection(
+                item: movie(),
+                theme: nil,
+                layout: simple,
+                profileKind: "standard"
+            ) == false
+        )
+        #expect(
+            MacCollectionActionPolicy.showsAddToCollection(
+                item: movie(),
+                theme: nil,
+                layout: full,
+                profileKind: "standard"
+            )
+        )
+    }
+
+    @Test("collection change notification uses a dedicated name")
+    func notificationName() {
+        #expect(
+            Notification.Name.macCollectionsDidChange.rawValue
+                == "mariner.macCollectionsDidChange"
+        )
+    }
+}
+
 @Suite("Mac collections presentation labels")
 struct MacCollectionsPresentationTests {
     @Test("overview and add-to-collection labels localize in all six locales")
