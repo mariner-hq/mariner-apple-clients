@@ -10,6 +10,7 @@
 		009183C419A79C5934C35944 /* ThemeLayoutRenderingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5FB8180A621A889F1F6AF90 /* ThemeLayoutRenderingTests.swift */; };
 		01037008960EAC9AA0176AFE /* MacLibraryPosterCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC3D7643ACEC7A172ECC4386 /* MacLibraryPosterCard.swift */; };
 		01B41CD7CE17B78184C7FCFA /* PartySettingsSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 12782A25FFFD2A194A930282 /* PartySettingsSheet.swift */; };
+		020068BB04015267406EC1A1 /* MacPlayerVolumeControl.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2699CF50616B4209DA89ACEA /* MacPlayerVolumeControl.swift */; };
 		0258DAC129DF19222EFAB9F0 /* MacPartiesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 410B8AD403ABE12396C128D4 /* MacPartiesView.swift */; };
 		03905E7763E8B6E9D2A32D2E /* HostedRenderingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0FD4CC64AD532A8250C063BE /* HostedRenderingTests.swift */; };
 		04C16269B6F74920B2E30C36 /* PlayerModelTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 006BBAEE8CA6244841B9FA2F /* PlayerModelTransport.swift */; };
@@ -21,6 +22,7 @@
 		0A04C6EF09F4A81306684133 /* MacAccountActions.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE813E180295FB3959A32FE0 /* MacAccountActions.swift */; };
 		0B1C9FDBBCEB07BC1D78360F /* MacAccountPreferencesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC4D1A8CD27FB6FA0417DAFA /* MacAccountPreferencesTests.swift */; };
 		0E51E94F8C581A1E24740165 /* MacPartyChatView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 42152FB39328C9880379BDB7 /* MacPartyChatView.swift */; };
+		0E6FDB435573BA6DCA11FA8E /* MacPlayerPolishTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B9263DAB8B42CD136348B474 /* MacPlayerPolishTests.swift */; };
 		0E7362BF97FF8951DD118789 /* MacDownloadsAuthorization.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F5A877BF120120E16EA6975 /* MacDownloadsAuthorization.swift */; };
 		114B955228F00EE109904C81 /* MacArtwork.swift in Sources */ = {isa = PBXBuildFile; fileRef = E30CE8010617CF636CD7D017 /* MacArtwork.swift */; };
 		1183904109A7BB522FC6C335 /* MacDownloadsEnvironment.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE86CAC639440943490B4EB4 /* MacDownloadsEnvironment.swift */; };
@@ -197,6 +199,7 @@
 		BDB8410034D4EEE1677C8F95 /* MacOnboardingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 99BBF368DB89765C94B3A74F /* MacOnboardingTests.swift */; };
 		BDC2D8AD936FA8B7B4B31689 /* MacDetailPolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7DCF280BA165AB930700BF5A /* MacDetailPolicyTests.swift */; };
 		C100638552C45C8FFB8752DF /* LibraryBrowseView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 45696C54CB492F2A62B4EE87 /* LibraryBrowseView.swift */; };
+		C202C5655E12FA2D18DCF782 /* MacPlayerChromeVisibility.swift in Sources */ = {isa = PBXBuildFile; fileRef = A64C4E8CE892CB3DE2A9A8C1 /* MacPlayerChromeVisibility.swift */; };
 		C35C4ADABDB6472CF1EE6E61 /* MarinerApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8850C91A5DA3E61A4E1E7432 /* MarinerApp.swift */; };
 		C36EE80E89918655655D0D40 /* MacDownloadsButtonStyles.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2425A7727E3711181A25646 /* MacDownloadsButtonStyles.swift */; };
 		C387C4022045FDA0D49F2AC5 /* AirPlayRouteButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = AFB024D8576CF4CA6BD241A8 /* AirPlayRouteButton.swift */; };
@@ -257,8 +260,10 @@
 		F4F072B6159436CAC2A42E06 /* PeopleView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A2ECC38E14E325C58122581 /* PeopleView.swift */; };
 		F5554E724934237E3E68CAC8 /* ActivityView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B909E079000D37B0995DD5EB /* ActivityView.swift */; };
 		F5C1FC8470111E31AEF3D298 /* LoginView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 831285ECA27FFF0C41C68036 /* LoginView.swift */; };
+		F6D0E41ECE7CFA9C20769141 /* MacPlayerTimelineView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D709E60ABDF72FDE505865BE /* MacPlayerTimelineView.swift */; };
 		F6DC0AA777A7D20D9B6DEA16 /* MacLibraryBrowseScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE834721B8BFB5320ED36E3F /* MacLibraryBrowseScreen.swift */; };
 		F7CAAE24CE713890CB3EAB30 /* MacDiscoveryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A116473A450F131E339EEDB0 /* MacDiscoveryTests.swift */; };
+		F885A97EBB5018D455A61FC5 /* MacPlayerLoadingMark.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3FAA9CF4F11CA8A86067D5D3 /* MacPlayerLoadingMark.swift */; };
 		F8FEC3105B1F404D282A7674 /* AboutView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 13D8BAB388B3E3B437EEDFEC /* AboutView.swift */; };
 		F92D71FD3C2FCFA06B5EFF9B /* MacRelatedTitlesSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B2FE910348B764A03D76C39 /* MacRelatedTitlesSection.swift */; };
 		FA68EEFDA32C93FD825F7808 /* MacLibraryToolbar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4104322E329F2B55224CF988 /* MacLibraryToolbar.swift */; };
@@ -329,6 +334,7 @@
 		234CE01B92FD9ADF00B45476 /* es */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = es; path = es.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		24368F2F542A4D9C71F6D8F2 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		2532F1B34B37DAD17B27B34C /* MacPlayerNextUpView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacPlayerNextUpView.swift; sourceTree = "<group>"; };
+		2699CF50616B4209DA89ACEA /* MacPlayerVolumeControl.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacPlayerVolumeControl.swift; sourceTree = "<group>"; };
 		29BB3A7C929663D1D2E1AAA5 /* DetailComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DetailComponents.swift; sourceTree = "<group>"; };
 		2A02D301D6BC91B2A82B5C35 /* MacBrowseRenderingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacBrowseRenderingTests.swift; sourceTree = "<group>"; };
 		2B9B1FCA69F0700416F97F11 /* MacPeopleView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacPeopleView.swift; sourceTree = "<group>"; };
@@ -353,6 +359,7 @@
 		394B72AF9771F29D8B69F7A0 /* MacMediaFormatting.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacMediaFormatting.swift; sourceTree = "<group>"; };
 		3D81C5F08817E7A109C59E12 /* SeasonDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SeasonDetailView.swift; sourceTree = "<group>"; };
 		3DC9C6C41B2FAE568E7CD9BF /* PlayerModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerModel.swift; sourceTree = "<group>"; };
+		3FAA9CF4F11CA8A86067D5D3 /* MacPlayerLoadingMark.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacPlayerLoadingMark.swift; sourceTree = "<group>"; };
 		406CE681CFB67C3D3ABB257C /* ar */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = ar; path = ar.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		4104322E329F2B55224CF988 /* MacLibraryToolbar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacLibraryToolbar.swift; sourceTree = "<group>"; };
 		410B8AD403ABE12396C128D4 /* MacPartiesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacPartiesView.swift; sourceTree = "<group>"; };
@@ -463,6 +470,7 @@
 		A37FDF76877579AAB9E50298 /* MacPartyComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacPartyComponents.swift; sourceTree = "<group>"; };
 		A3ED82D31FA138A6CD53B0D7 /* MarinerAdaptiveComposition.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarinerAdaptiveComposition.swift; sourceTree = "<group>"; };
 		A463663AD18280F913E9615B /* AvatarPickerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AvatarPickerView.swift; sourceTree = "<group>"; };
+		A64C4E8CE892CB3DE2A9A8C1 /* MacPlayerChromeVisibility.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacPlayerChromeVisibility.swift; sourceTree = "<group>"; };
 		A77860282A1612FB4143C5A9 /* MacDetailRelatedTitlesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacDetailRelatedTitlesTests.swift; sourceTree = "<group>"; };
 		A787744A69376AE903EF5821 /* MacCollectionItemDetailTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacCollectionItemDetailTests.swift; sourceTree = "<group>"; };
 		A7AC031F651267512F465A38 /* SmartPlaylistEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SmartPlaylistEditorView.swift; sourceTree = "<group>"; };
@@ -493,6 +501,7 @@
 		B8BB3ED761672ABEC92281D0 /* MacAccountProfileEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacAccountProfileEditor.swift; sourceTree = "<group>"; };
 		B8E29AD5857F0C4FD8432538 /* SubtitleOverlayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubtitleOverlayView.swift; sourceTree = "<group>"; };
 		B909E079000D37B0995DD5EB /* ActivityView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActivityView.swift; sourceTree = "<group>"; };
+		B9263DAB8B42CD136348B474 /* MacPlayerPolishTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacPlayerPolishTests.swift; sourceTree = "<group>"; };
 		B97EE3F37269301F9E927CD1 /* PartyLivePlayerModel+Subtitles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PartyLivePlayerModel+Subtitles.swift"; sourceTree = "<group>"; };
 		BB3997A7AF7A3823CDA5EF08 /* PartyLivePlayerModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PartyLivePlayerModel.swift; sourceTree = "<group>"; };
 		BE15E3804F647CC38F09AAB6 /* PlayerSurfaceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerSurfaceView.swift; sourceTree = "<group>"; };
@@ -516,6 +525,7 @@
 		D2F9F94E19D0A2906F659576 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		D4819A001E921A16B535A4EB /* PartyLobbyView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PartyLobbyView.swift; sourceTree = "<group>"; };
 		D5008DE9ACF13D5EAC1EF5D2 /* MacToolbarLayoutTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacToolbarLayoutTests.swift; sourceTree = "<group>"; };
+		D709E60ABDF72FDE505865BE /* MacPlayerTimelineView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacPlayerTimelineView.swift; sourceTree = "<group>"; };
 		D754DE66DEE9D5DE8F2B1660 /* AppRouteView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppRouteView.swift; sourceTree = "<group>"; };
 		D7C7987E626A9D50B5928C3F /* MacPartyLobbyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacPartyLobbyTests.swift; sourceTree = "<group>"; };
 		D7FCD1C6C35CCAFB9312FC05 /* AddToCollectionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddToCollectionView.swift; sourceTree = "<group>"; };
@@ -640,9 +650,11 @@
 		1444F416A1AF6DBD43A0577C /* Player */ = {
 			isa = PBXGroup;
 			children = (
+				A64C4E8CE892CB3DE2A9A8C1 /* MacPlayerChromeVisibility.swift */,
 				71A06B14B5370A1EBF7D9CEB /* MacPlayerControlsView.swift */,
 				B0509B7029C68B7F1CCBFA49 /* MacPlayerEnvironment.swift */,
 				C92BD6C25696B63958D58C97 /* MacPlayerKeyboardMap.swift */,
+				3FAA9CF4F11CA8A86067D5D3 /* MacPlayerLoadingMark.swift */,
 				2C4E1203204D106C5589ADD4 /* MacPlayerModel.swift */,
 				E1028CF43DCA39A6ED077F19 /* MacPlayerModelNextUp.swift */,
 				8B5F740F95E22803F4B47457 /* MacPlayerModelStatus.swift */,
@@ -653,7 +665,9 @@
 				389ED5ACCC56A772A0149267 /* MacPlayerSubtitleSettingsView.swift */,
 				F3D9BFAADA27C5BD2FFEE5DD /* MacPlayerSurfaceView.swift */,
 				38FBED856A5BBB38F254B167 /* MacPlayerSystemIntegration.swift */,
+				D709E60ABDF72FDE505865BE /* MacPlayerTimelineView.swift */,
 				96AC09A252CE9E821C5D0A5E /* MacPlayerView.swift */,
+				2699CF50616B4209DA89ACEA /* MacPlayerVolumeControl.swift */,
 				601CA679AB56E5B62E5ED070 /* MacPlayerWindowController.swift */,
 				CA542AF4359C520BB2B7CF6D /* MacTrickplaySpriteLoader.swift */,
 			);
@@ -1126,6 +1140,7 @@
 				975BF9F15673C5AA1EDE2A6C /* MacPlayerLocalPlaybackTests.swift */,
 				514916E90CCD63E12EAEDCD0 /* MacPlayerModelTests.swift */,
 				826133D82F9C6C2578F3F504 /* MacPlayerOfflineTests.swift */,
+				B9263DAB8B42CD136348B474 /* MacPlayerPolishTests.swift */,
 				7D6EF7F5EDB2A1E81EF710DA /* MacResourceTests.swift */,
 				359CCF7D7AF7DB5A33BEDE02 /* MacSessionTests.swift */,
 				9B488A0E49262C42A9C432FD /* MacShellSmokeTests.swift */,
@@ -1532,9 +1547,11 @@
 				D0B577AD191A3E7EB7FAC0D5 /* MacPartySettingsView.swift in Sources */,
 				1D054C1633FE6DAA974AE687 /* MacPeopleView.swift in Sources */,
 				D376DE7F36CF2DEF7F7DA300 /* MacPersonDetailView.swift in Sources */,
+				C202C5655E12FA2D18DCF782 /* MacPlayerChromeVisibility.swift in Sources */,
 				243288CB366BB960EAA2D04C /* MacPlayerControlsView.swift in Sources */,
 				F4DE48506DCF6A449F7F5C26 /* MacPlayerEnvironment.swift in Sources */,
 				AE736B4E41ECAA4B51250E7D /* MacPlayerKeyboardMap.swift in Sources */,
+				F885A97EBB5018D455A61FC5 /* MacPlayerLoadingMark.swift in Sources */,
 				FD4A2EBC03E2ABD363DFFDBF /* MacPlayerModel.swift in Sources */,
 				819E8A8B2D54E8774E6EB162 /* MacPlayerModelNextUp.swift in Sources */,
 				EB577289D2BD0A5881B698D9 /* MacPlayerModelStatus.swift in Sources */,
@@ -1545,7 +1562,9 @@
 				8B278ED9AE97BD9C67A570F4 /* MacPlayerSubtitleSettingsView.swift in Sources */,
 				2DFF07250E6F7B061A6F38F5 /* MacPlayerSurfaceView.swift in Sources */,
 				3889EB13E6210119D16C80B2 /* MacPlayerSystemIntegration.swift in Sources */,
+				F6D0E41ECE7CFA9C20769141 /* MacPlayerTimelineView.swift in Sources */,
 				6FC70DBD32D08AE9AE866CB4 /* MacPlayerView.swift in Sources */,
+				020068BB04015267406EC1A1 /* MacPlayerVolumeControl.swift in Sources */,
 				C9112EEA14BB362A8221B66B /* MacPlayerWindowController.swift in Sources */,
 				09579A0BAD475B3F5894DF7F /* MacPreferenceRow.swift in Sources */,
 				DC7ABB5F9E3E41FD53A06F1D /* MacPreferencesView.swift in Sources */,
@@ -1706,6 +1725,7 @@
 				51F92757DC9D8A4B97D3862A /* MacPlayerLocalPlaybackTests.swift in Sources */,
 				458BEFF09CF946BB951370F4 /* MacPlayerModelTests.swift in Sources */,
 				7EA94914DF321F5D36EFDC59 /* MacPlayerOfflineTests.swift in Sources */,
+				0E6FDB435573BA6DCA11FA8E /* MacPlayerPolishTests.swift in Sources */,
 				47E246BA095036B475D6610B /* MacResourceTests.swift in Sources */,
 				CC2C900EAC79D161F51D68BF /* MacSessionTests.swift in Sources */,
 				5FD01E1826DD0A1A4B531DC8 /* MacShellSmokeTests.swift in Sources */,

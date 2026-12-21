@@ -379,17 +379,19 @@ struct MacPlayerWindowBridge: NSViewRepresentable {
 
     func updateNSView(_ nsView: BridgeView, context: Context) {
         nsView.controller = controller
-        controller.attach(window: nsView.window, focusView: nsView)
+        controller.attach(window: nsView.window)
+        nsView.claimPlayerFocus()
     }
 
     final class BridgeView: NSView {
         weak var controller: MacPlayerWindowController? {
             didSet {
-                controller?.attach(window: window, focusView: self)
+                controller?.attach(window: window)
+                claimPlayerFocus()
             }
         }
 
-        override var acceptsFirstResponder: Bool { true }
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
         override var focusRingType: NSFocusRingType {
             get { .none }
             set {}
@@ -397,7 +399,13 @@ struct MacPlayerWindowBridge: NSViewRepresentable {
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            controller?.attach(window: window, focusView: self)
+            controller?.attach(window: window)
+            claimPlayerFocus()
+        }
+
+        func claimPlayerFocus() {
+            guard let window else { return }
+            _ = window.makeFirstResponder(nil)
         }
     }
 }

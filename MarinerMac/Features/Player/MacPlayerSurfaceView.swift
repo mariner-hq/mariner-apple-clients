@@ -25,6 +25,8 @@ final class MacPlayerSurfaceNSView: NSView {
         nil
     }
 
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
     func setPlayer(_ player: AVPlayer) {
         guard playerLayer?.player !== player else { return }
         playerLayer?.player = player

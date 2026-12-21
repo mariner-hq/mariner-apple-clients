@@ -101,66 +101,6 @@ struct MacPlayerAirPlayControl: View {
     }
 }
 
-/// Local speaker mute and volume slider shared by solo and party playback.
-/// Party volume stays local to this viewer, matching the web player.
-struct MacPlayerVolumeControl: View {
-    @MarinerStrings private var strings
-    let volumePercent: Double
-    let effectiveVolumePercent: Double
-    let isMuted: Bool
-    let fill: Color
-    let onSetVolumePercent: (Double) -> Void
-    let onToggleMute: () -> Void
-    var onInteraction: () -> Void = {}
-
-    private var volumeAccessibilityValue: String {
-        MacPlayerChromeText.volumeValue(strings, percent: effectiveVolumePercent)
-    }
-
-    var body: some View {
-        let muteLabel = MacPlayerChromeText.muteLabel(isMuted: isMuted, strings: strings)
-        HStack(spacing: MarinerSpacing.sm) {
-            Button {
-                onInteraction()
-                onToggleMute()
-            } label: {
-                Image(
-                    systemName: MacPlayerChromeText.volumeSymbolName(
-                        percent: volumePercent,
-                        isMuted: isMuted
-                    )
-                )
-                .font(MarinerTypography.iconBody)
-                .foregroundStyle(MarinerPalette.onMedia)
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(muteLabel)
-            .accessibilityValue(volumeAccessibilityValue)
-            .help(muteLabel)
-            Slider(
-                value: Binding(
-                    get: { effectiveVolumePercent },
-                    set: { newValue in
-                        onSetVolumePercent(newValue)
-                        onInteraction()
-                    }
-                ),
-                in: 0...100
-            )
-            .frame(minWidth: 100, idealWidth: 140, maxWidth: 180)
-            .tint(MarinerPalette.onMedia)
-            .accessibilityLabel(MacPlayerChromeText.volumeLabel(strings))
-            .accessibilityValue(volumeAccessibilityValue)
-        }
-        .padding(.horizontal, MarinerSpacing.sm)
-        .padding(.vertical, 6)
-        .background(Capsule().fill(fill))
-        .help(MacPlayerChromeText.volumeLabel(strings))
-    }
-}
-
 /// Timestamp and trickplay frame preview above a player scrubber.
 struct MacPlayerTrickplayPreview: View {
     let manifest: TrickplayManifest
@@ -232,11 +172,11 @@ struct MacPlayerSkipMarkerPill: View {
     }
 }
 
-/// Overlay controls for the macOS player: close, title, mode, scrubber with
-/// trickplay preview, time, transport, captions, volume, Picture in Picture,
-/// AirPlay, native full screen and settings. Chrome auto-hides while playing
-/// and reappears on pointer movement or click. The player owns transport and
-/// chrome visibility stays local to this view.
+/// Overlay controls for the macOS player: close, title, mode, single timeline
+/// with plain time and trickplay preview, transport, captions, compact volume,
+/// Picture in Picture, AirPlay, native full screen and settings. Chrome
+/// auto-hides while playing through the shared visibility surface and
+/// reappears on pointer movement or a background click.
 struct MacPlayerControlsView: View {
     @MarinerStrings private var strings
     let model: MacPlayerModel
@@ -250,6 +190,7 @@ struct MacPlayerControlsView: View {
     var isPictureInPictureActive = false
     var onTogglePictureInPicture: () -> Void = {}
     var supportsAirPlay = false
+    private let chromeOverride: MacPlayerChromeVisibility?
 
     @Environment(\.marinerLayout) private var layout
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -261,17 +202,60 @@ struct MacPlayerControlsView: View {
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
+    @State private var ownedChrome = MacPlayerChromeVisibility()
     @State private var scrubValue: Double?
-    @State private var hidden = false
-    @State private var interaction = 0
     @State private var showsSettings = false
-    @State private var lastPointerActivity = Date.distantPast
+    @State private var volumePanelState = MacPlayerVolumePanelState()
     @State private var trickplayLoader = MacTrickplaySpriteLoader()
 
-    private var canFade: Bool {
-        model.phase == .ready && model.isPlaying && !model.isBuffering &&
-            scrubValue == nil && !voiceOver && !switchControl &&
-            scenePhase == .active && !showsSettings
+    init(
+        model: MacPlayerModel,
+        client: MarinerClient,
+        onClose: @escaping () -> Void,
+        onExitCommand: (() -> Void)? = nil,
+        isFullScreen: Bool = false,
+        canShowFullScreen: Bool = true,
+        onToggleFullScreen: @escaping () -> Void = {},
+        showsPictureInPicture: Bool = false,
+        isPictureInPictureActive: Bool = false,
+        onTogglePictureInPicture: @escaping () -> Void = {},
+        supportsAirPlay: Bool = false,
+        chrome: MacPlayerChromeVisibility? = nil
+    ) {
+        self.model = model
+        self.client = client
+        self.onClose = onClose
+        self.onExitCommand = onExitCommand
+        self.isFullScreen = isFullScreen
+        self.canShowFullScreen = canShowFullScreen
+        self.onToggleFullScreen = onToggleFullScreen
+        self.showsPictureInPicture = showsPictureInPicture
+        self.isPictureInPictureActive = isPictureInPictureActive
+        self.onTogglePictureInPicture = onTogglePictureInPicture
+        self.supportsAirPlay = supportsAirPlay
+        chromeOverride = chrome
+    }
+
+    private var chrome: MacPlayerChromeVisibility {
+        chromeOverride ?? ownedChrome
+    }
+
+    private var isVolumePanelExpanded: Bool {
+        volumePanelState.isPresented || voiceOver || switchControl
+    }
+
+    private var canAutoHide: Bool {
+        let nextUpVisible = model.nextOffer.map { $0.remaining != 0 } ?? false
+        return MacPlayerChromePolicy.canAutoHide(
+            isReady: model.phase == .ready,
+            isPlaying: model.isPlaying,
+            isBuffering: model.isBuffering,
+            isScrubbing: scrubValue != nil,
+            isChromePinned: showsSettings || isVolumePanelExpanded || nextUpVisible,
+            isVoiceOverEnabled: voiceOver,
+            isSwitchControlEnabled: switchControl,
+            isSceneActive: scenePhase == .active
+        )
     }
 
     private var isAccessibilitySize: Bool {
@@ -287,21 +271,15 @@ struct MacPlayerControlsView: View {
                 || !model.isOfflinePlayback)
     }
 
-    private var displayedSeconds: Double {
-        scrubValue ?? model.position
-    }
-
     var body: some View {
-        ZStack {
-            if canFade {
-                Color.clear
-                    .contentShape(Rectangle())
-                    .onTapGesture {
-                        hidden.toggle()
-                        interaction &+= 1
-                    }
-                    .accessibilityHidden(true)
-            }
+        MacPlayerChromeSurface(
+            visibility: chrome,
+            canAutoHide: canAutoHide,
+            onToggleFullScreen: canShowFullScreen ? {
+                noteInteraction()
+                onToggleFullScreen()
+            } : nil
+        ) { isChromeHidden in
             VStack(spacing: 0) {
                 topBar
                     .background(chromeBarBackground(isTop: true))
@@ -325,52 +303,17 @@ struct MacPlayerControlsView: View {
                 bottomBar
                     .background(chromeBarBackground(isTop: false))
             }
-            .opacity(hidden && canFade ? 0 : 1)
-            .allowsHitTesting(!hidden || !canFade)
-            .disabled(hidden && canFade)
-            .accessibilityHidden(hidden && canFade)
+            .foregroundStyle(MarinerPalette.onMedia)
+            .macPlayerChromeHidden(isChromeHidden)
         }
-        .foregroundStyle(MarinerPalette.onMedia)
-        .contentShape(Rectangle())
-        .onContinuousHover { phase in
-            if case .active = phase {
-                notePointerActivity()
-            }
-        }
-        .simultaneousGesture(TapGesture().onEnded { noteInteraction() })
         .onExitCommand(perform: onExitCommand ?? onClose)
-        .animation(
-            layout.motion.animation(.easeOut(duration: 0.2), reduceMotion: reduceMotion),
-            value: hidden
-        )
-        .onChange(of: canFade) { _, allowed in
-            if !allowed { hidden = false }
-        }
-        .task(id: canFade && !hidden ? interaction : nil) {
-            guard canFade, !hidden else { return }
-            do {
-                try await Task.sleep(for: .seconds(4))
-                hidden = true
-            } catch {
-                return
-            }
-        }
         .sheet(isPresented: $showsSettings) {
             MacPlayerSettingsView(model: model, client: client)
         }
     }
 
-    private func notePointerActivity() {
-        let now = Date()
-        guard now.timeIntervalSince(lastPointerActivity) > 0.2 else { return }
-        lastPointerActivity = now
-        hidden = false
-        interaction &+= 1
-    }
-
     private func noteInteraction() {
-        hidden = false
-        interaction &+= 1
+        chrome.noteInteraction()
     }
 
     private var topBar: some View {
@@ -445,7 +388,32 @@ struct MacPlayerControlsView: View {
     }
 
     private var bottomBar: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: MarinerSpacing.sm) {
+            timelineAndPreview
+                .macPlayerVolumePanelOverlay(
+                    isPresented: isVolumePanelExpanded,
+                    panelState: volumePanelState,
+                    volumePercent: model.volumePercent,
+                    effectiveVolumePercent: model.effectiveVolumePercent,
+                    isMuted: model.isMuted,
+                    fill: controlFill,
+                    onSetVolumePercent: { model.setVolumePercent($0) },
+                    onToggleMute: { model.toggleMute() },
+                    onInteraction: { noteInteraction() }
+                )
+
+            HStack(spacing: MarinerSpacing.sm) {
+                volumeControl
+                primaryTransportControls
+            }
+            .padding(.bottom, MarinerSpacing.md)
+        }
+        .padding(.horizontal, layout.density.screenMargin)
+        .padding(.top, layout.density.detailSpacing)
+    }
+
+    private var timelineAndPreview: some View {
+        VStack(spacing: MarinerSpacing.sm) {
             if let manifest = model.trickplay, let scrubValue {
                 MacPlayerTrickplayPreview(
                     manifest: manifest,
@@ -456,62 +424,17 @@ struct MacPlayerControlsView: View {
                     onUnauthorized: { model.markAuthExpired() }
                 )
             }
-            Slider(
-                value: Binding(
-                    get: { scrubValue ?? model.position },
-                    set: { scrubValue = $0 }
-                ),
-                in: 0...max(model.duration, 1),
-                onEditingChanged: { editing in
-                    if editing {
-                        scrubValue = model.position
-                        noteInteraction()
-                    } else {
-                        let target = scrubValue ?? model.position
-                        scrubValue = nil
-                        noteInteraction()
-                        Task { await model.seek(to: target) }
-                    }
+            MacPlayerTimelineView(
+                scrubValue: $scrubValue,
+                positionSeconds: model.position,
+                durationSeconds: model.duration,
+                isDisabled: false,
+                onInteraction: { noteInteraction() },
+                onSeek: { target in
+                    Task { await model.seek(to: target) }
                 }
             )
-            .tint(MarinerPalette.onMedia)
-            .disabled(model.duration <= 0)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .background(Capsule().fill(controlFill))
-            .accessibilityLabel(strings.player.seek)
-            .accessibilityValue(
-                "\(MediaFormatting.clockText(seconds: displayedSeconds)) / \(MediaFormatting.clockText(seconds: model.duration))"
-            )
-
-            HStack {
-                Text(MediaFormatting.clockText(seconds: displayedSeconds))
-                    .font(MarinerTypography.caption.monospacedDigit())
-                Spacer()
-                Text(MediaFormatting.clockText(seconds: model.duration))
-                    .font(MarinerTypography.caption.monospacedDigit())
-            }
-            .foregroundStyle(MarinerPalette.onMedia)
-            .padding(.horizontal, MarinerSpacing.sm)
-            .padding(.vertical, 3)
-            .background(Capsule().fill(controlFill))
-
-            if isAccessibilitySize {
-                VStack(alignment: .leading, spacing: MarinerSpacing.sm) {
-                    primaryTransportControls
-                    volumeControl
-                }
-                .padding(.bottom, MarinerSpacing.md)
-            } else {
-                HStack(spacing: MarinerSpacing.md) {
-                    primaryTransportControls
-                    volumeControl
-                }
-                .padding(.bottom, MarinerSpacing.md)
-            }
         }
-        .padding(.horizontal, layout.density.screenMargin)
-        .padding(.top, layout.density.detailSpacing)
     }
 
     private var primaryTransportControls: some View {
@@ -563,6 +486,7 @@ struct MacPlayerControlsView: View {
 
     private var volumeControl: some View {
         MacPlayerVolumeControl(
+            panelState: volumePanelState,
             volumePercent: model.volumePercent,
             effectiveVolumePercent: model.effectiveVolumePercent,
             isMuted: model.isMuted,
@@ -640,6 +564,7 @@ struct MacPlayerControlsView: View {
     }
 
     private func selectSubtitle(_ id: String?) {
+        noteInteraction()
         let state = model.subtitleState
         Task { await model.selectSubtitle(id, client: client, state: state) }
     }

@@ -815,6 +815,31 @@ private func macPartyAXFind(
     return nil
 }
 
+private func macPartyAXFindIdentifier(
+    _ element: AXUIElement,
+    identifier: String,
+    depth: Int = 0
+) -> AXUIElement? {
+    guard depth < 18 else { return nil }
+    if let value = macPartyAXAttribute(element, kAXIdentifierAttribute) as? String,
+       value == identifier
+    {
+        return element
+    }
+    if let children = macPartyAXAttribute(element, kAXChildrenAttribute) as? [AXUIElement] {
+        for child in children {
+            if let found = macPartyAXFindIdentifier(
+                child,
+                identifier: identifier,
+                depth: depth + 1
+            ) {
+                return found
+            }
+        }
+    }
+    return nil
+}
+
 struct MacPartyTimeout: Error, CustomStringConvertible {
     let description: String
 
@@ -989,6 +1014,15 @@ final class MacPartyHost<Content: View> {
         return macPartyAXRect(position: position, size: size)
     }
 
+    func frame(identifier: String) -> CGRect? {
+        guard let axWindow = applicationWindow(),
+              let element = macPartyAXFindIdentifier(axWindow, identifier: identifier),
+              let position = macPartyAXAttribute(element, kAXPositionAttribute),
+              let size = macPartyAXAttribute(element, kAXSizeAttribute)
+        else { return nil }
+        return macPartyAXRect(position: position, size: size)
+    }
+
     func windowAXFrame() -> CGRect? {
         guard let axWindow = applicationWindow(),
               let position = macPartyAXAttribute(axWindow, kAXPositionAttribute),
@@ -1009,7 +1043,22 @@ final class MacPartyHost<Content: View> {
     /// Sends a real left click through the window's hit testing, so tests can
     /// verify decorative subviews do not intercept button or card actions.
     func click(at point: NSPoint) {
+        sendClick(at: point, clickCount: 1, eventStart: 1, timestamp: ProcessInfo.processInfo.systemUptime)
+    }
+
+    /// Sends a real double click through the window's hit testing.
+    func doubleClick(at point: NSPoint) {
         let timestamp = ProcessInfo.processInfo.systemUptime
+        sendClick(at: point, clickCount: 1, eventStart: 1, timestamp: timestamp)
+        sendClick(at: point, clickCount: 2, eventStart: 3, timestamp: timestamp + 0.05)
+    }
+
+    private func sendClick(
+        at point: NSPoint,
+        clickCount: Int,
+        eventStart: Int,
+        timestamp: TimeInterval
+    ) {
         guard let down = NSEvent.mouseEvent(
             with: .leftMouseDown,
             location: point,
@@ -1017,8 +1066,8 @@ final class MacPartyHost<Content: View> {
             timestamp: timestamp,
             windowNumber: window.windowNumber,
             context: nil,
-            eventNumber: 1,
-            clickCount: 1,
+            eventNumber: eventStart,
+            clickCount: clickCount,
             pressure: 1
         ), let up = NSEvent.mouseEvent(
             with: .leftMouseUp,
@@ -1027,8 +1076,8 @@ final class MacPartyHost<Content: View> {
             timestamp: timestamp + 0.01,
             windowNumber: window.windowNumber,
             context: nil,
-            eventNumber: 2,
-            clickCount: 1,
+            eventNumber: eventStart + 1,
+            clickCount: clickCount,
             pressure: 0
         ) else { return }
         window.sendEvent(down)
@@ -1073,6 +1122,91 @@ final class MacPartyHost<Content: View> {
         window.contentView = nil
         hosting.removeFromSuperview()
     }
+}
+
+/// Verifies the compact volume panel sits above the timeline and time labels,
+/// clears every transport control and stays inside the window bounds.
+@MainActor
+func macAssertVolumePanelGeometry<Content: View>(
+    host: MacPartyHost<Content>,
+    strings: AppStrings,
+    locale: AppLocale,
+    elapsedText: String,
+    totalText: String,
+    transportLabels: [String],
+    volumeButtonFrame: CGRect,
+    configuration: String
+) throws {
+    let window = try #require(host.windowAXFrame(), "\(configuration): missing window frame")
+    let panel = try #require(
+        host.frame(identifier: MacPlayerVolumePanel.accessibilityIdentifier),
+        "\(configuration): missing volume panel frame"
+    )
+    let seek = try #require(
+        host.frame(label: strings.player.seek),
+        "\(configuration): missing timeline seek frame"
+    )
+    let elapsed = try #require(
+        host.frame(label: elapsedText),
+        "\(configuration): missing elapsed time frame"
+    )
+    let total = try #require(
+        host.frame(label: totalText),
+        "\(configuration): missing total time frame"
+    )
+    let minimumGap: CGFloat = 8
+    #expect(
+        panel.maxY <= seek.minY - minimumGap,
+        "\(configuration): panel \(panel) does not clear timeline \(seek) with comfortable spacing"
+    )
+    for (name, frame) in [
+        ("timeline", seek),
+        ("elapsed time", elapsed),
+        ("total time", total),
+        ("volume button", volumeButtonFrame),
+    ] {
+        #expect(
+            !panel.intersects(frame),
+            "\(configuration): panel \(panel) intersects \(name) \(frame)"
+        )
+    }
+    for label in transportLabels {
+        let frame = try #require(
+            host.frame(label: label),
+            "\(configuration): missing transport control \(label)"
+        )
+        #expect(
+            !panel.intersects(frame),
+            "\(configuration): panel \(panel) intersects transport \(label) \(frame)"
+        )
+        #expect(
+            panel.maxY <= frame.minY,
+            "\(configuration): panel \(panel) sits above transport \(label) \(frame)"
+        )
+    }
+    let leadingDelta = locale.direction == .rtl
+        ? abs(panel.maxX - volumeButtonFrame.maxX)
+        : abs(panel.minX - volumeButtonFrame.minX)
+    #expect(
+        leadingDelta <= 2,
+        "\(configuration): panel \(panel) does not align with volume leading \(volumeButtonFrame)"
+    )
+    #expect(
+        panel.minX >= window.minX - 1,
+        "\(configuration): panel \(panel) overflows window leading \(window)"
+    )
+    #expect(
+        panel.maxX <= window.maxX + 1,
+        "\(configuration): panel \(panel) overflows window trailing \(window)"
+    )
+    #expect(
+        panel.minY >= window.minY - 1,
+        "\(configuration): panel \(panel) overflows window top \(window)"
+    )
+    #expect(
+        panel.maxY <= window.maxY + 1,
+        "\(configuration): panel \(panel) overflows window bottom \(window)"
+    )
 }
 
 /// Shared offscreen `NSHostingView` renderer for SwiftUI snapshot checks.
