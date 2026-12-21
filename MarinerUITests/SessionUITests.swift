@@ -22,7 +22,7 @@ final class SessionUITests: XCTestCase {
         // for the placeholder. Measure actual Dynamic Type growth on relaunch.
         try app.performAccessibilityAudit(for: [.sufficientElementDescription, .trait])
 
-        let server = app.textFields["http://localhost:7797"]
+        let server = app.textFields["login.server"]
         let username = app.textFields["Your username"]
         let password = app.secureTextFields.firstMatch
         requireElement(server)
@@ -1605,7 +1605,7 @@ final class SessionUITests: XCTestCase {
     private func requireLoginFields(in app: XCUIApplication) -> (
         server: XCUIElement, username: XCUIElement, password: XCUIElement
     ) {
-        let server = app.textFields["http://localhost:7797"]
+        let server = app.textFields["login.server"]
         let username = app.textFields["Your username"]
         let password = app.secureTextFields.firstMatch
         requireElement(server)
@@ -1616,9 +1616,8 @@ final class SessionUITests: XCTestCase {
 
     private func fillServer(_ server: XCUIElement, address: String) {
         if server.value as? String == address { return }
-        server.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
-        let current = (server.value as? String) ?? ""
-        server.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: max(current.count, 1) + 1))
+        XCTAssertEqual(server.value as? String ?? "", "", "First launch must not prefill a server")
+        server.tap()
         server.typeText(address)
         XCTAssertEqual(server.value as? String, address)
     }
@@ -1652,7 +1651,7 @@ final class SessionUITests: XCTestCase {
         app.terminate()
         app.launch()
         requireElement(app.buttons["Connect"])
-        let server = app.textFields["http://localhost:7797"]
+        let server = app.textFields["login.server"]
         requireElement(server)
         XCTAssertEqual(server.value as? String, context.address)
         XCTAssertFalse(app.tabBars.firstMatch.exists)

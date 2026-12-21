@@ -407,6 +407,7 @@ xcrun simctl io booted screenshot /tmp/mariner.png
 
 Local server: run the [Mariner server](https://github.com/mariner-hq/mariner)
 from its repository, using its Docker container (`mariner` on `:7797`, plain
-HTTP) or `cargo run`. The login screen default server is
-`http://localhost:7797`; the simulator shares the Mac's `localhost`. Physical
+HTTP) or `cargo run`. The server field starts empty and remembers the last
+successful sign-in. Enter `http://localhost:7797` for a server on the Mac
+when using the simulator. Physical
 devices need the Mac's LAN IP and [local device signing](#local-device-signing).

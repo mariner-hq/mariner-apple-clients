@@ -25,7 +25,7 @@ struct LoginContent: View {
     }
 
     @Environment(SessionStore.self) private var session
-    @State private var serverAddress = ServerAddress.restoreLastAddress() ?? "http://localhost:7797"
+    @State private var serverAddress = ServerAddress.restoreLastAddress() ?? ""
     @State private var username = ""
     @State private var password = ""
     @State private var isSubmitting = false
@@ -104,7 +104,9 @@ struct LoginContent: View {
             }
 
             MarinerField(label: strings.login.server, symbol: "server.rack") {
-                TextField("http://localhost:7797", text: $serverAddress)
+                TextField("", text: $serverAddress)
+                    .accessibilityLabel(strings.login.server)
+                    .accessibilityIdentifier("login.server")
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .keyboardType(.URL)
