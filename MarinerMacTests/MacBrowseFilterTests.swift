@@ -47,6 +47,29 @@ private func validValue(for field: SmartPlaylistRuleField) -> (text: String, lis
     }
 }
 
+private func deepBoundaryDraft(
+    nestedGroupCount: Int,
+    multiChildRoot: Bool
+) -> MacBrowseFilterDraft {
+    var draft = MacBrowseFilterDraft()
+    let rootID = draft.root.id
+    if multiChildRoot, let extra = draft.addClause(toGroup: rootID, field: .title) {
+        draft.updateClause(id: extra) { $0.text = "Boundary" }
+    }
+    var parent = rootID
+    for _ in 0..<nestedGroupCount {
+        guard let next = draft.addGroup(toGroup: parent) else { break }
+        parent = next
+    }
+    for row in draft.displayRows() {
+        guard case let .clause(clause, _, _) = row.kind else { continue }
+        draft.updateClause(id: clause.id) { clause in
+            if clause.field == .title { clause.text = "value" }
+        }
+    }
+    return draft
+}
+
 private func filledDraft(
     field: SmartPlaylistRuleField,
     op: SmartPlaylistFilterOperator? = nil
@@ -161,6 +184,69 @@ struct MacBrowseFilterDraftTests {
         draft.setConjunction(groupID: rootID, conjunction: .or)
         let rootObject = try encodeObject(try #require(draft.appliedNode))
         #expect(rootObject["conjunction"] as? String == "or")
+    }
+
+    @Test("composed validation includes the pinned kind filter without penalizing nonpinned or flattened trees")
+    func composedBaseFilterDepthBoundary() throws {
+        let base = LibrarySection.movie.filterNode
+        let maxDepth = SmartPlaylistDraft.maximumGroupDepth
+
+        let maxMultiChild = deepBoundaryDraft(
+            nestedGroupCount: maxDepth,
+            multiChildRoot: true
+        )
+        #expect(maxMultiChild.validationIssue() == nil)
+        #expect(maxMultiChild.validationIssue(including: nil) == nil)
+        #expect(maxMultiChild.composedNode(with: nil) == maxMultiChild.appliedNode)
+        #expect(maxMultiChild.validationIssue(including: base) == .groupTooDeep)
+        let viewer = try #require(maxMultiChild.appliedNode)
+        #expect(
+            maxMultiChild.composedNode(with: base)
+                == .group(conjunction: "and", children: [base, viewer])
+        )
+
+        let justBelow = deepBoundaryDraft(
+            nestedGroupCount: maxDepth - 1,
+            multiChildRoot: true
+        )
+        #expect(justBelow.validationIssue() == nil)
+        #expect(justBelow.validationIssue(including: base) == nil)
+
+        let maxSingletonRoot = deepBoundaryDraft(
+            nestedGroupCount: maxDepth,
+            multiChildRoot: false
+        )
+        #expect(maxSingletonRoot.validationIssue() == nil)
+        #expect(maxSingletonRoot.validationIssue(including: base) == nil)
+        if case let .group(conjunction, children) = maxSingletonRoot.composedNode(with: base) {
+            #expect(conjunction == "and")
+            #expect(children.count == 2)
+            #expect(children[0] == base)
+            #expect(children[1] == maxSingletonRoot.appliedNode)
+        } else {
+            Issue.record("Expected wrapper group around pinned and viewer filters")
+        }
+
+        var invalid = maxMultiChild
+        let firstClause = try #require(
+            invalid.displayRows().compactMap { row -> UUID? in
+                if case let .clause(clause, _, _) = row.kind { return clause.id }
+                return nil
+            }.first
+        )
+        invalid.updateClause(id: firstClause) { $0.text = "" }
+        #expect(invalid.validationIssue() == .emptyValue(field: "title"))
+        #expect(invalid.validationIssue(including: base) == .emptyValue(field: "title"))
+
+        for locale in AppLocale.allCases {
+            let message = BrowseFilterValidationIssue.groupTooDeep.localizedMessage(
+                in: AppStrings.forLocale(locale)
+            )
+            #expect(
+                !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                "\(locale.rawValue)"
+            )
+        }
     }
 
     @Test("every verified field and supported operator compiles to a valid clause")

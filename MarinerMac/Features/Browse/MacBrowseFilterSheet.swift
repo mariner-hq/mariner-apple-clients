@@ -9,6 +9,7 @@ struct MacBrowseFilterSheet: View {
     @MarinerStrings private var strings
     let client: MarinerClient
     let lockedField: SmartPlaylistRuleField?
+    let baseFilter: BrowseFilterNode?
     let libraries: [MediaLibrary]
     let onApply: (MacBrowseFilterDraft) -> Void
     @Environment(\.dismiss) private var dismiss
@@ -22,11 +23,13 @@ struct MacBrowseFilterSheet: View {
     init(
         draft: MacBrowseFilterDraft,
         section: LibrarySection? = nil,
+        baseFilter: BrowseFilterNode? = nil,
         client: MarinerClient,
         libraries: [MediaLibrary] = [],
         onApply: @escaping (MacBrowseFilterDraft) -> Void
     ) {
         self.client = client
+        self.baseFilter = baseFilter ?? section?.filterNode
         self.libraries = libraries
         self.onApply = onApply
         lockedField = section == nil ? nil : .kind
@@ -42,7 +45,7 @@ struct MacBrowseFilterSheet: View {
     }
 
     private var validationIssue: BrowseFilterValidationIssue? {
-        draft.validationIssue()
+        draft.validationIssue(including: baseFilter)
     }
 
     var body: some View {
@@ -52,10 +55,10 @@ struct MacBrowseFilterSheet: View {
                 .overlay(MarinerPalette.outlineVariant.opacity(0.35))
             ScrollView {
                 VStack(alignment: .leading, spacing: layout.density.rowSpacing) {
-                    rows
                     if let issue = validationIssue {
                         validationBanner(issue)
                     }
+                    rows
                 }
                 .padding(.horizontal, layout.density.screenMargin)
                 .padding(.vertical, layout.density.rowSpacing)

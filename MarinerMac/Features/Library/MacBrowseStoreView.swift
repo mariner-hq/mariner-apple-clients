@@ -167,6 +167,7 @@ struct MacBrowseStoreView: View {
             MacBrowseFilterSheet(
                 draft: activeFilter,
                 section: surface.section,
+                baseFilter: surface.baseFilter,
                 client: client,
                 libraries: knownLibraries,
                 onApply: { updated in
@@ -302,7 +303,7 @@ struct MacBrowseStoreView: View {
 
     private func applyFilter(_ updated: MacBrowseFilterDraft) {
         guard sessionStore.isCurrent(client) else { return }
-        guard updated.validationIssue() == nil else { return }
+        guard updated.validationIssue(including: surface.baseFilter) == nil else { return }
         let node = updated.appliedNode
         let previousNode = activeFilter.appliedNode
         activeFilter = updated

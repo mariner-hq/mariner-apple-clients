@@ -192,7 +192,7 @@ struct MacSmartPlaylistDetailView: View {
     }
 
     private var headerActions: some View {
-        MacCollectionFlow(spacing: MarinerSpacing.sm) {
+        MacBrowseFlowLayout(spacing: MarinerSpacing.sm) {
             MacCollectionActionButton(
                 title: strings.smartPlaylists.edit,
                 symbol: "pencil",
