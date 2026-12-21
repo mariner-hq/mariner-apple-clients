@@ -306,7 +306,10 @@ or notarized release. It implements the full native development scope.
   fallback and fresh-HLS retry, subtitle discovery/sync/style and burn-in
   requests, skip markers, trickplay previews, embedded chapters, speed, native
   audio options and adaptive quality caps, plus Next Up and autoplay. Playback
-  runs as a full-window shell overlay so the library stays mounted underneath.
+  runs in a `MacPlayerSession` owned by the library root: the full player is a
+  window overlay while the library stays mounted underneath, and minimizing
+  swaps to the compact `MacMiniPlayerView` bar without recreating the model,
+  AVPlayer or window takeover state.
   Player chrome follows `MacPlayerChromePolicy`: controls auto-hide after four
   seconds while playing and reveal on pointer, click, keyboard or accessibility
   activity; `MacPlayerVolumeControl` is a compact leading speaker button with
@@ -482,9 +485,20 @@ replacement stay ordered. Solid player chrome and Reduce Transparency controls
 use the opaque media backing token so `on-media` foregrounds remain readable
 on light themes.
 
-`PlayerView` is pushed outside the tab chrome and owns one `PlayerModel`
-(`@MainActor @Observable`) per open. Playback starts in one of two modes,
-decided by pure, tested logic in `PlaybackPlanner`:
+`PlayerSession` is the shell-owned solo playback owner: one `PlayerModel`
+(`@MainActor @Observable`), AVPlayer, PiP controller and system integration
+survive minimizing, while `PlayerView` presents as a full-bleed overlay above
+the tab shell and `MiniPlayerView` appears in the bottom safe area above the
+tab bar. `PlayerRouteLauncher` starts the session from the existing
+`AppRoute.player`/`offlinePlayer` destinations and pops the placeholder route.
+Minimizing suspends Next Up so an offer cannot swap the item behind the
+viewer; expanding resumes the same session at its current position. Closing,
+sign-out, session replacement and auth expiry tear down the one session. The
+`MacPlayerSession` counterpart owns the equivalent model, controller and PiP
+state for the library window, exposing a compact in-window `MacMiniPlayerView`
+bar while minimized and preserving the native window controller across
+transitions. Playback starts in one of two modes, decided by pure, tested
+logic in `PlaybackPlanner`:
 
 - **Direct play** when the probed container is MP4/MOV/M4V with an AVPlayer-
   supported video/audio codec pair (H.264/HEVC + AAC/MP3/AC3/E-AC3/ALAC, with

@@ -51,6 +51,15 @@ by the gap IDs in section 11.
   trailing sidebar and search/filter/refresh actions opposite. Hosted geometry
   tests cover LTR, RTL, compact widths and the single-back-control contract.
   Native iOS navigation bars already mirror in simulator probes.
+- **Mini-player:** `MacPlayerSession` keeps one model, AVPlayer, PiP and
+  window-controller session alive across full/minimized transitions. The
+  in-window `MacMiniPlayerView` bar shows title, times, one progress bar,
+  transport, optional skip controls, expand and close; Next Up pauses while
+  minimized and closing/sign-out/auth expiry/termination tear down once.
+- **Player polish:** solo and party share a compact leading volume panel,
+  four-second auto-hiding chrome, Port Light loading mark, single seek bar
+  with plain times and native full screen with double-click toggling on the
+  playing surface. Hardware PiP/AirPlay/full-screen Spaces remain manual checks.
 
 ## Status vocabulary
 

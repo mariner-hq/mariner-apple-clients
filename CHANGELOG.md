@@ -8,6 +8,15 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- iOS and macOS gained an in-app mini-player for continuous solo playback
+  while browsing. A shell-owned session preserves one model, AVPlayer, Now
+  Playing integration and PiP controller across full/minimized transitions;
+  minimizing keeps the library interactive, expanding resumes the same
+  position without reloading, and a new play replaces the old session cleanly.
+  The iOS mini-player sits above the tab bar with compact controls and
+  responsive stacked layouts; the macOS mini-player is an in-window bar with
+  one progress indicator, leading transport, keyboard-focused Space play/pause
+  and optional skip controls at wider widths.
 - Solo and party players on iOS and macOS now share compact player chrome:
   controls fade after four seconds while playing and reveal on tap or pointer
   movement, a compact leading speaker button opens an anchored volume panel

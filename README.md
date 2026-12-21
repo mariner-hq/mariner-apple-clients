@@ -28,7 +28,7 @@ Connect to your own Mariner server, browse your collection, pick up where you le
 ### On iPhone
 
 - Browse movies, shows, collections and favourites.
-- Stream with adaptive quality, subtitles, chapters, seek previews, compact leading volume controls, auto-hiding chrome and a single Port Light loading state.
+- Stream with adaptive quality, subtitles, chapters, seek previews, compact leading volume controls, auto-hiding chrome and a single Port Light loading state. Minimize to an in-app mini-player above the tab bar and keep browsing without restarting playback.
 - Continue watching with Picture in Picture and AirPlay.
 - Download movies and episodes for offline playback.
 - Join watch parties with synchronised playback, chat, reactions, local volume and mute, captions, chapters, skip markers, seek previews and iPad keyboard shortcuts.
@@ -46,7 +46,7 @@ A native macOS 15 app is available in the **MarinerMac** scheme. The current v1-
 - Live updates while the window is active for Home, Activity, downloads, watch parties and account devices on servers that support viewer events.
 - Item, show, season and episode details with related titles, cast and crew, ratings, pending-review badges, favorite toggling, add-to-collection and download options. On eligible video items, search for subtitles, preview cues, download tracks or remove downloaded tracks.
 - Integrated solo playback with resume, direct play plus anchored HLS fallback, trickplay seek previews, subtitles with sync, style and burn-in requests, embedded chapters, speed, audio and adaptive quality settings, skip markers, Next Up, player keyboard shortcuts, native full screen, Picture in Picture and AirPlay controls, Now Playing metadata and remote commands.
-  During solo and party playback, controls auto-hide while playing, a compact speaker button on the leading side opens the volume panel, one timeline pairs the seek bar with plain time labels, and Port Light marks preparation and buffering. **M** toggles mute, **P** toggles Picture in Picture when available, **S** skips the active marker, **Escape** exits full screen before closing, and double-clicking the video toggles full screen in solo playback.
+  During solo and party playback, controls auto-hide while playing, a compact speaker button on the leading side opens the volume panel, one timeline pairs the seek bar with plain time labels, and Port Light marks preparation and buffering. **M** toggles mute, **P** toggles Picture in Picture when available, **S** skips the active marker, **Escape** exits full screen before closing, and double-clicking the video toggles full screen in solo playback. Minimizing solo playback keeps it in a compact in-window mini-player while the library stays usable.
 - Downloads with optional HDR or 10-bit preservation for eligible HEVC or AV1 copies, device-side saved copies, cancel, retry and delete, account-scoped local storage, offline playback with per-copy resume and sign-out cleanup with retry.
 - Collections and smart playlists with recursive rule editing, multi-key sorts and debounced match counts; watch parties with discovery, lobby, ready gate, synchronized live playback, chat, reactions and shared subtitle burn-in.
 - First-run welcome tour, Help tour replay, native Settings window, registry-driven Preferences, server themes, six locales with RTL layouts and Easy Reading.

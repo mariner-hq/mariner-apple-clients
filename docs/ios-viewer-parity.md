@@ -384,6 +384,11 @@ post-v1.
   S, Escape), four-second auto-hiding chrome with tap reveal, one Port Light
   loading mark for preparation/buffering, one timeline bar with plain time
   labels and persistent system overlays hidden on the full-bleed player.
+- Mini-player: `PlayerSession` owns the single solo model across the tab shell;
+  minimizing hides the full-bleed view and shows `MiniPlayerView` above the
+  tab bar with title, progress, play/pause, optional skip controls, expand and
+  close. Existing player routes launch through `PlayerRouteLauncher`, Next Up
+  pauses while minimized and PiP/system integration stay alive.
 
 - G6: `PartyLivePlayerView`, `PartyLivePlayerModel` and the split
   `PartySettingsSheet` now add local volume/mute, an accessible captions menu

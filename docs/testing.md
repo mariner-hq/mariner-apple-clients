@@ -452,6 +452,12 @@ Testing with warnings treated as failures. Hosted coverage includes:
   layout, Port Light loading labels and fullscreen hide/double-click behavior;
   iOS `PlayerPolishTests` cover shared chrome visibility, solo/party volume,
   keyboard routing, compact layouts, loading and captures.
+  `MiniPlayerTests` and `MiniPlayerRenderingTests` cover the shell-owned iOS
+  session, route-launcher pop, minimize/expand continuity, offline isolation,
+  Next Up suspension, PiP handling and hosted English/Arabic/compact captures;
+  `MacMiniPlayerTests` cover the equivalent macOS session, window-controller
+  suspend/resume, session replacement, auth/close cleanup, mini-player layout
+  and hosted captures.
 
 The Debug test host checks `XCTestBundlePath` before constructing the app
 model and opens an inert window. This keeps normal startup from restoring a
