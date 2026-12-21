@@ -254,6 +254,7 @@ extension AppStrings {
         public let marinerScore: String
         public let marinerScoreValueFormat: String
         public let container: String
+        public let video: String
         public let budget: String
         public let revenue: String
         public let originalLanguage: String

@@ -80,7 +80,8 @@ Decisions behind this layout are recorded in `.agents/decisions/` (read the
   beyond 16 and crew beyond 8; `CastCrewSectionView` provides localized
   accessible expand/collapse controls and person links for cast and crew in
   full navigation. Both rails use circular portraits with initials as fallback.
-  Item genres and expected playback sit above Play. An incomplete probe never
+  Item genres and the playback mode sit above Play. Resolution and codecs
+  share the Details card with runtime. An incomplete probe never
   predicts adaptive streaming from the startup fallback. The player reads the
   probe again at launch and reports the active mode, including any HLS fallback.
 - **Server state lives in a store.** `HomeStore` (in `MarinerKit/Stores`) owns

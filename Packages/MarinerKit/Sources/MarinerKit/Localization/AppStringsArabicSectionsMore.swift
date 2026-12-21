@@ -331,8 +331,6 @@ extension AppStrings {
         directPlay: "تشغيل مباشر",
         adaptiveStream: "بث متكيف",
         playbackModeFormat: "وضع التشغيل: %@",
-        expectedModeFormat: "وضع التشغيل المتوقع: %@",
-        modeAtStart: "سيتحدد وضع التشغيل عند البدء.",
         seek: "الموضع",
         closePlayer: "إغلاق المشغّل",
         goBack10: "الرجوع 10 ثوانٍ",

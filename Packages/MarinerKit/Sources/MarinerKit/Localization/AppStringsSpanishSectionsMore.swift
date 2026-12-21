@@ -331,8 +331,6 @@ extension AppStrings {
         directPlay: "Reproducción directa",
         adaptiveStream: "Flujo adaptativo",
         playbackModeFormat: "Modo de reproducción: %@",
-        expectedModeFormat: "Reproducción prevista: %@",
-        modeAtStart: "El modo se determinará al iniciar la reproducción.",
         seek: "Posición",
         closePlayer: "Cerrar reproductor",
         goBack10: "Retroceder 10 segundos",

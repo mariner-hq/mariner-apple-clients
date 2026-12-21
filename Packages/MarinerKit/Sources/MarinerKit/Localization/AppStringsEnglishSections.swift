@@ -253,6 +253,7 @@ extension AppStrings {
         marinerScore: "Mariner score",
         marinerScoreValueFormat: "%@ / 100",
         container: "Container",
+        video: "Video",
         budget: "Budget",
         revenue: "Revenue",
         originalLanguage: "Original language",

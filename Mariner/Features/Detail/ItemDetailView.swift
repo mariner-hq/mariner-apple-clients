@@ -261,15 +261,15 @@ private struct ItemDetailContent: View {
                 client: client
             ) {
                 VStack(spacing: MarinerSpacing.md) {
-                    if !genres.isEmpty || expectedPlayback != nil {
+                    if !genres.isEmpty || playbackMode != nil {
                         VStack(alignment: .leading, spacing: MarinerSpacing.xs) {
                             if !genres.isEmpty {
                                 Text(MediaFormatting.metadataLine(genres, locale: locale))
                                     .font(.subheadline)
                                     .foregroundStyle(MarinerPalette.onSurfaceVariant)
                             }
-                            if let expectedPlayback {
-                                Text(expectedPlayback)
+                            if let playbackMode {
+                                Text(playbackMode)
                                     .font(MarinerTypography.footnoteSemibold)
                                     .foregroundStyle(MarinerPalette.accent)
                             }
@@ -332,26 +332,24 @@ private struct ItemDetailContent: View {
             CastCrewSectionView(cast: item.cast ?? [], crew: item.crew ?? [], client: client)
             TrailersSectionView(trailers: item.trailers ?? [])
 
-            if !detailRows.isEmpty {
+            let rows = detailRows
+            if !rows.isEmpty || technicalError != nil {
                 DetailSectionView(title: strings.detail.details) {
                     DetailCardView {
                         VStack(alignment: .leading, spacing: 10) {
-                            ForEach(Array(detailRows.enumerated()), id: \.element.id) { index, row in
+                            ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                                 if index > 0 {
                                     Divider().overlay(MarinerPalette.outlineVariant.opacity(0.35))
                                 }
                                 DetailInfoRow(label: row.label, value: row.value)
                             }
+                            if let technicalError {
+                                MarinerInlineErrorView(message: technicalError, retry: onRetryTechnicalInfo)
+                            }
                         }
                     }
                 }
             }
-
-            PlaybackInfoSectionView(
-                technicalInfo: technicalInfo,
-                errorMessage: technicalError,
-                retry: onRetryTechnicalInfo
-            )
 
             RelatedTitlesSectionView(source: .item(item), client: client)
         }
@@ -361,10 +359,10 @@ private struct ItemDetailContent: View {
         (item.genres ?? []).compactMap { $0.name.trimmedNonEmpty }
     }
 
-    private var expectedPlayback: String? {
+    private var playbackMode: String? {
         guard eligibility.canPlay, !eligibility.playsOfflineCopyOnly, technicalError == nil,
               let technicalInfo else { return nil }
-        return strings.expectedPlayback(technicalInfo)
+        return strings.playbackModeLabel(for: technicalInfo)
     }
 
     private var partyTitle: String {
@@ -411,48 +409,5 @@ private struct SourceUnavailableStatus: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
-private struct PlaybackInfoSectionView: View {
-    @MarinerStrings private var strings
-    let technicalInfo: TechnicalInfo?
-    let errorMessage: String?
-    let retry: () -> Void
-    @Environment(\.locale) private var locale
-
-    var body: some View {
-        let summary = technicalLine(technicalInfo?.summary)
-        if summary != nil || errorMessage != nil {
-            DetailSectionView(title: strings.detail.playback) {
-                VStack(alignment: .leading, spacing: MarinerSpacing.sm) {
-                    if let summary {
-                        DetailCardView {
-                            Text(summary)
-                                .font(.subheadline)
-                                .foregroundStyle(MarinerPalette.onSurfaceVariant)
-                        }
-                    }
-                    if let errorMessage {
-                        MarinerInlineErrorView(message: errorMessage, retry: retry)
-                    }
-                }
-            }
-        }
-    }
-
-    private func technicalLine(_ summary: TechnicalSummary?) -> String? {
-        guard let summary else { return nil }
-        var parts: [String] = []
-        if let video = summary.videoCodec?.trimmedNonEmpty { parts.append(video.uppercased()) }
-        if let audio = summary.audioCodec?.trimmedNonEmpty { parts.append(audio.uppercased()) }
-        if let width = summary.resolutionWidth, let height = summary.resolutionHeight {
-            parts.append("\(width)x\(height)")
-        }
-        if let minutes = MediaFormatting.probeRuntimeMinutes(seconds: summary.durationSeconds),
-           let runtime = MediaFormatting.runtimeText(minutes: minutes, locale: locale) {
-            parts.append(runtime)
-        }
-        return parts.isEmpty ? nil : MediaFormatting.metadataLine(parts, locale: locale)
     }
 }

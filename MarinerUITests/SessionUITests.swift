@@ -60,7 +60,7 @@ final class SessionUITests: XCTestCase {
         capture("Home")
         details.tap()
         let genres = text(containing: "Science fiction", in: app)
-        let expectedMode = app.staticTexts["Expected playback: Direct play"]
+        let expectedMode = app.staticTexts["Direct play"]
         requireElement(genres)
         requireElement(expectedMode)
         XCTAssertLessThan(genres.frame.minY, app.buttons["Play Interstellar"].frame.minY)
@@ -187,8 +187,8 @@ final class SessionUITests: XCTestCase {
         requireElement(app.buttons["Play Dune: Part Two"])
         requireElement(app.staticTexts["Crew"])
         requireElement(app.buttons.containing(NSPredicate(format: "label CONTAINS 'Zoe Director, Director'")).firstMatch)
-        requireElement(app.staticTexts["Playback"])
-        requireElement(app.staticTexts["Expected playback: Direct play"])
+        requireElement(app.staticTexts["Direct play"])
+        XCTAssertFalse(app.staticTexts["Playback"].exists)
         requireElement(text(containing: "H264", in: app))
         requireElement(text(containing: "AAC", in: app))
         XCTAssertFalse(app.staticTexts["Request failed with status 404."].exists)

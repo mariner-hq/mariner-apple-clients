@@ -57,7 +57,10 @@ struct ItemDetailMetadataTests {
         )
         let rows = ItemDetailMetadata.rows(
             item: item,
-            technicalSummary: TechnicalSummary(durationSeconds: 5_400),
+            technicalSummary: TechnicalSummary(
+                videoCodec: "h264", audioCodec: "aac",
+                resolutionWidth: 1280, resolutionHeight: 538, durationSeconds: 5_400
+            ),
             strings: .english,
             locale: AppLocale.en.foundationLocale
         )
@@ -71,6 +74,8 @@ struct ItemDetailMetadataTests {
         #expect(byID["status"]?.value == "Released")
         #expect(byID["container"]?.label == "Container")
         #expect(byID["container"]?.value == "MKV")
+        #expect(byID["video"]?.value == "H264 · 1280 × 538")
+        #expect(byID["audio"]?.value == "AAC")
         #expect(byID["budget"]?.value == "$15.0M")
         #expect(byID["revenue"]?.value == "$123,456")
         #expect(byID["originalLanguage"]?.value == "English")
@@ -79,7 +84,7 @@ struct ItemDetailMetadataTests {
         #expect(byID["metadataProvider"]?.value == "TMDb")
         #expect(rows.map(\.id) == [
             "tagline", "released", "runtime", "rating", "marinerScore", "status",
-            "container", "budget", "revenue", "originalLanguage", "originalCountry",
+            "container", "video", "audio", "budget", "revenue", "originalLanguage", "originalCountry",
             "studio", "metadataProvider",
         ])
     }

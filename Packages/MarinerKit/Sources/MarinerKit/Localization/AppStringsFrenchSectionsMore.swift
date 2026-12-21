@@ -331,8 +331,6 @@ extension AppStrings {
         directPlay: "Lecture directe",
         adaptiveStream: "Flux adaptatif",
         playbackModeFormat: "Mode de lecture : %@",
-        expectedModeFormat: "Lecture prévue : %@",
-        modeAtStart: "Le mode sera déterminé au début de la lecture.",
         seek: "Position",
         closePlayer: "Fermer le lecteur",
         goBack10: "Reculer de 10 secondes",

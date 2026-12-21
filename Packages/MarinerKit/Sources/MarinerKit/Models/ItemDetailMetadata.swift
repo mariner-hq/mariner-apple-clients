@@ -70,6 +70,24 @@ public enum ItemDetailMetadata {
                 value: container
             ))
         }
+        if let summary = technicalSummary {
+            var video: [String] = []
+            if let codec = summary.videoCodec?.trimmedNonEmpty {
+                video.append(codec.uppercased())
+            }
+            if let width = summary.resolutionWidth, let height = summary.resolutionHeight,
+               width > 0, height > 0 {
+                video.append("\(width) × \(height)")
+            }
+            if !video.isEmpty {
+                rows.append(DetailMetadataRow(
+                    id: "video", label: strings.detail.video, value: video.joined(separator: " · ")
+                ))
+            }
+            if let codec = summary.audioCodec?.trimmedNonEmpty {
+                rows.append(DetailMetadataRow(id: "audio", label: strings.player.audio, value: codec.uppercased()))
+            }
+        }
         if let budget = MediaFormatting.currencyText(item.budget, locale: locale) {
             rows.append(DetailMetadataRow(id: "budget", label: strings.detail.budget, value: budget))
         }
