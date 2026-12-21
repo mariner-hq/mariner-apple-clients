@@ -17,6 +17,12 @@ struct PlayerView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var model = PlayerModel()
     @State private var pip = PictureInPictureController()
+    @State private var showsSettings = false
+    @State private var showsVolumePopover = false
+    @State private var topChromeHeight: CGFloat = 0
+    @State private var bottomChromeHeight: CGFloat = 0
+    @State private var interactionSignal = 0
+    @FocusState private var receivesKeyPresses: Bool
 
     var body: some View {
         ZStack {
@@ -29,12 +35,12 @@ struct PlayerView: View {
 
             switch model.phase {
             case .idle, .loading:
-                playbackPanel {
-                    if let resumePosition = model.resumePromptPosition {
+                if let resumePosition = model.resumePromptPosition {
+                    playbackPanel {
                         resumePromptOverlay(position: resumePosition)
-                    } else {
-                        loadingOverlay
                     }
+                } else {
+                    loadingPanel
                 }
             case let .failed(message):
                 playbackPanel { errorOverlay(message: message) }
@@ -42,23 +48,41 @@ struct PlayerView: View {
                 playbackPanel { unavailableOverlay(message: message) }
             case .ready:
                 subtitleOverlay
-                if model.isBuffering {
+                if model.isBuffering && !model.hasStartedPlayback {
                     bufferingOverlay
+                } else {
+                    PlayerControlsView(
+                        model: model,
+                        client: client,
+                        onClose: close,
+                        showsSettings: $showsSettings,
+                        showsVolumePopover: $showsVolumePopover,
+                        onTogglePiP: pip.isSupported ? { pip.toggle() } : nil,
+                        isPiPActive: pip.isActive,
+                        onChromeHeightsChange: { top, bottom in
+                            if abs(topChromeHeight - top) > 0.5 {
+                                topChromeHeight = top
+                            }
+                            if abs(bottomChromeHeight - bottom) > 0.5 {
+                                bottomChromeHeight = bottom
+                            }
+                        },
+                        interactionSignal: interactionSignal
+                    )
+                    if model.isBuffering {
+                        bufferingOverlay
+                    }
+                    nextUpOverlay
                 }
-                PlayerControlsView(
-                    model: model,
-                    client: client,
-                    onClose: close,
-                    onTogglePiP: pip.isSupported ? { pip.toggle() } : nil,
-                    isPiPActive: pip.isActive
-                )
-                skipMarkerOverlay
-                nextUpOverlay
             }
         }
-        .toolbar(.hidden, for: .navigationBar)
-        .toolbar(.hidden, for: .tabBar)
-        .statusBarHidden(true)
+        .marinerPlayerFullScreenChrome()
+        .focusable()
+        .focused($receivesKeyPresses)
+        .onAppear { receivesKeyPresses = true }
+        .onKeyPress(phases: .down) { press in
+            handleKey(press)
+        }
         .task(id: itemId) {
             await downloads.restoreLocalCopies()
             guard !Task.isCancelled, !downloads.isInvalidated else { return }
@@ -103,22 +127,26 @@ struct PlayerView: View {
         .onChange(of: model.finishShouldDismiss) { _, shouldDismiss in
             if shouldDismiss { close() }
         }
+        .onChange(of: showsSettings) { _, open in
+            if !open { receivesKeyPresses = true }
+        }
+        .onChange(of: showsVolumePopover) { _, open in
+            if !open { receivesKeyPresses = true }
+        }
+        .sheet(isPresented: $showsSettings) {
+            PlayerSettingsSheet(model: model, client: client)
+        }
     }
 
     @ViewBuilder
     private var subtitleOverlay: some View {
         if let text = model.activeSubtitleText {
-            SubtitleOverlayView(text: text, style: model.subtitleStyle)
-        }
-    }
-
-    @ViewBuilder
-    private var skipMarkerOverlay: some View {
-        if let marker = model.activeSkipMarker, let end = marker.endSeconds {
-            SkipMarkerPillView(marker: marker, fill: panelFill) {
-                Task { await model.skipMarker(marker) }
-            }
-            .id(end)
+            SubtitleOverlayView(
+                text: text,
+                style: model.subtitleStyle,
+                reservedTop: topChromeHeight + MarinerSpacing.sm,
+                reservedBottom: bottomChromeHeight + MarinerSpacing.sm
+            )
         }
     }
 
@@ -164,6 +192,23 @@ struct PlayerView: View {
         }
     }
 
+    private var loadingPanel: some View {
+        MarinerStateScrollView(isStandaloneState: true) {
+            VStack(spacing: MarinerSpacing.md) {
+                PlayerLoadingView(
+                    label: model.plan == nil ? strings.player.preparing : strings.player.starting,
+                    accessibilityLabel: strings.player.preparingAccessibility
+                )
+                Button(strings.player.closePlayer, action: close)
+                    .buttonStyle(SecondaryButtonStyle())
+                    .keyboardShortcut(.cancelAction)
+            }
+            .multilineTextAlignment(.center)
+            .padding(layout.density.detailSpacing)
+            .frame(maxWidth: 380)
+        }
+    }
+
     private func resumePromptOverlay(position: Double) -> some View {
         let actions = typeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(spacing: MarinerSpacing.sm))
@@ -189,26 +234,13 @@ struct PlayerView: View {
         }
     }
 
-    private var loadingOverlay: some View {
-        VStack(spacing: 14) {
-            ProgressView()
-                .tint(MarinerPalette.accent)
-                .controlSize(.large)
-            Text(model.plan == nil ? strings.player.preparing : strings.player.starting)
-                .font(.subheadline)
-                .foregroundStyle(MarinerPalette.textMuted)
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(strings.player.preparingAccessibility)
-    }
-
     private var bufferingOverlay: some View {
-        ProgressView()
-            .tint(MarinerPalette.onMedia)
-            .controlSize(.large)
-            .padding(18)
-            .background(Circle().fill(panelFill))
-            .accessibilityLabel(strings.player.bufferingAccessibility)
+        PlayerLoadingView(
+            label: strings.player.bufferingAccessibility,
+            accessibilityLabel: strings.player.bufferingAccessibility,
+            compact: true
+        )
+        .padding(layout.density.screenMargin)
     }
 
     private func errorOverlay(message: String) -> some View {
@@ -248,9 +280,48 @@ struct PlayerView: View {
         .accessibilityElement(children: .combine)
     }
 
-    private var panelFill: Color {
-        layout.chrome.usesSolidChrome || reduceTransparency
-            ? MarinerPalette.mediaControlBacking : MarinerPalette.overlayScrim
+    private func handleKey(_ press: KeyPress) -> KeyPress.Result {
+        let context = PlayerKeyboardMap.Context(
+            isReady: model.phase == .ready,
+            hasModalPresentation: showsSettings || showsVolumePopover,
+            hasActiveSkipMarker: model.activeSkipMarker != nil,
+            isPictureInPictureSupported: pip.isSupported
+        )
+        guard let shortcut = PlayerKeyboardMap.guardedShortcut(
+            for: press.key,
+            characters: press.characters,
+            modifiers: press.modifiers,
+            context: context
+        ) else { return .ignored }
+        switch shortcut {
+        case .togglePlayback:
+            model.togglePlayback()
+        case let .seekBackward(seconds):
+            Task { await model.skip(by: -seconds) }
+        case let .seekForward(seconds):
+            Task { await model.skip(by: seconds) }
+        case .volumeUp:
+            model.adjustVolume(by: PlayerKeyboardMap.volumeStepPercent)
+        case .volumeDown:
+            model.adjustVolume(by: -PlayerKeyboardMap.volumeStepPercent)
+        case .toggleMute:
+            model.toggleMute()
+        case .skipMarker:
+            guard let marker = model.activeSkipMarker else { return .ignored }
+            Task { await model.skipMarker(marker) }
+        case .togglePictureInPicture:
+            guard pip.isSupported else { return .ignored }
+            pip.toggle()
+        case .toggleFullScreen:
+            // The player is already full-bleed; never fake a fullscreen mode.
+            return .ignored
+        case .close:
+            close()
+            return .handled
+        }
+        interactionSignal &+= 1
+        receivesKeyPresses = true
+        return .handled
     }
 
     private func close() {

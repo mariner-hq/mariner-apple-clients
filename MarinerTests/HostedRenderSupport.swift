@@ -80,10 +80,64 @@ final class HostedRenderHost<Content: View> {
     }
 
     /// Real UIKit slider controls hosted after SwiftUI layout.
+    func sliders() -> [UISlider] {
+        var found: [UISlider] = []
+        func visit(_ view: UIView) {
+            if let slider = view as? UISlider { found.append(slider) }
+            for subview in view.subviews { visit(subview) }
+        }
+        visit(controller.view)
+        return found
+    }
+
     func sliderCount() -> Int {
+        sliders().count
+    }
+
+    /// Sliders hosted inside a SwiftUI popover presentation, which UIKit
+    /// mounts in a separate presentation controller above the host window.
+    func presentedSliders() -> [UISlider] {
+        guard let view = controller.presentedViewController?.view else { return [] }
+        var found: [UISlider] = []
+        func visit(_ view: UIView) {
+            if let slider = view as? UISlider { found.append(slider) }
+            for subview in view.subviews { visit(subview) }
+        }
+        visit(view)
+        return found
+    }
+
+    func hasPresentedContent() -> Bool {
+        controller.presentedViewController?.view != nil
+    }
+
+    /// Captures the live popover content controller, including the real
+    /// UIKit slider, without flattening it through `ImageRenderer`.
+    func presentedSnapshot(scale: CGFloat = 1) throws -> RenderSnapshot? {
+        guard let view = controller.presentedViewController?.view else { return nil }
+        layout()
+        view.setNeedsLayout()
+        view.layoutIfNeeded()
+        view.layer.displayIfNeeded()
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = scale
+        format.opaque = false
+        let renderer = UIGraphicsImageRenderer(bounds: view.bounds, format: format)
+        let image = renderer.image { _ in
+            view.drawHierarchy(in: view.bounds, afterScreenUpdates: true)
+        }
+        guard let data = image.pngData() else {
+            throw HostedRenderError.unrenderable
+        }
+        return RenderSnapshot(image: image, pngData: data)
+    }
+
+    /// Activity indicator views hosted after SwiftUI layout. Player loading
+    /// and buffering use the branded Port Light mark, never a system spinner.
+    func activityIndicatorCount() -> Int {
         var count = 0
         func visit(_ view: UIView) {
-            if view is UISlider { count += 1 }
+            if view is UIActivityIndicatorView { count += 1 }
             for subview in view.subviews { visit(subview) }
         }
         visit(controller.view)

@@ -139,9 +139,10 @@ private final class LayoutHeightRecorder {
 }
 
 /// Hosted fixture for the party live stage using the production subtitle
-/// overlay, skip pill, volume control and real UIKit sliders. It mirrors the
-/// production bottom-chrome structure: the skip pill and transport controls
-/// share one measured bottom band and low subtitles reserve its height.
+/// overlay, skip pill, shared timeline, compact volume control and real UIKit
+/// slider. It mirrors the production bottom-chrome structure: the skip pill
+/// and transport controls share one measured bottom band and low subtitles
+/// reserve its height.
 private struct PartyLiveStagePreview: View {
     @MarinerStrings private var strings
     let client: MarinerClient
@@ -150,7 +151,6 @@ private struct PartyLiveStagePreview: View {
     let volumePercent: Double
     let compactHeight: Bool
     let showsSkip: Bool
-    @State private var scrub: Double = 42
     @State private var bottomChromeHeight: CGFloat = 0
     @State private var topBarHeight: CGFloat = 0
     @Environment(\.marinerLayout) private var layout
@@ -246,55 +246,75 @@ private struct PartyLiveStagePreview: View {
                     SkipMarkerPillButton(marker: HostedFixtures.introMarker, fill: panelFill) {}
                 }
             }
-            Slider(value: $scrub, in: 0...5_760)
-                .tint(MarinerPalette.accent)
-                .accessibilityLabel(strings.player.seek)
-            HStack {
-                Text(MediaFormatting.clockText(seconds: scrub))
-                    .font(.caption.monospacedDigit())
-                Spacer()
-                Text(MediaFormatting.clockText(seconds: 5_760))
-                    .font(.caption.monospacedDigit())
-            }
-            .foregroundStyle(MarinerPalette.onMedia.opacity(0.85))
+            PlayerTimelineView(
+                position: 42,
+                duration: 5_760,
+                client: HostedFixtures.client,
+                compactHeight: compactHeight,
+                isDisabled: false,
+                onSeek: { _ in }
+            )
+            transportRow
+        }
+    }
 
-            HStack(spacing: MarinerSpacing.sm) {
-                PlayerSymbolView(systemName: "gobackward.10", size: 24)
-                    .foregroundStyle(MarinerPalette.onMedia)
-                    .frame(width: 44, height: 44)
-                PlayerSymbolView(systemName: "pause.fill", size: 28)
-                    .foregroundStyle(MarinerPalette.onMedia)
-                    .frame(width: 64, height: 64)
-                    .background(Circle().fill(controlFill))
-                PlayerSymbolView(systemName: "goforward.10", size: 24)
-                    .foregroundStyle(MarinerPalette.onMedia)
-                    .frame(width: 44, height: 44)
-                Spacer(minLength: 0)
-                PlayerSymbolView(systemName: "pip.enter", size: 20)
-                    .foregroundStyle(MarinerPalette.onMedia)
-                    .frame(width: 44, height: 44)
-                    .background(Circle().fill(controlFill))
-                PlayerSymbolView(systemName: "airplayvideo", size: 20)
-                    .foregroundStyle(MarinerPalette.onMedia)
-                    .frame(width: 44, height: 44)
-                    .background(Circle().fill(controlFill))
+    private var transportRow: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 4) {
+                leadingTransport
+                Spacer(minLength: 4)
+                trailingTransport
             }
+            VStack(spacing: 4) {
+                HStack(spacing: 4) {
+                    leadingTransport
+                    Spacer(minLength: 0)
+                }
+                HStack(spacing: 4) {
+                    Spacer(minLength: 0)
+                    trailingTransport
+                }
+            }
+        }
+    }
 
-            HStack(spacing: MarinerSpacing.sm) {
-                PlayerVolumeControlView(
-                    volumePercent: volumePercent,
-                    isMuted: false,
-                    fill: controlFill,
-                    onSetVolume: { _ in },
-                    onToggleMute: {}
-                )
-                Spacer(minLength: 8)
-                PlayerSymbolView(systemName: "captions.bubble", size: 20)
-                    .foregroundStyle(MarinerPalette.onMedia)
-                    .frame(width: 44, height: 44)
-                    .background(Circle().fill(controlFill))
-                    .accessibilityLabel(strings.player.subtitles)
-            }
+    private var leadingTransport: some View {
+        HStack(spacing: 4) {
+            PlayerVolumeControlView(
+                volumePercent: volumePercent,
+                isMuted: false,
+                fill: controlFill,
+                onSetVolume: { _ in },
+                onToggleMute: {}
+            )
+            PlayerSymbolView(systemName: "gobackward.10", size: 24)
+                .foregroundStyle(MarinerPalette.onMedia)
+                .frame(width: 44, height: 44)
+            PlayerSymbolView(systemName: "pause.fill", size: 28)
+                .foregroundStyle(MarinerPalette.onMedia)
+                .frame(width: 64, height: 64)
+                .background(Circle().fill(controlFill))
+            PlayerSymbolView(systemName: "goforward.10", size: 24)
+                .foregroundStyle(MarinerPalette.onMedia)
+                .frame(width: 44, height: 44)
+        }
+    }
+
+    private var trailingTransport: some View {
+        HStack(spacing: 4) {
+            PlayerSymbolView(systemName: "captions.bubble", size: 20)
+                .foregroundStyle(MarinerPalette.onMedia)
+                .frame(width: 44, height: 44)
+                .background(Circle().fill(controlFill))
+                .accessibilityLabel(strings.player.subtitles)
+            PlayerSymbolView(systemName: "pip.enter", size: 20)
+                .foregroundStyle(MarinerPalette.onMedia)
+                .frame(width: 44, height: 44)
+                .background(Circle().fill(controlFill))
+            PlayerSymbolView(systemName: "airplayvideo", size: 20)
+                .foregroundStyle(MarinerPalette.onMedia)
+                .frame(width: 44, height: 44)
+                .background(Circle().fill(controlFill))
         }
     }
 }
@@ -373,19 +393,17 @@ private struct HomeParityPreview: View {
 @MainActor
 struct HostedPartyRenderingTests {
     private func volumeBackground() -> some View {
-        PlayerVolumeControlView(
+        PlayerVolumePopoverView(
             volumePercent: 60,
             isMuted: false,
-            fill: MarinerPalette.surfaceContainer,
             onSetVolume: { _ in },
             onToggleMute: {}
         )
-        .padding(20)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
         .background(MarinerPalette.background)
     }
 
-    @Test("volume control renders a real hosted slider without the flattened placeholder")
+    @Test("volume popover renders a real hosted slider without the flattened placeholder")
     func volumeControlHostedSlider() async throws {
         var hostSnapshots: [RenderSnapshot] = []
         for locale in AppLocale.allCases {
@@ -397,7 +415,7 @@ struct HostedPartyRenderingTests {
                 )
                 let host = HostedRenderHost(
                     root: root,
-                    size: CGSize(width: 320, height: 96)
+                    size: CGSize(width: 320, height: 280)
                 )
                 defer { host.tearDown() }
                 try await host.settle()
@@ -405,7 +423,7 @@ struct HostedPartyRenderingTests {
                 #expect(host.sliderCount() == 1, "\(locale.rawValue) \(typeSize)")
                 #expect(snapshot.sliderPlaceholderPixelCount() == 0, "\(locale.rawValue) \(typeSize)")
                 #expect(snapshot.hasVisibleContent, "\(locale.rawValue) \(typeSize)")
-                #expect(snapshot.pixelSize == CGSize(width: 320, height: 96))
+                #expect(snapshot.pixelSize == CGSize(width: 320, height: 280))
                 let bright = snapshot.pixelCount { red, green, blue in
                     red > 190 && green > 190 && blue > 190
                 }
@@ -457,7 +475,7 @@ struct HostedPartyRenderingTests {
             defer { host.tearDown() }
             try await host.settle()
             let snapshot = try host.snapshot()
-            #expect(host.sliderCount() == 2, "\(name): seek and volume sliders")
+            #expect(host.sliderCount() == 1, "\(name): single seek slider")
             #expect(snapshot.sliderPlaceholderPixelCount() == 0, "\(name)")
             #expect(snapshot.hasVisibleContent, "\(name)")
             #expect(snapshot.pixelSize == CGSize(width: width, height: height))
