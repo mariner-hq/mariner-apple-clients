@@ -20,7 +20,8 @@ extension AppStrings {
         favorited: "Favorisiert",
         addFavorite: "Zu Favoriten hinzufügen",
         removeFavorite: "Aus Favoriten entfernen",
-        selectedFormat: "%@, ausgewählt"
+        selectedFormat: "%@, ausgewählt",
+        refresh: "Aktualisieren"
     )
 
     static let germanTabs = Tabs(

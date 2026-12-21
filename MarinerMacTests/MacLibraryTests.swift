@@ -363,6 +363,25 @@ struct MacLibraryLayoutAndPresentationTests {
         }
     }
 
+    @Test("refresh copy distinguishes refresh from retry in every shipped locale")
+    func refreshCopy() {
+        let expected: [AppLocale: String] = [
+            .en: "Refresh",
+            .fr: "Actualiser",
+            .de: "Aktualisieren",
+            .ar: "تحديث",
+            .es: "Actualizar",
+            .pt: "Atualizar",
+        ]
+        for locale in AppLocale.allCases {
+            let strings = AppStrings.forLocale(locale)
+            let refresh = strings.common.refresh
+            #expect(refresh == expected[locale], "\(locale.rawValue) refresh")
+            #expect(!refresh.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            #expect(refresh != strings.common.tryAgain)
+        }
+    }
+
     @Test("poster grid columns adapt to text size and theme card role")
     func posterColumns() {
         let standard = MarinerThemeLayout.marinerDark

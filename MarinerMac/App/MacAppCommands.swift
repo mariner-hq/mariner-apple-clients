@@ -113,7 +113,7 @@ struct MacAppCommands: Commands {
             .keyboardShortcut("k", modifiers: .command)
             .disabled(commands == nil)
 
-            Button(strings.common.tryAgain) {
+            Button(strings.common.refresh) {
                 commands?.refresh()
             }
             .keyboardShortcut("r", modifiers: .command)

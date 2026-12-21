@@ -574,13 +574,13 @@ struct MacLibraryShell: View {
         Button {
             refreshActiveSurface()
         } label: {
-            Label(strings.common.tryAgain, systemImage: "arrow.clockwise")
+            Label(strings.common.refresh, systemImage: "arrow.clockwise")
                 .labelStyle(.iconOnly)
                 .frame(minWidth: 44, minHeight: 44, alignment: .center)
                 .contentShape(Rectangle())
         }
-        .accessibilityLabel(strings.common.tryAgain)
-        .help(strings.common.tryAgain)
+        .accessibilityLabel(strings.common.refresh)
+        .help(strings.common.refresh)
     }
 
     private var macDownloadHandler: (@MainActor @Sendable (MediaItem) -> Void)? {

@@ -501,8 +501,27 @@ struct MacPlayerSystemAndInputTests {
             #expect(!pipExit.isEmpty)
             #expect(pip != pipExit)
         }
+        let expectedMute: [AppLocale: (mute: String, unmute: String)] = [
+            .en: ("Mute", "Unmute"),
+            .fr: ("Couper le son", "Rétablir le son"),
+            .de: ("Stummschalten", "Ton einschalten"),
+            .ar: ("كتم الصوت", "إلغاء كتم الصوت"),
+            .es: ("Silenciar", "Activar sonido"),
+            .pt: ("Silenciar", "Ativar som"),
+        ]
+        for locale in AppLocale.allCases {
+            let strings = AppStrings.forLocale(locale)
+            let mute = MacPlayerChromeText.muteLabel(isMuted: false, strings: strings)
+            let unmute = MacPlayerChromeText.muteLabel(isMuted: true, strings: strings)
+            #expect(mute == expectedMute[locale]?.mute, "\(locale.rawValue) mute")
+            #expect(unmute == expectedMute[locale]?.unmute, "\(locale.rawValue) unmute")
+            #expect(mute != unmute)
+            #expect(mute != MacPlayerChromeText.volumeLabel(strings))
+        }
         let english = AppStrings.forLocale(.en)
         #expect(MacPlayerChromeText.volumeLabel(english) == "Volume")
+        #expect(MacPlayerChromeText.muteLabel(isMuted: false, strings: english) == "Mute")
+        #expect(MacPlayerChromeText.muteLabel(isMuted: true, strings: english) == "Unmute")
         #expect(MacPlayerChromeText.fullScreenLabel(isFullScreen: false, strings: english) == "Enter full screen")
         #expect(MacPlayerChromeText.fullScreenLabel(isFullScreen: true, strings: english) == "Exit full screen")
         #expect(MacPlayerChromeText.pictureInPictureLabel(isActive: false, strings: english) == "Picture in Picture")
@@ -519,6 +538,60 @@ struct MacPlayerSystemAndInputTests {
             MacPlayerChromeText.fullScreenSymbolName(isFullScreen: false)
                 != MacPlayerChromeText.fullScreenSymbolName(isFullScreen: true)
         )
+    }
+
+    @Test("mute control exposes localized action label and toggles from the hosted player chrome")
+    func muteControlAccessibilityAndToggle() async throws {
+        let player = MacPlayerFakePlayer()
+        player.assetDuration = 600
+        player.itemDurationSeconds = 600
+        let model = MacPlayerModel(
+            player: player,
+            serviceOverride: MacPlayerFakeService(),
+            systemIntegration: nil
+        )
+        defer { model.tearDown() }
+        await model.loadOffline(
+            item: MediaItem(id: "m1", libraryId: "movies", title: "Arrival", favorited: false),
+            localURL: URL(fileURLWithPath: "/dev/null")
+        )
+        await model.engine.handle(.itemStatus(.readyToPlay, message: nil))
+        let client = MarinerClient(
+            baseURL: try #require(URL(string: "http://mariner.player.test:7797"))
+        )
+        let host = MacPartyHost(
+            root: MacPlayerControlsView(
+                model: model,
+                client: client,
+                onClose: {}
+            )
+            .environment(\.locale, Locale(identifier: "en"))
+            .marinerThemeContext(.marinerDark)
+            .frame(width: 900, height: 520),
+            size: CGSize(width: 900, height: 520)
+        )
+        defer { host.tearDown() }
+        func exact(_ label: String, in snapshot: MacPartyAXSnapshot) -> Bool {
+            snapshot.strings.contains(label)
+        }
+        try await macPlayerWait("player chrome exposes mute and volume labels") {
+            let snapshot = host.accessibilitySnapshot()
+            return exact("Mute", in: snapshot) && exact("Volume", in: snapshot)
+        }
+        try await host.settle()
+        #expect(host.press(label: "Mute"))
+        try await macPlayerWait("pressing mute updates the action label") {
+            let snapshot = host.accessibilitySnapshot()
+            return model.isMuted && exact("Unmute", in: snapshot)
+                && exact("Volume", in: snapshot) && !exact("Mute", in: snapshot)
+        }
+        #expect(model.effectiveVolumePercent == 0)
+        #expect(host.press(label: "Unmute"))
+        try await macPlayerWait("pressing unmute restores the mute label") {
+            let snapshot = host.accessibilitySnapshot()
+            return !model.isMuted && exact("Mute", in: snapshot)
+                && !exact("Unmute", in: snapshot)
+        }
     }
 
     @Test("native Picture in Picture and AirPlay are capability gated from public APIs")

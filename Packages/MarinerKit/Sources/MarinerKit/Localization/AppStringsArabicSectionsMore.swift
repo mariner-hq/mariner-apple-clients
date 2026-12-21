@@ -142,7 +142,8 @@ extension AppStrings {
         optionsFailed: "تعذّر تحميل خيارات التنزيل.",
         tracksFailed: "تعذّر تحميل ترجمات هذا العنوان.",
         downloadsFailed: "تعذّر تحميل التنزيلات.",
-        deleteFailed: "تعذّر حذف التنزيل."
+        deleteFailed: "تعذّر حذف التنزيل.",
+        hdrHint: "أبقِ HDR / 10 بت في النسخة المجهزة."
     )
 
     static let arabicPreferences = Preferences(
@@ -436,7 +437,11 @@ extension AppStrings {
         volume: "مستوى الصوت",
         enterFullScreen: "الدخول إلى ملء الشاشة",
         exitFullScreen: "الخروج من ملء الشاشة",
-        exitPictureInPicture: "الخروج من صورة داخل صورة"
+        exitPictureInPicture: "الخروج من صورة داخل صورة",
+        mute: "كتم الصوت",
+        unmute: "إلغاء كتم الصوت",
+        hdr: "HDR",
+        tenBit: "10 بت"
     )
 
     static let arabicErrors = Errors(

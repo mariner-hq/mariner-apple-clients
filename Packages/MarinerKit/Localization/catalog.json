@@ -77,6 +77,10 @@
               [
                 "selectedFormat",
                 "%@, selected"
+              ],
+              [
+                "refresh",
+                "Refresh"
               ]
             ]
           }
@@ -2665,6 +2669,10 @@
               [
                 "deleteFailed",
                 "Couldn't remove the download."
+              ],
+              [
+                "hdrHint",
+                "Keep HDR / 10-bit in the prepared copy."
               ]
             ]
           }
@@ -3825,6 +3833,22 @@
               [
                 "exitPictureInPicture",
                 "Exit Picture in Picture"
+              ],
+              [
+                "mute",
+                "Mute"
+              ],
+              [
+                "unmute",
+                "Unmute"
+              ],
+              [
+                "hdr",
+                "HDR"
+              ],
+              [
+                "tenBit",
+                "10-bit"
               ]
             ]
           }
@@ -4216,6 +4240,10 @@
               [
                 "selectedFormat",
                 "%@, sélectionné"
+              ],
+              [
+                "refresh",
+                "Actualiser"
               ]
             ]
           }
@@ -6804,6 +6832,10 @@
               [
                 "deleteFailed",
                 "Impossible de supprimer le téléchargement."
+              ],
+              [
+                "hdrHint",
+                "Conserver le HDR / 10 bits dans la copie préparée."
               ]
             ]
           }
@@ -7964,6 +7996,22 @@
               [
                 "exitPictureInPicture",
                 "Quitter l'image dans l'image"
+              ],
+              [
+                "mute",
+                "Couper le son"
+              ],
+              [
+                "unmute",
+                "Rétablir le son"
+              ],
+              [
+                "hdr",
+                "HDR"
+              ],
+              [
+                "tenBit",
+                "10 bits"
               ]
             ]
           }
@@ -8355,6 +8403,10 @@
               [
                 "selectedFormat",
                 "%@, ausgewählt"
+              ],
+              [
+                "refresh",
+                "Aktualisieren"
               ]
             ]
           }
@@ -10943,6 +10995,10 @@
               [
                 "deleteFailed",
                 "Der Download konnte nicht entfernt werden."
+              ],
+              [
+                "hdrHint",
+                "HDR / 10-Bit in der vorbereiteten Kopie beibehalten."
               ]
             ]
           }
@@ -12103,6 +12159,22 @@
               [
                 "exitPictureInPicture",
                 "Bild-in-Bild beenden"
+              ],
+              [
+                "mute",
+                "Stummschalten"
+              ],
+              [
+                "unmute",
+                "Ton einschalten"
+              ],
+              [
+                "hdr",
+                "HDR"
+              ],
+              [
+                "tenBit",
+                "10-Bit"
               ]
             ]
           }
@@ -12494,6 +12566,10 @@
               [
                 "selectedFormat",
                 "%@، محدد"
+              ],
+              [
+                "refresh",
+                "تحديث"
               ]
             ]
           }
@@ -15082,6 +15158,10 @@
               [
                 "deleteFailed",
                 "تعذّر حذف التنزيل."
+              ],
+              [
+                "hdrHint",
+                "أبقِ HDR / 10 بت في النسخة المجهزة."
               ]
             ]
           }
@@ -16242,6 +16322,22 @@
               [
                 "exitPictureInPicture",
                 "الخروج من صورة داخل صورة"
+              ],
+              [
+                "mute",
+                "كتم الصوت"
+              ],
+              [
+                "unmute",
+                "إلغاء كتم الصوت"
+              ],
+              [
+                "hdr",
+                "HDR"
+              ],
+              [
+                "tenBit",
+                "10 بت"
               ]
             ]
           }
@@ -16633,6 +16729,10 @@
               [
                 "selectedFormat",
                 "%@, seleccionado"
+              ],
+              [
+                "refresh",
+                "Actualizar"
               ]
             ]
           }
@@ -19221,6 +19321,10 @@
               [
                 "deleteFailed",
                 "No se pudo eliminar la descarga."
+              ],
+              [
+                "hdrHint",
+                "Conserva HDR / 10 bits en la copia preparada."
               ]
             ]
           }
@@ -20381,6 +20485,22 @@
               [
                 "exitPictureInPicture",
                 "Salir de imagen en imagen"
+              ],
+              [
+                "mute",
+                "Silenciar"
+              ],
+              [
+                "unmute",
+                "Activar sonido"
+              ],
+              [
+                "hdr",
+                "HDR"
+              ],
+              [
+                "tenBit",
+                "10 bits"
               ]
             ]
           }
@@ -20772,6 +20892,10 @@
               [
                 "selectedFormat",
                 "%@, selecionado"
+              ],
+              [
+                "refresh",
+                "Atualizar"
               ]
             ]
           }
@@ -23360,6 +23484,10 @@
               [
                 "deleteFailed",
                 "Não foi possível remover o download."
+              ],
+              [
+                "hdrHint",
+                "Manter HDR / 10 bits na cópia preparada."
               ]
             ]
           }
@@ -24520,6 +24648,22 @@
               [
                 "exitPictureInPicture",
                 "Sair do Picture in Picture"
+              ],
+              [
+                "mute",
+                "Silenciar"
+              ],
+              [
+                "unmute",
+                "Ativar som"
+              ],
+              [
+                "hdr",
+                "HDR"
+              ],
+              [
+                "tenBit",
+                "10 bits"
               ]
             ]
           }
