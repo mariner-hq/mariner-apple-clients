@@ -2,7 +2,7 @@ import AppKit
 import ApplicationServices
 import CoreGraphics
 import Foundation
-import MarinerKit
+@testable import MarinerKit
 import SwiftUI
 import Testing
 @testable import MarinerMac
@@ -45,6 +45,70 @@ enum MacTestTeardown {
             }
         }
         session.invalidateAndCancel()
+    }
+}
+
+// MARK: - Isolated synthetic session storage
+
+private struct MacSyntheticSessionStorage: Sendable {
+    let root: URL
+    let defaultsSuiteName: String
+}
+
+private nonisolated(unsafe) var macSyntheticSessionStorages: [MacSyntheticSessionStorage] = []
+
+private func macSyntheticSessionCleanupAtExit() {
+    let preferences = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)
+        .first?
+        .appendingPathComponent("Preferences", isDirectory: true)
+    for storage in macSyntheticSessionStorages {
+        UserDefaults(suiteName: storage.defaultsSuiteName)?
+            .removePersistentDomain(forName: storage.defaultsSuiteName)
+        if let preferences {
+            try? FileManager.default.removeItem(
+                at: preferences.appendingPathComponent("\(storage.defaultsSuiteName).plist")
+            )
+        }
+        try? FileManager.default.removeItem(at: storage.root)
+    }
+    macSyntheticSessionStorages.removeAll()
+}
+
+private let macSyntheticSessionCleanupRegistration: Void = {
+    atexit(macSyntheticSessionCleanupAtExit)
+}()
+
+/// Builds a synthetic session store with in-memory persistence, a throwaway
+/// offline downloads root and an isolated defaults suite, so sign-out and
+/// restore tests never touch the real downloads tree or standard defaults.
+/// Each store gets unique temporary storage that is removed at process exit.
+@MainActor
+enum MacSyntheticSessionFactory {
+    static func makeStore(
+        persistence: any SessionPersistence,
+        session: URLSession,
+        userAgent: String = MarinerClient.defaultUserAgent
+    ) -> SessionStore {
+        _ = macSyntheticSessionCleanupRegistration
+        let identifier = UUID().uuidString
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("mariner-mac-synthetic-\(identifier)", isDirectory: true)
+        try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let suiteName = "com.marinerhq.marinermac.tests.synthetic.\(identifier)"
+        guard let defaults = UserDefaults(suiteName: suiteName) else {
+            preconditionFailure("Could not create isolated synthetic test defaults suite")
+        }
+        defaults.removePersistentDomain(forName: suiteName)
+        macSyntheticSessionStorages.append(
+            MacSyntheticSessionStorage(root: root, defaultsSuiteName: suiteName)
+        )
+        let offline = SessionDownloads(root: root, defaults: defaults)
+        return SessionStore(
+            persistence: persistence,
+            session: session,
+            userAgent: userAgent,
+            offline: offline
+        )
     }
 }
 
@@ -318,7 +382,7 @@ func macPartyMakeSession(
             user: user
         )
     )
-    let store = SessionStore(
+    let store = MacSyntheticSessionFactory.makeStore(
         persistence: persistence,
         session: stub.session,
         userAgent: "MarinerMacPartyTests/1.0"

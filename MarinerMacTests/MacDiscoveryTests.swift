@@ -498,7 +498,7 @@ private func macDiscoverySession(
             user: user
         )
     )
-    let store = SessionStore(
+    let store = MacSyntheticSessionFactory.makeStore(
         persistence: persistence,
         session: stub.session,
         userAgent: "MacDiscoveryTests/1.0"

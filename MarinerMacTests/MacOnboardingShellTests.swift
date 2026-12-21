@@ -199,7 +199,7 @@ private func macOnboardingShellSession(
             user: macAccountUser()
         )
     )
-    let store = SessionStore(
+    let store = MacSyntheticSessionFactory.makeStore(
         persistence: persistence,
         session: stub.session,
         userAgent: "MarinerMacOnboardingTests/1.0"

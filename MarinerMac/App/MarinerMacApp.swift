@@ -1,8 +1,34 @@
+import Foundation
 import MarinerKit
 import SwiftUI
 
 @main
-struct MarinerMacApp: App {
+enum MarinerMacApp {
+    @MainActor
+    static func main() {
+        #if DEBUG
+        if MacHostedTestRunner.isActive {
+            MacHostedTestApp.main()
+            return
+        }
+        #endif
+        MacProductionApp.main()
+    }
+}
+
+#if DEBUG
+/// Debug-only detection for the hosted XCTest runner. `xcodebuild test`
+/// launches this app with `XCTestBundlePath` pointing at the injected xctest
+/// bundle; normal launches never carry that variable. Release builds compile
+/// the check out and always start the production app.
+enum MacHostedTestRunner {
+    static let isActive = ProcessInfo.processInfo.environment["XCTestBundlePath"]?
+        .hasSuffix(".xctest") == true
+    static let hostedWindowTitle = "MarinerMac Hosted Tests"
+}
+#endif
+
+private struct MacProductionApp: App {
     @State private var model: MacAppModel
     @State private var settings: MacSettingsModel
     @AppStorage(MacAppStorageKeys.easyReading) private var easyReading = false
@@ -52,6 +78,20 @@ struct MarinerMacApp: App {
         }
     }
 }
+
+#if DEBUG
+/// Inert scene for the hosted test host: no app model, session validation,
+/// downloads, defaults or menu commands are created or evaluated.
+private struct MacHostedTestApp: App {
+    var body: some Scene {
+        Window(MacHostedTestRunner.hostedWindowTitle, id: MacWindowMetrics.libraryWindowID) {
+            Rectangle()
+                .fill(MarinerPalette.background)
+                .accessibilityHidden(true)
+        }
+    }
+}
+#endif
 
 /// Shared environment and appearance chrome for the library window and the
 /// native Settings scene, including locale direction, Easy Reading and theme

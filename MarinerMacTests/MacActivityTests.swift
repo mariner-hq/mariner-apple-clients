@@ -444,7 +444,7 @@ private func macActivitySession(
             user: macActivityUser
         )
     )
-    let store = SessionStore(
+    let store = MacSyntheticSessionFactory.makeStore(
         persistence: persistence,
         session: stub.session,
         userAgent: "MacActivityTests/1.0"

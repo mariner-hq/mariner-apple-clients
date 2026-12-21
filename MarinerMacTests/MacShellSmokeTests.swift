@@ -369,7 +369,7 @@ private func macSmokeModel(
     stub: MacSmokeStubSession,
     deviceLanguage: String
 ) -> MacAppModel {
-    let store = SessionStore(
+    let store = MacSyntheticSessionFactory.makeStore(
         persistence: persistence,
         session: stub.session,
         userAgent: "MarinerMacSmoke/1.0"

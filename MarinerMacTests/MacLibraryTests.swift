@@ -635,7 +635,10 @@ struct MacLibraryHomeFeedTests {
             deviceToken: nil,
             user: testUser()
         ))
-        let sessionStore = SessionStore(persistence: persistence, session: stub.session)
+        let sessionStore = MacSyntheticSessionFactory.makeStore(
+            persistence: persistence,
+            session: stub.session
+        )
         let session = try #require(sessionStore.currentSession)
         let home = HomeStore()
 
@@ -704,7 +707,10 @@ struct MacLibraryHomeFeedTests {
             deviceToken: nil,
             user: testUser()
         ))
-        let sessionStore = SessionStore(persistence: persistence, session: stub.session)
+        let sessionStore = MacSyntheticSessionFactory.makeStore(
+            persistence: persistence,
+            session: stub.session
+        )
         let session = try #require(sessionStore.currentSession)
         let home = HomeStore()
 

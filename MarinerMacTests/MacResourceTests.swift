@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import MarinerKit
 import Testing
+@testable import MarinerMac
 
 @Suite("MarinerMac packaged resources")
 @MainActor
@@ -155,3 +156,29 @@ struct MacResourceTests {
         return prompt
     }
 }
+
+#if DEBUG
+@Suite("MarinerMac hosted test launch isolation")
+@MainActor
+struct MacHostedLaunchIsolationTests {
+    @Test("real hosted app launch mounts the inert scene and starts login empty")
+    func realHostedLaunchIsolation() async throws {
+        #expect(NSApplication.shared.isRunning)
+        #expect(Bundle.main.bundleIdentifier == "com.marinerhq.marinermac")
+        #expect(MacHostedTestRunner.isActive)
+
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: .seconds(5))
+        while !NSApplication.shared.windows.contains(where: {
+            $0.title == MacHostedTestRunner.hostedWindowTitle
+        }) && clock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(NSApplication.shared.windows.contains {
+            $0.title == MacHostedTestRunner.hostedWindowTitle
+        })
+        #expect(MacLoginForm().serverAddress.isEmpty)
+        #expect(MacLoginForm.restoredAddressForLaunch() == nil)
+    }
+}
+#endif
