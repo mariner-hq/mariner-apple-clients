@@ -34,10 +34,12 @@ enum MacWindowSheetProbe {
 @MainActor
 struct MacLibraryCommandActions {
     let availableDestinations: Set<MacLibraryDestination>
+    let isSidebarVisible: Bool
     let selectDestination: (MacLibraryDestination) -> Void
     let openSearch: () -> Void
     let refresh: () -> Void
     let openTour: () -> Void
+    let toggleSidebar: () -> Void
 
     func canNavigate(to destination: MacLibraryDestination) -> Bool {
         availableDestinations.contains(destination)
@@ -71,6 +73,14 @@ struct MacAppCommands: Commands {
     @FocusedValue(\.macLibraryCommands) private var commands
 
     var body: some Commands {
+        CommandGroup(replacing: .sidebar) {
+            Button(sidebarToggleTitle) {
+                commands?.toggleSidebar()
+            }
+            .keyboardShortcut("s", modifiers: [.command, .control])
+            .disabled(commands == nil)
+        }
+
         CommandGroup(after: .sidebar) {
             Button(strings.tabs.home) {
                 commands?.selectDestination(.home)
@@ -116,6 +126,11 @@ struct MacAppCommands: Commands {
             }
             .disabled(commands == nil)
         }
+    }
+
+    private var sidebarToggleTitle: String {
+        let isVisible = commands?.isSidebarVisible ?? true
+        return isVisible ? strings.tabs.hideSidebar : strings.tabs.showSidebar
     }
 
     private var gatedEasyReadingBinding: Binding<Bool> {

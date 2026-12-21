@@ -27,7 +27,10 @@ extension AppStrings {
         home: "Início",
         libraries: "Bibliotecas",
         more: "Mais",
-        account: "Conta"
+        account: "Conta",
+        hideSidebar: "Ocultar Barra Lateral",
+        showSidebar: "Mostrar Barra Lateral",
+        sidebarWidth: "Largura da barra lateral"
     )
 
     static let portugueseLibraryTypes = LibraryTypes(

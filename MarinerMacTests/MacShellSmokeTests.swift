@@ -381,6 +381,93 @@ private func macSmokeModel(
     )
 }
 
+private final class MacSmokeLiveLanguage: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: String
+
+    init(_ initial: String) {
+        value = initial
+    }
+
+    var current: String {
+        lock.withLock { value }
+    }
+
+    func set(_ next: String) {
+        lock.withLock { value = next }
+    }
+}
+
+private func macSmokeLiveHandler(
+    log: MacSmokeRequestLog,
+    language: MacSmokeLiveLanguage
+) -> MacSmokeURLProtocol.Handler {
+    { request in
+        log.append(request)
+        let path = request.url?.path ?? ""
+        let method = request.httpMethod ?? "GET"
+        switch (method, path) {
+        case ("GET", "/api/v1/auth/me"):
+            return .init(json: macSmokeRefreshedUser.json)
+        case ("GET", "/api/v1/theme/boot.js"):
+            return .init(
+                headers: ["Content-Type": "application/javascript"],
+                json: macSmokeThemeBootScript()
+            )
+        case ("GET", "/api/v1/locale/boot.js"):
+            return .init(
+                headers: ["Content-Type": "application/javascript"],
+                json: macSmokeLocaleBootScript(profileLanguage: language.current)
+            )
+        case ("GET", "/api/v1/home"):
+            return .init(json: macSmokePopulatedHomeJSON)
+        case ("GET", "/api/v1/parties"):
+            return .init(json: "[]")
+        case ("GET", "/api/v1/me/preferences"):
+            return .init(json: macSmokePreferencesJSON)
+        case ("PUT", "/api/v1/me/preferences/interface.language"):
+            let object = try? JSONSerialization.jsonObject(
+                with: macSmokeRequestBody(request)
+            ) as? [String: Any]
+            let value = object?["value"] as? String ?? ""
+            language.set(value)
+            let applied = #"{"key":"interface.language","value":"\#(value)","source":"profile","applied":true}"#
+            return .init(json: applied)
+        default:
+            return .init(
+                status: 404,
+                json: #"{"code":"not_found","message":"Live fixture has no route"}"#
+            )
+        }
+    }
+}
+
+/// Mirrors the production scene chrome while observing the live language store
+/// so tests can switch locale and layout direction without recreating the host.
+private struct MacSmokeLiveRootView: View {
+    let model: MacAppModel
+    let easyReading: Bool
+
+    var body: some View {
+        let resolution = model.language.current
+        MacRootView()
+            .environment(model.session)
+            .environment(model.theme)
+            .environment(model.language)
+            .tint(MarinerPalette.accent)
+            .environment(
+                \.layoutDirection,
+                resolution.direction == .rtl ? .rightToLeft : .leftToRight
+            )
+            .environment(\.locale, Locale(identifier: resolution.locale.rawValue))
+            .modifier(MacTypeScaleModifier())
+            .modifier(MacEasyReadingModifier(enabled: easyReading))
+            .marinerThemeContext(model.theme.current)
+            .preferredColorScheme(model.theme.current.colorScheme == "light" ? .light : .dark)
+            .frame(minWidth: MacWindowMetrics.minWidth, minHeight: MacWindowMetrics.minHeight)
+    }
+}
+
 @MainActor
 private func macSmokeRootView(
     model: MacAppModel,
@@ -451,6 +538,132 @@ private struct MacSmokeAccessibilitySnapshot {
     }
 }
 
+private struct MacSmokeAccessibilityNode {
+    let role: String
+    let identifier: String
+    let title: String
+    let description: String
+    let value: String
+    let frame: CGRect
+}
+
+private func macSmokeAXString(_ element: AXUIElement, _ attribute: String) -> String {
+    guard let value = macSmokeAXAttribute(element, attribute) else { return "" }
+    if let string = value as? String {
+        return string.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+    if let number = value as? NSNumber {
+        return number.stringValue
+    }
+    return ""
+}
+
+private func macSmokeAXFrame(_ element: AXUIElement) -> CGRect? {
+    guard let positionValue = macSmokeAXAttribute(element, kAXPositionAttribute),
+          let sizeValue = macSmokeAXAttribute(element, kAXSizeAttribute)
+    else { return nil }
+    var point = CGPoint.zero
+    var size = CGSize.zero
+    guard AXValueGetValue(positionValue as! AXValue, .cgPoint, &point),
+          AXValueGetValue(sizeValue as! AXValue, .cgSize, &size)
+    else { return nil }
+    return CGRect(origin: point, size: size)
+}
+
+private func macSmokeAXCollectNodes(
+    _ element: AXUIElement,
+    depth: Int = 0,
+    into nodes: inout [MacSmokeAccessibilityNode]
+) {
+    guard depth < 24 else { return }
+    let rawValue = macSmokeAXString(element, kAXValueAttribute)
+    let value = rawValue.isEmpty
+        ? macSmokeAXString(element, kAXValueDescriptionAttribute)
+        : rawValue
+    let node = MacSmokeAccessibilityNode(
+        role: macSmokeAXString(element, kAXRoleAttribute),
+        identifier: macSmokeAXString(element, kAXIdentifierAttribute),
+        title: macSmokeAXString(element, kAXTitleAttribute),
+        description: macSmokeAXString(element, kAXDescriptionAttribute),
+        value: value,
+        frame: macSmokeAXFrame(element) ?? .zero
+    )
+    nodes.append(node)
+    if let children = macSmokeAXAttribute(element, kAXChildrenAttribute) as? [AXUIElement] {
+        for child in children {
+            macSmokeAXCollectNodes(child, depth: depth + 1, into: &nodes)
+        }
+    }
+}
+
+@MainActor
+private func macSmokeAccessibilityNodes(identifier: String) -> [MacSmokeAccessibilityNode] {
+    guard let window = macSmokeAXWindow(identifier: identifier) else { return [] }
+    var nodes: [MacSmokeAccessibilityNode] = []
+    macSmokeAXCollectNodes(window, into: &nodes)
+    return nodes
+}
+
+@MainActor
+private func macSmokeAXWindow(identifier: String) -> AXUIElement? {
+    let application = AXUIElementCreateApplication(getpid())
+    guard let windows = macSmokeAXAttribute(application, kAXWindowsAttribute) as? [AXUIElement]
+    else { return nil }
+    for window in windows {
+        let windowIdentifier = macSmokeAXString(window, kAXIdentifierAttribute)
+        let windowTitle = macSmokeAXString(window, kAXTitleAttribute)
+        guard windowIdentifier == identifier || windowTitle == identifier else { continue }
+        return window
+    }
+    return nil
+}
+
+private func macSmokeAXPress(_ element: AXUIElement, label: String, depth: Int = 0) -> Bool {
+    guard depth < 24 else { return false }
+    let labels = [
+        macSmokeAXString(element, kAXTitleAttribute),
+        macSmokeAXString(element, kAXDescriptionAttribute),
+        macSmokeAXString(element, kAXValueAttribute),
+        macSmokeAXString(element, kAXIdentifierAttribute),
+    ]
+    var actions: CFArray?
+    let hasPress = AXUIElementCopyActionNames(element, &actions) == .success
+        && ((actions as? [String]) ?? []).contains(kAXPressAction as String)
+    if labels.contains(label), hasPress,
+       AXUIElementPerformAction(element, kAXPressAction as CFString) == .success {
+        return true
+    }
+    if let children = macSmokeAXAttribute(element, kAXChildrenAttribute) as? [AXUIElement] {
+        for child in children where macSmokeAXPress(child, label: label, depth: depth + 1) {
+            return true
+        }
+    }
+    return false
+}
+
+private func macSmokeAXPerformAction(
+    _ element: AXUIElement,
+    identifier: String,
+    action: String,
+    depth: Int = 0
+) -> Bool {
+    guard depth < 24 else { return false }
+    if macSmokeAXString(element, kAXIdentifierAttribute) == identifier {
+        return AXUIElementPerformAction(element, action as CFString) == .success
+    }
+    if let children = macSmokeAXAttribute(element, kAXChildrenAttribute) as? [AXUIElement] {
+        for child in children where macSmokeAXPerformAction(
+            child,
+            identifier: identifier,
+            action: action,
+            depth: depth + 1
+        ) {
+            return true
+        }
+    }
+    return false
+}
+
 private func macSmokeAXAttribute(_ element: AXUIElement, _ attribute: String) -> Any? {
     var value: CFTypeRef?
     guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success else {
@@ -515,13 +728,21 @@ private final class MacSmokeHost {
     private let hosting: NSView
     private let identifier: String
 
-    init<Content: View>(root: Content, size: CGSize) {
+    init<Content: View>(
+        root: Content,
+        size: CGSize,
+        styleMask: NSWindow.StyleMask = [.borderless],
+        addsToolbar: Bool = false
+    ) {
         let identifier = "MarinerMacSmoke-\(UUID().uuidString)"
         let hosting = NSHostingView(rootView: root)
+        if styleMask.contains(.titled) {
+            hosting.sizingOptions = [.minSize]
+        }
         hosting.frame = NSRect(origin: .zero, size: size)
         let window = NSWindow(
             contentRect: NSRect(x: -20000, y: -20000, width: size.width, height: size.height),
-            styleMask: [.borderless],
+            styleMask: styleMask,
             backing: .buffered,
             defer: false
         )
@@ -529,6 +750,11 @@ private final class MacSmokeHost {
         window.title = identifier
         window.identifier = NSUserInterfaceItemIdentifier(identifier)
         window.alphaValue = 0
+        if addsToolbar {
+            let toolbar = NSToolbar(identifier: "MarinerMacSmokeToolbar")
+            window.toolbar = toolbar
+            window.toolbarStyle = .unified
+        }
         window.contentView = hosting
         hosting.frame = NSRect(origin: .zero, size: size)
         self.hosting = hosting
@@ -545,8 +771,30 @@ private final class MacSmokeHost {
         macSmokeAccessibilitySnapshot(identifier: identifier)
     }
 
+    func accessibilityNodes() -> [MacSmokeAccessibilityNode] {
+        macSmokeAccessibilityNodes(identifier: identifier)
+    }
+
+    @discardableResult
+    func press(label: String) -> Bool {
+        guard let window = macSmokeAXWindow(identifier: identifier) else { return false }
+        return macSmokeAXPress(window, label: label)
+    }
+
+    @discardableResult
+    func perform(action: String, onIdentifier identifier: String) -> Bool {
+        guard let window = macSmokeAXWindow(identifier: self.identifier) else { return false }
+        return macSmokeAXPerformAction(window, identifier: identifier, action: action)
+    }
+
     func layout() {
         hosting.layoutSubtreeIfNeeded()
+        window.contentView?.layoutSubtreeIfNeeded()
+    }
+
+    func layoutWindow() {
+        window.updateConstraintsIfNeeded()
+        window.layoutIfNeeded()
         window.contentView?.layoutSubtreeIfNeeded()
     }
 
@@ -861,6 +1109,94 @@ private func macSmokeRunShellScenario(
     )
 }
 
+@MainActor
+private func macSmokeAssertSidebarSplit(
+    host: MacSmokeHost,
+    strings: AppStrings,
+    locale: AppLocale,
+    displayName: String,
+    expectedWindowWidth: CGFloat,
+    sidebarWidth: CGFloat = MacLibraryLayout.sidebarIdealWidth
+) {
+    let nodes = host.accessibilityNodes()
+    let window = nodes.first { $0.role == "AXWindow" }
+    let home = nodes.first { $0.role == "AXButton" && $0.description == strings.tabs.home }
+    let welcome = nodes.first {
+        $0.role == "AXHeading" && $0.description.contains(displayName)
+    }
+    let divider = nodes.first { $0.identifier == "macLibrarySidebarDivider" }
+    let account = nodes.first {
+        $0.role == "AXButton"
+            && $0.description.contains(strings.tabs.account)
+            && $0.description.contains(displayName)
+    }
+    let toggleTitle = strings.tabs.hideSidebar
+    let toggle = nodes.first {
+        $0.role == "AXButton" && $0.description == toggleTitle
+    }
+    #expect(window != nil, "\(locale.rawValue) window")
+    #expect(home != nil, "\(locale.rawValue) Home destination")
+    #expect(welcome != nil, "\(locale.rawValue) detail heading")
+    #expect(divider != nil, "\(locale.rawValue) accessible divider")
+    #expect(account != nil, "\(locale.rawValue) account footer label")
+    #expect(toggle != nil, "\(locale.rawValue) toolbar sidebar toggle")
+    guard let window, let home, let welcome, let divider, let toggle else { return }
+
+    #expect(abs(window.frame.width - expectedWindowWidth) <= 1, "\(locale.rawValue) window width")
+    #expect(
+        abs(home.frame.width - (sidebarWidth - 20)) <= 1,
+        "\(locale.rawValue) sidebar row width follows sidebar width"
+    )
+    let isRTL = locale.direction == .rtl
+    if isRTL {
+        #expect(home.frame.midX > window.frame.midX, "\(locale.rawValue) sidebar on trailing edge")
+        #expect(home.frame.maxX <= window.frame.maxX, "\(locale.rawValue) sidebar within window")
+        #expect(home.frame.minX >= window.frame.minX, "\(locale.rawValue) sidebar within window")
+        #expect(
+            welcome.frame.maxX <= home.frame.minX,
+            "\(locale.rawValue) detail sits to the visual left of the sidebar"
+        )
+        #expect(
+            abs(divider.frame.maxX - (window.frame.maxX - sidebarWidth)) <= 1,
+            "\(locale.rawValue) divider hugs the sidebar trailing edge"
+        )
+        #expect(
+            nodes.contains { $0.role == "AXButton" && $0.description == strings.libraries.title },
+            "\(locale.rawValue) localized Libraries label"
+        )
+        #expect(
+            nodes.contains { $0.role == "AXButton" && $0.description == strings.libraryTypes.movie },
+            "\(locale.rawValue) localized Movies label"
+        )
+        #expect(
+            !nodes.contains { $0.role == "AXButton" && $0.description == "Home" },
+            "\(locale.rawValue) stale English Home label"
+        )
+    } else {
+        #expect(home.frame.midX < window.frame.midX, "\(locale.rawValue) sidebar on leading edge")
+        #expect(home.frame.minX >= window.frame.minX, "\(locale.rawValue) sidebar within window")
+        #expect(home.frame.maxX <= window.frame.midX, "\(locale.rawValue) sidebar within window")
+        #expect(
+            welcome.frame.minX >= home.frame.maxX,
+            "\(locale.rawValue) detail sits to the visual right of the sidebar"
+        )
+        #expect(
+            abs(divider.frame.minX - (window.frame.minX + sidebarWidth)) <= 1,
+            "\(locale.rawValue) divider hugs the sidebar leading edge"
+        )
+    }
+    #expect(
+        divider.description == strings.tabs.sidebarWidth,
+        "\(locale.rawValue) divider accessibility label"
+    )
+    #expect(
+        divider.value == "\(Int(sidebarWidth.rounded()))",
+        "\(locale.rawValue) divider accessibility value"
+    )
+    #expect(toggle.description == toggleTitle, "\(locale.rawValue) toggle accessibility label")
+    #expect(account?.value == "@ada", "\(locale.rawValue) account footer value")
+}
+
 // MARK: - Integration smoke suite
 
 @Suite("Mac shell integration smoke", .serialized, .timeLimit(.minutes(1)))
@@ -1113,6 +1449,247 @@ struct MacShellSmokeTests {
         let signedOutBitmap = try host.bitmap()
         macSmokeAssertRendered(signedOutBitmap, size: desktop)
         #expect(signedOutBitmap.png != homeBitmap.png)
+    }
+
+    @Test("live language toggle between English and Arabic keeps a right-side sidebar without crashing")
+    func liveLanguageToggleMirrorsSidebar() async throws {
+        let baseURL = try #require(URL(string: macSmokeBaseURLString))
+        let log = MacSmokeRequestLog()
+        let languageState = MacSmokeLiveLanguage("en")
+        let stub = MacSmokeStubSession(
+            handler: macSmokeLiveHandler(log: log, language: languageState)
+        )
+        defer { await stub.invalidate() }
+        let persistence = InMemorySessionPersistence(
+            initial: PersistedSession(
+                serverURL: baseURL,
+                token: "smoke-restored-token",
+                deviceToken: "smoke-restored-device",
+                user: macSmokeRestoredUser.user
+            )
+        )
+        let model = macSmokeModel(persistence: persistence, stub: stub, deviceLanguage: "en")
+        let active = try #require(model.session.currentSession)
+        let host = MacSmokeHost(
+            root: MacSmokeLiveRootView(model: model, easyReading: false),
+            size: desktop,
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            addsToolbar: true
+        )
+        defer { host.tearDown() }
+        host.layout()
+
+        let stringsEn = AppStrings.forLocale(.en)
+        try await macSmokeWait("live root initial English shell") {
+            log.count(path: "/api/v1/auth/me") == 1
+                && log.count(path: "/api/v1/theme/boot.js") == 1
+                && log.count(path: "/api/v1/locale/boot.js") == 1
+                && log.count(path: "/api/v1/home") == 1
+                && log.count(path: "/api/v1/parties") == 1
+                && log.count(path: "/api/v1/me/preferences") == 1
+                && model.theme.isBootSettled
+                && model.session.currentSession?.user.effectiveDisplayName == "Ada Lovelace"
+                && host.accessibilitySnapshot().contains(stringsEn.welcome("Ada Lovelace"))
+        }
+        try await macSmokeSettle(host)
+        host.layoutWindow()
+        #expect(host.frameSize.width == desktop.width)
+        _ = try host.bitmap()
+        let displayName = "Ada Lovelace"
+        macSmokeAssertSidebarSplit(
+            host: host,
+            strings: stringsEn,
+            locale: .en,
+            displayName: displayName,
+            expectedWindowWidth: desktop.width
+        )
+
+        let stringsAr = AppStrings.forLocale(.ar)
+        let resizedWidth = MacLibraryLayout.sidebarIdealWidth + MacLibraryLayout.sidebarResizeStep
+        for cycle in 1...3 {
+            let toArabic = await MacAccountActions.selectLanguage(
+                .ar,
+                language: model.language,
+                store: model.session,
+                client: active.client
+            )
+            #expect(toArabic == .applied)
+            #expect(model.language.current.locale == .ar)
+            #expect(model.language.current.direction == .rtl)
+            try await macSmokeWait("cycle \(cycle) Arabic shell") {
+                host.accessibilitySnapshot().contains(stringsAr.welcome(displayName))
+            }
+            try await macSmokeSettle(host)
+            host.layoutWindow()
+            _ = try host.bitmap()
+            macSmokeAssertSidebarSplit(
+                host: host,
+                strings: stringsAr,
+                locale: .ar,
+                displayName: displayName,
+                expectedWindowWidth: desktop.width
+            )
+
+            if cycle == 1 {
+                #expect(host.perform(
+                    action: "AXIncrement",
+                    onIdentifier: "macLibrarySidebarDivider"
+                ))
+                try await macSmokeWait("accessible divider increment") {
+                    host.accessibilityNodes().first {
+                        $0.identifier == "macLibrarySidebarDivider"
+                    }?.value == "\(Int(resizedWidth.rounded()))"
+                }
+                try await macSmokeSettle(host)
+                host.layoutWindow()
+                macSmokeAssertSidebarSplit(
+                    host: host,
+                    strings: stringsAr,
+                    locale: .ar,
+                    displayName: displayName,
+                    expectedWindowWidth: desktop.width,
+                    sidebarWidth: resizedWidth
+                )
+                #expect(host.perform(
+                    action: "AXDecrement",
+                    onIdentifier: "macLibrarySidebarDivider"
+                ))
+                try await macSmokeWait("accessible divider decrement") {
+                    host.accessibilityNodes().first {
+                        $0.identifier == "macLibrarySidebarDivider"
+                    }?.value == "\(Int(MacLibraryLayout.sidebarIdealWidth.rounded()))"
+                }
+                try await macSmokeSettle(host)
+                host.layoutWindow()
+                macSmokeAssertSidebarSplit(
+                    host: host,
+                    strings: stringsAr,
+                    locale: .ar,
+                    displayName: displayName,
+                    expectedWindowWidth: desktop.width
+                )
+
+                #expect(host.press(label: stringsAr.tabs.hideSidebar))
+                try await macSmokeWait("Arabic sidebar collapsed") {
+                    let nodes = host.accessibilityNodes()
+                    return !nodes.contains {
+                        $0.role == "AXButton" && $0.description == stringsAr.tabs.home
+                    } && nodes.contains {
+                        $0.role == "AXButton"
+                            && $0.description == stringsAr.tabs.showSidebar
+                    }
+                }
+                try await Task.sleep(for: .milliseconds(260))
+                host.layoutWindow()
+                let collapsedNodes = host.accessibilityNodes()
+                #expect(!collapsedNodes.contains { $0.identifier == "macLibrarySidebarDivider" })
+                #expect(collapsedNodes.contains {
+                    $0.role == "AXButton"
+                        && $0.description == stringsAr.tabs.showSidebar
+                })
+                #expect(collapsedNodes.contains {
+                    $0.role == "AXHeading" && $0.description.contains(displayName)
+                })
+
+                #expect(host.press(label: stringsAr.tabs.showSidebar))
+                try await macSmokeWait("Arabic sidebar restored") {
+                    let nodes = host.accessibilityNodes()
+                    return nodes.contains {
+                        $0.role == "AXButton" && $0.description == stringsAr.tabs.home
+                    } && nodes.contains {
+                        $0.role == "AXButton"
+                            && $0.description == stringsAr.tabs.hideSidebar
+                    }
+                }
+                try await Task.sleep(for: .milliseconds(260))
+                try await macSmokeSettle(host)
+                host.layoutWindow()
+                macSmokeAssertSidebarSplit(
+                    host: host,
+                    strings: stringsAr,
+                    locale: .ar,
+                    displayName: displayName,
+                    expectedWindowWidth: desktop.width
+                )
+            }
+
+            let toEnglish = await MacAccountActions.selectLanguage(
+                .en,
+                language: model.language,
+                store: model.session,
+                client: active.client
+            )
+            #expect(toEnglish == .applied)
+            #expect(model.language.current.locale == .en)
+            #expect(model.language.current.direction == .ltr)
+            try await macSmokeWait("cycle \(cycle) English shell") {
+                host.accessibilitySnapshot().contains(stringsEn.welcome(displayName))
+            }
+            try await macSmokeSettle(host)
+            host.layoutWindow()
+            _ = try host.bitmap()
+            macSmokeAssertSidebarSplit(
+                host: host,
+                strings: stringsEn,
+                locale: .en,
+                displayName: displayName,
+                expectedWindowWidth: desktop.width
+            )
+        }
+
+        #expect(host.press(label: stringsEn.libraries.title))
+        try await macSmokeWait("Libraries destination selected in English") {
+            let nodes = host.accessibilityNodes()
+            return nodes.contains {
+                $0.role == "AXHeading" && $0.description == stringsEn.libraries.title
+            } && !nodes.contains {
+                $0.role == "AXHeading" && $0.description.contains(displayName)
+            }
+        }
+        try await macSmokeSettle(host)
+
+        let librariesToArabic = await MacAccountActions.selectLanguage(
+            .ar,
+            language: model.language,
+            store: model.session,
+            client: active.client
+        )
+        #expect(librariesToArabic == .applied)
+        try await macSmokeWait("Libraries destination preserved in Arabic") {
+            let nodes = host.accessibilityNodes()
+            return nodes.contains {
+                $0.role == "AXHeading" && $0.description == stringsAr.libraries.title
+            } && !nodes.contains {
+                $0.role == "AXHeading" && $0.description.contains(displayName)
+            }
+        }
+        try await macSmokeSettle(host)
+        host.layoutWindow()
+        let preservedArabicNodes = host.accessibilityNodes()
+        let preservedHome = preservedArabicNodes.first {
+            $0.role == "AXButton" && $0.description == stringsAr.tabs.home
+        }
+        let preservedWindow = preservedArabicNodes.first { $0.role == "AXWindow" }
+        #expect(preservedHome != nil)
+        if let preservedHome, let preservedWindow {
+            #expect(preservedHome.frame.midX > preservedWindow.frame.midX)
+        }
+
+        let librariesToEnglish = await MacAccountActions.selectLanguage(
+            .en,
+            language: model.language,
+            store: model.session,
+            client: active.client
+        )
+        #expect(librariesToEnglish == .applied)
+        try await macSmokeWait("Libraries destination preserved in English") {
+            let nodes = host.accessibilityNodes()
+            return nodes.contains {
+                $0.role == "AXHeading" && $0.description == stringsEn.libraries.title
+            } && !nodes.contains {
+                $0.role == "AXHeading" && $0.description.contains(displayName)
+            }
+        }
     }
 
     @Test("real MacRootView lays out at desktop and minimum sizes with Arabic RTL and Easy Reading")

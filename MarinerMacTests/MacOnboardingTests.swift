@@ -299,25 +299,31 @@ struct MacCommandAvailabilityTests {
         var searchCount = 0
         var refreshCount = 0
         var tourCount = 0
+        var sidebarToggleCount = 0
         let actions = MacLibraryCommandActions(
             availableDestinations: [.home, .libraries, .favorites],
+            isSidebarVisible: true,
             selectDestination: { selected = $0 },
             openSearch: { searchCount += 1 },
             refresh: { refreshCount += 1 },
-            openTour: { tourCount += 1 }
+            openTour: { tourCount += 1 },
+            toggleSidebar: { sidebarToggleCount += 1 }
         )
         #expect(actions.canNavigate(to: .home))
         #expect(actions.canNavigate(to: .libraries))
         #expect(actions.canNavigate(to: .favorites))
         #expect(!actions.canNavigate(to: .account))
+        #expect(actions.isSidebarVisible)
         actions.selectDestination(.favorites)
         actions.openSearch()
         actions.refresh()
         actions.openTour()
+        actions.toggleSidebar()
         #expect(selected == .favorites)
         #expect(searchCount == 1)
         #expect(refreshCount == 1)
         #expect(tourCount == 1)
+        #expect(sidebarToggleCount == 1)
     }
 
     @Test("keyboard parity mirrors arrows in RTL and escape finishes the shared tour")

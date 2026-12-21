@@ -27,7 +27,10 @@ extension AppStrings {
         home: "Start",
         libraries: "Mediatheken",
         more: "Mehr",
-        account: "Konto"
+        account: "Konto",
+        hideSidebar: "Seitenleiste ausblenden",
+        showSidebar: "Seitenleiste einblenden",
+        sidebarWidth: "Breite der Seitenleiste"
     )
 
     static let germanLibraryTypes = LibraryTypes(

@@ -37,7 +37,6 @@ struct MarinerMacApp: App {
         .defaultSize(width: MacWindowMetrics.defaultWidth, height: MacWindowMetrics.defaultHeight)
         .windowResizability(.contentMinSize)
         .commands {
-            SidebarCommands()
             MacAppCommands(strings: strings, easyReading: $easyReading)
         }
 
