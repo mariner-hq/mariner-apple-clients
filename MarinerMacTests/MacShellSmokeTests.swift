@@ -331,6 +331,8 @@ private func macSmokeHandler(
             )
         case ("GET", "/api/v1/home"):
             return .init(json: macSmokePopulatedHomeJSON)
+        case ("GET", "/api/v1/parties"):
+            return .init(json: "[]")
         case ("POST", "/api/v1/auth/login"):
             let body = """
             {"token":"\(fixture.loginToken)","user":\(fixture.loginUser.json)}
@@ -705,6 +707,7 @@ private func macSmokeRunRootScenario(
             && log.count(path: "/api/v1/theme/boot.js") == 1
             && log.count(path: "/api/v1/locale/boot.js") == 1
             && log.count(path: "/api/v1/home") == 1
+            && log.count(path: "/api/v1/parties") == 1
             && model.theme.isBootSettled
             && model.theme.resolvedTheme?.id == "harbor"
             && model.language.current.locale == locale
@@ -714,12 +717,13 @@ private func macSmokeRunRootScenario(
 
     #expect(host.frameSize == size, "\(name)")
     #expect(host.fittingSize.width > 0 && host.fittingSize.height > 0, "\(name)")
-    #expect(log.requests.count == 4, "\(name) unexpected requests: \(log.requests.map(\.path))")
+    #expect(log.requests.count == 5, "\(name) unexpected requests: \(log.requests.map(\.path))")
     let allowedPaths = Set([
         "/api/v1/auth/me",
         "/api/v1/theme/boot.js",
         "/api/v1/locale/boot.js",
         "/api/v1/home",
+        "/api/v1/parties",
     ])
     for request in log.requests {
         #expect(allowedPaths.contains(request.path), "\(name)")
@@ -727,7 +731,7 @@ private func macSmokeRunRootScenario(
             request,
             baseURL: baseURL,
             token: "smoke-restored-token",
-            deviceToken: ["/api/v1/auth/me", "/api/v1/home"].contains(request.path)
+            deviceToken: ["/api/v1/auth/me", "/api/v1/home", "/api/v1/parties"].contains(request.path)
                 ? "smoke-restored-device"
                 : nil
         )
@@ -801,24 +805,28 @@ private func macSmokeRunShellScenario(
 
     try await macSmokeWait("\(name) shell Home request") {
         log.count(path: "/api/v1/home") == 1
+            && log.count(path: "/api/v1/parties") == 1
     }
     try await macSmokeSettle(host)
 
     #expect(host.frameSize == size, "\(name)")
     #expect(host.fittingSize.width > 0 && host.fittingSize.height > 0, "\(name)")
-    #expect(log.requests.count == 3, "\(name) unexpected requests: \(log.requests.map(\.path))")
+    #expect(log.requests.count == 4, "\(name) unexpected requests: \(log.requests.map(\.path))")
     for request in log.requests {
         macSmokeAssertAuthenticated(
             request,
             baseURL: baseURL,
             token: "smoke-restored-token",
-            deviceToken: request.path == "/api/v1/home" ? "smoke-restored-device" : nil
+            deviceToken: ["/api/v1/home", "/api/v1/parties"].contains(request.path)
+                ? "smoke-restored-device"
+                : nil
         )
     }
     #expect(
         log.count(path: "/api/v1/theme/boot.js") == 1
             && log.count(path: "/api/v1/locale/boot.js") == 1
-            && log.count(path: "/api/v1/home") == 1,
+            && log.count(path: "/api/v1/home") == 1
+            && log.count(path: "/api/v1/parties") == 1,
         "\(name)"
     )
     let strings = AppStrings.forLocale(locale)
@@ -887,6 +895,7 @@ struct MacShellSmokeTests {
                 && log.count(path: "/api/v1/theme/boot.js") == 1
                 && log.count(path: "/api/v1/locale/boot.js") == 1
                 && log.count(path: "/api/v1/home") == 1
+                && log.count(path: "/api/v1/parties") == 1
                 && model.theme.isBootSettled
                 && model.theme.resolvedTheme?.id == "harbor"
                 && model.language.current.locale == .en
@@ -894,18 +903,19 @@ struct MacShellSmokeTests {
         }
         try await macSmokeSettle(host)
 
-        #expect(log.requests.count == 4)
+        #expect(log.requests.count == 5)
         #expect(log.count(path: "/api/v1/auth/me") == 1)
         #expect(log.count(path: "/api/v1/theme/boot.js") == 1)
         #expect(log.count(path: "/api/v1/locale/boot.js") == 1)
         #expect(log.count(path: "/api/v1/home") == 1)
+        #expect(log.count(path: "/api/v1/parties") == 1)
         #expect(log.count(path: "/api/v1/auth/login") == 0)
         for request in log.requests {
             macSmokeAssertAuthenticated(
                 request,
                 baseURL: baseURL,
                 token: "smoke-restored-token",
-                deviceToken: ["/api/v1/auth/me", "/api/v1/home"].contains(request.path)
+                deviceToken: ["/api/v1/auth/me", "/api/v1/home", "/api/v1/parties"].contains(request.path)
                     ? "smoke-restored-device"
                     : nil
             )
@@ -1001,13 +1011,14 @@ struct MacShellSmokeTests {
                 && log.count(path: "/api/v1/theme/boot.js") == 1
                 && log.count(path: "/api/v1/locale/boot.js") == 1
                 && log.count(path: "/api/v1/home") == 1
+                && log.count(path: "/api/v1/parties") == 1
                 && model.theme.isBootSettled
                 && model.theme.resolvedTheme?.id == "harbor"
                 && model.language.current.locale == .en
         }
         try await macSmokeSettle(host)
 
-        #expect(log.requests.count == 4)
+        #expect(log.requests.count == 5)
         let loginRequest = try #require(
             log.first(path: "/api/v1/auth/login", method: "POST")
         )
@@ -1019,13 +1030,15 @@ struct MacShellSmokeTests {
         )
         #expect(loginBody["username"] as? String == "grace")
         #expect(loginBody["password"] as? String == "smoke-password")
-        for path in ["/api/v1/theme/boot.js", "/api/v1/locale/boot.js", "/api/v1/home"] {
+        for path in ["/api/v1/theme/boot.js", "/api/v1/locale/boot.js", "/api/v1/home", "/api/v1/parties"] {
             let request = try #require(log.first(path: path))
             macSmokeAssertAuthenticated(
                 request,
                 baseURL: baseURL,
                 token: "smoke-login-token",
-                deviceToken: path == "/api/v1/home" ? "smoke-login-device" : nil
+                deviceToken: ["/api/v1/home", "/api/v1/parties"].contains(path)
+                    ? "smoke-login-device"
+                    : nil
             )
         }
         #expect(log.count(path: "/api/v1/auth/me") == 0)
@@ -1062,7 +1075,7 @@ struct MacShellSmokeTests {
         #expect(model.theme.isBootSettled == false)
         #expect(model.language.profileLanguage.isEmpty)
         #expect(model.language.current.locale == .en)
-        #expect(log.requests.count == 4)
+        #expect(log.requests.count == 5)
 
         try await macSmokeSettle(host)
         try await macSmokeWait("expired-session sign-in accessibility") {
@@ -1076,7 +1089,7 @@ struct MacShellSmokeTests {
         #expect(signedOutAccessibility.contains(notice))
         #expect(!signedOutAccessibility.contains(strings.welcome("Grace Hopper")))
         #expect(!signedOutAccessibility.contains("The Long Voyage"))
-        #expect(log.requests.count == 4)
+        #expect(log.requests.count == 5)
         #expect(host.frameSize == desktop)
         let signedOutBitmap = try host.bitmap()
         macSmokeAssertRendered(signedOutBitmap, size: desktop)

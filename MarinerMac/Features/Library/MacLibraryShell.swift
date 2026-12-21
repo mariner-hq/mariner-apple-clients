@@ -11,6 +11,8 @@ struct MacLibraryShell: View {
     @Environment(SessionStore.self) private var sessionStore
     @Environment(ThemeStore.self) private var theme
     @Environment(LanguageStore.self) private var language
+    @Environment(\.macPlay) private var inheritedPlay
+    @Environment(\.macPlayOffline) private var inheritedPlayOffline
     @MarinerStrings private var strings
     @State private var home = HomeStore()
     @State private var navigation = MacLibraryNavigationState()
@@ -19,9 +21,46 @@ struct MacLibraryShell: View {
     @State private var isSearchPresented = false
     @State private var pendingSearchTarget: MacMediaTarget?
     @State private var downloadRequest: MacDownloadRequest?
+    @State private var partyDiscovery: PartyDiscoveryStore
+    @State private var partyRoute: MacPartyRoute
 
-    init(session: SessionStore.Session) {
+    init(session: SessionStore.Session, partyRoute: MacPartyRoute? = nil) {
         self.session = session
+        _partyDiscovery = State(initialValue: PartyDiscoveryStore(client: session.client))
+        _partyRoute = State(initialValue: partyRoute ?? MacPartyRoute())
+    }
+
+    private var livePartyId: String? {
+        MacPartyPresentationPolicy.livePartyId(
+            route: partyRoute,
+            isCurrentSession: sessionStore.isCurrent(session.client)
+        )
+    }
+
+    private var macOpenPartyHandler: MacPartyOpenAction? {
+        { id in
+            openParty(id)
+        }
+    }
+
+    private var gatedPlay: MacPlayAction? {
+        guard let inheritedPlay else { return nil }
+        return { item in
+            guard !MacPartyPresentationPolicy.blocksSoloPlayback(route: partyRoute),
+                  sessionStore.isCurrent(session.client)
+            else { return }
+            inheritedPlay(item)
+        }
+    }
+
+    private var gatedPlayOffline: MacPlayOfflineAction? {
+        guard let inheritedPlayOffline else { return nil }
+        return { itemId, downloadID in
+            guard !MacPartyPresentationPolicy.blocksSoloPlayback(route: partyRoute),
+                  sessionStore.isCurrent(session.client)
+            else { return }
+            inheritedPlayOffline(itemId, downloadID)
+        }
     }
 
     private var navSet: MarinerNavSet {
@@ -74,8 +113,28 @@ struct MacLibraryShell: View {
     }
 
     var body: some View {
-        shellWithDownloads
-            .environment(\.macDownload, macDownloadHandler)
+        ZStack {
+            shellWithDownloads
+                .disabled(livePartyId != nil)
+                .allowsHitTesting(livePartyId == nil)
+                .opacity(livePartyId == nil ? 1 : 0)
+                .accessibilityHidden(livePartyId != nil)
+            if let livePartyId {
+                MacPartyLivePlayerView(
+                    partyId: livePartyId,
+                    session: session,
+                    onClose: { partyRoute.closeLive() }
+                )
+                .id(livePartyId)
+                .zIndex(1)
+            }
+        }
+        .environment(partyDiscovery)
+        .environment(\.macPartyEnabled, navSet == .full)
+        .environment(\.macOpenParty, macOpenPartyHandler)
+        .environment(\.macPlay, gatedPlay)
+        .environment(\.macPlayOffline, gatedPlayOffline)
+        .environment(\.macDownload, macDownloadHandler)
     }
 
     @ViewBuilder
@@ -95,6 +154,9 @@ struct MacLibraryShell: View {
                 selection: navigation.selection,
                 destinations: destinations,
                 onSelect: { destination in
+                    if destination != .parties {
+                        partyRoute.closeLobby()
+                    }
                     navigation.select(destination)
                 }
             )
@@ -131,6 +193,9 @@ struct MacLibraryShell: View {
         .onChange(of: home.authExpired) { _, expired in
             if expired { handleUnauthorized() }
         }
+        .onChange(of: partyDiscovery.authExpired, initial: true) { _, expired in
+            if expired { handleUnauthorized() }
+        }
         .onChange(of: downloadsAuthExpired, initial: true) { _, expired in
             guard expired, let downloads else { return }
             MacDownloadsAuthorization.routeExpiredSession(
@@ -146,6 +211,9 @@ struct MacLibraryShell: View {
                     hasLocalDownloads: hasLocalDownloads
                 )
             )
+            if navigation.selection != .parties {
+                partyRoute.closeLobby()
+            }
         }
         .onChange(of: hasLocalDownloads) { _, _ in
             navigation.normalize(for: allowedDestinations)
@@ -173,6 +241,10 @@ struct MacLibraryShell: View {
             MacLibraryHomeDestination(
                 home: home,
                 session: session,
+                isVisible: navigation.selection == .home
+                    && navigation.path.isEmpty
+                    && livePartyId == nil,
+                fullNavigation: navSet == .full,
                 onOpen: { target in open(target) }
             )
         case .libraries:
@@ -219,6 +291,12 @@ struct MacLibraryShell: View {
                     )
                 }
             }
+        case .parties:
+            MacPartyHubView(
+                session: session,
+                route: partyRoute,
+                refreshRevision: rootRefreshRevision
+            )
         case .account:
             MacLibraryAccountDestination(
                 session: session,
@@ -340,6 +418,15 @@ struct MacLibraryShell: View {
         navigation.open(target)
     }
 
+    private func openParty(_ id: String) {
+        guard sessionStore.isCurrent(session.client),
+              !MacPartyPresentationPolicy.blocksSoloPlayback(route: partyRoute)
+        else { return }
+        partyRoute.closeLobby()
+        navigation.select(.parties)
+        partyRoute.openLobby(id)
+    }
+
     private func openPendingSearchTarget() {
         guard let target = pendingSearchTarget else { return }
         pendingSearchTarget = nil
@@ -369,13 +456,21 @@ private struct MacLibraryHomeDestination: View {
     @MarinerStrings private var strings
     let home: HomeStore
     let session: SessionStore.Session
+    let isVisible: Bool
+    let fullNavigation: Bool
     let onOpen: (MacMediaTarget) -> Void
 
     var body: some View {
-        MacHomeView(store: home, session: session, onOpen: onOpen)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(MarinerPalette.background)
-            .navigationTitle(strings.tabs.home)
+        MacHomeView(
+            store: home,
+            session: session,
+            isVisible: isVisible,
+            fullNavigation: fullNavigation,
+            onOpen: onOpen
+        )
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(MarinerPalette.background)
+        .navigationTitle(strings.tabs.home)
     }
 }
 

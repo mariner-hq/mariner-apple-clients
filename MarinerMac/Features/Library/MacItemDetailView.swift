@@ -16,13 +16,29 @@ struct MacItemDetailView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.macPlay) private var macPlay
     @Environment(\.macDownload) private var macDownload
+    @Environment(PartyDiscoveryStore.self) private var partyDiscovery: PartyDiscoveryStore?
+    @Environment(\.macPartyEnabled) private var partyEnabled
+    @Environment(\.macOpenParty) private var openParty
     @State private var store = ItemDetailStore()
+    @State private var partyStore = PartiesStore()
+    @State private var partyError: String?
 
     private var effectiveShowsRating: Bool {
         MacDetailActionPolicy.showsRating(
             themeAllows: showsRating,
             profileKind: session.user.profile.kind
         )
+    }
+
+    private var partyDiscoveryKey: String? {
+        guard case let .loaded(item) = store.state else { return nil }
+        guard partyEnabled, let partyDiscovery else { return nil }
+        guard PartyDiscoveryPolicy.itemDetailEligible(
+            fullNavigation: partyEnabled,
+            authExpired: partyDiscovery.authExpired,
+            canTogether: MacDetailActionPolicy.itemEligibility(item: item).canTogether
+        ) else { return nil }
+        return "\(itemId)|\(item.id)"
     }
 
     var body: some View {
@@ -54,10 +70,22 @@ struct MacItemDetailView: View {
             guard sessionStore.isCurrent(session.client) else { return }
             await store.load(itemId: itemId, client: session.client)
         }
+        .task(id: partyDiscoveryKey) {
+            guard partyDiscoveryKey != nil,
+                  let partyDiscovery,
+                  sessionStore.isCurrent(session.client)
+            else { return }
+            await partyDiscovery.refresh(client: session.client)
+        }
         .onChange(of: refreshRevision) { _, _ in
             reload(force: true)
         }
         .onChange(of: store.authExpired) { _, expired in
+            if expired, sessionStore.isCurrent(session.client) {
+                sessionStore.handleUnauthorized(for: session.client)
+            }
+        }
+        .onChange(of: partyStore.authExpired) { _, expired in
             if expired, sessionStore.isCurrent(session.client) {
                 sessionStore.handleUnauthorized(for: session.client)
             }
@@ -68,6 +96,11 @@ struct MacItemDetailView: View {
         let eligibility = MacDetailActionPolicy.itemEligibility(item: item)
         let showsPlay = macPlay != nil && eligibility.canPlay
         let showsDownload = macDownload != nil && eligibility.canDownload
+        let existingParty = partyDiscovery?.party(forItem: item.id)
+        let showsTogether = partyEnabled
+            && partyDiscovery != nil
+            && openParty != nil
+            && eligibility.canTogether
         return VStack(alignment: .leading, spacing: layout.density.detailSpacing) {
             if let refreshError = store.errorMessage {
                 MacLibraryInlineErrorView(message: refreshError) {
@@ -78,6 +111,12 @@ struct MacItemDetailView: View {
             if let favoriteError = store.favoriteError {
                 MacLibraryInlineErrorView(message: favoriteError) {
                     toggleFavorite()
+                }
+            }
+
+            if let partyError {
+                MacLibraryInlineErrorView(message: partyError) {
+                    handleTogetherAction(itemId: item.id)
                 }
             }
 
@@ -95,7 +134,9 @@ struct MacItemDetailView: View {
                 actions(
                     item: item,
                     showsPlay: showsPlay,
-                    showsDownload: showsDownload
+                    showsDownload: showsDownload,
+                    existingParty: existingParty,
+                    showsTogether: showsTogether
                 )
             }
 
@@ -152,12 +193,20 @@ struct MacItemDetailView: View {
     private func actions(
         item: MediaItem,
         showsPlay: Bool,
-        showsDownload: Bool
+        showsDownload: Bool,
+        existingParty: PartySummary?,
+        showsTogether: Bool
     ) -> some View {
         let favoriteTitle = store.isFavorite ? strings.common.favorited : strings.common.favorite
         let favoriteAccessibility = store.isFavorite
             ? strings.common.removeFavorite
             : strings.common.addFavorite
+        let partyTitle: String = {
+            if let existingParty {
+                return strings.partyJoinWatching(existingParty.seatCount)
+            }
+            return strings.party.start
+        }()
         let stack: AnyLayout = typeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: MarinerSpacing.sm))
             : AnyLayout(HStackLayout(alignment: .center, spacing: MarinerSpacing.sm))
@@ -201,8 +250,46 @@ struct MacItemDetailView: View {
                 }
                 .help(strings.downloadNamed(item.displayTitle))
             }
+            if showsTogether {
+                MacHomeFocusableButton(
+                    accessibilityLabel: partyTitle,
+                    action: { handleTogetherAction(itemId: item.id) }
+                ) {
+                    MacHomeButtonLabel(
+                        title: partyTitle,
+                        symbol: existingParty == nil ? "person.2" : "person.2.fill",
+                        primary: !showsPlay && !showsDownload,
+                        busy: existingParty == nil && partyStore.isActing
+                    )
+                }
+                .disabled(partyStore.isActing)
+                .help(partyTitle)
+            }
         }
         .padding(.top, MarinerSpacing.xs)
+    }
+
+    private func handleTogetherAction(itemId: String) {
+        guard sessionStore.isCurrent(session.client) else { return }
+        if let party = partyDiscovery?.party(forItem: itemId) {
+            partyError = nil
+            openParty?(party.id)
+            return
+        }
+        partyError = nil
+        Task {
+            guard let party = await partyStore.create(itemId: itemId, client: session.client) else {
+                if !partyStore.authExpired {
+                    partyError = partyStore.actionError
+                        ?? partyStore.errorMessage
+                        ?? strings.party.actionFailed
+                }
+                return
+            }
+            guard sessionStore.isCurrent(session.client) else { return }
+            partyDiscovery?.apply(party, client: session.client)
+            openParty?(party.id)
+        }
     }
 
     private var sourceUnavailableStatus: some View {
