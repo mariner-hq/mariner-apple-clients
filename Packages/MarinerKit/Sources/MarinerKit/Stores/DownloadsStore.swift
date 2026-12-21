@@ -375,8 +375,12 @@ public final class DownloadsStore {
             let item = try await request(action)
             guard !isInvalidated, accepts(item) else { return nil }
             revision += 1
-            remote.removeAll { $0.id == item.id }
-            remote.insert(item, at: 0)
+            // Keep action targets in server order between polls.
+            if let index = remote.firstIndex(where: { $0.id == item.id }) {
+                remote[index] = item
+            } else {
+                remote.insert(item, at: 0)
+            }
             publish()
             if item.isReady { await save(item, client: client) }
             return isInvalidated ? nil : item

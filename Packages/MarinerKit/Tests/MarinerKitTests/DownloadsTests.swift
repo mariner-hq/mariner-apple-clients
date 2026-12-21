@@ -112,6 +112,37 @@ struct DownloadsTests {
 struct OfflineLifecycleTests {
     private let root = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
 
+    @Test("retry and cancellation keep other download actions in server order")
+    func stableDownloadActions() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        @Sendable func record(_ id: String, _ status: String) -> String {
+            """
+            {"id":"\(id)","user_id":"u1","media_item_id":"m\(id)","title":"Film \(id)",
+             "status":"\(status)","tier_name":"720p","container":"mp4","video_codec":"h264",
+             "audio_codec":"aac","estimated_bytes":100,"created_at":100}
+            """
+        }
+        let stub = StubSession { request in
+            switch request.url?.lastPathComponent {
+            case "retry": return .init(json: record("second", "preparing"))
+            case "cancel": return .init(json: record("second", "cancelled"))
+            default: return .init(json: "[\(record("first", "failed")),\(record("second", "failed"))]")
+            }
+        }
+        defer { stub.invalidate() }
+        let client = try viewerTestClient(stub)
+        let store = DownloadsStore(directory: root, userID: "u1")
+        await store.load(client: client)
+        let failed = try #require(store.items.last)
+        await store.retry(failed, client: client)
+        #expect(store.items.map(\.id) == ["first", "second"])
+        let active = try #require(store.items.last)
+        #expect(active.isActive)
+        await store.cancel(active, client: client)
+        #expect(store.items.map(\.id) == ["first", "second"])
+        #expect(store.items.last?.status == "cancelled")
+    }
+
     private func ready(
         container: String = "mp4", media: String = "m1", id: String = "d1",
         title: String = "Arrival", bytes: Int = 5, createdAt: Int = 1_700_000_000
