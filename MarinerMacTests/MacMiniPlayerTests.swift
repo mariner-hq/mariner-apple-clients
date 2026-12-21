@@ -1,0 +1,1725 @@
+import AVFoundation
+import AVKit
+import AppKit
+import CoreGraphics
+import Foundation
+import MarinerKit
+import MediaPlayer
+import SwiftUI
+import Testing
+@testable import MarinerMac
+
+// MARK: - Fixtures
+
+private let macMiniScreenLocked: Bool = {
+    guard let session = CGSessionCopyCurrentDictionary() as? [String: Any] else {
+        return false
+    }
+    return (session["CGSSessionScreenIsLocked"] as? Bool) ?? false
+}()
+
+@MainActor
+private func macMiniWaitForAX(
+    _ host: MacPartyHost<AnyView>,
+    _ description: String,
+    timeout: Duration = .seconds(5),
+    _ condition: @escaping @MainActor (MacPartyAXSnapshot) -> Bool
+) async throws -> Bool {
+    guard !macMiniScreenLocked else { return false }
+    try await macPartyWait(description, timeout: timeout) {
+        condition(host.accessibilitySnapshot())
+    }
+    return true
+}
+
+private func macMiniAssertBitmap(
+    _ bitmap: MacPartyBitmap,
+    width: CGFloat,
+    height: CGFloat,
+    minimumColors: Int = 6
+) {
+    #expect(bitmap.pixelWidth >= Int(width))
+    #expect(bitmap.pixelHeight >= Int(height))
+    #expect(!bitmap.png.isEmpty)
+    #expect(bitmap.distinctColors >= minimumColors)
+}
+
+private final class MacMiniFocusView: NSView {
+    override var acceptsFirstResponder: Bool { true }
+}
+
+@MainActor
+private final class MacMiniPictureInPictureDriver: NSObject, MacPictureInPictureControlling {
+    var isPictureInPictureActive = false
+    weak var delegate: (any AVPictureInPictureControllerDelegate)?
+    var startCalls = 0
+    var stopCalls = 0
+
+    func startPictureInPicture() {
+        startCalls += 1
+        isPictureInPictureActive = true
+    }
+
+    func stopPictureInPicture() {
+        stopCalls += 1
+        isPictureInPictureActive = false
+    }
+}
+
+@MainActor
+private final class MacMiniSessionQueue {
+    struct Input {
+        let model: MacPlayerModel
+        let pictureInPicture: MacPictureInPictureController
+    }
+
+    private var inputs: [Input]
+    private(set) var sessions: [MacPlayerSession] = []
+
+    init(inputs: [Input] = []) {
+        self.inputs = inputs
+    }
+
+    func build(
+        request: MacPlayerRequest,
+        windowController: MacPlayerWindowController,
+        sessionID: UUID?
+    ) -> MacPlayerSession {
+        let input: Input
+        if inputs.isEmpty {
+            let model = MacPlayerModel(
+                player: MacPlayerFakePlayer(),
+                serviceOverride: MacPlayerFakeService(),
+                systemIntegration: nil
+            )
+            input = Input(
+                model: model,
+                pictureInPicture: MacPictureInPictureController(isSupported: false)
+            )
+        } else {
+            input = inputs.removeFirst()
+        }
+        let session = MacPlayerSession(
+            request: request,
+            windowController: windowController,
+            sessionID: sessionID,
+            model: input.model,
+            pictureInPicture: input.pictureInPicture
+        )
+        sessions.append(session)
+        return session
+    }
+}
+
+private let macMiniItem = MediaItem(
+    id: "m1",
+    libraryId: "movies",
+    title: "Arrival",
+    year: 2016,
+    runtime: 116,
+    favorited: false
+)
+
+private let macMiniPlaybackBundle = MediaItem(
+    id: "play",
+    libraryId: "movies",
+    title: "Play Bundle",
+    year: 2020,
+    favorited: false
+)
+
+@MainActor
+private func macMiniPreloadedModel(
+    item: MediaItem = macMiniItem,
+    position: Double = 30,
+    duration: Double = 600,
+    playing: Bool = true,
+    systemIntegration: MacPlayerSystemIntegration? = nil
+) async -> (player: MacPlayerFakePlayer, model: MacPlayerModel) {
+    let player = MacPlayerFakePlayer()
+    player.assetDuration = duration
+    player.itemDurationSeconds = duration
+    player.currentTimeSeconds = position
+    let model = MacPlayerModel(
+        player: player,
+        serviceOverride: MacPlayerFakeService(),
+        systemIntegration: systemIntegration
+    )
+    await model.loadOffline(
+        item: item,
+        localURL: URL(fileURLWithPath: "/dev/null")
+    )
+    await model.engine.handle(.itemStatus(.readyToPlay, message: nil))
+    if duration > 0 {
+        await model.engine.handle(.timeMoved(position))
+    }
+    if playing {
+        await model.engine.handle(.timeControl(.playing))
+    }
+    return (player, model)
+}
+
+@MainActor
+private func macMiniPiPController(
+    driver: MacMiniPictureInPictureDriver = MacMiniPictureInPictureDriver()
+) -> (controller: MacPictureInPictureController, driver: MacMiniPictureInPictureDriver) {
+    let controller = MacPictureInPictureController(isSupported: true) { _ in driver }
+    return (controller, driver)
+}
+
+private let macMiniThemeBootScript = """
+(function(){var t={"schema":1,"id":"harbor","name":"Harbor","tokens":{"background":"#123456","color-scheme":"dark"},"layout":{"nav":"top","navSet":"full","targets":"standard","density":"comfortable","content":"wide","hero":"cinema","cards":"poster","motion":"full","chrome":"glass","focus":"subtle","typeScale":"standard"},"capabilities":{"showRatingText":true}};var r=document.documentElement;window.__MARINER_THEME_ENGINE__=true;window.__MARINER_THEME__=t;})();
+"""
+
+private func macMiniLocaleBootScript(locale: AppLocale) -> String {
+    """
+    window.__MARINER_LOCALE__={"serverDefault":"\(locale.rawValue)","acceptLanguage":"\(locale.rawValue)","profileLanguage":"\(locale.rawValue)"};
+    """
+}
+
+private let macMiniHomeJSON = """
+{
+  "libraries": [
+    {"id":"movies","name":"Movies","type":"movie","path":"/media/movies","scan_status":"idle","item_count":3},
+    {"id":"shows","name":"Shows","type":"tv","path":"/media/tv","scan_status":"idle","item_count":1}
+  ],
+  "featured": [
+    {"kind":"movie","item":{"id":"featured","library_id":"movies","title":"Beacon","year":2019,"favorited":true}}
+  ],
+  "continue_watching": [
+    {"id":"voyage","library_id":"movies","title":"The Long Voyage","year":2021,"overview":"A quiet crossing.","position_seconds":1500,"duration_seconds":3600,"favorited":false}
+  ],
+  "up_next": [
+    {"id":"ep-2","library_id":"shows","title":"Episode 2","episode_number":2,"season_number":1,"show_title":"Harbor Lights","favorited":false}
+  ],
+  "favorites": [
+    {"id":"favorite","library_id":"movies","title":"Beacon","year":2019,"favorited":true}
+  ],
+  "recently_added": [
+    {"library":{"id":"movies","name":"Movies","type":"movie","path":"/media/movies","scan_status":"idle","item_count":3},"recently_added":[
+      {"kind":"movie","item":{"id":"beacon","library_id":"movies","title":"Beacon","year":2019,"favorited":false}}
+    ]}
+  ]
+}
+"""
+
+private let macMiniPreferencesJSON = """
+{"preferences":[
+  {"key":"onboarding.tour_completed","value":true,"source":"profile","kind":"bool","section":"onboarding","options":[],"hidden":true,"min":null,"max":null},
+  {"key":"playback.resume_behaviour","value":"resume","source":"profile","kind":"enum","section":"playback","options":[],"hidden":false},
+  {"key":"playback.on_finish","value":"stay","source":"profile","kind":"enum","section":"playback","options":[],"hidden":false}
+]}
+"""
+
+private let macMiniOnlineItemJSON = #"{"id":"m1","library_id":"movies","title":"Arrival","year":2016,"duration_seconds":600,"favorited":false}"#
+private let macMiniOnlineTechnicalJSON = #"{"probe_state":"ok","audio_tracks":[],"summary":{"container":"mp4","video_codec":"h264","audio_codec":"aac","duration_seconds":600}}"#
+private let macMiniOnlineStreamURL = URL(string: "http://mariner.mini.test:7797/api/v1/items/m1/stream")!
+
+@MainActor
+private func macMiniRootHandler(
+    log: MacPartyRequestLog,
+    locale: AppLocale
+) -> MacPartyURLProtocol.Handler {
+    { request in
+        log.append(request)
+        let path = request.url?.path ?? ""
+        let method = request.httpMethod ?? "GET"
+        switch (method, path) {
+        case ("GET", "/api/v1/auth/me"):
+            return .init(json: macPartyUserJSON())
+        case ("GET", "/api/v1/theme/boot.js"):
+            return .init(
+                headers: ["Content-Type": "application/javascript"],
+                json: macMiniThemeBootScript
+            )
+        case ("GET", "/api/v1/locale/boot.js"):
+            return .init(
+                headers: ["Content-Type": "application/javascript"],
+                json: macMiniLocaleBootScript(locale: locale)
+            )
+        case ("GET", "/api/v1/home"):
+            return .init(json: macMiniHomeJSON)
+        case ("GET", "/api/v1/parties"):
+            return .init(json: "[]")
+        case ("GET", "/api/v1/me/preferences"):
+            return .init(json: macMiniPreferencesJSON)
+        case ("POST", "/api/v1/auth/logout"):
+            return .init(status: 204)
+        case ("GET", "/api/v1/items/m1"):
+            return .init(json: macMiniOnlineItemJSON)
+        case ("GET", "/api/v1/items/m1/technical-info"):
+            return .init(json: macMiniOnlineTechnicalJSON)
+        case ("GET", "/api/v1/items/m1/playback-state"):
+            return .init(status: 404, json: #"{"code":"not_found","message":"no resume"}"#)
+        case ("GET", "/api/v1/items/m1/markers"):
+            return .init(json: #"{"markers":[],"analysis_status":"completed"}"#)
+        case ("GET", "/api/v1/items/m1/trickplay"):
+            return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+        case ("GET", "/api/v1/items/m1/subtitles"):
+            return .init(json: "[]")
+        case ("GET", "/api/v1/items/m1/next-up"):
+            return .init(status: 204, json: "")
+        default:
+            return .init(
+                status: 404,
+                json: #"{"code":"not_found","message":"Mini fixture has no route"}"#
+            )
+        }
+    }
+}
+
+@MainActor
+private func macMiniRootFixture(
+    locale: AppLocale = .en
+) throws -> (
+    stub: MacPartyStubSession,
+    store: SessionStore,
+    active: SessionStore.Session,
+    app: MacAppModel,
+    log: MacPartyRequestLog
+) {
+    let log = MacPartyRequestLog()
+    let stub = MacPartyStubSession(handler: macMiniRootHandler(log: log, locale: locale))
+    let (store, active) = try macPartyMakeSession(stub: stub)
+    let app = MacAppModel(
+        session: store,
+        theme: ThemeStore(),
+        language: LanguageStore(deviceLanguage: locale.rawValue)
+    )
+    return (stub, store, active, app, log)
+}
+
+@MainActor
+private func macMiniRootView(
+    app: MacAppModel,
+    route: MacPlayerRoute,
+    easyReading: Bool,
+    typeSize: DynamicTypeSize = .large
+) -> AnyView {
+    let resolution = app.language.current
+    return AnyView(
+        MacRootView(playerRoute: route)
+            .environment(app.session)
+            .environment(app.theme)
+            .environment(app.language)
+            .tint(MarinerPalette.accent)
+            .environment(\.locale, Locale(identifier: resolution.locale.rawValue))
+            .environment(
+                \.layoutDirection,
+                resolution.direction == .rtl ? .rightToLeft : .leftToRight
+            )
+            .modifier(MacTypeScaleModifier())
+            .modifier(MacEasyReadingModifier(enabled: easyReading))
+            .marinerThemeContext(app.theme.current)
+            .environment(\.dynamicTypeSize, typeSize)
+            .frame(minWidth: MacWindowMetrics.minWidth, minHeight: MacWindowMetrics.minHeight)
+    )
+}
+
+@MainActor
+private func macMiniHostedView(
+    playback: MacPlayerSession,
+    locale: AppLocale,
+    easyReading: Bool,
+    typeSize: DynamicTypeSize,
+    width: CGFloat,
+    height: CGFloat,
+    onExpand: @escaping () -> Void = {},
+    onClose: @escaping () -> Void = {}
+) -> AnyView {
+    AnyView(
+        VStack(spacing: 0) {
+            Spacer(minLength: 0)
+            MacMiniPlayerView(
+                playback: playback,
+                onExpand: onExpand,
+                onClose: onClose
+            )
+        }
+        .frame(width: width, height: height)
+        .background(MarinerPalette.background)
+        .environment(\.locale, locale.foundationLocale)
+        .environment(
+            \.layoutDirection,
+            locale.direction == .rtl ? .rightToLeft : .leftToRight
+        )
+        .modifier(MacEasyReadingModifier(enabled: easyReading))
+        .marinerThemeContext(.marinerDark)
+        .environment(\.dynamicTypeSize, typeSize)
+    )
+}
+
+// MARK: - Layout policy and session logic
+
+@Suite("Mac mini-player", .serialized, .timeLimit(.minutes(3)))
+@MainActor
+struct MacMiniPlayerTests {
+    @Test("mini-player layout policy stacks for accessibility text and drops optional skips only when narrow")
+    func layoutPolicy() {
+        #expect(!MacMiniPlayerLayout.usesStackedLayout(availableWidth: 760, typeSize: .large))
+        #expect(MacMiniPlayerLayout.usesStackedLayout(availableWidth: 615, typeSize: .large))
+        #expect(MacMiniPlayerLayout.usesStackedLayout(availableWidth: 760, typeSize: .accessibility2))
+        #expect(MacMiniPlayerLayout.usesStackedLayout(availableWidth: nil, typeSize: .accessibility2))
+        #expect(!MacMiniPlayerLayout.usesStackedLayout(availableWidth: nil, typeSize: .large))
+        #expect(MacMiniPlayerLayout.showsSkipControls(availableWidth: 760))
+        #expect(MacMiniPlayerLayout.showsSkipControls(availableWidth: 380))
+        #expect(MacMiniPlayerLayout.showsSkipControls(availableWidth: nil))
+        #expect(!MacMiniPlayerLayout.showsSkipControls(availableWidth: 379))
+        #expect(!MacMiniPlayerLayout.showsSkipControls(availableWidth: 0))
+        #expect(MacMiniPlayerLayout.progressFraction(position: 30, duration: 600) == 0.05)
+        #expect(MacMiniPlayerLayout.progressFraction(position: -5, duration: 600) == 0)
+        #expect(MacMiniPlayerLayout.progressFraction(position: 900, duration: 600) == 1)
+        #expect(MacMiniPlayerLayout.progressFraction(position: 30, duration: 0) == 0)
+        #expect(MacMiniPlayerLayout.progressFraction(position: .nan, duration: 600) == 0)
+        #expect(MacMiniPlayerLayout.progressFraction(position: 30, duration: .infinity) == 0)
+        #expect(MacMiniPlayerLayout.animation(reduceMotion: true, allowsMotion: true) == nil)
+        #expect(MacMiniPlayerLayout.animation(reduceMotion: false, allowsMotion: false) == nil)
+        #expect(MacMiniPlayerLayout.animation(reduceMotion: false, allowsMotion: true) != nil)
+    }
+
+    @Test("one offline playback session survives minimize and expand without restarting and keeps PiP coherent")
+    func offlineSessionSurvivesMinimize() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("mac-mini-offline-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try macPlayerSeedDownload(
+            root: root,
+            downloadID: "d1",
+            mediaItemID: "movie",
+            title: "Arrival Copy",
+            data: Data("offline-copy".utf8)
+        )
+        let downloads = DownloadsStore(directory: root)
+        await downloads.restoreLocalCopies()
+        let copy = try #require(downloads.localPlaybackCopy(for: "movie", downloadID: "d1"))
+
+        let stub = MacPartyStubSession { _ in
+            .init(status: 404, json: #"{"code":"not_found","message":"unused"}"#)
+        }
+        defer { await stub.invalidate() }
+        let (store, active) = try macPartyMakeSession(stub: stub)
+
+        let player = MacPlayerFakePlayer()
+        player.assetDuration = 600
+        let service = MacPlayerFakeService()
+        let model = MacPlayerModel(
+            player: player,
+            serviceOverride: service,
+            systemIntegration: nil
+        )
+        let pip = MacMiniPictureInPictureDriver()
+        let pipController = MacPictureInPictureController(isSupported: true) { _ in pip }
+        let controller = MacPlayerWindowController()
+        let session = MacPlayerSession(
+            request: .offline(itemId: "movie", downloadID: "d1"),
+            windowController: controller,
+            model: model,
+            pictureInPicture: pipController
+        )
+        defer { _ = session.finish() }
+
+        await session.start(
+            session: active,
+            downloads: downloads,
+            sessionStore: store
+        )
+        #expect(model.item?.displayTitle == "Arrival Copy")
+        #expect(model.isOfflinePlayback)
+        #expect(!model.usedOnlineService)
+        #expect(model.engine.sourceKind == .offline)
+        #expect(player.assetDurationRequests == [copy.url])
+        #expect(service.startCalls.isEmpty)
+        #expect(service.savedStates.isEmpty)
+
+        await model.engine.handle(.itemStatus(.readyToPlay, message: nil))
+        await model.engine.handle(.timeControl(.playing))
+        await model.engine.handle(.timeMoved(30))
+        #expect(model.phase == .ready)
+        let installCount = player.installed.count
+        #expect(installCount == 1)
+
+        let layer = AVPlayerLayer()
+        pipController.attach(layer: layer)
+        pipController.pictureInPictureDidStart()
+        #expect(pipController.isActive)
+
+        #expect(session.minimize())
+        #expect(session.mode == .minimized)
+        #expect(!session.minimize())
+        #expect(!model.engine.isTornDown)
+        #expect(player.installed.count == installCount)
+        #expect(pip.stopCalls == 1)
+        #expect(!pipController.isAvailable)
+        #expect(!pipController.isActive)
+
+        await model.skip(by: 10)
+        #expect(player.seekCalls == [40])
+        await model.engine.handle(.timeMoved(40))
+        model.togglePlayback()
+        #expect(player.pauseCalls == 1)
+        #expect(service.startCalls.isEmpty)
+        #expect(service.savedStates.isEmpty)
+
+        #expect(session.expand())
+        #expect(session.mode == .full)
+        #expect(!session.expand())
+        #expect(model.engine.isTornDown == false)
+        #expect(model.position == 40)
+        #expect(player.installed.count == installCount)
+        let secondLayer = AVPlayerLayer()
+        pipController.attach(layer: secondLayer)
+        #expect(pipController.isAvailable)
+        pipController.toggle()
+        #expect(pip.startCalls == 1)
+        pipController.pictureInPictureDidStart()
+        #expect(pipController.isActive)
+
+        let notification = MacMiniNotificationBox()
+        let token = NotificationCenter.default.addObserver(
+            forName: .homeFeedDidChange,
+            object: nil,
+            queue: nil
+        ) { _ in
+            notification.increment()
+        }
+        defer { NotificationCenter.default.removeObserver(token) }
+
+        let finish = session.finish()
+        await finish?.value
+        #expect(model.engine.isTornDown)
+        #expect(pipController.isAvailable == false)
+        #expect(pip.stopCalls == 2)
+        #expect(service.savedStates.isEmpty)
+        #expect(notification.value == 0)
+        #expect(downloads.localResume(for: copy)?.positionSeconds == 40)
+        #expect(session.finish() == nil)
+        #expect(!session.minimize())
+        #expect(!session.expand())
+    }
+
+    @Test("online session posts the home feed refresh once on close, not on minimize, and keeps Now Playing")
+    func onlineSessionCloseNotificationAndNowPlaying() async throws {
+        let log = MacPlayerRequestLog()
+        let stub = MacPlayerStubSession { request in
+            log.append(request)
+            let path = request.url?.path ?? ""
+            let method = request.httpMethod ?? "GET"
+            switch (method, path) {
+            case ("GET", "/api/v1/items/m1"):
+                return .init(json: macMiniOnlineItemJSON)
+            case ("GET", "/api/v1/items/m1/technical-info"):
+                return .init(json: macMiniOnlineTechnicalJSON)
+            case ("GET", "/api/v1/items/m1/playback-state"):
+                return .init(status: 404, json: #"{"code":"not_found","message":"no resume"}"#)
+            case ("GET", "/api/v1/me/preferences"):
+                return .init(json: macMiniPreferencesJSON)
+            case ("GET", "/api/v1/items/m1/markers"):
+                return .init(json: #"{"markers":[],"analysis_status":"completed"}"#)
+            case ("GET", "/api/v1/items/m1/trickplay"):
+                return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+            case ("GET", "/api/v1/items/m1/subtitles"):
+                return .init(json: "[]")
+            case ("GET", "/api/v1/items/m1/next-up"):
+                return .init(status: 204, json: "")
+            default:
+                return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+            }
+        }
+        defer { await stub.invalidate() }
+        let baseURL = try #require(URL(string: "http://mariner.mini.test:7797"))
+        let persistence = InMemorySessionPersistence(
+            initial: PersistedSession(
+                serverURL: baseURL,
+                token: "viewer-token",
+                deviceToken: "viewer-device",
+                user: macPartyUser()
+            )
+        )
+        let store = MacSyntheticSessionFactory.makeStore(
+            persistence: persistence,
+            session: stub.session,
+            userAgent: "MarinerMacMiniTests/1.0"
+        )
+        let active = try #require(store.currentSession)
+
+        let player = MacPlayerFakePlayer()
+        player.assetDuration = 600
+        let service = MacPlayerFakeService()
+        service.streamURLResult = macMiniOnlineStreamURL
+        service.headers = ["Authorization": "Bearer viewer-token"]
+        let integration = MacPlayerSystemIntegration()
+        let model = MacPlayerModel(
+            player: player,
+            serviceOverride: service,
+            systemIntegration: integration
+        )
+        let controller = MacPlayerWindowController()
+        let session = MacPlayerSession(
+            request: .online(macMiniItem),
+            windowController: controller,
+            model: model,
+            pictureInPicture: MacPictureInPictureController(isSupported: false)
+        )
+        defer {
+            _ = session.finish()
+            integration.stop()
+        }
+        await session.start(session: active, downloads: nil, sessionStore: store)
+        #expect(model.item?.displayTitle == "Arrival")
+        #expect(model.plan?.mode == .direct)
+        #expect(model.usedOnlineService)
+        await model.engine.handle(.itemStatus(.readyToPlay, message: nil))
+        await model.engine.handle(.timeControl(.playing))
+        await model.engine.handle(.timeMoved(30))
+        #expect(integration.isRunning)
+        #expect(MPNowPlayingInfoCenter.default().nowPlayingInfo?[MPMediaItemPropertyTitle] as? String == "Arrival")
+
+        let notification = MacMiniNotificationBox()
+        let token = NotificationCenter.default.addObserver(
+            forName: .homeFeedDidChange,
+            object: nil,
+            queue: nil
+        ) { _ in
+            notification.increment()
+        }
+        defer { NotificationCenter.default.removeObserver(token) }
+
+        #expect(session.minimize())
+        #expect(integration.isRunning)
+        #expect(model.systemIntegration?.isRunning == true)
+        await model.engine.handle(.timeMoved(45))
+        #expect(model.position == 45)
+        #expect(integration.isRunning)
+        #expect(MPNowPlayingInfoCenter.default().nowPlayingInfo?[MPNowPlayingInfoPropertyElapsedPlaybackTime] as? Double == 45)
+        #expect(notification.value == 0)
+
+        let finish = session.finish()
+        await finish?.value
+        #expect(model.engine.isTornDown)
+        #expect(!integration.isRunning)
+        #expect(notification.value == 1)
+        #expect(session.finish() == nil)
+        #expect(notification.value == 1)
+        #expect(log.count(path: "/api/v1/items/m1") == 1)
+    }
+
+    @Test("route minimize restores window chrome and focus, expand reclaims them and replacement tears down the old session")
+    func routeWindowFocusAndReplacement() async throws {
+        let window = NSWindow(
+            contentRect: NSRect(x: -20000, y: -20000, width: 640, height: 360),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.alphaValue = 0
+        let container = NSView(frame: NSRect(x: 0, y: 0, width: 640, height: 360))
+        let initial = MacMiniFocusView(frame: NSRect(x: 0, y: 0, width: 100, height: 100))
+        let other = MacMiniFocusView(frame: NSRect(x: 100, y: 0, width: 100, height: 100))
+        container.addSubview(initial)
+        container.addSubview(other)
+        window.contentView = container
+        let toolbar = NSToolbar(identifier: "mac-mini-route-test")
+        window.toolbar = toolbar
+        toolbar.isVisible = true
+        window.titleVisibility = .visible
+        window.titlebarAppearsTransparent = false
+        let originalBackground = NSColor(MarinerPalette.background)
+        window.backgroundColor = originalBackground
+        window.collectionBehavior = []
+        window.orderFrontRegardless()
+        defer { window.close() }
+        #expect(window.makeFirstResponder(initial))
+
+        let first = await macMiniPreloadedModel()
+        let second = await macMiniPreloadedModel(item: macMiniPlaybackBundle, position: 12)
+        let queue = MacMiniSessionQueue(
+            inputs: [
+                .init(
+                    model: first.model,
+                    pictureInPicture: MacPictureInPictureController(isSupported: false)
+                ),
+                .init(
+                    model: second.model,
+                    pictureInPicture: MacPictureInPictureController(isSupported: false)
+                ),
+            ]
+        )
+        let route = MacPlayerRoute { request, controller, sessionID in
+            queue.build(request: request, windowController: controller, sessionID: sessionID)
+        }
+        route.play(macMiniItem)
+        let presentation = try #require(route.presentation)
+        #expect(presentation.mode == .full)
+        presentation.windowController.attach(window: window)
+        #expect(!toolbar.isVisible)
+        #expect(window.collectionBehavior.contains(.fullScreenPrimary))
+        #expect(window.makeFirstResponder(other))
+
+        route.minimize()
+        #expect(route.isMinimized)
+        #expect(presentation.mode == .minimized)
+        #expect(toolbar.isVisible)
+        #expect(window.titleVisibility == .visible)
+        #expect(!window.titlebarAppearsTransparent)
+        #expect(window.backgroundColor?.isEqual(originalBackground) == true)
+        #expect(window.collectionBehavior == [])
+        #expect(window.firstResponder === initial)
+
+        route.expand()
+        #expect(route.isFullPresentation)
+        #expect(presentation.mode == .full)
+        #expect(!toolbar.isVisible)
+        #expect(window.collectionBehavior.contains(.fullScreenPrimary))
+        #expect(window.makeFirstResponder(other))
+
+        route.dismiss()
+        #expect(route.presentation == nil)
+        #expect(toolbar.isVisible)
+        #expect(window.collectionBehavior == [])
+        #expect(window.firstResponder === initial)
+        #expect(first.model.engine.isTornDown)
+
+        route.play(macMiniItem)
+        let activeFirst = try #require(route.presentation)
+        activeFirst.windowController.attach(window: window)
+        #expect(!toolbar.isVisible)
+        route.minimize()
+        #expect(route.isMinimized)
+        #expect(toolbar.isVisible)
+
+        // Launching another play from the shell while minimized replaces the
+        // old session cleanly with one full presentation.
+        route.play(macMiniPlaybackBundle)
+        let replacement = try #require(route.presentation)
+        #expect(replacement !== activeFirst)
+        #expect(replacement.id != activeFirst.id)
+        #expect(replacement.mode == .full)
+        #expect(activeFirst.model.engine.isTornDown)
+        #expect(replacement.model.engine.isTornDown == false)
+        #expect(queue.sessions.count == 3)
+        replacement.windowController.attach(window: window)
+        #expect(!toolbar.isVisible)
+        route.reset()
+        #expect(route.presentation == nil)
+        #expect(toolbar.isVisible)
+        #expect(replacement.model.engine.isTornDown)
+    }
+
+    @Test("window close while minimized notifies the route and tears down the session")
+    func windowCloseWhileMinimized() async throws {
+        let window = NSWindow(
+            contentRect: NSRect(x: -20000, y: -20000, width: 480, height: 280),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.alphaValue = 0
+        window.orderFrontRegardless()
+        let prepared = await macMiniPreloadedModel()
+        let queue = MacMiniSessionQueue(
+            inputs: [
+                .init(
+                    model: prepared.model,
+                    pictureInPicture: MacPictureInPictureController(isSupported: false)
+                ),
+            ]
+        )
+        let route = MacPlayerRoute { request, controller, sessionID in
+            queue.build(request: request, windowController: controller, sessionID: sessionID)
+        }
+        route.play(macMiniItem)
+        let presentation = try #require(route.presentation)
+        presentation.windowController.attach(window: window)
+        route.minimize()
+        #expect(route.isMinimized)
+        #expect(!prepared.model.engine.isTornDown)
+
+        window.close()
+        try await macPlayerWait("window close tears down minimized session") {
+            route.presentation == nil && prepared.model.engine.isTornDown
+        }
+        #expect(route.presentation == nil)
+        #expect(prepared.model.engine.isTornDown)
+    }
+
+    @Test("suspended full-player window controller ignores shortcuts until expanded again")
+    func suspendedControllerIgnoresShortcuts() async throws {
+        let window = NSWindow(
+            contentRect: NSRect(x: -20000, y: -20000, width: 420, height: 240),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.alphaValue = 0
+        window.orderFrontRegardless()
+        defer { window.close() }
+        let controller = MacPlayerWindowController()
+        controller.attach(window: window)
+        var actions: [MacPlayerShortcut] = []
+        controller.installKeyMonitor { actions.append($0) }
+        let space = try #require(
+            NSEvent.keyEvent(
+                with: .keyDown,
+                location: .zero,
+                modifierFlags: [],
+                timestamp: 1,
+                windowNumber: window.windowNumber,
+                context: nil,
+                characters: " ",
+                charactersIgnoringModifiers: " ",
+                isARepeat: false,
+                keyCode: 49
+            )
+        )
+        #expect(controller.handleKeyEvent(space) == nil)
+        #expect(actions == [.togglePlayback])
+
+        controller.suspendFullPresentation()
+        #expect(controller.handleKeyEvent(space) === space)
+        #expect(actions == [.togglePlayback])
+
+        controller.resumeFullPresentation()
+        controller.installKeyMonitor { actions.append($0) }
+        #expect(controller.handleKeyEvent(space) == nil)
+        #expect(actions == [.togglePlayback, .togglePlayback])
+        controller.finish()
+    }
+
+    // MARK: Hosted mini-player
+
+    @Test("mini-player exposes title, context, times, one progress bar, 44pt controls and transport actions")
+    func hostedMiniPlayerControls() async throws {
+        let prepared = await macMiniPreloadedModel()
+        defer { prepared.model.tearDown() }
+        let session = MacPlayerSession(
+            request: .online(macMiniItem),
+            windowController: MacPlayerWindowController(),
+            model: prepared.model,
+            pictureInPicture: MacPictureInPictureController(isSupported: false)
+        )
+        let counter = MacMiniCounter()
+        let host = MacPartyHost(
+            root: macMiniHostedView(
+                playback: session,
+                locale: .en,
+                easyReading: false,
+                typeSize: .large,
+                width: 760,
+                height: 150,
+                onExpand: { counter.expand += 1 },
+                onClose: { counter.close += 1 }
+            ),
+            size: CGSize(width: 760, height: 150)
+        )
+        defer { host.tearDown() }
+        let strings = AppStrings.forLocale(.en)
+        let hasAX = try await macMiniWaitForAX(host, "mini-player ready controls visible") { snapshot in
+            snapshot.contains("Arrival")
+                && snapshot.contains("2016")
+                && snapshot.contains("0:30")
+                && snapshot.contains("10:00")
+                && snapshot.strings.contains(strings.player.playbackProgress)
+        }
+        try await host.settle()
+        let bitmap = try host.bitmap()
+        macMiniAssertBitmap(bitmap, width: 760, height: 150)
+        guard hasAX else { return }
+
+        let snapshot = host.accessibilitySnapshot()
+        #expect(snapshot.strings.filter { $0 == strings.player.playbackProgress }.count == 1)
+        #expect(snapshot.contains(strings.player.goBack10))
+        #expect(snapshot.contains(strings.player.goForward10))
+        #expect(snapshot.contains(strings.common.pause))
+        #expect(snapshot.contains(strings.player.expandPlayer))
+        #expect(snapshot.contains(strings.player.closePlayer))
+        #expect(!snapshot.contains(strings.player.enterFullScreen))
+        #expect(!snapshot.contains(strings.player.exitFullScreen))
+
+        let bar = try #require(host.frame(identifier: MacMiniPlayerLayout.barIdentifier))
+        let progress = try #require(host.frame(identifier: MacMiniPlayerLayout.progressIdentifier))
+        #expect(abs(bar.width - 760) <= 2)
+        #expect(bar.height > 44 && bar.height < 130)
+        #expect(progress.width > 700)
+        #expect(progress.height > 0 && progress.height <= 8)
+        for label in [
+            strings.player.goBack10,
+            strings.common.pause,
+            strings.player.goForward10,
+            strings.player.expandPlayer,
+            strings.player.closePlayer,
+        ] {
+            let frame = try #require(host.frame(label: label), "missing \(label)")
+            #expect(frame.width >= 44, "\(label) width \(frame.width)")
+            #expect(frame.height >= 44, "\(label) height \(frame.height)")
+        }
+        let back = try #require(host.frame(label: strings.player.goBack10))
+        let pause = try #require(host.frame(label: strings.common.pause))
+        let forward = try #require(host.frame(label: strings.player.goForward10))
+        #expect(back.midX < pause.midX && pause.midX < forward.midX)
+
+        #expect(host.press(label: strings.common.pause))
+        try await macPlayerWait("pause transport reaches the player") {
+            prepared.player.pauseCalls == 1
+        }
+        await prepared.model.engine.handle(.timeControl(.paused))
+        try await macPartyWait("mini-player reflects paused state") {
+            host.accessibilitySnapshot().contains(strings.common.play)
+        }
+        #expect(host.press(label: strings.common.play))
+        try await macPlayerWait("play transport reaches the player") {
+            prepared.player.playCalls == 1
+        }
+        await prepared.model.engine.handle(.timeControl(.playing))
+
+        #expect(host.press(label: strings.player.goBack10))
+        try await macPlayerWait("skip back seeks ten seconds") {
+            prepared.player.seekCalls.contains(20)
+        }
+        #expect(host.press(label: strings.player.goForward10))
+        try await macPlayerWait("skip forward seeks ten seconds ahead of current position") {
+            prepared.player.seekCalls.contains(30)
+        }
+        #expect(host.press(label: strings.player.expandPlayer))
+        #expect(counter.expand == 1)
+        #expect(host.press(label: strings.player.closePlayer))
+        #expect(counter.close == 1)
+    }
+
+    @Test("mini-player mirrors Arabic RTL and stays usable with Easy Reading accessibility text")
+    func hostedMiniPlayerArabicRTL() async throws {
+        let prepared = await macMiniPreloadedModel()
+        defer { prepared.model.tearDown() }
+        let session = MacPlayerSession(
+            request: .online(macMiniItem),
+            windowController: MacPlayerWindowController(),
+            model: prepared.model,
+            pictureInPicture: MacPictureInPictureController(isSupported: false)
+        )
+        let host = MacPartyHost(
+            root: macMiniHostedView(
+                playback: session,
+                locale: .ar,
+                easyReading: true,
+                typeSize: .accessibility2,
+                width: 760,
+                height: 260
+            ),
+            size: CGSize(width: 760, height: 260)
+        )
+        defer { host.tearDown() }
+        let strings = AppStrings.forLocale(.ar)
+        let context = macMiniItem.contextLabel(locale: Locale(identifier: AppLocale.ar.rawValue))
+        let hasAX = try await macMiniWaitForAX(host, "Arabic mini-player visible") { snapshot in
+            snapshot.contains("Arrival")
+                && (context.map { snapshot.contains($0) } ?? true)
+                && snapshot.strings.contains(strings.player.playbackProgress)
+        }
+        try await host.settle()
+        let bitmap = try host.bitmap()
+        macMiniAssertBitmap(bitmap, width: 760, height: 260)
+        guard hasAX else { return }
+
+        let snapshot = host.accessibilitySnapshot()
+        #expect(snapshot.contains(strings.player.goBack10))
+        #expect(snapshot.contains(strings.player.goForward10))
+        #expect(snapshot.contains(strings.common.pause))
+        #expect(snapshot.contains(strings.player.expandPlayer))
+        #expect(snapshot.contains(strings.player.closePlayer))
+        #expect(!snapshot.contains(strings.player.enterFullScreen))
+        #expect(!snapshot.contains(strings.player.exitFullScreen))
+        #expect(snapshot.strings.filter { $0 == strings.player.playbackProgress }.count == 1)
+
+        let window = try #require(host.windowAXFrame())
+        let bar = try #require(host.frame(identifier: MacMiniPlayerLayout.barIdentifier))
+        #expect(abs(bar.width - window.width) <= 2)
+        #expect(bar.maxY <= window.maxY + 1)
+        let back = try #require(host.frame(label: strings.player.goBack10))
+        let pause = try #require(host.frame(label: strings.common.pause))
+        let forward = try #require(host.frame(label: strings.player.goForward10))
+        #expect(back.midX > pause.midX && pause.midX > forward.midX)
+        for label in [
+            strings.player.goBack10,
+            strings.common.pause,
+            strings.player.goForward10,
+            strings.player.expandPlayer,
+            strings.player.closePlayer,
+        ] {
+            let frame = try #require(host.frame(label: label), "missing \(label)")
+            #expect(frame.width >= 44, "\(label) width \(frame.width)")
+            #expect(frame.height >= 44, "\(label) height \(frame.height)")
+        }
+    }
+
+    @Test("narrow mini-player drops optional skip controls while keeping transport, expand and close")
+    func hostedMiniPlayerNarrowLayout() async throws {
+        let prepared = await macMiniPreloadedModel()
+        defer { prepared.model.tearDown() }
+        let session = MacPlayerSession(
+            request: .online(macMiniItem),
+            windowController: MacPlayerWindowController(),
+            model: prepared.model,
+            pictureInPicture: MacPictureInPictureController(isSupported: false)
+        )
+        let host = MacPartyHost(
+            root: macMiniHostedView(
+                playback: session,
+                locale: .en,
+                easyReading: false,
+                typeSize: .large,
+                width: 340,
+                height: 180
+            ),
+            size: CGSize(width: 340, height: 180)
+        )
+        defer { host.tearDown() }
+        let strings = AppStrings.forLocale(.en)
+        let hasAX = try await macMiniWaitForAX(host, "narrow mini-player hides optional skips") { snapshot in
+            snapshot.contains("Arrival")
+                && snapshot.contains(strings.common.pause)
+                && !snapshot.contains(strings.player.goBack10)
+                && !snapshot.contains(strings.player.goForward10)
+        }
+        try await host.settle()
+        let bitmap = try host.bitmap()
+        macMiniAssertBitmap(bitmap, width: 340, height: 180)
+        guard hasAX else { return }
+        let snapshot = host.accessibilitySnapshot()
+        #expect(snapshot.contains(strings.player.expandPlayer))
+        #expect(snapshot.contains(strings.player.closePlayer))
+        #expect(snapshot.strings.filter { $0 == strings.player.playbackProgress }.count == 1)
+    }
+
+    @Test("mini-player shows honest loading and failure states without fake transport")
+    func hostedMiniPlayerLoadingAndFailure() async throws {
+        let player = MacPlayerFakePlayer()
+        let model = MacPlayerModel(
+            player: player,
+            serviceOverride: MacPlayerFakeService(),
+            systemIntegration: nil
+        )
+        defer { model.tearDown() }
+        let session = MacPlayerSession(
+            request: .online(macMiniItem),
+            windowController: MacPlayerWindowController(),
+            model: model,
+            pictureInPicture: MacPictureInPictureController(isSupported: false)
+        )
+        let loadingHost = MacPartyHost(
+            root: macMiniHostedView(
+                playback: session,
+                locale: .en,
+                easyReading: false,
+                typeSize: .large,
+                width: 760,
+                height: 150
+            ),
+            size: CGSize(width: 760, height: 150)
+        )
+        defer { loadingHost.tearDown() }
+        let strings = AppStrings.forLocale(.en)
+        let loadingAX = try await macMiniWaitForAX(loadingHost, "loading mini-player visible") { snapshot in
+            snapshot.contains("Arrival")
+                && snapshot.contains(strings.player.preparingAccessibility)
+                && snapshot.contains(strings.player.expandPlayer)
+                && snapshot.contains(strings.player.closePlayer)
+        }
+        try await loadingHost.settle()
+        let loadingBitmap = try loadingHost.bitmap()
+        macMiniAssertBitmap(loadingBitmap, width: 760, height: 150)
+        if loadingAX {
+            #expect(loadingHost.isEnabled(label: strings.player.goBack10) == false)
+            #expect(!loadingHost.accessibilitySnapshot().contains(strings.player.enterFullScreen))
+        }
+
+        await model.loadOffline(
+            item: macMiniItem,
+            localURL: URL(fileURLWithPath: "/dev/null")
+        )
+        await model.engine.handle(.itemStatus(.failed, message: "decode failed"))
+        if loadingAX {
+            try await macPartyWait("failed mini-player visible") {
+                let snapshot = loadingHost.accessibilitySnapshot()
+                return snapshot.contains("decode failed")
+                    && snapshot.contains(strings.player.couldNotPlay)
+                    && snapshot.contains(strings.player.expandPlayer)
+                    && snapshot.contains(strings.player.closePlayer)
+            }
+        } else {
+            try await loadingHost.settle()
+            let failureBitmap = try loadingHost.bitmap()
+            macMiniAssertBitmap(failureBitmap, width: 760, height: 150)
+            #expect(failureBitmap.png != loadingBitmap.png)
+        }
+    }
+
+    @Test("mini-player renders localized, responsive and stateful variants distinctly")
+    func miniPlayerRenderingMatrix() async throws {
+        let prepared = await macMiniPreloadedModel()
+        defer { prepared.model.tearDown() }
+        let session = MacPlayerSession(
+            request: .online(macMiniItem),
+            windowController: MacPlayerWindowController(),
+            model: prepared.model,
+            pictureInPicture: MacPictureInPictureController(isSupported: false)
+        )
+        func render(
+            locale: AppLocale,
+            easyReading: Bool,
+            typeSize: DynamicTypeSize,
+            width: CGFloat,
+            height: CGFloat
+        ) async throws -> MacPartyBitmap {
+            let host = MacPartyHost(
+                root: macMiniHostedView(
+                    playback: session,
+                    locale: locale,
+                    easyReading: easyReading,
+                    typeSize: typeSize,
+                    width: width,
+                    height: height
+                ),
+                size: CGSize(width: width, height: height)
+            )
+            defer { host.tearDown() }
+            try await host.settle()
+            return try host.bitmap()
+        }
+        let english = try await render(
+            locale: .en,
+            easyReading: false,
+            typeSize: .large,
+            width: 760,
+            height: 150
+        )
+        let arabic = try await render(
+            locale: .ar,
+            easyReading: true,
+            typeSize: .accessibility2,
+            width: 760,
+            height: 260
+        )
+        let narrow = try await render(
+            locale: .en,
+            easyReading: false,
+            typeSize: .large,
+            width: 340,
+            height: 180
+        )
+        macMiniAssertBitmap(english, width: 760, height: 150)
+        macMiniAssertBitmap(arabic, width: 760, height: 260)
+        macMiniAssertBitmap(narrow, width: 340, height: 180)
+        #expect(english.png != arabic.png)
+        #expect(english.png != narrow.png)
+    }
+
+    // MARK: Root integration
+
+    @Test("full player minimizes to the shell mini-player, keeps the session, browsing works and expand returns without restarting")
+    func rootMinimizeExpandAndBrowse() async throws {
+        let fixture = try macMiniRootFixture()
+        defer { Task { await fixture.stub.invalidate() } }
+        let prepared = await macMiniPreloadedModel()
+        let queue = MacMiniSessionQueue(
+            inputs: [
+                .init(
+                    model: prepared.model,
+                    pictureInPicture: macMiniPiPController().controller
+                ),
+            ]
+        )
+        let route = MacPlayerRoute { request, controller, sessionID in
+            queue.build(request: request, windowController: controller, sessionID: sessionID)
+        }
+        route.play(macMiniItem)
+        let presentation = try #require(route.presentation)
+        let app = fixture.app
+        let host = MacPartyHost(
+            root: macMiniRootView(app: app, route: route, easyReading: false),
+            size: CGSize(width: 1280, height: 820)
+        )
+        defer {
+            route.reset()
+            host.tearDown()
+        }
+        let strings = AppStrings.forLocale(.en)
+        let fullAX = try await macMiniWaitForAX(host, "full player overlay visible") { snapshot in
+            snapshot.contains("Arrival")
+                && snapshot.contains(strings.player.minimizePlayer)
+                && snapshot.contains(strings.player.mute)
+        }
+        try await macPartyWait("full root loaded home, theme and locale") {
+            fixture.log.count(path: "/api/v1/home") == 1
+                && app.theme.isBootSettled
+                && app.language.current.locale == .en
+        }
+        try await host.settle()
+        let fullBitmap = try host.bitmap()
+        macMiniAssertBitmap(fullBitmap, width: 1280, height: 820, minimumColors: 8)
+        #expect(route.isFullPresentation)
+        let installsBefore = prepared.player.installed.count
+        #expect(installsBefore == 1)
+        let clearsBefore = prepared.player.clearCalls
+        if fullAX {
+            let fullSnapshot = host.accessibilitySnapshot()
+            #expect(fullSnapshot.contains(strings.player.enterFullScreen))
+            #expect(fullSnapshot.contains(strings.player.goBack10))
+            #expect(!fullSnapshot.contains(strings.player.expandPlayer))
+            #expect(host.press(label: strings.player.minimizePlayer))
+            try await macPartyWait("minimized mini-player and shell visible") {
+                route.isMinimized
+                    && host.accessibilitySnapshot().contains(strings.player.expandPlayer)
+                    && host.accessibilitySnapshot().contains(strings.player.closePlayer)
+            }
+        } else {
+            route.minimize()
+            try await host.settle()
+        }
+        try await host.settle()
+        #expect(route.isMinimized)
+        #expect(route.presentation === presentation)
+        #expect(presentation.mode == .minimized)
+        #expect(prepared.model.engine.isTornDown == false)
+        #expect(prepared.model.phase == .ready)
+        #expect(prepared.model.position == 30)
+        #expect(prepared.player.installed.count == installsBefore)
+        #expect(prepared.player.clearCalls == clearsBefore)
+        let miniBitmap = try host.bitmap()
+        macMiniAssertBitmap(miniBitmap, width: 1280, height: 820, minimumColors: 8)
+        #expect(miniBitmap.png != fullBitmap.png)
+        try await macPartyWait("shell home loaded while minimized") {
+            host.accessibilitySnapshot().contains(strings.welcome("Ada"))
+                || macMiniScreenLocked
+        }
+        if fullAX {
+            let miniSnapshot = host.accessibilitySnapshot()
+            #expect(miniSnapshot.contains("Arrival"))
+            #expect(miniSnapshot.contains("2016"))
+            #expect(miniSnapshot.contains("0:30"))
+            #expect(miniSnapshot.contains("10:00"))
+            #expect(miniSnapshot.contains(strings.player.expandPlayer))
+            #expect(miniSnapshot.contains(strings.common.pause))
+            #expect(!miniSnapshot.contains(strings.player.enterFullScreen))
+            #expect(!miniSnapshot.contains(strings.player.exitFullScreen))
+            #expect(!miniSnapshot.contains(strings.player.minimizePlayer))
+            #expect(!miniSnapshot.contains(strings.player.mute))
+            #expect(miniSnapshot.contains(strings.welcome("Ada")))
+            #expect(miniSnapshot.contains(strings.tabs.home))
+            #expect(miniSnapshot.contains(strings.libraries.title))
+
+            #expect(host.press(label: strings.libraries.title))
+            try await macPartyWait("sidebar navigation works with mini-player visible") {
+                let snapshot = host.accessibilitySnapshot()
+                return snapshot.contains(strings.libraries.title)
+                    && snapshot.contains(strings.player.expandPlayer)
+                    && !snapshot.contains(strings.welcome("Ada"))
+            }
+            try await host.settle()
+            let bar = try #require(host.frame(identifier: MacMiniPlayerLayout.barIdentifier))
+            let window = try #require(host.windowAXFrame())
+            #expect(bar.maxY <= window.maxY + 1)
+            #expect(bar.minY > window.minY)
+            if let homeFrame = host.frame(label: strings.tabs.home) {
+                #expect(homeFrame.maxY <= bar.minY + 1)
+            }
+            #expect(host.press(label: strings.tabs.home))
+            try await macPartyWait("Home destination returns while mini-player persists") {
+                let snapshot = host.accessibilitySnapshot()
+                return snapshot.contains(strings.welcome("Ada"))
+                    && snapshot.contains(strings.player.expandPlayer)
+            }
+            #expect(host.press(label: strings.player.expandPlayer))
+            try await macPartyWait("full overlay returns") {
+                route.isFullPresentation
+                    && host.accessibilitySnapshot().contains(strings.player.minimizePlayer)
+            }
+        } else {
+            route.expand()
+            try await host.settle()
+        }
+        try await host.settle()
+        #expect(route.isFullPresentation)
+        #expect(route.presentation === presentation)
+        #expect(presentation.mode == .full)
+        #expect(prepared.model.engine.isTornDown == false)
+        #expect(prepared.model.phase == .ready)
+        #expect(prepared.model.position == 30)
+        #expect(prepared.player.installed.count == installsBefore)
+        let expandedBitmap = try host.bitmap()
+        macMiniAssertBitmap(expandedBitmap, width: 1280, height: 820, minimumColors: 8)
+        if fullAX {
+            let expandedSnapshot = host.accessibilitySnapshot()
+            #expect(expandedSnapshot.contains(strings.player.enterFullScreen))
+            #expect(expandedSnapshot.contains(strings.player.minimizePlayer))
+            #expect(!expandedSnapshot.contains(strings.player.expandPlayer))
+            #expect(!expandedSnapshot.contains(strings.welcome("Ada")))
+            #expect(host.press(label: strings.player.closePlayer))
+        } else {
+            route.dismiss()
+        }
+        try await macPartyWait("full close ends session and reveals shell") {
+            route.presentation == nil && prepared.model.engine.isTornDown
+        }
+        try await host.settle()
+        if fullAX {
+            #expect(host.accessibilitySnapshot().contains(strings.welcome("Ada")))
+            #expect(!host.accessibilitySnapshot().contains(strings.player.expandPlayer))
+        }
+    }
+
+    @Test("mini-player close ends playback, hides the bar and keeps the shell usable")
+    func rootMiniClose() async throws {
+        let fixture = try macMiniRootFixture()
+        defer { Task { await fixture.stub.invalidate() } }
+        let prepared = await macMiniPreloadedModel()
+        let queue = MacMiniSessionQueue(
+            inputs: [
+                .init(
+                    model: prepared.model,
+                    pictureInPicture: MacPictureInPictureController(isSupported: false)
+                ),
+            ]
+        )
+        let route = MacPlayerRoute { request, controller, sessionID in
+            queue.build(request: request, windowController: controller, sessionID: sessionID)
+        }
+        route.play(macMiniItem)
+        route.minimize()
+        let host = MacPartyHost(
+            root: macMiniRootView(app: fixture.app, route: route, easyReading: false),
+            size: CGSize(width: 760, height: 520)
+        )
+        defer {
+            route.reset()
+            host.tearDown()
+        }
+        let strings = AppStrings.forLocale(.en)
+        let hasAX = try await macMiniWaitForAX(host, "minimized root ready") {
+            $0.contains(strings.player.closePlayer) && $0.contains(strings.welcome("Ada"))
+        }
+        try await macPartyWait("mini root loaded home and theme") {
+            fixture.log.count(path: "/api/v1/home") == 1 && fixture.app.theme.isBootSettled
+        }
+        try await host.settle()
+        let minimizedBitmap = try host.bitmap()
+        macMiniAssertBitmap(minimizedBitmap, width: 760, height: 520, minimumColors: 8)
+        if hasAX {
+            let closeFrame = try #require(host.frame(label: strings.player.closePlayer))
+            let pauseFrame = try #require(host.frame(label: strings.common.pause))
+            #expect(closeFrame.width >= 44 && closeFrame.height >= 44)
+            #expect(pauseFrame.width >= 44 && pauseFrame.height >= 44)
+            #expect(host.press(label: strings.player.closePlayer))
+        } else {
+            route.dismiss()
+        }
+        try await macPartyWait("mini close ends session and hides bar") {
+            route.presentation == nil && prepared.model.engine.isTornDown
+        }
+        try await host.settle()
+        let shellBitmap = try host.bitmap()
+        macMiniAssertBitmap(shellBitmap, width: 760, height: 520, minimumColors: 8)
+        #expect(shellBitmap.png != minimizedBitmap.png)
+        if hasAX {
+            #expect(!host.accessibilitySnapshot().contains(strings.player.expandPlayer))
+            #expect(host.accessibilitySnapshot().contains(strings.welcome("Ada")))
+        }
+    }
+
+    @Test("auth expiry and sign-out while minimized tear down the session and hide the mini-player")
+    func rootAuthExpiryAndSignOut() async throws {
+        for mode in ["expire", "signOut"] {
+            let fixture = try macMiniRootFixture()
+            let prepared = await macMiniPreloadedModel()
+            let queue = MacMiniSessionQueue(
+                inputs: [
+                    .init(
+                        model: prepared.model,
+                        pictureInPicture: MacPictureInPictureController(isSupported: false)
+                    ),
+                ]
+            )
+            let route = MacPlayerRoute { request, controller, sessionID in
+                queue.build(request: request, windowController: controller, sessionID: sessionID)
+            }
+            route.play(macMiniItem)
+            route.minimize()
+            let host = MacPartyHost(
+                root: macMiniRootView(app: fixture.app, route: route, easyReading: false),
+                size: CGSize(width: 760, height: 520)
+            )
+            defer {
+                route.reset()
+                host.tearDown()
+                Task { await fixture.stub.invalidate() }
+            }
+            let strings = AppStrings.forLocale(.en)
+            let readyAX = try await macMiniWaitForAX(host, "\(mode) minimized root ready") {
+                $0.contains(strings.player.expandPlayer) && $0.contains(strings.welcome("Ada"))
+            }
+            try await macPartyWait("\(mode) root data loaded") {
+                fixture.log.count(path: "/api/v1/home") == 1 && fixture.app.theme.isBootSettled
+            }
+            try await host.settle()
+            let before = try host.bitmap()
+            macMiniAssertBitmap(before, width: 760, height: 520, minimumColors: 8)
+            if mode == "expire" {
+                prepared.model.markAuthExpired()
+            } else {
+                fixture.store.signOut()
+            }
+            try await macPartyWait("\(mode) tears down and hides mini-player") {
+                route.presentation == nil
+                    && prepared.model.engine.isTornDown
+                    && fixture.store.currentSession == nil
+            }
+            try await host.settle()
+            let after = try host.bitmap()
+            macMiniAssertBitmap(after, width: 760, height: 520, minimumColors: 8)
+            #expect(after.png != before.png)
+            if readyAX {
+                try await macPartyWait("\(mode) returns to sign-in") {
+                    !host.accessibilitySnapshot().contains(strings.player.expandPlayer)
+                        && host.accessibilitySnapshot().contains(strings.login.connect)
+                }
+            }
+        }
+    }
+
+    @Test("app termination tears down and hides an active mini-player")
+    func rootTermination() async throws {
+        let fixture = try macMiniRootFixture()
+        defer { Task { await fixture.stub.invalidate() } }
+        let prepared = await macMiniPreloadedModel()
+        let queue = MacMiniSessionQueue(
+            inputs: [
+                .init(
+                    model: prepared.model,
+                    pictureInPicture: MacPictureInPictureController(isSupported: false)
+                ),
+            ]
+        )
+        let route = MacPlayerRoute { request, controller, sessionID in
+            queue.build(request: request, windowController: controller, sessionID: sessionID)
+        }
+        route.play(macMiniItem)
+        route.minimize()
+        let host = MacPartyHost(
+            root: macMiniRootView(app: fixture.app, route: route, easyReading: false),
+            size: CGSize(width: 760, height: 520)
+        )
+        defer {
+            route.reset()
+            host.tearDown()
+        }
+        let strings = AppStrings.forLocale(.en)
+        let hasAX = try await macMiniWaitForAX(host, "termination fixture ready") {
+            $0.contains(strings.player.expandPlayer)
+        }
+        try await macPartyWait("termination root data loaded") {
+            fixture.log.count(path: "/api/v1/home") == 1 && fixture.app.theme.isBootSettled
+        }
+        try await host.settle()
+        _ = try host.bitmap()
+        NotificationCenter.default.post(
+            name: NSApplication.willTerminateNotification,
+            object: nil
+        )
+        try await macPartyWait("termination hides mini-player and tears down") {
+            route.presentation == nil && prepared.model.engine.isTornDown
+        }
+        try await host.settle()
+        macMiniAssertBitmap(try host.bitmap(), width: 760, height: 520, minimumColors: 8)
+        #expect(fixture.store.currentSession != nil)
+        if hasAX {
+            try await macPartyWait("shell remains after termination cleanup") {
+                !host.accessibilitySnapshot().contains(strings.player.expandPlayer)
+                    && host.accessibilitySnapshot().contains(strings.welcome("Ada"))
+            }
+        }
+    }
+
+    @Test("next-up offers while minimized stay inside the mini-player without expanding or replacing the shell")
+    func rootNextUpWhileMinimized() async throws {
+        let fixture = try macMiniRootFixture()
+        defer { Task { await fixture.stub.invalidate() } }
+        let player = MacPlayerFakePlayer()
+        player.assetDuration = 600
+        let service = MacPlayerFakeService()
+        service.streamURLResult = macMiniOnlineStreamURL
+        let model = MacPlayerModel(
+            player: player,
+            serviceOverride: service,
+            systemIntegration: nil
+        )
+        await model.load(itemId: "m1", client: fixture.active.client)
+        await model.engine.handle(.itemStatus(.readyToPlay, message: nil))
+        await model.engine.handle(.timeControl(.playing))
+        await model.engine.handle(.timeMoved(30))
+        model.nextUp = MediaItem(
+            id: "e2",
+            libraryId: "shows",
+            title: "Episode 2",
+            episodeNumber: 2,
+            seasonNumber: 1,
+            showTitle: "Harbor Lights",
+            favorited: false
+        )
+        model.awaitingNextUp = false
+
+        let queue = MacMiniSessionQueue(
+            inputs: [
+                .init(
+                    model: model,
+                    pictureInPicture: MacPictureInPictureController(isSupported: false)
+                ),
+            ]
+        )
+        let route = MacPlayerRoute { request, controller, sessionID in
+            queue.build(request: request, windowController: controller, sessionID: sessionID)
+        }
+        route.play(macMiniItem)
+        route.minimize()
+        let host = MacPartyHost(
+            root: macMiniRootView(app: fixture.app, route: route, easyReading: false),
+            size: CGSize(width: 760, height: 520)
+        )
+        defer {
+            route.reset()
+            host.tearDown()
+        }
+        let strings = AppStrings.forLocale(.en)
+        let hasAX = try await macMiniWaitForAX(host, "online minimized root ready") {
+            $0.contains(strings.player.expandPlayer) && $0.contains("Arrival")
+        }
+        try await macPartyWait("next-up root data loaded") {
+            fixture.log.count(path: "/api/v1/home") == 1 && fixture.app.theme.isBootSettled
+        }
+        try await host.settle()
+        let before = try host.bitmap()
+        model.playbackEnded()
+        try await macPartyWait("next-up offer created while minimized") {
+            model.nextOffer != nil
+        }
+        try await host.settle()
+        try await host.settle()
+        #expect(route.isMinimized)
+        #expect(route.presentation?.mode == .minimized)
+        #expect(model.nextOffer != nil)
+        #expect(!model.engine.isTornDown)
+        let after = try host.bitmap()
+        macMiniAssertBitmap(after, width: 760, height: 520, minimumColors: 8)
+        if hasAX {
+            let snapshot = host.accessibilitySnapshot()
+            #expect(snapshot.contains("Arrival"))
+            #expect(snapshot.contains(strings.player.expandPlayer))
+            #expect(snapshot.contains(strings.player.closePlayer))
+            #expect(!snapshot.contains(strings.player.nextUp.uppercased()))
+            #expect(!snapshot.contains(strings.player.playNext))
+            #expect(!snapshot.contains(strings.player.minimizePlayer))
+        } else {
+            #expect(before.png == after.png)
+        }
+    }
+
+    @Test("launching another play while minimized replaces the root session cleanly")
+    func rootReplacementFromMiniPlayer() async throws {
+        let fixture = try macMiniRootFixture()
+        defer { Task { await fixture.stub.invalidate() } }
+        let first = await macMiniPreloadedModel()
+        let second = await macMiniPreloadedModel(item: macMiniPlaybackBundle, position: 12)
+        let queue = MacMiniSessionQueue(
+            inputs: [
+                .init(
+                    model: first.model,
+                    pictureInPicture: MacPictureInPictureController(isSupported: false)
+                ),
+                .init(
+                    model: second.model,
+                    pictureInPicture: MacPictureInPictureController(isSupported: false)
+                ),
+            ]
+        )
+        let route = MacPlayerRoute { request, controller, sessionID in
+            queue.build(request: request, windowController: controller, sessionID: sessionID)
+        }
+        route.play(macMiniItem)
+        let original = try #require(route.presentation)
+        route.minimize()
+        let host = MacPartyHost(
+            root: macMiniRootView(app: fixture.app, route: route, easyReading: false),
+            size: CGSize(width: 760, height: 520)
+        )
+        defer {
+            route.reset()
+            host.tearDown()
+        }
+        let strings = AppStrings.forLocale(.en)
+        _ = try await macMiniWaitForAX(host, "first minimized session ready") {
+            $0.contains(strings.player.expandPlayer)
+        }
+        try await macPartyWait("replacement root data loaded") {
+            fixture.log.count(path: "/api/v1/home") == 1 && fixture.app.theme.isBootSettled
+        }
+        try await host.settle()
+        let before = try host.bitmap()
+        route.play(macMiniPlaybackBundle)
+        let replacement = try #require(route.presentation)
+        #expect(replacement !== original)
+        #expect(replacement.mode == .full)
+        #expect(original.model.engine.isTornDown)
+        #expect(!second.model.engine.isTornDown)
+        try await host.settle()
+        let after = try host.bitmap()
+        macMiniAssertBitmap(after, width: 760, height: 520, minimumColors: 8)
+        #expect(before.png != after.png)
+        if !macMiniScreenLocked {
+            try await macPartyWait("replacement full overlay visible") {
+                host.accessibilitySnapshot().contains(strings.player.minimizePlayer)
+                    && host.accessibilitySnapshot().contains("Play Bundle")
+            }
+        }
+        route.reset()
+        #expect(route.presentation == nil)
+        #expect(second.model.engine.isTornDown)
+    }
+
+    // MARK: Hosted captures
+
+    @Test("export hosted full, minimized, and Arabic RTL Easy Reading captures")
+    func hostedCaptures() async throws {
+        let directory = try macMiniCaptureDirectory()
+        let full = try await macMiniCaptureRoot(
+            locale: .en,
+            easyReading: false,
+            typeSize: .large,
+            minimized: false,
+            size: CGSize(width: 1280, height: 820),
+            name: "full-en.png",
+            directory: directory
+        )
+        let mini = try await macMiniCaptureRoot(
+            locale: .en,
+            easyReading: false,
+            typeSize: .large,
+            minimized: true,
+            size: CGSize(width: 760, height: 520),
+            name: "mini-en.png",
+            directory: directory
+        )
+        let miniArabic = try await macMiniCaptureRoot(
+            locale: .ar,
+            easyReading: true,
+            typeSize: .accessibility2,
+            minimized: true,
+            size: CGSize(width: 760, height: 520),
+            name: "mini-ar-rtl-easy.png",
+            directory: directory
+        )
+        let fullArabic = try await macMiniCaptureRoot(
+            locale: .ar,
+            easyReading: true,
+            typeSize: .accessibility2,
+            minimized: false,
+            size: CGSize(width: 1280, height: 820),
+            name: "full-ar-rtl-easy.png",
+            directory: directory
+        )
+        macMiniAssertBitmap(full, width: 1280, height: 820, minimumColors: 8)
+        macMiniAssertBitmap(mini, width: 760, height: 520, minimumColors: 8)
+        macMiniAssertBitmap(miniArabic, width: 760, height: 520, minimumColors: 8)
+        macMiniAssertBitmap(fullArabic, width: 1280, height: 820, minimumColors: 8)
+        #expect(full.png != mini.png)
+        #expect(mini.png != miniArabic.png)
+        #expect(full.png != fullArabic.png)
+        for name in [
+            "full-en.png",
+            "mini-en.png",
+            "mini-ar-rtl-easy.png",
+            "full-ar-rtl-easy.png",
+        ] {
+            let data = try Data(contentsOf: directory.appendingPathComponent(name))
+            #expect(data.count > 1000, "missing capture \(name)")
+        }
+    }
+}
+
+private func macMiniCaptureDirectory() throws -> URL {
+    let directory = FileManager.default.temporaryDirectory
+        .appendingPathComponent("mariner-miniplayer-captures", isDirectory: true)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    return directory
+}
+
+@MainActor
+private func macMiniCaptureRoot(
+    locale: AppLocale,
+    easyReading: Bool,
+    typeSize: DynamicTypeSize,
+    minimized: Bool,
+    size: CGSize,
+    name: String,
+    directory: URL
+) async throws -> MacPartyBitmap {
+    let fixture = try macMiniRootFixture(locale: locale)
+    defer { Task { await fixture.stub.invalidate() } }
+    let prepared = await macMiniPreloadedModel()
+    let queue = MacMiniSessionQueue(
+        inputs: [
+            .init(
+                model: prepared.model,
+                pictureInPicture: macMiniPiPController().controller
+            ),
+        ]
+    )
+    let route = MacPlayerRoute { request, controller, sessionID in
+        queue.build(request: request, windowController: controller, sessionID: sessionID)
+    }
+    route.play(macMiniItem)
+    if minimized {
+        route.minimize()
+    }
+    let host = MacPartyHost(
+        root: macMiniRootView(
+            app: fixture.app,
+            route: route,
+            easyReading: easyReading,
+            typeSize: typeSize
+        ),
+        size: size
+    )
+    defer {
+        route.reset()
+        host.tearDown()
+    }
+    try await macPartyWait("\(name) root data loaded") {
+        fixture.log.count(path: "/api/v1/home") == 1
+            && fixture.app.theme.isBootSettled
+            && fixture.app.language.current.locale == locale
+    }
+    try await host.settle()
+    try await host.settle()
+    let bitmap = try host.bitmap()
+    try bitmap.png.write(to: directory.appendingPathComponent(name))
+    return bitmap
+}
+
+@MainActor
+private final class MacMiniCounter {
+    var expand = 0
+    var close = 0
+}
+
+private final class MacMiniNotificationBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+
+    var value: Int {
+        lock.withLock { count }
+    }
+
+    func increment() {
+        lock.withLock { count += 1 }
+    }
+}

@@ -3,23 +3,25 @@ import SwiftUI
 
 /// Integrated full-bleed macOS solo player shown inside the library window.
 /// The shell stays mounted underneath so navigation, scroll and selection are
-/// preserved; closing removes only this overlay and restores window focus.
+/// preserved; minimizing removes only this overlay and leaves the same
+/// playback session running in the mini-player, while closing ends the session
+/// and restores window focus.
 struct MacPlayerView: View {
     @MarinerStrings private var strings
     let session: SessionStore.Session
-    let request: MacPlayerRequest
-    let downloads: DownloadsStore?
-    let windowController: MacPlayerWindowController
+    let playback: MacPlayerSession
     let onClose: () -> Void
-    @Environment(SessionStore.self) private var sessionStore
+    let onMinimize: () -> Void
     @Environment(\.marinerLayout) private var layout
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.dynamicTypeSize) private var typeSize
-    @State private var model = MacPlayerModel()
-    @State private var pictureInPicture = MacPictureInPictureController()
     @State private var chrome = MacPlayerChromeVisibility()
     @ScaledMetric(relativeTo: .body) private var subtitleLowClearance: CGFloat = 140
+
+    private var model: MacPlayerModel { playback.model }
+    private var pictureInPicture: MacPictureInPictureController { playback.pictureInPicture }
+    private var windowController: MacPlayerWindowController { playback.windowController }
 
     var body: some View {
         ZStack {
@@ -58,6 +60,7 @@ struct MacPlayerView: View {
                     isPictureInPictureActive: pictureInPicture.isActive,
                     onTogglePictureInPicture: { pictureInPicture.toggle() },
                     supportsAirPlay: MacPlayerSystemCapabilities.supportsAirPlayRoutes,
+                    onMinimize: minimize,
                     chrome: chrome
                 )
                 skipMarkerOverlay
@@ -68,74 +71,13 @@ struct MacPlayerView: View {
         .background(MarinerPalette.surfaceContainerLowest)
         .background(MacPlayerWindowBridge(controller: windowController))
         .clipped()
-        .task(id: request) {
-            await startPlayback()
-        }
         .onAppear {
             configureWindowController()
-        }
-        .onDisappear {
-            finishPlayback()
-        }
-        .onChange(of: model.authExpired) { _, expired in
-            if expired, sessionStore.isCurrent(session.client) {
-                sessionStore.handleUnauthorized(for: session.client)
-            }
-        }
-        .onChange(of: model.finishShouldDismiss) { _, shouldDismiss in
-            if shouldDismiss {
-                close()
-            }
-        }
-        .onChange(of: model.phase) { _, phase in
-            if phase != .ready {
-                pictureInPicture.stop()
-            }
-            model.phaseDidChange(phase)
         }
         .onExitCommand(perform: handleEscapeCommand)
     }
 
-    private func startPlayback() async {
-        guard !Task.isCancelled else { return }
-        if let downloads, !downloads.isInvalidated {
-            await downloads.restoreLocalCopies()
-        }
-        guard !Task.isCancelled, sessionStore.isCurrent(session.client) else { return }
-        switch request {
-        case let .online(item):
-            if let downloads, !downloads.isInvalidated,
-               let copy = downloads.localPlaybackCopy(for: item.id, downloadID: nil) {
-                let offlineItem = MediaItem(
-                    id: item.id,
-                    libraryId: "downloads",
-                    title: copy.title,
-                    favorited: false
-                )
-                await model.loadOffline(
-                    item: offlineItem,
-                    localURL: copy.url,
-                    copy: copy,
-                    savedState: copy.resume,
-                    resumeStore: downloads
-                )
-            } else {
-                await model.load(itemId: item.id, client: session.client)
-            }
-        case let .offline(itemId, downloadID):
-            _ = await model.loadOffline(
-                itemId: itemId,
-                downloadID: downloadID,
-                downloads: downloads
-            )
-        }
-    }
-
     private func configureWindowController() {
-        windowController.setWindowCloseHandler { [model, onClose] in
-            _ = model.finishSession()
-            onClose()
-        }
         windowController.installKeyMonitor { [model, pictureInPicture, windowController, chrome, onClose] action in
             switch action {
             case .togglePlayback:
@@ -169,8 +111,6 @@ struct MacPlayerView: View {
                 chrome.noteInteraction()
                 windowController.toggleFullScreen()
             case .close:
-                _ = model.finishSession()
-                windowController.finish()
                 onClose()
             }
         }
@@ -184,15 +124,12 @@ struct MacPlayerView: View {
         close()
     }
 
-    private func finishPlayback() {
-        pictureInPicture.detach()
-        _ = model.finishSession()
-        windowController.finish()
+    private func close() {
+        onClose()
     }
 
-    private func close() {
-        finishPlayback()
-        onClose()
+    private func minimize() {
+        onMinimize()
     }
 
     @ViewBuilder

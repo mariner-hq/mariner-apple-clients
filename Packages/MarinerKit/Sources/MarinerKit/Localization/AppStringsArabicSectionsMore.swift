@@ -344,6 +344,9 @@ extension AppStrings {
 
     static let arabicPlayer = Player(
         preparing: "جارٍ تجهيز التشغيل...",
+        minimizePlayer: "تصغير المشغّل",
+        expandPlayer: "توسيع المشغّل",
+        playbackProgress: "تقدّم التشغيل",
         starting: "جارٍ بدء البث...",
         preparingAccessibility: "جارٍ تجهيز التشغيل",
         bufferingAccessibility: "جارٍ التحميل المؤقت",

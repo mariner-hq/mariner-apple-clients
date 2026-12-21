@@ -344,6 +344,9 @@ extension AppStrings {
 
     static let portuguesePlayer = Player(
         preparing: "Preparando a reprodução...",
+        minimizePlayer: "Minimizar player",
+        expandPlayer: "Expandir player",
+        playbackProgress: "Progresso da reprodução",
         starting: "Iniciando o fluxo...",
         preparingAccessibility: "Preparando a reprodução",
         bufferingAccessibility: "Carregando buffer",

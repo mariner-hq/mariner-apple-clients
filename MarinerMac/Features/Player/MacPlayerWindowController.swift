@@ -13,6 +13,7 @@ final class MacPlayerWindowController {
     private(set) var isFullScreen = false
     private(set) var fullScreenAvailable = true
     @ObservationIgnored private(set) weak var window: NSWindow?
+    @ObservationIgnored private var isSuspended = false
     @ObservationIgnored private weak var previousResponder: NSResponder?
     @ObservationIgnored private weak var focusView: NSView?
     @ObservationIgnored private var focusClaimed = false
@@ -36,7 +37,7 @@ final class MacPlayerWindowController {
     /// Captures the current key window and focused responder before the shell
     /// is disabled for the player overlay.
     func captureFromKeyWindow() {
-        guard !finished, let window = NSApp.keyWindow else { return }
+        guard !finished, !isSuspended, let window = NSApp.keyWindow else { return }
         adopt(window)
     }
 
@@ -46,7 +47,7 @@ final class MacPlayerWindowController {
     /// optional focus view becomes first responder so keyboard input never
     /// lands in the hidden shell.
     func attach(window: NSWindow?, focusView: NSView? = nil) {
-        guard !finished, let window else { return }
+        guard !finished, !isSuspended, let window else { return }
         adopt(window)
         if let focusView {
             self.focusView = focusView
@@ -54,31 +55,95 @@ final class MacPlayerWindowController {
         claimFocusIfNeeded(in: window)
     }
 
+    /// Releases full-player window ownership while a playback session stays
+    /// alive in the mini-player: removes the player key monitor, restores the
+    /// shell toolbar/titlebar chrome and returns focus to the shell. The
+    /// window-close observer and close handler stay installed so closing the
+    /// library window still tears down a minimized session.
+    func suspendFullPresentation() {
+        guard !finished, !isSuspended else { return }
+        isSuspended = true
+        removeKeyMonitor()
+        focusView = nil
+        focusClaimed = false
+        let responder = previousResponder
+        previousResponder = nil
+        restoreChromeIfNeeded()
+        guard let window else {
+            restoreCollectionBehaviorIfNeeded()
+            return
+        }
+        let needsFullScreenExit = !wasFullScreen && window.styleMask.contains(.fullScreen)
+        if needsFullScreenExit && fullScreenAvailable {
+            awaitingFullScreenExit = true
+            if let responder {
+                pendingFocusRestore = (window, responder)
+            }
+            scheduleFocusRestoreFallback()
+            window.toggleFullScreen(nil)
+            return
+        }
+        restoreCollectionBehaviorIfNeeded()
+        if let responder {
+            restoreFocus(responder, in: window)
+        }
+    }
+
+    /// Reclaims the library window when the session expands back to the full
+    /// player overlay. Captures the shell's current focus as the new restore
+    /// target and reapplies the player window chrome.
+    func resumeFullPresentation() {
+        guard !finished, isSuspended else { return }
+        isSuspended = false
+        if awaitingFullScreenExit {
+            awaitingFullScreenExit = false
+            focusRestoreFallback?.cancel()
+            focusRestoreFallback = nil
+            pendingFocusRestore = nil
+            restoreCollectionBehaviorIfNeeded()
+        }
+        if let window {
+            previousResponder = window.firstResponder
+            configureFullTakeover(window, capturesFullScreenOrigin: false)
+        } else {
+            captureFromKeyWindow()
+        }
+    }
+
     private func adopt(_ window: NSWindow) {
         guard !finished else { return }
         if window !== self.window {
             if self.window != nil {
                 restoreChromeIfNeeded()
+                restoreCollectionBehaviorIfNeeded()
                 detachWindowObservers()
             }
             self.window = window
-            if previousResponder == nil {
-                previousResponder = window.firstResponder
-            }
-            focusClaimed = false
-            wasFullScreen = window.styleMask.contains(.fullScreen)
-            isFullScreen = wasFullScreen
-            captureChromeIfNeeded(window)
-            applyChrome(window)
-            previousCollectionBehavior = window.collectionBehavior
-            let disallowsFullScreen = window.collectionBehavior.contains(.fullScreenNone)
-            fullScreenAvailable = !disallowsFullScreen
-            if !disallowsFullScreen,
-               !window.collectionBehavior.contains(.fullScreenPrimary),
-               !window.collectionBehavior.contains(.fullScreenAuxiliary) {
-                window.collectionBehavior.insert(.fullScreenPrimary)
-            }
             observeWindow(window)
+            configureFullTakeover(window, capturesFullScreenOrigin: true)
+        }
+    }
+
+    private func configureFullTakeover(_ window: NSWindow, capturesFullScreenOrigin: Bool) {
+        if previousResponder == nil {
+            previousResponder = window.firstResponder
+        }
+        focusClaimed = false
+        if capturesFullScreenOrigin {
+            wasFullScreen = window.styleMask.contains(.fullScreen)
+        }
+        isFullScreen = window.styleMask.contains(.fullScreen)
+        captureChromeIfNeeded(window)
+        applyChrome(window)
+        if previousCollectionBehavior == nil {
+            previousCollectionBehavior = window.collectionBehavior
+        }
+        let disallowsFullScreen = window.collectionBehavior.contains(.fullScreenNone)
+        fullScreenAvailable = !disallowsFullScreen
+        if !disallowsFullScreen,
+           !window.collectionBehavior.contains(.fullScreenPrimary),
+           !window.collectionBehavior.contains(.fullScreenAuxiliary) {
+            window.collectionBehavior.insert(.fullScreenPrimary)
         }
     }
 
@@ -98,7 +163,7 @@ final class MacPlayerWindowController {
     /// Toggles the hosting window through AppKit's native full-screen
     /// transition. Playback and presentation identity stay untouched.
     func toggleFullScreen() {
-        guard let window, !finished, fullScreenAvailable else { return }
+        guard let window, !finished, !isSuspended, fullScreenAvailable else { return }
         window.toggleFullScreen(nil)
     }
 
@@ -106,7 +171,7 @@ final class MacPlayerWindowController {
     /// Returns true when this controller consumed it for the full-screen exit.
     @discardableResult
     func exitFullScreenForEscape() -> Bool {
-        guard !finished, let window,
+        guard !finished, !isSuspended, let window,
               isFullScreen || window.styleMask.contains(.fullScreen),
               fullScreenAvailable
         else { return false }
@@ -130,6 +195,15 @@ final class MacPlayerWindowController {
         restoreChromeIfNeeded()
         guard restoreWindow, let window else {
             finishWithoutRestoration()
+            return
+        }
+        if awaitingFullScreenExit {
+            if pendingFocusRestore == nil, let responder {
+                pendingFocusRestore = (window, responder)
+            }
+            if focusRestoreFallback == nil {
+                scheduleFocusRestoreFallback()
+            }
             return
         }
         let needsFullScreenExit = !wasFullScreen && window.styleMask.contains(.fullScreen)
@@ -219,7 +293,9 @@ final class MacPlayerWindowController {
     }
 
     private func claimFocusIfNeeded(in window: NSWindow) {
-        guard !finished, !focusClaimed, let focusView, focusView.window === window else { return }
+        guard !finished, !isSuspended, !focusClaimed,
+              let focusView, focusView.window === window
+        else { return }
         if window.firstResponder !== focusView {
             _ = window.makeFirstResponder(focusView)
         }
@@ -279,7 +355,7 @@ final class MacPlayerWindowController {
     }
 
     func handleKeyEvent(_ event: NSEvent) -> NSEvent? {
-        guard !finished,
+        guard !finished, !isSuspended,
               let window,
               event.window === window,
               window.attachedSheet == nil

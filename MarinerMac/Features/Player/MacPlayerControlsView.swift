@@ -190,6 +190,7 @@ struct MacPlayerControlsView: View {
     var isPictureInPictureActive = false
     var onTogglePictureInPicture: () -> Void = {}
     var supportsAirPlay = false
+    var onMinimize: (() -> Void)?
     private let chromeOverride: MacPlayerChromeVisibility?
 
     @Environment(\.marinerLayout) private var layout
@@ -220,6 +221,7 @@ struct MacPlayerControlsView: View {
         isPictureInPictureActive: Bool = false,
         onTogglePictureInPicture: @escaping () -> Void = {},
         supportsAirPlay: Bool = false,
+        onMinimize: (() -> Void)? = nil,
         chrome: MacPlayerChromeVisibility? = nil
     ) {
         self.model = model
@@ -233,6 +235,7 @@ struct MacPlayerControlsView: View {
         self.isPictureInPictureActive = isPictureInPictureActive
         self.onTogglePictureInPicture = onTogglePictureInPicture
         self.supportsAirPlay = supportsAirPlay
+        self.onMinimize = onMinimize
         chromeOverride = chrome
     }
 
@@ -353,6 +356,18 @@ struct MacPlayerControlsView: View {
             Spacer(minLength: 0)
             if !isAccessibilitySize, let modeLabel = model.modeLabel {
                 modeCapsule(modeLabel)
+            }
+            if let onMinimize {
+                Button {
+                    noteInteraction()
+                    onMinimize()
+                } label: {
+                    Image(systemName: "rectangle.compress.vertical")
+                        .font(MarinerTypography.iconBody)
+                }
+                .buttonStyle(MacPlayerChromeIconButtonStyle(fill: controlFill, size: 44))
+                .accessibilityLabel(strings.player.minimizePlayer)
+                .help(strings.player.minimizePlayer)
             }
             if canShowFullScreen {
                 MacPlayerFullScreenButton(isFullScreen: isFullScreen, fill: controlFill) {
