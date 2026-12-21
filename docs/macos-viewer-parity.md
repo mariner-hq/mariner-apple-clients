@@ -1,9 +1,8 @@
 # macOS viewer parity audit: web v0.4.3 vs MarinerMac
 
 Audit base: this repository at `bdd8908`. Reference: the read-only `web/`
-checkout of `mariner-hq/mariner` at tag
-`cca80f3af470c48a763b068711e67c75cb594c92` (`web/package.json` version
-`0.4.3`), plus that reference's `docs/architecture.md` and
+checkout of `mariner-hq/mariner` at tag `v0.4.3`
+(`cca80f3af470c48a763b068711e67c75cb594c92`), plus that reference's `docs/architecture.md` and
 `openapi/spec.json`.
 
 Scope: static source comparison of the web viewer routes, actions and client
@@ -11,6 +10,17 @@ behaviour against the actual `MarinerMac` target and shared `MarinerKit`
 stores/client. No app, server, network, real data, hardware or VoiceOver run
 was performed. Statuses below describe source-level coverage, not runtime
 parity.
+
+## Changes since the audit
+
+The tables below record the baseline. This section tracks subsequent fixes
+by the gap IDs in section 11.
+
+- **G1, implemented:** `MacLibraryShell` now connects `ViewerEventCoordinator`
+  to the session's downloads, Home, Activity, party discovery and account
+  devices. Hosted tests cover foreground transitions, reconnects, unsupported
+  servers, profile gates and session expiry. Live server delivery remains a
+  manual check. The separate Activity toolbar differences in G12 still apply.
 
 ## Status vocabulary
 

@@ -418,6 +418,8 @@ Testing with warnings treated as failures. Hosted coverage includes:
   privacy manifest (`CA92.1`), the loaded `PortLight` asset, the valid
   multi-representation `AppIcon` and an isolated-service Keychain round trip.
 - Shell, session and appearance: restored session validation and expiry,
+  foreground viewer events, reconnect refresh, unsupported server fallback,
+  profile restrictions and stale-session protection,
   server-address memory, cleartext warning, theme boot gating and selection,
   language preference and RTL resolution, Easy Reading and type-scale metrics,
   single-window minimum/default sizes, sign-in form, native menu command

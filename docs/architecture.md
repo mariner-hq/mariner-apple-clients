@@ -247,8 +247,11 @@ or notarized release. It implements the full native development scope.
   scene. `MacRootView` routes sign-in and the signed-in shell, validates a
   restored session once, loads server theme and locale per session, and owns
   the integrated player overlay. `MacLibraryShell` owns the shared Home,
-  Activity and party-discovery stores, per-destination navigation paths and the
-  resizable collapsible sidebar. `MacLibraryNavigationPolicy` exposes full
+  Activity, devices and party-discovery stores, per-destination navigation
+  paths and the resizable collapsible sidebar. One foreground
+  `ViewerEventCoordinator` refreshes these stores and session downloads from
+  server events. It stops on background or shell removal. The download monitor
+  also works on servers without events. `MacLibraryNavigationPolicy` exposes full
   navigation destinations for standard profiles and simplified Home, Libraries,
   Favorites and Account sets for simple and kid profiles, adding Downloads only
   when validated local copies exist. The toolbar carries Search and Refresh;
