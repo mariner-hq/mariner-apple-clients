@@ -142,7 +142,8 @@ extension AppStrings {
         optionsFailed: "Couldn't load download options.",
         tracksFailed: "Couldn't load this item's subtitles.",
         downloadsFailed: "Couldn't load your downloads.",
-        deleteFailed: "Couldn't remove the download."
+        deleteFailed: "Couldn't remove the download.",
+        hdrHint: "Keep HDR / 10-bit in the prepared copy."
     )
 
     static let englishPreferences = Preferences(
@@ -438,7 +439,9 @@ extension AppStrings {
         exitFullScreen: "Exit full screen",
         exitPictureInPicture: "Exit Picture in Picture",
         mute: "Mute",
-        unmute: "Unmute"
+        unmute: "Unmute",
+        hdr: "HDR",
+        tenBit: "10-bit"
     )
 
     static let englishErrors = Errors(

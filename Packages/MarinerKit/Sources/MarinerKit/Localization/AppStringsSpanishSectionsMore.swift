@@ -142,7 +142,8 @@ extension AppStrings {
         optionsFailed: "No se pudieron cargar las opciones de descarga.",
         tracksFailed: "No se pudieron cargar los subtítulos de este título.",
         downloadsFailed: "No se pudieron cargar tus descargas.",
-        deleteFailed: "No se pudo eliminar la descarga."
+        deleteFailed: "No se pudo eliminar la descarga.",
+        hdrHint: "Conserva HDR / 10 bits en la copia preparada."
     )
 
     static let spanishPreferences = Preferences(
@@ -438,7 +439,9 @@ extension AppStrings {
         exitFullScreen: "Salir de pantalla completa",
         exitPictureInPicture: "Salir de imagen en imagen",
         mute: "Silenciar",
-        unmute: "Activar sonido"
+        unmute: "Activar sonido",
+        hdr: "HDR",
+        tenBit: "10 bits"
     )
 
     static let spanishErrors = Errors(

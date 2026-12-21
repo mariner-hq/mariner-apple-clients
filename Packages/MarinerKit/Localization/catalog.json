@@ -2669,6 +2669,10 @@
               [
                 "deleteFailed",
                 "Couldn't remove the download."
+              ],
+              [
+                "hdrHint",
+                "Keep HDR / 10-bit in the prepared copy."
               ]
             ]
           }
@@ -3837,6 +3841,14 @@
               [
                 "unmute",
                 "Unmute"
+              ],
+              [
+                "hdr",
+                "HDR"
+              ],
+              [
+                "tenBit",
+                "10-bit"
               ]
             ]
           }
@@ -6820,6 +6832,10 @@
               [
                 "deleteFailed",
                 "Impossible de supprimer le téléchargement."
+              ],
+              [
+                "hdrHint",
+                "Conserver le HDR / 10 bits dans la copie préparée."
               ]
             ]
           }
@@ -7988,6 +8004,14 @@
               [
                 "unmute",
                 "Rétablir le son"
+              ],
+              [
+                "hdr",
+                "HDR"
+              ],
+              [
+                "tenBit",
+                "10 bits"
               ]
             ]
           }
@@ -10971,6 +10995,10 @@
               [
                 "deleteFailed",
                 "Der Download konnte nicht entfernt werden."
+              ],
+              [
+                "hdrHint",
+                "HDR / 10-Bit in der vorbereiteten Kopie beibehalten."
               ]
             ]
           }
@@ -12139,6 +12167,14 @@
               [
                 "unmute",
                 "Ton einschalten"
+              ],
+              [
+                "hdr",
+                "HDR"
+              ],
+              [
+                "tenBit",
+                "10-Bit"
               ]
             ]
           }
@@ -15122,6 +15158,10 @@
               [
                 "deleteFailed",
                 "تعذّر حذف التنزيل."
+              ],
+              [
+                "hdrHint",
+                "أبقِ HDR / 10 بت في النسخة المجهزة."
               ]
             ]
           }
@@ -16290,6 +16330,14 @@
               [
                 "unmute",
                 "إلغاء كتم الصوت"
+              ],
+              [
+                "hdr",
+                "HDR"
+              ],
+              [
+                "tenBit",
+                "10 بت"
               ]
             ]
           }
@@ -19273,6 +19321,10 @@
               [
                 "deleteFailed",
                 "No se pudo eliminar la descarga."
+              ],
+              [
+                "hdrHint",
+                "Conserva HDR / 10 bits en la copia preparada."
               ]
             ]
           }
@@ -20441,6 +20493,14 @@
               [
                 "unmute",
                 "Activar sonido"
+              ],
+              [
+                "hdr",
+                "HDR"
+              ],
+              [
+                "tenBit",
+                "10 bits"
               ]
             ]
           }
@@ -23424,6 +23484,10 @@
               [
                 "deleteFailed",
                 "Não foi possível remover o download."
+              ],
+              [
+                "hdrHint",
+                "Manter HDR / 10 bits na cópia preparada."
               ]
             ]
           }
@@ -24592,6 +24656,14 @@
               [
                 "unmute",
                 "Ativar som"
+              ],
+              [
+                "hdr",
+                "HDR"
+              ],
+              [
+                "tenBit",
+                "10 bits"
               ]
             ]
           }

@@ -142,7 +142,8 @@ extension AppStrings {
         optionsFailed: "Não foi possível carregar as opções de download.",
         tracksFailed: "Não foi possível carregar as legendas deste título.",
         downloadsFailed: "Não foi possível carregar seus downloads.",
-        deleteFailed: "Não foi possível remover o download."
+        deleteFailed: "Não foi possível remover o download.",
+        hdrHint: "Manter HDR / 10 bits na cópia preparada."
     )
 
     static let portuguesePreferences = Preferences(
@@ -438,7 +439,9 @@ extension AppStrings {
         exitFullScreen: "Sair da tela cheia",
         exitPictureInPicture: "Sair do Picture in Picture",
         mute: "Silenciar",
-        unmute: "Ativar som"
+        unmute: "Ativar som",
+        hdr: "HDR",
+        tenBit: "10 bits"
     )
 
     static let portugueseErrors = Errors(

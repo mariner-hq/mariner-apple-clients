@@ -142,7 +142,8 @@ extension AppStrings {
         optionsFailed: "Impossible de charger les options de téléchargement.",
         tracksFailed: "Impossible de charger les sous-titres de ce titre.",
         downloadsFailed: "Impossible de charger vos téléchargements.",
-        deleteFailed: "Impossible de supprimer le téléchargement."
+        deleteFailed: "Impossible de supprimer le téléchargement.",
+        hdrHint: "Conserver le HDR / 10 bits dans la copie préparée."
     )
 
     static let frenchPreferences = Preferences(
@@ -438,7 +439,9 @@ extension AppStrings {
         exitFullScreen: "Quitter le plein écran",
         exitPictureInPicture: "Quitter l'image dans l'image",
         mute: "Couper le son",
-        unmute: "Rétablir le son"
+        unmute: "Rétablir le son",
+        hdr: "HDR",
+        tenBit: "10 bits"
     )
 
     static let frenchErrors = Errors(

@@ -151,6 +151,7 @@ struct MacDownloadOptionsView: View {
 
         subtitleSection(choices: choices)
         codecSection(options: options)
+        hdrSection(options: options)
 
         if let error = downloads.errorMessage {
             VStack(alignment: .leading, spacing: 2) {
@@ -299,7 +300,19 @@ struct MacDownloadOptionsView: View {
             .accessibilityLabel(strings.downloads.moreOptions)
             if draft.isShowingMoreCodecOptions {
                 labeledPicker(strings.downloads.codec) {
-                    Picker(strings.downloads.codec, selection: $draft.selectedCodec) {
+                    Picker(
+                        strings.downloads.codec,
+                        selection: Binding(
+                            get: { draft.selectedCodec },
+                            set: { newValue in
+                                draft.selectCodec(
+                                    newValue,
+                                    options: options,
+                                    technicalInfo: optionsStore.technicalInfo
+                                )
+                            }
+                        )
+                    ) {
                         ForEach(options.codecs) { codec in
                             Text(strings.downloadCodecLabel(codec))
                                 .tag(Optional(codec.videoCodec))
@@ -310,6 +323,48 @@ struct MacDownloadOptionsView: View {
                     .accessibilityLabel(strings.downloads.codec)
                 }
             }
+        }
+    }
+
+    @ViewBuilder
+    private func hdrSection(options: DownloadOptions) -> some View {
+        let technical = optionsStore.technicalInfo
+        if draft.isHDREligible(options: options, technicalInfo: technical) {
+            let title = technical?.sourceHdr == true
+                ? strings.player.hdr
+                : strings.player.tenBit
+            Toggle(isOn: $draft.isHDRRequested) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(MarinerTypography.bodySemibold)
+                        .foregroundStyle(MarinerPalette.textFoam)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(strings.downloads.hdrHint)
+                        .font(MarinerTypography.caption)
+                        .foregroundStyle(MarinerPalette.textMuted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .toggleStyle(.checkbox)
+            .tint(MarinerPalette.accent)
+            .frame(minHeight: 44)
+            .padding(layout.density.cardPadding)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
+                    .fill(MarinerPalette.surfaceContainer)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
+                    .stroke(
+                        MarinerPalette.outlineVariant.opacity(0.35),
+                        lineWidth: layout.focus.borderWidth
+                    )
+            )
+            .disabled(downloads.isStartingDownload)
+            .accessibilityLabel(title)
+            .accessibilityHint(strings.downloads.hdrHint)
+            .help(strings.downloads.hdrHint)
         }
     }
 
@@ -390,7 +445,11 @@ struct MacDownloadOptionsView: View {
         guard sessionStore.isCurrent(session.client) else { return }
         await optionsStore.load(itemId: item.id, client: session.client)
         guard let loaded = optionsStore.options else { return }
-        draft.normalize(options: loaded, tracks: optionsStore.tracks)
+        draft.normalize(
+            options: loaded,
+            tracks: optionsStore.tracks,
+            technicalInfo: optionsStore.technicalInfo
+        )
     }
 
     private func startCopy(options: DownloadOptions, choices: [DownloadSubtitleChoice]) {
@@ -400,6 +459,10 @@ struct MacDownloadOptionsView: View {
         else { return }
         let tier = draft.requestTier(in: options)
         let codec = draft.requestCodec(in: options)
+        let hdr = draft.requestHDR(
+            options: options,
+            technicalInfo: optionsStore.technicalInfo
+        )
         let subtitleTrackId = draft.selectedSubtitleTrackId.flatMap { id in
             choices.contains(where: { $0.id == id }) ? id : nil
         }
@@ -410,6 +473,7 @@ struct MacDownloadOptionsView: View {
                 tier: tier,
                 videoCodec: codec,
                 subtitleTrackId: subtitleTrackId,
+                hdr: hdr,
                 client: session.client
             )
             if let created {

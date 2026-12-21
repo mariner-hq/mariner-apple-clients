@@ -63,6 +63,7 @@ extension AppStrings {
         public let tracksFailed: String
         public let downloadsFailed: String
         public let deleteFailed: String
+        public let hdrHint: String
     }
 
     public struct Preferences: Sendable {
@@ -359,6 +360,8 @@ extension AppStrings {
         public let exitPictureInPicture: String
         public let mute: String
         public let unmute: String
+        public let hdr: String
+        public let tenBit: String
     }
 
     public struct Errors: Sendable {

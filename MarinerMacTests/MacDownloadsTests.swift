@@ -598,6 +598,88 @@ struct MacDownloadsPresentationTests {
         }
     }
 
+
+    @Test("HDR draft opt-in follows web capability rule and resets safely")
+    func optionsDraftHDR() throws {
+        let decoder = macDownloadsDecoder()
+        func options(hdrAvailable: Bool, codecs: [[String: Any]]) throws -> DownloadOptions {
+            let object: [String: Any] = [
+                "tiers": [["name": "1080p", "width": 1920, "height": 1080, "video_bitrate_kbps": 5000]],
+                "codecs": codecs,
+                "original": NSNull(),
+                "hdr_available": hdrAvailable,
+            ]
+            let data = try JSONSerialization.data(withJSONObject: object)
+            return try decoder.decode(DownloadOptions.self, from: data)
+        }
+        let h264: [String: Any] = [
+            "video_codec": "h264", "container": "mp4", "label": "H.264", "hardware": true,
+        ]
+        let hevc: [String: Any] = [
+            "video_codec": "hevc", "container": "mp4", "label": "HEVC", "hardware": true,
+        ]
+        let av1: [String: Any] = [
+            "video_codec": "av1", "container": "mkv", "label": "AV1", "hardware": false,
+        ]
+        let hdrOptions = try options(hdrAvailable: true, codecs: [h264, hevc])
+        let hdrOnlyHEVC = try options(hdrAvailable: true, codecs: [hevc])
+        let hdrAV1 = try options(hdrAvailable: true, codecs: [av1])
+        let sdrOptions = try options(hdrAvailable: false, codecs: [h264, hevc])
+        let hdrInfo = TechnicalInfo(
+            probeState: "ok",
+            sourceHdr: true,
+            highBitDepth: true,
+            hdrOutputAvailable: true,
+            hdrOutputCodec: "hevc"
+        )
+        let tenBitInfo = TechnicalInfo(probeState: "ok", highBitDepth: true)
+        let sdrInfo = TechnicalInfo(probeState: "ok")
+
+        #expect(MacDownloadOptionsDraft.allowsHDR(options: hdrOptions, technicalInfo: hdrInfo, codec: "hevc"))
+        #expect(MacDownloadOptionsDraft.allowsHDR(options: hdrOptions, technicalInfo: hdrInfo, codec: "HEVC"))
+        #expect(MacDownloadOptionsDraft.allowsHDR(options: hdrAV1, technicalInfo: tenBitInfo, codec: "av1"))
+        #expect(!MacDownloadOptionsDraft.allowsHDR(options: hdrOptions, technicalInfo: hdrInfo, codec: "h264"))
+        #expect(!MacDownloadOptionsDraft.allowsHDR(options: sdrOptions, technicalInfo: hdrInfo, codec: "hevc"))
+        #expect(!MacDownloadOptionsDraft.allowsHDR(options: hdrOptions, technicalInfo: sdrInfo, codec: "hevc"))
+        #expect(!MacDownloadOptionsDraft.allowsHDR(options: hdrOptions, technicalInfo: nil, codec: "hevc"))
+        #expect(!MacDownloadOptionsDraft.allowsHDR(options: hdrOptions, technicalInfo: hdrInfo, codec: nil))
+
+        var draft = MacDownloadOptionsDraft()
+        draft.normalize(options: hdrOptions, tracks: [], technicalInfo: hdrInfo)
+        #expect(draft.selectedCodec == "h264")
+        #expect(!draft.isHDREligible(options: hdrOptions, technicalInfo: hdrInfo))
+        draft.isHDRRequested = true
+        #expect(!draft.requestHDR(options: hdrOptions, technicalInfo: hdrInfo))
+        draft.resetHDRIfIneligible(options: hdrOptions, technicalInfo: hdrInfo)
+        #expect(!draft.isHDRRequested)
+
+        draft.selectCodec("hevc", options: hdrOptions, technicalInfo: hdrInfo)
+        #expect(draft.isHDREligible(options: hdrOptions, technicalInfo: hdrInfo))
+        draft.isHDRRequested = true
+        #expect(draft.requestHDR(options: hdrOptions, technicalInfo: hdrInfo))
+
+        draft.selectCodec("h264", options: hdrOptions, technicalInfo: hdrInfo)
+        #expect(!draft.isHDRRequested)
+        #expect(!draft.requestHDR(options: hdrOptions, technicalInfo: hdrInfo))
+        draft.selectCodec("hevc", options: hdrOptions, technicalInfo: hdrInfo)
+        #expect(!draft.isHDRRequested)
+        #expect(!draft.requestHDR(options: hdrOptions, technicalInfo: hdrInfo))
+
+        var tenBitDraft = MacDownloadOptionsDraft()
+        tenBitDraft.normalize(options: hdrAV1, tracks: [], technicalInfo: tenBitInfo)
+        #expect(tenBitDraft.selectedCodec == "av1")
+        #expect(tenBitDraft.isHDREligible(options: hdrAV1, technicalInfo: tenBitInfo))
+        tenBitDraft.isHDRRequested = true
+        #expect(tenBitDraft.requestHDR(options: hdrAV1, technicalInfo: tenBitInfo))
+
+        var hevcDraft = MacDownloadOptionsDraft()
+        hevcDraft.normalize(options: hdrOnlyHEVC, tracks: [], technicalInfo: hdrInfo)
+        hevcDraft.isHDRRequested = true
+        hevcDraft.normalize(options: hdrOptions, tracks: [], technicalInfo: nil)
+        #expect(!hevcDraft.isHDRRequested)
+        #expect(!hevcDraft.requestHDR(options: hdrOptions, technicalInfo: nil))
+    }
+
     @Test("options draft matches iOS defaults and drops invalid selections")
     func optionsDraft() throws {
         let options = try macDownloadsOptions()
@@ -1288,5 +1370,133 @@ struct MacDownloadsStoreIntegrationTests {
         )
         #expect(!MacDownloadPlayback.play(download: unsaved, downloads: store, handler: handler))
         #expect(calls.get().count == 1)
+    }
+
+    @Test("delivered HDR copy saves locally and stays eligible for offline playback")
+    func hdrDeliveredCopyLocalCompatibility() async throws {
+        let log = MacDownloadsRequestLog()
+        var object = macDownloadsItemObject(
+            id: "d-hdr-ready",
+            mediaItemId: "m-hdr-ready",
+            title: "Arrival",
+            status: "ready"
+        )
+        object["hdr"] = true
+        object["delivered_mode"] = "hdr10"
+        let readyJSON = String(
+            decoding: try JSONSerialization.data(withJSONObject: object),
+            as: UTF8.self
+        )
+        let bytes = Data("hdr-video-bytes".utf8)
+        let stub = MacDownloadsStubSession { request in
+            log.append(request)
+            let method = request.httpMethod ?? "GET"
+            let path = request.url?.path ?? ""
+            if method == "GET", path == "/api/v1/downloads" {
+                return .json("[\(readyJSON)]")
+            }
+            if method == "GET", path == "/api/v1/downloads/d-hdr-ready/file" {
+                return .file(bytes)
+            }
+            return .json(#"{"code":"not_found","message":"unexpected request"}"#, status: 404)
+        }
+        defer { await stub.invalidate() }
+        let client = MarinerClient(
+            baseURL: try macDownloadsBaseURL(),
+            token: "token-1",
+            session: stub.session
+        )
+        let temp = macDownloadsTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: temp) }
+        let store = DownloadsStore(directory: temp)
+        await store.load(client: client)
+
+        let item = try #require(store.items.first)
+        #expect(item.hdr == true)
+        #expect(item.deliveredMode == "hdr10")
+        #expect(store.isSaved(item))
+        let localURL = try #require(
+            store.localURL(for: "m-hdr-ready", downloadID: "d-hdr-ready")
+        )
+        #expect(try Data(contentsOf: localURL) == bytes)
+        let calls = MacDownloadsBox<[(String, String)]>([])
+        let handler: @MainActor @Sendable (String, String) -> Void = { itemID, downloadID in
+            calls.update { $0.append((itemID, downloadID)) }
+        }
+        #expect(MacDownloadPlayback.canPlay(download: item, downloads: store, handler: handler))
+        #expect(MacDownloadPlayback.play(download: item, downloads: store, handler: handler))
+        #expect(calls.get().first?.0 == "m-hdr-ready")
+        #expect(calls.get().first?.1 == "d-hdr-ready")
+    }
+
+    @Test("prepared download options opt into HDR only when eligible and send hdr=true")
+    func hostedHDRDownloadRequest() async throws {
+        let log = MacDownloadsRequestLog()
+        let baseURL = try macDownloadsBaseURL()
+        let optionsJSON = #"{"tiers":[{"name":"1080p","width":1920,"height":1080,"video_bitrate_kbps":5000}],"codecs":[{"video_codec":"hevc","container":"mp4","label":"HEVC","hardware":true}],"original":null,"hdr_available":true}"#
+        let technicalJSON = #"{"probe_state":"ok","probe_attempts":0,"probe_error":null,"summary":null,"source_hdr":true,"high_bit_depth":true,"hdr_output_available":true,"hdr_output_codec":"hevc","audio_tracks":[],"subtitle_tracks":[]}"#
+        let createdJSON = #"{"id":"d-hdr","user_id":"u1","media_item_id":"m-hdr","title":"Arrival","status":"queued","tier_name":"1080p","container":"mp4","video_codec":"hevc","audio_codec":"aac","hdr":true,"estimated_bytes":1,"created_at":1}"#
+        let stub = MacDownloadsStubSession { request in
+            log.append(request)
+            let method = request.httpMethod ?? "GET"
+            let path = request.url?.path ?? ""
+            switch (method, path) {
+            case ("GET", "/api/v1/items/m-hdr/download/options"):
+                return .json(optionsJSON)
+            case ("GET", "/api/v1/items/m-hdr/subtitles"):
+                return .json("[]")
+            case ("GET", "/api/v1/items/m-hdr/technical-info"):
+                return .json(technicalJSON)
+            case ("POST", "/api/v1/items/m-hdr/download"):
+                return .json(createdJSON)
+            default:
+                return .json(#"{"code":"not_found","message":"unexpected request"}"#, status: 404)
+            }
+        }
+        defer { await stub.invalidate() }
+        let persistence = InMemorySessionPersistence(
+            initial: macDownloadsPersistedSession(baseURL: baseURL)
+        )
+        let sessionStore = MacSyntheticSessionFactory.makeStore(
+            persistence: persistence,
+            session: stub.session
+        )
+        let session = try #require(sessionStore.currentSession)
+        let downloads = try #require(sessionStore.downloads)
+        let item = MediaItem(id: "m-hdr", libraryId: "movies", title: "Arrival", favorited: false)
+        let strings = AppStrings.forLocale(.en)
+        let host = MacPartyHost(
+            root: MacDownloadOptionsView(item: item, session: session, downloads: downloads)
+                .environment(sessionStore)
+                .environment(\.locale, Locale(identifier: "en"))
+                .marinerThemeContext(.marinerDark)
+                .frame(width: 560, height: 760),
+            size: CGSize(width: 560, height: 760)
+        )
+        defer {
+            host.tearDown()
+            downloads.stopMonitoring()
+            downloads.invalidate()
+        }
+        try await macPartyWait("HDR download option rendered") {
+            host.accessibilitySnapshot().contains(strings.player.hdr)
+                && host.accessibilitySnapshot().contains(strings.downloads.hdrHint)
+        }
+        try await host.settle()
+        #expect(host.press(label: strings.player.hdr))
+        try await host.settle()
+        #expect(host.press(label: strings.downloads.start))
+        try await macPartyWait("HDR download request sent") {
+            log.requests.contains(where: { $0.method == "POST" && $0.path == "/api/v1/items/m-hdr/download" })
+        }
+        let post = try #require(log.requests.first {
+            $0.method == "POST" && $0.path == "/api/v1/items/m-hdr/download"
+        })
+        let body = try #require(
+            JSONSerialization.jsonObject(with: post.body) as? [String: Any]
+        )
+        #expect(body["hdr"] as? Bool == true)
+        #expect(body["video_codec"] as? String == "hevc")
+        #expect(body["tier"] as? String == "1080p")
     }
 }
