@@ -8,17 +8,17 @@ require_file "$API_DIR/ServerAddress.swift"
 
 forbidden='(URLSession|URLRequest|URLComponents|dataTask)'
 kit_forbidden='(URLRequest|URLComponents|dataTask|URLSession\(|\.(data|download|bytes)\(for:)'
-app_hits="$(swift_grep "$forbidden" Mariner || true)"
+app_hits="$(swift_grep "$forbidden" Mariner MarinerMac || true)"
 [ -z "$app_hits" ] || fail "networking primitives outside MarinerKit/API: $app_hits"
 
 kit_hits="$(swift_grep "$kit_forbidden" Packages/MarinerKit/Sources | grep -v "^${API_DIR}/" || true)"
 [ -z "$kit_hits" ] || fail "networking primitives outside MarinerKit/API: $kit_hits"
 
-header_hits="$(swift_grep '"(Authorization|Bearer |X-Mariner-Device)"' Mariner Packages/MarinerKit/Sources \
+header_hits="$(swift_grep '"(Authorization|Bearer |X-Mariner-Device)"' Mariner MarinerMac Packages/MarinerKit/Sources \
   | grep -v "^${API_DIR}/" || true)"
 [ -z "$header_hits" ] || fail "auth headers may only be built in MarinerKit/API: $header_hits"
 
-helper_hits="$(swift_grep '\.(makeRequest|makeImageRequest|encodeBody|pathComponent|perform|longLivedSession|waitBeforeRetry)\(' Mariner Packages/MarinerKit/Sources \
+helper_hits="$(swift_grep '\.(makeRequest|makeImageRequest|encodeBody|pathComponent|perform|longLivedSession|waitBeforeRetry)\(' Mariner MarinerMac Packages/MarinerKit/Sources \
   | grep -v "^${API_DIR}/" || true)"
 [ -z "$helper_hits" ] || fail "transport helpers may only be used inside MarinerKit/API: $helper_hits"
 

@@ -6,7 +6,7 @@ TYPOGRAPHY="Packages/MarinerKit/Sources/MarinerKit/Design/MarinerTypography.swif
 require_file "$TYPOGRAPHY"
 grep -q 'public static let screenTitle' "$TYPOGRAPHY" || fail "MarinerTypography is missing semantic tokens"
 
-fixed_hits="$(swift_grep '\.system\(size:' Mariner Packages/MarinerKit/Sources || true)"
+fixed_hits="$(swift_grep '\.system\(size:' Mariner MarinerMac Packages/MarinerKit/Sources || true)"
 [ -z "$fixed_hits" ] || fail "fixed font sizes break Dynamic Type; use MarinerTypography: $fixed_hits"
 
 grep -q 'EasyReadingModifier' Mariner/App/MarinerApp.swift || fail "MarinerApp must use EasyReadingModifier"

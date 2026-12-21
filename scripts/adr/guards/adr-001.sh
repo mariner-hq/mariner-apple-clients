@@ -18,4 +18,13 @@ if ! grep -rq 'import MarinerKit' Mariner --include='*.swift'; then
   fail "the iOS app must consume MarinerKit"
 fi
 
+grep -qE '^  MarinerMac:' project.yml || fail "project.yml must declare the MarinerMac target"
+mac_target="$(awk '/^  MarinerMac:/{flag=1; next} flag && /^  [A-Za-z]/{exit} flag' project.yml)"
+grep -q 'product: MarinerKit' <<< "$mac_target" || fail "MarinerMac target must depend on MarinerKit"
+if find MarinerMac -name '*.swift' -not -path '*/Tests/*' | grep -q .; then
+  if ! grep -rq 'import MarinerKit' MarinerMac --include='*.swift'; then
+    fail "the macOS app must consume MarinerKit"
+  fi
+fi
+
 ok "shared core and per-platform app boundary intact"

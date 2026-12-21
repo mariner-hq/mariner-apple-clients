@@ -9,6 +9,8 @@ require_file Packages/MarinerKit/Package.swift
 grep -qE 'SWIFT_VERSION: "?6\.0"?' project.yml || fail "project.yml must set SWIFT_VERSION 6.0"
 grep -qE 'SWIFT_STRICT_CONCURRENCY: complete' project.yml || fail "project.yml must enable SWIFT_STRICT_CONCURRENCY complete"
 grep -qE 'iOS: "18\.0"' project.yml || fail "project.yml must declare the iOS 18 deployment target"
+grep -qE 'macOS: "15\.0"' project.yml || fail "project.yml must declare the macOS 15 deployment target"
+grep -q 'MACOSX_DEPLOYMENT_TARGET = 15.0;' Mariner.xcodeproj/project.pbxproj || fail "MarinerMac must build for macOS 15"
 
 grep -q '^// swift-tools-version: 6.0' Packages/MarinerKit/Package.swift || fail "Package.swift must use swift-tools-version 6.0"
 grep -q '\.swiftLanguageMode(\.v6)' Packages/MarinerKit/Package.swift || fail "mariner-kit targets must use Swift 6 language mode"

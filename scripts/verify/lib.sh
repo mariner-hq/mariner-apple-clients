@@ -50,6 +50,7 @@ detect_scopes() {
   local base="$1"
   HAS_KIT=0
   HAS_APP=0
+  HAS_MAC=0
   HAS_PROJECT=0
   local changed
   changed="$(changed_paths "$base")"
@@ -64,9 +65,13 @@ detect_scopes() {
       project.yml|Mariner.xcodeproj/*)
         HAS_PROJECT=1
         HAS_APP=1
+        HAS_MAC=1
         ;;
       Mariner/*|MarinerUITests/*|scripts/verify/ui-test.sh|scripts/verify/ui_fixture.py|scripts/verify/PlaybackFixture.swift)
         HAS_APP=1
+        ;;
+      MarinerMac/*|MarinerMacTests/*|scripts/verify/macos-build.sh|scripts/verify/macos-test.sh)
+        HAS_MAC=1
         ;;
       *)
         ;;

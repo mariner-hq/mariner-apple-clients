@@ -1,8 +1,14 @@
-# Mariner iOS architecture
+# Mariner for Apple platforms architecture
 
 ## Layers
 
 ```
+MarinerMac (macOS 15 development app, SwiftUI, M1)
+  App/Shell     Sign-in, Home, libraries, account
+  Resources/    Info.plist, sandbox entitlements, privacy manifest,
+                localized prompts, PortLight and macOS AppIcon assets
+        │
+        ▼
 Mariner (iOS app, SwiftUI)
   App/          MarinerApp, RootView, MainTabView, AppRoute
   Features/     Auth, Home, Libraries, Browse, Detail, Search, Collections,
@@ -45,6 +51,8 @@ Decisions behind this layout are recorded in `.agents/decisions/` (read the
   purged on sign-out.
 - **ADR-014** -- privacy manifest, six localized InfoPlist strings and a
   Release device build gate wired into verification and CI.
+- **ADR-017** -- macOS 15 `MarinerMac` development target, ad hoc local signing,
+  sandboxed networking, shared resources and hosted resource-test gates.
 
 - **Pages/views coordinate.** `HomeView`, `LibrariesView`, the detail pages
   and `AccountView` render from shared stores; cards (`PosterCardView`,
@@ -218,6 +226,27 @@ Decisions behind this layout are recorded in `.agents/decisions/` (read the
   low-frequency activity events to a loaded `ActivityStore`, and
   `session.revoked` to loaded devices. Unloaded stores are never fetched by
   hints, and existing REST polling remains the fallback.
+
+## macOS development target (M1)
+
+`MarinerMac` is the native macOS 15 application target, module and scheme in
+the same Xcode project (ADR-001, ADR-017). It depends on the local `MarinerKit`
+package for `MarinerClient`, `SessionStore`, DTOs, stores, palette tokens and
+localization, with no duplicate networking, auth or token storage in the
+macOS shell. M1 is a development build covering sign-in, Home, library browse
+and account. It makes no playback, downloads, collections or party claims;
+those remain iOS work until shared playback is adapted for the Mac.
+
+The target is ad hoc signed (`CODE_SIGN_IDENTITY = "-"`, manual style) so it
+builds and launches locally without an Apple Developer team or provisioning
+profile. App Sandbox stays enabled with `com.apple.security.network.client` for
+outbound requests. `MarinerMac/Resources/Info.plist` allows arbitrary ATS
+loads for self-hosted HTTP servers and explains local network access through
+six localized `InfoPlist.strings`. The same resource folder carries a matching
+`PrivacyInfo.xcprivacy` (no tracking or collection, UserDefaults `CA92.1`), an
+asset catalog with the unchanged shipped `PortLight` image and a complete
+macOS `AppIcon` set derived from the existing iOS app icon. `MarinerMacTests`
+is hosted by the app and runs Swift Testing resource checks plus M1 app tests.
 
 ## Server contract used by the scaffold
 
@@ -747,15 +776,19 @@ no capability endpoint is assumed and older tags are not compatible.
 
 ## Privacy, localization and release
 
-`Mariner/Resources/PrivacyInfo.xcprivacy` declares no tracking, no collected
-data and the UserDefaults required-reason API. Every shipped locale has an
-`InfoPlist.strings` localizing `NSLocalNetworkUsageDescription`. CI runs
-`bash scripts/verify.sh --all`, including the Release generic iOS device build
-with warnings treated as failures. See the [release runbook](release.md) for
-archive validation, distribution and device checks.
+`Mariner/Resources/PrivacyInfo.xcprivacy` and
+`MarinerMac/Resources/PrivacyInfo.xcprivacy` declare no tracking, no collected
+data and the UserDefaults required-reason API. Every shipped locale in both
+resource folders has an `InfoPlist.strings` localizing
+`NSLocalNetworkUsageDescription`. CI runs `bash scripts/verify.sh --all`,
+including the Release generic iOS device build and `macos-build`/`macos-test`
+for the ad hoc signed macOS development app, all with warnings treated as
+failures. See the [release runbook](release.md) for archive validation,
+distribution and device checks; the macOS development build is not covered by
+iOS distribution signing, notarization or TestFlight.
 
 ## Testing and harness
 
-See [testing.md](testing.md) for gates, ADR guards, Swift Testing patterns and
-simulator smoke steps. `bash scripts/verify.sh` is the scoped entry point;
-`bash scripts/verify.sh --all` is the release gate.
+See [testing.md](testing.md) for gates, ADR guards, Swift Testing patterns,
+macOS hosted tests and simulator smoke steps. `bash scripts/verify.sh` is the
+scoped entry point; `bash scripts/verify.sh --all` is the release gate.

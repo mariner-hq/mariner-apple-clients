@@ -11,7 +11,7 @@ grep -q 'kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly' "$SESSION_DIR/Session
 grep -q 'kSecClassGenericPassword' "$SESSION_DIR/SessionPersistence.swift" \
   || fail "session persistence must use a Keychain generic-password item"
 
-secret_defaults="$(swift_grep '(@AppStorage|UserDefaults)[^\n]*([Tt]oken|[Pp]assword|[Ss]ecret|[Cc]redential)' Mariner Packages/MarinerKit/Sources || true)"
+secret_defaults="$(swift_grep '(@AppStorage|UserDefaults)[^\n]*([Tt]oken|[Pp]assword|[Ss]ecret|[Cc]redential)' Mariner MarinerMac Packages/MarinerKit/Sources || true)"
 [ -z "$secret_defaults" ] || fail "secrets must not be stored in UserDefaults/@AppStorage: $secret_defaults"
 
 persisted_password="$(swift_grep '(let|var)[[:space:]]+[A-Za-z_]*[Pp]assword|[Pp]assword:' "$SESSION_DIR/SessionPersistence.swift" || true)"

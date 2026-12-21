@@ -34,8 +34,9 @@ Two things to know before you start:
 
 ## Before your first PR
 
-For physical devices, use [local device signing](docs/testing.md#local-device-signing)
-to keep your team ID out of the generated Xcode project.
+For physical iOS devices, use [local device signing](docs/testing.md#local-device-signing)
+to keep your team ID out of the generated Xcode project. The macOS development
+app needs no team: it signs ad hoc locally and runs in App Sandbox (ADR-017).
 
 1. **Read the task queue** -- the project tracker tracks every task by its
    tracker ID. If your change maps to a pending task, say so in the PR; if it
@@ -107,8 +108,15 @@ contributor will hit in their first PR are:
 
 - **Shared core, per-platform app targets (ADR-001).** Platform-independent
   code lives in `Packages/MarinerKit` and compiles for iOS, macOS and tvOS.
-  The iOS app lives in `Mariner/` and consumes `MarinerKit`; platform shells
-  stay native to each platform.
+  The iOS app lives in `Mariner/`, the macOS 15 development app lives in
+  `MarinerMac/`, and both consume `MarinerKit`; platform shells stay native
+  to each platform.
+- **macOS development build (ADR-017).** `MarinerMac` is an ad hoc signed
+  local development build with no team or secrets in the project. Its M1
+  scope is sign-in, Home, library browse and account, documented honestly
+  with no playback claims. It runs in App Sandbox with the network client
+  entitlement and ships the shared Port Light, macOS AppIcon, privacy manifest
+  and six localized system prompts.
 - **One networking boundary (ADR-002).** `MarinerKit/API/MarinerClient.swift`
   is the only code that builds URLs, calls `URLSession` or attaches auth
   headers. Views and stores call typed async endpoints; errors map to
@@ -154,8 +162,9 @@ Test placement follows the code:
   serialized `Network` suite. Reset handlers with `defer`.
 - Every new client method, DTO decoder, session transition and error mapping
   ships with tests. Keep app logic in Swift Testing; only native UI automation
-  under `MarinerUITests/` uses XCTest (ADR-004). See `docs/testing.md` for
-  simulator flows and manual smoke checks.
+  under `MarinerUITests/` uses XCTest (ADR-004). `MarinerMacTests` is a hosted
+  Swift Testing target covering macOS app behavior and packaged resources. See
+  `docs/testing.md` for simulator/macOS flows and manual smoke checks.
 
 ## Documentation must stay in sync
 
@@ -199,7 +208,9 @@ Run this before opening a PR -- the applicable gates are required in review:
 bash scripts/verify.sh          # change-scoped, runs applicable gates
 bash scripts/verify.sh --all    # every gate (release / cross-cutting changes)
 bash scripts/verify.sh --only=kit-test
+bash scripts/verify.sh --only=macos-build
 bash scripts/verify.sh --list --scope=app
+bash scripts/verify.sh --list --scope=mac
 ```
 
 The gates are separate scripts you can run alone:
@@ -212,12 +223,16 @@ The gates are separate scripts you can run alone:
 - `scripts/verify/ui-test.sh` -- isolated XCUITest journeys, locally generated
   AVFoundation playback media (macOS 26+), populated screen captures
   and accessibility audits. See `docs/testing.md` for local artwork and iPad runs.
+- `scripts/verify/macos-build.sh` -- macOS 15 Debug build, ad hoc local
+  signature and sandbox entitlement checks; compiler warnings fail the gate.
+- `scripts/verify/macos-test.sh` -- hosted `MarinerMacTests` Swift Testing
+  suite on macOS; compiler warnings fail the gate.
 - `scripts/verify/project-drift.sh` -- regenerates `Mariner.xcodeproj` from
   `project.yml` and fails on drift.
 
 See [`docs/testing.md`](docs/testing.md) for the full gate/scope table, ADR
-guards and simulator smoke steps. Never disable a check or suppress a warning
-to go green -- fix the violation.
+guards and simulator/macOS smoke steps. Never disable a check or suppress a
+warning to go green -- fix the violation.
 
 For a second opinion against the conventions, the maintainer also runs
 a convention review pass. If you have access to one, run it too; it
