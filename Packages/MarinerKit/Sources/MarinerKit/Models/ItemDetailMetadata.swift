@@ -127,10 +127,11 @@ public enum ItemDetailMetadata {
 }
 
 /// Collapsed credit limits and toggle visibility shared by item, show and
-/// season detail screens. Cast collapses beyond 16 and crew beyond 8.
+/// season detail screens. Mirrors the WebUI limits: cast collapses beyond 8
+/// and crew beyond 6.
 public enum CreditSectionPolicy {
-    public static let castCollapsedLimit = 16
-    public static let crewCollapsedLimit = 8
+    public static let castCollapsedLimit = 8
+    public static let crewCollapsedLimit = 6
 
     public static func visibleCast(_ cast: [CastSummary], expanded: Bool) -> [CastSummary] {
         expanded ? cast : Array(cast.prefix(castCollapsedLimit))

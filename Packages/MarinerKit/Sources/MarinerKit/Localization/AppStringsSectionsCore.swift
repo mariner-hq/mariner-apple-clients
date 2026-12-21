@@ -92,6 +92,7 @@ extension AppStrings {
         public let roomHostTwoFormat: String
         public let roomHostFewFormat: String
         public let roomHostHundredFormat: String
+        public let moreToDiscover: String
     }
 
     public struct Libraries: Sendable {
@@ -269,5 +270,8 @@ extension AppStrings {
         public let showMore: String
         public let showLess: String
         public let openPersonFormat: String
+        public let openGenreFormat: String
+        public let backToSeasonFormat: String
+        public let backToSeason: String
     }
 }

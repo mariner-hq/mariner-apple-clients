@@ -81,7 +81,8 @@ extension AppStrings {
         speedNote: "A velocidade de reprodução fica normal para todos em uma sessão de assistir juntos.",
         qualityNote: "A qualidade é compartilhada por toda a sessão e não pode ser alterada para um único espectador.",
         partyActiveLabel: "Assistir juntos",
-        activeLiveCountFormat: "%d ao vivo"
+        activeLiveCountFormat: "%d ao vivo",
+        personalSubtitlesNote: "As legendas de texto aparecem apenas no seu dispositivo."
     )
 
     static let portugueseDownloads = Downloads(

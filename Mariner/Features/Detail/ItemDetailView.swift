@@ -258,15 +258,20 @@ private struct ItemDetailContent: View {
                 overview: item.overview,
                 backdropPath: item.backdropUrl,
                 posterPath: item.posterUrl,
+                backLinkTitle: backLink?.title,
+                backLinkDestination: backLink?.destination,
                 client: client
             ) {
                 VStack(spacing: MarinerSpacing.md) {
+                    let genres = item.genres ?? []
                     if !genres.isEmpty || playbackMode != nil {
                         VStack(alignment: .leading, spacing: MarinerSpacing.xs) {
                             if !genres.isEmpty {
-                                Text(MediaFormatting.metadataLine(genres, locale: locale))
-                                    .font(.subheadline)
-                                    .foregroundStyle(MarinerPalette.onSurfaceVariant)
+                                FlowLayout(spacing: 8) {
+                                    ForEach(genres) { genre in
+                                        GenreChipLink(genre: genre)
+                                    }
+                                }
                             }
                             if let playbackMode {
                                 Text(playbackMode)
@@ -355,8 +360,10 @@ private struct ItemDetailContent: View {
         }
     }
 
-    private var genres: [String] {
-        (item.genres ?? []).compactMap { strings.genreName($0).trimmedNonEmpty }
+    private var backLink: (title: String, destination: AppRoute)? {
+        guard let seasonId = item.seasonId?.trimmedNonEmpty else { return nil }
+        let title = item.seasonNumber.map { strings.backToSeason($0) } ?? strings.detail.backToSeason
+        return (title, .season(seasonId))
     }
 
     private var playbackMode: String? {

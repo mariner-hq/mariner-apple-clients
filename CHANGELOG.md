@@ -8,6 +8,16 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- iOS watch-party live playback now includes local volume and mute, a
+  captions menu with sidecar text subtitles, overlay, sync and style, item
+  markers with the skip pill, embedded chapters, trickplay scrub previews and
+  iPad hardware-keyboard shortcuts for transport, volume, mute, skip and PiP.
+  The lobby auto-enters live playback once on a member's live transition while
+  cold live arrivals keep the explicit button.
+- iOS detail and Home polish: linked genre chips route to genre browse,
+  episodes link back to their season, cast and crew collapse at the WebUI
+  limits (8 and 6), Home wide cards offer a separate accessible Play action
+  and promoted featured rails read "More to discover".
 - Native macOS 15 `MarinerMac` v1-RC development candidate for Nour testing:
   locally ad hoc signed, sandboxed and not distribution signed or notarized.
   Full native scope spans the resizable sidebar/toolbar shell and native menu

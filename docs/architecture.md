@@ -90,10 +90,13 @@ Decisions behind this layout are recorded in `.agents/decisions/` (read the
   hidden. `MediaItem` decodes additive `path`, `provider`, `needs_review` and
   `has_overrides` with legacy defaults, and the hero shows pending-review and
   customized badges only when true. `CreditSectionPolicy` collapses cast
-  beyond 16 and crew beyond 8; `CastCrewSectionView` provides localized
-  accessible expand/collapse controls and person links for cast and crew in
-  full navigation. Both rails use circular portraits with initials as fallback.
-  Item genres and the playback mode sit above Play. Resolution and codecs
+  beyond 8 and crew beyond 6, matching the WebUI; `CastCrewSectionView`
+  provides localized accessible expand/collapse controls and person links for
+  cast and crew in full navigation. Both rails use circular portraits with
+  initials as fallback. Item genres are tappable chips routing through
+  `AppRoute.genre` and the playback mode sits above Play. Episodes link back
+  to their season from the detail hero when the item carries a season id.
+  Resolution and codecs
   share the Details card with runtime. An incomplete probe never
   predicts adaptive streaming from the startup fallback. The player reads the
   probe again at launch and reports the active mode, including any HLS fallback.
@@ -635,20 +638,29 @@ The party lobby and live player share pure rules in
 (connected or the caller) for the two-seat ready gate, live-lobby hubs poll
 detail without opening the SSE so merely viewing the hub never arms a seat,
 and a lost membership (seat dropped while the room remains) is distinguished
-from a removed room (404). The live player sends transport controls to the
-server; `PartySeekHold` clamps a seek one second before the content end and
-pins the scrubber at the target for up to ten seconds until the authoritative
-transport lands within one second or the hold expires. Connected seats drive
-the participant avatar/count cluster and the server `playing` flag drives the
-synced badge. `PartyChatActivity` absorbs history and reconnect backfill
-silently, counts unread text after the baseline, keeps at most four preview
-toasts for five seconds, never toasts reactions, and flies over at most four
-reactions for 2.8 seconds (hidden under reduced motion). `PartyChatOutbox`
-serializes sends to the server cooldowns (350 ms text, 1.05 s reaction),
-retries a 429 up to five times after the gap, caps text at 500 unicode scalars
-matching the server, and rejects terminal failures without losing the draft.
+from a removed room (404). The lobby auto-enters the live player once when a
+member's room flips live (including joining a live room), while a cold
+arrival at an already-live room stays on the hub with its explicit button.
+The live player sends transport controls to the server; `PartySeekHold` clamps
+a seek one second before the content end and pins the scrubber at the target
+for up to ten seconds until the authoritative transport lands within one
+second or the hold expires. Connected seats drive the participant
+avatar/count cluster and the server `playing` flag drives the synced badge.
+`PartyChatActivity` absorbs history and reconnect backfill silently, counts
+unread text after the baseline, keeps at most four preview toasts for five
+seconds, never toasts reactions, and flies over at most four reactions for
+2.8 seconds (hidden under reduced motion). `PartyChatOutbox` serializes sends
+to the server cooldowns (350 ms text, 1.05 s reaction), retries a 429 up to
+five times after the gap, caps text at 500 unicode scalars matching the
+server, and rejects terminal failures without losing the draft. The live
+player reuses the shared solo playback components: local volume/mute on the
+device player, caption overlay and sidecar text subtitle selection with
+sync/style, markers driven skip pill, embedded chapters, trickplay scrub
+preview and a pure iPad keyboard shortcut map (Space/K, arrows, M, S, P).
 The shared subtitle picker only offers verified burnable image tracks for the
-party item and sends `set_subtitle` (with a null track to clear); pending
+party item and sends `set_subtitle` (with a null track to clear); personal
+text track picks stay local, selecting a shared burn clears the personal
+sidecar, and room burn changes mirror into the local selection. Pending
 changes clear when the re-minted transport session reports the matching
 `subtitle_track_id` or after five seconds. In-party settings state plainly
 that speed stays normal and quality is shared for the room rather than

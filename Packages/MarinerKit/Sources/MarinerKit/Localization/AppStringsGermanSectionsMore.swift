@@ -81,7 +81,8 @@ extension AppStrings {
         speedNote: "Die Wiedergabegeschwindigkeit bleibt für alle in einer Party auf normaler Geschwindigkeit.",
         qualityNote: "Die Qualität gilt für die ganze Party und kann nicht für einzelne Zuschauer geändert werden.",
         partyActiveLabel: "Zusammen schauen",
-        activeLiveCountFormat: "%d live"
+        activeLiveCountFormat: "%d live",
+        personalSubtitlesNote: "Textuntertitel werden nur auf deinem Gerät angezeigt."
     )
 
     static let germanDownloads = Downloads(

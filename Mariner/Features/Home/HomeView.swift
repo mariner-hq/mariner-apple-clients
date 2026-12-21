@@ -399,10 +399,7 @@ private struct HomeFeedView: View {
         let continueWatching = feed.continueWatching.filter { $0.id != resumeID }
         if !continueWatching.isEmpty {
             MediaRowView(title: strings.home.continueWatching, items: continueWatching) { item in
-                ArtworkLink(value: AppRoute(item: item)) {
-                    WideCardView(item: item, client: client)
-                }
-                .buttonStyle(.plain)
+                HomeWideCard(item: item, client: client)
             }
         }
 
@@ -410,17 +407,20 @@ private struct HomeFeedView: View {
         let upNext = feed.upNext.filter { $0.id != nextID }
         if !upNext.isEmpty {
             MediaRowView(title: strings.home.upNext, items: upNext) { item in
-                ArtworkLink(value: AppRoute(item: item)) {
-                    WideCardView(item: item, client: client)
-                }
-                .buttonStyle(.plain)
+                HomeWideCard(item: item, client: client)
             }
         }
 
         let featuredID = promotedFeaturedID(selection)
         let featured = feed.featured.filter { $0.id != featuredID }
         if !featured.isEmpty {
-            MediaRowView(title: strings.home.featured, items: featured) { entry in
+            MediaRowView(
+                title: HomeRailCopy.featuredTitle(
+                    hasPromotedFeatured: featuredID != nil,
+                    strings: strings
+                ),
+                items: featured
+            ) { entry in
                 ArtworkLink(value: AppRoute(entry: entry)) {
                     PosterCardView(data: entry.posterCardData(in: strings), client: client, inRail: true)
                         .frame(width: railWidth, alignment: .leading)
@@ -450,6 +450,50 @@ private struct HomeFeedView: View {
                 }
             }
         }
+    }
+}
+
+/// Pure featured rail heading rule matching the WebUI: once a featured entry
+/// is promoted to the spotlight, the remaining rail reads "More to discover".
+enum HomeRailCopy {
+    static func featuredTitle(hasPromotedFeatured: Bool, strings: AppStrings) -> String {
+        hasPromotedFeatured ? strings.home.moreToDiscover : strings.home.featured
+    }
+}
+
+/// Wide Home rail card with separate accessible detail and Play actions,
+/// mirroring the WebUI hover Play affordance on touch screens.
+struct HomeWideCard: View {
+    @MarinerStrings private var strings
+    let item: MediaItem
+    let client: MarinerClient
+
+    private var isPlayable: Bool {
+        ItemActionEligibility(item: item).canPlay
+    }
+
+    var body: some View {
+        ZStack(alignment: .topTrailing) {
+            ArtworkLink(value: AppRoute(item: item)) {
+                WideCardView(item: item, client: client)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(strings.openDetails(item.displayTitle))
+            if isPlayable {
+                NavigationLink(value: AppRoute.player(item.id)) {
+                    Image(systemName: "play.fill")
+                        .font(MarinerTypography.iconBody)
+                        .foregroundStyle(MarinerPalette.onPrimary)
+                        .frame(width: 44, height: 44)
+                        .background(Circle().fill(MarinerPalette.accent))
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .padding(MarinerSpacing.sm)
+                .accessibilityLabel(strings.playNamed(item.displayTitle))
+            }
+        }
+        .frame(width: 212, alignment: .leading)
     }
 }
 

@@ -361,6 +361,7 @@ extension AppStrings {
         public let qualityNote: String
         public let partyActiveLabel: String
         public let activeLiveCountFormat: String
+        public let personalSubtitlesNote: String
     }
 
     public struct ItemActions: Sendable {

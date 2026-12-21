@@ -31,7 +31,7 @@ Connect to your own Mariner server, browse your collection, pick up where you le
 - Stream with adaptive quality, subtitles, chapters and seek previews.
 - Continue watching with Picture in Picture and AirPlay.
 - Download movies and episodes for offline playback.
-- Join watch parties with synchronised playback, chat and reactions.
+- Join watch parties with synchronised playback, chat, reactions, local volume and mute, captions, chapters, skip markers, seek previews and iPad keyboard shortcuts.
 - Personalise your experience with themes, language preferences and accessibility settings.
 
 The first release focuses on watching movies and television. Server administration, music playback, guest links and OIDC sign-in remain available through the web application.

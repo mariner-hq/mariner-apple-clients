@@ -23,6 +23,8 @@ struct DetailHeroView<Actions: View>: View {
     let overview: String?
     let backdropPath: String?
     let posterPath: String?
+    let backLinkTitle: String?
+    let backLinkDestination: AppRoute?
     let client: MarinerClient
     let actions: () -> Actions
     @Environment(\.locale) private var locale
@@ -38,6 +40,8 @@ struct DetailHeroView<Actions: View>: View {
         overview: String? = nil,
         backdropPath: String? = nil,
         posterPath: String? = nil,
+        backLinkTitle: String? = nil,
+        backLinkDestination: AppRoute? = nil,
         client: MarinerClient,
         @ViewBuilder actions: @escaping () -> Actions
     ) {
@@ -49,6 +53,8 @@ struct DetailHeroView<Actions: View>: View {
         self.overview = overview
         self.backdropPath = backdropPath
         self.posterPath = posterPath
+        self.backLinkTitle = backLinkTitle
+        self.backLinkDestination = backLinkDestination
         self.client = client
         self.actions = actions
     }
@@ -128,6 +134,25 @@ struct DetailHeroView<Actions: View>: View {
 
     private var titleBlock: some View {
         VStack(alignment: .leading, spacing: 6) {
+            if let backLinkTitle, let backLinkDestination {
+                NavigationLink(value: backLinkDestination) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "chevron.backward")
+                            .font(MarinerTypography.captionSemibold)
+                            .flipsForRightToLeftLayoutDirection(true)
+                            .accessibilityHidden(true)
+                        Text(backLinkTitle)
+                            .font(MarinerTypography.footnoteSemibold)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .foregroundStyle(MarinerPalette.onSurfaceVariant)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(backLinkTitle)
+            }
             if let eyebrow = eyebrow?.trimmedNonEmpty {
                 Text(eyebrow.uppercased())
                     .font(.caption.weight(.semibold))
@@ -196,6 +221,8 @@ extension DetailHeroView where Actions == EmptyView {
         overview: String? = nil,
         backdropPath: String? = nil,
         posterPath: String? = nil,
+        backLinkTitle: String? = nil,
+        backLinkDestination: AppRoute? = nil,
         client: MarinerClient
     ) {
         self.init(
@@ -207,6 +234,8 @@ extension DetailHeroView where Actions == EmptyView {
             overview: overview,
             backdropPath: backdropPath,
             posterPath: posterPath,
+            backLinkTitle: backLinkTitle,
+            backLinkDestination: backLinkDestination,
             client: client,
             actions: { EmptyView() }
         )
@@ -328,6 +357,23 @@ struct TrailersSectionView: View {
     }
 }
 
+/// Tappable genre chip navigating to the existing genre browse route.
+struct GenreChipLink: View {
+    @MarinerStrings private var strings
+    let genre: GenreSummary
+
+    var body: some View {
+        let name = strings.genreName(genre)
+        NavigationLink(value: AppRoute.genre(id: genre.id, name: name)) {
+            TagChipView(text: name)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(strings.openGenre(name))
+    }
+}
+
 struct GenreChipRow: View {
     @MarinerStrings private var strings
     let genres: [GenreSummary]
@@ -337,7 +383,7 @@ struct GenreChipRow: View {
             DetailSectionView(title: strings.detail.genres) {
                 FlowLayout(spacing: 8) {
                     ForEach(genres) { genre in
-                        TagChipView(text: strings.genreName(genre))
+                        GenreChipLink(genre: genre)
                     }
                 }
             }

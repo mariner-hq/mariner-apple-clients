@@ -341,6 +341,10 @@
               [
                 "roomHostHundredFormat",
                 "%@ · %d viewers"
+              ],
+              [
+                "moreToDiscover",
+                "More to discover"
               ]
             ]
           }
@@ -1037,6 +1041,18 @@
               [
                 "openPersonFormat",
                 "View %@"
+              ],
+              [
+                "openGenreFormat",
+                "Browse %@"
+              ],
+              [
+                "backToSeasonFormat",
+                "Back to Season %d"
+              ],
+              [
+                "backToSeason",
+                "Back to season"
               ]
             ]
           }
@@ -2429,6 +2445,10 @@
               [
                 "activeLiveCountFormat",
                 "%d live"
+              ],
+              [
+                "personalSubtitlesNote",
+                "Text subtitles are shown only on your device."
               ]
             ]
           }
@@ -4504,6 +4524,10 @@
               [
                 "roomHostHundredFormat",
                 "%@ · %d spectateurs"
+              ],
+              [
+                "moreToDiscover",
+                "À découvrir"
               ]
             ]
           }
@@ -5200,6 +5224,18 @@
               [
                 "openPersonFormat",
                 "Voir %@"
+              ],
+              [
+                "openGenreFormat",
+                "Parcourir %@"
+              ],
+              [
+                "backToSeasonFormat",
+                "Retour à la saison %d"
+              ],
+              [
+                "backToSeason",
+                "Retour à la saison"
               ]
             ]
           }
@@ -6592,6 +6628,10 @@
               [
                 "activeLiveCountFormat",
                 "%d en direct"
+              ],
+              [
+                "personalSubtitlesNote",
+                "Les sous-titres texte ne s'affichent que sur votre appareil."
               ]
             ]
           }
@@ -8667,6 +8707,10 @@
               [
                 "roomHostHundredFormat",
                 "%@ · %d Zuschauer"
+              ],
+              [
+                "moreToDiscover",
+                "Mehr zu entdecken"
               ]
             ]
           }
@@ -9363,6 +9407,18 @@
               [
                 "openPersonFormat",
                 "%@ ansehen"
+              ],
+              [
+                "openGenreFormat",
+                "%@ durchsuchen"
+              ],
+              [
+                "backToSeasonFormat",
+                "Zurück zu Staffel %d"
+              ],
+              [
+                "backToSeason",
+                "Zurück zur Staffel"
               ]
             ]
           }
@@ -10755,6 +10811,10 @@
               [
                 "activeLiveCountFormat",
                 "%d live"
+              ],
+              [
+                "personalSubtitlesNote",
+                "Textuntertitel werden nur auf deinem Gerät angezeigt."
               ]
             ]
           }
@@ -12830,6 +12890,10 @@
               [
                 "roomHostHundredFormat",
                 "%@ · %d مشاهد"
+              ],
+              [
+                "moreToDiscover",
+                "المزيد للاكتشاف"
               ]
             ]
           }
@@ -13526,6 +13590,18 @@
               [
                 "openPersonFormat",
                 "عرض %@"
+              ],
+              [
+                "openGenreFormat",
+                "تصفّح %@"
+              ],
+              [
+                "backToSeasonFormat",
+                "العودة إلى الموسم %d"
+              ],
+              [
+                "backToSeason",
+                "العودة إلى الموسم"
               ]
             ]
           }
@@ -14918,6 +14994,10 @@
               [
                 "activeLiveCountFormat",
                 "%d مباشر"
+              ],
+              [
+                "personalSubtitlesNote",
+                "تُعرض ترجمات النصوص على جهازك فقط."
               ]
             ]
           }
@@ -16993,6 +17073,10 @@
               [
                 "roomHostHundredFormat",
                 "%@ · %d espectadores"
+              ],
+              [
+                "moreToDiscover",
+                "Más por descubrir"
               ]
             ]
           }
@@ -17689,6 +17773,18 @@
               [
                 "openPersonFormat",
                 "Ver %@"
+              ],
+              [
+                "openGenreFormat",
+                "Explorar %@"
+              ],
+              [
+                "backToSeasonFormat",
+                "Volver a la temporada %d"
+              ],
+              [
+                "backToSeason",
+                "Volver a la temporada"
               ]
             ]
           }
@@ -19081,6 +19177,10 @@
               [
                 "activeLiveCountFormat",
                 "%d en directo"
+              ],
+              [
+                "personalSubtitlesNote",
+                "Los subtítulos de texto solo se muestran en tu dispositivo."
               ]
             ]
           }
@@ -21156,6 +21256,10 @@
               [
                 "roomHostHundredFormat",
                 "%@ · %d espectadores"
+              ],
+              [
+                "moreToDiscover",
+                "Mais para descobrir"
               ]
             ]
           }
@@ -21852,6 +21956,18 @@
               [
                 "openPersonFormat",
                 "Ver %@"
+              ],
+              [
+                "openGenreFormat",
+                "Explorar %@"
+              ],
+              [
+                "backToSeasonFormat",
+                "Voltar para a temporada %d"
+              ],
+              [
+                "backToSeason",
+                "Voltar para a temporada"
               ]
             ]
           }
@@ -23244,6 +23360,10 @@
               [
                 "activeLiveCountFormat",
                 "%d ao vivo"
+              ],
+              [
+                "personalSubtitlesNote",
+                "As legendas de texto aparecem apenas no seu dispositivo."
               ]
             ]
           }

@@ -118,6 +118,16 @@ extension AppStrings {
         String(format: detail.detailsNamedFormat, title)
     }
 
+    /// Accessible genre chip label such as "Browse Drama".
+    public func openGenre(_ name: String) -> String {
+        String(format: detail.openGenreFormat, name)
+    }
+
+    /// Episode back-link label such as "Back to Season 2".
+    public func backToSeason(_ number: Int) -> String {
+        String(format: detail.backToSeasonFormat, number)
+    }
+
     public func seasonsCount(_ count: Int) -> String {
         String(format: count == 1 ? detail.seasonsCountOne : detail.seasonsCountMany, count)
     }
