@@ -424,7 +424,11 @@ Testing with warnings treated as failures. Hosted coverage includes:
   language preference and RTL resolution, Easy Reading and type-scale metrics,
   single-window minimum/default sizes, sign-in form, native menu command
   availability and hosted root/shell rendering across desktop, minimum,
-  Arabic RTL and Easy Reading scenarios.
+  Arabic RTL and Easy Reading scenarios. `MacToolbarLayoutPolicyTests` and
+  `MacToolbarRTLGeometryTests` check the toolbar slot policy, hosted `NSToolbar`
+  item order and geometry for sidebar, Back, Search, Refresh, filter, sort and
+  view actions in English LTR and Arabic RTL at desktop and minimum widths,
+  single Back control, and Command-[ detail dismissal.
 - Shared app surfaces with stub transport: Home spotlight and artwork loader,
   library sidebar policy, browse and favorites stores, recursive filter drafts
   and keyboard navigation, detail watch and season flows, collections and

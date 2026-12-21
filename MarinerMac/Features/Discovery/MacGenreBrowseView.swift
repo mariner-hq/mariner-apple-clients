@@ -17,6 +17,7 @@ struct MacGenreBrowseView: View {
     @Environment(SessionStore.self) private var sessionStore
     @Environment(\.marinerLayout) private var layout
     @Environment(\.locale) private var locale
+    @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.macBrowseLibraries) private var environmentLibraries
     @State private var store: BrowseStore
     @State private var filterState = MacBrowseFilterSortState(defaultSort: .titleAsc)
@@ -57,6 +58,15 @@ struct MacGenreBrowseView: View {
         filterState.chipLookups(strings: strings, libraries: environmentLibraries)
     }
 
+    private var viewToggleButton: some View {
+        MacBrowseToolbarButton(
+            icon: isListView ? "square.grid.2x2" : "list.bullet",
+            label: isListView ? strings.browse.gridView : strings.browse.listView
+        ) {
+            isListView.toggle()
+        }
+    }
+
     var body: some View {
         Group {
             switch presentation {
@@ -82,14 +92,16 @@ struct MacGenreBrowseView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(MarinerPalette.background)
         .navigationTitle(title)
-        .toolbar {
-            ToolbarItemGroup(placement: .primaryAction) {
-                MacBrowseToolbarButton(
-                    icon: isListView ? "square.grid.2x2" : "list.bullet",
-                    label: isListView ? strings.browse.gridView : strings.browse.listView
-                ) {
-                    isListView.toggle()
-                }
+        .macPrimaryToolbar {
+            if MacToolbarLayoutPolicy.reversesOrder(layoutDirection: layoutDirection) {
+                MacBrowseFilterSortToolbarButtons(
+                    state: filterState,
+                    store: store,
+                    reversesOrder: true
+                )
+                viewToggleButton
+            } else {
+                viewToggleButton
                 MacBrowseFilterSortToolbarButtons(state: filterState, store: store)
             }
         }

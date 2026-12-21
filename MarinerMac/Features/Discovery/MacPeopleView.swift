@@ -12,6 +12,7 @@ struct MacPeopleView: View {
     @Environment(SessionStore.self) private var sessionStore
     @Environment(\.marinerLayout) private var layout
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.layoutDirection) private var layoutDirection
     @State private var store = PeopleStore()
     @State private var isListView = false
 
@@ -45,20 +46,13 @@ struct MacPeopleView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(MarinerPalette.background)
         .navigationTitle(strings.people.title)
-        .toolbar {
-            ToolbarItemGroup(placement: .primaryAction) {
-                MacPersonSortMenu(
-                    sort: store.sort,
-                    isDisabled: store.isLoading && !store.hasLoaded
-                ) { option in
-                    applySort(option)
-                }
-                MacBrowseToolbarButton(
-                    icon: isListView ? "square.grid.2x2" : "list.bullet",
-                    label: isListView ? strings.browse.gridView : strings.browse.listView
-                ) {
-                    isListView.toggle()
-                }
+        .macPrimaryToolbar {
+            if MacToolbarLayoutPolicy.reversesOrder(layoutDirection: layoutDirection) {
+                viewToggleButton
+                sortMenuButton
+            } else {
+                sortMenuButton
+                viewToggleButton
             }
         }
         .task {
@@ -71,6 +65,24 @@ struct MacPeopleView: View {
             if expired {
                 MacDiscoverySession.handleExpiry(for: session, in: sessionStore)
             }
+        }
+    }
+
+    private var sortMenuButton: some View {
+        MacPersonSortMenu(
+            sort: store.sort,
+            isDisabled: store.isLoading && !store.hasLoaded
+        ) { option in
+            applySort(option)
+        }
+    }
+
+    private var viewToggleButton: some View {
+        MacBrowseToolbarButton(
+            icon: isListView ? "square.grid.2x2" : "list.bullet",
+            label: isListView ? strings.browse.gridView : strings.browse.listView
+        ) {
+            isListView.toggle()
         }
     }
 

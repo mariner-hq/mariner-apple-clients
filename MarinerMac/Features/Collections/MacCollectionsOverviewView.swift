@@ -13,6 +13,7 @@ struct MacCollectionsOverviewView: View {
     @Environment(SessionStore.self) private var sessionStore
     @Environment(\.marinerLayout) private var layout
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.layoutDirection) private var layoutDirection
     @State private var collectionsStore = CollectionsStore()
     @State private var playlistsStore = SmartPlaylistsStore()
     @State private var sort = CollectionOverviewSort.defaultSort
@@ -64,9 +65,12 @@ struct MacCollectionsOverviewView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(MarinerPalette.background)
         .navigationTitle(strings.collections.title)
-        .toolbar {
-            ToolbarItemGroup(placement: .primaryAction) {
-                if !model.orderedCards.isEmpty {
+        .macPrimaryToolbar {
+            if !model.orderedCards.isEmpty {
+                if MacToolbarLayoutPolicy.reversesOrder(layoutDirection: layoutDirection) {
+                    MacCollectionViewToggleButton(mode: $viewMode)
+                    MacCollectionOverviewSortMenu(sort: $sort)
+                } else {
                     MacCollectionOverviewSortMenu(sort: $sort)
                     MacCollectionViewToggleButton(mode: $viewMode)
                 }

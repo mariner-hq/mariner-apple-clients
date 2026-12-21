@@ -22,6 +22,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   download and remove subtitles on eligible videos.
 - Mac genre and person credit listings now support recursive filters and
   multi-key sorting. Search and filter sheets fit narrower Easy Reading windows.
+- Mac window toolbars mirror for Arabic RTL: the detail Back control and
+  sidebar toggle sit beside the right-side sidebar while Search, Refresh and
+  surface filter, sort and view actions move to the left, with Command-[
+  continuing to dismiss detail.
 - Mac poster grids release offscreen artwork and use smaller decoded images
   for list thumbnails and standard poster cards.
 - Native Mac solo playback integrated over the shared `MarinerKit` engine:

@@ -99,10 +99,8 @@ struct MacSmartPlaylistDetailView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(MarinerPalette.background)
         .navigationTitle(displayName)
-        .toolbar {
-            ToolbarItemGroup(placement: .primaryAction) {
-                MacCollectionViewToggleButton(mode: $viewMode)
-            }
+        .macPrimaryToolbar {
+            MacCollectionViewToggleButton(mode: $viewMode)
         }
         .task {
             await reload()

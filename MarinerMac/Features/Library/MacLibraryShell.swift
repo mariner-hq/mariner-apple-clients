@@ -505,24 +505,28 @@ struct MacLibraryShell: View {
     private var detailColumn: some View {
         NavigationStack(path: pathBinding) {
             destinationRoot
+                .navigationBarBackButtonHidden(true)
                 .navigationDestination(for: MacMediaTarget.self) { target in
-                    if MacDiscoveryPolicy.allows(target, for: navSet) {
-                        MacLibraryRouteView(
-                            target: target,
-                            home: home,
-                            session: session,
-                            refreshRevision: refreshRevisions.detail,
-                            onOpen: { next in open(next) },
-                            onReplaceTop: { replacement in
-                                navigation.replaceTop(with: replacement)
-                            }
-                        )
-                    } else {
-                        MacLibraryMessageView(
-                            title: strings.search.noResultsTitle,
-                            message: strings.search.noResultsMessage
-                        )
+                    Group {
+                        if MacDiscoveryPolicy.allows(target, for: navSet) {
+                            MacLibraryRouteView(
+                                target: target,
+                                home: home,
+                                session: session,
+                                refreshRevision: refreshRevisions.detail,
+                                onOpen: { next in open(next) },
+                                onReplaceTop: { replacement in
+                                    navigation.replaceTop(with: replacement)
+                                }
+                            )
+                        } else {
+                            MacLibraryMessageView(
+                                title: strings.search.noResultsTitle,
+                                message: strings.search.noResultsMessage
+                            )
+                        }
                     }
+                    .navigationBarBackButtonHidden(true)
                 }
         }
         .id(navigation.selection)
@@ -530,13 +534,51 @@ struct MacLibraryShell: View {
         .background(MarinerPalette.background)
         .environment(\.macBrowseLibraries, accessibleVideoLibraries)
         .toolbar {
-            ToolbarItem(placement: .navigation) {
-                sidebarToggleToolbarButton
+            ToolbarItemGroup(placement: MacToolbarLayoutPolicy.placement(
+                for: .navigation,
+                layoutDirection: layoutDirection
+            )) {
+                navigationToolbarButtons
             }
-            ToolbarItemGroup(placement: .primaryAction) {
-                searchToolbarButton
-                refreshToolbarButton
+            ToolbarItemGroup(placement: MacToolbarLayoutPolicy.placement(
+                for: .primaryAction,
+                layoutDirection: layoutDirection
+            )) {
+                if MacToolbarLayoutPolicy.reversesOrder(layoutDirection: layoutDirection) {
+                    refreshToolbarButton
+                    searchToolbarButton
+                } else {
+                    searchToolbarButton
+                    refreshToolbarButton
+                }
             }
+        }
+    }
+
+    @ViewBuilder
+    private var navigationToolbarButtons: some View {
+        if MacToolbarLayoutPolicy.reversesOrder(layoutDirection: layoutDirection) {
+            sidebarToggleToolbarButton
+            backToolbarButton
+        } else {
+            backToolbarButton
+            sidebarToggleToolbarButton
+        }
+    }
+
+    @ViewBuilder
+    private var backToolbarButton: some View {
+        if !navigation.path.isEmpty {
+            let title = strings.tour.back
+            Button(action: goBack) {
+                Label(title, systemImage: "chevron.backward")
+                    .labelStyle(.iconOnly)
+                    .frame(minWidth: 44, minHeight: 44, alignment: .center)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel(title)
+            .help(title)
+            .keyboardShortcut("[", modifiers: .command)
         }
     }
 
@@ -701,6 +743,11 @@ struct MacLibraryShell: View {
     private func handleUnauthorized() {
         guard sessionStore.isCurrent(session.client) else { return }
         sessionStore.handleUnauthorized(for: session.client)
+    }
+
+    private func goBack() {
+        guard !navigation.path.isEmpty else { return }
+        navigation.setPath(Array(navigation.path.dropLast()))
     }
 
     private func toggleSidebar() {

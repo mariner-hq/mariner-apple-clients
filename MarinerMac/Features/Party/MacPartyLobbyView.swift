@@ -13,6 +13,7 @@ struct MacPartyLobbyView: View {
     @Environment(SessionStore.self) private var sessionStore
     @Environment(\.marinerLayout) private var layout
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.layoutDirection) private var layoutDirection
     @State private var store = PartiesStore()
     @State private var showJoinLiveConfirm = false
     @State private var membershipLost = false
@@ -54,7 +55,10 @@ struct MacPartyLobbyView: View {
         .background(MarinerPalette.background)
         .navigationTitle(strings.party.title)
         .toolbar {
-            ToolbarItem(placement: .navigation) {
+            ToolbarItem(placement: MacToolbarLayoutPolicy.placement(
+                for: .navigation,
+                layoutDirection: layoutDirection
+            )) {
                 Button(action: onBack) {
                     Label(strings.party.title, systemImage: "chevron.backward")
                 }
