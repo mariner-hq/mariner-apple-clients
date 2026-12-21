@@ -1,8 +1,9 @@
 import MarinerKit
 import SwiftUI
 
-/// Read-only macOS show detail backed by `ShowDetailStore`. Seasons and
-/// credits are informational; no playback buttons are offered yet.
+/// Actionable macOS show detail backed by `ShowDetailStore`: hero Play uses
+/// the shared first present episode lookup, seasons push the local season
+/// destination and credits stay aggregated.
 struct MacShowDetailView: View {
     @MarinerStrings private var strings
     let showId: String
@@ -11,6 +12,7 @@ struct MacShowDetailView: View {
     @Environment(SessionStore.self) private var sessionStore
     @Environment(\.marinerLayout) private var layout
     @Environment(\.marinerShowsRatingText) private var showsRating
+    @Environment(\.macPlay) private var macPlay
     @Environment(\.locale) private var locale
     @State private var store = ShowDetailStore()
 
@@ -19,6 +21,20 @@ struct MacShowDetailView: View {
             return detail.show.displayTitle
         }
         return ""
+    }
+
+    private var effectiveShowsRating: Bool {
+        MacDetailActionPolicy.showsRating(
+            themeAllows: showsRating,
+            profileKind: session.user.profile.kind
+        )
+    }
+
+    private var playableEpisode: MediaItem? {
+        MacDetailActionPolicy.playableEpisode(
+            store.firstPlayableEpisode,
+            hasPlayHandler: macPlay != nil
+        )
     }
 
     var body: some View {
@@ -46,6 +62,13 @@ struct MacShowDetailView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(MarinerPalette.background)
         .navigationTitle(navigationTitle)
+        .navigationDestination(for: MacSeasonDestination.self) { destination in
+            MacSeasonDetailView(
+                seasonId: destination.seasonId,
+                session: session,
+                refreshRevision: refreshRevision
+            )
+        }
         .task(id: showId) {
             guard sessionStore.isCurrent(session.client) else { return }
             await store.load(showId: showId, client: session.client)
@@ -62,12 +85,18 @@ struct MacShowDetailView: View {
 
     private func content(_ detail: ShowDetail) -> some View {
         VStack(alignment: .leading, spacing: layout.density.detailSpacing) {
+            if let refreshError = store.errorMessage {
+                MacLibraryInlineErrorView(message: refreshError) {
+                    reload(force: true)
+                }
+            }
+
             MacLibraryDetailHeroView(
                 title: detail.show.displayTitle,
                 eyebrow: strings.detail.tvShow,
                 warningBadge: detail.show.needsReview ? strings.detail.needsReviewBadge : nil,
                 metadata: detail.show.detailMetadata(
-                    showingRating: showsRating,
+                    showingRating: effectiveShowsRating,
                     locale: locale,
                     seasonCount: detail.seasons.count
                 ),
@@ -75,7 +104,22 @@ struct MacShowDetailView: View {
                 backdropPath: detail.show.backdropUrl,
                 posterPath: detail.show.posterUrl,
                 client: session.client
-            )
+            ) {
+                if let episode = playableEpisode, let macPlay {
+                    MacHomeFocusableButton(
+                        accessibilityLabel: strings.playNamed(episode.displayTitle),
+                        action: { macPlay(episode) }
+                    ) {
+                        MacHomeButtonLabel(
+                            title: strings.common.play,
+                            symbol: "play.fill",
+                            primary: true
+                        )
+                    }
+                    .help(strings.playNamed(episode.displayTitle))
+                    .padding(.top, MarinerSpacing.xs)
+                }
+            }
 
             MacLibraryGenresSection(genres: detail.genres)
 
@@ -93,11 +137,18 @@ struct MacShowDetailView: View {
                         spacing: layout.density.rowSpacing
                     ) {
                         ForEach(detail.seasons) { season in
-                            MacLibrarySeasonCard(season: season, client: session.client)
+                            MacLibraryFocusableNavigationLink(
+                                value: MacSeasonDestination(seasonId: season.id),
+                                accessibilityLabel: strings.openDetails(season.displayTitle)
+                            ) {
+                                MacLibrarySeasonCard(season: season, client: session.client)
+                            }
                         }
                     }
                 }
             }
+
+            MacLibraryTrailersSection(trailers: detail.trailers)
 
             if !detail.companies.isEmpty {
                 MacLibraryDetailSection(title: strings.detail.production) {

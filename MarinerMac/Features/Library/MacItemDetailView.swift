@@ -1,8 +1,9 @@
 import MarinerKit
 import SwiftUI
 
-/// Read-only macOS item detail backed by `ItemDetailStore`. Playback,
-/// favorite and download actions are intentionally absent in this milestone.
+/// Actionable macOS item detail backed by `ItemDetailStore`: metadata,
+/// credits, missing-source status, Play and Download handlers when supplied by
+/// the shell, and favorites with optimistic refresh and rollback.
 struct MacItemDetailView: View {
     @MarinerStrings private var strings
     let itemId: String
@@ -12,7 +13,17 @@ struct MacItemDetailView: View {
     @Environment(\.marinerLayout) private var layout
     @Environment(\.marinerShowsRatingText) private var showsRating
     @Environment(\.locale) private var locale
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.macPlay) private var macPlay
+    @Environment(\.macDownload) private var macDownload
     @State private var store = ItemDetailStore()
+
+    private var effectiveShowsRating: Bool {
+        MacDetailActionPolicy.showsRating(
+            themeAllows: showsRating,
+            profileKind: session.user.profile.kind
+        )
+    }
 
     var body: some View {
         Group {
@@ -54,18 +65,39 @@ struct MacItemDetailView: View {
     }
 
     private func content(_ item: MediaItem) -> some View {
-        VStack(alignment: .leading, spacing: layout.density.detailSpacing) {
+        let eligibility = MacDetailActionPolicy.itemEligibility(item: item)
+        let showsPlay = macPlay != nil && eligibility.canPlay
+        let showsDownload = macDownload != nil && eligibility.canDownload
+        return VStack(alignment: .leading, spacing: layout.density.detailSpacing) {
+            if let refreshError = store.errorMessage {
+                MacLibraryInlineErrorView(message: refreshError) {
+                    reload(force: true)
+                }
+            }
+
+            if let favoriteError = store.favoriteError {
+                MacLibraryInlineErrorView(message: favoriteError) {
+                    toggleFavorite()
+                }
+            }
+
             MacLibraryDetailHeroView(
                 title: item.displayTitle,
                 eyebrow: item.showTitle,
                 warningBadge: item.needsReview ? strings.detail.needsReviewBadge : nil,
                 secondaryBadge: item.hasOverrides ? strings.detail.customized : nil,
-                metadata: item.detailMetadata(showingRating: showsRating, locale: locale),
+                metadata: item.detailMetadata(showingRating: effectiveShowsRating, locale: locale),
                 overview: item.overview,
                 backdropPath: item.backdropUrl,
                 posterPath: item.posterUrl,
                 client: session.client
-            )
+            ) {
+                actions(
+                    item: item,
+                    showsPlay: showsPlay,
+                    showsDownload: showsDownload
+                )
+            }
 
             if let progress = item.progressFraction {
                 VStack(alignment: .leading, spacing: MarinerSpacing.xs) {
@@ -76,7 +108,7 @@ struct MacItemDetailView: View {
                 }
             }
 
-            if item.missingSince != nil {
+            if eligibility.isMissing {
                 sourceUnavailableStatus
             }
 
@@ -104,12 +136,73 @@ struct MacItemDetailView: View {
                 }
             }
 
+            if !(item.trailers ?? []).isEmpty {
+                MacLibraryTrailersSection(trailers: item.trailers ?? [])
+            }
+
             MacLibraryCreditsSection(
                 cast: item.cast ?? [],
                 crew: item.crew ?? [],
                 client: session.client
             )
         }
+    }
+
+    @ViewBuilder
+    private func actions(
+        item: MediaItem,
+        showsPlay: Bool,
+        showsDownload: Bool
+    ) -> some View {
+        let favoriteTitle = store.isFavorite ? strings.common.favorited : strings.common.favorite
+        let favoriteAccessibility = store.isFavorite
+            ? strings.common.removeFavorite
+            : strings.common.addFavorite
+        let stack: AnyLayout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: MarinerSpacing.sm))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: MarinerSpacing.sm))
+        stack {
+            if showsPlay, let macPlay {
+                MacHomeFocusableButton(
+                    accessibilityLabel: strings.playNamed(item.displayTitle),
+                    action: { macPlay(item) }
+                ) {
+                    MacHomeButtonLabel(
+                        title: strings.common.play,
+                        symbol: "play.fill",
+                        primary: true
+                    )
+                }
+                .help(strings.playNamed(item.displayTitle))
+            }
+            MacHomeFocusableButton(
+                accessibilityLabel: favoriteAccessibility,
+                action: toggleFavorite
+            ) {
+                MacHomeButtonLabel(
+                    title: favoriteTitle,
+                    symbol: store.isFavorite ? "heart.fill" : "heart",
+                    primary: !showsPlay,
+                    busy: store.isUpdatingFavorite
+                )
+            }
+            .disabled(store.isUpdatingFavorite)
+            .help(favoriteAccessibility)
+            if showsDownload, let macDownload {
+                MacHomeFocusableButton(
+                    accessibilityLabel: strings.downloadNamed(item.displayTitle),
+                    action: { macDownload(item) }
+                ) {
+                    MacHomeButtonLabel(
+                        title: strings.downloads.download,
+                        symbol: "arrow.down.circle",
+                        primary: false
+                    )
+                }
+                .help(strings.downloadNamed(item.displayTitle))
+            }
+        }
+        .padding(.top, MarinerSpacing.xs)
     }
 
     private var sourceUnavailableStatus: some View {
@@ -156,6 +249,16 @@ struct MacItemDetailView: View {
         guard sessionStore.isCurrent(session.client) else { return }
         Task {
             await store.reloadTechnicalInfo(client: session.client)
+        }
+    }
+
+    private func toggleFavorite() {
+        guard sessionStore.isCurrent(session.client) else { return }
+        Task {
+            await store.toggleFavorite(client: session.client)
+            if store.favoriteError == nil, !store.authExpired {
+                NotificationCenter.default.post(name: .homeFeedDidChange, object: nil)
+            }
         }
     }
 }

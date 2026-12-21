@@ -54,11 +54,29 @@ struct MacHomeButtonLabel: View {
     let title: String
     var symbol: String?
     var primary = true
+    var busy = false
     @Environment(\.marinerLayout) private var layout
+
+    init(
+        title: String,
+        symbol: String? = nil,
+        primary: Bool = true,
+        busy: Bool = false
+    ) {
+        self.title = title
+        self.symbol = symbol
+        self.primary = primary
+        self.busy = busy
+    }
 
     var body: some View {
         HStack(spacing: MarinerSpacing.sm) {
-            if let symbol {
+            if busy {
+                ProgressView()
+                    .controlSize(.small)
+                    .tint(primary ? MarinerPalette.onPrimary : MarinerPalette.textFoam)
+                    .accessibilityHidden(true)
+            } else if let symbol {
                 Image(systemName: symbol)
                     .font(MarinerTypography.iconBody)
                     .accessibilityHidden(true)

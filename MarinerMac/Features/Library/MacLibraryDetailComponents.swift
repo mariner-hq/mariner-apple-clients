@@ -1,9 +1,9 @@
 import MarinerKit
 import SwiftUI
 
-/// Read-only backdrop, poster, title, badge, metadata and overview header
-/// shared by item and show detail pages.
-struct MacLibraryDetailHeroView: View {
+/// Backdrop, poster, title, badge, metadata, overview and optional action
+/// header shared by item, show and season detail pages.
+struct MacLibraryDetailHeroView<Actions: View>: View {
     let title: String
     var eyebrow: String?
     var warningBadge: String?
@@ -13,6 +13,7 @@ struct MacLibraryDetailHeroView: View {
     let backdropPath: String?
     let posterPath: String?
     let client: MarinerClient
+    let actions: () -> Actions
     @Environment(\.locale) private var locale
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.marinerLayout) private var layout
@@ -26,7 +27,8 @@ struct MacLibraryDetailHeroView: View {
         overview: String?,
         backdropPath: String?,
         posterPath: String?,
-        client: MarinerClient
+        client: MarinerClient,
+        @ViewBuilder actions: @escaping () -> Actions
     ) {
         self.title = title
         self.eyebrow = eyebrow
@@ -37,6 +39,7 @@ struct MacLibraryDetailHeroView: View {
         self.backdropPath = backdropPath
         self.posterPath = posterPath
         self.client = client
+        self.actions = actions
     }
 
     var body: some View {
@@ -99,6 +102,11 @@ struct MacLibraryDetailHeroView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: 720, alignment: .leading)
             }
+
+            if Actions.self != EmptyView.self {
+                actions()
+                    .frame(maxWidth: 720, alignment: .leading)
+            }
         }
     }
 
@@ -136,6 +144,33 @@ struct MacLibraryDetailHeroView: View {
         } else if let secondaryBadge = secondaryBadge?.trimmedNonEmpty {
             MacLibraryTagChip(text: secondaryBadge)
         }
+    }
+}
+
+extension MacLibraryDetailHeroView where Actions == EmptyView {
+    init(
+        title: String,
+        eyebrow: String? = nil,
+        warningBadge: String? = nil,
+        secondaryBadge: String? = nil,
+        metadata: [String],
+        overview: String?,
+        backdropPath: String?,
+        posterPath: String?,
+        client: MarinerClient
+    ) {
+        self.init(
+            title: title,
+            eyebrow: eyebrow,
+            warningBadge: warningBadge,
+            secondaryBadge: secondaryBadge,
+            metadata: metadata,
+            overview: overview,
+            backdropPath: backdropPath,
+            posterPath: posterPath,
+            client: client,
+            actions: { EmptyView() }
+        )
     }
 }
 
@@ -263,12 +298,14 @@ struct MacLibraryCreditCard: View {
     }
 }
 
-/// Static season summary card on the read-only show detail page.
+/// Season summary card on show detail, wrapped by a focusable link that
+/// pushes the local season destination.
 struct MacLibrarySeasonCard: View {
     let season: Season
     let client: MarinerClient
     @Environment(\.locale) private var locale
     @Environment(\.marinerLayout) private var layout
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         HStack(alignment: .top, spacing: MarinerSpacing.md) {
@@ -302,12 +339,18 @@ struct MacLibrarySeasonCard: View {
                     Text(overview)
                         .font(MarinerTypography.caption)
                         .foregroundStyle(MarinerPalette.textMuted)
-                        .lineLimit(3)
+                        .lineLimit(typeSize.isAccessibilitySize ? nil : 3)
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
             Spacer(minLength: 0)
+            if !typeSize.isAccessibilitySize {
+                Image(systemName: "chevron.forward")
+                    .font(MarinerTypography.captionSemibold)
+                    .foregroundStyle(MarinerPalette.textMuted)
+                    .accessibilityHidden(true)
+            }
         }
         .padding(layout.density.cardPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
