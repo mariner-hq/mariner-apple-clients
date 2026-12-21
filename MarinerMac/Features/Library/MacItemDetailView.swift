@@ -238,6 +238,8 @@ struct MacItemDetailView: View {
                 crew: item.crew ?? [],
                 client: session.client
             )
+
+            MacRelatedTitlesSection(source: .item(item), client: session.client)
         }
     }
 

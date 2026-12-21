@@ -534,4 +534,77 @@ struct MacDetailActionPolicyTests {
             ) == "opensubtitles"
         )
     }
+
+    @Test("related titles map destinations, localize show metadata and widen accessible cards")
+    func relatedTitlesPresentation() {
+        let movie = RelatedTitle(
+            id: "m1",
+            kind: .movie,
+            title: "Related Film",
+            year: 2022,
+            posterUrl: "/related-film.jpg"
+        )
+        let show = RelatedTitle(
+            id: "s1",
+            kind: .show,
+            title: "Related Show",
+            year: 2021,
+            posterUrl: "/related-show.jpg"
+        )
+        #expect(MacRelatedTitlesPresentation.target(for: movie) == .item("m1"))
+        #expect(MacRelatedTitlesPresentation.target(for: show) == .show("s1"))
+
+        for locale in AppLocale.allCases {
+            let strings = AppStrings.forLocale(locale)
+            let foundation = locale.foundationLocale
+            let movieData = MacRelatedTitlesPresentation.cardData(
+                for: movie,
+                strings: strings,
+                locale: foundation
+            )
+            #expect(movieData.title == "Related Film")
+            #expect(movieData.artPath == "/related-film.jpg")
+            #expect(movieData.subtitle?.contains("2022") == true, "\(locale.rawValue)")
+            #expect(movieData.accessibilityLabel.contains("Related Film"))
+            let showData = MacRelatedTitlesPresentation.cardData(
+                for: show,
+                strings: strings,
+                locale: foundation
+            )
+            #expect(showData.subtitle?.contains(strings.common.tv) == true, "\(locale.rawValue)")
+            #expect(showData.subtitle?.contains("2021") == true, "\(locale.rawValue)")
+            #expect(showData.subtitle?.contains(" · ") == true, "\(locale.rawValue)")
+        }
+
+        let arabicShow = MacRelatedTitlesPresentation.cardData(
+            for: show,
+            strings: AppStrings.forLocale(.ar),
+            locale: AppLocale.ar.foundationLocale
+        )
+        #expect(arabicShow.subtitle?.contains("\u{200F}") == true)
+        #expect(arabicShow.subtitle?.contains("\u{2068}") == true)
+        let noYear = MacRelatedTitlesPresentation.cardData(
+            for: RelatedTitle(id: "s2", kind: .show, title: "No Year"),
+            strings: AppStrings.english,
+            locale: AppLocale.en.foundationLocale
+        )
+        #expect(noYear.subtitle == AppStrings.english.common.tv)
+        #expect(noYear.artPath == nil)
+        let noMovieYear = MacRelatedTitlesPresentation.cardData(
+            for: RelatedTitle(id: "m2", kind: .movie, title: "No Year Film"),
+            strings: AppStrings.english,
+            locale: AppLocale.en.foundationLocale
+        )
+        #expect(noMovieYear.subtitle == nil)
+
+        let layout = MarinerThemeLayout.marinerDark
+        #expect(
+            MacRelatedTitlesPresentation.cardWidth(layout: layout, typeSize: .large)
+                == layout.cards.railCardWidth
+        )
+        #expect(
+            MacRelatedTitlesPresentation.cardWidth(layout: layout, typeSize: .accessibility3)
+                == layout.cards.railCardWidth + 56
+        )
+    }
 }
