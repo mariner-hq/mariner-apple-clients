@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import MarinerKit
 import SwiftUI
@@ -289,6 +290,151 @@ struct MacAppPolicyTests {
         }
         #expect(MacTypeScalePolicy.resolvedSize(systemSize: .large, scale: .large) == .xLarge)
         #expect(MacTypeScalePolicy.resolvedSize(systemSize: .accessibility5, scale: .large) == .accessibility5)
+        #expect(MacTypeScalePolicy.layoutScale(systemSize: .large, scale: .standard) == 1)
+        #expect(MacTypeScalePolicy.layoutScale(systemSize: .large, scale: .large) > 1)
+        #expect(MacTypeScalePolicy.layoutScale(systemSize: .accessibility5, scale: .large) == 1)
+    }
+
+    @Test("macOS fallback scale enlarges to the floor and never shrinks larger sizes")
+    func fallbackScale() {
+        #expect(MacEasyReadingPolicy.layoutScale(systemSize: .large, enabled: false) == 1)
+        #expect(MacEasyReadingPolicy.layoutScale(systemSize: .large, enabled: true) > 1)
+        #expect(MacEasyReadingPolicy.layoutScale(systemSize: .xxLarge, enabled: true) == 1)
+        #expect(MacEasyReadingPolicy.layoutScale(systemSize: .accessibility3, enabled: true) == 1)
+        #expect(MacAppearancePolicy.resolvedSize(
+            systemSize: .large,
+            easyReadingEnabled: true,
+            typeScale: .large
+        ) == .xxLarge)
+        #expect(MacAppearancePolicy.resolvedSize(
+            systemSize: .xxLarge,
+            easyReadingEnabled: true,
+            typeScale: .large
+        ) == .xxxLarge)
+        #expect(MacAppearancePolicy.resolvedSize(
+            systemSize: .accessibility5,
+            easyReadingEnabled: true,
+            typeScale: .large
+        ) == .accessibility5)
+        #expect(MacAppearancePolicy.layoutScale(
+            systemSize: .large,
+            easyReadingEnabled: false,
+            typeScale: .large
+        ) > 1)
+    }
+}
+
+// MARK: - Rendered appearance metrics
+
+@MainActor
+@Suite("Mac Easy Reading rendered text metrics")
+struct MacEasyReadingRenderingTests {
+    private struct TextProbe: View {
+        var body: some View {
+            Text("Easy Reading sample text 123")
+                .font(MarinerTypography.body)
+                .foregroundStyle(Color.white)
+                .lineLimit(1)
+                .fixedSize()
+        }
+    }
+
+    private func inkSize<V: View>(_ view: V) throws -> CGSize {
+        let renderer = ImageRenderer(
+            content: view
+                .frame(width: 420, height: 120)
+                .background(Color.black)
+        )
+        renderer.scale = 1
+        let image = try #require(renderer.cgImage)
+        let width = image.width
+        let height = image.height
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        let context = try #require(CGContext(
+            data: &pixels,
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: width * 4,
+            space: colorSpace,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        var minX = width
+        var minY = height
+        var maxX = -1
+        var maxY = -1
+        for y in 0..<height {
+            for x in 0..<width {
+                let offset = (y * width + x) * 4
+                let luminance = Int(pixels[offset]) + Int(pixels[offset + 1]) + Int(pixels[offset + 2])
+                if luminance > 60 {
+                    minX = min(minX, x)
+                    maxX = max(maxX, x)
+                    minY = min(minY, y)
+                    maxY = max(maxY, y)
+                }
+            }
+        }
+        #expect(maxX >= minX && maxY >= minY)
+        return CGSize(width: maxX - minX + 1, height: maxY - minY + 1)
+    }
+
+    @Test("Easy Reading visibly enlarges macOS text metrics and preserves larger sizes")
+    func easyReadingEnlargesRenderedText() throws {
+        let off = try inkSize(
+            TextProbe().modifier(MacEasyReadingModifier(enabled: false))
+        )
+        let on = try inkSize(
+            TextProbe().modifier(MacEasyReadingModifier(enabled: true))
+        )
+        #expect(on.width > off.width * 1.15)
+        #expect(on.height > off.height)
+
+        let largerOff = try inkSize(
+            TextProbe()
+                .modifier(MacEasyReadingModifier(enabled: false))
+                .dynamicTypeSize(.accessibility3)
+        )
+        let largerOn = try inkSize(
+            TextProbe()
+                .modifier(MacEasyReadingModifier(enabled: true))
+                .dynamicTypeSize(.accessibility3)
+        )
+        #expect(largerOn == largerOff)
+    }
+
+    @Test("Theme type scale renders larger and does not compound with Easy Reading")
+    func themeScaleAndComposition() throws {
+        let standard = try inkSize(
+            TextProbe()
+                .modifier(MacTypeScaleModifier())
+                .environment(\.marinerLayout, MarinerThemeLayout(typeScale: .standard))
+        )
+        let large = try inkSize(
+            TextProbe()
+                .modifier(MacTypeScaleModifier())
+                .environment(\.marinerLayout, MarinerThemeLayout(typeScale: .large))
+        )
+        #expect(large.width > standard.width)
+        #expect(large.height > standard.height)
+
+        // Theme large alone advances once; Easy Reading raises to its floor
+        // once, rather than multiplying both scales together.
+        let easyOnly = try inkSize(
+            TextProbe()
+                .modifier(MacTypeScaleModifier())
+                .modifier(MacEasyReadingModifier(enabled: true))
+                .environment(\.marinerLayout, MarinerThemeLayout(typeScale: .standard))
+        )
+        let both = try inkSize(
+            TextProbe()
+                .modifier(MacTypeScaleModifier())
+                .modifier(MacEasyReadingModifier(enabled: true))
+                .environment(\.marinerLayout, MarinerThemeLayout(typeScale: .large))
+        )
+        #expect(both == easyOnly)
     }
 }
 

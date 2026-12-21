@@ -14,13 +14,10 @@ struct MarinerMacApp: App {
     var body: some Scene {
         Window(MacWindowMetrics.title, id: MacWindowMetrics.libraryWindowID) {
             MacRootView()
-                .frame(minWidth: MacWindowMetrics.minWidth, minHeight: MacWindowMetrics.minHeight)
                 .environment(model.session)
                 .environment(model.theme)
                 .environment(model.language)
                 .tint(MarinerPalette.accent)
-                .modifier(MacTypeScaleModifier())
-                .marinerThemeContext(model.theme.current)
                 .environment(
                     \.layoutDirection,
                     model.language.current.direction == .rtl ? .rightToLeft : .leftToRight
@@ -29,8 +26,11 @@ struct MarinerMacApp: App {
                     \.locale,
                     Locale(identifier: model.language.current.locale.rawValue)
                 )
+                .modifier(MacTypeScaleModifier())
                 .modifier(MacEasyReadingModifier(enabled: easyReading))
+                .marinerThemeContext(model.theme.current)
                 .preferredColorScheme(model.theme.current.colorScheme == "light" ? .light : .dark)
+                .frame(minWidth: MacWindowMetrics.minWidth, minHeight: MacWindowMetrics.minHeight)
         }
         .defaultSize(width: MacWindowMetrics.defaultWidth, height: MacWindowMetrics.defaultHeight)
         .windowResizability(.contentMinSize)
