@@ -1,5 +1,6 @@
 import Foundation
 import MarinerKit
+import SwiftUI
 import Testing
 @testable import MarinerMac
 
@@ -51,6 +52,114 @@ private final class MacPartySSEReleaseGate: @unchecked Sendable {
     func releaseBlocked() {
         release.signal()
     }
+}
+
+private final class MacPartyAttemptCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+
+    func next() -> Int {
+        lock.withLock {
+            count += 1
+            return count
+        }
+    }
+}
+
+private final class MacPartyLeaveRequestGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private let release = DispatchSemaphore(value: 0)
+    private var started = false
+
+    func markStarted() {
+        lock.withLock { started = true }
+    }
+
+    var hasStarted: Bool {
+        lock.withLock { started }
+    }
+
+    func waitForRelease() {
+        _ = release.wait(timeout: .now() + 3)
+    }
+
+    func releaseBlocked() {
+        release.signal()
+    }
+}
+
+@MainActor
+private final class MacPartyLiveCloseRecorder {
+    var activeLiveRoom: String? = "p1"
+    private(set) var closeDeliveries = 0
+    private(set) var tornDownAtClose = false
+
+    func close(model: MacPartyLivePlayerModel) {
+        closeDeliveries += 1
+        tornDownAtClose = model.engine.isTornDown
+        activeLiveRoom = nil
+    }
+
+    func openLaterRoom() {
+        activeLiveRoom = "p2"
+    }
+}
+
+@MainActor
+private func macPartyLivePlayerRoot(
+    session: SessionStore.Session,
+    sessionStore: SessionStore,
+    model: MacPartyLivePlayerModel,
+    onClose: @escaping () -> Void
+) -> some View {
+    MacPartyLivePlayerView(
+        partyId: model.partyId,
+        session: session,
+        model: model,
+        onClose: onClose
+    )
+    .environment(sessionStore)
+    .environment(\.locale, Locale(identifier: "en"))
+    .marinerThemeContext(.marinerDark)
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
+}
+
+@MainActor
+private final class MacPartySuspendingWaitService: PlaybackService {
+    var waitPaths: [String] = []
+    var waitStarted = false
+    private let baseURL = URL(string: "http://mariner.party.test")
+
+    func streamURL(itemId: String) -> URL? { nil }
+
+    func startHlsSession(
+        itemId: String,
+        startSeconds: Double,
+        clientSessionId: String
+    ) async throws -> HlsSession {
+        throw MarinerError.invalidResponse
+    }
+
+    func waitForPlaylist(path: String) async throws {
+        waitPaths.append(path)
+        waitStarted = true
+        try await Task.sleep(for: .seconds(5))
+    }
+
+    func resolvedURL(forPath path: String) -> URL? {
+        guard let baseURL else { return nil }
+        return URL(string: path, relativeTo: baseURL)?.absoluteURL
+    }
+
+    func mediaRequestHeaders() -> [String: String] { [:] }
+
+    func endHlsSession(sessionId: String, clientSessionId: String) async throws {}
+
+    func savePlaybackState(
+        itemId: String,
+        position: Double,
+        duration: Double
+    ) async throws {}
 }
 
 @Suite("Mac party live playback model", .serialized, .timeLimit(.minutes(2)))
@@ -392,13 +501,351 @@ struct MacPartyLiveModelTests {
         await model.retry(viewerId: "u1")
         model.retrySharedSubtitleTracks()
         model.loadSharedSubtitleTracks()
+        #expect(model.beginLeaveAndTearDown() == nil)
         try await Task.sleep(for: .milliseconds(100))
 
         #expect(log.count(path: "/api/v1/parties/p1") == partyRequests)
         #expect(log.count(path: "/api/v1/items/m1/subtitles") == subtitleRequests)
         #expect(log.count(path: "/api/v1/parties/p1/chat", method: "POST") == 0)
+        #expect(log.count(path: "/api/v1/parties/p1/leave", method: "POST") == 0)
         #expect(player.installed.count == installed)
         #expect(!model.authExpired)
+    }
+
+    @Test("leave tears down synchronously and sends one best-effort leave on the originating client")
+    func delayedLeaveIsSingleAndBestEffort() async throws {
+        let log = MacPartyRequestLog()
+        let gate = MacPartyLeaveRequestGate()
+        let detail = try macPartyLiveDetailJSON()
+        let stub = MacPartyStubSession { request in
+            log.append(request)
+            let path = request.url?.path ?? ""
+            let method = request.httpMethod ?? "GET"
+            switch (method, path) {
+            case ("GET", "/api/v1/parties/p1"):
+                return .init(json: detail)
+            case ("GET", "/api/v1/items/m1/subtitles"):
+                return .init(json: "[]")
+            case ("GET", "/api/v1/parties/p1/events"):
+                return .init(text: "")
+            case ("POST", "/api/v1/parties/p1/leave"):
+                gate.markStarted()
+                gate.waitForRelease()
+                return .init(status: 204)
+            default:
+                return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+            }
+        }
+        defer { await stub.invalidate() }
+        defer { gate.releaseBlocked() }
+        let client = try macPartyClient(stub: stub)
+        let model = MacPartyLivePlayerModel(
+            partyId: "p1",
+            client: client,
+            player: MacPartyFakePlayer(),
+            serviceOverride: MacPartyFakeService(),
+            systemIntegration: nil
+        )
+        defer { model.tearDown() }
+
+        await model.load(viewerId: "u1")
+        #expect(!model.engine.isTornDown)
+        let leave = try #require(model.beginLeaveAndTearDown())
+        #expect(model.engine.isTornDown)
+        #expect(!model.authExpired)
+        try await macPartyWait("delayed leave request started") {
+            gate.hasStarted
+        }
+        #expect(log.count(path: "/api/v1/parties/p1/leave", method: "POST") == 1)
+        #expect(model.beginLeaveAndTearDown() == nil)
+        await model.leaveAndTearDown()
+        #expect(log.count(path: "/api/v1/parties/p1/leave", method: "POST") == 1)
+        gate.releaseBlocked()
+        await leave.value
+        #expect(log.count(path: "/api/v1/parties/p1/leave", method: "POST") == 1)
+        let request = try #require(log.requests(path: "/api/v1/parties/p1/leave", method: "POST").first)
+        #expect(request.header("Authorization") == "Bearer party-token")
+        #expect(request.header("X-Mariner-Device") == "party-device")
+    }
+
+    @Test("cancelled retry stops the room stream and system integration")
+    func cancelledLoadCleansUpLocalSession() async throws {
+        let log = MacPartyRequestLog()
+        let detail = try macPartyLiveDetailJSON()
+        let stub = MacPartyStubSession { request in
+            log.append(request)
+            let path = request.url?.path ?? ""
+            switch path {
+            case "/api/v1/parties/p1":
+                return .init(json: detail)
+            case "/api/v1/items/m1/subtitles":
+                return .init(json: "[]")
+            case "/api/v1/parties/p1/events":
+                return .init(text: "")
+            default:
+                return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+            }
+        }
+        defer { await stub.invalidate() }
+        let client = try macPartyClient(stub: stub)
+        let service = MacPartySuspendingWaitService()
+        let integration = MacPlayerSystemIntegration()
+        let model = MacPartyLivePlayerModel(
+            partyId: "p1",
+            client: client,
+            player: MacPartyFakePlayer(),
+            serviceOverride: service,
+            systemIntegration: integration
+        )
+        defer {
+            model.tearDown()
+            integration.stop()
+        }
+
+        let loadTask = Task {
+            await model.load(viewerId: "u1")
+        }
+        try await macPartyWait("retry attach wait started") {
+            service.waitStarted
+        }
+        #expect(integration.isRunning)
+        loadTask.cancel()
+        await loadTask.value
+        #expect(service.waitPaths == ["/api/v1/hls/s1/master.m3u8"])
+        #expect(!integration.isRunning)
+        #expect(!model.authExpired)
+    }
+
+    @Test("delayed leave closes immediately once and cannot dismiss a later room")
+    func delayedLeaveViewClosesImmediately() async throws {
+        let log = MacPartyRequestLog()
+        let gate = MacPartyLeaveRequestGate()
+        let detail = try macPartyLiveDetailJSON()
+        let stub = MacPartyStubSession { request in
+            log.append(request)
+            let path = request.url?.path ?? ""
+            let method = request.httpMethod ?? "GET"
+            switch (method, path) {
+            case ("GET", "/api/v1/parties/p1"):
+                return .init(json: detail)
+            case ("GET", "/api/v1/items/m1/subtitles"):
+                return .init(json: "[]")
+            case ("GET", "/api/v1/parties/p1/events"):
+                return .init(text: "")
+            case ("POST", "/api/v1/parties/p1/leave"):
+                gate.markStarted()
+                gate.waitForRelease()
+                return .init(status: 204)
+            default:
+                return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+            }
+        }
+        defer { await stub.invalidate() }
+        defer { gate.releaseBlocked() }
+        let (sessionStore, session) = try macPartyMakeSession(stub: stub)
+        let player = MacPartyFakePlayer()
+        let model = MacPartyLivePlayerModel(
+            partyId: "p1",
+            client: session.client,
+            player: player,
+            serviceOverride: MacPartyFakeService(),
+            systemIntegration: nil
+        )
+        let recorder = MacPartyLiveCloseRecorder()
+        let host = MacPartyHost(
+            root: macPartyLivePlayerRoot(
+                session: session,
+                sessionStore: sessionStore,
+                model: model,
+                onClose: { recorder.close(model: model) }
+            ),
+            size: CGSize(width: 900, height: 700)
+        )
+        defer { host.tearDown() }
+        let strings = AppStrings.forLocale(.en)
+
+        try await macPartyWait("live player attached") {
+            model.detail?.itemTitle == "Arrival" && player.installed.count == 1
+        }
+        try await host.settle()
+        #expect(host.press(label: strings.common.close))
+        try await macPartyWait("delayed leave started after immediate close") {
+            recorder.closeDeliveries == 1 && gate.hasStarted
+        }
+        #expect(recorder.tornDownAtClose)
+        #expect(recorder.activeLiveRoom == nil)
+        #expect(model.engine.isTornDown)
+        #expect(log.count(path: "/api/v1/parties/p1/leave", method: "POST") == 1)
+
+        recorder.openLaterRoom()
+        gate.releaseBlocked()
+        try await Task.sleep(for: .milliseconds(160))
+        #expect(recorder.closeDeliveries == 1)
+        #expect(recorder.activeLiveRoom == "p2")
+        #expect(log.count(path: "/api/v1/parties/p1/leave", method: "POST") == 1)
+    }
+
+    @Test("leave confirmation closes immediately while the leave request is delayed")
+    func leaveConfirmationClosesImmediately() async throws {
+        let log = MacPartyRequestLog()
+        let gate = MacPartyLeaveRequestGate()
+        let detail = try macPartyLiveDetailJSON()
+        let stub = MacPartyStubSession { request in
+            log.append(request)
+            let path = request.url?.path ?? ""
+            let method = request.httpMethod ?? "GET"
+            switch (method, path) {
+            case ("GET", "/api/v1/parties/p1"):
+                return .init(json: detail)
+            case ("GET", "/api/v1/items/m1/subtitles"):
+                return .init(json: "[]")
+            case ("GET", "/api/v1/parties/p1/events"):
+                return .init(text: "")
+            case ("POST", "/api/v1/parties/p1/leave"):
+                gate.markStarted()
+                gate.waitForRelease()
+                return .init(status: 204)
+            default:
+                return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+            }
+        }
+        defer { await stub.invalidate() }
+        defer { gate.releaseBlocked() }
+        let (sessionStore, session) = try macPartyMakeSession(stub: stub)
+        let player = MacPartyFakePlayer()
+        let model = MacPartyLivePlayerModel(
+            partyId: "p1",
+            client: session.client,
+            player: player,
+            serviceOverride: MacPartyFakeService(),
+            systemIntegration: nil
+        )
+        let recorder = MacPartyLiveCloseRecorder()
+        let host = MacPartyHost(
+            root: macPartyLivePlayerRoot(
+                session: session,
+                sessionStore: sessionStore,
+                model: model,
+                onClose: { recorder.close(model: model) }
+            ),
+            size: CGSize(width: 900, height: 700)
+        )
+        defer { host.tearDown() }
+        let strings = AppStrings.forLocale(.en)
+
+        try await macPartyWait("live player attached") {
+            model.detail?.itemTitle == "Arrival" && player.installed.count == 1
+        }
+        await model.engine.handle(.itemStatus(.readyToPlay, message: nil))
+        #expect(model.phase == .ready)
+        try await host.settle()
+        #expect(host.press(label: strings.party.leaveParty))
+        try await macPartyWait("leave confirmation presented") {
+            host.accessibilitySnapshot().contains(strings.party.leaveConfirmTitle)
+        }
+        try await host.settle()
+        #expect(host.press(label: strings.party.leave))
+        try await macPartyWait("leave confirmation dismissed before network resolve") {
+            recorder.closeDeliveries == 1 && gate.hasStarted
+        }
+        #expect(recorder.tornDownAtClose)
+        #expect(model.engine.isTornDown)
+        recorder.openLaterRoom()
+        gate.releaseBlocked()
+        try await Task.sleep(for: .milliseconds(160))
+        #expect(recorder.closeDeliveries == 1)
+        #expect(recorder.activeLiveRoom == "p2")
+        #expect(log.count(path: "/api/v1/parties/p1/leave", method: "POST") == 1)
+    }
+
+    @Test("closing while retry is delayed dismisses immediately and ignores the stale response")
+    func closeDuringRetryClosesImmediately() async throws {
+        let log = MacPartyRequestLog()
+        let leaveGate = MacPartyLeaveRequestGate()
+        let retryGate = MacPartySSEReleaseGate()
+        let detail = try macPartyLiveDetailJSON()
+        let attempts = MacPartyAttemptCounter()
+        let stub = MacPartyStubSession { request in
+            log.append(request)
+            let path = request.url?.path ?? ""
+            let method = request.httpMethod ?? "GET"
+            switch (method, path) {
+            case ("GET", "/api/v1/parties/p1"):
+                if attempts.next() == 1 {
+                    return .init(status: 422, json: #"{"code":"invalid","message":"Party unavailable"}"#)
+                }
+                retryGate.waitForRelease()
+                return .init(json: detail)
+            case ("GET", "/api/v1/items/m1/subtitles"):
+                return .init(json: "[]")
+            case ("GET", "/api/v1/parties/p1/events"):
+                return .init(text: "")
+            case ("POST", "/api/v1/parties/p1/leave"):
+                leaveGate.markStarted()
+                leaveGate.waitForRelease()
+                return .init(status: 204)
+            default:
+                return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+            }
+        }
+        defer { await stub.invalidate() }
+        defer {
+            retryGate.releaseBlocked()
+            leaveGate.releaseBlocked()
+        }
+        let (sessionStore, session) = try macPartyMakeSession(stub: stub)
+        let player = MacPartyFakePlayer()
+        let model = MacPartyLivePlayerModel(
+            partyId: "p1",
+            client: session.client,
+            player: player,
+            serviceOverride: MacPartyFakeService(),
+            systemIntegration: nil
+        )
+        let recorder = MacPartyLiveCloseRecorder()
+        let host = MacPartyHost(
+            root: macPartyLivePlayerRoot(
+                session: session,
+                sessionStore: sessionStore,
+                model: model,
+                onClose: { recorder.close(model: model) }
+            ),
+            size: CGSize(width: 900, height: 700)
+        )
+        defer { host.tearDown() }
+        let strings = AppStrings.forLocale(.en)
+
+        try await macPartyWait("first load failed with retry") {
+            log.count(path: "/api/v1/parties/p1") == 1
+                && host.accessibilitySnapshot().contains(strings.common.tryAgain)
+        }
+        try await host.settle()
+        #expect(host.press(label: strings.common.tryAgain))
+        try await macPartyWait("retry request in flight") {
+            log.count(path: "/api/v1/parties/p1") == 2
+        }
+        try await host.settle()
+        #expect(host.press(label: strings.common.close))
+        try await macPartyWait("close dismissed while retry response is delayed") {
+            recorder.closeDeliveries == 1
+        }
+        #expect(recorder.tornDownAtClose)
+        #expect(model.engine.isTornDown)
+
+        recorder.openLaterRoom()
+        retryGate.releaseBlocked()
+        try await macPartyWait("leave request started after close") {
+            leaveGate.hasStarted
+        }
+        #expect(recorder.closeDeliveries == 1)
+        #expect(recorder.activeLiveRoom == "p2")
+        leaveGate.releaseBlocked()
+        try await Task.sleep(for: .milliseconds(160))
+        #expect(recorder.closeDeliveries == 1)
+        #expect(recorder.activeLiveRoom == "p2")
+        #expect(log.count(path: "/api/v1/parties/p1") == 2)
+        #expect(player.installed.isEmpty)
+        #expect(log.count(path: "/api/v1/parties/p1/leave", method: "POST") == 1)
     }
 
     @Test("failed loads retry with a fresh room snapshot and invalid sessions expire")

@@ -168,8 +168,12 @@ final class MacPartyLivePlayerModel {
             // playlist is still warming up.
             startStream()
             try await attach(session: session, transport: transport, duration: fetched.durationSeconds)
+            guard isCurrent(generation) else {
+                stopCancelledLoad(generation: generation)
+                return
+            }
         } catch is CancellationError {
-            // The view went away mid-load; teardown owns cleanup.
+            stopCancelledLoad(generation: generation)
         } catch {
             guard isCurrent(generation) else { return }
             // A failed attach is terminal until Retry: stop the room stream
@@ -181,8 +185,16 @@ final class MacPartyLivePlayerModel {
         }
     }
 
+    private func stopCancelledLoad(generation: Int) {
+        // A cancelled load owns no live room; stop any local stream and system
+        // integration it started unless a replacement or teardown already did.
+        guard generation == self.generation else { return }
+        stopStream()
+        systemIntegration?.stop()
+    }
+
     func retry(viewerId: String?) async {
-        guard !leftParty, !engine.isTornDown, !engine.authExpired else { return }
+        guard !Task.isCancelled, !leftParty, !engine.isTornDown, !engine.authExpired else { return }
         await load(viewerId: viewerId)
     }
 
@@ -390,17 +402,30 @@ final class MacPartyLivePlayerModel {
 
     // MARK: - Teardown
 
-    func leaveAndTearDown() async {
-        guard !leftParty else { return }
+    /// Locally tears down synchronously, then starts at most one best-effort
+    /// leave request on the originating client. UI dismissal must call this
+    /// before closing and must not wait for the returned network task.
+    @discardableResult
+    func beginLeaveAndTearDown() -> Task<Void, Never>? {
+        guard !leftParty, !engine.isTornDown else { return nil }
         leftParty = true
         tearDown()
-        do {
-            try await client.leaveParty(id: partyId)
-        } catch is CancellationError {
-        } catch {
-            // Leaving is best effort after teardown; the SSE close already
-            // releases the seat when the server endpoint is unreachable.
+        let client = self.client
+        let partyId = self.partyId
+        return Task {
+            do {
+                try await client.leaveParty(id: partyId)
+            } catch is CancellationError {
+            } catch {
+                // Leaving is best effort after teardown; the SSE close already
+                // releases the seat when the server endpoint is unreachable.
+            }
         }
+    }
+
+    func leaveAndTearDown() async {
+        guard let leave = beginLeaveAndTearDown() else { return }
+        await leave.value
     }
 
     func tearDown() {
