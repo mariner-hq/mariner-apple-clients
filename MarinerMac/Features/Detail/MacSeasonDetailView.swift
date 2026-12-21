@@ -126,6 +126,8 @@ struct MacSeasonDetailView: View {
                 crew: detail.crew,
                 client: session.client
             )
+
+            MacRelatedTitlesSection(source: .season(detail), client: session.client)
         }
     }
 

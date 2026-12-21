@@ -17,6 +17,7 @@ struct MacItemDetailView: View {
     @Environment(\.locale) private var locale
     @Environment(\.macPlay) private var macPlay
     @Environment(\.macDownload) private var macDownload
+    @Environment(\.macBrowseLibraries) private var libraries
     @Environment(PartyDiscoveryStore.self) private var partyDiscovery: PartyDiscoveryStore?
     @Environment(\.macPartyEnabled) private var partyEnabled
     @Environment(\.macOpenParty) private var openParty
@@ -24,6 +25,7 @@ struct MacItemDetailView: View {
     @State private var partyStore = PartiesStore()
     @State private var partyError: String?
     @State private var isAddToCollectionPresented = false
+    @State private var isSubtitleSheetPresented = false
 
     private var effectiveShowsRating: Bool {
         MacDetailActionPolicy.showsRating(
@@ -98,12 +100,27 @@ struct MacItemDetailView: View {
                     .environment(sessionStore)
             }
         }
+        .sheet(isPresented: $isSubtitleSheetPresented) {
+            if let item = store.state.value {
+                MacSubtitleManagementSheet(
+                    itemId: itemId,
+                    itemTitle: item.displayTitle,
+                    itemFps: store.technicalInfo?.summary?.videoFrameRate,
+                    session: session
+                )
+                .environment(sessionStore)
+            }
+        }
     }
 
     private func content(_ item: MediaItem) -> some View {
         let eligibility = MacDetailActionPolicy.itemEligibility(item: item)
         let showsPlay = macPlay != nil && eligibility.canPlay
         let showsDownload = macDownload != nil && eligibility.canDownload
+        let showsSubtitles = MacDetailActionPolicy.canHaveSubtitles(
+            item: item,
+            libraryType: libraryType(for: item)
+        )
         let existingParty = partyDiscovery?.party(forItem: item.id)
         let showsTogether = partyEnabled
             && partyDiscovery != nil
@@ -171,7 +188,9 @@ struct MacItemDetailView: View {
                     showsTogether: showsTogether,
                     existingPartySeatCount: existingParty?.seatCount,
                     isActingOnParty: partyStore.isActing,
-                    onTogether: { handleTogetherAction(itemId: item.id) }
+                    onTogether: { handleTogetherAction(itemId: item.id) },
+                    showsSubtitles: showsSubtitles,
+                    onSubtitles: { isSubtitleSheetPresented = true }
                 )
             }
 
@@ -219,6 +238,8 @@ struct MacItemDetailView: View {
                 crew: item.crew ?? [],
                 client: session.client
             )
+
+            MacRelatedTitlesSection(source: .item(item), client: session.client)
         }
     }
 
@@ -278,6 +299,10 @@ struct MacItemDetailView: View {
         )
     }
 
+    private func libraryType(for item: MediaItem) -> String? {
+        libraries.first { $0.id == item.libraryId }?.type
+    }
+
     private func reload(force: Bool) {
         guard sessionStore.isCurrent(session.client) else { return }
         Task {
@@ -323,6 +348,8 @@ struct MacItemDetailActionButtons: View {
     var existingPartySeatCount: Int?
     var isActingOnParty: Bool = false
     var onTogether: (() -> Void)?
+    var showsSubtitles = false
+    var onSubtitles: (() -> Void)?
 
     private var partyTitle: String {
         if let existingPartySeatCount {
@@ -367,6 +394,19 @@ struct MacItemDetailActionButtons: View {
             }
             .disabled(isUpdatingFavorite)
             .help(favoriteAccessibility)
+            if showsSubtitles, let onSubtitles {
+                MacHomeFocusableButton(
+                    accessibilityLabel: strings.subtitles.heading,
+                    action: onSubtitles
+                ) {
+                    MacHomeButtonLabel(
+                        title: strings.subtitles.heading,
+                        symbol: "captions.bubble",
+                        primary: false
+                    )
+                }
+                .help(strings.subtitles.heading)
+            }
             if showsDownload {
                 MacHomeFocusableButton(
                     accessibilityLabel: strings.downloadNamed(item.displayTitle),

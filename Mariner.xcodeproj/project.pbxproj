@@ -107,6 +107,7 @@
 		79B1AB4D61B29C7BD5DC3971 /* MacSmartPlaylistEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64128221D5E40DAD4C83CF5C /* MacSmartPlaylistEditorView.swift */; };
 		7A1FE9FE01978957275AD543 /* MacAppearancePolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = FBAF3E5EB61D8E8247531A07 /* MacAppearancePolicy.swift */; };
 		7B2938EB18C35038A46B01D1 /* BrowseGridView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6266E3C1A20F183EEC96B14B /* BrowseGridView.swift */; };
+		7B887E363D5DEDEDF18C177D /* MacSubtitleManagementRows.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA26C4AC1979CA77F515F4BE /* MacSubtitleManagementRows.swift */; };
 		7D1F39A98C4BBE029590FD3A /* MediaCards.swift in Sources */ = {isa = PBXBuildFile; fileRef = 043B746A2AA6022571F8890B /* MediaCards.swift */; };
 		7EA94914DF321F5D36EFDC59 /* MacPlayerOfflineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 826133D82F9C6C2578F3F504 /* MacPlayerOfflineTests.swift */; };
 		7F2547F90EBB59DEC6CA1FB9 /* MacPartyDiscoveryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1C16D842AAC858DA1345620 /* MacPartyDiscoveryTests.swift */; };
@@ -143,6 +144,8 @@
 		99ABCDF930C191B71A4B6231 /* MacLibraryComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8122B345E0A7D66459696FA /* MacLibraryComponents.swift */; };
 		9A080D13631957F89CFDF5C7 /* MacPartyHomeTogetherView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 69A3BCF7E605E42E2C1E2FA5 /* MacPartyHomeTogetherView.swift */; };
 		9BA0EB4F4B234FE47AB637B2 /* MacCollectionRenderingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E36D038A941600D284E10610 /* MacCollectionRenderingTests.swift */; };
+		9C70B3E8EF5EC0464DCF9104 /* MacSubtitleManagementSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 61470255017CC42A695DE379 /* MacSubtitleManagementSheet.swift */; };
+		9DD97241E5E4AD7DB7917B12 /* MacDetailTestSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 46C40A1DC8F4984FF19442BB /* MacDetailTestSupport.swift */; };
 		9F2D92A19ED6B850D9215FE1 /* MacLibraryNavigation.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB68767D0D996CF494612F07 /* MacLibraryNavigation.swift */; };
 		9FA3ACE83F22C09A259BF9A8 /* MacAccountProfileEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = B8BB3ED761672ABEC92281D0 /* MacAccountProfileEditor.swift */; };
 		9FCC9FC97A62EC9F9893A89F /* MacHomeLayoutMetrics.swift in Sources */ = {isa = PBXBuildFile; fileRef = 15555E291299E1F9EE79F520 /* MacHomeLayoutMetrics.swift */; };
@@ -162,6 +165,7 @@
 		AD095D4707C292FF948C311B /* PreferencesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81F68BF2ACADB376F2C6D5CA /* PreferencesView.swift */; };
 		AE736B4E41ECAA4B51250E7D /* MacPlayerKeyboardMap.swift in Sources */ = {isa = PBXBuildFile; fileRef = C92BD6C25696B63958D58C97 /* MacPlayerKeyboardMap.swift */; };
 		AE7DDFCD1B02530DFE1D8456 /* MacDiscoveryComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC5D84EC0A2E7973C6304F23 /* MacDiscoveryComponents.swift */; };
+		AF1E9E93E44BF89BF6D27433 /* MacDetailSubtitleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1AB58CC13E471A90A7068DE1 /* MacDetailSubtitleTests.swift */; };
 		B0920981684BC86D288D8CF2 /* AvatarPickerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A463663AD18280F913E9615B /* AvatarPickerView.swift */; };
 		B203335E223DD7B92BBC07A6 /* MacDetailJourneyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7CBAB1FE3D869E8CB567B9A6 /* MacDetailJourneyTests.swift */; };
 		B2F253D50CD93A8364F70C92 /* MacAppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E7C54080A88EB7308D36A6E /* MacAppModel.swift */; };
@@ -198,6 +202,7 @@
 		D00650F4EFFC21462157595E /* PartiesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 46D2753B58BB16CF4E0DCA11 /* PartiesView.swift */; };
 		D0B577AD191A3E7EB7FAC0D5 /* MacPartySettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1E03EE73E3BAC11088C57091 /* MacPartySettingsView.swift */; };
 		D376DE7F36CF2DEF7F7DA300 /* MacPersonDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2ED48FF3C45E605C8CFD6D24 /* MacPersonDetailView.swift */; };
+		D52C2FE97DCEF22787FB1691 /* MacDetailRelatedTitlesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A77860282A1612FB4143C5A9 /* MacDetailRelatedTitlesTests.swift */; };
 		D58F2A7BC55B0EF6FBC5B6F6 /* MacFavoritesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA7F358D4287306FE6676C2A /* MacFavoritesView.swift */; };
 		D6554A7D25FC0457791DEBF2 /* SearchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F03703B437D7852FFE5E266F /* SearchView.swift */; };
 		D856A61C8CA491D3BDDF18CF /* MacPartyLobbyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D7C7987E626A9D50B5928C3F /* MacPartyLobbyTests.swift */; };
@@ -234,6 +239,7 @@
 		F6DC0AA777A7D20D9B6DEA16 /* MacLibraryBrowseScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE834721B8BFB5320ED36E3F /* MacLibraryBrowseScreen.swift */; };
 		F7CAAE24CE713890CB3EAB30 /* MacDiscoveryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A116473A450F131E339EEDB0 /* MacDiscoveryTests.swift */; };
 		F8FEC3105B1F404D282A7674 /* AboutView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 13D8BAB388B3E3B437EEDFEC /* AboutView.swift */; };
+		F92D71FD3C2FCFA06B5EFF9B /* MacRelatedTitlesSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B2FE910348B764A03D76C39 /* MacRelatedTitlesSection.swift */; };
 		FAF457F4E6B3AEF4D7B5EEA0 /* MacDetailComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2ED8E93E30CFEDE936B7B235 /* MacDetailComponents.swift */; };
 		FC36539610635ABF988E2AC6 /* MarinerMacApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 79A2F514827AA75E625D666B /* MarinerMacApp.swift */; };
 		FD4A2EBC03E2ABD363DFFDBF /* MacPlayerModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C4E1203204D106C5589ADD4 /* MacPlayerModel.swift */; };
@@ -286,6 +292,7 @@
 		18998A3DBC9E3BE40F2608E3 /* de */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = de; path = de.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		189EDCB56F880C34C6CE5657 /* fr */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = fr; path = fr.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		18E2D1B8FE1BC7C1ED083E64 /* MacLibrarySidebar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacLibrarySidebar.swift; sourceTree = "<group>"; };
+		1AB58CC13E471A90A7068DE1 /* MacDetailSubtitleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacDetailSubtitleTests.swift; sourceTree = "<group>"; };
 		1C2519BCF74EE3774204BECB /* MacPartyLivePlayerModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacPartyLivePlayerModel.swift; sourceTree = "<group>"; };
 		1D7E469358398B2DE7EBB73C /* ItemDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ItemDetailView.swift; sourceTree = "<group>"; };
 		1E03EE73E3BAC11088C57091 /* MacPartySettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacPartySettingsView.swift; sourceTree = "<group>"; };
@@ -325,6 +332,7 @@
 		44828242EFCC068D11664710 /* SessionUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionUITests.swift; sourceTree = "<group>"; };
 		4564E245EA48907C58029C66 /* CollectionDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CollectionDetailView.swift; sourceTree = "<group>"; };
 		45696C54CB492F2A62B4EE87 /* LibraryBrowseView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryBrowseView.swift; sourceTree = "<group>"; };
+		46C40A1DC8F4984FF19442BB /* MacDetailTestSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacDetailTestSupport.swift; sourceTree = "<group>"; };
 		46D2753B58BB16CF4E0DCA11 /* PartiesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PartiesView.swift; sourceTree = "<group>"; };
 		47FA501D3DB28DF66B2F3468 /* MacLoginView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacLoginView.swift; sourceTree = "<group>"; };
 		483FA3079CAA4B4DE5F9AF75 /* PortLightHorizon.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PortLightHorizon.swift; sourceTree = "<group>"; };
@@ -332,6 +340,7 @@
 		4A2ECC38E14E325C58122581 /* PeopleView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PeopleView.swift; sourceTree = "<group>"; };
 		4A4B6E44FC80AC6C558516B5 /* MacAccountComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacAccountComponents.swift; sourceTree = "<group>"; };
 		4B074D2D6A7B038CC655E5B1 /* SnapshotRegressionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SnapshotRegressionTests.swift; sourceTree = "<group>"; };
+		4B2FE910348B764A03D76C39 /* MacRelatedTitlesSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacRelatedTitlesSection.swift; sourceTree = "<group>"; };
 		4BDBE735395A7B9EA5E36BCD /* FavoritesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FavoritesView.swift; sourceTree = "<group>"; };
 		4E30A385E2A2457A55395CAE /* CinemaStage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CinemaStage.swift; sourceTree = "<group>"; };
 		4E7C54080A88EB7308D36A6E /* MacAppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacAppModel.swift; sourceTree = "<group>"; };
@@ -347,6 +356,7 @@
 		5E3A86B8FB9920394CCC7DF3 /* MacAddToCollectionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacAddToCollectionView.swift; sourceTree = "<group>"; };
 		5FD543A0883051F16FD74F18 /* DestinationRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DestinationRow.swift; sourceTree = "<group>"; };
 		601CA679AB56E5B62E5ED070 /* MacPlayerWindowController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacPlayerWindowController.swift; sourceTree = "<group>"; };
+		61470255017CC42A695DE379 /* MacSubtitleManagementSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacSubtitleManagementSheet.swift; sourceTree = "<group>"; };
 		6266E3C1A20F183EEC96B14B /* BrowseGridView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowseGridView.swift; sourceTree = "<group>"; };
 		63C6B4976B121DDB832270AD /* MacBrowseStoreView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacBrowseStoreView.swift; sourceTree = "<group>"; };
 		64128221D5E40DAD4C83CF5C /* MacSmartPlaylistEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacSmartPlaylistEditorView.swift; sourceTree = "<group>"; };
@@ -417,6 +427,7 @@
 		A37FDF76877579AAB9E50298 /* MacPartyComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacPartyComponents.swift; sourceTree = "<group>"; };
 		A3ED82D31FA138A6CD53B0D7 /* MarinerAdaptiveComposition.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarinerAdaptiveComposition.swift; sourceTree = "<group>"; };
 		A463663AD18280F913E9615B /* AvatarPickerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AvatarPickerView.swift; sourceTree = "<group>"; };
+		A77860282A1612FB4143C5A9 /* MacDetailRelatedTitlesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacDetailRelatedTitlesTests.swift; sourceTree = "<group>"; };
 		A787744A69376AE903EF5821 /* MacCollectionItemDetailTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacCollectionItemDetailTests.swift; sourceTree = "<group>"; };
 		A7AC031F651267512F465A38 /* SmartPlaylistEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SmartPlaylistEditorView.swift; sourceTree = "<group>"; };
 		A7F88F8EC610C9640AD64845 /* PersonDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersonDetailView.swift; sourceTree = "<group>"; };
@@ -453,6 +464,7 @@
 		C6CBA8A42CB367E84BA00E5D /* MacAccountStatsCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacAccountStatsCard.swift; sourceTree = "<group>"; };
 		C7A4FE3FE82AD0BD1F3A720D /* PlayerModelTracks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerModelTracks.swift; sourceTree = "<group>"; };
 		C92BD6C25696B63958D58C97 /* MacPlayerKeyboardMap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacPlayerKeyboardMap.swift; sourceTree = "<group>"; };
+		CA26C4AC1979CA77F515F4BE /* MacSubtitleManagementRows.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacSubtitleManagementRows.swift; sourceTree = "<group>"; };
 		CA542AF4359C520BB2B7CF6D /* MacTrickplaySpriteLoader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacTrickplaySpriteLoader.swift; sourceTree = "<group>"; };
 		CCB9D30009B0FB0F2B1B4EB7 /* MacHomeFeedModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacHomeFeedModel.swift; sourceTree = "<group>"; };
 		CD7DB122DF271303AB776EBA /* Signing.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Signing.xcconfig; sourceTree = "<group>"; };
@@ -571,7 +583,10 @@
 			children = (
 				2ED8E93E30CFEDE936B7B235 /* MacDetailComponents.swift */,
 				B1F8FAB33CD8A03176045265 /* MacDetailPolicy.swift */,
+				4B2FE910348B764A03D76C39 /* MacRelatedTitlesSection.swift */,
 				34AE4574D099016E58390DB6 /* MacSeasonDetailView.swift */,
+				CA26C4AC1979CA77F515F4BE /* MacSubtitleManagementRows.swift */,
+				61470255017CC42A695DE379 /* MacSubtitleManagementSheet.swift */,
 			);
 			path = Detail;
 			sourceTree = "<group>";
@@ -1024,6 +1039,9 @@
 				E36D038A941600D284E10610 /* MacCollectionRenderingTests.swift */,
 				7CBAB1FE3D869E8CB567B9A6 /* MacDetailJourneyTests.swift */,
 				7DCF280BA165AB930700BF5A /* MacDetailPolicyTests.swift */,
+				A77860282A1612FB4143C5A9 /* MacDetailRelatedTitlesTests.swift */,
+				1AB58CC13E471A90A7068DE1 /* MacDetailSubtitleTests.swift */,
+				46C40A1DC8F4984FF19442BB /* MacDetailTestSupport.swift */,
 				A116473A450F131E339EEDB0 /* MacDiscoveryTests.swift */,
 				0BE7C44D0A15F43D05CC3CB3 /* MacDownloadsTests.swift */,
 				AE8283D1614E2670B4730FE8 /* MacDownloadsViewTests.swift */,
@@ -1457,6 +1475,7 @@
 				C9112EEA14BB362A8221B66B /* MacPlayerWindowController.swift in Sources */,
 				09579A0BAD475B3F5894DF7F /* MacPreferenceRow.swift in Sources */,
 				DC7ABB5F9E3E41FD53A06F1D /* MacPreferencesView.swift in Sources */,
+				F92D71FD3C2FCFA06B5EFF9B /* MacRelatedTitlesSection.swift in Sources */,
 				12BFE5598A26BAA92AAF90A5 /* MacRootView.swift in Sources */,
 				F30D4095EABD16AE8FA68DC1 /* MacSearchView.swift in Sources */,
 				8027514FCBE7510E7180AAF6 /* MacSeasonDetailView.swift in Sources */,
@@ -1467,6 +1486,8 @@
 				79B1AB4D61B29C7BD5DC3971 /* MacSmartPlaylistEditorView.swift in Sources */,
 				07CB276A70F1CCC3CAA69F44 /* MacSmartPlaylistRuleEditor.swift in Sources */,
 				677F6B6516BF8DC74E9B3282 /* MacSmartPlaylistRuleValues.swift in Sources */,
+				7B887E363D5DEDEDF18C177D /* MacSubtitleManagementRows.swift in Sources */,
+				9C70B3E8EF5EC0464DCF9104 /* MacSubtitleManagementSheet.swift in Sources */,
 				C7E805B9DB21A9FC617E67DF /* MacTrickplaySpriteLoader.swift in Sources */,
 				1C588800C5CCCD325A384069 /* MacWelcomeTourView.swift in Sources */,
 				8C98EC88794CCD51E609D173 /* MacWindowMetrics.swift in Sources */,
@@ -1574,6 +1595,9 @@
 				9BA0EB4F4B234FE47AB637B2 /* MacCollectionRenderingTests.swift in Sources */,
 				B203335E223DD7B92BBC07A6 /* MacDetailJourneyTests.swift in Sources */,
 				BDC2D8AD936FA8B7B4B31689 /* MacDetailPolicyTests.swift in Sources */,
+				D52C2FE97DCEF22787FB1691 /* MacDetailRelatedTitlesTests.swift in Sources */,
+				AF1E9E93E44BF89BF6D27433 /* MacDetailSubtitleTests.swift in Sources */,
+				9DD97241E5E4AD7DB7917B12 /* MacDetailTestSupport.swift in Sources */,
 				F7CAAE24CE713890CB3EAB30 /* MacDiscoveryTests.swift in Sources */,
 				780116ADC96D82C8806244BD /* MacDownloadsTests.swift in Sources */,
 				C7E519CB9CE89320E94721D1 /* MacDownloadsViewTests.swift in Sources */,
