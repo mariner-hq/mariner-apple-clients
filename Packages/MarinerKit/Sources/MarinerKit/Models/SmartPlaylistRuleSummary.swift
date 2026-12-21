@@ -71,8 +71,8 @@ public enum SmartPlaylistRuleSummary {
 
     private static func summarizeNode(
         _ node: JSONValue,
-        strings: AppStrings,
-        lookups: SmartPlaylistLookupNames
+        strings: borrowing AppStrings,
+        lookups: borrowing SmartPlaylistLookupNames
     ) -> String {
         guard case let .object(object) = node else {
             return strings.collections.ruleUnsupported
@@ -84,9 +84,13 @@ public enum SmartPlaylistRuleSummary {
             guard case let .array(children)? = object["children"] else {
                 return strings.collections.ruleUnsupported
             }
-            let parts = children
-                .map { summarizeNode($0, strings: strings, lookups: lookups) }
-                .filter { !$0.isEmpty }
+            var parts: [String] = []
+            for child in children {
+                let part = summarizeNode(child, strings: strings, lookups: lookups)
+                if !part.isEmpty {
+                    parts.append(part)
+                }
+            }
             guard !parts.isEmpty else { return strings.collections.matchesEverything }
             let conjunction = object["conjunction"]?.stringValue == "or"
                 ? strings.collections.ruleConjunctionOr
@@ -99,8 +103,8 @@ public enum SmartPlaylistRuleSummary {
 
     private static func summarizeClause(
         _ object: [String: JSONValue],
-        strings: AppStrings,
-        lookups: SmartPlaylistLookupNames
+        strings: borrowing AppStrings,
+        lookups: borrowing SmartPlaylistLookupNames
     ) -> String {
         guard let fieldRaw = object["field"]?.stringValue,
               let field = SmartPlaylistRuleField(rawValue: fieldRaw),
@@ -109,9 +113,13 @@ public enum SmartPlaylistRuleSummary {
             return strings.collections.ruleUnsupported
         }
         let label = fieldLabel(field, strings: strings)
-        let operatorLabel = object["operator"]?.stringValue
-            .flatMap(SmartPlaylistFilterOperator.init(rawValue:))
-            .map { operatorLabel($0, strings: strings) }
+        let filterOperatorLabel: String?
+        if let operatorRaw = object["operator"]?.stringValue,
+           let filterOperator = SmartPlaylistFilterOperator(rawValue: operatorRaw) {
+            filterOperatorLabel = operatorLabel(filterOperator, strings: strings)
+        } else {
+            filterOperatorLabel = nil
+        }
 
         switch value {
         case .bool(let flag):
@@ -121,36 +129,40 @@ public enum SmartPlaylistRuleSummary {
             if field == .unmatched {
                 return fieldSummary(
                     label,
-                    operatorLabel: operatorLabel,
+                    operatorLabel: filterOperatorLabel,
                     value: flag ? strings.collections.watchedYes : strings.collections.watchedNo,
                     strings: strings
                 )
             }
-            return fieldSummary(label, operatorLabel: operatorLabel, value: flag ? strings.collections.watchedYes : strings.collections.watchedNo, strings: strings)
+            return fieldSummary(label, operatorLabel: filterOperatorLabel, value: flag ? strings.collections.watchedYes : strings.collections.watchedNo, strings: strings)
         case let .textList(values):
-            let resolved = values.map { resolveListValue(field, value: $0, lookups: lookups, strings: strings) }
+            var resolved: [String] = []
+            resolved.reserveCapacity(values.count)
+            for entry in values {
+                resolved.append(resolveListValue(field, value: entry, lookups: lookups, strings: strings))
+            }
             return fieldSummary(
                 label,
-                operatorLabel: operatorLabel,
+                operatorLabel: filterOperatorLabel,
                 value: resolved.joined(separator: ", "),
                 strings: strings
             )
         case let .text(text):
-            return fieldSummary(label, operatorLabel: operatorLabel, value: text, strings: strings)
+            return fieldSummary(label, operatorLabel: filterOperatorLabel, value: text, strings: strings)
         case let .number(number):
             if field == .addedWithinDays {
                 return String(format: strings.collections.ruleAddedFormat, number)
             }
             return fieldSummary(
                 label,
-                operatorLabel: operatorLabel,
+                operatorLabel: filterOperatorLabel,
                 value: String(number),
                 strings: strings
             )
         case let .float(number):
             return fieldSummary(
                 label,
-                operatorLabel: operatorLabel,
+                operatorLabel: filterOperatorLabel,
                 value: formatNumber(number),
                 strings: strings
             )
@@ -158,7 +170,7 @@ public enum SmartPlaylistRuleSummary {
             let threshold = score.threshold.map(formatNumber) ?? ""
             return fieldSummary(
                 label,
-                operatorLabel: operatorLabel,
+                operatorLabel: filterOperatorLabel,
                 value: "\(score.provider) \(score.metric) \(threshold)".trimmingCharacters(in: .whitespaces),
                 strings: strings
             )
@@ -170,8 +182,8 @@ public enum SmartPlaylistRuleSummary {
     private static func resolveListValue(
         _ field: SmartPlaylistRuleField,
         value: String,
-        lookups: SmartPlaylistLookupNames,
-        strings: AppStrings
+        lookups: borrowing SmartPlaylistLookupNames,
+        strings: borrowing AppStrings
     ) -> String {
         switch field {
         case .genre:
@@ -197,7 +209,7 @@ public enum SmartPlaylistRuleSummary {
         _ field: String,
         operatorLabel: String?,
         value: String,
-        strings: AppStrings
+        strings: borrowing AppStrings
     ) -> String {
         if let operatorLabel {
             return String(format: strings.collections.ruleFieldSummaryFormat, field, operatorLabel, value)
@@ -212,13 +224,13 @@ public enum SmartPlaylistRuleSummary {
         return String(number)
     }
 
-    private static func fieldLabel(_ field: SmartPlaylistRuleField, strings: AppStrings) -> String {
+    private static func fieldLabel(_ field: SmartPlaylistRuleField, strings: borrowing AppStrings) -> String {
         strings.smartPlaylistFieldLabel(field)
     }
 
     private static func operatorLabel(
         _ filterOperator: SmartPlaylistFilterOperator,
-        strings: AppStrings
+        strings: borrowing AppStrings
     ) -> String {
         strings.smartPlaylistOperatorLabel(filterOperator)
     }
