@@ -7,6 +7,47 @@ import SwiftUI
 import Testing
 @testable import MarinerMac
 
+// MARK: - Stub session teardown
+
+/// Drains main-actor cancellation work and in-flight stub URLSession tasks
+/// before cancelling a test session. Creating a task in an invalidated
+/// URLSession raises an Objective-C exception that Swift cannot catch, so
+/// hosted SwiftUI hosts must finish tearing down and cancelling their view
+/// tasks before a test stub session is invalidated.
+@MainActor
+enum MacTestTeardown {
+    static func drainAndInvalidate(
+        _ session: URLSession,
+        timeout: Duration = .seconds(2)
+    ) async {
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: timeout)
+        // Let SwiftUI process host removal and cancel its view tasks.
+        do {
+            try await Task.sleep(for: .milliseconds(20))
+        } catch {
+            session.invalidateAndCancel()
+            return
+        }
+        var quietSamples = 0
+        while clock.now < deadline {
+            let tasks = await session.allTasks
+            if tasks.isEmpty {
+                quietSamples += 1
+                if quietSamples >= 3 { break }
+            } else {
+                quietSamples = 0
+            }
+            do {
+                try await Task.sleep(for: .milliseconds(15))
+            } catch {
+                break
+            }
+        }
+        session.invalidateAndCancel()
+    }
+}
+
 // MARK: - Isolated local network stubs
 
 final class MacPartyURLProtocol: URLProtocol {
@@ -154,9 +195,9 @@ final class MacPartyStubSession: @unchecked Sendable {
         box.set(handler)
     }
 
-    func invalidate() {
+    func invalidate() async {
         MacPartyURLProtocol.unregister(token)
-        session.invalidateAndCancel()
+        await MacTestTeardown.drainAndInvalidate(session)
     }
 
     deinit {

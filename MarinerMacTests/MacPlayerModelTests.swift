@@ -182,7 +182,7 @@ struct MacPlayerOnlineAdapterTests {
             nextUpJSON: nil
         )
         let stub = MacPlayerStubSession(handler: macPlayerOnlineHandler(log: log, fixture: fixture))
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let client = MarinerClient(baseURL: macPlayerBaseURL, token: "viewer-token", session: stub.session)
         let player = MacPlayerFakePlayer()
         let service = MacPlayerFakeService()
@@ -314,7 +314,7 @@ struct MacPlayerOnlineAdapterTests {
             )
         )
         let stub = MacPlayerStubSession(handler: macPlayerOnlineHandler(log: log, fixture: fixture))
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let client = MarinerClient(baseURL: macPlayerBaseURL, token: "viewer-token", session: stub.session)
 
         let player = MacPlayerFakePlayer()
@@ -341,7 +341,7 @@ struct MacPlayerOnlineAdapterTests {
                 preferencesJSON: macPlayerPreferencesJSON(resumeBehaviour: "restart")
             )
         ))
-        defer { restartStub.invalidate() }
+        defer { await restartStub.invalidate() }
         let restartClient = MarinerClient(
             baseURL: macPlayerBaseURL,
             token: "viewer-token",
@@ -376,7 +376,7 @@ struct MacPlayerOnlineAdapterTests {
             )
         )
         let stub = MacPlayerStubSession(handler: macPlayerOnlineHandler(log: log, fixture: fixture))
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let client = MarinerClient(baseURL: macPlayerBaseURL, token: "viewer-token", session: stub.session)
         let player = MacPlayerFakePlayer()
         let service = MacPlayerFakeService()
@@ -472,7 +472,7 @@ struct MacPlayerOnlineAdapterTests {
                 json: #"{"code":"unauthorized","message":"Session expired"}"#
             )
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let client = MarinerClient(baseURL: macPlayerBaseURL, token: "viewer-token", session: stub.session)
         let player = MacPlayerFakePlayer()
         let service = MacPlayerFakeService()
@@ -513,7 +513,7 @@ struct MacPlayerOnlineAdapterTests {
             preferencesJSON: macPlayerPreferencesJSON(resumeBehaviour: "resume")
         )
         let stub = MacPlayerStubSession(handler: macPlayerOnlineHandler(log: log, fixture: fixture))
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let client = MarinerClient(baseURL: macPlayerBaseURL, token: "viewer-token", session: stub.session)
         let player = MacPlayerFakePlayer()
         let service = MacPlayerFakeService()
@@ -543,7 +543,7 @@ struct MacPlayerOnlineAdapterTests {
             nextUpJSON: macPlayerItemJSON(id: "e2", duration: 600)
         )
         let stub = MacPlayerStubSession(handler: macPlayerOnlineHandler(log: log, fixture: fixture))
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let client = MarinerClient(baseURL: macPlayerBaseURL, token: "viewer-token", session: stub.session)
         let player = MacPlayerFakePlayer()
         let service = MacPlayerFakeService()
@@ -607,7 +607,7 @@ struct MacPlayerOnlineAdapterTests {
             spriteData: spriteData
         )
         let stub = MacPlayerStubSession(handler: macPlayerOnlineHandler(log: log, fixture: fixture))
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let client = MarinerClient(baseURL: macPlayerBaseURL, token: "viewer-token", session: stub.session)
         let player = MacPlayerFakePlayer()
         player.assetDuration = 600
@@ -651,7 +651,7 @@ struct MacPlayerOnlineAdapterTests {
             offlineLog.append(request)
             return .init(status: 500, json: #"{"code":"unexpected","message":"no online calls"}"#)
         }
-        defer { offlineStub.invalidate() }
+        defer { await offlineStub.invalidate() }
         let offlineClient = MarinerClient(
             baseURL: macPlayerBaseURL,
             token: "viewer-token",
@@ -690,7 +690,7 @@ struct MacPlayerOnlineAdapterTests {
             trickplayFailureStatus: 401
         )
         let stub = MacPlayerStubSession(handler: macPlayerOnlineHandler(log: log, fixture: fixture))
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let client = MarinerClient(baseURL: macPlayerBaseURL, token: "viewer-token", session: stub.session)
         let player = MacPlayerFakePlayer()
         let service = MacPlayerFakeService()
@@ -716,7 +716,7 @@ struct MacPlayerOnlineAdapterTests {
             preferencesJSON: macPlayerPreferencesJSON(resumeBehaviour: "resume")
         )
         let stub = MacPlayerStubSession(handler: macPlayerOnlineHandler(log: log, fixture: fixture))
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let client = MarinerClient(baseURL: macPlayerBaseURL, token: "viewer-token", session: stub.session)
         let player = MacPlayerFakePlayer()
         let service = MacPlayerFakeService()
@@ -904,9 +904,9 @@ final class MacPlayerStubSession: @unchecked Sendable {
         MacPlayerStubURLProtocol.register(handler, for: token)
     }
 
-    func invalidate() {
+    func invalidate() async {
         MacPlayerStubURLProtocol.unregister(token)
-        session.invalidateAndCancel()
+        await MacTestTeardown.drainAndInvalidate(session)
     }
 
     deinit {

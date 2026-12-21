@@ -136,9 +136,9 @@ private final class MacActivityStubSession: @unchecked Sendable {
         box.set(handler)
     }
 
-    func invalidate() {
+    func invalidate() async {
         MacActivityURLProtocol.unregister(token)
-        session.invalidateAndCancel()
+        await MacTestTeardown.drainAndInvalidate(session)
     }
 
     deinit {
@@ -531,7 +531,7 @@ struct MacActivityJourneyTests {
             }
             return .init(status: 422, json: macActivitySearchErrorJSON)
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let (sessionStore, session) = try macActivitySession(stub: stub)
         let store = ActivityStore()
         let host = MacActivityHost(
@@ -692,7 +692,7 @@ struct MacActivityJourneyTests {
             }
             return .init(status: 422, json: macActivitySearchErrorJSON)
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let (sessionStore, session) = try macActivitySession(stub: stub)
         let store = ActivityStore()
         let host = MacActivityHost(
@@ -726,7 +726,7 @@ struct MacActivityJourneyTests {
             log.append(request)
             return .init(status: 401, json: macActivityUnauthorizedJSON)
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let (sessionStore, session) = try macActivitySession(stub: stub)
         let store = ActivityStore()
         let host = MacActivityHost(
@@ -748,7 +748,7 @@ struct MacActivityJourneyTests {
             retiredLog.append(request)
             return .init(json: macActivityPageJSON(entries: [], total: 0))
         }
-        defer { retiredStub.invalidate() }
+        defer { await retiredStub.invalidate() }
         let (retiredStore, retiredSession) = try macActivitySession(stub: retiredStub)
         retiredStore.handleUnauthorized(for: retiredSession.client)
         #expect(retiredStore.currentSession == nil)
@@ -785,7 +785,7 @@ struct MacActivityJourneyTests {
             }
             return .init(status: 404, json: macActivityNotFoundJSON)
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let (sessionStore, session) = try macActivitySession(stub: stub)
         let theme = ThemeStore()
         let language = LanguageStore(deviceLanguage: "en")

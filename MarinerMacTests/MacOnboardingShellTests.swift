@@ -287,7 +287,7 @@ struct MacOnboardingShellTests {
             }
             return .init(status: 404, json: macOnboardingShellNotFoundJSON)
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let (sessionStore, session) = try macOnboardingShellSession(stub: stub)
         let host = macOnboardingShellHost(sessionStore: sessionStore, session: session)
         defer { host.tearDown() }
@@ -340,7 +340,7 @@ struct MacOnboardingShellTests {
             }
             return .init(status: 404, json: macOnboardingShellNotFoundJSON)
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let (sessionStore, session) = try macOnboardingShellSession(stub: stub)
         let host = macOnboardingShellHost(sessionStore: sessionStore, session: session)
         defer { host.tearDown() }
@@ -386,7 +386,7 @@ struct MacOnboardingShellTests {
             }
             return .init(status: 404, json: macOnboardingShellNotFoundJSON)
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let (sessionStore, session) = try macOnboardingShellSession(stub: stub)
         let host = macOnboardingShellHost(sessionStore: sessionStore, session: session)
         defer { host.tearDown() }
@@ -424,7 +424,7 @@ struct MacOnboardingShellTests {
             }
             return .init(status: 404, json: macOnboardingShellNotFoundJSON)
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let (sessionStore, session) = try macOnboardingShellSession(stub: stub)
         let host = macOnboardingShellHost(sessionStore: sessionStore, session: session)
         defer { host.tearDown() }

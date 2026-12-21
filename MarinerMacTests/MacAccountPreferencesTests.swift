@@ -111,7 +111,7 @@ struct MacAccountPreferencesTests {
             }
             return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
 
         let rig = try MacAccountRig(stub: stub)
         let active = try #require(rig.active)
@@ -252,7 +252,7 @@ struct MacAccountPreferencesTests {
             }
             return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
 
         let language = LanguageStore(deviceLanguage: "en")
         let rig = try MacAccountRig(stub: stub, language: language)
@@ -329,7 +329,7 @@ struct MacAccountPreferencesTests {
             }
             return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
 
         let rig = try MacAccountRig(stub: stub)
         let active = try #require(rig.active)
@@ -383,7 +383,7 @@ struct MacAccountPreferencesTests {
             }
             return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
 
         let rig = try MacAccountRig(stub: stub)
         let active = try #require(rig.active)
@@ -447,7 +447,7 @@ struct MacAccountPreferencesTests {
             }
             return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
 
         let rig = try MacAccountRig(stub: stub)
         let active = try #require(rig.active)
@@ -483,7 +483,7 @@ struct MacAccountPreferencesTests {
             }
             return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
 
         let rig = try MacAccountRig(stub: stub)
         let active = try #require(rig.active)
@@ -538,7 +538,7 @@ struct MacAccountPreferencesTests {
             }
             return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
 
         let rig = try MacAccountRig(stub: stub)
         let active = try #require(rig.active)

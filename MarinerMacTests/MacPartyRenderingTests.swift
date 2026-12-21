@@ -34,7 +34,7 @@ struct MacPartyRenderingTests {
         let stub = MacPartyStubSession { _ in
             .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let baseURL = try #require(URL(string: macPartyBaseURLString))
         let client = MarinerClient(baseURL: baseURL, session: stub.session)
         let discovery = try macPartySeededDiscovery(client: client)
@@ -83,7 +83,7 @@ struct MacPartyRenderingTests {
         let stub = MacPartyStubSession { _ in
             .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let baseURL = try #require(URL(string: macPartyBaseURLString))
         let client = MarinerClient(baseURL: baseURL, session: stub.session)
         let model = MacPartyLivePlayerModel(

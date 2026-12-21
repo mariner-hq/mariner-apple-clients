@@ -137,9 +137,9 @@ private final class MacDiscoveryStubSession: @unchecked Sendable {
         box.set(handler)
     }
 
-    func invalidate() {
+    func invalidate() async {
         MacDiscoveryURLProtocol.unregister(token)
-        session.invalidateAndCancel()
+        await MacTestTeardown.drainAndInvalidate(session)
     }
 
     deinit {
@@ -775,7 +775,7 @@ struct MacDiscoveryStoreIntegrationTests {
                 return .init(status: 404, json: macDiscoveryNotFoundJSON)
             }
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let mariner = try client(stub)
 
         let genres = GenresStore()
@@ -857,7 +857,7 @@ struct MacDiscoveryJourneyTests {
             }
             return .init(status: 404, json: macDiscoveryNotFoundJSON)
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let (sessionStore, session) = try macDiscoverySession(stub: stub)
         let pathModel = MacDiscoveryPathModel()
         let host = MacDiscoveryHost(
@@ -945,7 +945,7 @@ struct MacDiscoveryJourneyTests {
             }
             return .init(json: firstPage)
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let (sessionStore, session) = try macDiscoverySession(stub: stub)
         let host = MacDiscoveryHost(
             root: macDiscoveryRoot(
@@ -1057,7 +1057,7 @@ struct MacDiscoveryJourneyTests {
             }
             return .init(status: 404, json: macDiscoveryNotFoundJSON)
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let (sessionStore, session) = try macDiscoverySession(stub: stub)
         let pathModel = MacDiscoveryPathModel()
         let host = MacDiscoveryHost(
@@ -1166,7 +1166,7 @@ struct MacDiscoveryJourneyTests {
             }
             return .init(status: 404, json: macDiscoveryNotFoundJSON)
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let (sessionStore, session) = try macDiscoverySession(stub: stub)
         let host = MacDiscoveryHost(
             root: macDiscoveryRoot(
@@ -1222,7 +1222,7 @@ struct MacDiscoveryJourneyTests {
             }
             return .init(status: 404, json: macDiscoveryNotFoundJSON)
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let (sessionStore, session) = try macDiscoverySession(stub: stub)
         let strings = AppStrings.forLocale(.en)
         let search = MacSearchState()
@@ -1352,7 +1352,7 @@ struct MacDiscoveryJourneyTests {
                 return .init(status: 404, json: macDiscoveryNotFoundJSON)
             }
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let (fullStore, fullSession) = try macDiscoverySession(stub: stub)
         let theme = ThemeStore()
         let language = LanguageStore(deviceLanguage: "en")
@@ -1450,7 +1450,7 @@ struct MacDiscoveryJourneyTests {
             log.append(request)
             return .init(status: 401, json: macDiscoveryUnauthorizedJSON)
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let (sessionStore, session) = try macDiscoverySession(stub: stub)
         let host = MacDiscoveryHost(
             root: macDiscoveryRoot(
@@ -1471,7 +1471,7 @@ struct MacDiscoveryJourneyTests {
             retiredLog.append(request)
             return .init(json: macDiscoveryGenresJSON)
         }
-        defer { retiredStub.invalidate() }
+        defer { await retiredStub.invalidate() }
         let (retiredStore, retiredSession) = try macDiscoverySession(stub: retiredStub)
         retiredStore.handleUnauthorized(for: retiredSession.client)
         #expect(retiredStore.currentSession == nil)

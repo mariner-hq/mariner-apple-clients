@@ -149,7 +149,7 @@ struct MacPartyLobbyTests {
                 return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
             }
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let (sessionStore, session) = try macPartyMakeSession(stub: stub)
         let route = MacPartyRoute()
         let host = MacPartyHost(
@@ -299,7 +299,7 @@ struct MacPartyLobbyTests {
                 return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
             }
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let (sessionStore, session) = try macPartyMakeSession(stub: stub)
         let route = MacPartyRoute()
         route.openLobby("p2")
@@ -379,7 +379,7 @@ struct MacPartyLobbyTests {
             }
             return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let (sessionStore, session) = try macPartyMakeSession(stub: stub)
         let route = MacPartyRoute()
         route.openLobby("p3")
@@ -421,7 +421,7 @@ struct MacPartyLobbyTests {
             }
             return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let (sessionStore, session) = try macPartyMakeSession(stub: stub)
         let route = MacPartyRoute()
         route.openLobby("p1")
@@ -460,7 +460,7 @@ struct MacPartyLobbyTests {
             if request.url?.path == "/api/v1/parties/p1/events" { return .init(text: "") }
             return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let (sessionStore, session) = try macPartyMakeSession(stub: stub)
         let route = MacPartyRoute()
         route.openLobby("p1")

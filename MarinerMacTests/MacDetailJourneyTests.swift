@@ -137,9 +137,9 @@ private final class MacDetailStubSession: @unchecked Sendable {
         box.set(handler)
     }
 
-    func invalidate() {
+    func invalidate() async {
         MacDetailURLProtocol.unregister(token)
-        session.invalidateAndCancel()
+        await MacTestTeardown.drainAndInvalidate(session)
     }
 
     deinit {
@@ -716,7 +716,7 @@ struct MacDetailJourneyTests {
             }
             return .init(status: 404, json: macDetailNotFoundJSON)
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let (sessionStore, session) = try macDetailSession(stub: stub)
         let recorder = MacDetailRecorder()
         let feedChanges = MacDetailCounter()
@@ -822,7 +822,7 @@ struct MacDetailJourneyTests {
             }
             return .init(status: 404, json: macDetailNotFoundJSON)
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let (sessionStore, session) = try macDetailSession(stub: stub)
         let strings = AppStrings.forLocale(.en)
 
@@ -879,7 +879,7 @@ struct MacDetailJourneyTests {
             }
             return .init(status: 404, json: macDetailNotFoundJSON)
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let (sessionStore, session) = try macDetailSession(stub: stub)
         let host = MacDetailHost(
             root: macDetailRoot(
@@ -971,7 +971,7 @@ struct MacDetailJourneyTests {
                 return .init(status: 404, json: macDetailNotFoundJSON)
             }
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let (sessionStore, session) = try macDetailSession(stub: stub)
         let recorder = MacDetailRecorder()
         let pathModel = MacDetailPathModel(path: [.show("s1")])
@@ -1137,7 +1137,7 @@ struct MacDetailJourneyTests {
                 return .init(status: 404, json: macDetailNotFoundJSON)
             }
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let (sessionStore, session) = try macDetailSession(stub: stub)
         let recorder = MacDetailRecorder()
         let theme = ThemeStore()
@@ -1255,7 +1255,7 @@ struct MacDetailJourneyTests {
                 return .init(status: 404, json: macDetailNotFoundJSON)
             }
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let (sessionStore, session) = try macDetailSession(stub: stub)
         let recorder = MacDetailRecorder()
         let host = MacDetailHost(
@@ -1316,7 +1316,7 @@ struct MacDetailJourneyTests {
             }
             return .init(status: 404, json: macDetailNotFoundJSON)
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let (sessionStore, session) = try macDetailSession(stub: stub)
         let home = HomeStore()
         await home.load(client: session.client)
@@ -1395,7 +1395,7 @@ struct MacDetailJourneyTests {
             }
             return .init(status: 404, json: macDetailNotFoundJSON)
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let (kidStore, kidSession) = try macDetailSession(stub: stub, user: macDetailKidUser)
 
         let itemHost = MacDetailHost(

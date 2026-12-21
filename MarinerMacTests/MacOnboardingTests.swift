@@ -44,7 +44,7 @@ struct MacOnboardingModelTests {
             }
             return .init(status: 404, json: macOnboardingNotFoundJSON)
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let rig = try MacAccountRig(stub: stub)
         let active = try #require(rig.active)
         let model = MacOnboardingModel()
@@ -91,7 +91,7 @@ struct MacOnboardingModelTests {
             }
             return .init(status: 404, json: macOnboardingNotFoundJSON)
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let rig = try MacAccountRig(stub: stub)
         let active = try #require(rig.active)
         let model = MacOnboardingModel()
@@ -133,7 +133,7 @@ struct MacOnboardingModelTests {
             }
             return .init(status: 404, json: macOnboardingNotFoundJSON)
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let rig = try MacAccountRig(stub: stub)
         let active = try #require(rig.active)
         let model = MacOnboardingModel()
@@ -169,7 +169,7 @@ struct MacOnboardingModelTests {
             }
             return .init(status: 404, json: macOnboardingNotFoundJSON)
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let rig = try MacAccountRig(stub: stub)
         let active = try #require(rig.active)
         let model = MacOnboardingModel()
@@ -204,7 +204,7 @@ struct MacOnboardingModelTests {
             }
             return .init(status: 404, json: macOnboardingNotFoundJSON)
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let rig = try MacAccountRig(stub: stub)
         let active = try #require(rig.active)
         let model = MacOnboardingModel()
@@ -234,7 +234,7 @@ struct MacOnboardingModelTests {
             }
             return .init(status: 404, json: macOnboardingNotFoundJSON)
         }
-        defer { loadStub.invalidate() }
+        defer { await loadStub.invalidate() }
         let loadRig = try MacAccountRig(stub: loadStub)
         let loadActive = try #require(loadRig.active)
         let loadModel = MacOnboardingModel()
@@ -256,7 +256,7 @@ struct MacOnboardingModelTests {
             }
             return .init(status: 404, json: macOnboardingNotFoundJSON)
         }
-        defer { saveStub.invalidate() }
+        defer { await saveStub.invalidate() }
         let saveRig = try MacAccountRig(stub: saveStub)
         let saveActive = try #require(saveRig.active)
         let saveModel = MacOnboardingModel()

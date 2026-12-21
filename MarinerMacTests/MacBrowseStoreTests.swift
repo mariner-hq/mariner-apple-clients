@@ -109,9 +109,9 @@ private final class MacBrowseTestStubSession: @unchecked Sendable {
         MacBrowseTestURLProtocol.register(handler, for: token)
     }
 
-    func invalidate() {
+    func invalidate() async {
         MacBrowseTestURLProtocol.unregister(token)
-        session.invalidateAndCancel()
+        await MacTestTeardown.drainAndInvalidate(session)
     }
 
     deinit {
@@ -240,7 +240,7 @@ struct MacBrowseStoreIntegrationTests {
                 return .init(json: macBrowseEntryPageJSON(ids: ["m1", "m2"], total: 2))
             }
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let client = MarinerClient(baseURL: try macBrowseBaseURL(), token: "token", session: stub.session)
         let surface = MacBrowseSurface.section(.movie)
         let store = surface.makeStore()
@@ -396,7 +396,7 @@ struct MacBrowseStoreIntegrationTests {
                 ))
             }
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let client = MarinerClient(baseURL: try macBrowseBaseURL(), token: "token", session: stub.session)
         let store = MacBrowseSurface.library(
             MediaLibrary(id: "films", name: "Films", type: "movie", itemCount: 3)
@@ -445,7 +445,7 @@ struct MacBrowseStoreIntegrationTests {
             }
             return .init(json: macBrowseEntryPageJSON(ids: ["ok"], total: 1))
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let client = MarinerClient(baseURL: try macBrowseBaseURL(), token: "token", session: stub.session)
         let store = MacBrowseSurface.section(.tv).makeStore()
         await store.load(client: client)
@@ -486,7 +486,7 @@ struct MacFavoritesStoreIntegrationTests {
                 ))
             }
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let client = MarinerClient(baseURL: try macBrowseBaseURL(), token: "token", session: stub.session)
         let store = FavoritesStore()
 
@@ -565,7 +565,7 @@ struct MacFavoritesStoreIntegrationTests {
                 )
             }
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let client = MarinerClient(baseURL: try macBrowseBaseURL(), token: "token", session: stub.session)
         let store = FavoritesStore()
 
@@ -606,7 +606,7 @@ struct MacFavoritesStoreIntegrationTests {
                 return .init(json: macBrowseFavoritePageJSON(ids: ["b"], total: 1))
             }
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let client = MarinerClient(baseURL: try macBrowseBaseURL(), token: "token", session: stub.session)
         let store = FavoritesStore()
 

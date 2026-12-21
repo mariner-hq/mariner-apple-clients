@@ -106,8 +106,9 @@ private final class MacSessionStubSession: @unchecked Sendable {
         MacSessionURLProtocol.register(handler, for: token)
     }
 
-    func invalidate() {
+    func invalidate() async {
         MacSessionURLProtocol.unregister(token)
+        await MacTestTeardown.drainAndInvalidate(session)
     }
 
     deinit {
@@ -509,7 +510,7 @@ struct MacSessionLifecycleTests {
                 return .init(status: 404, json: #"{"code":"not_found","message":"Not found"}"#)
             }
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
 
         let persistence = InMemorySessionPersistence(initial: try macPersistedSession())
         let model = macModel(persistence: persistence, stub: stub)
@@ -547,7 +548,7 @@ struct MacSessionLifecycleTests {
             }
             return .init(status: 404, json: #"{"code":"not_found","message":"Not found"}"#)
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
 
         let oldUser = User(
             id: "u1",
@@ -584,7 +585,7 @@ struct MacSessionLifecycleTests {
                 return .init(status: 404, json: #"{"code":"not_found","message":"Not found"}"#)
             }
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
 
         let persistence = InMemorySessionPersistence(initial: try macPersistedSession())
         let model = macModel(persistence: persistence, stub: stub)
@@ -628,7 +629,7 @@ struct MacSessionLifecycleTests {
                 return .init(status: 404, json: #"{"code":"not_found","message":"Not found"}"#)
             }
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
 
         let persistence = InMemorySessionPersistence(initial: try macPersistedSession())
         let model = macModel(persistence: persistence, stub: stub)
@@ -720,7 +721,7 @@ struct MacSessionLifecycleTests {
                 return .init(status: 404, json: #"{"code":"not_found","message":"Not found"}"#)
             }
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
 
         let persistence = InMemorySessionPersistence(initial: try macPersistedSession())
         let model = macModel(persistence: persistence, stub: stub)
@@ -772,7 +773,7 @@ struct MacSessionLifecycleTests {
                 return .init(status: 404, json: #"{"code":"not_found","message":"Not found"}"#)
             }
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
 
         let persistence = InMemorySessionPersistence(initial: try macPersistedSession())
         let model = macModel(persistence: persistence, stub: stub)
@@ -836,7 +837,7 @@ struct MacSessionLifecycleTests {
                 return .init(status: 404, json: #"{"code":"not_found","message":"Not found"}"#)
             }
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
 
         let persistence = InMemorySessionPersistence(initial: try macPersistedSession())
         let language = LanguageStore(deviceLanguage: "en")
@@ -896,7 +897,7 @@ struct MacSessionLifecycleTests {
             }
             return .init(status: 404, json: #"{"code":"not_found","message":"Not found"}"#)
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
 
         let persistence = InMemorySessionPersistence(initial: try macPersistedSession())
         let model = macModel(persistence: persistence, stub: stub)

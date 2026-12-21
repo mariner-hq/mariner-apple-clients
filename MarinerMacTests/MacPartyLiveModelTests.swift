@@ -71,7 +71,7 @@ struct MacPartyLiveModelTests {
                 return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
             }
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let client = try macPartyClient(stub: stub)
         let player = MacPartyFakePlayer()
         let service = MacPartyFakeService()
@@ -231,7 +231,7 @@ struct MacPartyLiveModelTests {
                 return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
             }
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let client = try macPartyClient(stub: stub)
         let player = MacPartyFakePlayer()
         let service = MacPartyFakeService()
@@ -278,7 +278,7 @@ struct MacPartyLiveModelTests {
             }
             return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let client = try macPartyClient(stub: stub)
         let player = MacPartyFakePlayer()
         let service = MacPartyFakeService()
@@ -341,7 +341,7 @@ struct MacPartyLiveModelTests {
                 return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
             }
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let client = try macPartyClient(stub: stub)
         let model = MacPartyLivePlayerModel(
             partyId: "p1",
@@ -387,7 +387,7 @@ struct MacPartyLiveModelTests {
                 return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
             }
         }
-        defer { stub.invalidate() }
+        defer { await stub.invalidate() }
         let client = try macPartyClient(stub: stub)
         let model = MacPartyLivePlayerModel(
             partyId: "p1",
@@ -429,7 +429,7 @@ struct MacPartyLiveModelTests {
                 return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
             }
         }
-        defer { endedStub.invalidate() }
+        defer { await endedStub.invalidate() }
         let endedModel = MacPartyLivePlayerModel(
             partyId: "p1",
             client: try macPartyClient(stub: endedStub),
