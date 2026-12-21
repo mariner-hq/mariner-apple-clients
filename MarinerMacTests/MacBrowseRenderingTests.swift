@@ -152,4 +152,57 @@ struct MacBrowseRenderingTests {
         #expect(sheetImage.width == 820)
         #expect(sheetImage.height == 700)
     }
+
+    @Test("pinned filter sheet validates the composed base filter, shows the localized error and retains the draft")
+    func filterSheetComposedValidation() async throws {
+        let base = LibrarySection.movie.filterNode
+        var draft = MacBrowseFilterDraft()
+        let titleCandidate = draft.addClause(toGroup: draft.root.id, field: .title)
+        let titleID = try #require(titleCandidate)
+        draft.updateClause(id: titleID) { $0.text = "Draft remains" }
+        var parent = draft.root.id
+        for _ in 0..<SmartPlaylistDraft.maximumGroupDepth {
+            let nextCandidate = draft.addGroup(toGroup: parent)
+            parent = try #require(nextCandidate)
+        }
+        for row in draft.displayRows() {
+            guard case let .clause(clause, _, _) = row.kind, clause.text.isEmpty else { continue }
+            draft.updateClause(id: clause.id) { $0.text = "Nested value" }
+        }
+        #expect(draft.validationIssue() == nil)
+        #expect(draft.validationIssue(including: base) == .groupTooDeep)
+
+        let client = MarinerClient(
+            baseURL: try #require(URL(string: "http://mariner.test:7797"))
+        )
+        let strings = AppStrings.forLocale(.en)
+        let sheet = MacBrowseFilterSheet(
+            draft: draft,
+            section: .movie,
+            baseFilter: base,
+            client: client,
+            onApply: { _ in
+                Issue.record("Invalid composed filter must not apply")
+            }
+        )
+        .environment(\.locale, Locale(identifier: "en"))
+        .environment(\.layoutDirection, .leftToRight)
+        .environment(\.dynamicTypeSize, .large)
+        .marinerThemeContext(.marinerDark)
+        .frame(width: 900, height: 800)
+        let host = MacPartyHost(
+            root: sheet,
+            size: CGSize(width: 900, height: 800)
+        )
+        defer { host.tearDown() }
+
+        try await macPartyWait("composed filter validation banner and retained draft") {
+            let snapshot = host.accessibilitySnapshot()
+            return snapshot.contains(strings.browse.validationGeneric)
+                && snapshot.contains("Draft remains")
+        }
+        try await host.settle()
+        #expect(host.isEnabled(label: strings.browse.apply) == false)
+        #expect(host.accessibilitySnapshot().contains("Draft remains"))
+    }
 }

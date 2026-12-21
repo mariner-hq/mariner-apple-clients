@@ -127,7 +127,7 @@ struct MacRuleClauseValueView: View {
     }
 
     private func boolControl(_ current: Bool) -> some View {
-        MacCollectionFlow(spacing: MarinerSpacing.sm) {
+        MacBrowseFlowLayout(spacing: MarinerSpacing.sm) {
             ForEach([true, false], id: \.self) { flag in
                 let title = flag ? strings.collections.watchedYes : strings.collections.watchedNo
                 Button {
@@ -193,7 +193,7 @@ struct MacRuleClauseValueView: View {
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
-                MacCollectionFlow(spacing: MarinerSpacing.sm) {
+                MacBrowseFlowLayout(spacing: MarinerSpacing.sm) {
                     ForEach(items) { option in
                         let selected = values.contains(option.id)
                         Button {
@@ -284,7 +284,7 @@ struct MacRulePersonControl: View {
         VStack(alignment: .leading, spacing: MarinerSpacing.sm) {
             let values = selectedValues
             if !values.isEmpty {
-                MacCollectionFlow(spacing: MarinerSpacing.sm) {
+                MacBrowseFlowLayout(spacing: MarinerSpacing.sm) {
                     ForEach(values, id: \.self) { id in
                         let name = options.personNames[id] ?? id
                         HStack(spacing: 0) {
@@ -325,7 +325,7 @@ struct MacRulePersonControl: View {
                 accessibilityLabel: strings.ruleValueLabel(index)
             )
             if !options.peopleResults.isEmpty {
-                MacCollectionFlow(spacing: MarinerSpacing.sm) {
+                MacBrowseFlowLayout(spacing: MarinerSpacing.sm) {
                     ForEach(options.peopleResults) { person in
                         let active = values.contains(person.id)
                         Button {
@@ -389,7 +389,7 @@ struct MacRuleProviderScoreControl: View {
         let providers = providerOptions(current: current.provider)
         let metrics = metricOptions(provider: current.provider, current: current.metric)
         VStack(alignment: .leading, spacing: MarinerSpacing.sm) {
-            MacCollectionFlow(spacing: MarinerSpacing.sm) {
+            MacBrowseFlowLayout(spacing: MarinerSpacing.sm) {
                 Menu {
                     ForEach(providers) { option in
                         Button {

@@ -323,7 +323,7 @@ struct MacSmartPlaylistSortRowView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            MacCollectionFlow(spacing: MarinerSpacing.sm) {
+            MacBrowseFlowLayout(spacing: MarinerSpacing.sm) {
                 if let field = row.field {
                     fieldMenu(field)
                     MacCollectionIconButton(

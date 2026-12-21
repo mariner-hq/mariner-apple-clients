@@ -225,6 +225,27 @@ struct MacBrowseFilterDraft: Equatable, Sendable {
         return Self.compileRoot(root)
     }
 
+    /// The exact tree sent by `BrowseStore`: an immutable pinned base filter
+    /// wraps a non-empty viewer tree in one outer AND, while non-pinned
+    /// surfaces keep the compiled viewer tree (including singleton root
+    /// flattening) without an extra wrapper level.
+    func composedNode(with baseFilter: BrowseFilterNode?) -> BrowseFilterNode? {
+        guard let viewer = appliedNode else { return baseFilter }
+        guard let baseFilter else { return viewer }
+        return .group(
+            conjunction: BrowseFilterConjunction.and.rawValue,
+            children: [baseFilter, viewer]
+        )
+    }
+
+    /// Validates the final composed tree, not just the editable draft. This
+    /// catches a multi-child root that passes draft depth checks but exceeds
+    /// `BrowseFilterLimits.maxDepth` once a pinned base filter wraps it.
+    func validationIssue(including baseFilter: BrowseFilterNode?) -> BrowseFilterValidationIssue? {
+        if let issue = validationIssue() { return issue }
+        return composedNode(with: baseFilter)?.validationIssue()
+    }
+
     private static func clauseValidationIssue(
         _ clause: MacBrowseFilterClauseDraft
     ) -> BrowseFilterValidationIssue? {

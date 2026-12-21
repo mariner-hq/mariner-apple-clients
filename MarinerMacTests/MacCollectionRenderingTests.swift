@@ -1,3 +1,5 @@
+import AppKit
+import ApplicationServices
 import CoreGraphics
 import Foundation
 import MarinerKit
@@ -276,6 +278,312 @@ struct MacCollectionRenderingTests {
             for value in values {
                 #expect(!value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
+        }
+    }
+}
+
+
+// MARK: - Collection flow geometry
+
+private struct MacCollectionFlowGeometryProbe: View {
+    let locale: AppLocale
+    let width: CGFloat
+    let titles: [String]
+
+    var body: some View {
+        MacBrowseFlowLayout(spacing: MarinerSpacing.sm) {
+            ForEach(titles, id: \.self) { title in
+                MacCollectionActionButton(
+                    title: title,
+                    primary: false,
+                    accessibilityLabel: title,
+                    action: {}
+                )
+            }
+        }
+        .frame(width: width, alignment: .leading)
+        .environment(\.locale, locale.foundationLocale)
+        .environment(
+            \.layoutDirection,
+            locale.direction == .rtl ? .rightToLeft : .leftToRight
+        )
+        .environment(\.dynamicTypeSize, .large)
+        .marinerThemeContext(.marinerDark)
+        .frame(width: width, alignment: .leading)
+        .background(MarinerPalette.background)
+    }
+}
+
+private func macCollectionGeometryAXAttribute(
+    _ element: AXUIElement,
+    _ attribute: String
+) -> Any? {
+    var value: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success else {
+        return nil
+    }
+    return value
+}
+
+private func macCollectionGeometryAXFind(
+    _ element: AXUIElement,
+    label: String,
+    depth: Int = 0
+) -> AXUIElement? {
+    guard depth < 18 else { return nil }
+    let attributes = [
+        kAXTitleAttribute,
+        kAXDescriptionAttribute,
+        kAXValueAttribute,
+    ]
+    for attribute in attributes {
+        if let text = macCollectionGeometryAXAttribute(element, attribute) as? String,
+           text.trimmingCharacters(in: .whitespacesAndNewlines) == label {
+            return element
+        }
+    }
+    if let children = macCollectionGeometryAXAttribute(element, kAXChildrenAttribute) as? [AXUIElement] {
+        for child in children {
+            if let found = macCollectionGeometryAXFind(child, label: label, depth: depth + 1) {
+                return found
+            }
+        }
+    }
+    return nil
+}
+
+private func macCollectionGeometryAXFrame(_ element: AXUIElement) -> CGRect? {
+    guard let positionValue = macCollectionGeometryAXAttribute(element, kAXPositionAttribute),
+          let sizeValue = macCollectionGeometryAXAttribute(element, kAXSizeAttribute)
+    else { return nil }
+    var point = CGPoint.zero
+    var size = CGSize.zero
+    guard AXValueGetValue(positionValue as! AXValue, .cgPoint, &point),
+          AXValueGetValue(sizeValue as! AXValue, .cgSize, &size)
+    else { return nil }
+    return CGRect(origin: point, size: size)
+}
+
+private enum MacCollectionGeometryWaitError: Error {
+    case unmet(String)
+}
+
+@MainActor
+private func macCollectionGeometryWait(
+    _ description: String,
+    timeout: Duration = .seconds(5),
+    _ condition: @MainActor () -> Bool
+) async throws {
+    let clock = ContinuousClock()
+    let deadline = clock.now.advanced(by: timeout)
+    while clock.now < deadline {
+        if condition() { return }
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    if condition() { return }
+    throw MacCollectionGeometryWaitError.unmet(description)
+}
+
+@MainActor
+private final class MacCollectionGeometryHost<Content: View> {
+    private let window: NSWindow
+    private let hosting: NSHostingView<Content>
+    private let identifier: String
+
+    init(root: Content, size: CGSize) {
+        let identifier = "MarinerMacCollectionGeometry-\(UUID().uuidString)"
+        let hosting = NSHostingView(rootView: root)
+        hosting.frame = NSRect(origin: .zero, size: size)
+        let window = NSWindow(
+            contentRect: NSRect(x: -20000, y: -20000, width: size.width, height: size.height),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.title = identifier
+        window.identifier = NSUserInterfaceItemIdentifier(identifier)
+        window.alphaValue = 0
+        window.contentView = hosting
+        hosting.frame = NSRect(origin: .zero, size: size)
+        self.hosting = hosting
+        self.window = window
+        self.identifier = identifier
+        window.orderFrontRegardless()
+        layout()
+    }
+
+    func layout() {
+        hosting.layoutSubtreeIfNeeded()
+        window.contentView?.layoutSubtreeIfNeeded()
+    }
+
+    func settle() async throws {
+        try await Task.sleep(for: .milliseconds(120))
+        layout()
+    }
+
+    private func applicationWindow() -> AXUIElement? {
+        let application = AXUIElementCreateApplication(getpid())
+        guard let windows = macCollectionGeometryAXAttribute(
+            application,
+            kAXWindowsAttribute
+        ) as? [AXUIElement] else { return nil }
+        for window in windows {
+            let windowIdentifier = macCollectionGeometryAXAttribute(
+                window,
+                kAXIdentifierAttribute
+            ) as? String
+            let windowTitle = macCollectionGeometryAXAttribute(
+                window,
+                kAXTitleAttribute
+            ) as? String
+            if windowIdentifier == identifier || windowTitle == identifier {
+                return window
+            }
+        }
+        return nil
+    }
+
+    func windowFrame() -> CGRect? {
+        guard let window = applicationWindow() else { return nil }
+        return macCollectionGeometryAXFrame(window)
+    }
+
+    func frame(label: String) -> CGRect? {
+        guard let window = applicationWindow(),
+              let element = macCollectionGeometryAXFind(window, label: label)
+        else { return nil }
+        return macCollectionGeometryAXFrame(element)
+    }
+
+    func tearDown() {
+        window.orderOut(nil)
+        window.contentView = nil
+        hosting.removeFromSuperview()
+    }
+}
+
+@Suite("Mac collections flow geometry", .serialized, .timeLimit(.minutes(1)))
+@MainActor
+struct MacCollectionFlowGeometryTests {
+    private func assertNoOverlaps(_ frames: [CGRect], _ context: String) {
+        for index in frames.indices {
+            for other in frames.indices where other > index {
+                #expect(!frames[index].intersects(frames[other]), "\(context)")
+            }
+        }
+    }
+
+    @Test("Arabic collection controls flow right-to-left and English left-to-right with original spacing")
+    func flowOrderByDirection() async throws {
+        let titles = ["Alpha Action", "Beta Action", "Gamma Action"]
+        for locale in [AppLocale.ar, .en] {
+            let host = MacCollectionGeometryHost(
+                root: MacCollectionFlowGeometryProbe(
+                    locale: locale,
+                    width: 700,
+                    titles: titles
+                ),
+                size: CGSize(width: 700, height: 300)
+            )
+            defer { host.tearDown() }
+            try await macCollectionGeometryWait("collection flow frames \(locale.rawValue)") {
+                titles.allSatisfy { host.frame(label: $0) != nil }
+            }
+            try await host.settle()
+            let frames = try titles.map { title in
+                try #require(host.frame(label: title))
+            }
+            let window = try #require(host.windowFrame())
+            for frame in frames {
+                #expect(frame.height >= 44, "\(locale.rawValue)")
+                #expect(frame.minX >= window.minX - 1, "\(locale.rawValue)")
+                #expect(frame.maxX <= window.maxX + 1, "\(locale.rawValue)")
+            }
+            assertNoOverlaps(frames, locale.rawValue)
+            #expect(abs(frames[0].minY - frames[1].minY) <= 2, "\(locale.rawValue)")
+            #expect(abs(frames[1].minY - frames[2].minY) <= 2, "\(locale.rawValue)")
+            if locale == .ar {
+                #expect(frames[0].maxX > frames[1].maxX)
+                #expect(frames[1].maxX > frames[2].maxX)
+                #expect(abs((frames[0].minX - frames[1].maxX) - MarinerSpacing.sm) <= 2)
+                #expect(abs((frames[1].minX - frames[2].maxX) - MarinerSpacing.sm) <= 2)
+                #expect(window.maxX - frames[0].maxX <= 2)
+            } else {
+                #expect(frames[0].minX < frames[1].minX)
+                #expect(frames[1].minX < frames[2].minX)
+                #expect(abs((frames[1].minX - frames[0].maxX) - MarinerSpacing.sm) <= 2)
+                #expect(abs((frames[2].minX - frames[1].maxX) - MarinerSpacing.sm) <= 2)
+                #expect(frames[0].minX - window.minX <= 2)
+            }
+        }
+    }
+
+    @Test("collection controls wrap onto rows and long labels wrap without overlap at narrow widths")
+    func narrowWrapping() async throws {
+        let longTitle = "Extraordinarily Long Collection Action Label"
+        let wideHost = MacCollectionGeometryHost(
+            root: MacCollectionFlowGeometryProbe(
+                locale: .en,
+                width: 520,
+                titles: [longTitle]
+            ),
+            size: CGSize(width: 520, height: 240)
+        )
+        defer { wideHost.tearDown() }
+        try await macCollectionGeometryWait("wide long collection action") {
+            wideHost.frame(label: longTitle) != nil
+        }
+        try await wideHost.settle()
+        let wideFrame = try #require(wideHost.frame(label: longTitle))
+
+        let narrowHost = MacCollectionGeometryHost(
+            root: MacCollectionFlowGeometryProbe(
+                locale: .en,
+                width: 140,
+                titles: [longTitle]
+            ),
+            size: CGSize(width: 140, height: 320)
+        )
+        defer { narrowHost.tearDown() }
+        try await macCollectionGeometryWait("narrow long collection action") {
+            narrowHost.frame(label: longTitle) != nil
+        }
+        try await narrowHost.settle()
+        let narrowFrame = try #require(narrowHost.frame(label: longTitle))
+        let narrowWindow = try #require(narrowHost.windowFrame())
+        #expect(narrowFrame.height > wideFrame.height + 2)
+        #expect(narrowFrame.height >= 44)
+        #expect(narrowFrame.minX >= narrowWindow.minX - 1)
+        #expect(narrowFrame.maxX <= narrowWindow.maxX + 1)
+
+        let rows = [
+            "First Collection Action",
+            "Second Collection Action",
+            "Third Collection Action",
+        ]
+        let wrapHost = MacCollectionGeometryHost(
+            root: MacCollectionFlowGeometryProbe(
+                locale: .en,
+                width: 160,
+                titles: rows
+            ),
+            size: CGSize(width: 160, height: 500)
+        )
+        defer { wrapHost.tearDown() }
+        try await macCollectionGeometryWait("narrow collection flow rows") {
+            rows.allSatisfy { wrapHost.frame(label: $0) != nil }
+        }
+        try await wrapHost.settle()
+        let frames = try rows.map { title in try #require(wrapHost.frame(label: title)) }
+        let window = try #require(wrapHost.windowFrame())
+        #expect(Set(frames.map { Int($0.minY.rounded()) }).count >= 2)
+        assertNoOverlaps(frames, "narrow collection flow")
+        for frame in frames {
+            #expect(frame.height >= 44)
+            #expect(frame.minX >= window.minX - 1)
+            #expect(frame.maxX <= window.maxX + 1)
         }
     }
 }

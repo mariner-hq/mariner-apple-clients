@@ -51,7 +51,7 @@ struct MacRuleGroupEditorView: View {
                     personQuery: $personQuery
                 )
             }
-            MacCollectionFlow(spacing: MarinerSpacing.sm) {
+            MacBrowseFlowLayout(spacing: MarinerSpacing.sm) {
                 addButton(title: strings.collections.addRule, symbol: "plus") {
                     draft.addClause(toGroup: group.id)
                 }
@@ -76,7 +76,7 @@ struct MacRuleGroupEditorView: View {
 
     private var matchModeControl: some View {
         let label = groupNumber.map(strings.groupToggleLabel) ?? strings.collections.ruleRootToggle
-        return MacCollectionFlow(spacing: 4) {
+        return MacBrowseFlowLayout(spacing: 4) {
             matchButton(
                 strings.collections.matchAll,
                 selected: group.conjunction == .and,
@@ -211,7 +211,7 @@ struct MacRuleClauseEditorView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: MarinerSpacing.sm) {
-            MacCollectionFlow(spacing: MarinerSpacing.sm) {
+            MacBrowseFlowLayout(spacing: MarinerSpacing.sm) {
                 fieldMenu
                 if !operatorOptions.isEmpty {
                     operatorMenu
