@@ -426,4 +426,112 @@ struct MacDetailActionPolicyTests {
         #expect(abs(MacLibraryDetailHeroLayout.backdropAspectRatio - 16.0 / 9.0) < 0.0001)
         #expect(MacLibraryDetailHeroLayout.backdropContentMode == .fit)
     }
+
+    @Test("subtitle management is limited to video libraries")
+    func subtitleEligibility() {
+        let movie = policyMovie("m1")
+        #expect(MacDetailActionPolicy.canHaveSubtitles(item: movie))
+        #expect(MacDetailActionPolicy.canHaveSubtitles(item: movie, libraryType: "movie"))
+        #expect(MacDetailActionPolicy.canHaveSubtitles(item: movie, libraryType: "tv"))
+        #expect(!MacDetailActionPolicy.canHaveSubtitles(item: movie, libraryType: "music"))
+        #expect(!MacDetailActionPolicy.canHaveSubtitles(item: movie, libraryType: "other"))
+
+        let episode = policyEpisode("e1")
+        #expect(MacDetailActionPolicy.canHaveSubtitles(item: episode))
+        #expect(MacDetailActionPolicy.canHaveSubtitles(item: episode, libraryType: "tv"))
+
+        let music = policyMovie("song", albumId: "album")
+        #expect(!MacDetailActionPolicy.canHaveSubtitles(item: music))
+        #expect(!MacDetailActionPolicy.canHaveSubtitles(item: music, libraryType: "music"))
+    }
+
+    @Test("subtitle management text localizes names, metadata and RTL isolation")
+    func subtitlePresentation() {
+        let track = SubtitleTrack(
+            id: "track-1",
+            mediaItemId: "m1",
+            format: "srt",
+            source: "downloaded",
+            servable: true,
+            language: "fr",
+            title: "French track"
+        )
+        let candidate = SubtitleCandidate(
+            provider: "opensubtitles",
+            providerFileId: "file-1",
+            language: "fr",
+            title: "French",
+            releaseName: "Blue.Hour.FR.24",
+            hearingImpaired: true,
+            forced: true,
+            downloads: 1200,
+            fps: 23.976,
+            uploader: "alice",
+            year: 2024
+        )
+        for locale in AppLocale.allCases {
+            let strings = AppStrings.forLocale(locale)
+            let foundation = locale.foundationLocale
+            let header = MacSubtitleManagementText.headerLine(
+                itemTitle: "Arrival",
+                itemFps: 23.976,
+                strings: strings,
+                locale: foundation
+            )
+            let fpsText = MacSubtitleManagementText.formatFps(23.976, locale: foundation)
+            #expect(header?.contains("Arrival") == true, "\(locale.rawValue)")
+            #expect(header?.contains(fpsText) == true, "\(locale.rawValue)")
+            #expect(header?.contains(strings.subtitles.fps) == true, "\(locale.rawValue)")
+            #expect(
+                MacSubtitleManagementText.trackName(
+                    track,
+                    strings: strings,
+                    locale: foundation
+                ) == "French track"
+            )
+            #expect(
+                MacSubtitleManagementText.candidateName(
+                    candidate,
+                    strings: strings,
+                    locale: foundation
+                ) == "Blue.Hour.FR.24"
+            )
+            let metadata = MacSubtitleManagementText.candidateMetadata(
+                candidate,
+                strings: strings,
+                locale: foundation
+            )
+            #expect(metadata?.contains(strings.subtitles.downloads) == true, "\(locale.rawValue)")
+            #expect(metadata?.contains(strings.subtitles.fps) == true, "\(locale.rawValue)")
+            #expect(metadata?.contains("2024") == true, "\(locale.rawValue)")
+            #expect(metadata?.contains("alice") == true, "\(locale.rawValue)")
+        }
+
+        let arabic = AppLocale.ar.foundationLocale
+        let arabicHeader = MacSubtitleManagementText.headerLine(
+            itemTitle: "الوصول",
+            itemFps: 23.976,
+            strings: AppStrings.forLocale(.ar),
+            locale: arabic
+        )
+        #expect(arabicHeader?.contains("\u{200F}") == true)
+        #expect(arabicHeader?.contains("\u{2068}") == true)
+        let arabicMetadata = MacSubtitleManagementText.candidateMetadata(
+            candidate,
+            strings: AppStrings.forLocale(.ar),
+            locale: arabic
+        )
+        #expect(arabicMetadata?.contains("\u{200F}") == true)
+        #expect(arabicMetadata?.contains("\u{2068}") == true)
+
+        #expect(MacSubtitleManagementText.formatFps(23.976, locale: AppLocale.en.foundationLocale) == "23.976")
+        #expect(MacSubtitleManagementText.formatCount(1200, locale: AppLocale.en.foundationLocale) == "1.2k")
+        #expect(
+            MacSubtitleManagementText.candidateName(
+                SubtitleCandidate(provider: "opensubtitles", providerFileId: "file-2"),
+                strings: AppStrings.english,
+                locale: AppLocale.en.foundationLocale
+            ) == "opensubtitles"
+        )
+    }
 }

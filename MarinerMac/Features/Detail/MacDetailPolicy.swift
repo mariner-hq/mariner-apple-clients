@@ -32,6 +32,17 @@ enum MacDetailActionPolicy {
         hasDownloadHandler && itemEligibility(item: item, libraryType: libraryType).canDownload
     }
 
+    /// Subtitle management is limited to movie and TV libraries. When the
+    /// library type is not loaded yet, fall back to the same item eligibility
+    /// rule used by the shared action model: music tracks have no video
+    /// subtitle tracks.
+    static func canHaveSubtitles(item: MediaItem, libraryType: String? = nil) -> Bool {
+        if let libraryType {
+            return libraryType == "movie" || libraryType == "tv"
+        }
+        return !itemEligibility(item: item).isMusic
+    }
+
     /// Show and season Play actions require a resolved first present episode
     /// plus an installed playback handler.
     static func playableEpisode(
