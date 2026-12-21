@@ -9,18 +9,23 @@ struct PartySettingsSheet: View {
     let model: PartyLivePlayerModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.marinerLayout) private var layout
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+
+    private var detents: Set<PresentationDetent> {
+        verticalSizeClass == .compact ? [.large] : [.medium, .large]
+    }
 
     var body: some View {
         let chapterState = model.chapterState
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: layout.density.detailSpacing) {
-                    infoSection(
+                    PartySettingsInfoSection(
                         title: strings.player.quality,
                         note: strings.party.qualityNote,
                         symbol: "slider.horizontal.3"
                     )
-                    infoSection(
+                    PartySettingsInfoSection(
                         title: strings.player.playbackSpeed,
                         note: strings.party.speedNote,
                         symbol: "speedometer"
@@ -50,33 +55,8 @@ struct PartySettingsSheet: View {
                 }
             }
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents(detents)
         .presentationDragIndicator(.visible)
-    }
-
-    private func infoSection(title: String, note: String, symbol: String) -> some View {
-        VStack(alignment: .leading, spacing: MarinerSpacing.sm) {
-            Text(title)
-                .font(MarinerTypography.heading)
-                .foregroundStyle(MarinerPalette.textFoam)
-                .accessibilityAddTraits(.isHeader)
-            HStack(alignment: .top, spacing: MarinerSpacing.sm) {
-                Image(systemName: symbol)
-                    .font(MarinerTypography.footnoteSemibold)
-                    .foregroundStyle(MarinerPalette.textMuted)
-                    .accessibilityHidden(true)
-                Text(note)
-                    .font(MarinerTypography.footnote)
-                    .foregroundStyle(MarinerPalette.textMuted)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(layout.density.cardPadding)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
-                    .fill(MarinerPalette.surfaceContainer)
-            )
-        }
     }
 
     // MARK: - Subtitles
@@ -373,5 +353,41 @@ struct PartySettingsSheet: View {
                 badges: badges
             )
         )
+    }
+}
+
+/// Read-only explanation card used by the party settings sheet for quality and
+/// playback-speed limits. The note always receives the remaining width and
+/// wraps vertically instead of truncating in any locale or Dynamic Type size.
+struct PartySettingsInfoSection: View {
+    let title: String
+    let note: String
+    let symbol: String
+    @Environment(\.marinerLayout) private var layout
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: MarinerSpacing.sm) {
+            Text(title)
+                .font(MarinerTypography.heading)
+                .foregroundStyle(MarinerPalette.textFoam)
+                .accessibilityAddTraits(.isHeader)
+            HStack(alignment: .top, spacing: MarinerSpacing.sm) {
+                PlayerSymbolView(systemName: symbol, size: 16)
+                    .foregroundStyle(MarinerPalette.textMuted)
+                Text(note)
+                    .font(MarinerTypography.footnote)
+                    .foregroundStyle(MarinerPalette.textMuted)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .layoutPriority(1)
+            }
+            .padding(layout.density.cardPadding)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
+                    .fill(MarinerPalette.surfaceContainer)
+            )
+        }
     }
 }

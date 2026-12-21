@@ -51,8 +51,7 @@ struct PlayerVolumeControlView: View {
     var body: some View {
         HStack(spacing: MarinerSpacing.xs) {
             Button(action: onToggleMute) {
-                Image(systemName: symbolName)
-                    .font(MarinerTypography.iconBody)
+                PlayerSymbolView(systemName: symbolName, size: 22)
                     .foregroundStyle(MarinerPalette.onMedia)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())

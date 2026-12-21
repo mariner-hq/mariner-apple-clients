@@ -34,6 +34,7 @@ struct PlayerSubtitleTrackRowView: View {
     let selected: Bool
     var interactive = true
     @Environment(\.marinerLayout) private var layout
+    @Environment(\.layoutDirection) private var layoutDirection
 
     private var primary: Color {
         selected
@@ -61,11 +62,15 @@ struct PlayerSubtitleTrackRowView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if !badges.isEmpty {
-                    HStack(spacing: MarinerSpacing.xs) {
+                    FlowLayout(
+                        spacing: MarinerSpacing.xs,
+                        mirrorForRightToLeft: layoutDirection == .rightToLeft
+                    ) {
                         ForEach(badges, id: \.self) { badge in
                             Text(badge)
                                 .font(MarinerTypography.caption2)
                                 .foregroundStyle(selected ? MarinerPalette.onPrimary : MarinerPalette.textMuted)
+                                .fixedSize(horizontal: false, vertical: true)
                                 .padding(.horizontal, MarinerSpacing.xs)
                                 .padding(.vertical, 2)
                                 .background(
@@ -81,10 +86,8 @@ struct PlayerSubtitleTrackRowView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if selected {
-                Image(systemName: "checkmark")
-                    .font(MarinerTypography.captionSemibold)
+                PlayerSymbolView(systemName: "checkmark", size: 14)
                     .foregroundStyle(MarinerPalette.onPrimary)
-                    .accessibilityHidden(true)
             }
         }
         .padding(.horizontal, layout.density.cardPadding)
@@ -117,19 +120,8 @@ struct PlayerSubtitleStyleControls: View {
     @Environment(\.marinerLayout) private var layout
     @Environment(\.locale) private var locale
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @ScaledMetric(relativeTo: .subheadline) private var styleButtonMinimumWidth: CGFloat = 96
-
-    private var styleColumns: [GridItem] {
-        if dynamicTypeSize.isAccessibilitySize {
-            return [GridItem(.flexible(), spacing: MarinerSpacing.sm)]
-        }
-        return [
-            GridItem(
-                .adaptive(minimum: max(88, styleButtonMinimumWidth)),
-                spacing: MarinerSpacing.sm
-            )
-        ]
-    }
+    @Environment(\.layoutDirection) private var layoutDirection
+    @ScaledMetric(relativeTo: .subheadline) private var styleButtonMinimumWidth: CGFloat = 88
 
     var body: some View {
         VStack(alignment: .leading, spacing: MarinerSpacing.sm) {
@@ -147,6 +139,7 @@ struct PlayerSubtitleStyleControls: View {
             Text(strings.player.subtitleSync)
                 .font(MarinerTypography.subheadlineSemibold)
                 .foregroundStyle(MarinerPalette.textFoam)
+                .fixedSize(horizontal: false, vertical: true)
             Text(hint)
                 .font(MarinerTypography.footnote)
                 .foregroundStyle(MarinerPalette.textMuted)
@@ -199,8 +192,7 @@ struct PlayerSubtitleStyleControls: View {
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
-            Image(systemName: systemName)
-                .font(MarinerTypography.iconBody)
+            PlayerSymbolView(systemName: systemName, size: 20)
                 .foregroundStyle(isEnabled ? MarinerPalette.textFoam : MarinerPalette.textMuted)
                 .frame(width: 44, height: 44)
                 .background(
@@ -222,6 +214,9 @@ struct PlayerSubtitleStyleControls: View {
             .font(MarinerTypography.subheadlineSemibold)
             .monospacedDigit()
             .foregroundStyle(MarinerPalette.textFoam)
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .layoutPriority(1)
             .frame(minWidth: 58)
             .accessibilityLabel(text)
     }
@@ -258,6 +253,7 @@ struct PlayerSubtitleStyleControls: View {
             Text(strings.player.subtitleStyle)
                 .font(MarinerTypography.subheadlineSemibold)
                 .foregroundStyle(MarinerPalette.textFoam)
+                .fixedSize(horizontal: false, vertical: true)
             styleGroup(
                 title: strings.player.subtitleSize,
                 options: [
@@ -329,7 +325,12 @@ struct PlayerSubtitleStyleControls: View {
             Text(title)
                 .font(MarinerTypography.footnoteSemibold)
                 .foregroundStyle(MarinerPalette.textMuted)
-            LazyVGrid(columns: styleColumns, alignment: .leading, spacing: MarinerSpacing.xs + 2) {
+                .fixedSize(horizontal: false, vertical: true)
+            SubtitleStyleOptionLayout(
+                spacing: MarinerSpacing.sm,
+                minimumItemWidth: max(88, styleButtonMinimumWidth),
+                mirrorForRightToLeft: layoutDirection == .rightToLeft
+            ) {
                 ForEach(options.indices, id: \.self) { index in
                     let option = options[index]
                     styleOption(
@@ -355,17 +356,18 @@ struct PlayerSubtitleStyleControls: View {
                 Text(label)
                     .font(MarinerTypography.subheadlineSemibold)
                     .foregroundStyle(selected ? MarinerPalette.onPrimary : MarinerPalette.textFoam)
-                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
-                    .minimumScaleFactor(dynamicTypeSize.isAccessibilitySize ? 1 : 0.8)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
+                    .minimumScaleFactor(dynamicTypeSize.isAccessibilitySize ? 0.6 : 0.75)
                 if selected {
-                    Image(systemName: "checkmark")
-                        .font(MarinerTypography.captionSemibold)
+                    PlayerSymbolView(systemName: "checkmark", size: 14)
                         .foregroundStyle(MarinerPalette.onPrimary)
-                        .accessibilityHidden(true)
                 }
             }
-            .frame(maxWidth: .infinity, minHeight: 44)
+            .frame(
+                maxWidth: .infinity,
+                minHeight: max(44, layout.targets.minimumTargetHeight)
+            )
             .padding(.horizontal, MarinerSpacing.sm)
             .background(
                 RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
@@ -382,5 +384,128 @@ struct PlayerSubtitleStyleControls: View {
         .buttonStyle(.plain)
         .accessibilityLabel("\(title), \(label)")
         .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+/// Pure sizing for the wrapping subtitle-style option layout. Labels keep
+/// their natural width when they fit the card, wrap to another row when they
+/// do not, and clamp to the available width at large Dynamic Type sizes so a
+/// single long localized word never truncates with an ellipsis.
+enum SubtitleStyleOptionSizing {
+    static func itemWidths(
+        idealWidths: [CGFloat],
+        minimumItemWidth: CGFloat,
+        availableWidth: CGFloat
+    ) -> [CGFloat] {
+        let finiteAvailable = availableWidth.isFinite ? max(0, availableWidth) : .greatestFiniteMagnitude
+        return idealWidths.map { ideal in
+            let floored = max(ideal, minimumItemWidth)
+            return finiteAvailable.isFinite ? min(floored, finiteAvailable) : floored
+        }
+    }
+
+    static func rows(
+        widths: [CGFloat],
+        spacing: CGFloat,
+        availableWidth: CGFloat
+    ) -> [[Int]] {
+        let available = availableWidth.isFinite ? max(0, availableWidth) : .greatestFiniteMagnitude
+        var rows: [[Int]] = []
+        var current: [Int] = []
+        var used: CGFloat = 0
+        for (index, width) in widths.enumerated() {
+            let next = current.isEmpty ? width : used + spacing + width
+            if !current.isEmpty, next > available + 0.5 {
+                rows.append(current)
+                current = [index]
+                used = width
+            } else {
+                current.append(index)
+                used = next
+            }
+        }
+        if !current.isEmpty { rows.append(current) }
+        return rows
+    }
+}
+
+/// Adaptive flow layout for subtitle style options. It preserves 44pt touch
+/// targets, mirrors reading order in RTL layouts and lets every option size to
+/// its localized label instead of forcing equal columns that truncate.
+struct SubtitleStyleOptionLayout: Layout {
+    var spacing: CGFloat = MarinerSpacing.sm
+    var minimumItemWidth: CGFloat = 88
+    var mirrorForRightToLeft = false
+
+    private struct Metrics {
+        let sizes: [CGSize]
+        let rows: [[Int]]
+        let rowHeights: [CGFloat]
+        let totalWidth: CGFloat
+        let totalHeight: CGFloat
+    }
+
+    private func metrics(availableWidth: CGFloat, subviews: Subviews) -> Metrics {
+        let finiteWidth = availableWidth.isFinite ? max(0, availableWidth) : .greatestFiniteMagnitude
+        let idealWidths = subviews.map { $0.sizeThatFits(.unspecified).width }
+        let widths = SubtitleStyleOptionSizing.itemWidths(
+            idealWidths: idealWidths,
+            minimumItemWidth: minimumItemWidth,
+            availableWidth: finiteWidth
+        )
+        let sizes = zip(subviews, widths).map { subview, width in
+            let size = subview.sizeThatFits(ProposedViewSize(width: width, height: nil))
+            return CGSize(width: width, height: max(size.height, 0))
+        }
+        let productRows = SubtitleStyleOptionSizing.rows(
+            widths: widths,
+            spacing: spacing,
+            availableWidth: finiteWidth
+        )
+        let rowHeights = productRows.map { row in
+            row.map { sizes[$0].height }.max() ?? 0
+        }
+        let rowWidths = productRows.map { row in
+            row.reduce(CGFloat(0)) { $0 + sizes[$1].width }
+                + spacing * CGFloat(max(0, row.count - 1))
+        }
+        let maxRowWidth = rowWidths.max() ?? 0
+        let totalHeight = rowHeights.reduce(0, +)
+            + spacing * CGFloat(max(0, productRows.count - 1))
+        return Metrics(
+            sizes: sizes,
+            rows: productRows,
+            rowHeights: rowHeights,
+            totalWidth: min(maxRowWidth, finiteWidth),
+            totalHeight: totalHeight
+        )
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? .infinity
+        let measured = metrics(availableWidth: width, subviews: subviews)
+        return CGSize(width: measured.totalWidth, height: measured.totalHeight)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let measured = metrics(availableWidth: bounds.width, subviews: subviews)
+        var y = bounds.minY
+        for (rowIndex, row) in measured.rows.enumerated() {
+            let rowHeight = measured.rowHeights[rowIndex]
+            let rowWidth = row.reduce(CGFloat(0)) { $0 + measured.sizes[$1].width }
+                + spacing * CGFloat(max(0, row.count - 1))
+            var x = mirrorForRightToLeft ? bounds.maxX - rowWidth : bounds.minX
+            for index in row {
+                let size = measured.sizes[index]
+                let itemY = y + max(0, (rowHeight - size.height) / 2)
+                subviews[index].place(
+                    at: CGPoint(x: x, y: itemY),
+                    anchor: .topLeading,
+                    proposal: ProposedViewSize(size)
+                )
+                x += size.width + spacing
+            }
+            y += rowHeight + spacing
+        }
     }
 }

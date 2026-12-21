@@ -18,6 +18,14 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   episodes link back to their season, cast and crew collapse at the WebUI
   limits (8 and 6), Home wide cards offer a separate accessible Play action
   and promoted featured rails read "More to discover".
+- iOS party live and settings layout fixes: low and high subtitle cues reserve
+  measured top and bottom chrome, the skip pill shares the bottom control band
+  instead of overlapping subtitles, fixed-size media glyphs stay inside their
+  touch targets at accessibility text sizes, quality and speed notes wrap, and
+  subtitle style options adapt to localized labels and compact widths.
+  Horizontal detail rails size to their card content instead of reserving
+  blank vertical space; hosted UIWindow snapshots replace flattened renderer
+  captures for party and detail parity evidence.
 - Native macOS 15 `MarinerMac` v1-RC development candidate for Nour testing:
   locally ad hoc signed, sandboxed and not distribution signed or notarized.
   Full native scope spans the resizable sidebar/toolbar shell and native menu

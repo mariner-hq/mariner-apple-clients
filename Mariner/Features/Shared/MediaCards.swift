@@ -525,6 +525,7 @@ struct MediaRowView<Item: Identifiable, Content: View>: View {
             }
             .contentMargins(.horizontal, layout.density.screenMargin, for: .scrollContent)
             .scrollTargetBehavior(.viewAligned)
+            .fixedSize(horizontal: false, vertical: true)
         }
     }
 }

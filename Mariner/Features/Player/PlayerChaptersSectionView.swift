@@ -84,10 +84,8 @@ struct PlayerChaptersSectionView: View {
                 .font(MarinerTypography.caption.monospacedDigit())
                 .foregroundStyle(MarinerPalette.textMuted)
             if active {
-                Image(systemName: "checkmark")
-                    .font(MarinerTypography.captionSemibold)
+                PlayerSymbolView(systemName: "checkmark", size: 12)
                     .foregroundStyle(MarinerPalette.accent)
-                    .accessibilityHidden(true)
             }
         }
     }

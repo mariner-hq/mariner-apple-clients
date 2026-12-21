@@ -387,7 +387,11 @@ preference write-back/persistence (G9), guest share and first-run registration
   pure iPad hardware-keyboard map for transport, volume, mute, skip and PiP.
   Quality and speed stay honest read-only party notes; shared image burn-in
   still goes only through the server `set_subtitle` control. Fullscreen
-  remains substituted by the full-bleed player.
+  remains substituted by the full-bleed player. Low and high subtitle cues
+  reserve measured top and bottom chrome, the skip pill shares the measured
+  bottom control band, fixed-size control glyphs stay inside 44pt targets at
+  accessibility sizes, and subtitle style options wrap adaptively for
+  localized labels.
 - G15: item detail genres and show/season genre rows are tappable links to
   `AppRoute.genre`; episode detail carries a back-to-season link via its
   season id and number; `CreditSectionPolicy` collapses cast beyond 8 and crew

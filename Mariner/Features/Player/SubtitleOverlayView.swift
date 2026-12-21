@@ -7,15 +7,25 @@ import SwiftUI
 struct SubtitleOverlayView: View {
     let text: String
     let style: SubtitleStyle
+    /// Height occupied by top chrome (for example the party live header) that
+    /// cues must stay clear of.
+    var reservedTop: CGFloat = 0
+    /// Height occupied by controls or other bottom chrome that cues must stay
+    /// clear of. Zero values keep the solo player's full-stage geometry
+    /// unchanged.
+    var reservedBottom: CGFloat = 0
     @Environment(\.marinerLayout) private var layout
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @ScaledMetric(relativeTo: .body) private var subtitleLowClearance: CGFloat = 140
 
     var body: some View {
         GeometryReader { proxy in
+            let top = reservedTop.isFinite ? max(0, reservedTop) : 0
+            let bottom = reservedBottom.isFinite ? max(0, reservedBottom) : 0
+            let usableHeight = max(0, proxy.size.height - top - bottom)
             let geometry = SubtitleOverlayGeometry(
                 containerWidth: Double(proxy.size.width),
-                containerHeight: Double(proxy.size.height),
+                containerHeight: Double(usableHeight),
                 position: style.position,
                 preferredLowClearance: Double(subtitleLowClearance),
                 horizontalMargin: Double(layout.density.detailSpacing),
@@ -23,19 +33,40 @@ struct SubtitleOverlayView: View {
             )
             let maxWidth = CGFloat(geometry.maxTextWidth)
             let maxHeight = CGFloat(geometry.availableTextHeight)
-            // Measure each candidate at its natural height before applying
-            // the stage budget. Capping candidates makes every size "fit".
-            ViewThatFits(in: .vertical) {
-                cueText(text, style: style, step: 0)
-                cueText(text, style: style, step: 1)
-                cueText(text, style: style, step: 2)
+            Group {
+                if top == 0, bottom == 0 {
+                    cueArea(maxWidth: maxWidth, maxHeight: maxHeight, bottomInset: CGFloat(geometry.bottomInset))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                } else {
+                    VStack(spacing: 0) {
+                        Color.clear.frame(height: top)
+                        cueArea(
+                            maxWidth: maxWidth,
+                            maxHeight: maxHeight,
+                            bottomInset: CGFloat(geometry.bottomInset)
+                        )
+                        .frame(height: usableHeight)
+                        Color.clear.frame(height: bottom)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                }
             }
-            .frame(maxWidth: maxWidth, maxHeight: maxHeight, alignment: .bottom)
-            .clipped()
-            .padding(.bottom, CGFloat(geometry.bottomInset))
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         }
         .allowsHitTesting(false)
+    }
+
+    private func cueArea(maxWidth: CGFloat, maxHeight: CGFloat, bottomInset: CGFloat) -> some View {
+        // Measure each candidate at its natural height before applying the
+        // stage budget. Capping candidates makes every size "fit".
+        ViewThatFits(in: .vertical) {
+            cueText(text, style: style, step: 0)
+            cueText(text, style: style, step: 1)
+            cueText(text, style: style, step: 2)
+        }
+        .frame(maxWidth: maxWidth, maxHeight: maxHeight, alignment: .bottom)
+        .clipped()
+        .padding(.bottom, bottomInset)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
     }
 
     private func cueText(
@@ -48,8 +79,9 @@ struct SubtitleOverlayView: View {
             .font(subtitleFont(style.size, step: step))
             .foregroundStyle(subtitleTextColor(style.color))
             .multilineTextAlignment(.center)
-            .fixedSize(horizontal: false, vertical: step < 2)
-            .minimumScaleFactor(step == 2 ? 0.75 : 1)
+            .lineLimit(step == 2 ? 2 : nil)
+            .fixedSize(horizontal: false, vertical: true)
+            .minimumScaleFactor(step == 2 ? 0.4 : 1)
             .padding(.horizontal, backing == nil ? 0 : layout.density.rowSpacing)
             .padding(.vertical, backing == nil ? 0 : 6)
             .background {

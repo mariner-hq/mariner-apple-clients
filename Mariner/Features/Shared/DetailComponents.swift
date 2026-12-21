@@ -474,8 +474,22 @@ struct CastCrewSectionView: View {
     let client: MarinerClient
     @Environment(\.viewerNavigation) private var navigation
     @Environment(\.marinerLayout) private var layout
-    @State private var castExpanded = false
-    @State private var crewExpanded = false
+    @State private var castExpanded: Bool
+    @State private var crewExpanded: Bool
+
+    init(
+        cast: [CastSummary],
+        crew: [CrewSummary],
+        client: MarinerClient,
+        castInitiallyExpanded: Bool = false,
+        crewInitiallyExpanded: Bool = false
+    ) {
+        self.cast = cast
+        self.crew = crew
+        self.client = client
+        _castExpanded = State(initialValue: castInitiallyExpanded)
+        _crewExpanded = State(initialValue: crewInitiallyExpanded)
+    }
 
     var body: some View {
         if cast.isEmpty && crew.isEmpty {
