@@ -31,9 +31,10 @@ enum MacPersonDetailPresentation: Equatable {
 }
 
 /// Person detail in the full-navigation macOS shell. Uses the shared
-/// `PersonDetailStore` for the person record and paginated person-scoped
-/// credits. Credits open items and shows through the shell callback so the
-/// person route and earlier navigation history stay behind the back button.
+/// `PersonDetailStore` for the person record and a shared `BrowseStore` for
+/// paginated person-scoped credits with recursive filters and compound sorts.
+/// Credits open items and shows through the shell callback so the person route
+/// and earlier navigation history stay behind the back button.
 struct MacPersonDetailView: View {
     @MarinerStrings private var strings
     let personId: String
@@ -45,7 +46,10 @@ struct MacPersonDetailView: View {
     @Environment(\.marinerLayout) private var layout
     @Environment(\.locale) private var locale
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.macBrowseLibraries) private var environmentLibraries
     @State private var store = PersonDetailStore()
+    @State private var credits: BrowseStore
+    @State private var filterState = MacBrowseFilterSortState(defaultSort: .titleAsc)
     @State private var isListView = false
 
     init(
@@ -60,10 +64,14 @@ struct MacPersonDetailView: View {
         self.session = session
         self.refreshRevision = refreshRevision
         self.onOpen = onOpen
+        _credits = State(initialValue: BrowseStore(
+            scope: .person(id: personId),
+            sort: .titleAsc
+        ))
     }
 
     private var creditsPopulated: Bool {
-        !store.credits.isEmpty
+        !credits.items.isEmpty
     }
 
     private var presentation: MacPersonDetailPresentation {
@@ -77,14 +85,18 @@ struct MacPersonDetailView: View {
     private var creditsPresentation: MacLibraryListPresentation {
         MacLibraryListPresentation(
             hasItems: creditsPopulated,
-            hasLoaded: store.creditsHasLoaded,
-            isLoading: store.creditsIsLoading,
-            errorMessage: store.creditsErrorMessage
+            hasLoaded: credits.hasLoaded,
+            isLoading: credits.isLoading,
+            errorMessage: credits.errorMessage
         )
     }
 
     private var rows: [MacBrowseRowModel] {
-        store.credits.map { $0.macBrowseRow(in: strings, locale: locale) }
+        credits.items.map { $0.macBrowseRow(in: strings, locale: locale) }
+    }
+
+    private var chipLookups: SmartPlaylistLookupNames {
+        filterState.chipLookups(strings: strings, libraries: environmentLibraries)
     }
 
     private var avatarPerson: Person {
@@ -116,6 +128,12 @@ struct MacPersonDetailView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(MarinerPalette.background)
         .navigationTitle(store.person?.name ?? name)
+        .macBrowseFilterSort(
+            state: filterState,
+            store: credits,
+            client: session.client,
+            libraries: environmentLibraries
+        )
         .task(id: personId) {
             await loadPage()
         }
@@ -127,7 +145,7 @@ struct MacPersonDetailView: View {
                 MacDiscoverySession.handleExpiry(for: session, in: sessionStore)
             }
         }
-        .onChange(of: store.creditsAuthExpired, initial: true) { _, expired in
+        .onChange(of: credits.authExpired, initial: true) { _, expired in
             if expired {
                 MacDiscoverySession.handleExpiry(for: session, in: sessionStore)
             }
@@ -193,20 +211,13 @@ struct MacPersonDetailView: View {
     private var creditsToolbar: some View {
         HStack(spacing: MarinerSpacing.sm) {
             Spacer(minLength: 0)
-            MacDiscoverySortMenu(
-                current: store.creditSort,
-                options: BrowseSort.allCases,
-                label: strings.browse.sortTitles,
-                isDisabled: store.creditsIsLoading
-            ) { option in
-                applyCreditSort(option)
-            }
             MacBrowseToolbarButton(
                 icon: isListView ? "square.grid.2x2" : "list.bullet",
                 label: isListView ? strings.browse.gridView : strings.browse.listView
             ) {
                 isListView.toggle()
             }
+            MacBrowseFilterSortToolbarButtons(state: filterState, store: credits)
         }
     }
 
@@ -223,18 +234,54 @@ struct MacPersonDetailView: View {
                 action: reloadCredits
             )
         case .empty:
-            MacLibraryMessageView(
-                title: strings.person.noCreditsTitle,
-                message: strings.person.noCreditsBody
-            )
+            if filterState.hasActiveFilter {
+                VStack(alignment: .leading, spacing: layout.density.rowSpacing) {
+                    activeFilterChips
+                    MacLibraryMessageView(
+                        title: strings.browse.noMatchesTitle,
+                        message: strings.browse.noMatchesBody
+                    )
+                }
+            } else {
+                MacLibraryMessageView(
+                    title: strings.person.noCreditsTitle,
+                    message: strings.person.noCreditsBody
+                )
+            }
         case .populated:
             populatedCredits
         }
     }
 
+    private var activeFilterChips: some View {
+        MacBrowseActiveFilterChips(
+            draft: filterState.activeFilter,
+            lookups: chipLookups,
+            hidesKind: filterState.hidesKind,
+            onRemove: { id in
+                filterState.removeFilterChip(
+                    id,
+                    store: credits,
+                    client: session.client,
+                    sessionStore: sessionStore
+                )
+            },
+            onClear: {
+                filterState.clearFilter(
+                    store: credits,
+                    client: session.client,
+                    sessionStore: sessionStore
+                )
+            }
+        )
+    }
+
     @ViewBuilder
     private var populatedCredits: some View {
-        if let errorMessage = store.creditsErrorMessage {
+        if filterState.hasActiveFilter {
+            activeFilterChips
+        }
+        if let errorMessage = credits.errorMessage {
             MacLibraryInlineErrorView(message: errorMessage, retry: reloadCredits)
         }
         MacBrowseResultsView(
@@ -243,10 +290,10 @@ struct MacPersonDetailView: View {
             client: session.client,
             onOpen: onOpen
         )
-        if let loadMoreError = store.creditsLoadMoreError {
+        if let loadMoreError = credits.loadMoreError {
             MacLibraryInlineErrorView(message: loadMoreError, retry: loadMoreCredits)
-        } else if store.creditsHasMore {
-            MacLibraryLoadMoreButton(isLoading: store.creditsIsLoadingMore, action: loadMoreCredits)
+        } else if credits.hasMore {
+            MacLibraryLoadMoreButton(isLoading: credits.isLoadingMore, action: loadMoreCredits)
                 .frame(maxWidth: .infinity)
                 .padding(.top, MarinerSpacing.xs)
         }
@@ -254,7 +301,12 @@ struct MacPersonDetailView: View {
 
     private func loadPage() async {
         await MacDiscoverySession.ifCurrent(session, in: sessionStore) {
-            await store.loadPage(personId: personId, client: session.client)
+            async let personLoad: Void = store.load(
+                personId: personId,
+                client: session.client
+            )
+            async let creditsLoad: Void = credits.load(client: session.client)
+            _ = await (personLoad, creditsLoad)
         }
     }
 
@@ -262,7 +314,12 @@ struct MacPersonDetailView: View {
         guard MacDiscoverySession.isCurrent(session, in: sessionStore) else { return }
         Task {
             guard MacDiscoverySession.isCurrent(session, in: sessionStore) else { return }
-            await store.loadPage(personId: personId, client: session.client)
+            async let personLoad: Void = store.load(
+                personId: personId,
+                client: session.client
+            )
+            async let creditsLoad: Void = credits.load(client: session.client)
+            _ = await (personLoad, creditsLoad)
         }
     }
 
@@ -278,7 +335,7 @@ struct MacPersonDetailView: View {
         guard MacDiscoverySession.isCurrent(session, in: sessionStore) else { return }
         Task {
             guard MacDiscoverySession.isCurrent(session, in: sessionStore) else { return }
-            await store.loadCredits(personId: personId, client: session.client)
+            await credits.load(client: session.client)
         }
     }
 
@@ -286,15 +343,7 @@ struct MacPersonDetailView: View {
         guard MacDiscoverySession.isCurrent(session, in: sessionStore) else { return }
         Task {
             guard MacDiscoverySession.isCurrent(session, in: sessionStore) else { return }
-            await store.loadMoreCredits(personId: personId, client: session.client)
-        }
-    }
-
-    private func applyCreditSort(_ option: BrowseSort) {
-        guard MacDiscoverySession.isCurrent(session, in: sessionStore) else { return }
-        Task {
-            guard MacDiscoverySession.isCurrent(session, in: sessionStore) else { return }
-            await store.setCreditSort(option, personId: personId, client: session.client)
+            await credits.loadMore(client: session.client)
         }
     }
 }

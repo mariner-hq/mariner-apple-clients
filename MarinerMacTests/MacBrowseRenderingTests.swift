@@ -199,4 +199,48 @@ struct MacBrowseRenderingTests {
         #expect(host.isEnabled(label: strings.browse.apply) == false)
         #expect(host.accessibilitySnapshot().contains("Draft remains"))
     }
+
+    @Test("shared filter and sort controls stay labeled, 44pt and mirrored in both directions")
+    func filterSortControlGeometry() async throws {
+        for locale in [AppLocale.en, .ar] {
+            let strings = AppStrings.forLocale(locale)
+            let store = BrowseStore(scope: .genre(id: "g1"), sort: .titleAsc)
+            let state = MacBrowseFilterSortState(defaultSort: .titleAsc)
+            let content = HStack(spacing: MarinerSpacing.sm) {
+                MacBrowseFilterSortToolbarButtons(state: state, store: store)
+            }
+            .environment(\.locale, locale.foundationLocale)
+            .environment(
+                \.layoutDirection,
+                locale.direction == .rtl ? .rightToLeft : .leftToRight
+            )
+            .environment(\.dynamicTypeSize, .large)
+            .marinerThemeContext(.marinerDark)
+            .frame(width: 220, height: 100)
+            .background(MarinerPalette.background)
+            let host = MacHostedAXHost(
+                root: AnyView(content),
+                size: CGSize(width: 220, height: 100)
+            )
+            defer { host.tearDown() }
+            try await macHostedAXWait("filter and sort controls \(locale.rawValue)") {
+                host.frame(label: strings.browse.filters) != nil
+                    && host.frame(label: strings.browse.sortTitles) != nil
+            }
+            try await host.settle()
+            let window = try #require(host.windowFrame())
+            let filter = try #require(host.frame(label: strings.browse.filters))
+            let sort = try #require(host.frame(label: strings.browse.sortTitles))
+            #expect(filter.width >= 44 && filter.height >= 44)
+            #expect(sort.width >= 44 && sort.height >= 44)
+            #expect(filter.minX >= window.minX - 1 && filter.maxX <= window.maxX + 1)
+            #expect(sort.minX >= window.minX - 1 && sort.maxX <= window.maxX + 1)
+            #expect(!filter.intersects(sort))
+            if locale == .en {
+                #expect(filter.midX < sort.midX)
+            } else {
+                #expect(filter.midX > sort.midX)
+            }
+        }
+    }
 }
