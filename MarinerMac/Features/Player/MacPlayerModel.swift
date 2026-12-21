@@ -587,7 +587,13 @@ final class MacPlayerModel {
         primaryAudioLanguage = nil
         lastSubtitleAudioLanguage = nil
         hasPublishedSubtitleAudioLanguage = false
+        offlineContext = nil
+        pendingStartPlan = nil
+        pendingStartClient = nil
+        pendingStartDuration = 0
         let task = engine.tearDown()
+        engine.clearService()
+        client = nil
         systemIntegration?.stop()
         return task
     }

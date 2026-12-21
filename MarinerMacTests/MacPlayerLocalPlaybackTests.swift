@@ -25,6 +25,35 @@ private final class MacPlayerTestCounter: @unchecked Sendable {
     }
 }
 
+private final class MacPlayerAsyncGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<Void, Never>?
+    private var opened = false
+
+    func wait() async {
+        await withCheckedContinuation { continuation in
+            let resumeNow: Bool = lock.withLock {
+                if opened { return true }
+                self.continuation = continuation
+                return false
+            }
+            if resumeNow {
+                continuation.resume()
+            }
+        }
+    }
+
+    func open() {
+        let pending: CheckedContinuation<Void, Never>? = lock.withLock {
+            opened = true
+            let current = continuation
+            continuation = nil
+            return current
+        }
+        pending?.resume()
+    }
+}
+
 @MainActor
 private final class MacPlayerFakePictureInPictureDriver: MacPictureInPictureControlling {
     var isPictureInPictureActive = false
@@ -824,6 +853,124 @@ struct MacPlayerSystemAndInputTests {
         let cancelled = await task.value
         #expect(cancelled == nil)
     }
+
+    @Test("trickplay sprite errors expire auth and cancelled waiters keep shared fetches alive")
+    func trickplaySpriteErrorsAndSharedWaiters() async throws {
+        let png = try macPlayerPNGData(width: 64, height: 18)
+        let namespace = UUID()
+        let loader = MacTrickplaySpriteLoader()
+        let key = MacTrickplaySpriteKey(namespace: namespace, path: "/shared-waiters")
+        let gate = MacPlayerAsyncGate()
+        defer { gate.open() }
+        let calls = MacPlayerTestCounter()
+        let firstFinished = MacPlayerTestCounter()
+        let first = Task { () -> CGImage? in
+            let image = await loader.image(for: key) {
+                calls.increment()
+                await gate.wait()
+                return png
+            }
+            firstFinished.increment()
+            return image
+        }
+        try await macPlayerWait("shared sprite fetch started") { calls.value == 1 }
+        let second = Task { () -> CGImage? in
+            await loader.image(for: key) {
+                calls.increment()
+                await gate.wait()
+                return png
+            }
+        }
+        try await Task.sleep(for: .milliseconds(40))
+        first.cancel()
+        var returnedPromptly = false
+        do {
+            try await macPlayerWait(
+                "cancelled waiter returned while shared fetch stays pending",
+                timeout: .milliseconds(400)
+            ) { firstFinished.value == 1 }
+            returnedPromptly = true
+        } catch {
+            returnedPromptly = false
+        }
+        gate.open()
+        let firstImage = await first.value
+        let secondImage = await second.value
+        #expect(returnedPromptly)
+        #expect(firstImage == nil)
+        #expect(secondImage != nil)
+        #expect(calls.value == 1)
+
+        let retryLoader = MacTrickplaySpriteLoader()
+        let retryKey = MacTrickplaySpriteKey(namespace: namespace, path: "/transient")
+        let failed = await retryLoader.image(for: retryKey) {
+            throw MarinerError.transport("offline")
+        }
+        #expect(failed == nil)
+        let recovered = await retryLoader.image(for: retryKey) { png }
+        #expect(recovered?.width == 64)
+
+        let stub = MacPlayerStubSession { _ in
+            .init(status: 401, json: #"{"code":"unauthorized","message":"Session expired"}"#)
+        }
+        defer { await stub.invalidate() }
+        let client = MarinerClient(
+            baseURL: try #require(URL(string: "http://mariner.player.test:7797")),
+            token: "viewer-token",
+            session: stub.session
+        )
+        let manifest = TrickplayManifest(
+            spriteUrl: "/api/v1/items/m1/trickplay/sprite.jpg",
+            thumbWidth: 32,
+            thumbHeight: 18,
+            tileColumns: 2,
+            tileRows: 1,
+            intervalSeconds: 10,
+            frameCount: 1,
+            frames: [TrickplayFrame(t: 0, x: 0, y: 0)]
+        )
+        let authKey = MacTrickplaySpriteKey(
+            namespace: client.cacheNamespace,
+            path: manifest.spriteUrl
+        )
+        var sawUnauthorized = false
+        do {
+            _ = try await loader.loadImage(for: authKey) {
+                try await client.trickplaySpriteData(path: manifest.spriteUrl)
+            }
+        } catch MarinerError.unauthorized {
+            sawUnauthorized = true
+        }
+        #expect(sawUnauthorized)
+
+        let notified = MacPlayerTestCounter()
+        let preview = MacTrickplayPreviewView(
+            manifest: manifest,
+            client: client,
+            seconds: 0,
+            loader: MacTrickplaySpriteLoader(),
+            onUnauthorized: { notified.increment() }
+        )
+        .frame(width: 160, height: 90)
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 160, height: 90),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.alphaValue = 0
+        let hosting = NSHostingView(rootView: preview)
+        hosting.frame = NSRect(x: 0, y: 0, width: 160, height: 90)
+        window.contentView = hosting
+        window.orderFrontRegardless()
+        defer {
+            window.orderOut(nil)
+            window.contentView = nil
+        }
+        try await macPlayerWait("trickplay preview reports sprite 401") { notified.value == 1 }
+        #expect(notified.value == 1)
+    }
 }
 
 // MARK: - Real local AVPlayer
@@ -1052,6 +1199,47 @@ struct MacPlayerLocalPlaybackTests {
         #expect(!pictureInPicture.isAvailable)
         await model.finishSession()?.value
         #expect(model.engine.isTornDown)
+    }
+
+    @Test("real local AVPlayer sustains playback to completion and releases its item")
+    func realLocalAVPlayerSustainedPlayback() async throws {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString)
+            .appendingPathExtension("wav")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try writeSilence(to: url, seconds: 2)
+        let item = MediaItem(
+            id: "local-sustained",
+            libraryId: "downloads",
+            title: "Sustained WAV",
+            favorited: false
+        )
+        let model = MacPlayerModel()
+        defer { model.tearDown() }
+        let clock = ContinuousClock()
+        let started = clock.now
+        await model.loadOffline(item: item, localURL: url)
+        try await macPlayerWait("sustained local AVPlayer ready", timeout: .seconds(6)) {
+            model.phase == .ready
+        }
+        try await macPlayerWait("sustained local AVPlayer advances", timeout: .seconds(4)) {
+            model.position > 0.2
+        }
+        let firstPosition = model.position
+        try await Task.sleep(for: .milliseconds(350))
+        #expect(model.position > firstPosition)
+        try await macPlayerWait("sustained local AVPlayer reaches end", timeout: .seconds(5)) {
+            model.didFinish
+        }
+        let elapsed = started.duration(to: clock.now)
+        #expect(elapsed > .seconds(1))
+        #expect(model.duration > 1.5)
+        #expect(abs(model.position - model.duration) < 0.25)
+        #expect(!model.usedOnlineService)
+        _ = model.finishSession()
+        #expect(model.engine.isTornDown)
+        #expect(model.avPlayer?.currentItem == nil)
+        #expect(!model.engine.hasPlayerItem)
     }
 
     @Test("player controls and settings render in dark, light, RTL and Easy Reading")

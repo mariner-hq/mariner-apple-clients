@@ -160,6 +160,28 @@ private final class MacPlayerNotificationBox: @unchecked Sendable {
     }
 }
 
+private final class MacPlayerRequestGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private let release = DispatchSemaphore(value: 0)
+    private var started = false
+
+    func markStarted() {
+        lock.withLock { started = true }
+    }
+
+    var hasStarted: Bool {
+        lock.withLock { started }
+    }
+
+    func waitForRelease() {
+        _ = release.wait(timeout: .now() + 3)
+    }
+
+    func releaseBlocked() {
+        release.signal()
+    }
+}
+
 // MARK: - Online model suite
 
 @Suite("Mac player online engine adapter", .serialized, .timeLimit(.minutes(2)))
@@ -815,6 +837,100 @@ struct MacPlayerOnlineAdapterTests {
         #expect(offlineService.streamRequests.isEmpty)
         #expect(offlineService.savedStates.isEmpty)
         #expect(offlinePlayer.installed.count == 1)
+    }
+
+    @Test("sustained online playback throttles progress and releases resources on close")
+    func sustainedPlaybackProgressAndCleanup() async throws {
+        let log = MacPlayerRequestLog()
+        let fixture = MacPlayerOnlineFixture(
+            savedStateJSON: nil,
+            preferencesJSON: macPlayerPreferencesJSON(
+                resumeBehaviour: "resume",
+                defaultVolume: 55
+            )
+        )
+        let stub = MacPlayerStubSession(handler: macPlayerOnlineHandler(log: log, fixture: fixture))
+        defer { await stub.invalidate() }
+        let client = MarinerClient(baseURL: macPlayerBaseURL, token: "viewer-token", session: stub.session)
+        let player = MacPlayerFakePlayer()
+        player.assetDuration = 600
+        player.itemDurationSeconds = 600
+        let service = MacPlayerFakeService()
+        service.streamURLResult = directStreamURL
+        let model = MacPlayerModel(player: player, serviceOverride: service, systemIntegration: nil)
+        defer { model.tearDown() }
+
+        await model.load(itemId: "m1", client: client)
+        await model.engine.handle(.itemStatus(.readyToPlay, message: nil))
+        #expect(model.phase == .ready)
+        let clock = ContinuousClock()
+        let started = clock.now
+        for second in 1...600 {
+            await model.engine.handle(.timeMoved(Double(second)))
+        }
+        let elapsed = started.duration(to: clock.now)
+        #expect(model.position == 600)
+        #expect(model.phase == .ready)
+        #expect(!model.authExpired)
+        #expect(!model.isBuffering)
+        #expect(service.savedStates.count > 0)
+        #expect(service.savedStates.count <= 121)
+        #expect(service.savedStates.allSatisfy { $0.itemId == "m1" && $0.duration == 600 })
+        let beforeClose = service.savedStates.count
+        let completion = model.finishSession()
+        await completion?.value
+        #expect(model.engine.isTornDown)
+        #expect(model.client == nil)
+        #expect(!model.engine.hasPlayerItem)
+        #expect(!player.hasItem)
+        #expect(service.savedStates.count <= beforeClose + 1)
+        #expect(service.savedStates.last?.position == 600)
+        #expect(elapsed > .zero)
+    }
+
+    @Test("closing during a stale load ignores its late responses and posts home change once")
+    func closeDuringLoadIgnoresLateResponse() async throws {
+        let log = MacPlayerRequestLog()
+        let gate = MacPlayerRequestGate()
+        let fixture = MacPlayerOnlineFixture(savedStateJSON: nil)
+        let baseHandler = macPlayerOnlineHandler(log: log, fixture: fixture)
+        let stub = MacPlayerStubSession { request in
+            if request.httpMethod == "GET", request.url?.path == "/api/v1/items/m1" {
+                gate.markStarted()
+                gate.waitForRelease()
+            }
+            return try baseHandler(request)
+        }
+        defer { gate.releaseBlocked() }
+        let client = MarinerClient(baseURL: macPlayerBaseURL, token: "viewer-token", session: stub.session)
+        let player = MacPlayerFakePlayer()
+        let service = MacPlayerFakeService()
+        service.streamURLResult = directStreamURL
+        let model = MacPlayerModel(player: player, serviceOverride: service, systemIntegration: nil)
+        defer { model.tearDown() }
+        let notification = MacPlayerNotificationBox()
+        let token = NotificationCenter.default.addObserver(
+            forName: .homeFeedDidChange,
+            object: nil,
+            queue: nil
+        ) { _ in notification.increment() }
+        defer { NotificationCenter.default.removeObserver(token) }
+
+        let loadTask = Task { await model.load(itemId: "m1", client: client) }
+        try await macPlayerWait("item request stalled") { gate.hasStarted }
+        let completion = model.finishSession()
+        gate.releaseBlocked()
+        await loadTask.value
+        await completion?.value
+        #expect(model.engine.isTornDown)
+        #expect(model.phase != .ready)
+        #expect(model.item == nil)
+        #expect(player.installed.isEmpty)
+        #expect(service.startCalls.isEmpty)
+        #expect(notification.value == 1)
+        #expect(model.finishSession() == nil)
+        #expect(notification.value == 1)
+        await stub.invalidate()
     }
 }
 

@@ -162,6 +162,71 @@ private final class MacPartySuspendingWaitService: PlaybackService {
     ) async throws {}
 }
 
+@MainActor
+private final class MacPartyControlledWaitService: PlaybackService {
+    var waitPaths: [String] = []
+    var waitStarted = false
+    var waitCancelled = false
+    private var continuation: CheckedContinuation<Void, Error>?
+    private let baseURL = URL(string: "http://mariner.party.test")
+
+    func streamURL(itemId: String) -> URL? { nil }
+
+    func startHlsSession(
+        itemId: String,
+        startSeconds: Double,
+        clientSessionId: String
+    ) async throws -> HlsSession {
+        throw MarinerError.invalidResponse
+    }
+
+    func waitForPlaylist(path: String) async throws {
+        waitPaths.append(path)
+        waitStarted = true
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                if Task.isCancelled {
+                    waitCancelled = true
+                    continuation.resume(throwing: CancellationError())
+                } else {
+                    self.continuation = continuation
+                }
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in
+                self?.cancelWait()
+            }
+        }
+    }
+
+    private func cancelWait() {
+        guard !waitCancelled else { return }
+        waitCancelled = true
+        continuation?.resume(throwing: CancellationError())
+        continuation = nil
+    }
+
+    func releaseWait() {
+        continuation?.resume()
+        continuation = nil
+    }
+
+    func resolvedURL(forPath path: String) -> URL? {
+        guard let baseURL else { return nil }
+        return URL(string: path, relativeTo: baseURL)?.absoluteURL
+    }
+
+    func mediaRequestHeaders() -> [String: String] { [:] }
+
+    func endHlsSession(sessionId: String, clientSessionId: String) async throws {}
+
+    func savePlaybackState(
+        itemId: String,
+        position: Double,
+        duration: Double
+    ) async throws {}
+}
+
 @Suite("Mac party live playback model", .serialized, .timeLimit(.minutes(2)))
 @MainActor
 struct MacPartyLiveModelTests {
@@ -1028,5 +1093,200 @@ struct MacPartyLiveModelTests {
             return false
         }
         #expect(!endedModel.authExpired)
+    }
+
+    @Test("ended room cancels a pending initial attach wait")
+    func endedRoomCancelsPendingAttach() async throws {
+        let log = MacPartyRequestLog()
+        let detail = try macPartyLiveDetailJSON()
+        let endedEvent = try macPartySSEEvent([
+            "event": "party.ended",
+            "reason": "item_completed",
+        ])
+        let gate = MacPartySSEReleaseGate()
+        let stub = MacPartyStubSession { request in
+            log.append(request)
+            let path = request.url?.path ?? ""
+            switch path {
+            case "/api/v1/parties/p1":
+                return .init(json: detail)
+            case "/api/v1/items/m1/subtitles":
+                return .init(json: "[]")
+            case "/api/v1/parties/p1/events":
+                gate.waitForRelease()
+                return .init(text: endedEvent)
+            default:
+                return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+            }
+        }
+        let client = try macPartyClient(stub: stub)
+        let service = MacPartyControlledWaitService()
+        let model = MacPartyLivePlayerModel(
+            partyId: "p1",
+            client: client,
+            player: MacPartyFakePlayer(),
+            serviceOverride: service,
+            systemIntegration: nil
+        )
+        defer {
+            gate.releaseBlocked()
+            service.releaseWait()
+            model.tearDown()
+        }
+        defer { await stub.invalidate() }
+
+        let loadTask = Task {
+            await model.load(viewerId: "u1")
+        }
+        try await macPartyWait("initial attach is waiting for the playlist") {
+            service.waitStarted
+        }
+        gate.releaseBlocked()
+        do {
+            try await macPartyWait(
+                "ended room cancels the pending attach wait",
+                timeout: .seconds(1)
+            ) {
+                service.waitCancelled && model.phase == .ended
+            }
+        } catch {
+            Issue.record("Pending initial attach wait was not cancelled after the room ended")
+            service.releaseWait()
+            await loadTask.value
+            return
+        }
+        await loadTask.value
+        #expect(service.waitCancelled)
+        #expect(model.phase == .ended)
+        #expect(!model.authExpired)
+    }
+
+    @Test("closing after a stream 401 dismisses the torn-down room and sends no leave")
+    func closeAfterStreamUnauthorizedDismisses() async throws {
+        let log = MacPartyRequestLog()
+        let detail = try macPartyLiveDetailJSON()
+        let gate = MacPartySSEReleaseGate()
+        let stub = MacPartyStubSession { request in
+            log.append(request)
+            let path = request.url?.path ?? ""
+            switch path {
+            case "/api/v1/parties/p1":
+                return .init(json: detail)
+            case "/api/v1/items/m1/subtitles":
+                return .init(json: "[]")
+            case "/api/v1/parties/p1/events":
+                gate.waitForRelease()
+                return .init(status: 401, json: #"{"code":"unauthorized","message":"expired"}"#)
+            default:
+                return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+            }
+        }
+        let (sessionStore, session) = try macPartyMakeSession(stub: stub)
+        let service = MacPartyControlledWaitService()
+        let model = MacPartyLivePlayerModel(
+            partyId: "p1",
+            client: session.client,
+            player: MacPartyFakePlayer(),
+            serviceOverride: service,
+            systemIntegration: nil
+        )
+        let recorder = MacPartyLiveCloseRecorder()
+        let host = MacPartyHost(
+            root: macPartyLivePlayerRoot(
+                session: session,
+                sessionStore: sessionStore,
+                model: model,
+                onClose: { recorder.close(model: model) }
+            ),
+            size: CGSize(width: 900, height: 700)
+        )
+        defer {
+            gate.releaseBlocked()
+            service.releaseWait()
+            host.tearDown()
+            model.tearDown()
+        }
+        defer { await stub.invalidate() }
+        let strings = AppStrings.forLocale(.en)
+        try await macPartyWait("attach waiting for 401 stream") { service.waitStarted }
+        gate.releaseBlocked()
+        try await macPartyWait("stream 401 tears down pending room") {
+            model.authExpired && model.engine.isTornDown
+        }
+        try await host.settle()
+        #expect(host.press(label: strings.common.close))
+        try await macPartyWait("torn-down room closes immediately") {
+            recorder.closeDeliveries == 1
+        }
+        #expect(recorder.tornDownAtClose)
+        #expect(log.count(path: "/api/v1/parties/p1/leave", method: "POST") == 0)
+        try await macPartyWait("pending attach wait cancelled on stream 401") {
+            service.waitCancelled
+        }
+    }
+
+    @Test("interrupted room SSE resyncs fresh state and reconnect 401 expires auth")
+    func reconnectsResyncsAndExpires() async throws {
+        let log = MacPartyRequestLog()
+        let initialDetail = try macPartyLiveDetailJSON(
+            recentChat: [macPartyChatObject(id: 1, body: "Welcome")]
+        )
+        let freshDetail = try macPartyLiveDetailJSON(
+            recentChat: [
+                macPartyChatObject(id: 1, body: "Welcome"),
+                macPartyChatObject(id: 2, userId: "u-host", displayName: "Nora", body: "Resynced"),
+            ],
+            transport: macPartyTransportObject(
+                playing: false,
+                positionSeconds: 120,
+                pausedBy: macPartyMemberObject(userId: "u-host", displayName: "Nora"),
+                session: macPartySessionObject(id: "s1", startSeconds: 0)
+            )
+        )
+        let detailAttempts = MacPartyAttemptCounter()
+        let eventAttempts = MacPartyAttemptCounter()
+        let stub = MacPartyStubSession { request in
+            log.append(request)
+            let path = request.url?.path ?? ""
+            switch path {
+            case "/api/v1/parties/p1":
+                return .init(json: detailAttempts.next() == 1 ? initialDetail : freshDetail)
+            case "/api/v1/items/m1/subtitles":
+                return .init(json: "[]")
+            case "/api/v1/parties/p1/events":
+                if eventAttempts.next() == 1 {
+                    return .init(text: "")
+                }
+                return .init(status: 401, json: #"{"code":"unauthorized","message":"expired"}"#)
+            default:
+                return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+            }
+        }
+        defer { await stub.invalidate() }
+        let client = try macPartyClient(stub: stub)
+        let player = MacPartyFakePlayer()
+        let service = MacPartyFakeService()
+        let model = MacPartyLivePlayerModel(
+            partyId: "p1",
+            client: client,
+            player: player,
+            serviceOverride: service,
+            systemIntegration: nil
+        )
+        defer { model.tearDown() }
+
+        await model.load(viewerId: "u1")
+        try await macPartyWait(
+            "reconnect resyncs the room then expires on 401",
+            timeout: .seconds(4)
+        ) {
+            model.authExpired
+                && model.engine.isTornDown
+                && model.detail?.recentChat.map(\.body) == ["Welcome", "Resynced"]
+        }
+        #expect(log.count(path: "/api/v1/parties/p1") == 2)
+        #expect(log.count(path: "/api/v1/parties/p1/events") == 2)
+        #expect(log.count(path: "/api/v1/parties/p1/leave", method: "POST") == 0)
+        #expect(player.installed.count == 1)
     }
 }

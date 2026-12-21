@@ -953,6 +953,71 @@ struct MacDownloadsStoreIntegrationTests {
         #expect(restored.localURL(for: "m-cold", downloadID: "d-cold") != nil)
     }
 
+    @Test("interrupted local transfer publishes nothing and recovers on retry")
+    func interruptedTransferRecovery() async throws {
+        let log = MacDownloadsRequestLog()
+        let readyJSON = try macDownloadsItemJSON(
+            id: "d-interrupted",
+            mediaItemId: "m-interrupted",
+            title: "Arrival",
+            status: "ready"
+        )
+        let bytes = Data("complete-video-bytes".utf8)
+        let phase = MacDownloadsBox(0)
+        let stub = MacDownloadsStubSession { request in
+            log.append(request)
+            let method = request.httpMethod ?? "GET"
+            let path = request.url?.path ?? ""
+            if method == "GET", path == "/api/v1/downloads" {
+                return .json("[\(readyJSON)]")
+            }
+            if method == "GET", path == "/api/v1/downloads/d-interrupted/file" {
+                if phase.get() == 0 {
+                    return MacDownloadsStubResponse(
+                        status: 200,
+                        headers: [
+                            "Content-Type": "video/mp4",
+                            "Content-Length": "128",
+                        ],
+                        body: Data("partial".utf8)
+                    )
+                }
+                return .file(bytes)
+            }
+            return .json(#"{"code":"not_found","message":"unexpected request"}"#, status: 404)
+        }
+        defer { await stub.invalidate() }
+        let client = MarinerClient(
+            baseURL: try macDownloadsBaseURL(),
+            token: "token-1",
+            session: stub.session
+        )
+        let temp = macDownloadsTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: temp) }
+        let store = DownloadsStore(directory: temp)
+        await store.load(client: client)
+
+        let item = try #require(store.items.first)
+        #expect(!store.isSaved(item))
+        #expect(store.localURL(for: "m-interrupted", downloadID: "d-interrupted") == nil)
+        #expect(store.errorMessage != nil)
+        #expect(store.downloadingIds.isEmpty)
+        #expect(!store.authExpired)
+
+        phase.set(1)
+        await store.save(item, client: client)
+        #expect(store.isSaved(item))
+        #expect(store.errorMessage == nil)
+        let localURL = try #require(
+            store.localURL(for: "m-interrupted", downloadID: "d-interrupted")
+        )
+        #expect(try Data(contentsOf: localURL) == bytes)
+        let fileRequests = log.requests.filter {
+            $0.path == "/api/v1/downloads/d-interrupted/file"
+        }
+        #expect(fileRequests.count == 2)
+    }
+
     @Test("cancel, retry and delete update the shared store in server order")
     func managerActions() async throws {
         let log = MacDownloadsRequestLog()
