@@ -431,43 +431,21 @@ struct MacBrowseFilterDraftTests {
         #expect(draft.clause(id: nestedTitle) != nil)
     }
 
-    @Test("surface composition pins section scope inside outer AND and ignores invalid user filters")
+    @Test("surface scopes stay pinned and all sort labels localize")
     func surfaceComposition() throws {
-        var userDraft = MacBrowseFilterDraft()
-        let root = userDraft.root.id
-        let genreCandidate = userDraft.addClause(toGroup: root, field: .genre)
-        let genre = try #require(genreCandidate)
-        userDraft.updateClause(id: genre) { $0.list = ["drama"] }
-        let yearCandidate = userDraft.addClause(toGroup: root, field: .year)
-        let year = try #require(yearCandidate)
-        userDraft.updateClause(id: year) { $0.text = "2020" }
-        userDraft.setConjunction(groupID: root, conjunction: .or)
-        let userNode = try #require(userDraft.appliedNode)
-
         let movie = MacBrowseSurface.section(.movie)
-        let combined = try #require(movie.combinedFilter(userFilter: userNode))
-        let object = try encodeObject(combined)
-        #expect(object["kind"] as? String == "group")
-        #expect(object["conjunction"] as? String == "and")
-        let children = try #require(object["children"] as? [[String: Any]])
-        #expect(children.count == 2)
-        #expect(children[0]["field"] as? String == "kind")
-        #expect(children[0]["operator"] as? String == "in")
-        let pinnedValue = try #require(children[0]["value"] as? [String: Any])
-        #expect(pinnedValue["value"] as? [String] == ["movie"])
-        #expect(children[1]["kind"] as? String == "group")
-        #expect(children[1]["conjunction"] as? String == "or")
-
-        let invalidUser = BrowseFilterNode.clause(field: "kind", op: "gt", value: .text("movie"))
-        let fallback = try #require(movie.combinedFilter(userFilter: invalidUser))
-        #expect(fallback == movie.baseFilter)
-        #expect(movie.combinedFilter(userFilter: nil) == movie.baseFilter)
+        #expect(movie.scope == .all)
+        #expect(movie.section == .movie)
+        #expect(movie.baseFilter == LibrarySection.movie.filterNode)
+        let tv = MacBrowseSurface.section(.tv)
+        #expect(tv.baseFilter == .clause(field: "kind", op: "in", value: .textList(["tv"])))
 
         let library = MacBrowseSurface.library(
             MediaLibrary(id: "films", name: "Films", type: "movie", itemCount: 2)
         )
-        #expect(library.combinedFilter(userFilter: userNode) == userNode)
-        #expect(library.combinedFilter(userFilter: nil) == nil)
+        #expect(library.scope == .library(id: "films"))
+        #expect(library.section == nil)
+        #expect(library.baseFilter == nil)
 
         for locale in AppLocale.allCases {
             let strings = AppStrings.forLocale(locale)

@@ -152,7 +152,6 @@ struct MacBrowseFilterSheet: View {
                         lockedField: lockedField,
                         genreOptions: genreOptions,
                         libraryOptions: libraryOptions,
-                        libraryChoicesAvailable: !libraries.isEmpty,
                         genresLoading: lookup.genresLoading,
                         genresError: lookup.genresError,
                         peopleResults: lookup.peopleResults,

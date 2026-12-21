@@ -9,6 +9,9 @@ public final class FavoritesStore {
     public private(set) var total = 0
     public private(set) var sorts: [BrowseSort]
     public private(set) var filter: BrowseFilter
+    /// Validated arbitrary viewer filter tree, mutually exclusive with the
+    /// typed `filter` convenience.
+    public private(set) var filterNode: BrowseFilterNode?
     public private(set) var hasLoaded = false
 
     private var loadState = StoreLoadState()
@@ -24,7 +27,11 @@ public final class FavoritesStore {
 
     public var sort: BrowseSort { sorts.first ?? .addedDesc }
 
-    public var appliedFilterCount: Int { filter.clauseCount }
+    public var appliedFilterCount: Int { effectiveFilter?.clauseCount ?? 0 }
+
+    private var effectiveFilter: BrowseFilterNode? {
+        filterNode ?? filter.node
+    }
 
     public init(
         sort: BrowseSort = .addedDesc,
@@ -33,6 +40,7 @@ public final class FavoritesStore {
     ) {
         self.sorts = [sort]
         self.filter = filter
+        self.filterNode = nil
         self.defaultSort = .addedDesc
         self.pageSize = pageSize
     }
@@ -59,7 +67,7 @@ public final class FavoritesStore {
                     scope: .favorites,
                     sorts: sorts,
                     limit: pageSize,
-                    filter: filter.node
+                    filter: effectiveFilter
                 )
             )
         }
@@ -90,8 +98,29 @@ public final class FavoritesStore {
     }
 
     public func setFilter(_ newFilter: BrowseFilter, client: MarinerClient) async {
-        guard newFilter != filter, !Task.isCancelled else { return }
+        guard !Task.isCancelled, newFilter != filter || filterNode != nil else { return }
         filter = newFilter
+        filterNode = nil
+        resetListing()
+        await load(client: client)
+    }
+
+    /// Applies a validated arbitrary viewer filter tree, or clears all viewer
+    /// filters when `newFilter` is nil. Invalid trees are ignored without
+    /// resetting the listing.
+    public func setFilterNode(_ newFilter: BrowseFilterNode?, client: MarinerClient) async {
+        guard !Task.isCancelled else { return }
+        if let newFilter, newFilter.validationIssue() != nil { return }
+        let hadTypedFilter = filter.node != nil
+        if let newFilter {
+            guard filterNode != newFilter || hadTypedFilter else { return }
+        } else {
+            guard filterNode != nil || hadTypedFilter else { return }
+        }
+        filterNode = newFilter
+        if hadTypedFilter {
+            filter = BrowseFilter()
+        }
         resetListing()
         await load(client: client)
     }
@@ -112,7 +141,7 @@ public final class FavoritesStore {
                     sorts: sorts,
                     offset: pagination.offset,
                     limit: pageSize,
-                    filter: filter.node
+                    filter: effectiveFilter
                 )
             )
         }

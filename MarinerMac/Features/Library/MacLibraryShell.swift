@@ -41,6 +41,13 @@ struct MacLibraryShell: View {
         navigation.path.isEmpty ? refreshRevision : 0
     }
 
+    private var accessibleVideoLibraries: [MediaLibrary] {
+        if case let .loaded(feed) = home.state {
+            return feed.videoLibraries
+        }
+        return []
+    }
+
     var body: some View {
         NavigationSplitView(columnVisibility: $columnVisibility) {
             MacLibrarySidebar(
@@ -164,6 +171,7 @@ struct MacLibraryShell: View {
         .id(navigation.selection)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(MarinerPalette.background)
+        .environment(\.macBrowseLibraries, accessibleVideoLibraries)
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
                 searchToolbarButton

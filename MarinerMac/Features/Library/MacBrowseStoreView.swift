@@ -307,11 +307,10 @@ struct MacBrowseStoreView: View {
         let previousNode = activeFilter.appliedNode
         activeFilter = updated
         guard node != previousNode else { return }
-        let next = surface.makeStore(userFilter: node, sorts: store.sorts)
-        store = next
+        let currentStore = store
         Task {
             guard sessionStore.isCurrent(client) else { return }
-            await next.load(client: client)
+            await currentStore.setFilterNode(node, client: client)
         }
     }
 

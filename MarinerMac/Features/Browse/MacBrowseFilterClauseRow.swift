@@ -16,7 +16,6 @@ struct MacBrowseFilterClauseRow: View {
     let lockedField: SmartPlaylistRuleField?
     let genreOptions: [MacBrowseChoiceOption]
     let libraryOptions: [MacBrowseChoiceOption]
-    let libraryChoicesAvailable: Bool
     let genresLoading: Bool
     let genresError: String?
     let peopleResults: [Person]
@@ -225,9 +224,7 @@ struct MacBrowseFilterClauseRow: View {
     private var listControl: some View {
         let options = listOptions
         return VStack(alignment: .leading, spacing: MarinerSpacing.sm) {
-            if clause.field == .library, !libraryChoicesAvailable {
-                freeformListField
-            } else if options.isEmpty {
+            if options.isEmpty {
                 if genresLoading {
                     ProgressView()
                         .controlSize(.small)
@@ -282,30 +279,6 @@ struct MacBrowseFilterClauseRow: View {
             base.append(MacBrowseChoiceOption(id: selected, label: selected))
         }
         return base
-    }
-
-    private var freeformListBinding: Binding<String> {
-        Binding(
-            get: {
-                let values = draft.clause(id: clause.id)?.list ?? clause.list
-                return values.joined(separator: ", ")
-            },
-            set: { raw in
-                let values = raw
-                    .split(separator: ",")
-                    .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-                    .filter { !$0.isEmpty }
-                draft.updateClause(id: clause.id) { $0.list = BrowseFilter.normalizedList(values) }
-            }
-        )
-    }
-
-    private var freeformListField: some View {
-        MacBrowseTextField(
-            placeholder: strings.browse.filterLibrary,
-            text: freeformListBinding,
-            accessibilityLabel: strings.ruleValueLabel(ordinal)
-        )
     }
 
     private var personControl: some View {

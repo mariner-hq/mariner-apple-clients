@@ -213,40 +213,38 @@ private func macBrowseUserFilter() throws -> BrowseFilterNode {
 @Suite("Mac browse store integration", .serialized, .timeLimit(.minutes(1)))
 @MainActor
 struct MacBrowseStoreIntegrationTests {
-    @Test("section browse sends pinned scope + recursive filter, keyset paging and compound sorts")
+    @Test("section browse reuses one shared store across filters, resets, paging and sorts")
     func sectionBrowseRequests() async throws {
         let log = MacBrowseTestLog()
         let counter = MacBrowseTestCounter()
         let stub = MacBrowseTestStubSession { request in
             log.append(request)
             switch counter.next() {
-            case 0:
+            case 0, 1, 2:
                 return .init(json: macBrowseEntryPageJSON(
                     ids: ["m3", "m1"],
                     total: 4,
                     nextCursor: "cursor-1"
                 ))
-            case 1:
+            case 3:
                 return .init(json: macBrowseEntryPageJSON(
                     ids: ["m2", "m3"],
                     total: 4,
                     nextCursor: nil
                 ))
+            case 4:
+                return .init(json: macBrowseEntryPageJSON(ids: ["m1"], total: 1))
+            case 5:
+                return .init(json: macBrowseEntryPageJSON(ids: ["m2"], total: 1))
             default:
-                return .init(json: macBrowseEntryPageJSON(
-                    ids: ["m1", "m2"],
-                    total: 2,
-                    nextCursor: nil
-                ))
+                return .init(json: macBrowseEntryPageJSON(ids: ["m1", "m2"], total: 2))
             }
         }
         defer { stub.invalidate() }
         let client = MarinerClient(baseURL: try macBrowseBaseURL(), token: "token", session: stub.session)
         let surface = MacBrowseSurface.section(.movie)
-        let store = surface.makeStore(
-            userFilter: try macBrowseUserFilter(),
-            sorts: [.titleDesc, .yearAsc]
-        )
+        let store = surface.makeStore()
+        let userFilter = try macBrowseUserFilter()
 
         await store.load(client: client)
         #expect(store.items.map(\.id) == ["m3", "m1"])
@@ -256,6 +254,17 @@ struct MacBrowseStoreIntegrationTests {
         #expect(!store.isLoading)
         #expect(store.errorMessage == nil)
 
+        await store.setSorts([.titleDesc, .yearAsc], client: client)
+        #expect(store.sorts == [.titleDesc, .yearAsc])
+        #expect(store.items.map(\.id) == ["m3", "m1"])
+
+        await store.setFilterNode(userFilter, client: client)
+        #expect(store.filterNode == userFilter)
+        #expect(store.filter.isEmpty)
+        #expect(store.appliedFilterCount == 2)
+        #expect(store.sorts == [.titleDesc, .yearAsc])
+        #expect(store.items.map(\.id) == ["m3", "m1"])
+
         await store.loadMore(client: client)
         #expect(store.items.map(\.id) == ["m3", "m1", "m2"])
         #expect(store.total == 4)
@@ -263,48 +272,97 @@ struct MacBrowseStoreIntegrationTests {
         // fetch the remaining server row because visible rows are below total.
         #expect(store.hasMore)
 
-        await store.setSorts([.ratingDesc], client: client)
+        await store.setFilter(BrowseFilter(watched: true), client: client)
+        #expect(store.filterNode == nil)
+        #expect(store.filter == BrowseFilter(watched: true))
+        #expect(store.appliedFilterCount == 1)
+        #expect(store.sorts == [.titleDesc, .yearAsc])
+        #expect(store.items.map(\.id) == ["m1"])
+
+        await store.setFilterNode(userFilter, client: client)
+        #expect(store.filterNode == userFilter)
+        #expect(store.filter.isEmpty)
+        #expect(store.items.map(\.id) == ["m2"])
+
+        await store.setFilterNode(nil, client: client)
+        #expect(store.filterNode == nil)
+        #expect(store.filter.isEmpty)
+        #expect(store.appliedFilterCount == 0)
         #expect(store.items.map(\.id) == ["m1", "m2"])
-        #expect(store.total == 2)
-        #expect(store.sorts == [.ratingDesc])
-        #expect(!store.hasMore)
+        #expect(store.sorts == [.titleDesc, .yearAsc])
+
+        let invalidNode = BrowseFilterNode.group(conjunction: "or", children: [])
+        await store.setFilterNode(invalidNode, client: client)
+        #expect(store.filterNode == nil)
+        #expect(store.items.map(\.id) == ["m1", "m2"])
+
+        #expect(store.baseFilter == LibrarySection.movie.filterNode)
+        #expect(store.scope == .all)
 
         let requests = log.requests
-        #expect(requests.count == 3)
+        #expect(requests.count == 7)
         let first = requests[0]
         #expect(first.httpMethod == "POST")
         #expect(first.url?.path == "/api/v1/browse")
-        let firstBody = try macBrowseTestBodyObject(first)
+
+        let firstBody = try macBrowseTestBodyObject(requests[0])
         let firstScope = try #require(firstBody["scope"] as? [String: Any])
         #expect(firstScope["kind"] as? String == "all")
         #expect(firstScope["id"] == nil)
-        #expect(firstBody["sorts"] as? [String] == ["title_desc", "year_asc"])
+        #expect(firstBody["sorts"] as? [String] == ["added_desc"])
         #expect(firstBody["limit"] as? Int == 40)
         #expect(firstBody["cursor"] == nil)
         let firstFilter = try #require(firstBody["filter"] as? [String: Any])
-        #expect(firstFilter["kind"] as? String == "group")
-        #expect(firstFilter["conjunction"] as? String == "and")
-        let firstChildren = try #require(firstFilter["children"] as? [[String: Any]])
-        #expect(firstChildren.count == 2)
-        #expect(firstChildren[0]["field"] as? String == "kind")
-        let pinnedValue = try #require(firstChildren[0]["value"] as? [String: Any])
+        #expect(firstFilter["field"] as? String == "kind")
+        #expect(firstFilter["operator"] as? String == "in")
+        let pinnedValue = try #require(firstFilter["value"] as? [String: Any])
         #expect(pinnedValue["value"] as? [String] == ["movie"])
-        #expect(firstChildren[1]["kind"] as? String == "group")
-        #expect(firstChildren[1]["conjunction"] as? String == "or")
-        #expect((firstChildren[1]["children"] as? [[String: Any]])?.count == 2)
 
-        let secondBody = try macBrowseTestBodyObject(requests[1])
-        #expect(secondBody["cursor"] as? String == "cursor-1")
-        #expect(secondBody["offset"] == nil)
-        #expect(secondBody["sorts"] as? [String] == ["title_desc", "year_asc"])
-        let secondFilter = try #require(secondBody["filter"] as? [String: Any])
-        #expect(secondFilter["conjunction"] as? String == "and")
+        let sortedBody = try macBrowseTestBodyObject(requests[1])
+        #expect(sortedBody["sorts"] as? [String] == ["title_desc", "year_asc"])
+        #expect((sortedBody["filter"] as? [String: Any])?["field"] as? String == "kind")
 
-        let thirdBody = try macBrowseTestBodyObject(requests[2])
-        #expect(thirdBody["sorts"] as? [String] == ["rating_desc"])
-        #expect(thirdBody["cursor"] == nil)
-        let thirdFilter = try #require(thirdBody["filter"] as? [String: Any])
-        #expect(thirdFilter["conjunction"] as? String == "and")
+        let nodeBody = try macBrowseTestBodyObject(requests[2])
+        #expect(nodeBody["sorts"] as? [String] == ["title_desc", "year_asc"])
+        #expect(nodeBody["cursor"] == nil)
+        let nodeFilter = try #require(nodeBody["filter"] as? [String: Any])
+        #expect(nodeFilter["kind"] as? String == "group")
+        #expect(nodeFilter["conjunction"] as? String == "and")
+        let nodeChildren = try #require(nodeFilter["children"] as? [[String: Any]])
+        #expect(nodeChildren.count == 2)
+        #expect(nodeChildren[0]["field"] as? String == "kind")
+        #expect(nodeChildren[1]["kind"] as? String == "group")
+        #expect(nodeChildren[1]["conjunction"] as? String == "or")
+        #expect((nodeChildren[1]["children"] as? [[String: Any]])?.count == 2)
+
+        let moreBody = try macBrowseTestBodyObject(requests[3])
+        #expect(moreBody["cursor"] as? String == "cursor-1")
+        #expect(moreBody["offset"] == nil)
+        #expect(moreBody["sorts"] as? [String] == ["title_desc", "year_asc"])
+        let moreFilter = try #require(moreBody["filter"] as? [String: Any])
+        #expect(moreFilter["conjunction"] as? String == "and")
+        #expect((moreFilter["children"] as? [[String: Any]])?.count == 2)
+
+        let typedBody = try macBrowseTestBodyObject(requests[4])
+        #expect(typedBody["sorts"] as? [String] == ["title_desc", "year_asc"])
+        let typedFilter = try #require(typedBody["filter"] as? [String: Any])
+        #expect(typedFilter["conjunction"] as? String == "and")
+        let typedChildren = try #require(typedFilter["children"] as? [[String: Any]])
+        #expect(typedChildren[1]["field"] as? String == "watched")
+
+        let switchedBody = try macBrowseTestBodyObject(requests[5])
+        let switchedFilter = try #require(switchedBody["filter"] as? [String: Any])
+        #expect(switchedFilter["conjunction"] as? String == "and")
+        let switchedChildren = try #require(switchedFilter["children"] as? [[String: Any]])
+        #expect(switchedChildren[1]["kind"] as? String == "group")
+        #expect(switchedChildren[1]["conjunction"] as? String == "or")
+
+        let resetBody = try macBrowseTestBodyObject(requests[6])
+        #expect(resetBody["sorts"] as? [String] == ["title_desc", "year_asc"])
+        let resetFilter = try #require(resetBody["filter"] as? [String: Any])
+        #expect(resetFilter["kind"] as? String == "clause")
+        #expect(resetFilter["field"] as? String == "kind")
+        #expect(resetFilter["operator"] as? String == "in")
     }
 
     @Test("browse refresh and load-more errors preserve rows and retry recovers")
@@ -403,9 +461,9 @@ struct MacBrowseStoreIntegrationTests {
 
 // MARK: - Favorites listing store
 
-@Suite("Mac favorites browse store", .serialized, .timeLimit(.minutes(1)))
+@Suite("Mac favorites shared store integration", .serialized, .timeLimit(.minutes(1)))
 @MainActor
-struct MacBrowseFavoritesStoreTests {
+struct MacFavoritesStoreIntegrationTests {
     @Test("favorites sends recursive filters, compound sorts and offset paging in server order")
     func favoritesRequests() async throws {
         let log = MacBrowseTestLog()
@@ -430,7 +488,7 @@ struct MacBrowseFavoritesStoreTests {
         }
         defer { stub.invalidate() }
         let client = MarinerClient(baseURL: try macBrowseBaseURL(), token: "token", session: stub.session)
-        let store = MacBrowseFavoritesStore()
+        let store = FavoritesStore()
 
         await store.load(client: client)
         #expect(store.items.map(\.id) == ["f3", "f1"])
@@ -509,7 +567,7 @@ struct MacBrowseFavoritesStoreTests {
         }
         defer { stub.invalidate() }
         let client = MarinerClient(baseURL: try macBrowseBaseURL(), token: "token", session: stub.session)
-        let store = MacBrowseFavoritesStore()
+        let store = FavoritesStore()
 
         await store.load(client: client)
         #expect(store.items.map(\.id) == ["a", "b"])
@@ -550,7 +608,7 @@ struct MacBrowseFavoritesStoreTests {
         }
         defer { stub.invalidate() }
         let client = MarinerClient(baseURL: try macBrowseBaseURL(), token: "token", session: stub.session)
-        let store = MacBrowseFavoritesStore()
+        let store = FavoritesStore()
 
         await store.load(client: client)
         #expect(store.authExpired)

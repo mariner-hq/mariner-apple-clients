@@ -14,8 +14,7 @@ struct MacFavoritesView: View {
     @Environment(\.marinerLayout) private var layout
     @Environment(\.locale) private var locale
     @Environment(\.macBrowseLibraries) private var environmentLibraries
-    @Environment(HomeStore.self) private var home: HomeStore?
-    @State private var store = MacBrowseFavoritesStore()
+    @State private var store = FavoritesStore()
     @State private var activeFilter = MacBrowseFilterDraft()
     @State private var isListView = false
     @State private var showFilters = false
@@ -48,10 +47,7 @@ struct MacFavoritesView: View {
     }
 
     private var knownLibraries: [MediaLibrary] {
-        if case let .loaded(feed)? = home?.state {
-            return feed.libraries
-        }
-        return environmentLibraries
+        environmentLibraries
     }
 
     private var chipLookups: SmartPlaylistLookupNames {
