@@ -375,9 +375,15 @@ actions), G14 (original-file export on iOS).
 ## Post-audit iOS updates
 
 The v1 iOS scope after this baseline audit keeps party mode and UI polish,
-while HDR/10-bit (G5), solo volume/mute and keyboard shortcuts (G7),
-preference write-back/persistence (G9), guest share and first-run registration
-(G13), and direct-stream remux (G11) remain deferred post-v1.
+while HDR/10-bit (G5), preference write-back/persistence (G9), guest share and
+first-run registration (G13), and direct-stream remux (G11) remain deferred
+post-v1.
+
+- G7: solo and party share compact leading volume/mute controls with an
+  anchored popover, an iPad hardware-keyboard map (Space/K, arrows, M, F/PiP,
+  S, Escape), four-second auto-hiding chrome with tap reveal, one Port Light
+  loading mark for preparation/buffering, one timeline bar with plain time
+  labels and persistent system overlays hidden on the full-bleed player.
 
 - G6: `PartyLivePlayerView`, `PartyLivePlayerModel` and the split
   `PartySettingsSheet` now add local volume/mute, an accessible captions menu

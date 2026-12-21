@@ -307,6 +307,13 @@ or notarized release. It implements the full native development scope.
   requests, skip markers, trickplay previews, embedded chapters, speed, native
   audio options and adaptive quality caps, plus Next Up and autoplay. Playback
   runs as a full-window shell overlay so the library stays mounted underneath.
+  Player chrome follows `MacPlayerChromePolicy`: controls auto-hide after four
+  seconds while playing and reveal on pointer, click, keyboard or accessibility
+  activity; `MacPlayerVolumeControl` is a compact leading speaker button with
+  an anchored panel clearing the timeline, `MacPlayerTimelineView` renders one
+  seek bar with plain time labels, and `MacPlayerLoadingMark` uses Port Light
+  for preparation and buffering. Double-clicking the playing surface toggles
+  native full screen.
   `MacPlayerWindowController` captures and restores focus, hides and restores
   window chrome, owns the native AppKit full-screen transition and the player
   key map. `MacPlayerSystemIntegration` publishes Now Playing metadata and
@@ -503,7 +510,12 @@ reports the fallback as adaptive mode with a localized fallback explanation; if
 the fallback fails, the error panel keeps Retry and Close, and Retry mints a
 fresh anchored HLS session instead of looping through direct playback.
 `PlaybackPreferences` clamps volume and next-up wait bounds and normalizes
-unknown one-of values to the WebUI defaults. Playback preferences are read when
+unknown one-of values to the WebUI defaults. Solo and party players share
+`PlayerChromeVisibility`, `PlayerTimelineView`, `PlayerVolumeControlView`,
+`PlayerLoadingView` (Port Light) and `PlayerKeyboardMap`: chrome auto-hides
+after four seconds while playing, the volume control stays compact on the
+leading edge with an anchored popover, the single timeline carries plain time
+labels, and preparation/buffering use one branded mark. Playback preferences are read when
 an item loads; the server viewer-scoped `/api/v1/events` stream has no
 preference-change event, so external changes are not pushed live and the player
 adds no polling or background refresh.

@@ -447,7 +447,11 @@ Testing with warnings treated as failures. Hosted coverage includes:
   focus and full-screen notification handling with test windows; fake-driven
   Picture in Picture capability checks; keyboard mapping; Now Playing
   metadata; and player chrome/settings rendering in dark, light, RTL and Easy
-  Reading.
+  Reading. `MacPlayerPolishTests` cover compact leading volume placement and
+  anchored panel geometry, auto-hide and accessibility guards, single timeline
+  layout, Port Light loading labels and fullscreen hide/double-click behavior;
+  iOS `PlayerPolishTests` cover shared chrome visibility, solo/party volume,
+  keyboard routing, compact layouts, loading and captures.
 
 The Debug test host checks `XCTestBundlePath` before constructing the app
 model and opens an inert window. This keeps normal startup from restoring a

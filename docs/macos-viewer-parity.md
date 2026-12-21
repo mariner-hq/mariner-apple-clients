@@ -39,10 +39,13 @@ by the gap IDs in section 11.
   AirPlay, keyboard shortcuts, skip-marker pill, trickplay previews, chapters
   and settings components while preserving room-controlled transport.
   Native full-screen, PiP and AirPlay routing remain hardware checks.
-- **G7, solo player:** M toggles mute, P toggles available Picture in Picture
-  and S skips an active marker. Escape leaves full screen before closing the
-  player. Hosted tests cover shortcut routing, repeat handling, text fields,
-  sheets and volume restoration. Hardware PiP remains a manual check.
+- **G7, solo and party player chrome:** compact leading speaker/volume panel
+  replaces the expanded capsule; controls auto-hide in both solo and party,
+  one Port Light loading mark covers preparation and buffering, and one
+  timeline bar carries plain time labels. M toggles mute, P toggles available
+  Picture in Picture and S skips an active marker; Escape leaves full screen
+  before closing, and double-click on the playing surface toggles native full
+  screen. Hardware PiP/AirPlay/full-screen Spaces remain manual checks.
 - **RTL shell:** `MacToolbarLayoutPolicy` mirrors navigation and primary
   toolbar groups for Arabic, with the sidebar toggle and Back beside the
   trailing sidebar and search/filter/refresh actions opposite. Hosted geometry

@@ -8,6 +8,15 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Solo and party players on iOS and macOS now share compact player chrome:
+  controls fade after four seconds while playing and reveal on tap or pointer
+  movement, a compact leading speaker button opens an anchored volume panel
+  with slider and mute, one timeline bar carries plain time labels, and a
+  single branded Port Light mark replaces stacked generic loading spinners for
+  preparation and buffering. macOS adds double-click full screen on the
+  playing surface; iOS solo gains volume/mute and the shared hardware-keyboard
+  shortcut map while both full-bleed iOS players hide persistent system
+  overlays.
 - iOS watch-party live playback now includes local volume and mute, a
   captions menu with sidecar text subtitles, overlay, sync and style, item
   markers with the skip pill, embedded chapters, trickplay scrub previews and
