@@ -1,22 +1,22 @@
 import MarinerKit
 import SwiftUI
 
-/// Full-bleed player pushed outside the tab chrome. Playback starts
+/// Full-bleed solo player presentation for the shell-owned `PlayerSession`.
+/// The model, AVPlayer, system integration and PiP controller live above this
+/// view, so minimizing removes this surface without interrupting playback and
+/// expanding reuses the same session at the current position. Playback starts
 /// automatically from the saved resume position when one exists.
 struct PlayerView: View {
     @MarinerStrings private var strings
-    let itemId: String
+    let model: PlayerModel
     let client: MarinerClient
-    var downloadID: String?
-    @Environment(\.dismiss) private var dismiss
-    @Environment(SessionStore.self) private var session
-    @Environment(DownloadsStore.self) private var downloads
+    let pip: PictureInPictureController
+    let onMinimize: () -> Void
+    let onClose: () -> Void
     @Environment(\.marinerLayout) private var layout
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.dynamicTypeSize) private var typeSize
-    @State private var model = PlayerModel()
-    @State private var pip = PictureInPictureController()
     @State private var showsSettings = false
     @State private var showsVolumePopover = false
     @State private var topChromeHeight: CGFloat = 0
@@ -54,6 +54,7 @@ struct PlayerView: View {
                     PlayerControlsView(
                         model: model,
                         client: client,
+                        onMinimize: onMinimize,
                         onClose: close,
                         showsSettings: $showsSettings,
                         showsVolumePopover: $showsVolumePopover,
@@ -82,50 +83,6 @@ struct PlayerView: View {
         .onAppear { receivesKeyPresses = true }
         .onKeyPress(phases: .down) { press in
             handleKey(press)
-        }
-        .task(id: itemId) {
-            await downloads.restoreLocalCopies()
-            guard !Task.isCancelled, !downloads.isInvalidated else { return }
-            if let downloadID {
-                let localURL = downloads.localURL(for: itemId, downloadID: downloadID)
-                await model.loadOffline(
-                    itemId: itemId,
-                    downloadID: downloadID,
-                    localURL: localURL,
-                    downloads: downloads
-                )
-            } else if let localURL = downloads.localURL(for: itemId, downloadID: nil),
-                      let copy = downloads.localPlaybackCopy(for: itemId, downloadID: nil),
-                      copy.url == localURL {
-                let offlineItem = MediaItem(
-                    id: itemId,
-                    libraryId: "downloads",
-                    title: copy.title,
-                    favorited: false
-                )
-                await model.loadOffline(
-                    item: offlineItem,
-                    localURL: localURL,
-                    copy: copy,
-                    savedState: copy.resume,
-                    resumeStore: downloads
-                )
-            } else {
-                await model.load(itemId: itemId, client: client)
-            }
-        }
-        .onDisappear {
-            pip.stop()
-            model.tearDown()
-            NotificationCenter.default.post(name: .homeFeedDidChange, object: nil)
-        }
-        .onChange(of: model.authExpired) { _, expired in
-            if expired {
-                session.handleUnauthorized(for: client)
-            }
-        }
-        .onChange(of: model.finishShouldDismiss) { _, shouldDismiss in
-            if shouldDismiss { close() }
         }
         .onChange(of: showsSettings) { _, open in
             if !open { receivesKeyPresses = true }
@@ -174,13 +131,25 @@ struct PlayerView: View {
         }
     }
 
+    @ViewBuilder
+    private var panelActions: some View {
+        let actions = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: MarinerSpacing.sm))
+            : AnyLayout(HStackLayout(spacing: MarinerSpacing.sm))
+        actions {
+            Button(strings.player.minimizePlayer, action: onMinimize)
+                .buttonStyle(SecondaryButtonStyle())
+            Button(strings.player.closePlayer, action: close)
+                .buttonStyle(SecondaryButtonStyle())
+                .keyboardShortcut(.cancelAction)
+        }
+    }
+
     private func playbackPanel<Content: View>(@ViewBuilder content: @escaping () -> Content) -> some View {
         MarinerStateScrollView(isStandaloneState: true) {
             VStack(spacing: MarinerSpacing.md) {
                 content()
-                Button(strings.player.closePlayer, action: close)
-                    .buttonStyle(SecondaryButtonStyle())
-                    .keyboardShortcut(.cancelAction)
+                panelActions
             }
             .multilineTextAlignment(.center)
             .padding(layout.density.detailSpacing)
@@ -199,9 +168,7 @@ struct PlayerView: View {
                     label: model.plan == nil ? strings.player.preparing : strings.player.starting,
                     accessibilityLabel: strings.player.preparingAccessibility
                 )
-                Button(strings.player.closePlayer, action: close)
-                    .buttonStyle(SecondaryButtonStyle())
-                    .keyboardShortcut(.cancelAction)
+                panelActions
             }
             .multilineTextAlignment(.center)
             .padding(layout.density.detailSpacing)
@@ -325,8 +292,6 @@ struct PlayerView: View {
     }
 
     private func close() {
-        pip.stop()
-        model.tearDown()
-        dismiss()
+        onClose()
     }
 }

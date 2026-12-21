@@ -9,6 +9,7 @@ struct PlayerControlsView: View {
     @MarinerStrings private var strings
     let model: PlayerModel
     let client: MarinerClient
+    let onMinimize: () -> Void
     let onClose: () -> Void
     @Binding var showsSettings: Bool
     @Binding var showsVolumePopover: Bool
@@ -18,10 +19,12 @@ struct PlayerControlsView: View {
     var interactionSignal = 0
 
     @Environment(\.marinerLayout) private var layout
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var chrome = PlayerChromeVisibility()
     @State private var isScrubbing = false
     @State private var topBarHeight: CGFloat = 0
     @State private var bottomBarHeight: CGFloat = 0
+    @State private var topBarWidth: CGFloat = .infinity
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
@@ -69,12 +72,15 @@ struct PlayerControlsView: View {
                 topBar
                     .background(chromeBarBackground(isTop: true))
                     .simultaneousGesture(TapGesture().onEnded { noteInteraction() })
-                    .onGeometryChange(for: CGFloat.self) { proxy in
-                        proxy.size.height
-                    } action: { height in
-                        if abs(topBarHeight - height) > 0.5 {
-                            topBarHeight = height
+                    .onGeometryChange(for: CGSize.self) { proxy in
+                        proxy.size
+                    } action: { size in
+                        if abs(topBarHeight - size.height) > 0.5 {
+                            topBarHeight = size.height
                             onChromeHeightsChange(topBarHeight, bottomBarHeight)
+                        }
+                        if abs(topBarWidth - size.width) > 0.5 {
+                            topBarWidth = size.width
                         }
                     }
                 Spacer(minLength: 0)
@@ -128,7 +134,7 @@ struct PlayerControlsView: View {
     }
 
     private var topBar: some View {
-        HStack(alignment: .center, spacing: 12) {
+        HStack(alignment: .center, spacing: 8) {
             Button {
                 noteInteraction()
                 onClose()
@@ -139,6 +145,18 @@ struct PlayerControlsView: View {
                     .background(Circle().fill(controlFill))
             }
             .accessibilityLabel(strings.player.closePlayer)
+
+            Button {
+                noteInteraction()
+                onMinimize()
+            } label: {
+                Image(systemName: "chevron.down")
+                    .font(MarinerTypography.bodySemibold)
+                    .foregroundStyle(MarinerPalette.onMedia)
+                    .frame(width: 44, height: 44)
+                    .background(Circle().fill(controlFill))
+            }
+            .accessibilityLabel(strings.player.minimizePlayer)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(model.item?.displayTitle ?? "")
@@ -152,7 +170,7 @@ struct PlayerControlsView: View {
                 }
             }
             Spacer(minLength: 0)
-            if let modeLabel = model.modeLabel {
+            if let modeLabel = model.modeLabel, showsModeLabel {
                 Text(modeLabel)
                     .font(.caption2.weight(.semibold))
                     .padding(.horizontal, MarinerSpacing.sm)
@@ -177,6 +195,12 @@ struct PlayerControlsView: View {
         .padding(.horizontal, layout.density.screenMargin - 4)
         .padding(.top, compactHeight ? MarinerSpacing.xs : MarinerSpacing.sm)
         .padding(.bottom, compactHeight ? MarinerSpacing.xs : layout.density.detailSpacing)
+    }
+
+    /// Keeps both visible player controls and a usable title on compact
+    /// widths and accessibility text sizes; the mode chip is secondary.
+    private var showsModeLabel: Bool {
+        topBarWidth >= 360 && !typeSize.isAccessibilitySize
     }
 
     private var bottomBar: some View {

@@ -67,6 +67,7 @@ private struct SoloControlsStagePreview: View {
             PlayerControlsView(
                 model: model,
                 client: client,
+                onMinimize: {},
                 onClose: {},
                 showsSettings: $showsSettings,
                 showsVolumePopover: $showsVolumePopover,

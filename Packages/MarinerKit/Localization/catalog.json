@@ -3515,6 +3515,14 @@
                 "Close player"
               ],
               [
+                "minimizePlayer",
+                "Minimize player"
+              ],
+              [
+                "expandPlayer",
+                "Expand player"
+              ],
+              [
                 "goBack10",
                 "Go back 10 seconds"
               ],
@@ -7696,6 +7704,14 @@
               [
                 "closePlayer",
                 "Fermer le lecteur"
+              ],
+              [
+                "minimizePlayer",
+                "Réduire le lecteur"
+              ],
+              [
+                "expandPlayer",
+                "Agrandir le lecteur"
               ],
               [
                 "goBack10",
@@ -11881,6 +11897,14 @@
                 "Player schließen"
               ],
               [
+                "minimizePlayer",
+                "Player minimieren"
+              ],
+              [
+                "expandPlayer",
+                "Player erweitern"
+              ],
+              [
                 "goBack10",
                 "10 Sekunden zurück"
               ],
@@ -16062,6 +16086,14 @@
               [
                 "closePlayer",
                 "إغلاق المشغّل"
+              ],
+              [
+                "minimizePlayer",
+                "تصغير المشغّل"
+              ],
+              [
+                "expandPlayer",
+                "توسيع المشغّل"
               ],
               [
                 "goBack10",
@@ -20247,6 +20279,14 @@
                 "Cerrar reproductor"
               ],
               [
+                "minimizePlayer",
+                "Minimizar reproductor"
+              ],
+              [
+                "expandPlayer",
+                "Expandir reproductor"
+              ],
+              [
                 "goBack10",
                 "Retroceder 10 segundos"
               ],
@@ -24428,6 +24468,14 @@
               [
                 "closePlayer",
                 "Fechar player"
+              ],
+              [
+                "minimizePlayer",
+                "Minimizar player"
+              ],
+              [
+                "expandPlayer",
+                "Expandir player"
               ],
               [
                 "goBack10",

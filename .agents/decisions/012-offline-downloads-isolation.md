@@ -56,6 +56,13 @@ enforced_by:
 - `SessionIsolationTests` covers replacement, expiry, sign-out, purge failure,
   retry and cache isolation.
 
+## Amendments
+
+- 2026-12-21 -- iOS solo playback moved from the pushed `PlayerView` to the
+  shell-owned `PlayerSession` so the mini-player keeps one session alive;
+  offline copy lookup now lives in `PlayerSession` and the guard accepts
+  either player owner while still requiring the session `DownloadsStore`.
+
 ## Consequences
 
 - Offline media cannot leak between profiles on a shared device or grow

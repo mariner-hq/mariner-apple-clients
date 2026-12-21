@@ -57,6 +57,8 @@ struct MainTabView: View {
     @Environment(ThemeStore.self) private var theme
     @Environment(LanguageStore.self) private var language
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.marinerLayout) private var layout
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @MarinerStrings private var strings
     @State private var home = HomeStore()
     @State private var onboarding = OnboardingStore()
@@ -64,6 +66,7 @@ struct MainTabView: View {
     @State private var devices = DevicesStore()
     @State private var partyDiscovery: PartyDiscoveryStore
     @State private var viewerEvents: ViewerEventCoordinator?
+    @State private var player: PlayerSession
     let downloads: DownloadsStore
     @AppStorage("mariner.selectedTab") private var selectedTab = 0
 
@@ -71,6 +74,7 @@ struct MainTabView: View {
         self.session = session
         self.downloads = downloads
         _partyDiscovery = State(initialValue: PartyDiscoveryStore(client: session.client))
+        _player = State(initialValue: PlayerSession(downloads: downloads))
     }
 
     private var navSet: MarinerNavSet {
@@ -82,51 +86,30 @@ struct MainTabView: View {
     }
 
     var body: some View {
-        TabView(selection: $selectedTab) {
-            HomeView(
-                store: home,
-                client: session.client,
-                displayName: session.user.effectiveDisplayName
-            )
-            .tabItem { Label(strings.tabs.home, systemImage: "house.fill") }
-            .tag(0)
-
-            LibrariesView(store: home, client: session.client)
-                .tabItem { Label(strings.tabs.libraries, systemImage: "rectangle.stack.fill") }
-                .tag(1)
-
-            if navSet == .full {
-                MoreView(client: session.client)
-                    .tabItem { Label(strings.tabs.more, systemImage: "square.grid.2x2.fill") }
-                    .tag(2)
-            } else {
-                NavigationStack {
-                    FavoritesView(client: session.client)
-                        .marinerDestinations(client: session.client)
-                        .toolbar {
-                            ToolbarItemGroup(placement: .topBarLeading) {
-                                ShellSearchLink()
-                                PartyIndicatorView(client: session.client)
-                                ShellMenuView()
-                            }
-                            if !downloads.localFiles.isEmpty {
-                                ToolbarItem(placement: .topBarTrailing) {
-                                    NavigationLink(value: AppRoute.downloads) {
-                                        Label(strings.more.downloads, systemImage: "arrow.down.circle")
-                                            .frame(minWidth: 44, minHeight: 44)
-                                    }
-                                }
-                            }
-                        }
-                }
-                .tabItem { Label(strings.more.favorites, systemImage: "heart.fill") }
-                .tag(2)
+        ZStack {
+            tabShell
+                .allowsHitTesting(!player.isFullPlayerPresented)
+                .accessibilityHidden(player.isFullPlayerPresented)
+            if player.isFullPlayerPresented {
+                PlayerView(
+                    model: player.model,
+                    client: session.client,
+                    pip: player.pip,
+                    onMinimize: { player.minimize() },
+                    onClose: { player.close() }
+                )
+                .id(ObjectIdentifier(player.model))
+                .transition(
+                    layout.motion.allowsMotion && !reduceMotion ? .opacity : .identity
+                )
+                .zIndex(1)
             }
-
-            AccountView(session: session)
-                .tabItem { Label(strings.tabs.account, systemImage: "person.crop.circle.fill") }
-                .tag(3)
         }
+        .environment(player)
+        .animation(
+            layout.motion.animation(.easeOut(duration: 0.2), reduceMotion: reduceMotion),
+            value: player.presentation
+        )
         .tint(MarinerPalette.accent)
         .environment(\.viewerNavigation, navSet)
         .environment(home)
@@ -157,6 +140,7 @@ struct MainTabView: View {
         }
         .onDisappear {
             viewerEvents?.stop()
+            player.tearDown()
         }
         .task(id: viewerEventsActive) {
             guard viewerEventsActive, !partyDiscovery.authExpired else { return }
@@ -219,6 +203,76 @@ struct MainTabView: View {
         }
         .onChange(of: partyDiscovery.authExpired, initial: true) { _, expired in
             if expired { store.handleUnauthorized(for: session.client) }
+        }
+        .onChange(of: player.model.authExpired) { _, expired in
+            if expired {
+                player.tearDown()
+                store.handleUnauthorized(for: session.client)
+            }
+        }
+        .onChange(of: player.model.finishShouldDismiss) { _, shouldDismiss in
+            if shouldDismiss { player.close() }
+        }
+        .onChange(of: store.isCurrent(session.client)) { _, current in
+            if !current { player.tearDown() }
+        }
+    }
+
+    private var tabShell: some View {
+        TabView(selection: $selectedTab) {
+            MiniPlayerHost(player: player) {
+                HomeView(
+                    store: home,
+                    client: session.client,
+                    displayName: session.user.effectiveDisplayName
+                )
+            }
+            .tabItem { Label(strings.tabs.home, systemImage: "house.fill") }
+            .tag(0)
+
+            MiniPlayerHost(player: player) {
+                LibrariesView(store: home, client: session.client)
+            }
+            .tabItem { Label(strings.tabs.libraries, systemImage: "rectangle.stack.fill") }
+            .tag(1)
+
+            if navSet == .full {
+                MiniPlayerHost(player: player) {
+                    MoreView(client: session.client)
+                }
+                .tabItem { Label(strings.tabs.more, systemImage: "square.grid.2x2.fill") }
+                .tag(2)
+            } else {
+                MiniPlayerHost(player: player) {
+                    NavigationStack {
+                        FavoritesView(client: session.client)
+                            .marinerDestinations(client: session.client)
+                            .toolbar {
+                                ToolbarItemGroup(placement: .topBarLeading) {
+                                    ShellSearchLink()
+                                    PartyIndicatorView(client: session.client)
+                                    ShellMenuView()
+                                }
+                                if !downloads.localFiles.isEmpty {
+                                    ToolbarItem(placement: .topBarTrailing) {
+                                        NavigationLink(value: AppRoute.downloads) {
+                                            Label(strings.more.downloads, systemImage: "arrow.down.circle")
+                                                .frame(minWidth: 44, minHeight: 44)
+                                        }
+                                    }
+                                }
+                            }
+                    }
+                }
+                .tabItem { Label(strings.more.favorites, systemImage: "heart.fill") }
+                .tag(2)
+            }
+
+            MiniPlayerHost(player: player) {
+                AccountView(session: session)
+            }
+            .tabItem { Label(strings.tabs.account, systemImage: "person.crop.circle.fill") }
+            .tag(3)
         }
     }
 }
