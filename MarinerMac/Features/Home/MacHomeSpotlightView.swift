@@ -154,8 +154,13 @@ struct MacHomeSpotlightView: View {
             : AnyLayout(HStackLayout(alignment: .center, spacing: MarinerSpacing.sm))
         stack {
             if let item = playableItem, let macPlay {
+                let playLabel = MacHomeFormatting.playAccessibilityLabel(
+                    kind: presentation.kind,
+                    title: presentation.title,
+                    strings: strings
+                )
                 MacHomeFocusableButton(
-                    accessibilityLabel: strings.playNamed(presentation.title),
+                    accessibilityLabel: playLabel,
                     action: { macPlay(item) }
                 ) {
                     MacHomeButtonLabel(
@@ -166,7 +171,7 @@ struct MacHomeSpotlightView: View {
                         primary: true
                     )
                 }
-                .help(strings.playNamed(presentation.title))
+                .help(playLabel)
             }
             MacHomeFocusableButton(
                 accessibilityLabel: strings.openDetails(presentation.title),
@@ -199,10 +204,13 @@ struct MacHomeSpotlightView: View {
     }
 }
 
-/// Scrim over the cinematic backdrop. It darkens the bottom and leading edge
-/// using the theme's overlay token so on-media text stays readable in dark and
-/// light themes alike.
+/// Scrim over the cinematic backdrop. It darkens the bottom and the reading
+/// edge using the theme's overlay token so on-media text stays readable in
+/// dark and light themes alike. SwiftUI unit points do not mirror gradients
+/// for RTL, so the horizontal edge is chosen from the layout direction.
 struct MacHomeStageScrim: View {
+    @Environment(\.layoutDirection) private var layoutDirection
+
     var body: some View {
         ZStack {
             LinearGradient(
@@ -215,16 +223,20 @@ struct MacHomeStageScrim: View {
                 endPoint: .bottom
             )
             LinearGradient(
-                colors: [
-                    MarinerPalette.overlayScrim.opacity(0.82),
-                    MarinerPalette.overlayScrim.opacity(0.25),
-                    .clear,
-                ],
-                startPoint: .leading,
-                endPoint: .trailing
+                colors: Self.readingEdgeColors(for: layoutDirection),
+                startPoint: UnitPoint(x: 0, y: 0.5),
+                endPoint: UnitPoint(x: 1, y: 0.5)
             )
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+
+    static func readingEdgeColors(for direction: LayoutDirection) -> [Color] {
+        let dark = MarinerPalette.overlayScrim.opacity(0.82)
+        let mid = MarinerPalette.overlayScrim.opacity(0.25)
+        return direction == .rightToLeft
+            ? [.clear, mid, dark]
+            : [dark, mid, .clear]
     }
 }

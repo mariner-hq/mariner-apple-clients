@@ -36,6 +36,7 @@ struct MacHomeFocusableButton<Label: View>: View {
         }
         .buttonStyle(MacHomePressButtonStyle())
         .focused($isFocused)
+        .focusEffectDisabled()
         .overlay {
             if isFocused {
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)

@@ -156,6 +156,7 @@ struct MacHomeWideCard: View {
                 }
                 .frame(width: metrics.wideCardWidth, alignment: .leading)
             }
+            .macAccessibilityValue(progressValue)
             if let item = data.playableItem, let macPlay {
                 MacHomeFocusableButton(
                     accessibilityLabel: strings.playNamed(item.displayTitle),
@@ -173,7 +174,6 @@ struct MacHomeWideCard: View {
                 .help(strings.playNamed(item.displayTitle))
             }
         }
-        .macAccessibilityValue(progressValue)
     }
 
     private func progressOverlay(_ progress: Double) -> some View {

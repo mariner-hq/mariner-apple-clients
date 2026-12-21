@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import MarinerKit
 
@@ -52,6 +53,24 @@ enum MacDetailActionPolicy {
         strings: AppStrings
     ) -> [String] {
         genres.compactMap { strings.genreName($0).trimmedNonEmpty }
+    }
+
+    /// Trimmed hero backdrop with fallback to the poster when the server omits
+    /// or blanks the backdrop path.
+    static func heroArtworkPath(backdrop: String?, poster: String?) -> String? {
+        backdrop?.trimmedNonEmpty ?? poster?.trimmedNonEmpty
+    }
+
+    /// Narrow or enlarged episode detail rows stack artwork above the text
+    /// instead of squeezing a side column. Unknown zero widths keep the
+    /// compact side layout until layout reports a real width.
+    static func stacksEpisodeRow(
+        availableWidth: CGFloat,
+        isAccessibilitySize: Bool
+    ) -> Bool {
+        if isAccessibilitySize { return true }
+        guard availableWidth.isFinite, availableWidth > 0 else { return false }
+        return availableWidth < 320
     }
 
     /// Playback or transcode mode shown beside the item hero metadata. It is

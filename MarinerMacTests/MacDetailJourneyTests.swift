@@ -2,6 +2,7 @@ import AppKit
 import ApplicationServices
 import CoreGraphics
 import Foundation
+import ImageIO
 import MarinerKit
 import Observation
 import SwiftUI
@@ -342,6 +343,61 @@ private func macDetailEpisodesPageJSON(
     return #"{"items":[\#(items)],"total":\#(total),"offset":\#(offset),"limit":\#(limit),"next_cursor":null}"#
 }
 
+private func macDetailRichItemJSON(title: String, overview: String) -> String {
+    """
+    {"id":"m1","library_id":"movies","title":"\(title)","year":2016,"overview":"\(overview)","poster_url":"/synthetic/poster.jpg","backdrop_url":"/synthetic/backdrop.jpg","favorited":false,"content_rating":"PG-13","runtime":116,"genres":[{"id":"g1","name":"Drama","key":"drama"},{"id":"g2","name":"Science Fiction","key":"science_fiction"}],"cast":[{"id":"c1","person_id":"p1","name":"Ada Rivera","character_name":"Linguist"},{"id":"c2","person_id":"p2","name":"Tomas Vale","character_name":"Physicist"}],"crew":[{"id":"cr1","person_id":"p3","name":"Nora Chen","job":"Director"}],"trailers":[]}
+    """
+}
+
+private func macDetailSyntheticPNG(width: Int, height: Int, seed: Int) -> Data {
+    let colorSpace = CGColorSpaceCreateDeviceRGB()
+    let info = CGImageAlphaInfo.premultipliedLast.rawValue
+    guard let context = CGContext(
+        data: nil,
+        width: width,
+        height: height,
+        bitsPerComponent: 8,
+        bytesPerRow: width * 4,
+        space: colorSpace,
+        bitmapInfo: info
+    ) else { return Data() }
+    let palettes: [(CGFloat, CGFloat, CGFloat)] = [
+        (0.09, 0.55, 0.52),
+        (0.72, 0.36, 0.16),
+        (0.32, 0.26, 0.68),
+        (0.20, 0.48, 0.30),
+    ]
+    let base = palettes[abs(seed) % palettes.count]
+    context.setFillColor(red: base.0 * 0.35, green: base.1 * 0.35, blue: base.2 * 0.35, alpha: 1)
+    context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+    context.setFillColor(red: base.0, green: base.1, blue: base.2, alpha: 1)
+    context.fill(CGRect(
+        x: CGFloat(width) / 10,
+        y: CGFloat(height) / 6,
+        width: CGFloat(width) * 4 / 5,
+        height: CGFloat(height) * 2 / 3
+    ))
+    context.setFillColor(red: 0.95, green: 0.82, blue: 0.35, alpha: 1)
+    context.fill(CGRect(x: 0, y: 0, width: CGFloat(width) / 12, height: CGFloat(height)))
+    context.fill(CGRect(
+        x: CGFloat(width) - CGFloat(width) / 12,
+        y: 0,
+        width: CGFloat(width) / 12,
+        height: CGFloat(height)
+    ))
+    guard let image = context.makeImage() else { return Data() }
+    guard let data = CFDataCreateMutable(nil, 0) else { return Data() }
+    guard let destination = CGImageDestinationCreateWithData(
+        data,
+        "public.png" as CFString,
+        1,
+        nil
+    ) else { return Data() }
+    CGImageDestinationAddImage(destination, image, nil)
+    guard CGImageDestinationFinalize(destination) else { return Data() }
+    return data as Data
+}
+
 private let macDetailHomeJSON = """
 {
   "libraries": [
@@ -470,6 +526,35 @@ private func macDetailAXFindContaining(
         }
     }
     return nil
+}
+
+private func macDetailAXCollectValues(
+    _ element: AXUIElement,
+    containing text: String,
+    depth: Int = 0,
+    into values: inout [String]
+) {
+    guard depth < 18 else { return }
+    let labelAttributes = [kAXTitleAttribute, kAXDescriptionAttribute]
+    let matchesLabel = labelAttributes.contains { attribute in
+        guard let value = macDetailAXAttribute(element, attribute) as? String else { return false }
+        return value.contains(text)
+    }
+    if matchesLabel,
+       let value = macDetailAXAttribute(element, kAXValueAttribute) as? String,
+       !value.isEmpty {
+        values.append(value)
+    }
+    if let children = macDetailAXAttribute(element, kAXChildrenAttribute) as? [AXUIElement] {
+        for child in children {
+            macDetailAXCollectValues(
+                child,
+                containing: text,
+                depth: depth + 1,
+                into: &values
+            )
+        }
+    }
 }
 
 private func macDetailAXFrame(_ element: AXUIElement) -> CGRect? {
@@ -601,6 +686,46 @@ private final class MacDetailHost<Content: View> {
         return AXUIElementPerformAction(element, kAXPressAction as CFString) == .success
     }
 
+    func values(containing text: String) -> [String] {
+        guard let window = applicationWindow() else { return [] }
+        var values: [String] = []
+        macDetailAXCollectValues(window, containing: text, into: &values)
+        return values
+    }
+
+    func bitmap() throws -> MacPartyBitmap {
+        layout()
+        hosting.displayIfNeeded()
+        let representation = try #require(
+            hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds)
+        )
+        hosting.cacheDisplay(in: hosting.bounds, to: representation)
+        let png = try #require(representation.representation(using: .png, properties: [:]))
+        var colors = Set<UInt32>()
+        let stepX = max(1, representation.pixelsWide / 64)
+        let stepY = max(1, representation.pixelsHigh / 64)
+        var y = 0
+        while y < representation.pixelsHigh {
+            var x = 0
+            while x < representation.pixelsWide {
+                if let color = representation.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB) {
+                    let red = UInt32(max(0, min(255, color.redComponent * 255)))
+                    let green = UInt32(max(0, min(255, color.greenComponent * 255)))
+                    let blue = UInt32(max(0, min(255, color.blueComponent * 255)))
+                    colors.insert((red << 16) | (green << 8) | blue)
+                }
+                x += stepX
+            }
+            y += stepY
+        }
+        return MacPartyBitmap(
+            pixelWidth: representation.pixelsWide,
+            pixelHeight: representation.pixelsHigh,
+            png: png,
+            distinctColors: colors.count
+        )
+    }
+
     func tearDown() {
         window.orderOut(nil)
         window.contentView = nil
@@ -658,7 +783,8 @@ private func macDetailRoot<Content: View>(
     sessionStore: SessionStore,
     locale: AppLocale = .en,
     play: (@MainActor @Sendable (MediaItem) -> Void)? = nil,
-    download: (@MainActor @Sendable (MediaItem) -> Void)? = nil
+    download: (@MainActor @Sendable (MediaItem) -> Void)? = nil,
+    loader: MacArtworkLoader? = nil
 ) -> some View {
     content
         .environment(sessionStore)
@@ -669,6 +795,7 @@ private func macDetailRoot<Content: View>(
         )
         .environment(\.macPlay, play)
         .environment(\.macDownload, download)
+        .environment(\.macArtworkLoader, loader)
         .marinerThemeContext(.marinerDark)
 }
 
@@ -1399,16 +1526,25 @@ struct MacDetailJourneyTests {
         }
         try await host.settle()
         let snapshot = host.accessibilitySnapshot()
-        #expect(snapshot.contains(strings.playNamed("The Long Voyage")))
+        let resumeLabel = "\(strings.home.resume), The Long Voyage"
+        #expect(snapshot.contains(resumeLabel))
+        #expect(snapshot.contains(strings.playNamed("The Long Voyage")) == false)
         #expect(snapshot.contains(strings.openDetails("The Long Voyage")))
         #expect(snapshot.contains(strings.playNamed("Second")))
         #expect(snapshot.contains(strings.playNamed("Gone")) == false)
         #expect(snapshot.contains(strings.playNamed("Next Gone")) == false)
         #expect(snapshot.contains("Gone"))
+        #expect(
+            host.values(containing: "Second")
+                .contains(MacHomeFormatting.percentText(
+                    0.1,
+                    locale: AppLocale.en.foundationLocale
+                ))
+        )
         #expect(log.count(path: "/api/v1/home") == 1)
         #expect(log.requests.count == 1)
 
-        #expect(host.press(label: strings.playNamed("The Long Voyage")))
+        #expect(host.press(label: resumeLabel))
         try await macDetailWait("spotlight direct Play called") {
             recorder.played.map(\.id) == ["voyage"]
         }
@@ -1622,6 +1758,264 @@ struct MacDetailJourneyTests {
         let recovered = host.accessibilitySnapshot()
         #expect(recovered.contains(strings.player.adaptiveStream) == false)
         #expect(recovered.strings.filter { $0.contains(modeLabel) }.count == 1)
+    }
+
+    @Test("detail layout policies trim hero artwork and stack narrow rows and identity")
+    func detailResponsivePolicies() {
+        #expect(
+            MacDetailActionPolicy.heroArtworkPath(
+                backdrop: " /backdrop.jpg ",
+                poster: "/poster.jpg"
+            ) == "/backdrop.jpg"
+        )
+        #expect(
+            MacDetailActionPolicy.heroArtworkPath(
+                backdrop: "   ",
+                poster: " /poster.jpg "
+            ) == "/poster.jpg"
+        )
+        #expect(MacDetailActionPolicy.heroArtworkPath(backdrop: nil, poster: "\n") == nil)
+        #expect(MacDetailActionPolicy.heroArtworkPath(backdrop: nil, poster: nil) == nil)
+
+        #expect(!MacDetailActionPolicy.stacksEpisodeRow(availableWidth: 320, isAccessibilitySize: false))
+        #expect(MacDetailActionPolicy.stacksEpisodeRow(availableWidth: 319, isAccessibilitySize: false))
+        #expect(MacDetailActionPolicy.stacksEpisodeRow(availableWidth: 600, isAccessibilitySize: true))
+        #expect(!MacDetailActionPolicy.stacksEpisodeRow(availableWidth: 0, isAccessibilitySize: false))
+        #expect(!MacDetailActionPolicy.stacksEpisodeRow(availableWidth: .nan, isAccessibilitySize: false))
+        #expect(!MacDetailActionPolicy.stacksEpisodeRow(availableWidth: .infinity, isAccessibilitySize: false))
+
+        #expect(!MacLibraryDetailHeroLayout.stacksIdentity(availableWidth: 420, typeSize: .large))
+        #expect(MacLibraryDetailHeroLayout.stacksIdentity(availableWidth: 419, typeSize: .large))
+        #expect(MacLibraryDetailHeroLayout.stacksIdentity(availableWidth: 900, typeSize: .accessibility2))
+        #expect(!MacLibraryDetailHeroLayout.stacksIdentity(availableWidth: 0, typeSize: .large))
+        #expect(!MacLibraryDetailHeroLayout.stacksIdentity(availableWidth: .nan, typeSize: .large))
+    }
+
+    @Test("narrow episode rows stack artwork above the text instead of squeezing a column")
+    func narrowEpisodeRowStacks() async throws {
+        let baseURL = try #require(URL(string: macDetailBaseURLString))
+        let client = MarinerClient(baseURL: baseURL)
+        let episode = MediaItem(
+            id: "e1",
+            libraryId: "shows",
+            title: "A Very Long Episode Title That Needs Room",
+            year: 2020,
+            overview: "An episode overview that needs a readable measure.",
+            episodeNumber: 2,
+            seasonNumber: 1,
+            showTitle: "Harbor Lights",
+            seasonId: "sea1",
+            runtime: 47
+        )
+        let strings = AppStrings.forLocale(.en)
+        let locale = AppLocale.en.foundationLocale
+        let label = MacDetailActionPolicy.episodeAccessibilityLabel(
+            episode,
+            showsRating: true,
+            strings: strings,
+            locale: locale
+        )
+
+        func root(width: CGFloat) -> some View {
+            MacLibraryEpisodeRow(
+                episode: episode,
+                client: client,
+                showsRating: true,
+                showsPlayBadge: false
+            )
+            .environment(\.locale, locale)
+            .environment(\.marinerLayout, MarinerThemeLayout())
+            .marinerThemeContext(.marinerDark)
+            .frame(width: width)
+            .background(MarinerPalette.background)
+        }
+
+        let wideHost = MacDetailHost(
+            root: root(width: 520),
+            size: CGSize(width: 520, height: 700)
+        )
+        defer { wideHost.tearDown() }
+        try await macDetailWait("wide episode row laid out") {
+            wideHost.frame(label: label) != nil
+        }
+        try await wideHost.settle()
+        let wideHeight = try #require(wideHost.frame(label: label)).height
+
+        let narrowHost = MacDetailHost(
+            root: root(width: 260),
+            size: CGSize(width: 260, height: 900)
+        )
+        defer { narrowHost.tearDown() }
+        try await macDetailWait("narrow episode row stacked") {
+            guard let frame = narrowHost.frame(label: label) else { return false }
+            return frame.height > wideHeight + 20
+        }
+        try await narrowHost.settle()
+        let narrowFrame = try #require(narrowHost.frame(label: label))
+        #expect(narrowFrame.height > wideHeight + 20)
+        #expect(narrowFrame.width <= 261)
+    }
+
+    @Test("narrow detail hero stacks its poster above the title")
+    func narrowHeroStacksIdentity() async throws {
+        let baseURL = try #require(URL(string: macDetailBaseURLString))
+        let client = MarinerClient(baseURL: baseURL)
+
+        func root(width: CGFloat) -> some View {
+            MacLibraryDetailHeroView(
+                title: "Arrival",
+                eyebrow: "Film",
+                metadata: ["2016"],
+                overview: nil,
+                backdropPath: nil,
+                posterPath: nil,
+                client: client
+            )
+            .environment(\.locale, AppLocale.en.foundationLocale)
+            .environment(\.marinerLayout, MarinerThemeLayout())
+            .environment(\.dynamicTypeSize, .large)
+            .marinerThemeContext(.marinerDark)
+            .frame(width: width, alignment: .leading)
+            .padding(20)
+            .background(MarinerPalette.background)
+        }
+
+        let wideHost = MacDetailHost(
+            root: root(width: 460),
+            size: CGSize(width: 500, height: 1200)
+        )
+        defer { wideHost.tearDown() }
+        try await macDetailWait("wide hero laid out") {
+            wideHost.frame(label: "Arrival") != nil
+        }
+        try await wideHost.settle()
+        let wideTitle = try #require(wideHost.frame(label: "Arrival"))
+        let wideWindow = try #require(wideHost.windowFrame())
+        let wideOffset = wideTitle.minY - wideWindow.minY
+
+        let narrowHost = MacDetailHost(
+            root: root(width: 390),
+            size: CGSize(width: 430, height: 1400)
+        )
+        defer { narrowHost.tearDown() }
+        try await macDetailWait("narrow hero stacked") {
+            guard let title = narrowHost.frame(label: "Arrival"),
+                  let window = narrowHost.windowFrame()
+            else { return false }
+            return title.minY - window.minY > wideOffset + 100
+        }
+        try await narrowHost.settle()
+        let narrowTitle = try #require(narrowHost.frame(label: "Arrival"))
+        let narrowWindow = try #require(narrowHost.windowFrame())
+        #expect(narrowTitle.minY - narrowWindow.minY > wideOffset + 100)
+    }
+
+    @Test("item detail renders populated English and Arabic captures with synthetic artwork")
+    func populatedItemDetailRendering() async throws {
+        let technicalJSON = #"{"probe_state":"ok","summary":{"container":"mp4","video_codec":"h264","audio_codec":"aac","resolution_width":1920,"resolution_height":1080,"duration_seconds":3600}}"#
+        let englishOverview = "A linguist meets visitors and learns to listen across time."
+        let arabicOverview = "تلتقي لغوية بزوار وتتعلم الإنصات عبر الزمن."
+        let stub = MacDetailStubSession { request in
+            let path = request.url?.path ?? ""
+            if path == "/api/v1/items/m1" {
+                return .init(json: macDetailRichItemJSON(title: "Arrival", overview: englishOverview))
+            }
+            if path == "/api/v1/items/m1/technical-info" {
+                return .init(json: technicalJSON)
+            }
+            return .init(status: 404, json: macDetailNotFoundJSON)
+        }
+        defer { await stub.invalidate() }
+        let (sessionStore, session) = try macDetailSession(stub: stub)
+        let loader = MacArtworkLoader(
+            namespace: session.client.cacheNamespace,
+            waitForRetry: { _ in }
+        )
+        let backdropData = macDetailSyntheticPNG(width: 720, height: 360, seed: 2)
+        let posterData = macDetailSyntheticPNG(width: 240, height: 360, seed: 5)
+        _ = await loader.image(
+            for: MacArtworkKey(
+                namespace: session.client.cacheNamespace,
+                path: "/synthetic/backdrop.jpg",
+                rendition: .backdrop
+            )
+        ) { backdropData }
+        _ = await loader.image(
+            for: MacArtworkKey(
+                namespace: session.client.cacheNamespace,
+                path: "/synthetic/poster.jpg",
+                rendition: .card
+            )
+        ) { posterData }
+
+        var englishBitmap: MacPartyBitmap?
+        var arabicBitmap: MacPartyBitmap?
+        for locale in [AppLocale.en, .ar] {
+            let title = locale == .ar ? "الوصول" : "Arrival"
+            let overview = locale == .ar ? arabicOverview : englishOverview
+            stub.setHandler { request in
+                let path = request.url?.path ?? ""
+                if path == "/api/v1/items/m1" {
+                    return .init(json: macDetailRichItemJSON(title: title, overview: overview))
+                }
+                if path == "/api/v1/items/m1/technical-info" {
+                    return .init(json: technicalJSON)
+                }
+                return .init(status: 404, json: macDetailNotFoundJSON)
+            }
+            let strings = AppStrings.forLocale(locale)
+            let host = MacDetailHost(
+                root: macDetailRoot(
+                    MacItemDetailView(itemId: "m1", session: session, refreshRevision: 0),
+                    sessionStore: sessionStore,
+                    locale: locale,
+                    play: { _ in },
+                    download: { _ in },
+                    loader: loader
+                ),
+                size: CGSize(width: 1180, height: 1500)
+            )
+            defer { host.tearDown() }
+            try await macDetailWait("\(locale.rawValue) populated item detail loaded") {
+                let snapshot = host.accessibilitySnapshot()
+                return snapshot.contains(title)
+                    && snapshot.contains(strings.genres.drama)
+                    && snapshot.contains(strings.player.directPlay)
+            }
+            try await host.settle()
+            try await host.settle()
+            let snapshot = host.accessibilitySnapshot()
+            #expect(snapshot.contains(title))
+            #expect(snapshot.contains(strings.genres.scienceFiction))
+            #expect(snapshot.contains(strings.player.directPlay))
+            #expect(snapshot.contains("Ada Rivera"))
+            #expect(snapshot.contains(strings.detail.details))
+
+            let play = try #require(host.frame(label: strings.playNamed(title)))
+            let favorite = try #require(host.frame(label: strings.common.addFavorite))
+            let window = try #require(host.windowFrame())
+            #expect(play.height >= 44)
+            #expect(play.minX >= window.minX - 1)
+            #expect(play.maxX <= window.maxX + 1)
+            if locale == .ar {
+                #expect(play.maxX > favorite.maxX)
+            } else {
+                #expect(play.minX < favorite.minX)
+            }
+
+            let bitmap = try host.bitmap()
+            #expect(bitmap.pixelWidth >= 1180)
+            #expect(bitmap.pixelHeight >= 1500)
+            #expect(bitmap.distinctColors >= 12)
+            if locale == .en {
+                englishBitmap = bitmap
+            } else {
+                arabicBitmap = bitmap
+            }
+        }
+        let exportedEnglish = try #require(englishBitmap)
+        let exportedArabic = try #require(arabicBitmap)
+        #expect(exportedEnglish.png != exportedArabic.png)
     }
 }
 

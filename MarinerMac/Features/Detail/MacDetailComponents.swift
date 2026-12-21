@@ -18,6 +18,7 @@ struct MacLibraryFocusableNavigationLink<Value: Hashable, Label: View>: View {
         }
         .buttonStyle(MacHomePressButtonStyle())
         .focused($isFocused)
+        .focusEffectDisabled()
         .overlay {
             if isFocused {
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
@@ -104,6 +105,7 @@ struct MacLibraryTrailersSection: View {
     @MarinerStrings private var strings
     let trailers: [TrailerSummary]
     @Environment(\.marinerLayout) private var layout
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private var playable: [(url: URL, title: String)] {
         trailers.compactMap { trailer in
@@ -137,7 +139,7 @@ struct MacLibraryTrailersSection: View {
                                     Text(item.title)
                                         .font(MarinerTypography.subheadlineSemibold)
                                         .foregroundStyle(MarinerPalette.textFoam)
-                                        .lineLimit(2)
+                                        .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
                                         .multilineTextAlignment(.leading)
                                         .fixedSize(horizontal: false, vertical: true)
                                     Spacer(minLength: 0)
@@ -169,13 +171,22 @@ struct MacLibraryEpisodeRow: View {
     @Environment(\.locale) private var locale
     @Environment(\.marinerLayout) private var layout
     @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var availableWidth: CGFloat = 0
+
+    private var stacksLayout: Bool {
+        MacDetailActionPolicy.stacksEpisodeRow(
+            availableWidth: availableWidth,
+            isAccessibilitySize: typeSize.isAccessibilitySize
+        )
+    }
 
     var body: some View {
-        let stack = typeSize.isAccessibilitySize
+        let stacks = stacksLayout
+        let stack = stacks
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: MarinerSpacing.md))
             : AnyLayout(HStackLayout(alignment: .top, spacing: MarinerSpacing.md))
         stack {
-            artwork
+            artwork(fullWidth: stacks)
             VStack(alignment: .leading, spacing: 3) {
                 if let number = episode.episodeNumber {
                     Text(strings.episodeNumber(number, locale: locale))
@@ -212,6 +223,11 @@ struct MacLibraryEpisodeRow: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            proxy.size.width
+        } action: { width in
+            availableWidth = width
+        }
         .padding(layout.density.cardPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
@@ -238,14 +254,17 @@ struct MacLibraryEpisodeRow: View {
         )
     }
 
-    private var artwork: some View {
+    private func artwork(fullWidth: Bool) -> some View {
         Rectangle()
             .fill(MarinerPalette.surfaceContainerHigh)
             .aspectRatio(16.0 / 9.0, contentMode: .fit)
             .overlay {
                 MacArtwork(
                     client: client,
-                    path: episode.backdropUrl ?? episode.posterUrl
+                    path: MacDetailActionPolicy.heroArtworkPath(
+                        backdrop: episode.backdropUrl,
+                        poster: episode.posterUrl
+                    )
                 )
             }
             .overlay(alignment: .bottom) {
@@ -265,7 +284,7 @@ struct MacLibraryEpisodeRow: View {
                         .accessibilityHidden(true)
                 }
             }
-            .frame(maxWidth: typeSize.isAccessibilitySize ? .infinity : 146)
+            .frame(maxWidth: fullWidth ? .infinity : 146)
             .clipped()
             .clipShape(RoundedRectangle(cornerRadius: MarinerRadius.tiny, style: .continuous))
             .overlay(
