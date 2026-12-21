@@ -24,6 +24,9 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   adaptive quality settings, skip markers, Next Up, keyboard shortcuts, native
   full screen, capability-gated Picture in Picture, AirPlay routing, Now
   Playing metadata and remote commands.
+- Mac solo playback shortcuts for mute, Picture in Picture and skip markers.
+  Escape exits full screen first. Trickplay previews now share in-flight
+  requests across cancellations and report expired sessions.
 - Native Mac downloads with prepared-copy options, device-side saved copies,
   cancel, retry and delete, account-scoped offline copies with per-copy resume
   and recovery, and sign-out cleanup retry.

@@ -21,6 +21,10 @@ by the gap IDs in section 11.
   devices. Hosted tests cover foreground transitions, reconnects, unsupported
   servers, profile gates and session expiry. Live server delivery remains a
   manual check. The separate Activity toolbar differences in G12 still apply.
+- **G7, solo player:** M toggles mute, P toggles available Picture in Picture
+  and S skips an active marker. Escape leaves full screen before closing the
+  player. Hosted tests cover shortcut routing, repeat handling, text fields,
+  sheets and volume restoration. Hardware PiP remains a manual check.
 
 ## Status vocabulary
 

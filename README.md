@@ -46,6 +46,7 @@ A native macOS 15 app is available in the **MarinerMac** scheme. The current v1-
 - Live updates while the window is active for Home, Activity, downloads, watch parties and account devices on servers that support viewer events.
 - Item, show, season and episode details with cast and crew, ratings, pending-review badges, favorite toggling, add-to-collection and download options.
 - Integrated solo playback with resume, direct play plus anchored HLS fallback, trickplay seek previews, subtitles with sync, style and burn-in requests, embedded chapters, speed, audio and adaptive quality settings, skip markers, Next Up, player keyboard shortcuts, native full screen, Picture in Picture and AirPlay controls, Now Playing metadata and remote commands.
+  During solo playback, **M** toggles mute, **P** toggles Picture in Picture when available, and **S** skips the active marker. **Escape** exits full screen before closing the player.
 - Downloads with prepared-copy options, device-side saved copies, cancel, retry and delete, account-scoped local storage, offline playback with per-copy resume and sign-out cleanup with retry.
 - Collections and smart playlists with recursive rule editing, multi-key sorts and debounced match counts; watch parties with discovery, lobby, ready gate, synchronized live playback, chat, reactions and shared subtitle burn-in.
 - First-run welcome tour, Help tour replay, native Settings window, registry-driven Preferences, server themes, six locales with RTL layouts and Easy Reading.
