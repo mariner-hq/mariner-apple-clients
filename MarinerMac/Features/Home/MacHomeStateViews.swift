@@ -1,0 +1,208 @@
+import MarinerKit
+import SwiftUI
+
+struct MacHomeMasthead: View {
+    @MarinerStrings private var strings
+    let displayName: String
+    @Environment(\.marinerLayout) private var layout
+
+    var body: some View {
+        HStack(alignment: .center, spacing: layout.density.rowSpacing + 4) {
+            Image("PortLight")
+                .resizable()
+                .scaledToFit()
+                .frame(width: 36, height: 36)
+                .accessibilityHidden(true)
+            Text(strings.welcome(displayName))
+                .font(MarinerTypography.screenTitle)
+                .foregroundStyle(MarinerPalette.textFoam)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 0)
+        }
+    }
+}
+
+/// Stable loading skeleton shaped like the active hero mode and rails. It never
+/// shows fabricated titles and exposes one localized loading label.
+struct MacHomeSkeletonView: View {
+    @MarinerStrings private var strings
+    let metrics: MacHomeLayoutMetrics
+    @Environment(\.marinerLayout) private var layout
+
+    private var shape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: MarinerRadius.large, style: .continuous)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: metrics.sectionSpacing) {
+            if metrics.showsSpotlight {
+                heroPlaceholder
+            }
+            ForEach(0..<2, id: \.self) { _ in
+                VStack(alignment: .leading, spacing: layout.density.rowSpacing + 4) {
+                    skeletonBar(width: 148, height: 22)
+                    HStack(alignment: .top, spacing: metrics.cardSpacing) {
+                        ForEach(0..<4, id: \.self) { _ in
+                            skeletonCard
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .clipped()
+                }
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(strings.home.loadingAccessibility)
+    }
+
+    @ViewBuilder
+    private var heroPlaceholder: some View {
+        let barMax = max(120, min(320, metrics.spotlightTextMaxWidth))
+        if metrics.usesCinematicStage {
+            ZStack(alignment: .bottomLeading) {
+                MarinerPalette.maritimeGradient
+                VStack(alignment: .leading, spacing: MarinerSpacing.sm) {
+                    skeletonBar(width: 112, height: 14)
+                    skeletonBar(width: barMax, height: metrics.isAccessibilityType ? 44 : 34)
+                    skeletonBar(width: barMax * 0.72, height: 18)
+                    skeletonBar(width: 124, height: 44)
+                }
+                .padding(metrics.stageInset)
+            }
+            .frame(
+                maxWidth: .infinity,
+                minHeight: metrics.stageArtHeight,
+                alignment: .bottomLeading
+            )
+            .clipShape(shape)
+            .overlay(shape.strokeBorder(
+                MarinerPalette.outlineVariant.opacity(0.35),
+                lineWidth: layout.focus.borderWidth
+            ))
+        } else {
+            VStack(alignment: .leading, spacing: MarinerSpacing.sm) {
+                skeletonBar(width: 112, height: 14)
+                skeletonBar(width: barMax, height: metrics.isAccessibilityType ? 44 : 34)
+                skeletonBar(width: barMax * 0.72, height: 18)
+                skeletonBar(width: 124, height: 44)
+            }
+            .padding(metrics.stageInset)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(shape.fill(MarinerPalette.surfaceContainer))
+            .overlay(shape.strokeBorder(
+                MarinerPalette.outlineVariant.opacity(0.45),
+                lineWidth: layout.focus.borderWidth
+            ))
+        }
+    }
+
+    private var skeletonCard: some View {
+        let artHeight = metrics.cardAspectRatio > 0
+            ? metrics.cardWidth / metrics.cardAspectRatio
+            : metrics.cardWidth
+        return VStack(alignment: .leading, spacing: layout.density.textSpacing + 4) {
+            RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
+                .fill(MarinerPalette.surfaceContainer)
+                .frame(width: metrics.cardWidth, height: artHeight)
+            skeletonBar(width: metrics.cardWidth * 0.78, height: 14)
+            skeletonBar(width: metrics.cardWidth * 0.5, height: 11)
+        }
+    }
+
+    private func skeletonBar(width: CGFloat, height: CGFloat) -> some View {
+        Capsule()
+            .fill(MarinerPalette.surfaceContainerHigh)
+            .frame(width: width, height: height)
+    }
+}
+
+/// Shared empty and error state with the Port Light placeholder, a heading,
+/// a plain-language message and an optional single retry action.
+struct MacHomeMessageStateView: View {
+    let title: String
+    let message: String
+    let client: MarinerClient
+    var actionTitle: String?
+    var action: (() -> Void)?
+    @Environment(\.marinerLayout) private var layout
+
+    var body: some View {
+        VStack(spacing: layout.density.rowSpacing + 4) {
+            MacArtwork(client: client, path: nil)
+                .frame(width: 164, height: 104)
+                .clipShape(RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
+                        .strokeBorder(
+                            MarinerPalette.outlineVariant.opacity(0.5),
+                            lineWidth: layout.focus.borderWidth
+                        )
+                )
+            Text(title)
+                .font(MarinerTypography.sectionTitle)
+                .foregroundStyle(MarinerPalette.textFoam)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+            Text(message)
+                .font(MarinerTypography.subheadline)
+                .foregroundStyle(MarinerPalette.textMuted)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            if let actionTitle, let action {
+                MacHomeFocusableButton(accessibilityLabel: actionTitle, action: action) {
+                    MacHomeButtonLabel(
+                        title: actionTitle,
+                        symbol: "arrow.clockwise",
+                        primary: true
+                    )
+                }
+                .padding(.top, MarinerSpacing.xs)
+            }
+        }
+        .frame(maxWidth: 440)
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, layout.density.sectionSpacing)
+    }
+}
+
+struct MacHomeRefreshErrorView: View {
+    @MarinerStrings private var strings
+    let message: String
+    let retry: () -> Void
+    @Environment(\.marinerLayout) private var layout
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        let stack = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: MarinerSpacing.sm))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: MarinerSpacing.md))
+        stack {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(MarinerTypography.iconBody)
+                .foregroundStyle(MarinerPalette.error)
+                .accessibilityHidden(true)
+            Text(message)
+                .font(MarinerTypography.footnote)
+                .foregroundStyle(MarinerPalette.error)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            MacHomeFocusableButton(accessibilityLabel: strings.common.tryAgain, action: retry) {
+                MacHomeButtonLabel(title: strings.common.tryAgain, symbol: nil, primary: false)
+            }
+        }
+        .padding(layout.density.cardPadding)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
+                .fill(MarinerPalette.error.opacity(0.1))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
+                .strokeBorder(MarinerPalette.error.opacity(0.35), lineWidth: layout.focus.borderWidth)
+        )
+    }
+}
