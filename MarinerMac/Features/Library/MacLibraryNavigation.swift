@@ -7,6 +7,7 @@ enum MacLibraryDestination: String, CaseIterable, Hashable, Sendable, Identifiab
     case movies
     case tv
     case favorites
+    case collections
     case account
 
     var id: String { rawValue }
@@ -20,7 +21,7 @@ enum MacLibraryNavigationPolicy {
     static func primaryDestinations(for navSet: MarinerNavSet) -> [MacLibraryDestination] {
         switch navSet {
         case .full:
-            [.home, .libraries, .movies, .tv, .favorites]
+            [.home, .libraries, .movies, .tv, .favorites, .collections]
         case .simple, .kid:
             [.home, .libraries, .favorites]
         }
@@ -37,6 +38,7 @@ enum MacLibraryNavigationPolicy {
         case .movies: strings.libraryTypes.movie
         case .tv: strings.libraryTypes.tv
         case .favorites: strings.favorites.title
+        case .collections: strings.collections.title
         case .account: strings.tabs.account
         }
     }
@@ -48,6 +50,7 @@ enum MacLibraryNavigationPolicy {
         case .movies: "film"
         case .tv: "tv"
         case .favorites: "heart"
+        case .collections: "rectangle.stack.fill"
         case .account: "person.crop.circle"
         }
     }

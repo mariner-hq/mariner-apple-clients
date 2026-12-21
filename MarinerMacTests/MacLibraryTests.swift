@@ -13,7 +13,7 @@ struct MacLibraryNavigationPolicyTests {
     func destinationSets() {
         #expect(
             MacLibraryNavigationPolicy.primaryDestinations(for: .full)
-                == [.home, .libraries, .movies, .tv, .favorites]
+                == [.home, .libraries, .movies, .tv, .favorites, .collections]
         )
         #expect(
             MacLibraryNavigationPolicy.primaryDestinations(for: .simple)
@@ -25,7 +25,7 @@ struct MacLibraryNavigationPolicyTests {
         )
         #expect(
             MacLibraryNavigationPolicy.allowedDestinations(for: .full)
-                == [.home, .libraries, .movies, .tv, .favorites, .account]
+                == [.home, .libraries, .movies, .tv, .favorites, .collections, .account]
         )
         #expect(
             MacLibraryNavigationPolicy.allowedDestinations(for: .kid)
@@ -43,6 +43,7 @@ struct MacLibraryNavigationPolicyTests {
                 .movies: strings.libraryTypes.movie,
                 .tv: strings.libraryTypes.tv,
                 .favorites: strings.favorites.title,
+                .collections: strings.collections.title,
                 .account: strings.tabs.account,
             ]
             for destination in MacLibraryDestination.allCases {

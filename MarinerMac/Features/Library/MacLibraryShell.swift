@@ -137,6 +137,13 @@ struct MacLibraryShell: View {
                 onOpen: { target in open(target) },
                 onBrowseLibraries: { navigation.select(.libraries) }
             )
+        case .collections:
+            MacCollectionsView(
+                home: home,
+                session: session,
+                refreshRevision: refreshRevision,
+                onOpen: { target in open(target) }
+            )
         case .account:
             MacLibraryAccountDestination(
                 session: session,
