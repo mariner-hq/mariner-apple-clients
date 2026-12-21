@@ -7,6 +7,7 @@ enum MacLibraryDestination: String, CaseIterable, Hashable, Sendable, Identifiab
     case movies
     case tv
     case favorites
+    case downloads
     case account
 
     var id: String { rawValue }
@@ -14,20 +15,29 @@ enum MacLibraryDestination: String, CaseIterable, Hashable, Sendable, Identifiab
 
 /// Pure sidebar policy: which destinations each navigation set exposes and
 /// how each one is named. Full navigation mirrors the complete library
-/// surfaces; simple and kid profiles keep Home, Libraries, Favorites and the
-/// always-present Account footer.
+/// surfaces including Downloads; simple and kid profiles keep Home, Libraries,
+/// Favorites and the always-present Account footer, exposing Downloads only
+/// when the store has validated local copies for offline access.
 enum MacLibraryNavigationPolicy {
-    static func primaryDestinations(for navSet: MarinerNavSet) -> [MacLibraryDestination] {
+    static func primaryDestinations(
+        for navSet: MarinerNavSet,
+        hasLocalDownloads: Bool = false
+    ) -> [MacLibraryDestination] {
         switch navSet {
         case .full:
-            [.home, .libraries, .movies, .tv, .favorites]
+            [.home, .libraries, .movies, .tv, .favorites, .downloads]
         case .simple, .kid:
-            [.home, .libraries, .favorites]
+            hasLocalDownloads
+                ? [.home, .libraries, .favorites, .downloads]
+                : [.home, .libraries, .favorites]
         }
     }
 
-    static func allowedDestinations(for navSet: MarinerNavSet) -> [MacLibraryDestination] {
-        primaryDestinations(for: navSet) + [.account]
+    static func allowedDestinations(
+        for navSet: MarinerNavSet,
+        hasLocalDownloads: Bool = false
+    ) -> [MacLibraryDestination] {
+        primaryDestinations(for: navSet, hasLocalDownloads: hasLocalDownloads) + [.account]
     }
 
     static func title(_ destination: MacLibraryDestination, in strings: AppStrings) -> String {
@@ -37,6 +47,7 @@ enum MacLibraryNavigationPolicy {
         case .movies: strings.libraryTypes.movie
         case .tv: strings.libraryTypes.tv
         case .favorites: strings.favorites.title
+        case .downloads: strings.downloads.title
         case .account: strings.tabs.account
         }
     }
@@ -48,6 +59,7 @@ enum MacLibraryNavigationPolicy {
         case .movies: "film"
         case .tv: "tv"
         case .favorites: "heart"
+        case .downloads: "arrow.down.circle"
         case .account: "person.crop.circle"
         }
     }
