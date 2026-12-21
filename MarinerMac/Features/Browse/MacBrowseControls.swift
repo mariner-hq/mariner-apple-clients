@@ -203,6 +203,7 @@ struct MacPillChoiceChip: View {
                     lineWidth: selected ? layout.focus.ringWidth : layout.focus.borderWidth
                 )
             )
+            .clipShape(Capsule())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(title)
@@ -594,6 +595,7 @@ struct MacBrowseActiveFilterChips: View {
                     lineWidth: layout.focus.borderWidth
                 )
             )
+            .clipShape(Capsule())
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)

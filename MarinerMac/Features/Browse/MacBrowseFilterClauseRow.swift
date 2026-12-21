@@ -317,6 +317,7 @@ struct MacBrowseFilterClauseRow: View {
                                     lineWidth: layout.focus.borderWidth
                                 )
                             )
+                            .clipShape(Capsule())
                             .contentShape(Capsule())
                         }
                         .buttonStyle(.plain)

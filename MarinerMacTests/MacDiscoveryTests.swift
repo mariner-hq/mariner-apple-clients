@@ -1620,6 +1620,25 @@ struct MacDiscoveryJourneyTests {
 
 // MARK: - Rendering
 
+private func macDiscoveryAccentPixelCount(_ image: CGImage) -> Int {
+    let rep = NSBitmapImageRep(cgImage: image)
+    var count = 0
+    for y in 0..<rep.pixelsHigh {
+        for x in 0..<rep.pixelsWide {
+            guard let color = rep.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB) else {
+                continue
+            }
+            if color.redComponent < 0.25,
+               color.greenComponent > 0.55,
+               color.blueComponent > 0.45,
+               color.greenComponent - color.redComponent > 0.3 {
+                count += 1
+            }
+        }
+    }
+    return count
+}
+
 @Suite("Mac discovery rendering", .serialized)
 @MainActor
 struct MacDiscoveryRenderingTests {
@@ -1748,6 +1767,40 @@ struct MacDiscoveryRenderingTests {
         #expect(row.height > 70)
         #expect(rowEasy.height >= row.height)
         #expect(rowAccessible.height >= row.height)
+    }
+
+    @Test("search person rows reuse the initials avatar fallback")
+    func searchPersonRowInitialsFallback() throws {
+        let mariner = try client()
+        let withoutHeadshot = Person(
+            id: "p1",
+            name: "Ada Actor",
+            headshotUrl: nil,
+            creditCount: 5
+        )
+        let withHeadshot = Person(
+            id: "p2",
+            name: "Grace Director",
+            headshotUrl: "/api/v1/people/p2/headshot",
+            creditCount: 2
+        )
+        func accentCount(for person: Person) throws -> Int {
+            let view = themed(
+                MacLibraryPersonRow(person: person, client: mariner, onOpen: {}),
+                locale: .en,
+                size: .large,
+                easyReading: false,
+                width: 420
+            )
+            let renderer = ImageRenderer(content: view)
+            renderer.scale = 1
+            let image = try #require(renderer.cgImage)
+            return macDiscoveryAccentPixelCount(image)
+        }
+        let initialsPixels = try accentCount(for: withoutHeadshot)
+        let placeholderPixels = try accentCount(for: withHeadshot)
+        #expect(initialsPixels > 900)
+        #expect(initialsPixels > placeholderPixels * 3)
     }
 }
 
@@ -2348,5 +2401,83 @@ struct MacDiscoveryBrowseControlTests {
         defer { retiredPerson.tearDown() }
         try await Task.sleep(for: .milliseconds(200))
         #expect(retiredLog.requests.isEmpty)
+    }
+}
+
+
+@Suite("Mac search Easy Reading geometry", .serialized)
+@MainActor
+struct MacSearchEasyReadingGeometryTests {
+    @Test("search sheet fits a 760pt Easy Reading host in both directions")
+    func searchSheetEasyReadingGeometry() async throws {
+        let stub = MacDiscoveryStubSession { request in
+            if request.url?.path == "/api/v1/search" {
+                return .init(json: macDiscoverySearchPeopleJSON)
+            }
+            return .init(status: 404, json: macDiscoveryNotFoundJSON)
+        }
+        defer { await stub.invalidate() }
+        let (sessionStore, session) = try macDiscoverySession(stub: stub)
+        let sheetSize = CGSize(width: 760, height: 600)
+        for locale in [AppLocale.en, .ar] {
+            let strings = AppStrings.forLocale(locale)
+            let search = MacSearchState()
+            search.query = "Ada"
+            search.scope = .people
+            let root = MacSearchView(
+                home: HomeStore(),
+                session: session,
+                search: search,
+                onOpen: { _ in }
+            )
+            .environment(sessionStore)
+            .environment(\.locale, locale.foundationLocale)
+            .environment(
+                \.layoutDirection,
+                locale.direction == .rtl ? .rightToLeft : .leftToRight
+            )
+            .environment(\.dynamicTypeSize, .large)
+            .modifier(MacTypeScaleModifier())
+            .modifier(MacEasyReadingModifier(enabled: true))
+            .marinerThemeContext(.marinerDark)
+            .frame(width: sheetSize.width, height: sheetSize.height)
+            .background(MarinerPalette.background)
+            let host = MacHostedAXHost(root: AnyView(root), size: sheetSize)
+            defer { host.tearDown() }
+            let personLabel = strings.openPerson("Ada Actor")
+            try await macHostedAXWait("search controls \(locale.rawValue)") {
+                host.frame(label: strings.common.close) != nil
+                    && host.frame(label: strings.search.placeholder) != nil
+                    && host.frame(label: strings.search.people) != nil
+                    && host.frame(label: personLabel) != nil
+            }
+            try await host.settle()
+            let window = try #require(host.windowFrame())
+            #expect(abs(window.width - sheetSize.width) <= 1)
+            #expect(abs(window.height - sheetSize.height) <= 1)
+            let labels = [
+                strings.common.close,
+                strings.search.placeholder,
+                strings.search.people,
+                personLabel,
+            ]
+            for label in labels {
+                let frame = try #require(host.frame(label: label))
+                if label == strings.search.placeholder {
+                    #expect(frame.width >= 300, "\(locale.rawValue) \(label) \(frame)")
+                } else {
+                    #expect(frame.width >= 44, "\(locale.rawValue) \(label) \(frame)")
+                    #expect(frame.height >= 44, "\(locale.rawValue) \(label) \(frame)")
+                }
+                #expect(
+                    frame.minX >= window.minX - 1 && frame.maxX <= window.maxX + 1,
+                    "\(locale.rawValue) \(label) \(frame) window \(window)"
+                )
+                #expect(
+                    frame.minY >= window.minY - 1 && frame.maxY <= window.maxY + 1,
+                    "\(locale.rawValue) \(label) \(frame) window \(window)"
+                )
+            }
+        }
     }
 }
