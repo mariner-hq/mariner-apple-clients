@@ -5,6 +5,11 @@ set -euo pipefail
 TESTS="Packages/MarinerKit/Tests/MarinerKitTests"
 require_file Packages/MarinerKit/Package.swift
 [ -d "$TESTS" ] || fail "missing test target directory $TESTS"
+unallowed_skip_markers() {
+  grep -rnE '\.disabled\(|\.skip\b|XCTSkip|\.only\b' "$1" --include='*.swift' \
+    | grep -vE '\.skip\(by:' || true
+}
+
 grep -q '\.testTarget(' Packages/MarinerKit/Package.swift || fail "Package.swift must declare the test target"
 grep -q 'name: "MarinerKitTests"' Packages/MarinerKit/Package.swift || fail "MarinerKitTests target missing"
 
@@ -21,7 +26,7 @@ while IFS= read -r file; do
 done < <(find "$TESTS" -name '*.swift' | sort)
 [ "$count" -gt 0 ] || fail "no test files found"
 
-skipped="$(grep -rnE '\.disabled\(|\.skip\b|XCTSkip|\.only\b' "$TESTS" --include='*.swift' || true)"
+skipped="$(unallowed_skip_markers "$TESTS")"
 [ -z "$skipped" ] || fail "disabled/skipped/focused tests are not allowed: $skipped"
 
 for symbol in MarinerClient HomeResponse MediaItem SessionStore MarinerPalette; do
@@ -44,7 +49,7 @@ while IFS= read -r file; do
   fi
 done < <(find "$APP_TESTS" -name '*.swift' | sort)
 [ "$app_count" -gt 0 ] || fail "no app test files found"
-app_skipped="$(grep -rnE '\.disabled\(|\.skip\b|XCTSkip|\.only\b' "$APP_TESTS" --include='*.swift' || true)"
+app_skipped="$(unallowed_skip_markers "$APP_TESTS")"
 [ -z "$app_skipped" ] || fail "disabled/skipped/focused app tests are not allowed: $app_skipped"
 
 MAC_TESTS="MarinerMacTests"
@@ -63,7 +68,7 @@ while IFS= read -r file; do
   fi
 done < <(find "$MAC_TESTS" -name '*.swift' | sort)
 [ "$mac_count" -gt 0 ] || fail "no macOS app test files found"
-mac_skipped="$(grep -rnE '\.disabled\(|\.skip\b|XCTSkip|\.only\b' "$MAC_TESTS" --include='*.swift' || true)"
+mac_skipped="$(unallowed_skip_markers "$MAC_TESTS")"
 [ -z "$mac_skipped" ] || fail "disabled/skipped/focused macOS app tests are not allowed: $mac_skipped"
 
 grep -q '^  MarinerUITests:' project.yml || fail "missing MarinerUITests"
@@ -75,7 +80,7 @@ while IFS= read -r file; do
     grep -q 'XCUIApplication' "$file" || fail "$file: XCTest is only for application UI automation"
   fi
 done < <(find MarinerUITests -name '*.swift')
-ui_skipped="$(grep -rnE '\.disabled\(|\.skip\b|XCTSkip|\.only\b' MarinerUITests --include='*.swift' || true)"
+ui_skipped="$(unallowed_skip_markers MarinerUITests)"
 [ -z "$ui_skipped" ] || fail "disabled/skipped/focused UI tests are not allowed: $ui_skipped"
 
 require_file_script() {

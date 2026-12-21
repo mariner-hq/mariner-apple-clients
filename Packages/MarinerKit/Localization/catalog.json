@@ -3475,6 +3475,18 @@
                 "Preparing playback..."
               ],
               [
+                "minimizePlayer",
+                "Minimize player"
+              ],
+              [
+                "expandPlayer",
+                "Expand player"
+              ],
+              [
+                "playbackProgress",
+                "Playback progress"
+              ],
+              [
                 "starting",
                 "Starting stream..."
               ],
@@ -7664,6 +7676,18 @@
               [
                 "preparing",
                 "Préparation de la lecture..."
+              ],
+              [
+                "minimizePlayer",
+                "Réduire le lecteur"
+              ],
+              [
+                "expandPlayer",
+                "Agrandir le lecteur"
+              ],
+              [
+                "playbackProgress",
+                "Progression de la lecture"
               ],
               [
                 "starting",
@@ -11857,6 +11881,18 @@
                 "Wiedergabe wird vorbereitet..."
               ],
               [
+                "minimizePlayer",
+                "Player minimieren"
+              ],
+              [
+                "expandPlayer",
+                "Player erweitern"
+              ],
+              [
+                "playbackProgress",
+                "Wiedergabefortschritt"
+              ],
+              [
                 "starting",
                 "Stream wird gestartet..."
               ],
@@ -16046,6 +16082,18 @@
               [
                 "preparing",
                 "جارٍ تجهيز التشغيل..."
+              ],
+              [
+                "minimizePlayer",
+                "تصغير المشغّل"
+              ],
+              [
+                "expandPlayer",
+                "توسيع المشغّل"
+              ],
+              [
+                "playbackProgress",
+                "تقدّم التشغيل"
               ],
               [
                 "starting",
@@ -20239,6 +20287,18 @@
                 "Preparando la reproducción..."
               ],
               [
+                "minimizePlayer",
+                "Minimizar reproductor"
+              ],
+              [
+                "expandPlayer",
+                "Expandir reproductor"
+              ],
+              [
+                "playbackProgress",
+                "Progreso de la reproducción"
+              ],
+              [
                 "starting",
                 "Iniciando el flujo..."
               ],
@@ -24428,6 +24488,18 @@
               [
                 "preparing",
                 "Preparando a reprodução..."
+              ],
+              [
+                "minimizePlayer",
+                "Minimizar player"
+              ],
+              [
+                "expandPlayer",
+                "Expandir player"
+              ],
+              [
+                "playbackProgress",
+                "Progresso da reprodução"
               ],
               [
                 "starting",

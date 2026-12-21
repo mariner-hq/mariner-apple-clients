@@ -53,6 +53,12 @@ enforced_by:
 - `scripts/verify/ui-test.sh` -- runs the isolated XCUITest session and checks the fixture lifecycle.
 - `scripts/verify/coverage.sh` -- runs the kit suite with code coverage and enforces the 85% line coverage minimum.
 
+## Amendments
+
+- 2026-12-22 -- the skip-marker guard allows the player transport call
+  `.skip(by:)` while still rejecting disabled, skipped, focused or only test
+  markers.
+
 ## Consequences
 
 - Logic regressions fail locally in milliseconds (`swift test --package-path

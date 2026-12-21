@@ -26,33 +26,48 @@ enum MacPlayerRequest: Equatable, Sendable {
     case offline(itemId: String, downloadID: String)
 }
 
-/// One open player presentation. A fresh id keeps successive opens distinct
-/// while a resize or full-screen change keeps the same presentation identity.
-struct MacPlayerPresentation: Identifiable {
-    let id: UUID
-    let request: MacPlayerRequest
-    let windowController: MacPlayerWindowController
-    let sessionID: UUID?
-
-    init(
-        request: MacPlayerRequest,
-        windowController: MacPlayerWindowController,
-        sessionID: UUID? = nil
-    ) {
-        id = UUID()
-        self.request = request
-        self.windowController = windowController
-        self.sessionID = sessionID
-    }
-}
-
 /// Shell-owned route for the integrated player. Closures injected into the
 /// library shell call this main-actor route; navigation state stays untouched
-/// underneath the player overlay.
+/// underneath the full overlay, and the same session survives as a compact
+/// mini-player inside the shell while browsing.
 @MainActor
 @Observable
 final class MacPlayerRoute {
-    private(set) var presentation: MacPlayerPresentation?
+    typealias SessionBuilder = @MainActor @Sendable (
+        MacPlayerRequest,
+        MacPlayerWindowController,
+        UUID?
+    ) -> MacPlayerSession
+
+    private let makeSession: SessionBuilder
+    private(set) var presentation: MacPlayerSession?
+
+    init(makeSession: @escaping SessionBuilder = MacPlayerRoute.defaultSession) {
+        self.makeSession = makeSession
+    }
+
+    static func defaultSession(
+        request: MacPlayerRequest,
+        windowController: MacPlayerWindowController,
+        sessionID: UUID?
+    ) -> MacPlayerSession {
+        MacPlayerSession(
+            request: request,
+            windowController: windowController,
+            sessionID: sessionID
+        )
+    }
+
+    /// True only while the full player overlay covers the shell. The shell
+    /// stays interactive and its commands enabled while the mini-player is
+    /// showing.
+    var isFullPresentation: Bool {
+        presentation?.mode == .full
+    }
+
+    var isMinimized: Bool {
+        presentation?.mode == .minimized
+    }
 
     func play(_ item: MediaItem, sessionID: UUID? = nil) {
         present(.online(item), sessionID: sessionID)
@@ -62,28 +77,39 @@ final class MacPlayerRoute {
         present(.offline(itemId: itemId, downloadID: downloadID), sessionID: sessionID)
     }
 
+    func minimize() {
+        _ = presentation?.minimize()
+    }
+
+    func expand() {
+        _ = presentation?.expand()
+    }
+
     func dismiss() {
-        let current = presentation
-        presentation = nil
-        current?.windowController.finish()
+        finishPresentation()
     }
 
     func reset() {
+        finishPresentation()
+    }
+
+    private func finishPresentation() {
         let current = presentation
         presentation = nil
-        current?.windowController.finish()
+        _ = current?.finish()
     }
 
     private func present(_ request: MacPlayerRequest, sessionID: UUID?) {
-        // Restore any previous window chrome before capturing the next
-        // presentation, even if its view never got a chance to disappear.
-        presentation?.windowController.finish()
+        // Launching another play replaces the old session cleanly: finish
+        // playback, detach PiP and restore window chrome/focus first.
+        finishPresentation()
         let controller = MacPlayerWindowController()
         controller.captureFromKeyWindow()
-        presentation = MacPlayerPresentation(
-            request: request,
-            windowController: controller,
-            sessionID: sessionID
-        )
+        let session = makeSession(request, controller, sessionID)
+        controller.setWindowCloseHandler { [weak self, weak session] in
+            guard let self, let session, self.presentation === session else { return }
+            self.finishPresentation()
+        }
+        presentation = session
     }
 }

@@ -263,6 +263,9 @@ extension AppStrings {
 
     public struct Player: Sendable {
         public let preparing: String
+        public let minimizePlayer: String
+        public let expandPlayer: String
+        public let playbackProgress: String
         public let starting: String
         public let preparingAccessibility: String
         public let bufferingAccessibility: String
