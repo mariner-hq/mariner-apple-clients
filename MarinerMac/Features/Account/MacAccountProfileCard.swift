@@ -8,11 +8,17 @@ struct MacAccountProfileCard: View {
     @MarinerStrings private var strings
     let user: User
     let serverURL: URL
+    let client: MarinerClient
+    let onAvatarTap: () -> Void
     @Environment(\.marinerLayout) private var layout
     @Environment(\.dynamicTypeSize) private var typeSize
 
     private var initials: String {
         MediaFormatting.initials(for: user.effectiveDisplayName)
+    }
+
+    private var avatarKey: String? {
+        AvatarCatalog.normalizedKey(user.profile.avatarKey)
     }
 
     private var contentLimit: String {
@@ -67,13 +73,36 @@ struct MacAccountProfileCard: View {
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: MarinerSpacing.md))
             : AnyLayout(HStackLayout(alignment: .center, spacing: MarinerSpacing.lg))
         return identityLayout {
-            Text(initials)
-                .font(MarinerTypography.itemTitle)
-                .foregroundStyle(MarinerPalette.onPrimary)
-                .padding(MarinerSpacing.sm)
-                .frame(minWidth: 64, minHeight: 64)
-                .background(Circle().fill(MarinerPalette.accent.gradient))
-                .accessibilityHidden(true)
+            Button(action: onAvatarTap) {
+                Group {
+                    if let avatarKey {
+                        MacArtwork(client: client, path: "/avatars/\(avatarKey).webp")
+                            .frame(width: 76, height: 76)
+                            .clipShape(Circle())
+                    } else {
+                        Text(initials)
+                            .font(MarinerTypography.itemTitle)
+                            .foregroundStyle(MarinerPalette.onPrimary)
+                            .padding(MarinerSpacing.sm)
+                            .frame(minWidth: 76, minHeight: 76)
+                            .background(Circle().fill(MarinerPalette.accent.gradient))
+                    }
+                }
+                .overlay(alignment: .bottomTrailing) {
+                    Image(systemName: "pencil")
+                        .font(MarinerTypography.captionSemibold)
+                        .foregroundStyle(MarinerPalette.textFoam)
+                        .frame(minWidth: 26, minHeight: 26)
+                        .background(MarinerPalette.surfaceContainerHigh, in: Circle())
+                        .overlay(Circle().strokeBorder(MarinerPalette.surfaceContainer, lineWidth: 2))
+                        .accessibilityHidden(true)
+                }
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(String(format: strings.account.avatarChangeFormat, user.effectiveDisplayName))
+            .accessibilityValue(strings.avatarLabel(for: user.profile.avatarKey))
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(user.effectiveDisplayName)

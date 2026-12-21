@@ -144,6 +144,44 @@ struct MacAccountErrorBlock: View {
     }
 }
 
+/// Labeled text field shell matching the macOS sign-in field treatment.
+struct MacAccountField<Content: View>: View {
+    let label: String
+    @ViewBuilder let content: () -> Content
+    @Environment(\.marinerLayout) private var layout
+
+    init(_ label: String, @ViewBuilder content: @escaping () -> Content) {
+        self.label = label
+        self.content = content
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: layout.density.textSpacing) {
+            Text(label)
+                .font(MarinerTypography.captionSemibold)
+                .tracking(0.6)
+                .textCase(.uppercase)
+                .foregroundStyle(MarinerPalette.textMuted)
+                .fixedSize(horizontal: false, vertical: true)
+            content()
+                .font(MarinerTypography.body)
+                .foregroundStyle(MarinerPalette.textFoam)
+                .tint(MarinerPalette.accent)
+                .textFieldStyle(.plain)
+                .padding(.horizontal, layout.density.cardPadding)
+                .frame(minHeight: max(46, layout.targets.minimumTargetHeight))
+                .background(
+                    RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
+                        .fill(MarinerPalette.surfaceContainerLowest)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
+                        .stroke(MarinerPalette.outlineVariant.opacity(0.7), lineWidth: layout.focus.borderWidth)
+                )
+        }
+    }
+}
+
 struct MacAccountSecondaryButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.marinerLayout) private var layout

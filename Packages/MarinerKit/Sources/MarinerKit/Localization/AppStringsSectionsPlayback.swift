@@ -197,6 +197,9 @@ extension AppStrings {
         public let administrator: String
         public let viewer: String
         public let signOut: String
+        public let signOutConfirmTitle: String
+        public let signOutConfirmMessage: String
+        public let signOutConfirmAction: String
         public let versionFormat: String
         public let appearance: String
         public let serverDefaultTheme: String

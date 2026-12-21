@@ -10,6 +10,28 @@ enum MacAccountActionResult: Equatable, Sendable {
     case failed(String)
 }
 
+/// Explicit sign-out always starts from a confirmation state, independent of
+/// whether local downloads have been loaded or restored yet.
+struct MacAccountSignOutConfirmation: Equatable, Sendable {
+    private(set) var isPresented = false
+
+    mutating func request() {
+        isPresented = true
+    }
+
+    mutating func cancel() {
+        isPresented = false
+    }
+
+    /// Returns true once for an explicit confirmation; dismissing or already
+    /// cancelled prompts cannot trigger sign-out.
+    mutating func confirm() -> Bool {
+        guard isPresented else { return false }
+        isPresented = false
+        return true
+    }
+}
+
 @MainActor
 enum MacAccountActions {
     /// Appearance controls wait for the first boot resolution (or failed-open
@@ -81,11 +103,190 @@ enum MacAccountActions {
         }
     }
 
+    static func loadStats(
+        account: AccountStore,
+        store: SessionStore,
+        client: MarinerClient
+    ) async -> MacAccountActionResult {
+        guard store.isCurrent(client) else { return .ignored }
+        await account.loadStats(client: client)
+        if let expiry = resolveExpiry(authExpired: account.authExpired, store: store, client: client) {
+            return expiry
+        }
+        guard store.isCurrent(client) else { return .ignored }
+        if let message = account.statsError {
+            return .failed(message)
+        }
+        return .applied
+    }
+
+    static func saveProfile(
+        displayName: String,
+        avatarKey: String?,
+        account: AccountStore,
+        store: SessionStore,
+        client: MarinerClient
+    ) async -> MacAccountActionResult {
+        guard store.isCurrent(client) else { return .ignored }
+        guard displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false else {
+            return .ignored
+        }
+        if let updated = await account.saveProfile(
+            displayName: displayName,
+            avatarKey: avatarKey,
+            client: client
+        ) {
+            guard store.updateProfile(updated, for: client) else { return .ignored }
+            return .applied
+        }
+        if let expiry = resolveExpiry(authExpired: account.authExpired, store: store, client: client) {
+            return expiry
+        }
+        guard store.isCurrent(client) else { return .ignored }
+        if let message = account.profileError {
+            return .failed(message)
+        }
+        return .ignored
+    }
+
+    static func changePassword(
+        currentPassword: String,
+        newPassword: String,
+        account: AccountStore,
+        store: SessionStore,
+        client: MarinerClient
+    ) async -> MacAccountActionResult {
+        guard store.isCurrent(client) else { return .ignored }
+        guard !currentPassword.isEmpty, !newPassword.isEmpty else { return .ignored }
+        let changed = await account.changePassword(
+            currentPassword: currentPassword,
+            newPassword: newPassword,
+            client: client
+        )
+        if let expiry = resolveExpiry(authExpired: account.authExpired, store: store, client: client) {
+            return expiry
+        }
+        guard store.isCurrent(client) else { return .ignored }
+        if changed { return .applied }
+        if let message = account.passwordError {
+            return .failed(message)
+        }
+        return .ignored
+    }
+
+    static func unlockPin(
+        _ pin: String,
+        account: AccountStore,
+        store: SessionStore,
+        client: MarinerClient
+    ) async -> MacAccountActionResult {
+        guard store.isCurrent(client) else { return .ignored }
+        let unlocked = await account.unlockRestrictedContent(pin: pin, client: client)
+        if let expiry = resolveExpiry(authExpired: account.authExpired, store: store, client: client) {
+            return expiry
+        }
+        guard store.isCurrent(client) else { return .ignored }
+        if unlocked { return .applied }
+        if let message = account.pinError {
+            return .failed(message)
+        }
+        return .ignored
+    }
+
+    static func loadDevices(
+        devices: DevicesStore,
+        store: SessionStore,
+        client: MarinerClient
+    ) async -> MacAccountActionResult {
+        guard store.isCurrent(client) else { return .ignored }
+        await devices.load(client: client)
+        return resolveDevices(
+            devices: devices,
+            succeeded: devices.errorMessage == nil,
+            store: store,
+            client: client
+        )
+    }
+
+    static func renameDevice(
+        id: String,
+        name: String?,
+        devices: DevicesStore,
+        store: SessionStore,
+        client: MarinerClient
+    ) async -> MacAccountActionResult {
+        guard store.isCurrent(client) else { return .ignored }
+        let trimmed = name?.trimmingCharacters(in: .whitespacesAndNewlines)
+        var normalized: String?
+        if let trimmed, !trimmed.isEmpty {
+            normalized = trimmed
+        } else {
+            normalized = nil
+        }
+        let succeeded = await devices.rename(id: id, name: normalized, client: client)
+        return resolveDevices(devices: devices, succeeded: succeeded, store: store, client: client)
+    }
+
+    static func mergeDevice(
+        id: String,
+        into targetId: String,
+        devices: DevicesStore,
+        store: SessionStore,
+        client: MarinerClient
+    ) async -> MacAccountActionResult {
+        guard store.isCurrent(client) else { return .ignored }
+        guard !id.isEmpty, !targetId.isEmpty, id != targetId else { return .ignored }
+        let succeeded = await devices.merge(id: id, into: targetId, client: client)
+        return resolveDevices(devices: devices, succeeded: succeeded, store: store, client: client)
+    }
+
+    static func revokeDevice(
+        id: String,
+        devices: DevicesStore,
+        store: SessionStore,
+        client: MarinerClient
+    ) async -> MacAccountActionResult {
+        guard store.isCurrent(client) else { return .ignored }
+        let succeeded = await devices.revoke(id: id, client: client)
+        return resolveDevices(devices: devices, succeeded: succeeded, store: store, client: client)
+    }
+
     /// Local-first sign-out: clearing Keychain state and purging account-scoped
     /// cleanup starts synchronously in `SessionStore`; server logout is
     /// best-effort. A stale client can never sign out the current account.
     static func signOut(store: SessionStore, client: MarinerClient) {
         guard store.isCurrent(client) else { return }
         store.signOut(for: client)
+    }
+
+    private static func resolveExpiry(
+        authExpired: Bool,
+        store: SessionStore,
+        client: MarinerClient
+    ) -> MacAccountActionResult? {
+        guard authExpired else { return nil }
+        guard store.isCurrent(client) else { return .ignored }
+        store.handleUnauthorized(for: client)
+        return .unauthorized
+    }
+
+    private static func resolveDevices(
+        devices: DevicesStore,
+        succeeded: Bool,
+        store: SessionStore,
+        client: MarinerClient
+    ) -> MacAccountActionResult {
+        if let expiry = resolveExpiry(
+            authExpired: devices.authExpired,
+            store: store,
+            client: client
+        ) {
+            return expiry
+        }
+        guard store.isCurrent(client) else { return .ignored }
+        if let message = devices.errorMessage {
+            return .failed(message)
+        }
+        return succeeded ? .applied : .ignored
     }
 }
