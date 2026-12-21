@@ -421,28 +421,9 @@ struct MacDetailActionPolicyTests {
         #expect(!labels.contains(strings.detail.genres))
     }
 
-    @Test("hero backdrop keeps 16:9 fit geometry and switches composition by width and type size")
+    @Test("hero backdrop keeps 16:9 fit geometry")
     func heroBackdropComposition() {
         #expect(abs(MacLibraryDetailHeroLayout.backdropAspectRatio - 16.0 / 9.0) < 0.0001)
         #expect(MacLibraryDetailHeroLayout.backdropContentMode == .fit)
-        #expect(MacLibraryDetailHeroLayout.backdropHeight(forWidth: 960) == 540)
-        #expect(MacLibraryDetailHeroLayout.backdropHeight(forWidth: 0) == 0)
-        #expect(MacLibraryDetailHeroLayout.backdropHeight(forWidth: 600) == 337.5)
-        #expect(MacLibraryDetailHeroLayout.usesOverlayContent(
-            availableWidth: 960,
-            typeSize: .large
-        ))
-        #expect(!MacLibraryDetailHeroLayout.usesOverlayContent(
-            availableWidth: 700,
-            typeSize: .large
-        ))
-        #expect(!MacLibraryDetailHeroLayout.usesOverlayContent(
-            availableWidth: 960,
-            typeSize: .accessibility2
-        ))
-        #expect(!MacLibraryDetailHeroLayout.usesOverlayContent(
-            availableWidth: 0,
-            typeSize: .large
-        ))
     }
 }

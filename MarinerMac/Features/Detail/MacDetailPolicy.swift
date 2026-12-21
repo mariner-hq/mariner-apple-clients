@@ -66,16 +66,6 @@ enum MacDetailActionPolicy {
     /// geometry state so resizing cannot feed back into window constraints.
     static let episodeRowSideBySideMinimumWidth: CGFloat = 320
 
-    /// Pure threshold rule mirroring the proposal-driven episode row layout.
-    static func stacksEpisodeRow(
-        availableWidth: CGFloat,
-        isAccessibilitySize: Bool
-    ) -> Bool {
-        if isAccessibilitySize { return true }
-        guard availableWidth.isFinite, availableWidth > 0 else { return false }
-        return availableWidth < episodeRowSideBySideMinimumWidth
-    }
-
     /// Playback or transcode mode shown beside the item hero metadata. It is
     /// only reported when Play is offered, the technical probe succeeded and
     /// the shared planner recognizes a verified mode; loading, failed or

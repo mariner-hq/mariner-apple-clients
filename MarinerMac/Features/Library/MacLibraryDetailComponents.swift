@@ -11,31 +11,6 @@ enum MacLibraryDetailHeroLayout {
     static let overlayMinimumWidth: CGFloat = 820
     static let identityStackMinimumWidth: CGFloat = 420
     static let maximumStackedBackdropWidth: CGFloat = 720
-
-    /// Pure threshold rules mirroring the proposal-driven hero layout. Views
-    /// use `ViewThatFits` minimum frames at these widths so resizing never
-    /// feeds geometry state back into window constraints.
-    static func usesOverlayContent(
-        availableWidth: CGFloat,
-        typeSize: DynamicTypeSize
-    ) -> Bool {
-        guard availableWidth.isFinite, availableWidth >= overlayMinimumWidth else { return false }
-        return !typeSize.isAccessibilitySize
-    }
-
-    static func stacksIdentity(
-        availableWidth: CGFloat,
-        typeSize: DynamicTypeSize
-    ) -> Bool {
-        if typeSize.isAccessibilitySize { return true }
-        guard availableWidth.isFinite, availableWidth > 0 else { return false }
-        return availableWidth < identityStackMinimumWidth
-    }
-
-    static func backdropHeight(forWidth width: CGFloat) -> CGFloat {
-        guard width.isFinite, width > 0 else { return 0 }
-        return width / backdropAspectRatio
-    }
 }
 
 /// Backdrop, poster, title, badges, metadata, overview, item summary and

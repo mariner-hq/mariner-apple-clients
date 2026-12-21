@@ -1760,7 +1760,7 @@ struct MacDetailJourneyTests {
         #expect(recovered.strings.filter { $0.contains(modeLabel) }.count == 1)
     }
 
-    @Test("detail layout policies trim hero artwork and stack narrow rows and identity")
+    @Test("detail hero trims artwork paths and falls back to the poster")
     func detailResponsivePolicies() {
         #expect(
             MacDetailActionPolicy.heroArtworkPath(
@@ -1776,19 +1776,6 @@ struct MacDetailJourneyTests {
         )
         #expect(MacDetailActionPolicy.heroArtworkPath(backdrop: nil, poster: "\n") == nil)
         #expect(MacDetailActionPolicy.heroArtworkPath(backdrop: nil, poster: nil) == nil)
-
-        #expect(!MacDetailActionPolicy.stacksEpisodeRow(availableWidth: 320, isAccessibilitySize: false))
-        #expect(MacDetailActionPolicy.stacksEpisodeRow(availableWidth: 319, isAccessibilitySize: false))
-        #expect(MacDetailActionPolicy.stacksEpisodeRow(availableWidth: 600, isAccessibilitySize: true))
-        #expect(!MacDetailActionPolicy.stacksEpisodeRow(availableWidth: 0, isAccessibilitySize: false))
-        #expect(!MacDetailActionPolicy.stacksEpisodeRow(availableWidth: .nan, isAccessibilitySize: false))
-        #expect(!MacDetailActionPolicy.stacksEpisodeRow(availableWidth: .infinity, isAccessibilitySize: false))
-
-        #expect(!MacLibraryDetailHeroLayout.stacksIdentity(availableWidth: 420, typeSize: .large))
-        #expect(MacLibraryDetailHeroLayout.stacksIdentity(availableWidth: 419, typeSize: .large))
-        #expect(MacLibraryDetailHeroLayout.stacksIdentity(availableWidth: 900, typeSize: .accessibility2))
-        #expect(!MacLibraryDetailHeroLayout.stacksIdentity(availableWidth: 0, typeSize: .large))
-        #expect(!MacLibraryDetailHeroLayout.stacksIdentity(availableWidth: .nan, typeSize: .large))
     }
 
     @Test("narrow episode rows stack artwork above the text instead of squeezing a column")
