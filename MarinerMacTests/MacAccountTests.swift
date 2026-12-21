@@ -1295,9 +1295,11 @@ private struct MacAccountLayoutProbeView: View {
     let rig: MacAccountRig
     let session: SessionStore.Session
     let locale: AppLocale
+    @State private var devices = DevicesStore()
 
     var body: some View {
         MacAccountView(session: session)
+            .environment(devices)
             .environment(rig.app.session)
             .environment(rig.app.theme)
             .environment(rig.app.language)
