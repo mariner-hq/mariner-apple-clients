@@ -18,6 +18,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   onboarding/Help tour replay.
 - Foreground server events refresh Mac Home, Activity, downloads, party
   discovery and account devices, with download polling available on older servers.
+- Mac detail pages show related titles and let viewers search, preview,
+  download and remove subtitles on eligible videos.
+- Mac poster grids release offscreen artwork and use smaller decoded images
+  for list thumbnails and standard poster cards.
 - Native Mac solo playback integrated over the shared `MarinerKit` engine:
   resume, direct play with anchored HLS fallback, trickplay previews,
   subtitles with sync, style and burn-in requests, chapters, speed, audio and

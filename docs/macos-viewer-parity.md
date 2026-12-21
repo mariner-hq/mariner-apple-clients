@@ -21,6 +21,12 @@ by the gap IDs in section 11.
   devices. Hosted tests cover foreground transitions, reconnects, unsupported
   servers, profile gates and session expiry. Live server delivery remains a
   manual check. The separate Activity toolbar differences in G12 still apply.
+- **G2, implemented:** `MacSubtitleManagementSheet` supports provider search,
+  language filtering, cue preview, download and confirmed deletion of
+  downloaded tracks on eligible video items.
+- **G3, implemented:** `MacRelatedTitlesSection` adds keyboard-focusable
+  recommendations to eligible item, show and season details. Hosted tests
+  exercise navigation, empty results, retry, authenticated artwork and expiry.
 - **G5, prepared downloads only:** `MacDownloadOptionsDraft` and
   `MacDownloadOptionsView` offer HDR or 10-bit when the server, source and
   selected codec qualify. The default is off. This does not add an HDR

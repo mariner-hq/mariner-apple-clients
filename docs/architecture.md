@@ -260,7 +260,9 @@ or notarized release. It implements the full native development scope.
   presented from the shell or Cmd-K and keeps its query and results when
   opening a target. `MacArtworkLoader` loads authenticated artwork off the main
   actor, downsamples, caches and retries within the session's account
-  namespace, with Port Light as the fallback.
+  namespace, with Port Light as the fallback. `MacArtwork` uses a decorative
+  AppKit layer that releases offscreen bitmaps and restores visible ones from
+  cache or reloads them. The layer passes clicks through to the card.
 - **Home, browse and discovery.** Home renders the welcome masthead, contained
   Hearth spotlight and video-only rails from the shared `HomeStore`, using the
   shared spotlight ordering and server order without client re-ranking. Movies
@@ -278,7 +280,10 @@ or notarized release. It implements the full native development scope.
   eligibility policies; item and episode detail carry favorite toggle,
   add-to-collection and download options where eligible, and show Play resolves
   the first present episode. Favorite mutations keep optimistic refresh and
-  rollback. Collections merge manual
+  rollback. `MacRelatedTitlesSection` loads recommendations independently
+  through `RelatedTitlesStore`. `MacSubtitleManagementSheet` uses
+  `SubtitleManagerStore` for provider search, preview and track mutations.
+  Collections merge manual
   collections and smart playlists into one client-sorted overview; collection
   detail uses the shared `BrowseStore` collection scope with filters, sorts,
   grid/list modes and pagination, and smart playlists edit through

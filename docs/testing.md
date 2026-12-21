@@ -431,7 +431,10 @@ Testing with warnings treated as failures. Hosted coverage includes:
   smart playlists, genres/people/person credits/Activity, downloads manager
   and offline restore/recovery, party discovery/lobby/live model/chat,
   account profile/avatar/stats/PIN/password/devices/sign-out, registry
-  Preferences, and onboarding first-run/replay. Tests include localized and
+  Preferences, and onboarding first-run/replay. Hosted detail tests exercise
+  subtitle management, related-title navigation and expiry. Artwork tests
+  scroll nested rails and grids, check offscreen image release, and send
+  pointer events through artwork to the card. Tests include localized and
   RTL/accessibility-size rendering checks.
 - Solo player: model adapters over the shared engine with fake player/service
   boundaries for resume, direct-to-HLS fallback, fresh HLS retry, Next Up,
