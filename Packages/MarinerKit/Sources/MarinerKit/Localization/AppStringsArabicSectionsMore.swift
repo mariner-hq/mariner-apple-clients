@@ -81,7 +81,8 @@ extension AppStrings {
         speedNote: "تبقى سرعة التشغيل عادية للجميع في جلسة المشاهدة معًا.",
         qualityNote: "الجودة مشتركة لكامل جلسة المشاهدة معًا ولا يمكن تغييرها لمشاهد واحد.",
         partyActiveLabel: "المشاهدة معًا",
-        activeLiveCountFormat: "%d مباشر"
+        activeLiveCountFormat: "%d مباشر",
+        personalSubtitlesNote: "تُعرض ترجمات النصوص على جهازك فقط."
     )
 
     static let arabicDownloads = Downloads(

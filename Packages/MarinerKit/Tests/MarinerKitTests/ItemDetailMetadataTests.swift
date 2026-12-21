@@ -189,22 +189,22 @@ struct ItemDetailMetadataTests {
         }
     }
 
-    @Test("credit limits collapse cast beyond 16 and crew beyond 8")
+    @Test("credit limits collapse cast beyond 8 and crew beyond 6")
     func creditLimits() {
-        let cast = (0..<17).map { index in
+        let cast = (0..<10).map { index in
             CastSummary(id: "c\(index)", personId: "p\(index)", name: "Actor \(index)")
         }
-        let crew = (0..<9).map { index in
+        let crew = (0..<8).map { index in
             CrewSummary(id: "cr\(index)", personId: "p\(index)", name: "Crew \(index)", job: "Job")
         }
-        #expect(CreditSectionPolicy.visibleCast(cast, expanded: false).count == 16)
-        #expect(CreditSectionPolicy.visibleCast(cast, expanded: true).count == 17)
-        #expect(CreditSectionPolicy.visibleCrew(crew, expanded: false).count == 8)
-        #expect(CreditSectionPolicy.visibleCrew(crew, expanded: true).count == 9)
-        #expect(!CreditSectionPolicy.showsCastToggle(count: 16))
-        #expect(CreditSectionPolicy.showsCastToggle(count: 17))
-        #expect(!CreditSectionPolicy.showsCrewToggle(count: 8))
-        #expect(CreditSectionPolicy.showsCrewToggle(count: 9))
+        #expect(CreditSectionPolicy.visibleCast(cast, expanded: false).count == 8)
+        #expect(CreditSectionPolicy.visibleCast(cast, expanded: true).count == 10)
+        #expect(CreditSectionPolicy.visibleCrew(crew, expanded: false).count == 6)
+        #expect(CreditSectionPolicy.visibleCrew(crew, expanded: true).count == 8)
+        #expect(!CreditSectionPolicy.showsCastToggle(count: 8))
+        #expect(CreditSectionPolicy.showsCastToggle(count: 9))
+        #expect(!CreditSectionPolicy.showsCrewToggle(count: 6))
+        #expect(CreditSectionPolicy.showsCrewToggle(count: 7))
     }
 
     @Test("detail metadata labels are complete in all six catalogues")

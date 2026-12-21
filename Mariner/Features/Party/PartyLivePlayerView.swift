@@ -12,6 +12,10 @@ struct PartyLivePlayerView: View {
     @Environment(\.marinerLayout) private var layout
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @FocusState private var receivesKeyPresses: Bool
     @State private var model: PartyLivePlayerModel
     @State private var pip = PictureInPictureController()
     @State private var showChat = false
@@ -19,6 +23,10 @@ struct PartyLivePlayerView: View {
     @State private var showLeaveConfirm = false
     @State private var isLeaving = false
     @State private var scrubValue: Double?
+    @State private var bottomChromeHeight: CGFloat = 0
+    @State private var topBarHeight: CGFloat = 0
+
+    private var compactHeight: Bool { verticalSizeClass == .compact }
 
     init(partyId: String, client: MarinerClient) {
         self.partyId = partyId
@@ -43,6 +51,7 @@ struct PartyLivePlayerView: View {
             case let .failed(message):
                 errorOverlay(message: message)
             case .ready:
+                subtitleOverlay
                 if model.isBuffering {
                     bufferingOverlay
                 }
@@ -55,6 +64,12 @@ struct PartyLivePlayerView: View {
         .toolbar(.hidden, for: .navigationBar)
         .toolbar(.hidden, for: .tabBar)
         .statusBarHidden(true)
+        .focusable()
+        .focused($receivesKeyPresses)
+        .onAppear { receivesKeyPresses = true }
+        .onKeyPress(phases: .down) { press in
+            handleKey(press)
+        }
         .task {
             await model.load(viewerId: session.currentSession?.user.id)
         }
@@ -64,6 +79,13 @@ struct PartyLivePlayerView: View {
         }
         .onChange(of: showChat) { _, open in
             model.setChatOpen(open)
+            if !open { receivesKeyPresses = true }
+        }
+        .onChange(of: showSettings) { _, open in
+            if !open { receivesKeyPresses = true }
+        }
+        .onChange(of: showLeaveConfirm) { _, open in
+            if !open { receivesKeyPresses = true }
         }
         .onChange(of: model.authExpired) { _, expired in
             if expired { session.handleUnauthorized(for: client) }
@@ -88,6 +110,18 @@ struct PartyLivePlayerView: View {
             Button(strings.party.cancel, role: .cancel) {}
         } message: {
             Text(strings.party.leaveConfirmBody)
+        }
+    }
+
+    @ViewBuilder
+    private var subtitleOverlay: some View {
+        if let text = model.activeSubtitleText {
+            SubtitleOverlayView(
+                text: text,
+                style: model.subtitleStyle,
+                reservedTop: topBarHeight + MarinerSpacing.sm,
+                reservedBottom: bottomChromeHeight + MarinerSpacing.sm
+            )
         }
     }
 
@@ -217,6 +251,13 @@ struct PartyLivePlayerView: View {
             topBar
                 .padding(.horizontal, layout.density.screenMargin - 4)
                 .padding(.top, MarinerSpacing.md)
+                .onGeometryChange(for: CGFloat.self) { proxy in
+                    proxy.size.height
+                } action: { height in
+                    if abs(topBarHeight - height) > 0.5 {
+                        topBarHeight = height
+                    }
+                }
 
             Spacer(minLength: 0)
 
@@ -275,123 +316,178 @@ struct PartyLivePlayerView: View {
                     .padding(.bottom, MarinerSpacing.sm)
             }
 
-            bottomControls
+            bottomChrome
                 .padding(.horizontal, layout.density.screenMargin)
                 .padding(.bottom, MarinerSpacing.xxl)
+                .onGeometryChange(for: CGFloat.self) { proxy in
+                    proxy.size.height
+                } action: { height in
+                    if abs(bottomChromeHeight - height) > 0.5 {
+                        bottomChromeHeight = height
+                    }
+                }
         }
     }
 
+    /// Skip marker pill and transport controls occupy one measured bottom
+    /// band, so the pill follows Dynamic Type height, never collides with the
+    /// volume/transport row and lets low subtitles reserve the exact space.
+    private var bottomChrome: some View {
+        VStack(spacing: compactHeight ? MarinerSpacing.xs : MarinerSpacing.sm) {
+            if let marker = model.activeSkipMarker, let end = marker.endSeconds {
+                HStack(spacing: 0) {
+                    Spacer(minLength: 0)
+                    SkipMarkerPillButton(marker: marker, fill: panelFill) {
+                        Task { await model.skipMarker(marker) }
+                    }
+                }
+                .id(end)
+            }
+            bottomControls
+        }
+    }
+
+    @ViewBuilder
     private var topBar: some View {
-        HStack(spacing: 10) {
-            Button {
-                showLeaveConfirm = true
-            } label: {
-                Group {
-                    if isLeaving {
-                        ProgressView()
-                            .tint(MarinerPalette.onMedia)
-                    } else {
-                        Image(systemName: "xmark")
-                            .font(MarinerTypography.heading)
+        if typeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: MarinerSpacing.sm) {
+                HStack(spacing: MarinerSpacing.sm) {
+                    leaveButton
+                    Spacer(minLength: 0)
+                    participantCluster
+                    chatButton
+                    settingsButton
+                }
+                topBarLiveTitle
+            }
+        } else {
+            HStack(spacing: MarinerSpacing.sm) {
+                leaveButton
+                topBarLiveTitle
+                Spacer(minLength: 6)
+                participantCluster
+                chatButton
+                settingsButton
+            }
+        }
+    }
+
+    private var leaveButton: some View {
+        Button {
+            showLeaveConfirm = true
+        } label: {
+            Group {
+                if isLeaving {
+                    ProgressView()
+                        .tint(MarinerPalette.onMedia)
+                } else {
+                    PlayerSymbolView(systemName: "xmark", size: 20)
+                        .foregroundStyle(MarinerPalette.onMedia)
+                }
+            }
+            .frame(width: 44, height: 44)
+            .background(Circle().fill(controlFill))
+        }
+        .buttonStyle(.plain)
+        .disabled(isLeaving)
+        .accessibilityLabel(strings.party.leaveParty)
+    }
+
+    private var topBarLiveTitle: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 6) {
+                Text(strings.party.live)
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(MarinerPalette.accent)
+                if model.isSynced {
+                    HStack(spacing: 4) {
+                        Circle()
+                            .fill(MarinerPalette.accent)
+                            .frame(width: 6, height: 6)
+                            .accessibilityHidden(true)
+                        Text(strings.party.synced)
+                            .font(.caption2.weight(.semibold))
                             .foregroundStyle(MarinerPalette.onMedia)
                     }
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(Capsule().fill(controlFill))
+                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel(strings.party.synced)
                 }
+            }
+            Text(model.detail?.itemTitle ?? "")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(MarinerPalette.onMedia)
+                .lineLimit(2)
+                .minimumScaleFactor(typeSize.isAccessibilitySize ? 0.65 : 0.85)
+                .fixedSize(horizontal: false, vertical: true)
+                .multilineTextAlignment(.leading)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var chatButton: some View {
+        Button {
+            showChat = true
+        } label: {
+            PlayerSymbolView(systemName: "bubble.left.and.bubble.right.fill", size: 20)
+                .foregroundStyle(MarinerPalette.onMedia)
                 .frame(width: 44, height: 44)
                 .background(Circle().fill(controlFill))
-            }
-            .disabled(isLeaving)
-            .accessibilityLabel(strings.party.leaveParty)
-
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(strings.party.live)
-                        .font(.caption2.weight(.bold))
-                        .foregroundStyle(MarinerPalette.accent)
-                    if model.isSynced {
-                        HStack(spacing: 4) {
-                            Circle()
-                                .fill(MarinerPalette.accent)
-                                .frame(width: 6, height: 6)
-                                .accessibilityHidden(true)
-                            Text(strings.party.synced)
-                                .font(.caption2.weight(.semibold))
-                                .foregroundStyle(MarinerPalette.onMedia)
-                        }
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(Capsule().fill(controlFill))
-                        .accessibilityElement(children: .combine)
-                        .accessibilityLabel(strings.party.synced)
+                .overlay(alignment: .topTrailing) {
+                    if model.unreadChatCount > 0 {
+                        Text("\(min(model.unreadChatCount, 99))")
+                            .font(MarinerTypography.caption2.weight(.bold))
+                            .foregroundStyle(MarinerPalette.onPrimary)
+                            .padding(.horizontal, 4)
+                            .frame(minWidth: 18, minHeight: 18)
+                            .background(Capsule().fill(MarinerPalette.accent))
+                            .offset(x: 2, y: -2)
+                            .accessibilityHidden(true)
                     }
                 }
-                Text(model.detail?.itemTitle ?? "")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(MarinerPalette.onMedia)
-                    .lineLimit(1)
-            }
-            Spacer(minLength: 6)
-
-            participantCluster
-
-            Button {
-                showChat = true
-            } label: {
-                Image(systemName: "bubble.left.and.bubble.right.fill")
-                    .font(MarinerTypography.bodySemibold)
-                    .foregroundStyle(MarinerPalette.onMedia)
-                    .frame(width: 44, height: 44)
-                    .background(Circle().fill(controlFill))
-                    .overlay(alignment: .topTrailing) {
-                        if model.unreadChatCount > 0 {
-                            Text("\(min(model.unreadChatCount, 99))")
-                                .font(MarinerTypography.caption2.weight(.bold))
-                                .foregroundStyle(MarinerPalette.onPrimary)
-                                .padding(.horizontal, 4)
-                                .frame(minWidth: 18, minHeight: 18)
-                                .background(Capsule().fill(MarinerPalette.accent))
-                                .offset(x: 2, y: -2)
-                                .accessibilityHidden(true)
-                        }
-                    }
-            }
-            .accessibilityLabel(
-                model.unreadChatCount > 0
-                    ? strings.partyChatOpenUnread(model.unreadChatCount)
-                    : strings.party.chatOpen
-            )
-
-            Button {
-                showSettings = true
-            } label: {
-                Image(systemName: "gearshape")
-                    .font(MarinerTypography.bodySemibold)
-                    .foregroundStyle(MarinerPalette.onMedia)
-                    .frame(width: 44, height: 44)
-                    .background(Circle().fill(controlFill))
-            }
-            .accessibilityLabel(strings.player.settings)
         }
+        .buttonStyle(.plain)
+        .accessibilityLabel(
+            model.unreadChatCount > 0
+                ? strings.partyChatOpenUnread(model.unreadChatCount)
+                : strings.party.chatOpen
+        )
+    }
+
+    private var settingsButton: some View {
+        Button {
+            showSettings = true
+        } label: {
+            PlayerSymbolView(systemName: "gearshape", size: 20)
+                .foregroundStyle(MarinerPalette.onMedia)
+                .frame(width: 44, height: 44)
+                .background(Circle().fill(controlFill))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(strings.player.settings)
     }
 
     @ViewBuilder
     private var participantCluster: some View {
         if let detail = model.detail, detail.isLive {
             HStack(spacing: 5) {
-                HStack(spacing: -8) {
-                    ForEach(Array(model.connectedSeats.prefix(4))) { seat in
-                        PartyAvatarView(
-                            name: seat.displayName,
-                            avatarKey: seat.avatarKey,
-                            client: client,
-                            size: 26
-                        )
-                        .overlay(Circle().stroke(MarinerPalette.surfaceContainerLowest, lineWidth: 1.5))
+                if horizontalSizeClass == .regular, !typeSize.isAccessibilitySize {
+                    HStack(spacing: -8) {
+                        ForEach(Array(model.connectedSeats.prefix(4))) { seat in
+                            PartyAvatarView(
+                                name: seat.displayName,
+                                avatarKey: seat.avatarKey,
+                                client: client,
+                                size: 26
+                            )
+                            .overlay(Circle().stroke(MarinerPalette.surfaceContainerLowest, lineWidth: 1.5))
+                        }
                     }
                 }
                 HStack(spacing: 3) {
-                    Image(systemName: "person.2.fill")
-                        .font(.caption2)
-                        .accessibilityHidden(true)
+                    PlayerSymbolView(systemName: "person.2.fill", size: 12)
                     Text("\(model.watchingCount)")
                         .font(.caption.weight(.semibold))
                         .monospacedDigit()
@@ -409,7 +505,17 @@ struct PartyLivePlayerView: View {
     private var bottomControls: some View {
         let total = max(model.duration, 0)
         let current = scrubValue ?? min(max(model.position, 0), total > 0 ? total : max(model.position, 0))
-        return VStack(spacing: 8) {
+        return VStack(spacing: compactHeight ? 4 : 8) {
+            if let manifest = model.trickplay, let scrubValue {
+                TrickplayPreviewView(manifest: manifest, client: client, seconds: scrubValue)
+                    .frame(width: compactHeight ? 96 : 160, height: compactHeight ? 54 : 90)
+                    .clipShape(RoundedRectangle(cornerRadius: MarinerRadius.small, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: MarinerRadius.small, style: .continuous)
+                            .stroke(MarinerPalette.onMedia.opacity(0.3), lineWidth: 1)
+                    )
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
             Slider(
                 value: Binding(
                     get: { scrubValue ?? min(max(model.position, 0), max(total, 1)) },
@@ -442,36 +548,36 @@ struct PartyLivePlayerView: View {
             }
             .foregroundStyle(MarinerPalette.onMedia.opacity(0.85))
 
-            HStack(spacing: 20) {
+            HStack(spacing: MarinerSpacing.sm) {
                 Button {
                     Task { await model.skip(by: -10) }
                 } label: {
-                    Image(systemName: "gobackward.10")
-                        .font(MarinerTypography.iconTitle2)
+                    PlayerSymbolView(systemName: "gobackward.10", size: 24)
                         .foregroundStyle(MarinerPalette.onMedia)
                         .frame(width: 44, height: 44)
                 }
+                .buttonStyle(.plain)
                 .accessibilityLabel(strings.player.goBack10)
 
                 Button {
                     Task { await model.togglePlayback() }
                 } label: {
-                    Image(systemName: model.isPlaying ? "pause.fill" : "play.fill")
-                        .font(MarinerTypography.iconTitle)
+                    PlayerSymbolView(systemName: model.isPlaying ? "pause.fill" : "play.fill", size: 28)
                         .foregroundStyle(MarinerPalette.onMedia)
                         .frame(width: 64, height: 64)
                         .background(Circle().fill(controlFill))
                 }
+                .buttonStyle(.plain)
                 .accessibilityLabel(model.isPlaying ? strings.common.pause : strings.common.play)
 
                 Button {
                     Task { await model.skip(by: 10) }
                 } label: {
-                    Image(systemName: "goforward.10")
-                        .font(MarinerTypography.iconTitle2)
+                    PlayerSymbolView(systemName: "goforward.10", size: 24)
                         .foregroundStyle(MarinerPalette.onMedia)
                         .frame(width: 44, height: 44)
                 }
+                .buttonStyle(.plain)
                 .accessibilityLabel(strings.player.goForward10)
 
                 Spacer(minLength: 0)
@@ -480,19 +586,122 @@ struct PartyLivePlayerView: View {
                     Button {
                         pip.toggle()
                     } label: {
-                        Image(systemName: pip.isActive ? "pip.exit" : "pip.enter")
-                            .font(MarinerTypography.bodySemibold)
+                        PlayerSymbolView(systemName: pip.isActive ? "pip.exit" : "pip.enter", size: 20)
                             .foregroundStyle(MarinerPalette.onMedia)
                             .frame(width: 44, height: 44)
                             .background(Circle().fill(controlFill))
                     }
+                    .buttonStyle(.plain)
                     .accessibilityLabel(strings.player.pictureInPicture)
                 }
                 AirPlayRouteButton()
                     .frame(width: 44, height: 44)
                     .accessibilityLabel(strings.player.airPlay)
             }
+
+            HStack(spacing: 8) {
+                PlayerVolumeControlView(
+                    volumePercent: model.volumePercent,
+                    isMuted: model.isMuted,
+                    fill: controlFill,
+                    onSetVolume: { model.setVolumePercent($0) },
+                    onToggleMute: { model.toggleMute() }
+                )
+                Spacer(minLength: 8)
+                if model.hasCaptionsMenu {
+                    partyCaptionsMenu
+                }
+            }
         }
+    }
+
+    private var partyCaptionsMenu: some View {
+        Menu {
+            if !model.textSubtitleTracks.isEmpty {
+                Section(strings.player.subtitleTextGroup) {
+                    Button {
+                        Task { await model.selectSidecarSubtitle(nil) }
+                    } label: {
+                        menuItemText(strings.player.subtitlesOff, selected: model.selectedSubtitleId == nil)
+                    }
+                    ForEach(model.textSubtitleTracks) { track in
+                        Button {
+                            Task { await model.selectSidecarSubtitle(track.id) }
+                        } label: {
+                            menuItemText(track.label, selected: model.selectedSubtitleId == track.id)
+                        }
+                    }
+                }
+            }
+            if !model.burnableSubtitleTracks.isEmpty {
+                Section(strings.player.subtitleImageGroup) {
+                    ForEach(model.burnableSubtitleTracks) { track in
+                        Button {
+                            Task { await model.selectSharedBurnTrack(track.id) }
+                        } label: {
+                            menuItemText(
+                                track.label,
+                                selected: model.effectiveSharedBurnTrackId == track.id
+                            )
+                        }
+                    }
+                }
+            }
+            if model.sharedBurnTrackId != nil, !model.burnTracker.isClearing {
+                Button {
+                    Task { await model.clearSharedBurn() }
+                } label: {
+                    Text(strings.party.sharedSubtitlesClear)
+                }
+            }
+        } label: {
+            PlayerSymbolView(systemName: "captions.bubble", size: 20)
+                .foregroundStyle(MarinerPalette.onMedia)
+                .frame(width: 44, height: 44)
+                .background(Circle().fill(controlFill))
+        }
+        .accessibilityLabel(strings.player.subtitles)
+    }
+
+    @ViewBuilder
+    private func menuItemText(_ title: String, selected: Bool) -> some View {
+        if selected {
+            Label(title, systemImage: "checkmark")
+        } else {
+            Text(title)
+        }
+    }
+
+    private func handleKey(_ press: KeyPress) -> KeyPress.Result {
+        guard model.phase == .ready, !isLeaving,
+              !showChat, !showSettings, !showLeaveConfirm,
+              let shortcut = PartyPlayerKeyboardMap.shortcut(
+                  for: press.key,
+                  characters: press.characters,
+                  modifiers: press.modifiers
+              )
+        else { return .ignored }
+        switch shortcut {
+        case .togglePlayback:
+            Task { await model.togglePlayback() }
+        case let .seekBackward(seconds):
+            Task { await model.skip(by: -seconds) }
+        case let .seekForward(seconds):
+            Task { await model.skip(by: seconds) }
+        case .volumeUp:
+            model.adjustVolume(by: PartyPlayerKeyboardMap.volumeStepPercent)
+        case .volumeDown:
+            model.adjustVolume(by: -PartyPlayerKeyboardMap.volumeStepPercent)
+        case .toggleMute:
+            model.toggleMute()
+        case .skipMarker:
+            guard let marker = model.activeSkipMarker else { return .ignored }
+            Task { await model.skipMarker(marker) }
+        case .togglePictureInPicture:
+            guard pip.isSupported else { return .ignored }
+            pip.toggle()
+        }
+        return .handled
     }
 
     private var panelFill: Color {

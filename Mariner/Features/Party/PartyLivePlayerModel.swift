@@ -24,20 +24,36 @@ final class PartyLivePlayerModel {
         case failed
     }
 
+    /// Immutable chapter view for one render: sorted markers, active index and
+    /// the item generation that produced them.
+    struct ChapterState: Equatable {
+        let itemID: String
+        let generation: Int
+        let chapters: [MediaMarker]
+        let activeIndex: Int
+    }
+
     let partyId: String
     let client: MarinerClient
 
     private(set) var detail: PartyDetail?
     private(set) var actionError: String?
     private(set) var controlPending = false
-    private(set) var chatSendFailed = false
-    private(set) var chatActivity = PartyChatActivity()
-    private(set) var pendingChatCount = 0
-    private(set) var burnableSubtitleTracks: [SubtitleTrack] = []
-    private(set) var subtitleDiscoveryPhase: SubtitleDiscoveryPhase = .idle
-    private(set) var burnTracker = PartyBurnRequestTracker()
-    private(set) var burnRequestFailed = false
+    var chatSendFailed = false
+    var chatActivity = PartyChatActivity()
+    var pendingChatCount = 0
+    var burnableSubtitleTracks: [SubtitleTrack] = []
+    var subtitleDiscoveryPhase: SubtitleDiscoveryPhase = .idle
+    var burnTracker = PartyBurnRequestTracker()
+    var burnRequestFailed = false
     private(set) var seekHold: PartySeekHold?
+    var markers: MarkersResponse?
+    var trickplay: TrickplayManifest?
+    var volumePercent: Double = 70
+    private(set) var isMuted = false
+    var settings = PlaybackPreferences()
+    var primaryAudioLanguage: String?
+    @ObservationIgnored let subtitleSession = PlayerSubtitleSession()
 
     var isSendingChat: Bool { pendingChatCount > 0 }
     var connectedSeats: [PartySeat] { detail?.connectedSeats ?? [] }
@@ -59,22 +75,62 @@ final class PartyLivePlayerModel {
     var visibleReactions: [PartyReactionBurst] { chatActivity.visibleReactions }
     var sharedTierNames: [String] { detail?.transport?.session?.tierNames ?? [] }
 
+    // Sidecar subtitle state mirrors the solo session controls.
+    var subtitleTracks: [SubtitleTrack] { subtitleSession.tracks }
+    var textSubtitleTracks: [SubtitleTrack] {
+        subtitleSession.tracks.filter { $0.subtitleKind == .text }
+    }
+    var imageSubtitleTracks: [SubtitleTrack] {
+        subtitleSession.tracks.filter { $0.subtitleKind == .image }
+    }
+    var unsupportedSubtitleTracks: [SubtitleTrack] {
+        subtitleSession.tracks.filter { $0.subtitleKind == .unsupported }
+    }
+    var selectedSubtitleId: String? { subtitleSession.selectedSubtitleId }
+    var activeSubtitleText: String? { subtitleSession.activeSubtitleText }
+    var subtitleCueLoadState: SubtitleCueLoadState { subtitleSession.cueLoadState }
+    var subtitleSyncOffset: Double { subtitleSession.syncOffset }
+    var subtitleStyle: SubtitleStyle { subtitleSession.style }
+    var showsForcedWhileOff: Bool { subtitleSession.showsForcedTrackWhileOff }
+    var hasCaptionsMenu: Bool {
+        !textSubtitleTracks.isEmpty || !burnableSubtitleTracks.isEmpty
+    }
+    var effectiveVolumePercent: Double { isMuted ? 0 : volumePercent }
+
+    var chapters: [MediaMarker] { markers?.chapters ?? [] }
+    var chapterState: ChapterState {
+        ChapterState(
+            itemID: detail?.itemId ?? "",
+            generation: generation,
+            chapters: chapters,
+            activeIndex: markers?.activeChapterIndex(at: position) ?? -1
+        )
+    }
+    var activeSkipMarker: MediaMarker? {
+        markers?.activeSkipMarker(at: position)
+    }
+
     @ObservationIgnored let engine: PlaybackEngine
     @ObservationIgnored private let playbackPlayer: AVPlaybackPlayer
-    @ObservationIgnored private let chatOutbox: PartyChatOutbox
+    @ObservationIgnored let chatOutbox: PartyChatOutbox
     @ObservationIgnored private var roomStream: PartyRoomStream?
     @ObservationIgnored private var streamTask: Task<Void, Never>?
     @ObservationIgnored private var streamID: UUID?
     @ObservationIgnored private var viewerId: String?
     @ObservationIgnored private var attachmentTask: Task<Void, Never>?
     @ObservationIgnored private var seekTask: Task<Void, Never>?
-    @ObservationIgnored private var subtitleTask: Task<Void, Never>?
-    @ObservationIgnored private var burnTimeoutTask: Task<Void, Never>?
+    @ObservationIgnored var subtitleTask: Task<Void, Never>?
+    @ObservationIgnored var extrasTask: Task<Void, Never>?
+    @ObservationIgnored var burnTimeoutTask: Task<Void, Never>?
     @ObservationIgnored private var seekHoldTask: Task<Void, Never>?
-    @ObservationIgnored private var chatTimerTasks: [UUID: Task<Void, Never>] = [:]
+    @ObservationIgnored var chatTimerTasks: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored private var pendingControlCount = 0
-    @ObservationIgnored private var generation = 0
-    @ObservationIgnored private var leftParty = false
+    @ObservationIgnored var generation = 0
+    @ObservationIgnored var leftParty = false
+    @ObservationIgnored var extrasPoller = PlayerExtrasPoller()
+    @ObservationIgnored var hasSeenRoomSharedBurn = false
+    @ObservationIgnored var previousRoomSharedBurnTrackId: String?
+    @ObservationIgnored var volumeTouched = false
     @ObservationIgnored private let systemIntegration = PlayerSystemIntegration()
 
     init(partyId: String, client: MarinerClient) {
@@ -92,9 +148,15 @@ final class PartyLivePlayerModel {
         )
         playbackPlayer = player
         self.engine = engine
-        engine.onPresentationChanged = { [weak self] in
-            self?.updateNowPlaying()
+        subtitleSession.onUnauthorized = { [weak self] in
+            self?.engine.markAuthExpired()
         }
+        engine.onPresentationChanged = { [weak self] in
+            guard let self else { return }
+            self.subtitleSession.updatePosition(self.position)
+            self.updateNowPlaying()
+        }
+        applyVolume()
     }
 
     var phase: Phase {
@@ -155,6 +217,7 @@ final class PartyLivePlayerModel {
                 engine.fail(message: strings.party.endedNote)
                 return
             }
+            startExtras(itemId: fetched.itemId)
             startSubtitleDiscovery(itemId: fetched.itemId)
             // Room snapshots must stay authoritative while the initial
             // playlist is still warming up.
@@ -167,6 +230,8 @@ final class PartyLivePlayerModel {
             engine.fail(error)
         }
     }
+
+    // MARK: - Transport
 
     func togglePlayback() async {
         await sendControl(detail?.transport?.playing == true ? .pause : .play)
@@ -190,167 +255,30 @@ final class PartyLivePlayerModel {
         }
     }
 
-    // MARK: - Chat and reactions
+    // MARK: - Local volume and mute
 
-    @discardableResult
-    func sendChat(_ text: String) async -> Bool {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return false }
-        chatSendFailed = false
-        pendingChatCount += 1
-        defer { pendingChatCount -= 1 }
-        do {
-            try await chatOutbox.sendText(text)
-            return true
-        } catch is CancellationError {
-            return false
-        } catch PartyChatOutboxError.cancelled {
-            return false
-        } catch MarinerError.unauthorized {
-            engine.markAuthExpired()
-            return false
-        } catch {
-            guard !Task.isCancelled else { return false }
-            chatSendFailed = true
-            return false
-        }
+    /// Sets local playback volume in percent units. Volume stays on the device
+    /// and never becomes a shared room transport control.
+    func setVolumePercent(_ percent: Double) {
+        let clamped = min(100, max(0, percent.isFinite ? percent : 0))
+        volumeTouched = true
+        volumePercent = clamped
+        isMuted = false
+        applyVolume()
     }
 
-    func sendReaction(_ emoji: String) async {
-        chatSendFailed = false
-        pendingChatCount += 1
-        defer { pendingChatCount -= 1 }
-        do {
-            try await chatOutbox.sendReaction(emoji)
-        } catch is CancellationError {
-        } catch PartyChatOutboxError.cancelled {
-        } catch MarinerError.unauthorized {
-            engine.markAuthExpired()
-        } catch {
-            guard !Task.isCancelled else { return }
-            chatSendFailed = true
-        }
+    func adjustVolume(by delta: Double) {
+        setVolumePercent(volumePercent + delta)
     }
 
-    func setChatOpen(_ open: Bool) {
-        var next = chatActivity
-        next.setOpen(open, messages: detail?.recentChat ?? [])
-        chatActivity = next
+    func toggleMute() {
+        volumeTouched = true
+        isMuted.toggle()
+        applyVolume()
     }
 
-    func dismissToast(id: Int) {
-        var next = chatActivity
-        next.dismissToast(id: id)
-        chatActivity = next
-    }
-
-    // MARK: - Shared subtitles
-
-    func retrySharedSubtitleTracks() {
-        loadSharedSubtitleTracks()
-    }
-
-    func loadSharedSubtitleTracks() {
-        guard let itemId = detail?.itemId, !itemId.isEmpty else { return }
-        startSubtitleDiscovery(itemId: itemId)
-    }
-
-    func selectSharedBurnTrack(_ trackID: String) async {
-        guard let itemId = detail?.itemId,
-              PartySharedSubtitles.contains(
-                  trackID: trackID,
-                  in: burnableSubtitleTracks,
-                  itemID: itemId
-              ),
-              burnTracker.shouldSendSelect(trackID, currentSharedTrackId: sharedBurnTrackId)
-        else { return }
-        await requestSharedBurn(trackId: trackID)
-    }
-
-    func clearSharedBurn() async {
-        guard burnTracker.shouldSendClear(currentSharedTrackId: sharedBurnTrackId) else { return }
-        await requestSharedBurn(trackId: nil)
-    }
-
-    private func startSubtitleDiscovery(itemId: String) {
-        subtitleTask?.cancel()
-        subtitleDiscoveryPhase = .loading
-        let generation = generation
-        subtitleTask = Task { [weak self] in
-            guard let self else { return }
-            do {
-                let tracks = try await self.client.subtitles(itemId: itemId)
-                guard !Task.isCancelled,
-                      self.generation == generation,
-                      self.detail?.itemId == itemId,
-                      !self.leftParty
-                else { return }
-                self.burnableSubtitleTracks = PartySharedSubtitles.burnableTracks(
-                    from: tracks,
-                    itemID: itemId
-                )
-                self.subtitleDiscoveryPhase = .loaded
-            } catch is CancellationError {
-            } catch MarinerError.unauthorized {
-                guard !Task.isCancelled, self.generation == generation else { return }
-                self.subtitleDiscoveryPhase = .failed
-                self.engine.markAuthExpired()
-            } catch {
-                guard !Task.isCancelled,
-                      self.generation == generation,
-                      self.detail?.itemId == itemId,
-                      !self.leftParty
-                else { return }
-                self.subtitleDiscoveryPhase = .failed
-            }
-        }
-    }
-
-    private func requestSharedBurn(trackId: String?) async {
-        let target = trackId?.trimmedNonEmpty
-        var next = burnTracker
-        next.begin(select: target)
-        guard let pending = next.pending else { return }
-        burnTracker = next
-        burnRequestFailed = false
-        scheduleBurnTimeout(for: pending)
-        let sent = await sendControl(.setSubtitle(trackId: target))
-        guard !sent else { return }
-        var current = burnTracker
-        if current.pending == pending {
-            current.fail()
-            burnTracker = current
-            burnTimeoutTask?.cancel()
-            burnTimeoutTask = nil
-            if !leftParty && !engine.isTornDown {
-                burnRequestFailed = true
-            }
-        }
-    }
-
-    private func scheduleBurnTimeout(for pending: PartyBurnRequestTracker.Pending) {
-        burnTimeoutTask?.cancel()
-        burnTimeoutTask = Task { [weak self] in
-            do {
-                try await Task.sleep(for: .seconds(5))
-            } catch {
-                return
-            }
-            guard let self, !Task.isCancelled, self.burnTracker.pending == pending else { return }
-            var next = self.burnTracker
-            next.expire(pending)
-            self.burnTracker = next
-            self.burnTimeoutTask = nil
-        }
-    }
-
-    private func observeSharedBurn(_ sharedTrackId: String?) {
-        var next = burnTracker
-        guard next.observe(sharedTrackId: sharedTrackId) else { return }
-        burnTracker = next
-        burnTimeoutTask?.cancel()
-        burnTimeoutTask = nil
-        burnRequestFailed = false
+    func applyVolume() {
+        playbackPlayer.setVolume(Float((isMuted ? 0 : volumePercent) / 100))
     }
 
     // MARK: - Teardown
@@ -383,11 +311,11 @@ final class PartyLivePlayerModel {
         )
     }
 
-    private func isCurrent(_ generation: Int) -> Bool {
+    func isCurrent(_ generation: Int) -> Bool {
         self.generation == generation && !Task.isCancelled && !engine.isTornDown
     }
 
-    private func currentTime() -> TimeInterval {
+    func currentTime() -> TimeInterval {
         Date().timeIntervalSinceReferenceDate
     }
 
@@ -399,9 +327,20 @@ final class PartyLivePlayerModel {
         burnRequestFailed = false
         seekHold = nil
         chatSendFailed = false
+        subtitleSession.reset(itemID: nil)
+        markers = nil
+        trickplay = nil
+        settings = PlaybackPreferences()
+        primaryAudioLanguage = nil
+        volumePercent = Double(settings.defaultVolume)
+        isMuted = false
+        volumeTouched = false
+        applyVolume()
+        hasSeenRoomSharedBurn = false
+        previousRoomSharedBurnTrackId = nil
     }
 
-    private func stopStream() {
+    func stopStream() {
         generation += 1
         streamID = nil
         attachmentTask?.cancel()
@@ -414,6 +353,9 @@ final class PartyLivePlayerModel {
         roomStream = nil
         subtitleTask?.cancel()
         subtitleTask = nil
+        extrasTask?.cancel()
+        extrasTask = nil
+        extrasPoller.cancel()
         burnTimeoutTask?.cancel()
         burnTimeoutTask = nil
         seekHoldTask?.cancel()
@@ -564,41 +506,6 @@ final class PartyLivePlayerModel {
         }
     }
 
-    private func receiveChat(_ message: PartyChatMessage) -> PartyChatActivityChange {
-        var next = chatActivity
-        let change = next.receive(message, now: currentTime())
-        chatActivity = next
-        return change
-    }
-
-    private func handleChatActivity(_ change: PartyChatActivityChange) {
-        guard change.isNew else { return }
-        if change.toast != nil {
-            scheduleChatPrune(after: PartyChatPolicy.toastDurationSeconds)
-        }
-        if change.reaction != nil {
-            scheduleChatPrune(after: PartyChatPolicy.reactionVisibleSeconds)
-        }
-    }
-
-    private func scheduleChatPrune(after delay: TimeInterval) {
-        let id = UUID()
-        let task = Task { [weak self] in
-            do {
-                try await Task.sleep(for: .seconds(delay))
-            } catch {
-                return
-            }
-            guard let self, !Task.isCancelled else { return }
-            var next = self.chatActivity
-            if next.prune(now: self.currentTime()) {
-                self.chatActivity = next
-            }
-            self.chatTimerTasks.removeValue(forKey: id)
-        }
-        chatTimerTasks[id] = task
-    }
-
     private func sync(_ transport: PartyTransport) {
         seekTask?.cancel()
         let directive = PartyTransportSyncPlanner.directive(
@@ -679,7 +586,7 @@ final class PartyLivePlayerModel {
     }
 
     @discardableResult
-    private func sendControl(_ action: PartyControlAction) async -> Bool {
+    func sendControl(_ action: PartyControlAction) async -> Bool {
         let generation = generation
         guard isCurrent(generation), engine.phase != .ended else { return false }
         pendingControlCount += 1

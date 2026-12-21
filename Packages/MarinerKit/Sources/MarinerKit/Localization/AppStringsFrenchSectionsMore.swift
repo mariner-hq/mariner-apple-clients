@@ -81,7 +81,8 @@ extension AppStrings {
         speedNote: "La vitesse de lecture reste normale pour tout le monde pendant une séance.",
         qualityNote: "La qualité est partagée par toute la séance et ne peut pas être modifiée pour un seul spectateur.",
         partyActiveLabel: "Regarder ensemble",
-        activeLiveCountFormat: "%d en direct"
+        activeLiveCountFormat: "%d en direct",
+        personalSubtitlesNote: "Les sous-titres texte ne s'affichent que sur votre appareil."
     )
 
     static let frenchDownloads = Downloads(

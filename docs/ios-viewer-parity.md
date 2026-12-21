@@ -372,6 +372,40 @@ actions), G14 (original-file export on iOS).
   intended behavior and contract shape, but it does not replace real-device,
   real-server, visual, contrast or VoiceOver review.
 
+## Post-audit iOS updates
+
+The v1 iOS scope after this baseline audit keeps party mode and UI polish,
+while HDR/10-bit (G5), solo volume/mute and keyboard shortcuts (G7),
+preference write-back/persistence (G9), guest share and first-run registration
+(G13), and direct-stream remux (G11) remain deferred post-v1.
+
+- G6: `PartyLivePlayerView`, `PartyLivePlayerModel` and the split
+  `PartySettingsSheet` now add local volume/mute, an accessible captions menu
+  with sidecar text track selection, WebVTT overlay, sync and style, a skip
+  marker pill driven by item markers, embedded chapters, trickplay scrub
+  previews, shared settings components extracted from solo playback, and a
+  pure iPad hardware-keyboard map for transport, volume, mute, skip and PiP.
+  Quality and speed stay honest read-only party notes; shared image burn-in
+  still goes only through the server `set_subtitle` control. Fullscreen
+  remains substituted by the full-bleed player. Low and high subtitle cues
+  reserve measured top and bottom chrome, the skip pill shares the measured
+  bottom control band, fixed-size control glyphs stay inside 44pt targets at
+  accessibility sizes, and subtitle style options wrap adaptively for
+  localized labels.
+- G15: item detail genres and show/season genre rows are tappable links to
+  `AppRoute.genre`; episode detail carries a back-to-season link via its
+  season id and number; `CreditSectionPolicy` collapses cast beyond 8 and crew
+  beyond 6 with Kit tests updated. Trailers remain a link list rather than a
+  single primary button.
+- G16: continue-watching and up-next wide Home cards expose a separate
+  accessible Play action while the card still opens detail; the featured rail
+  heading switches to "More to discover" when a featured entry is promoted to
+  the spotlight.
+- G17: `PartyLobbyView` auto-enters the live player once when a member's lobby
+  flips live (including joining a live room), guarded against cold live
+  arrivals and repeat pushes; the explicit "Back to watching" button remains
+  for cold arrivals.
+
 ## Maintenance
 
 When the web viewer version or iOS surface changes, update the affected

@@ -81,7 +81,8 @@ extension AppStrings {
         speedNote: "Playback speed stays at normal speed for everyone in a watch party.",
         qualityNote: "Quality is shared for the whole watch party and cannot be changed for one viewer.",
         partyActiveLabel: "Watch together",
-        activeLiveCountFormat: "%d live"
+        activeLiveCountFormat: "%d live",
+        personalSubtitlesNote: "Text subtitles are shown only on your device."
     )
 
     static let englishDownloads = Downloads(

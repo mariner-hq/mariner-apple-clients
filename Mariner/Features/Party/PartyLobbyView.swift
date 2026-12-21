@@ -27,6 +27,27 @@ enum PartyLobbyPresentation: Equatable {
     }
 }
 
+/// Pure navigation guard for entering a live party from the lobby. Mirrors the
+/// WebUI: a cold arrival at an already-live room stays on the lobby, while a
+/// member's lobby flipping live (or joining a live room) enters the player
+/// once per room transition.
+struct PartyLobbyLiveEntry: Equatable {
+    private(set) var partyId: String?
+    private(set) var arrivalLiveMember = false
+    private(set) var navigated = false
+
+    mutating func evaluate(partyId: String, isMember: Bool, isLive: Bool) -> Bool {
+        if self.partyId != partyId {
+            self.partyId = partyId
+            arrivalLiveMember = isMember && isLive
+            navigated = false
+        }
+        guard !navigated, !arrivalLiveMember, isMember, isLive else { return false }
+        navigated = true
+        return true
+    }
+}
+
 /// Watch-party lobby: seat stack, ready gate, start/join/leave actions and a
 /// light poll so seat presence and the live transition stay fresh.
 struct PartyLobbyView: View {
@@ -39,6 +60,8 @@ struct PartyLobbyView: View {
     @State private var showJoinLiveConfirm = false
     @State private var lastItemId: String?
     @State private var membershipLost = false
+    @State private var liveEntry = PartyLobbyLiveEntry()
+    @State private var showsLivePlayer = false
 
     private var presentation: PartyLobbyPresentation {
         PartyLobbyPresentation(
@@ -107,6 +130,12 @@ struct PartyLobbyView: View {
         .onChange(of: store.authExpired) { _, expired in
             if expired { session.handleUnauthorized(for: client) }
         }
+        .onChange(of: liveEntryTrigger, initial: true) { _, _ in
+            handleLiveEntry()
+        }
+        .navigationDestination(isPresented: $showsLivePlayer) {
+            PartyLivePlayerView(partyId: partyId, client: client)
+        }
         .onDisappear {
             store.stopStream()
         }
@@ -129,6 +158,38 @@ struct PartyLobbyView: View {
                     }
                 }
             )
+        }
+    }
+
+    private struct LiveEntryTrigger: Equatable {
+        let partyId: String?
+        let isMember: Bool
+        let isLive: Bool
+        let hasViewer: Bool
+    }
+
+    private var liveEntryTrigger: LiveEntryTrigger {
+        let detail = store.detail
+        let viewerId = myUserId
+        return LiveEntryTrigger(
+            partyId: detail?.id,
+            isMember: detail.map { $0.seat(for: viewerId) != nil } ?? false,
+            isLive: detail?.isLive ?? false,
+            hasViewer: !viewerId.isEmpty
+        )
+    }
+
+    private func handleLiveEntry() {
+        guard let detail = store.detail, !myUserId.isEmpty else { return }
+        var policy = liveEntry
+        let shouldEnter = policy.evaluate(
+            partyId: detail.id,
+            isMember: detail.seat(for: myUserId) != nil,
+            isLive: detail.isLive
+        )
+        liveEntry = policy
+        if shouldEnter {
+            showsLivePlayer = true
         }
     }
 

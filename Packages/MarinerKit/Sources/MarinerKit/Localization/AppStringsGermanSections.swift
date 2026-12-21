@@ -90,7 +90,8 @@ extension AppStrings {
         roomHostOneFormat: "%@ · 1 Zuschauer",
         roomHostTwoFormat: "%@ · 2 Zuschauer",
         roomHostFewFormat: "%@ · %d Zuschauer",
-        roomHostHundredFormat: "%@ · %d Zuschauer"
+        roomHostHundredFormat: "%@ · %d Zuschauer",
+        moreToDiscover: "Mehr zu entdecken"
     )
 
     static let germanLibraries = Libraries(
@@ -267,7 +268,10 @@ extension AppStrings {
         customized: "Angepasst",
         showMore: "Mehr anzeigen",
         showLess: "Weniger anzeigen",
-        openPersonFormat: "%@ ansehen"
+        openPersonFormat: "%@ ansehen",
+        openGenreFormat: "%@ durchsuchen",
+        backToSeasonFormat: "Zurück zu Staffel %d",
+        backToSeason: "Zurück zur Staffel"
     )
 
     static let germanMore = More(

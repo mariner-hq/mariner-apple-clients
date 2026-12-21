@@ -90,7 +90,8 @@ extension AppStrings {
         roomHostOneFormat: "%@ · مشاهد واحد",
         roomHostTwoFormat: "%@ · مشاهدان",
         roomHostFewFormat: "%@ · %d مشاهدين",
-        roomHostHundredFormat: "%@ · %d مشاهد"
+        roomHostHundredFormat: "%@ · %d مشاهد",
+        moreToDiscover: "المزيد للاكتشاف"
     )
 
     static let arabicLibraries = Libraries(
@@ -267,7 +268,10 @@ extension AppStrings {
         customized: "مخصص",
         showMore: "عرض المزيد",
         showLess: "عرض أقل",
-        openPersonFormat: "عرض %@"
+        openPersonFormat: "عرض %@",
+        openGenreFormat: "تصفّح %@",
+        backToSeasonFormat: "العودة إلى الموسم %d",
+        backToSeason: "العودة إلى الموسم"
     )
 
     static let arabicMore = More(
