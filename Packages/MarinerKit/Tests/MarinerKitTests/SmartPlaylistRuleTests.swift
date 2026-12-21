@@ -383,6 +383,50 @@ struct SmartPlaylistRuleModelTests {
         #expect(SmartPlaylistRuleSummary.summary(rules: .string("x"), strings: .german) == AppStrings.german.collections.ruleUnsupported)
     }
 
+    @Test("deep and wide valid rule trees summarize without overflowing the stack")
+    func deepAndWideSummary() throws {
+        let clause = try #require(
+            SmartPlaylistRuleClause(
+                field: .title,
+                filterOperator: .contains,
+                value: .text("Blue")
+            ).jsonValue
+        )
+        var deep = clause
+        for _ in 0..<SmartPlaylistDraft.maximumFilterDepth {
+            deep = .object([
+                "kind": .string("group"),
+                "conjunction": .string("and"),
+                "children": .array([deep]),
+            ])
+        }
+        #expect(SmartPlaylistRuleSummary.summary(rules: deep, strings: .english) == "Title contains Blue")
+
+        let listClause = try #require(
+            SmartPlaylistRuleClause(
+                field: .genre,
+                filterOperator: .inList,
+                value: .textList(["g1", "g2"])
+            ).jsonValue
+        )
+        let wide = JSONValue.object([
+            "kind": .string("group"),
+            "conjunction": .string("or"),
+            "children": .array(Array(repeating: listClause, count: BrowseFilterLimits.maxChildren)),
+        ])
+        let expected = Array(
+            repeating: "Genre is any of Adventure, Drama",
+            count: BrowseFilterLimits.maxChildren
+        ).joined(separator: " or ")
+        #expect(
+            SmartPlaylistRuleSummary.summary(
+                rules: wide,
+                strings: .english,
+                lookups: .init(genreNames: ["g1": "Adventure", "g2": "Drama"])
+            ) == expected
+        )
+    }
+
     @Test("person ids are collected from nested clauses once in order")
     func personIDs() throws {
         let rules = try jsonValue("""
