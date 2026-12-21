@@ -13,7 +13,7 @@ struct MacLibraryNavigationPolicyTests {
     func destinationSets() {
         #expect(
             MacLibraryNavigationPolicy.primaryDestinations(for: .full)
-                == [.home, .libraries, .movies, .tv, .favorites, .collections, .downloads]
+                == [.home, .libraries, .movies, .tv, .favorites, .collections, .downloads, .parties]
         )
         #expect(
             MacLibraryNavigationPolicy.primaryDestinations(for: .simple)
@@ -37,7 +37,7 @@ struct MacLibraryNavigationPolicyTests {
         )
         #expect(
             MacLibraryNavigationPolicy.allowedDestinations(for: .full)
-                == [.home, .libraries, .movies, .tv, .favorites, .collections, .downloads, .account]
+                == [.home, .libraries, .movies, .tv, .favorites, .collections, .downloads, .parties, .account]
         )
         #expect(
             MacLibraryNavigationPolicy.allowedDestinations(for: .kid)
@@ -63,6 +63,7 @@ struct MacLibraryNavigationPolicyTests {
                 .favorites: strings.favorites.title,
                 .downloads: strings.downloads.title,
                 .collections: strings.collections.title,
+                .parties: strings.party.title,
                 .account: strings.tabs.account,
             ]
             for destination in MacLibraryDestination.allCases {
@@ -130,6 +131,13 @@ struct MacLibraryNavigationPolicyTests {
         #expect(state.selection == .downloads)
         state.normalize(for: MacLibraryNavigationPolicy.allowedDestinations(for: .full))
         #expect(state.selection == .downloads)
+
+        state.select(.parties)
+        state.normalize(for: MacLibraryNavigationPolicy.allowedDestinations(for: .kid))
+        #expect(state.selection == .home)
+        state.select(.parties)
+        state.normalize(for: MacLibraryNavigationPolicy.allowedDestinations(for: .full))
+        #expect(state.selection == .parties)
     }
 
     @Test("media targets convert from entries, items, shows and libraries")

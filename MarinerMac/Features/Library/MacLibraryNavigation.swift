@@ -9,6 +9,7 @@ enum MacLibraryDestination: String, CaseIterable, Hashable, Sendable, Identifiab
     case favorites
     case collections
     case downloads
+    case parties
     case account
 
     var id: String { rawValue }
@@ -16,9 +17,10 @@ enum MacLibraryDestination: String, CaseIterable, Hashable, Sendable, Identifiab
 
 /// Pure sidebar policy: which destinations each navigation set exposes and
 /// how each one is named. Full navigation mirrors the complete library
-/// surfaces including Downloads; simple and kid profiles keep Home, Libraries,
-/// Favorites and the always-present Account footer, exposing Downloads only
-/// when the store has validated local copies for offline access.
+/// surfaces including Downloads and Watch parties; simple and kid profiles
+/// keep Home, Libraries, Favorites and the always-present Account footer,
+/// exposing Downloads only when the store has validated local copies for
+/// offline access.
 enum MacLibraryNavigationPolicy {
     static func primaryDestinations(
         for navSet: MarinerNavSet,
@@ -26,7 +28,7 @@ enum MacLibraryNavigationPolicy {
     ) -> [MacLibraryDestination] {
         switch navSet {
         case .full:
-            [.home, .libraries, .movies, .tv, .favorites, .collections, .downloads]
+            [.home, .libraries, .movies, .tv, .favorites, .collections, .downloads, .parties]
         case .simple, .kid:
             hasLocalDownloads
                 ? [.home, .libraries, .favorites, .downloads]
@@ -50,6 +52,7 @@ enum MacLibraryNavigationPolicy {
         case .favorites: strings.favorites.title
         case .downloads: strings.downloads.title
         case .collections: strings.collections.title
+        case .parties: strings.party.title
         case .account: strings.tabs.account
         }
     }
@@ -63,6 +66,7 @@ enum MacLibraryNavigationPolicy {
         case .favorites: "heart"
         case .downloads: "arrow.down.circle"
         case .collections: "rectangle.stack.fill"
+        case .parties: "party.popper"
         case .account: "person.crop.circle"
         }
     }

@@ -9,7 +9,10 @@ struct MacHomeView: View {
     @MarinerStrings private var strings
     let store: HomeStore
     let session: SessionStore.Session
+    let isVisible: Bool
+    let fullNavigation: Bool
     let onOpen: (MacMediaTarget) -> Void
+    @Environment(PartyDiscoveryStore.self) private var partyDiscovery: PartyDiscoveryStore?
     @Environment(\.marinerLayout) private var layout
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.marinerShowsRatingText) private var showsRating
@@ -18,11 +21,28 @@ struct MacHomeView: View {
     init(
         store: HomeStore,
         session: SessionStore.Session,
+        isVisible: Bool = true,
+        fullNavigation: Bool = false,
         onOpen: @escaping (MacMediaTarget) -> Void
     ) {
         self.store = store
         self.session = session
+        self.isVisible = isVisible
+        self.fullNavigation = fullNavigation
         self.onOpen = onOpen
+    }
+
+    private var pollsPartyDiscovery: Bool {
+        guard let partyDiscovery else { return false }
+        return PartyDiscoveryPolicy.homePolling(
+            isVisible: isVisible,
+            selectedTab: 0,
+            sceneActive: true,
+            fullNavigation: fullNavigation,
+            showsSpotlight: layout.hero.showsSpotlight,
+            authExpired: partyDiscovery.authExpired,
+            sheetPresented: false
+        )
     }
 
     var body: some View {
@@ -44,6 +64,10 @@ struct MacHomeView: View {
             .background(MarinerPalette.background)
         }
         .background(MarinerPalette.background.ignoresSafeArea())
+        .task(id: pollsPartyDiscovery) {
+            guard pollsPartyDiscovery, let partyDiscovery else { return }
+            await partyDiscovery.monitor(client: session.client)
+        }
     }
 
     @ViewBuilder
@@ -77,9 +101,10 @@ struct MacHomeView: View {
         metrics: MacHomeLayoutMetrics
     ) -> some View {
         let effectiveShowsRating = showsRating && session.user.profile.kind != "kid"
+        let now = Date()
         let snapshot = MacHomeFeedSnapshot(
             feed: feed,
-            date: Date(),
+            date: now,
             strings: strings,
             locale: locale,
             showsRating: effectiveShowsRating,
@@ -87,9 +112,11 @@ struct MacHomeView: View {
         )
         return MacHomeLoadedContent(
             snapshot: snapshot,
+            togetherSelection: feed.videoFeed.spotlight(at: now),
             refreshError: refreshError,
             client: session.client,
             metrics: metrics,
+            fullNavigation: fullNavigation,
             onOpen: onOpen,
             retry: retry
         )
@@ -103,9 +130,11 @@ struct MacHomeView: View {
 struct MacHomeLoadedContent: View {
     @MarinerStrings private var strings
     let snapshot: MacHomeFeedSnapshot
+    let togetherSelection: HomeSpotlight
     let refreshError: String?
     let client: MarinerClient
     let metrics: MacHomeLayoutMetrics
+    let fullNavigation: Bool
     let onOpen: (MacMediaTarget) -> Void
     let retry: () -> Void
 
@@ -122,6 +151,11 @@ struct MacHomeLoadedContent: View {
                     onOpen: onOpen
                 )
             }
+            MacPartyHomeTogetherView(
+                selection: togetherSelection,
+                client: client,
+                fullNavigation: fullNavigation
+            )
             if let emptyState = snapshot.emptyState {
                 MacHomeMessageStateView(
                     title: emptyState.title(in: strings),
