@@ -98,6 +98,7 @@ struct MacRootView: View {
             .id(active.id)
             .environment(\.macPlay, play)
             .environment(\.macPlayOffline, playOffline)
+            .environment(\.macPlayerPresented, playerRoute.presentation != nil)
     }
 }
 

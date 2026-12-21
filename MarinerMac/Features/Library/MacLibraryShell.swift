@@ -1,3 +1,4 @@
+import AppKit
 import MarinerKit
 import SwiftUI
 
@@ -13,11 +14,13 @@ struct MacLibraryShell: View {
     @Environment(LanguageStore.self) private var language
     @Environment(\.macPlay) private var inheritedPlay
     @Environment(\.macPlayOffline) private var inheritedPlayOffline
+    @Environment(\.macPlayerPresented) private var macPlayerPresented
     @MarinerStrings private var strings
     @State private var home = HomeStore()
     @State private var activity = ActivityStore()
     @State private var search = MacSearchState()
     @State private var navigation = MacLibraryNavigationState()
+    @State private var onboarding = MacOnboardingModel()
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
     @State private var refreshRevision: UInt64 = 0
     @State private var isSearchPresented = false
@@ -25,6 +28,7 @@ struct MacLibraryShell: View {
     @State private var downloadRequest: MacDownloadRequest?
     @State private var partyDiscovery: PartyDiscoveryStore
     @State private var partyRoute: MacPartyRoute
+    @State private var activeSheetCount = 0
 
     init(session: SessionStore.Session, partyRoute: MacPartyRoute? = nil) {
         self.session = session
@@ -119,6 +123,61 @@ struct MacLibraryShell: View {
         return []
     }
 
+    private var commandAvailability: MacCommandAvailability {
+        let hasActiveSheet = activeSheetCount > 0
+            || isSearchPresented
+            || downloadRequest != nil
+            || onboarding.presentation != nil
+        return MacCommandAvailability(
+            isSignedIn: sessionStore.isCurrent(session.client),
+            isPlayerPresented: macPlayerPresented
+                || MacPartyPresentationPolicy.blocksSoloPlayback(route: partyRoute),
+            hasActiveSheet: hasActiveSheet
+        )
+    }
+
+    private var commandActions: MacLibraryCommandActions? {
+        guard commandAvailability.allowsLibraryCommands else { return nil }
+        let allowed = Set(allowedDestinations)
+        return MacLibraryCommandActions(
+            availableDestinations: allowed,
+            selectDestination: { destination in
+                guard allowed.contains(destination),
+                      !macPlayerPresented,
+                      !MacWindowSheetProbe.hasAttachedSheet,
+                      sessionStore.isCurrent(session.client)
+                else { return }
+                navigation.select(destination)
+            },
+            openSearch: presentSearch,
+            refresh: {
+                guard !macPlayerPresented,
+                      !MacWindowSheetProbe.hasAttachedSheet,
+                      sessionStore.isCurrent(session.client)
+                else { return }
+                refreshActiveSurface()
+            },
+            openTour: {
+                guard !macPlayerPresented,
+                      !MacWindowSheetProbe.hasAttachedSheet,
+                      sessionStore.isCurrent(session.client)
+                else { return }
+                onboarding.presentReplay()
+            }
+        )
+    }
+
+    private var onboardingSheetBinding: Binding<MacOnboardingPresentation?> {
+        Binding(
+            get: { onboarding.presentation },
+            set: { next in
+                if next == nil {
+                    onboarding.dismissPresented()
+                }
+            }
+        )
+    }
+
     var body: some View {
         ZStack {
             shellWithDownloads
@@ -126,6 +185,8 @@ struct MacLibraryShell: View {
                 .allowsHitTesting(livePartyId == nil)
                 .opacity(livePartyId == nil ? 1 : 0)
                 .accessibilityHidden(livePartyId != nil)
+                .environment(\.macDownload, macDownloadHandler)
+                .focusedSceneValue(\.macLibraryCommands, commandActions)
             if let livePartyId {
                 MacPartyLivePlayerView(
                     partyId: livePartyId,
@@ -188,6 +249,18 @@ struct MacLibraryShell: View {
         .task(id: navSet) {
             await prepareDownloads(for: navSet)
         }
+        .task(id: session.id) {
+            await onboarding.loadIfNeeded(session: session, sessionStore: sessionStore)
+        }
+        .onChange(of: onboarding.authExpired) { _, expired in
+            if expired { handleUnauthorized() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.willBeginSheetNotification)) { _ in
+            activeSheetCount += 1
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didEndSheetNotification)) { _ in
+            activeSheetCount = max(0, activeSheetCount - 1)
+        }
         .onReceive(NotificationCenter.default.publisher(for: .homeFeedDidChange)) { _ in
             Task {
                 await MacLibraryHomeFeed.refresh(
@@ -244,6 +317,14 @@ struct MacLibraryShell: View {
         }
         .sheet(item: $downloadRequest) { request in
             downloadOptionsSheet(for: request)
+        }
+        .sheet(item: onboardingSheetBinding) { mode in
+            MacOnboardingSheet(
+                mode: mode,
+                model: onboarding,
+                session: session
+            )
+            .environment(sessionStore)
         }
     }
 
@@ -378,14 +459,13 @@ struct MacLibraryShell: View {
 
     private var searchToolbarButton: some View {
         Button {
-            isSearchPresented = true
+            presentSearch()
         } label: {
             Label(strings.more.search, systemImage: "magnifyingglass")
                 .labelStyle(.iconOnly)
                 .frame(minWidth: 44, minHeight: 44, alignment: .center)
                 .contentShape(Rectangle())
         }
-        .keyboardShortcut("k", modifiers: .command)
         .accessibilityLabel(strings.more.search)
         .help(strings.more.search)
     }
@@ -399,7 +479,6 @@ struct MacLibraryShell: View {
                 .frame(minWidth: 44, minHeight: 44, alignment: .center)
                 .contentShape(Rectangle())
         }
-        .keyboardShortcut("r", modifiers: .command)
         .accessibilityLabel(strings.common.tryAgain)
         .help(strings.common.tryAgain)
     }
@@ -476,6 +555,16 @@ struct MacLibraryShell: View {
         pendingSearchTarget = nil
         guard MacDiscoveryPolicy.allows(target, for: navSet) else { return }
         open(target)
+    }
+
+    private func presentSearch() {
+        guard !macPlayerPresented,
+              !MacWindowSheetProbe.hasAttachedSheet,
+              sessionStore.isCurrent(session.client),
+              !isSearchPresented,
+              downloadRequest == nil
+        else { return }
+        isSearchPresented = true
     }
 
     private func refreshActiveSurface() {
