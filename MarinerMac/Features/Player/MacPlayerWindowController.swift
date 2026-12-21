@@ -102,6 +102,18 @@ final class MacPlayerWindowController {
         window.toggleFullScreen(nil)
     }
 
+    /// Escape exits native full screen before it can close the player.
+    /// Returns true when this controller consumed it for the full-screen exit.
+    @discardableResult
+    func exitFullScreenForEscape() -> Bool {
+        guard !finished, let window,
+              isFullScreen || window.styleMask.contains(.fullScreen),
+              fullScreenAvailable
+        else { return false }
+        toggleFullScreen()
+        return true
+    }
+
     /// Ends controller activity, exits full screen only when this player
     /// entered it, restores the shell window chrome and returns focus to the
     /// previously focused responder.
@@ -272,14 +284,24 @@ final class MacPlayerWindowController {
               event.window === window,
               window.attachedSheet == nil
         else { return event }
-        if window.firstResponder is NSTextView { return event }
+        if window.firstResponder is NSTextView || window.firstResponder is NSTextField {
+            return event
+        }
         guard let action = MacPlayerKeyboardMap.action(
             keyCode: event.keyCode,
             characters: event.charactersIgnoringModifiers,
             modifiers: event.modifierFlags
         ) else { return event }
-        if event.isARepeat,
-           action == .togglePlayback || action == .close || action == .toggleFullScreen {
+        if event.isARepeat {
+            switch action {
+            case .togglePlayback, .close, .toggleFullScreen,
+                 .toggleMute, .togglePictureInPicture, .skipMarker:
+                return nil
+            default:
+                break
+            }
+        }
+        if action == .close, exitFullScreenForEscape() {
             return nil
         }
         keyHandler?(action)

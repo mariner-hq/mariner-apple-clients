@@ -49,6 +49,7 @@ struct MacPlayerView: View {
                     model: model,
                     client: session.client,
                     onClose: close,
+                    onExitCommand: handleEscapeCommand,
                     isFullScreen: windowController.isFullScreen,
                     canShowFullScreen: windowController.fullScreenAvailable,
                     onToggleFullScreen: { windowController.toggleFullScreen() },
@@ -90,7 +91,7 @@ struct MacPlayerView: View {
             }
             model.phaseDidChange(phase)
         }
-        .onExitCommand(perform: close)
+        .onExitCommand(perform: handleEscapeCommand)
     }
 
     private func startPlayback() async {
@@ -133,7 +134,7 @@ struct MacPlayerView: View {
             _ = model.finishSession()
             onClose()
         }
-        windowController.installKeyMonitor { [model, windowController, onClose] action in
+        windowController.installKeyMonitor { [model, pictureInPicture, windowController, onClose] action in
             switch action {
             case .togglePlayback:
                 model.togglePlayback()
@@ -145,6 +146,15 @@ struct MacPlayerView: View {
                 model.adjustVolume(by: MacPlayerKeyboardMap.volumeStepPercent)
             case .volumeDown:
                 model.adjustVolume(by: -MacPlayerKeyboardMap.volumeStepPercent)
+            case .toggleMute:
+                model.toggleMute()
+            case .togglePictureInPicture:
+                guard pictureInPicture.isAvailable else { return }
+                pictureInPicture.toggle()
+            case .skipMarker:
+                guard model.phase == .ready, !model.isBuffering, !model.authExpired,
+                      let marker = model.activeSkipMarker else { return }
+                Task { await model.skipMarker(marker) }
             case .toggleFullScreen:
                 windowController.toggleFullScreen()
             case .close:
@@ -153,6 +163,11 @@ struct MacPlayerView: View {
                 onClose()
             }
         }
+    }
+
+    private func handleEscapeCommand() {
+        if windowController.exitFullScreenForEscape() { return }
+        close()
     }
 
     private func finishPlayback() {

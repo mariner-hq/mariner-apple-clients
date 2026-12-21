@@ -53,9 +53,9 @@ final class MacPlayerModel {
     var didFinish = false
     private(set) var unavailableMessage: String?
     private(set) var volumePercent: Double = 70
-    /// True once the current load entered the online playback path. Offline
-    /// playback and missing local copies keep this false so dismissal never
-    /// refreshes server-backed surfaces.
+    private(set) var isMuted = false
+    /// True once the current load entered the online playback path; offline
+    /// and missing-copy playback keep it false so dismissal stays offline.
     private(set) var usedOnlineService = false
 
     var subtitleTracks: [SubtitleTrack] { subtitleSession.tracks }
@@ -284,6 +284,7 @@ final class MacPlayerModel {
         clearOffer()
         resumePromptPosition = nil
         didFinish = false
+        isMuted = false
         unavailableMessage = nil
         pendingStartPlan = nil
         pendingStartClient = nil
@@ -619,6 +620,7 @@ final class MacPlayerModel {
     func setVolumePercent(_ percent: Double) {
         let clamped = min(100, max(0, percent.isFinite ? percent : 0))
         volumePercent = clamped
+        isMuted = false
         applyVolume()
     }
 
@@ -626,8 +628,13 @@ final class MacPlayerModel {
         setVolumePercent(volumePercent + delta)
     }
 
+    func toggleMute() {
+        isMuted.toggle()
+        applyVolume()
+    }
+
     private func applyVolume() {
-        playbackPlayer.setVolume(Float(volumePercent / 100))
+        playbackPlayer.setVolume(Float((isMuted ? 0 : volumePercent) / 100))
     }
 
     /// Jumps to a chapter's start through the engine's content timeline, so

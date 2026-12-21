@@ -7,6 +7,9 @@ enum MacPlayerShortcut: Equatable, Sendable {
     case seekForward(seconds: Double)
     case volumeUp
     case volumeDown
+    case toggleMute
+    case togglePictureInPicture
+    case skipMarker
     case toggleFullScreen
     case close
 }
@@ -44,8 +47,14 @@ enum MacPlayerKeyboardMap {
         switch characters?.lowercased() {
         case "k":
             return .togglePlayback
+        case "m":
+            return .toggleMute
         case "f":
             return .toggleFullScreen
+        case "p":
+            return .togglePictureInPicture
+        case "s":
+            return .skipMarker
         default:
             return nil
         }

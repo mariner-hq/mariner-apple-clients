@@ -54,6 +54,36 @@ private final class MacPlayerAsyncGate: @unchecked Sendable {
     }
 }
 
+private func macPlayerYellowPlaceholderPixels(in image: CGImage) -> Int {
+    let width = image.width
+    let height = image.height
+    guard width > 0, height > 0,
+          let space = CGColorSpace(name: CGColorSpace.sRGB),
+          let context = CGContext(
+              data: nil,
+              width: width,
+              height: height,
+              bitsPerComponent: 8,
+              bytesPerRow: width * 4,
+              space: space,
+              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+          ),
+          let data = context.data
+    else { return 0 }
+    context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+    let bytes = data.bindMemory(to: UInt8.self, capacity: width * height * 4)
+    var count = 0
+    for offset in stride(from: 0, to: width * height * 4, by: 4) {
+        let red = Int(bytes[offset])
+        let green = Int(bytes[offset + 1])
+        let blue = Int(bytes[offset + 2])
+        if red > 180, green > 140, blue < 120 {
+            count += 1
+        }
+    }
+    return count
+}
+
 @MainActor
 private final class MacPlayerFakePictureInPictureDriver: MacPictureInPictureControlling {
     var isPictureInPictureActive = false
@@ -96,6 +126,20 @@ private final class MacPlayerSimulatedFullScreenWindow: NSWindow {
 
     override func toggleFullScreen(_ sender: Any?) {
         toggleFullScreenCalls += 1
+    }
+}
+
+@MainActor
+private final class MacPlayerSheetWindow: NSWindow {
+    private let presentedSheet = NSWindow(
+        contentRect: NSRect(x: 0, y: 0, width: 240, height: 160),
+        styleMask: [.borderless],
+        backing: .buffered,
+        defer: false
+    )
+
+    override var attachedSheet: NSWindow? {
+        presentedSheet
     }
 }
 
@@ -177,6 +221,12 @@ struct MacPlayerSystemAndInputTests {
         #expect(action(40, "K", [.shift]) == .togglePlayback)
         #expect(action(3, "f") == .toggleFullScreen)
         #expect(action(3, "F", [.shift]) == .toggleFullScreen)
+        #expect(action(46, "m") == .toggleMute)
+        #expect(action(46, "M", [.shift]) == .toggleMute)
+        #expect(action(35, "p") == .togglePictureInPicture)
+        #expect(action(35, "P", [.shift]) == .togglePictureInPicture)
+        #expect(action(1, "s") == .skipMarker)
+        #expect(action(1, "S", [.shift]) == .skipMarker)
         #expect(action(123, nil) == .seekBackward(seconds: 10))
         #expect(action(124, nil) == .seekForward(seconds: 10))
         #expect(action(126, nil) == .volumeUp)
@@ -186,6 +236,9 @@ struct MacPlayerSystemAndInputTests {
         #expect(action(49, " ", [.command]) == nil)
         #expect(action(3, "f", [.control, .command]) == nil)
         #expect(action(40, "k", [.option]) == nil)
+        #expect(action(46, "m", [.command]) == nil)
+        #expect(action(35, "p", [.control]) == nil)
+        #expect(action(1, "s", [.option]) == nil)
         #expect(action(0, "a") == nil)
     }
 
@@ -460,6 +513,8 @@ struct MacPlayerSystemAndInputTests {
         #expect(MacPlayerChromeText.volumeSymbolName(percent: 50) == "speaker.wave.2.fill")
         #expect(MacPlayerChromeText.volumeSymbolName(percent: 75) == "speaker.wave.3.fill")
         #expect(MacPlayerChromeText.volumeSymbolName(percent: 100) == "speaker.wave.3.fill")
+        #expect(MacPlayerChromeText.volumeSymbolName(percent: 75, isMuted: true) == "speaker.slash.fill")
+        #expect(MacPlayerChromeText.volumeValue(english, percent: 0).contains("0"))
         #expect(
             MacPlayerChromeText.fullScreenSymbolName(isFullScreen: false)
                 != MacPlayerChromeText.fullScreenSymbolName(isFullScreen: true)
@@ -583,6 +638,143 @@ struct MacPlayerSystemAndInputTests {
         }
         #expect(window.collectionBehavior == [])
         #expect(window.firstResponder === initial)
+    }
+
+    @Test("M P S shortcuts route once and respect text inputs, modifiers, repeats and sheets")
+    func keyboardRoutingRespectsContexts() throws {
+        let window = MacPlayerFakeWindow(
+            contentRect: NSRect(x: -20000, y: -20000, width: 640, height: 360),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.alphaValue = 0
+        let textView = NSTextView(frame: NSRect(x: 0, y: 0, width: 200, height: 80))
+        textView.isEditable = true
+        let focus = MacPlayerFirstResponder(frame: NSRect(x: 0, y: 0, width: 100, height: 100))
+        let container = NSView(frame: NSRect(x: 0, y: 0, width: 640, height: 360))
+        container.addSubview(textView)
+        container.addSubview(focus)
+        window.contentView = container
+        window.orderFrontRegardless()
+        defer { window.close() }
+        let controller = MacPlayerWindowController()
+        controller.attach(window: window, focusView: focus)
+        #expect(window.firstResponder === focus)
+        var actions: [MacPlayerShortcut] = []
+        controller.installKeyMonitor { actions.append($0) }
+        defer { controller.finish() }
+
+        for (code, character, expected) in [
+            (UInt16(46), "m", MacPlayerShortcut.toggleMute),
+            (UInt16(35), "p", .togglePictureInPicture),
+            (UInt16(1), "s", .skipMarker),
+        ] {
+            let event = try macPlayerKeyEvent(window: window, keyCode: code, characters: character)
+            #expect(controller.handleKeyEvent(event) == nil)
+            #expect(actions.last == expected)
+            let beforeRepeat = actions.count
+            let repeatEvent = try macPlayerKeyEvent(
+                window: window,
+                keyCode: code,
+                characters: character,
+                isRepeat: true
+            )
+            #expect(controller.handleKeyEvent(repeatEvent) == nil)
+            #expect(actions.count == beforeRepeat)
+            let modified = try macPlayerKeyEvent(
+                window: window,
+                keyCode: code,
+                characters: character,
+                modifiers: [.command]
+            )
+            #expect(controller.handleKeyEvent(modified) === modified)
+        }
+
+        #expect(window.makeFirstResponder(textView))
+        #expect(window.firstResponder is NSTextView)
+        let typing = try macPlayerKeyEvent(window: window, keyCode: 46, characters: "m")
+        #expect(controller.handleKeyEvent(typing) === typing)
+        #expect(actions.count == 3)
+
+        let sheetWindow = MacPlayerSheetWindow(
+            contentRect: NSRect(x: -20000, y: -20000, width: 640, height: 360),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        sheetWindow.isReleasedWhenClosed = false
+        sheetWindow.alphaValue = 0
+        sheetWindow.orderFrontRegardless()
+        defer { sheetWindow.close() }
+        let sheetController = MacPlayerWindowController()
+        sheetController.attach(window: sheetWindow)
+        var sheetActions: [MacPlayerShortcut] = []
+        sheetController.installKeyMonitor { sheetActions.append($0) }
+        defer { sheetController.finish() }
+        let sheetEscape = try macPlayerKeyEvent(
+            window: sheetWindow,
+            keyCode: 53,
+            characters: "\u{1b}"
+        )
+        #expect(sheetController.handleKeyEvent(sheetEscape) === sheetEscape)
+        let sheetMute = try macPlayerKeyEvent(window: sheetWindow, keyCode: 46, characters: "m")
+        #expect(sheetController.handleKeyEvent(sheetMute) === sheetMute)
+        #expect(sheetActions.isEmpty)
+    }
+
+    @Test("Escape exits native full screen before closing the player")
+    func escapeExitsFullScreenBeforeClosing() async throws {
+        let window = MacPlayerFakeWindow(
+            contentRect: NSRect(x: -20000, y: -20000, width: 640, height: 360),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.alphaValue = 0
+        window.collectionBehavior = []
+        window.orderFrontRegardless()
+        defer { window.close() }
+        let controller = MacPlayerWindowController()
+        controller.attach(window: window)
+        var actions: [MacPlayerShortcut] = []
+        controller.installKeyMonitor { actions.append($0) }
+        defer { controller.finish() }
+
+        NotificationCenter.default.post(
+            name: NSWindow.didEnterFullScreenNotification,
+            object: window
+        )
+        try await macPlayerWait("full screen state active for escape") {
+            controller.isFullScreen
+        }
+        let escape = try macPlayerKeyEvent(window: window, keyCode: 53, characters: "\u{1b}")
+        #expect(controller.handleKeyEvent(escape) == nil)
+        #expect(window.toggleFullScreenCalls == 1)
+        #expect(actions.isEmpty)
+        let repeatedEscape = try macPlayerKeyEvent(
+            window: window,
+            keyCode: 53,
+            characters: "\u{1b}",
+            isRepeat: true
+        )
+        #expect(controller.handleKeyEvent(repeatedEscape) == nil)
+        #expect(window.toggleFullScreenCalls == 1)
+        #expect(actions.isEmpty)
+
+        NotificationCenter.default.post(
+            name: NSWindow.didExitFullScreenNotification,
+            object: window
+        )
+        try await macPlayerWait("full screen state exited for escape") {
+            !controller.isFullScreen
+        }
+        let closeEscape = try macPlayerKeyEvent(window: window, keyCode: 53, characters: "\u{1b}")
+        #expect(controller.handleKeyEvent(closeEscape) == nil)
+        #expect(window.toggleFullScreenCalls == 1)
+        #expect(actions == [.close])
     }
 
     @Test("full screen control hides shell chrome, tracks native state and restores focus")
@@ -753,14 +945,14 @@ struct MacPlayerSystemAndInputTests {
         let loader = MacTrickplaySpriteLoader()
         let key = MacTrickplaySpriteKey(namespace: namespace, path: manifest.spriteUrl)
         let counter = MacPlayerTestCounter()
-        let sprite = try #require(await loader.image(for: key) {
+        let sprite = try #require(try await loader.image(for: key) {
             counter.increment()
             return png
         })
         #expect(sprite.width == 64)
         #expect(sprite.height == 18)
         #expect(counter.value == 1)
-        let cached = try #require(await loader.image(for: key) {
+        let cached = try #require(try await loader.image(for: key) {
             counter.increment()
             return Data()
         })
@@ -796,26 +988,26 @@ struct MacPlayerSystemAndInputTests {
         )
 
         let payloadLimited = MacTrickplaySpriteLoader(maxPayloadBytes: 16)
-        #expect(await payloadLimited.image(
+        #expect(try await payloadLimited.image(
             for: MacTrickplaySpriteKey(namespace: namespace, path: "/payload")
         ) { png } == nil)
         let pixelLimited = MacTrickplaySpriteLoader(maxDecodedPixels: 100)
-        #expect(await pixelLimited.image(
+        #expect(try await pixelLimited.image(
             for: MacTrickplaySpriteKey(namespace: namespace, path: "/pixels")
         ) { png } == nil)
         let invalidData = MacTrickplaySpriteLoader()
-        #expect(await invalidData.image(
+        #expect(try await invalidData.image(
             for: MacTrickplaySpriteKey(namespace: namespace, path: "/invalid")
         ) { Data("not an image".utf8) } == nil)
 
         let tinyCache = MacTrickplaySpriteLoader(cacheCostLimit: 1)
         let tinyKey = MacTrickplaySpriteKey(namespace: namespace, path: "/tiny-cache")
         let tinyCounter = MacPlayerTestCounter()
-        let firstTiny = await tinyCache.image(for: tinyKey) {
+        let firstTiny = try await tinyCache.image(for: tinyKey) {
             tinyCounter.increment()
             return png
         }
-        let secondTiny = await tinyCache.image(for: tinyKey) {
+        let secondTiny = try await tinyCache.image(for: tinyKey) {
             tinyCounter.increment()
             return png
         }
@@ -835,7 +1027,7 @@ struct MacPlayerSystemAndInputTests {
             try await Task.sleep(for: .milliseconds(50))
             return png
         }
-        let concurrent = await (firstConcurrent, secondConcurrent)
+        let concurrent = try await (firstConcurrent, secondConcurrent)
         #expect(concurrent.0 != nil)
         #expect(concurrent.1 != nil)
         #expect(dedupeCounter.value == 1)
@@ -843,14 +1035,14 @@ struct MacPlayerSystemAndInputTests {
         let cancelCounter = MacPlayerTestCounter()
         let cancelKey = MacTrickplaySpriteKey(namespace: namespace, path: "/cancel")
         let task = Task {
-            await loader.image(for: cancelKey) {
+            try await loader.image(for: cancelKey) {
                 cancelCounter.increment()
                 try await Task.sleep(for: .seconds(2))
                 return png
             }
         }
         task.cancel()
-        let cancelled = await task.value
+        let cancelled = try await task.value
         #expect(cancelled == nil)
     }
 
@@ -865,7 +1057,7 @@ struct MacPlayerSystemAndInputTests {
         let calls = MacPlayerTestCounter()
         let firstFinished = MacPlayerTestCounter()
         let first = Task { () -> CGImage? in
-            let image = await loader.image(for: key) {
+            let image = try await loader.image(for: key) {
                 calls.increment()
                 await gate.wait()
                 return png
@@ -875,7 +1067,7 @@ struct MacPlayerSystemAndInputTests {
         }
         try await macPlayerWait("shared sprite fetch started") { calls.value == 1 }
         let second = Task { () -> CGImage? in
-            await loader.image(for: key) {
+            try await loader.image(for: key) {
                 calls.increment()
                 await gate.wait()
                 return png
@@ -894,8 +1086,8 @@ struct MacPlayerSystemAndInputTests {
             returnedPromptly = false
         }
         gate.open()
-        let firstImage = await first.value
-        let secondImage = await second.value
+        let firstImage = try await first.value
+        let secondImage = try await second.value
         #expect(returnedPromptly)
         #expect(firstImage == nil)
         #expect(secondImage != nil)
@@ -903,11 +1095,11 @@ struct MacPlayerSystemAndInputTests {
 
         let retryLoader = MacTrickplaySpriteLoader()
         let retryKey = MacTrickplaySpriteKey(namespace: namespace, path: "/transient")
-        let failed = await retryLoader.image(for: retryKey) {
+        let failed = try await retryLoader.image(for: retryKey) {
             throw MarinerError.transport("offline")
         }
         #expect(failed == nil)
-        let recovered = await retryLoader.image(for: retryKey) { png }
+        let recovered = try await retryLoader.image(for: retryKey) { png }
         #expect(recovered?.width == 64)
 
         let stub = MacPlayerStubSession { _ in
@@ -935,7 +1127,7 @@ struct MacPlayerSystemAndInputTests {
         )
         var sawUnauthorized = false
         do {
-            _ = try await loader.loadImage(for: authKey) {
+            _ = try await loader.image(for: authKey) {
                 try await client.trickplaySpriteData(path: manifest.spriteUrl)
             }
         } catch MarinerError.unauthorized {
@@ -1292,9 +1484,7 @@ struct MacPlayerLocalPlaybackTests {
                 .marinerThemeContext(theme)
                 .frame(width: width, height: height)
                 .background(MarinerPalette.surfaceContainerLowest)
-            let renderer = ImageRenderer(content: content)
-            renderer.scale = 1
-            return try #require(renderer.cgImage)
+            return try macTestRenderImage(content)
         }
         func controls(isFullScreen: Bool) -> MacPlayerControlsView {
             MacPlayerControlsView(
@@ -1346,6 +1536,7 @@ struct MacPlayerLocalPlaybackTests {
         for image in [darkLarge, lightLarge, lightRTL, lightAccessible] {
             #expect(image.width == 900)
             #expect(image.height > 400)
+            #expect(macPlayerYellowPlaceholderPixels(in: image) == 0)
         }
 
         let settings = MacPlayerSettingsView(model: model, client: client)
