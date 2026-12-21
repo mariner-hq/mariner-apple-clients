@@ -1,9 +1,49 @@
-# Mariner iOS release runbook
+# Mariner release runbook
 
-This runbook covers the iOS `Mariner` app. The macOS 15 `MarinerMac` target is
-an ad hoc signed development build for M1 (ADR-017), not an iOS distribution
-artifact; macOS signing, notarization and release packaging remain separate
-work.
+This runbook covers the iOS `Mariner` app distribution path. The macOS 15
+`MarinerMac` v1-RC candidate is a locally ad hoc signed development build for
+Nour's testing (ADR-017), not an iOS distribution artifact and not
+distribution signed or notarized; its validation boundary is below.
+
+## macOS v1-RC development candidate
+
+The MarinerMac v1-RC candidate (code commit `c239779`) is the native macOS 15
+development build in the same Xcode project. It implements the full native
+scope in ADR-017 and is signed ad hoc with no Apple Developer team, runs in App
+Sandbox with outbound network access, and ships the packaged privacy manifest,
+six localized local network usage prompts, shared Port Light asset and complete
+macOS AppIcon. It is prepared for Nour's local testing only and must not be
+presented as a distribution release.
+
+From a clean checkout, run the guards and macOS gates:
+
+```sh
+bash scripts/verify.sh --only=guards
+bash scripts/verify.sh --only=macos-build,macos-test
+```
+
+`macos-build` checks the Debug build, absent compiler warnings, ad hoc
+signature with no team identifier and sandbox/network client entitlements.
+`macos-test` runs the hosted `MarinerMacTests` Swift Testing suite covering
+packaged resources, models and stores, rendering and hosted journeys. These
+gates use stub transport and generated local media; they do not exercise a real
+server, real media streaming or system hardware.
+
+Before treating a later Mac build as distribution ready, record pass/fail and
+redacted evidence for each manual and hardware row:
+
+| Area | Required checks |
+|---|---|
+| Real server and media | Sign in over HTTP and HTTPS, load Home/artwork, browse/search/filter/sort, open details/favorites/collections/smart playlists, play direct and HLS fallback with resume, subtitles, chapters, trickplay, Next Up, download/save/offline play/delete/recovery and watch parties. |
+| Native full screen | Enter and exit a real macOS full-screen Space during playback; verify playback continues, window chrome restores and focus returns on close. |
+| Picture in Picture and AirPlay | Start/stop a real Picture in Picture window, route audio/video to a real AirPlay receiver, verify Now Playing metadata and remote play/pause/seek. |
+| Accessibility and visual review | VoiceOver traversal, labels, contrast, six locales and Arabic RTL, themes, Easy Reading and accessibility text sizes, minimum window size, menus, keyboard focus and pointer behavior. |
+| Offline isolation and recovery | Confirm local copies and progress stay account-scoped across sign-out, account switch and relaunch; test failed cleanup retry and missing-copy error handling without online fallback. |
+| Distribution | Developer ID and distribution signing, notarization, packaging and update path remain separate future work; ad hoc signing does not cover notarization or App Store/TestFlight distribution. |
+
+Simulator, hosted test and ad hoc build results do not prove these items. See
+[testing.md](testing.md#macos-v1-rc-development-candidate) for the automated
+coverage summary and local server steps.
 
 ## Reproduce verification
 

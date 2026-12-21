@@ -3,8 +3,12 @@
 ## Layers
 
 ```
-MarinerMac (macOS 15 development app, SwiftUI, M1)
-  App/Shell     Sign-in, Home, libraries, account
+MarinerMac (macOS 15 native development RC candidate, SwiftUI, ad hoc signed)
+  App/          App model, root routing, scene chrome, native menu commands
+  Design/       Authenticated artwork loader and macOS presentation helpers
+  Features/     Auth, Home, Library, Browse, Detail, Search, Collections,
+                Discovery, Downloads, Party, Player, Account, Settings,
+                Activity, Onboarding
   Resources/    Info.plist, sandbox entitlements, privacy manifest,
                 localized prompts, PortLight and macOS AppIcon assets
         │
@@ -51,8 +55,9 @@ Decisions behind this layout are recorded in `.agents/decisions/` (read the
   purged on sign-out.
 - **ADR-014** -- privacy manifest, six localized InfoPlist strings and a
   Release device build gate wired into verification and CI.
-- **ADR-017** -- macOS 15 `MarinerMac` development target, ad hoc local signing,
-  sandboxed networking, shared resources and hosted resource-test gates.
+- **ADR-017** -- macOS 15 `MarinerMac` v1-RC development candidate, ad hoc
+  local signing, sandboxed networking, shared resources, hosted test gates and
+  the local ad hoc validation boundary.
 
 - **Pages/views coordinate.** `HomeView`, `LibrariesView`, the detail pages
   and `AccountView` render from shared stores; cards (`PosterCardView`,
@@ -227,15 +232,97 @@ Decisions behind this layout are recorded in `.agents/decisions/` (read the
   `session.revoked` to loaded devices. Unloaded stores are never fetched by
   hints, and existing REST polling remains the fallback.
 
-## macOS development target (M1)
+## macOS development target (v1-RC candidate)
 
 `MarinerMac` is the native macOS 15 application target, module and scheme in
 the same Xcode project (ADR-001, ADR-017). It depends on the local `MarinerKit`
-package for `MarinerClient`, `SessionStore`, DTOs, stores, palette tokens and
-localization, with no duplicate networking, auth or token storage in the
-macOS shell. M1 is a development build covering sign-in, Home, library browse
-and account. It makes no playback, downloads, collections or party claims;
-those remain iOS work until shared playback is adapted for the Mac.
+package for `MarinerClient`, `SessionStore`, DTOs, stores, palette tokens,
+localization and the shared playback engine, with no duplicate networking, auth
+or token storage in the macOS shell. The current v1-RC candidate is a locally
+ad hoc signed development build for Nour's testing, not a distribution-signed
+or notarized release. It implements the full native development scope.
+
+- **Native shell and navigation.** `MarinerMacApp` hosts one resizable library
+  window with a 1280x820 default and 760x520 floor, plus the native Settings
+  scene. `MacRootView` routes sign-in and the signed-in shell, validates a
+  restored session once, loads server theme and locale per session, and owns
+  the integrated player overlay. `MacLibraryShell` owns the shared Home,
+  Activity and party-discovery stores, per-destination navigation paths and the
+  resizable collapsible sidebar. `MacLibraryNavigationPolicy` exposes full
+  navigation destinations for standard profiles and simplified Home, Libraries,
+  Favorites and Account sets for simple and kid profiles, adding Downloads only
+  when validated local copies exist. The toolbar carries Search and Refresh;
+  `MacAppCommands` drives the same shell actions from native menu commands and
+  stays disabled while signed out, during playback or behind a sheet. Search is
+  presented from the shell or Cmd-K and keeps its query and results when
+  opening a target. `MacArtworkLoader` loads authenticated artwork off the main
+  actor, downsamples, caches and retries within the session's account
+  namespace, with Port Light as the fallback.
+- **Home, browse and discovery.** Home renders the welcome masthead, contained
+  Hearth spotlight and video-only rails from the shared `HomeStore`, using the
+  shared spotlight ordering and server order without client re-ranking. Movies
+  and TV destinations pin the shared browse scopes; library, section, genre,
+  collection and favorites surfaces reuse the shared `BrowseStore` and
+  `FavoritesStore` listings. `MacBrowseFilterSheet` and `MacBrowseFilterDraft` edit
+  the full recursive AND/OR filter tree over verified server fields and value
+  types with validation, active chips and person lookup; `MacBrowseSortSheet`
+  and `BrowseSortDraft` edit compound multi-key sorts. Genres, people, person
+  credits and Activity reuse their shared stores. Keyboard navigation maps grid
+  arrows, list previous/next and RTL mirroring.
+- **Details, collections and smart playlists.** Item, show, season and episode
+  screens reuse `ItemDetailStore`, `ShowDetailStore` and `SeasonDetailStore`.
+  Play, Download, favorite and add-to-collection actions are gated by shared
+  eligibility policies; item and episode detail carry favorite toggle,
+  add-to-collection and download options where eligible, and show Play resolves
+  the first present episode. Favorite mutations keep optimistic refresh and
+  rollback. Collections merge manual
+  collections and smart playlists into one client-sorted overview; collection
+  detail uses the shared `BrowseStore` collection scope with filters, sorts,
+  grid/list modes and pagination, and smart playlists edit through
+  `SmartPlaylistDraft` with recursive rules, multi-key sorts, debounced match
+  previews and unchanged unknown rule nodes. All mutation flows stay fenced to
+  the current session and route 401s through the shared expiry handler.
+- **Solo playback.** `MacPlayerModel` is the app-side facade over the shared
+  `PlaybackEngine`, `PlaybackPlayer` and `PlaybackService` boundaries. It keeps
+  resume prompts and progress writes, direct play with a single anchored HLS
+  fallback and fresh-HLS retry, subtitle discovery/sync/style and burn-in
+  requests, skip markers, trickplay previews, embedded chapters, speed, native
+  audio options and adaptive quality caps, plus Next Up and autoplay. Playback
+  runs as a full-window shell overlay so the library stays mounted underneath.
+  `MacPlayerWindowController` captures and restores focus, hides and restores
+  window chrome, owns the native AppKit full-screen transition and the player
+  key map. `MacPlayerSystemIntegration` publishes Now Playing metadata and
+  remote play/pause/toggle/seek commands; `MacPictureInPictureController` and
+  `MacAirPlayRouteButton` wrap AVKit Picture in Picture and route picking with
+  capability gating. Playback stays offline-isolated when using a validated
+  local copy.
+- **Downloads and offline copies.** `SessionStore` exposes one account-scoped
+  `DownloadsStore` shared by the shell and player. Item detail opens the
+  prepared-copy options sheet; the Downloads destination separates server
+  preparation from device availability and offers save, offline play, cancel,
+  retry and confirmed delete. Local copies use the shared validated offline
+  repository, per-copy resume and sign-out cleanup; a failed local cleanup
+  surfaces a retry action on sign-in. iOS-style original-file share/save
+  staging is not part of the Mac surface.
+- **Watch parties.** Watch parties appear in full navigation only.
+  `PartyDiscoveryStore` drives Home and item-detail entry points; the lobby uses
+  the shared party store and SSE stream for join, ready, start, leave, presence
+  and lost-membership or ended states. Live playback runs the shared HLS
+  transport and timeline through `MacPartyLivePlayerModel`, with server-owned
+  controls, fenced seeks, paced chat and reactions, shared subtitle burn-in and
+  the same system integration. Lobby, live overlay, solo player and sheets are
+  mutually exclusive.
+- **Account, Settings, onboarding and appearance.** Account uses
+  `AccountStore`, `DevicesStore`, `PreferencesStore` and the shared session
+  store for profile and avatar edits, watch stats, PIN unlock, password change,
+  device rename/merge/revoke and explicit sign-out confirmation. The native
+  Settings scene and Account preferences sheet share one session-bound
+  `MacSettingsModel` over `PreferencesStore`. `MacOnboardingModel` loads the
+  account tour preference once, shows first run only after a settled read,
+  records completion only after a confirmed write, and replays the five-step
+  tour locally without writing. `MacSceneChrome` applies server theme context,
+  scheme, type scale, Easy Reading, locale and RTL layout direction to both the
+  library window and Settings.
 
 The target is ad hoc signed (`CODE_SIGN_IDENTITY = "-"`, manual style) so it
 builds and launches locally without an Apple Developer team or provisioning
@@ -246,7 +333,16 @@ six localized `InfoPlist.strings`. The same resource folder carries a matching
 `PrivacyInfo.xcprivacy` (no tracking or collection, UserDefaults `CA92.1`), an
 asset catalog with the unchanged shipped `PortLight` image and a complete
 macOS `AppIcon` set derived from the existing iOS app icon. `MarinerMacTests`
-is hosted by the app and runs Swift Testing resource checks plus M1 app tests.
+is hosted by the app and runs Swift Testing resource checks plus model, store,
+network-stub, rendering and hosted journey coverage.
+
+Automation is not distribution validation. The candidate is locally ad hoc
+signed for Nour's testing and is not distribution signed, notarized or part of
+iOS TestFlight or App Store distribution. Real-server and real-media smoke
+checks (direct play, HLS fallback and playback continuity), native full-screen
+Space transitions, real Picture in Picture, AirPlay routing and remote commands,
+VoiceOver and visual review, and release signing/notarization remain manual or
+future work; see [testing.md](testing.md) and [release.md](release.md).
 
 ## Server contract used by the scaffold
 
@@ -782,13 +878,15 @@ data and the UserDefaults required-reason API. Every shipped locale in both
 resource folders has an `InfoPlist.strings` localizing
 `NSLocalNetworkUsageDescription`. CI runs `bash scripts/verify.sh --all`,
 including the Release generic iOS device build and `macos-build`/`macos-test`
-for the ad hoc signed macOS development app, all with warnings treated as
-failures. See the [release runbook](release.md) for archive validation,
-distribution and device checks; the macOS development build is not covered by
-iOS distribution signing, notarization or TestFlight.
+for the ad hoc signed macOS v1-RC development candidate, all with warnings
+treated as failures. See the [release runbook](release.md) for iOS archive
+validation, distribution and device checks and the macOS v1-RC validation
+boundary; the macOS candidate is not distribution signed, notarized or
+distributed through TestFlight.
 
 ## Testing and harness
 
 See [testing.md](testing.md) for gates, ADR guards, Swift Testing patterns,
-macOS hosted tests and simulator smoke steps. `bash scripts/verify.sh` is the
-scoped entry point; `bash scripts/verify.sh --all` is the release gate.
+hosted macOS tests, simulator smoke steps and the Mac v1-RC manual validation
+boundary. `bash scripts/verify.sh` is the scoped entry point;
+`bash scripts/verify.sh --all` is the release gate.

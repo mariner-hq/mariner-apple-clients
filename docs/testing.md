@@ -44,7 +44,7 @@ override selection by gate name. Logs land in `.build/verify-logs/` (gitignored)
 | `coverage` | `scripts/verify/coverage.sh` | runs `swift test --enable-code-coverage` and enforces at least 85% MarinerKit line coverage via `llvm-cov` |
 | `release-build` | `scripts/verify/release-build.sh` | `xcodebuild` compiles the `Mariner` scheme in Release for a generic iOS device with signing disabled; compiler warnings fail the gate |
 | `macos-build` | `scripts/verify/macos-build.sh` | `xcodebuild` builds the `MarinerMac` scheme Debug for macOS with ad hoc local signing; verifies the `.app` signature is ad hoc with no team, App Sandbox and network client entitlement; compiler warnings fail the gate |
-| `macos-test` | `scripts/verify/macos-test.sh` | runs the hosted `MarinerMacTests` Swift Testing suite on macOS with ad hoc host signing, including packaged-resource verification; compiler warnings fail the gate |
+| `macos-test` | `scripts/verify/macos-test.sh` | runs hosted `MarinerMacTests` Swift Testing on macOS with ad hoc host signing, covering packaged resources, models and stores, rendering and hosted journeys; compiler warnings fail the gate |
 | `project-drift` | `scripts/verify/project-drift.sh` | `xcodegen generate` from `project.yml` reproduces the committed `Mariner.xcodeproj` byte-for-byte |
 
 The verify scripts auto-select `/Applications/Xcode.app/Contents/Developer`
@@ -377,13 +377,23 @@ contrast, large text and physical-device interaction still need review.
 The PIN recovery journey checks the corrected input and waits for the
 Unlock button to settle after number-pad animation before tapping it.
 
-## macOS development build (M1)
+## macOS v1-RC development candidate
 
-`MarinerMac` is a native macOS 15 development build in the same project. M1
-covers sign-in, Home, library browse and account; it makes no playback,
-downloads or party claims. It is ad hoc signed and runs in App Sandbox with the
-network client entitlement, so no Apple Developer team or provisioning profile
-is needed.
+`MarinerMac` is a native macOS 15 development candidate in the same project.
+It implements the full native development scope in ADR-017: native sidebar,
+toolbar and menu commands; sign-in, account and Settings; Hearth Home and
+authenticated artwork; library browse/search with recursive filters and
+sorting; details, seasons, episodes and favorites; integrated solo playback
+with resume, direct play, anchored HLS fallback, full screen, trickplay,
+Picture in Picture and AirPlay integration, settings and Next Up; downloads
+with account-scoped local copies, offline playback and recovery; collections
+and smart playlists; watch parties; genres, people and Activity; onboarding,
+Help tour replay; themes, six locales with RTL and Easy Reading.
+
+The candidate is a locally ad hoc signed development build for Nour's testing,
+not distribution signed or notarized. It runs in App Sandbox with the network
+client entitlement, so no Apple Developer team or provisioning profile is
+needed.
 
 ```sh
 bash scripts/verify/macos-build.sh   # Debug build + ad hoc signature/entitlements
@@ -392,19 +402,73 @@ open .build/DerivedDataMac/Build/Products/Debug/MarinerMac.app
 ```
 
 You can also open `Mariner.xcodeproj`, choose the `MarinerMac` scheme and **My
-Mac**, then press Run. `macos-build` verifies compiler warnings are absent, the
-built `MarinerMac.app` is a valid ad hoc signature with no team identifier and
-carries `com.apple.security.app-sandbox` plus
-`com.apple.security.network.client`. `macos-test` launches the hosted app and
-runs `MarinerMacTests` in Swift Testing; `MacResourceTests` verifies the bundle
-identity (`com.marinerhq.marinermac`), macOS 15 minimum version, ATS
-self-hosted HTTP policy, all six localized `NSLocalNetworkUsageDescription`
-prompts, the privacy manifest (`CA92.1`), the loaded `PortLight` asset and the
-valid multi-representation `AppIcon`. The gates need no real server or account.
-Interactive sign-in and browsing smoke checks use the same local server steps
-below; on the Mac enter `http://localhost:7797` for a server on the same Mac.
-Playback, distribution signing and notarization are not covered by this
-development build.
+Mac**, then press Run.
+
+### Automated coverage
+
+`macos-build` verifies compiler warnings are absent, the built `MarinerMac.app`
+is a valid ad hoc signature with no team identifier and carries
+`com.apple.security.app-sandbox` plus `com.apple.security.network.client`.
+`macos-test` launches the hosted app and runs `MarinerMacTests` in Swift
+Testing with warnings treated as failures. Hosted coverage includes:
+
+- Packaged resources: `MacResourceTests` verifies bundle identity
+  (`com.marinerhq.marinermac`), macOS 15 minimum version, ATS self-hosted HTTP
+  policy, all six localized `NSLocalNetworkUsageDescription` prompts, the
+  privacy manifest (`CA92.1`), the loaded `PortLight` asset, the valid
+  multi-representation `AppIcon` and an isolated-service Keychain round trip.
+- Shell, session and appearance: restored session validation and expiry,
+  server-address memory, cleartext warning, theme boot gating and selection,
+  language preference and RTL resolution, Easy Reading and type-scale metrics,
+  single-window minimum/default sizes, sign-in form, native menu command
+  availability and hosted root/shell rendering across desktop, minimum,
+  Arabic RTL and Easy Reading scenarios.
+- Shared app surfaces with stub transport: Home spotlight and artwork loader,
+  library sidebar policy, browse and favorites stores, recursive filter drafts
+  and keyboard navigation, detail watch and season flows, collections and
+  smart playlists, genres/people/person credits/Activity, downloads manager
+  and offline restore/recovery, party discovery/lobby/live model/chat,
+  account profile/avatar/stats/PIN/password/devices/sign-out, registry
+  Preferences, and onboarding first-run/replay. Tests include localized and
+  RTL/accessibility-size rendering checks.
+- Solo player: model adapters over the shared engine with fake player/service
+  boundaries for resume, direct-to-HLS fallback, fresh HLS retry, Next Up,
+  trickplay, subtitles and offline network isolation; real local AVPlayer
+  tests using generated silent WAV media and durable per-copy resume; window
+  focus and full-screen notification handling with test windows; fake-driven
+  Picture in Picture capability checks; keyboard mapping; Now Playing
+  metadata; and player chrome/settings rendering in dark, light, RTL and Easy
+  Reading.
+
+These gates use stubbed transport in-process and local generated media; they
+need no real server or account.
+
+### Manual and hardware validation still open
+
+Hosted tests do not replace real system or distribution validation. Before
+this candidate is treated as distribution ready, complete:
+
+- Real Mariner server and real media smoke: sign-in over HTTP/HTTPS, Hearth
+  Home and artwork, browse/search/filters/sorting, detail/favorites/collections/
+  smart playlists, direct playback and HLS fallback with resume, subtitles,
+  chapters, trickplay, Next Up, downloads save/offline/delete/recovery and watch
+  parties across accounts.
+- Native full-screen Space transitions: entering and exiting real macOS full
+  screen while playback continues, with chrome and focus restored on close.
+- Picture in Picture and AirPlay: starting/stopping a real PiP window, routing
+  to a real AirPlay receiver, Now Playing/remote commands and audio route
+  changes.
+- VoiceOver and visual review: traversal, labels, contrast, six locales and
+  Arabic RTL, themes, Easy Reading and accessibility text sizes, minimum
+  window size, menus and keyboard focus. There is no macOS XCUITest target;
+  hosted view journeys do not prove real pointer, keyboard or VoiceOver
+  behavior.
+- Release signing and notarization: Developer ID/distribution signing,
+  notarization and packaging remain future work. The ad hoc candidate is not a
+  distribution release.
+
+Interactive smoke checks use a real local Mariner server with the steps below;
+on the Mac enter `http://localhost:7797` for a server on the same Mac.
 
 ## Local device signing
 
@@ -422,9 +486,10 @@ optionally for device signing. No project regeneration is needed. Simulator
 builds work without a team. Selecting a team in the project editor instead
 writes personal settings directly into the tracked project.
 
-The macOS `MarinerMac` development app needs no local signing team: it uses
-ad hoc local signing and sandbox entitlements from `MarinerMac/Resources`
-(ADR-017).
+The macOS `MarinerMac` v1-RC development candidate needs no local signing
+team: it uses ad hoc local signing and sandbox entitlements from
+`MarinerMac/Resources` (ADR-017). Distribution signing and notarization are
+not part of this development build.
 
 ## App / simulator checks
 
@@ -449,7 +514,7 @@ xcrun simctl install booted /tmp/mariner-ios-derived/Build/Products/Debug-iphone
 xcrun simctl launch booted com.marinerhq.mariner
 xcrun simctl io booted screenshot /tmp/mariner.png
 
-# macOS development build (ad hoc signed, no team):
+# macOS v1-RC development candidate (ad hoc signed, no team):
 xcodebuild -project Mariner.xcodeproj -scheme MarinerMac \
   -destination 'platform=macOS' -derivedDataPath .build/DerivedDataMac build
 open .build/DerivedDataMac/Build/Products/Debug/MarinerMac.app
@@ -459,5 +524,5 @@ Local server: run the [Mariner server](https://github.com/mariner-hq/mariner)
 from its repository, using its Docker container (`mariner` on `:7797`, plain
 HTTP) or `cargo run`. The server field starts empty and remembers the last
 successful sign-in. Enter `http://localhost:7797` for a server on the Mac
-when using the simulator, and for the macOS development build running on the
-same Mac. Physical devices need the Mac's LAN IP and [local device signing](#local-device-signing).
+when using the simulator, and for the macOS candidate running on the same
+Mac. Physical devices need the Mac's LAN IP and [local device signing](#local-device-signing).

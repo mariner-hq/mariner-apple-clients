@@ -8,17 +8,39 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
-- Native macOS 15 `MarinerMac` development target, module and hosted
-  `MarinerMacTests` Swift Testing target in the shared Xcode project and
-  `MarinerKit` dependency, for the M1 development build covering sign-in,
-  Home, library browse and account (no playback claims yet).
+- Native macOS 15 `MarinerMac` v1-RC development candidate for Nour testing:
+  locally ad hoc signed, sandboxed and not distribution signed or notarized.
+  Full native scope spans the resizable sidebar/toolbar shell and native menu
+  commands, sign-in and account, Settings/Preferences, Hearth Home and
+  authenticated artwork, library browse/search with recursive AND/OR filters
+  and compound sorting, favorites, details/seasons/episodes, genres, people
+  and Activity, collections and smart playlists, watch parties, and
+  onboarding/Help tour replay.
+- Native Mac solo playback integrated over the shared `MarinerKit` engine:
+  resume, direct play with anchored HLS fallback, trickplay previews,
+  subtitles with sync, style and burn-in requests, chapters, speed, audio and
+  adaptive quality settings, skip markers, Next Up, keyboard shortcuts, native
+  full screen, capability-gated Picture in Picture, AirPlay routing, Now
+  Playing metadata and remote commands.
+- Native Mac downloads with prepared-copy options, device-side saved copies,
+  cancel, retry and delete, account-scoped offline copies with per-copy resume
+  and recovery, and sign-out cleanup retry.
+- Mac server themes, six locales with RTL layout direction, Easy Reading and
+  a native Settings window sharing session-bound preferences with Account.
+- Hosted `MarinerMacTests` Swift Testing coverage for packaged resources,
+  session and appearance, shared stores and surface policies, rendering and
+  hosted journeys, solo player model adapters, generated local AVPlayer media
+  and system integration boundaries, plus scoped `macos-build` and
+  `macos-test` gates wired into `scripts/verify.sh` and `--all` with ADR-017
+  guard coverage.
 - Ad hoc local signing with no development team, App Sandbox and network
   client entitlement, self-hosted HTTP ATS policy, privacy manifest, six
   localized local network prompts, shared `PortLight` asset and complete
   macOS AppIcon set derived from the existing app icon.
-- Scoped `macos-build` and `macos-test` verification gates wired into
-  `scripts/verify.sh` and `--all`, with packaged-resource verification in
-  `MacResourceTests` and ADR-017 guard coverage.
+- Documented Mac validation boundary: real-server and real-media smoke,
+  native full-screen Space, real Picture in Picture and AirPlay,
+  VoiceOver/visual review, and distribution signing/notarization remain
+  manual or future work.
 
 ## [1.0.0] - 2026-12-19
 

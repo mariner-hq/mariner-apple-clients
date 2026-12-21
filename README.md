@@ -18,12 +18,14 @@ Connect to your own Mariner server, browse your collection, pick up where you le
 | Platform | Status |
 |---|---|
 | iPhone | v1 release candidate |
-| Mac | Development build (M1) |
+| Mac | v1-RC development candidate (locally ad hoc signed, for Nour testing) |
 | Apple TV | Planned |
 
 <a name="what-works-today"></a>
 
-## On iPhone
+## What works today
+
+### On iPhone
 
 - Browse movies, shows, collections and favourites.
 - Stream with adaptive quality, subtitles, chapters and seek previews.
@@ -34,11 +36,22 @@ Connect to your own Mariner server, browse your collection, pick up where you le
 
 The first release focuses on watching movies and television. Server administration, music playback, guest links and OIDC sign-in remain available through the web application.
 
-## On Mac (development build)
+### On Mac (v1-RC development candidate)
 
-A native macOS 15 development build is available in the **MarinerMac** scheme. M1 covers sign-in, Home, library browse and account. Playback, downloads and watch parties are not available in the Mac development build yet.
+A native macOS 15 app is available in the **MarinerMac** scheme. The current v1-RC candidate is a locally ad hoc signed development build for Nour testing, not a distribution-signed or notarized release. It includes:
 
-The Mac build is an ad hoc signed app for local development: it needs no Apple Developer team or provisioning profile, runs in App Sandbox with outbound network access, and connects to self-hosted servers over HTTP or HTTPS.
+- Native sidebar and toolbar shell with a resizable split view, per-destination navigation history, native menu commands for navigation, Search, Refresh, Easy Reading and Help tour replay, and full navigation plus simplified Home, Libraries, Favorites and Account sets for simple and kid profiles.
+- Sign-in with Keychain session restore, saved server address and cleartext HTTP warning; Account with profile and avatar edits, watch stats, PIN unlock, password change, device management and explicit sign-out confirmation.
+- Hearth Home with authenticated artwork and Port Light fallback; Movies and TV browsing; search with All, Movies, TV and People scopes; recursive AND/OR filters and compound sorting; sortable Favorites page; genres, people and person credits; Activity.
+- Item, show, season and episode details with cast and crew, ratings, pending-review badges, favorite toggling, add-to-collection and download options.
+- Integrated solo playback with resume, direct play plus anchored HLS fallback, trickplay seek previews, subtitles with sync, style and burn-in requests, embedded chapters, speed, audio and adaptive quality settings, skip markers, Next Up, player keyboard shortcuts, native full screen, Picture in Picture and AirPlay controls, Now Playing metadata and remote commands.
+- Downloads with prepared-copy options, device-side saved copies, cancel, retry and delete, account-scoped local storage, offline playback with per-copy resume and sign-out cleanup with retry.
+- Collections and smart playlists with recursive rule editing, multi-key sorts and debounced match counts; watch parties with discovery, lobby, ready gate, synchronized live playback, chat, reactions and shared subtitle burn-in.
+- First-run welcome tour, Help tour replay, native Settings window, registry-driven Preferences, server themes, six locales with RTL layouts and Easy Reading.
+
+Automated coverage includes `macos-build` (Debug build, ad hoc signature, sandbox entitlements, warnings as failures) and `macos-test` (hosted Swift Testing for packaged resources, models and stores, rendering and hosted journeys), plus `guards`. It does not replace manual and hardware validation: real-server and real-media smoke checks (including direct and HLS fallback), native full-screen Space transitions, Picture in Picture, AirPlay to a real receiver, VoiceOver and visual review across themes, locales and text sizes, and release signing and notarization remain open before any distribution release.
+
+The Mac build is an ad hoc signed app for local development and testing: it needs no Apple Developer team or provisioning profile, runs in App Sandbox with outbound network access, and connects to self-hosted servers over HTTP or HTTPS. It is not distribution signed, not notarized and not part of iOS TestFlight or App Store distribution.
 
 <a name="run-mariner"></a>
 
@@ -54,7 +67,7 @@ open Mariner.xcodeproj
 
 Select the **Mariner** scheme, choose your destination and press **⌘R**. For a physical device, [set your local signing team](docs/testing.md#local-device-signing) first.
 
-For the **MarinerMac** development build, select the MarinerMac scheme and **My Mac**, then press **⌘R**. It signs ad hoc for local use. From the command line:
+For the **MarinerMac** v1-RC development candidate, select the MarinerMac scheme and **My Mac**, then press **⌘R**. It signs ad hoc for local testing, not distribution. From the command line:
 
 ```sh
 xcodebuild -project Mariner.xcodeproj -scheme MarinerMac \
