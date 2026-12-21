@@ -7,7 +7,7 @@ distribution signed or notarized; its validation boundary is below.
 
 ## macOS v1-RC development candidate
 
-The MarinerMac v1-RC candidate (code commit `c239779`) is the native macOS 15
+The MarinerMac v1-RC candidate is the native macOS 15
 development build in the same Xcode project. It implements the full native
 scope in ADR-017 and is signed ad hoc with no Apple Developer team, runs in App
 Sandbox with outbound network access, and ships the packaged privacy manifest,
