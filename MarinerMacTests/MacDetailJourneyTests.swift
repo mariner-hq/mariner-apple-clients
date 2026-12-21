@@ -430,7 +430,7 @@ private let macDetailHomeJSON = """
 
 // MARK: - Offscreen hosted SwiftUI helpers
 
-private struct MacDetailAXSnapshot {
+struct MacHostedAXSnapshot {
     let strings: [String]
 
     func contains(_ text: String) -> Bool {
@@ -438,7 +438,7 @@ private struct MacDetailAXSnapshot {
     }
 }
 
-private func macDetailAXAttribute(_ element: AXUIElement, _ attribute: String) -> Any? {
+func macHostedAXAttribute(_ element: AXUIElement, _ attribute: String) -> Any? {
     var value: CFTypeRef?
     guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success else {
         return nil
@@ -446,7 +446,7 @@ private func macDetailAXAttribute(_ element: AXUIElement, _ attribute: String) -
     return value
 }
 
-private func macDetailAXCollectStrings(
+func macHostedAXCollectStrings(
     _ element: AXUIElement,
     depth: Int = 0,
     into strings: inout [String]
@@ -460,21 +460,21 @@ private func macDetailAXCollectStrings(
         kAXHelpAttribute,
     ]
     for attribute in attributes {
-        if let text = macDetailAXAttribute(element, attribute) as? String {
+        if let text = macHostedAXAttribute(element, attribute) as? String {
             let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
             if !trimmed.isEmpty {
                 strings.append(trimmed)
             }
         }
     }
-    if let children = macDetailAXAttribute(element, kAXChildrenAttribute) as? [AXUIElement] {
+    if let children = macHostedAXAttribute(element, kAXChildrenAttribute) as? [AXUIElement] {
         for child in children {
-            macDetailAXCollectStrings(child, depth: depth + 1, into: &strings)
+            macHostedAXCollectStrings(child, depth: depth + 1, into: &strings)
         }
     }
 }
 
-private func macDetailAXFind(
+func macHostedAXFind(
     _ element: AXUIElement,
     label: String,
     depth: Int = 0
@@ -486,14 +486,14 @@ private func macDetailAXFind(
         kAXValueAttribute,
     ]
     for attribute in attributes {
-        if let text = macDetailAXAttribute(element, attribute) as? String,
+        if let text = macHostedAXAttribute(element, attribute) as? String,
            text.trimmingCharacters(in: .whitespacesAndNewlines) == label {
             return element
         }
     }
-    if let children = macDetailAXAttribute(element, kAXChildrenAttribute) as? [AXUIElement] {
+    if let children = macHostedAXAttribute(element, kAXChildrenAttribute) as? [AXUIElement] {
         for child in children {
-            if let found = macDetailAXFind(child, label: label, depth: depth + 1) {
+            if let found = macHostedAXFind(child, label: label, depth: depth + 1) {
                 return found
             }
         }
@@ -501,7 +501,7 @@ private func macDetailAXFind(
     return nil
 }
 
-private func macDetailAXFindContaining(
+func macHostedAXFindContaining(
     _ element: AXUIElement,
     text: String,
     depth: Int = 0
@@ -513,14 +513,14 @@ private func macDetailAXFindContaining(
         kAXValueAttribute,
     ]
     for attribute in attributes {
-        if let value = macDetailAXAttribute(element, attribute) as? String,
+        if let value = macHostedAXAttribute(element, attribute) as? String,
            value.contains(text) {
             return element
         }
     }
-    if let children = macDetailAXAttribute(element, kAXChildrenAttribute) as? [AXUIElement] {
+    if let children = macHostedAXAttribute(element, kAXChildrenAttribute) as? [AXUIElement] {
         for child in children {
-            if let found = macDetailAXFindContaining(child, text: text, depth: depth + 1) {
+            if let found = macHostedAXFindContaining(child, text: text, depth: depth + 1) {
                 return found
             }
         }
@@ -537,15 +537,15 @@ private func macDetailAXCollectValues(
     guard depth < 18 else { return }
     let labelAttributes = [kAXTitleAttribute, kAXDescriptionAttribute]
     let matchesLabel = labelAttributes.contains { attribute in
-        guard let value = macDetailAXAttribute(element, attribute) as? String else { return false }
+        guard let value = macHostedAXAttribute(element, attribute) as? String else { return false }
         return value.contains(text)
     }
     if matchesLabel,
-       let value = macDetailAXAttribute(element, kAXValueAttribute) as? String,
+       let value = macHostedAXAttribute(element, kAXValueAttribute) as? String,
        !value.isEmpty {
         values.append(value)
     }
-    if let children = macDetailAXAttribute(element, kAXChildrenAttribute) as? [AXUIElement] {
+    if let children = macHostedAXAttribute(element, kAXChildrenAttribute) as? [AXUIElement] {
         for child in children {
             macDetailAXCollectValues(
                 child,
@@ -557,9 +557,9 @@ private func macDetailAXCollectValues(
     }
 }
 
-private func macDetailAXFrame(_ element: AXUIElement) -> CGRect? {
-    guard let positionValue = macDetailAXAttribute(element, kAXPositionAttribute),
-          let sizeValue = macDetailAXAttribute(element, kAXSizeAttribute)
+func macHostedAXFrame(_ element: AXUIElement) -> CGRect? {
+    guard let positionValue = macHostedAXAttribute(element, kAXPositionAttribute),
+          let sizeValue = macHostedAXAttribute(element, kAXSizeAttribute)
     else { return nil }
     var point = CGPoint.zero
     var size = CGSize.zero
@@ -569,7 +569,7 @@ private func macDetailAXFrame(_ element: AXUIElement) -> CGRect? {
     return CGRect(origin: point, size: size)
 }
 
-private enum MacDetailWaitError: Error, CustomStringConvertible {
+enum MacHostedAXWaitError: Error, CustomStringConvertible {
     case unmet(String)
 
     var description: String {
@@ -580,7 +580,7 @@ private enum MacDetailWaitError: Error, CustomStringConvertible {
 }
 
 @MainActor
-private func macDetailWait(
+func macHostedAXWait(
     _ description: String,
     timeout: Duration = .seconds(5),
     _ condition: @MainActor () -> Bool
@@ -592,17 +592,17 @@ private func macDetailWait(
         try await Task.sleep(for: .milliseconds(10))
     }
     if condition() { return }
-    throw MacDetailWaitError.unmet(description)
+    throw MacHostedAXWaitError.unmet(description)
 }
 
 @MainActor
-private final class MacDetailHost<Content: View> {
+final class MacHostedAXHost<Content: View> {
     private let window: NSWindow
     private let hosting: NSHostingView<Content>
     private let identifier: String
 
     init(root: Content, size: CGSize) {
-        let identifier = "MarinerMacDetail-\(UUID().uuidString)"
+        let identifier = "MarinerMacHosted-\(UUID().uuidString)"
         let hosting = NSHostingView(rootView: root)
         hosting.frame = NSRect(origin: .zero, size: size)
         let window = NSWindow(
@@ -636,11 +636,11 @@ private final class MacDetailHost<Content: View> {
 
     private func applicationWindow() -> AXUIElement? {
         let application = AXUIElementCreateApplication(getpid())
-        guard let windows = macDetailAXAttribute(application, kAXWindowsAttribute) as? [AXUIElement]
+        guard let windows = macHostedAXAttribute(application, kAXWindowsAttribute) as? [AXUIElement]
         else { return nil }
         for window in windows {
-            let windowIdentifier = macDetailAXAttribute(window, kAXIdentifierAttribute) as? String
-            let windowTitle = macDetailAXAttribute(window, kAXTitleAttribute) as? String
+            let windowIdentifier = macHostedAXAttribute(window, kAXIdentifierAttribute) as? String
+            let windowTitle = macHostedAXAttribute(window, kAXTitleAttribute) as? String
             if windowIdentifier == identifier || windowTitle == identifier {
                 return window
             }
@@ -648,39 +648,39 @@ private final class MacDetailHost<Content: View> {
         return nil
     }
 
-    func accessibilitySnapshot() -> MacDetailAXSnapshot {
+    func accessibilitySnapshot() -> MacHostedAXSnapshot {
         guard let window = applicationWindow() else {
-            return MacDetailAXSnapshot(strings: [])
+            return MacHostedAXSnapshot(strings: [])
         }
         var strings: [String] = []
-        macDetailAXCollectStrings(window, into: &strings)
-        return MacDetailAXSnapshot(strings: strings)
+        macHostedAXCollectStrings(window, into: &strings)
+        return MacHostedAXSnapshot(strings: strings)
     }
 
     func windowFrame() -> CGRect? {
         guard let window = applicationWindow() else { return nil }
-        return macDetailAXFrame(window)
+        return macHostedAXFrame(window)
     }
 
     func frame(label: String) -> CGRect? {
         guard let window = applicationWindow(),
-              let element = macDetailAXFind(window, label: label)
+              let element = macHostedAXFind(window, label: label)
         else { return nil }
-        return macDetailAXFrame(element)
+        return macHostedAXFrame(element)
     }
 
     func frame(containing text: String) -> CGRect? {
         guard let window = applicationWindow(),
-              let element = macDetailAXFindContaining(window, text: text)
+              let element = macHostedAXFindContaining(window, text: text)
         else { return nil }
-        return macDetailAXFrame(element)
+        return macHostedAXFrame(element)
     }
 
     func press(label: String, requireEnabled: Bool = false) -> Bool {
         guard let window = applicationWindow(),
-              let element = macDetailAXFind(window, label: label)
+              let element = macHostedAXFind(window, label: label)
         else { return false }
-        if requireEnabled, macDetailAXAttribute(element, kAXEnabledAttribute) as? Bool != true {
+        if requireEnabled, macHostedAXAttribute(element, kAXEnabledAttribute) as? Bool != true {
             return false
         }
         return AXUIElementPerformAction(element, kAXPressAction as CFString) == .success
@@ -905,7 +905,7 @@ struct MacDetailJourneyTests {
         let (sessionStore, session) = try macDetailSession(stub: stub)
         let recorder = MacDetailRecorder()
         let feedChanges = MacDetailCounter()
-        let host = MacDetailHost(
+        let host = MacHostedAXHost(
             root: macDetailRoot(
                 ZStack {
                     MacItemDetailView(itemId: "m1", session: session, refreshRevision: 0)
@@ -920,7 +920,7 @@ struct MacDetailJourneyTests {
         defer { host.tearDown() }
 
         let strings = AppStrings.forLocale(.en)
-        try await macDetailWait("item detail loaded") {
+        try await macHostedAXWait("item detail loaded") {
             host.accessibilitySnapshot().contains("Arrival")
         }
         try await host.settle()
@@ -932,12 +932,12 @@ struct MacDetailJourneyTests {
 
         #expect(host.press(label: strings.playNamed("Arrival")))
         #expect(host.press(label: strings.downloadNamed("Arrival")))
-        try await macDetailWait("handlers received item") {
+        try await macHostedAXWait("handlers received item") {
             recorder.played.map(\.id) == ["m1"] && recorder.downloaded.map(\.id) == ["m1"]
         }
 
         #expect(host.press(label: strings.common.addFavorite))
-        try await macDetailWait("favorite failure rolled back") {
+        try await macHostedAXWait("favorite failure rolled back") {
             let snapshot = host.accessibilitySnapshot()
             return snapshot.contains("Favorite failed")
                 && snapshot.contains(strings.common.addFavorite)
@@ -964,28 +964,28 @@ struct MacDetailJourneyTests {
             return .init(status: 404, json: macDetailNotFoundJSON)
         }
 
-        try await macDetailWait("favorite retry enabled") {
+        try await macHostedAXWait("favorite retry enabled") {
             host.press(label: strings.common.addFavorite, requireEnabled: true)
         }
-        try await macDetailWait("favorite add succeeded") {
+        try await macHostedAXWait("favorite add succeeded") {
             let snapshot = host.accessibilitySnapshot()
             return snapshot.contains(strings.common.removeFavorite)
                 && !snapshot.contains("Favorite failed")
         }
         #expect(log.requests(path: "/api/v1/favorites/m1").map(\.method) == ["PUT", "PUT"])
-        try await macDetailWait("favorite add announced Home refresh") {
+        try await macHostedAXWait("favorite add announced Home refresh") {
             feedChanges.value == 1
         }
 
-        try await macDetailWait("favorite removal enabled") {
+        try await macHostedAXWait("favorite removal enabled") {
             host.press(label: strings.common.removeFavorite, requireEnabled: true)
         }
-        try await macDetailWait("favorite removal succeeded") {
+        try await macHostedAXWait("favorite removal succeeded") {
             let snapshot = host.accessibilitySnapshot()
             return snapshot.contains(strings.common.addFavorite)
                 && !snapshot.contains(strings.common.removeFavorite)
         }
-        try await macDetailWait("favorite removal announced Home refresh") {
+        try await macHostedAXWait("favorite removal announced Home refresh") {
             feedChanges.value == 2
         }
         #expect(log.requests(path: "/api/v1/favorites/m1").map(\.method) == ["PUT", "PUT", "DELETE"])
@@ -1011,7 +1011,7 @@ struct MacDetailJourneyTests {
         let (sessionStore, session) = try macDetailSession(stub: stub)
         let strings = AppStrings.forLocale(.en)
 
-        let withHandlers = MacDetailHost(
+        let withHandlers = MacHostedAXHost(
             root: macDetailRoot(
                 MacItemDetailView(itemId: "missing", session: session, refreshRevision: 0),
                 sessionStore: sessionStore,
@@ -1021,7 +1021,7 @@ struct MacDetailJourneyTests {
             size: hostSize
         )
         defer { withHandlers.tearDown() }
-        try await macDetailWait("missing item loaded") {
+        try await macHostedAXWait("missing item loaded") {
             withHandlers.accessibilitySnapshot().contains("Lost Film")
         }
         try await withHandlers.settle()
@@ -1031,7 +1031,7 @@ struct MacDetailJourneyTests {
         #expect(snapshot.contains(strings.downloadNamed("Lost Film")) == false)
         #expect(snapshot.contains(strings.common.addFavorite))
 
-        let withoutHandlers = MacDetailHost(
+        let withoutHandlers = MacHostedAXHost(
             root: macDetailRoot(
                 MacItemDetailView(itemId: "missing", session: session, refreshRevision: 0),
                 sessionStore: sessionStore
@@ -1039,7 +1039,7 @@ struct MacDetailJourneyTests {
             size: hostSize
         )
         defer { withoutHandlers.tearDown() }
-        try await macDetailWait("missing item loaded without handlers") {
+        try await macHostedAXWait("missing item loaded without handlers") {
             withoutHandlers.accessibilitySnapshot().contains("Lost Film")
         }
         try await withoutHandlers.settle()
@@ -1066,7 +1066,7 @@ struct MacDetailJourneyTests {
         }
         defer { await stub.invalidate() }
         let (sessionStore, session) = try macDetailSession(stub: stub)
-        let host = MacDetailHost(
+        let host = MacHostedAXHost(
             root: macDetailRoot(
                 MacItemDetailView(itemId: "m1", session: session, refreshRevision: 0),
                 sessionStore: sessionStore
@@ -1076,12 +1076,12 @@ struct MacDetailJourneyTests {
         defer { host.tearDown() }
 
         let strings = AppStrings.forLocale(.en)
-        try await macDetailWait("item detail loaded before expiry") {
+        try await macHostedAXWait("item detail loaded before expiry") {
             host.accessibilitySnapshot().contains("Arrival")
         }
         try await host.settle()
         #expect(host.press(label: strings.common.addFavorite))
-        try await macDetailWait("session expired on favorite 401") {
+        try await macHostedAXWait("session expired on favorite 401") {
             sessionStore.currentSession == nil
         }
         #expect(sessionStore.notice != nil)
@@ -1160,7 +1160,7 @@ struct MacDetailJourneyTests {
         let (sessionStore, session) = try macDetailSession(stub: stub)
         let recorder = MacDetailRecorder()
         let pathModel = MacDetailPathModel(path: [.show("s1")])
-        let host = MacDetailHost(
+        let host = MacHostedAXHost(
             root: macDetailRoot(
                 MacDetailTestRoutes(
                     session: session,
@@ -1175,7 +1175,7 @@ struct MacDetailJourneyTests {
         defer { host.tearDown() }
 
         let strings = AppStrings.forLocale(.en)
-        try await macDetailWait("show detail loaded with first present episode") {
+        try await macHostedAXWait("show detail loaded with first present episode") {
             let snapshot = host.accessibilitySnapshot()
             return snapshot.contains("Harbor Lights")
                 && snapshot.contains(strings.playNamed("Harbor Return"))
@@ -1190,12 +1190,12 @@ struct MacDetailJourneyTests {
         #expect(host.accessibilitySnapshot().contains(strings.openDetails("Season One")))
 
         #expect(host.press(label: strings.playNamed("Harbor Return")))
-        try await macDetailWait("show Play handler called with first present episode") {
+        try await macHostedAXWait("show Play handler called with first present episode") {
             recorder.played.map(\.id) == ["s2e1"]
         }
 
         #expect(host.press(label: strings.openDetails("Season One")))
-        try await macDetailWait("season detail loaded after navigation") {
+        try await macHostedAXWait("season detail loaded after navigation") {
             pathModel.path == [.show("s1"), .season("sea1")]
                 && log.count(path: "/api/v1/seasons/sea1") == 1
                 && host.accessibilitySnapshot().contains(strings.detail.episodes)
@@ -1226,7 +1226,7 @@ struct MacDetailJourneyTests {
             locale: AppLocale.en.foundationLocale
         )
         #expect(host.press(label: episodeDetailLabel))
-        try await macDetailWait("episode detail loaded after navigation") {
+        try await macHostedAXWait("episode detail loaded after navigation") {
             pathModel.path == [.show("s1"), .season("sea1"), .item("s1e1")]
                 && log.count(path: "/api/v1/items/s1e1") == 1
                 && host.accessibilitySnapshot().contains(strings.common.addFavorite)
@@ -1238,14 +1238,14 @@ struct MacDetailJourneyTests {
         #expect(episodeSnapshot.contains(strings.common.addFavorite))
 
         pathModel.path.removeLast()
-        try await macDetailWait("back returns to season from episode") {
+        try await macHostedAXWait("back returns to season from episode") {
             pathModel.path == [.show("s1"), .season("sea1")]
                 && host.accessibilitySnapshot().contains(strings.openDetails("E1 Missing Opener"))
                 && !host.accessibilitySnapshot().contains(strings.common.addFavorite)
         }
 
         pathModel.path.removeLast()
-        try await macDetailWait("back returns to show from season") {
+        try await macHostedAXWait("back returns to show from season") {
             let snapshot = host.accessibilitySnapshot()
             return pathModel.path == [.show("s1")]
                 && snapshot.contains(strings.openDetails("Season One"))
@@ -1253,7 +1253,7 @@ struct MacDetailJourneyTests {
         }
 
         pathModel.path.removeLast()
-        try await macDetailWait("back returns to root from show") {
+        try await macHostedAXWait("back returns to root from show") {
             pathModel.path.isEmpty
                 && !host.accessibilitySnapshot().contains(strings.openDetails("Season One"))
         }
@@ -1327,7 +1327,7 @@ struct MacDetailJourneyTests {
         let recorder = MacDetailRecorder()
         let theme = ThemeStore()
         let language = LanguageStore(deviceLanguage: "en")
-        let host = MacDetailHost(
+        let host = MacHostedAXHost(
             root: macDetailRoot(
                 MacLibraryShell(session: session)
                     .environment(theme)
@@ -1340,14 +1340,14 @@ struct MacDetailJourneyTests {
         defer { host.tearDown() }
 
         let strings = AppStrings.forLocale(.en)
-        try await macDetailWait("shell Home loaded spotlight show") {
+        try await macHostedAXWait("shell Home loaded spotlight show") {
             let snapshot = host.accessibilitySnapshot()
             return log.count(path: "/api/v1/home") == 1
                 && snapshot.contains(strings.openDetails("Harbor Lights"))
         }
         try await host.settle()
         #expect(host.press(label: strings.openDetails("Harbor Lights")))
-        try await macDetailWait("shell show detail loaded") {
+        try await macHostedAXWait("shell show detail loaded") {
             let snapshot = host.accessibilitySnapshot()
             return log.count(path: "/api/v1/shows/harbor") == 1
                 && snapshot.contains(strings.openDetails("Season One"))
@@ -1372,14 +1372,14 @@ struct MacDetailJourneyTests {
             strings: strings,
             locale: AppLocale.en.foundationLocale
         )
-        try await macDetailWait("shell season detail loaded from MacMediaTarget season") {
+        try await macHostedAXWait("shell season detail loaded from MacMediaTarget season") {
             let snapshot = host.accessibilitySnapshot()
             return log.count(path: "/api/v1/seasons/sea1") == 1
                 && snapshot.contains(pilotDetailLabel)
         }
         try await host.settle()
         #expect(host.press(label: pilotDetailLabel))
-        try await macDetailWait("shell episode detail loaded from MacMediaTarget item") {
+        try await macHostedAXWait("shell episode detail loaded from MacMediaTarget item") {
             let snapshot = host.accessibilitySnapshot()
             return log.count(path: "/api/v1/items/e1") == 1
                 && snapshot.contains(strings.common.addFavorite)
@@ -1443,7 +1443,7 @@ struct MacDetailJourneyTests {
         defer { await stub.invalidate() }
         let (sessionStore, session) = try macDetailSession(stub: stub)
         let recorder = MacDetailRecorder()
-        let host = MacDetailHost(
+        let host = MacHostedAXHost(
             root: macDetailRoot(
                 MacSeasonDetailView(seasonId: "sea1", session: session, refreshRevision: 0),
                 sessionStore: sessionStore,
@@ -1454,7 +1454,7 @@ struct MacDetailJourneyTests {
         defer { host.tearDown() }
 
         let strings = AppStrings.forLocale(.en)
-        try await macDetailWait("season detail loaded with paginated episodes") {
+        try await macHostedAXWait("season detail loaded with paginated episodes") {
             let snapshot = host.accessibilitySnapshot()
             return snapshot.contains("Season One")
                 && snapshot.contains(strings.episodesCount(22))
@@ -1472,12 +1472,12 @@ struct MacDetailJourneyTests {
         #expect(log.requests(path: "/api/v1/seasons/sea1/items").first?.query["limit"] == "20")
 
         #expect(host.press(label: strings.playNamed("Episode 2")))
-        try await macDetailWait("season Play handler called") {
+        try await macHostedAXWait("season Play handler called") {
             recorder.played.map(\.id) == ["e1"]
         }
 
         #expect(host.press(label: strings.common.loadMore))
-        try await macDetailWait("second episode page loaded") {
+        try await macHostedAXWait("second episode page loaded") {
             let snapshot = host.accessibilitySnapshot()
             return snapshot.contains("Episode 21")
                 && snapshot.contains("Episode 22")
@@ -1506,7 +1506,7 @@ struct MacDetailJourneyTests {
         let home = HomeStore()
         await home.load(client: session.client)
         let recorder = MacDetailRecorder()
-        let host = MacDetailHost(
+        let host = MacHostedAXHost(
             root: macDetailRoot(
                 MacHomeView(
                     store: home,
@@ -1521,7 +1521,7 @@ struct MacDetailJourneyTests {
         defer { host.tearDown() }
 
         let strings = AppStrings.forLocale(.en)
-        try await macDetailWait("Home loaded") {
+        try await macHostedAXWait("Home loaded") {
             host.accessibilitySnapshot().contains("The Long Voyage")
         }
         try await host.settle()
@@ -1545,18 +1545,18 @@ struct MacDetailJourneyTests {
         #expect(log.requests.count == 1)
 
         #expect(host.press(label: resumeLabel))
-        try await macDetailWait("spotlight direct Play called") {
+        try await macHostedAXWait("spotlight direct Play called") {
             recorder.played.map(\.id) == ["voyage"]
         }
         #expect(log.requests.count == 1, "Direct Play must not fan out network requests")
 
         #expect(host.press(label: strings.openDetails("The Long Voyage")))
-        try await macDetailWait("spotlight Open Details retained") {
+        try await macHostedAXWait("spotlight Open Details retained") {
             recorder.opened == [.item("voyage")]
         }
 
         #expect(host.press(label: strings.playNamed("Second")))
-        try await macDetailWait("Continue watching direct Play called") {
+        try await macHostedAXWait("Continue watching direct Play called") {
             recorder.played.map(\.id) == ["voyage", "second"]
         }
         #expect(log.requests.count == 1, "Continue watching Play must not fan out network requests")
@@ -1592,7 +1592,7 @@ struct MacDetailJourneyTests {
         defer { await stub.invalidate() }
         let (kidStore, kidSession) = try macDetailSession(stub: stub, user: macDetailKidUser)
 
-        let itemHost = MacDetailHost(
+        let itemHost = MacHostedAXHost(
             root: macDetailRoot(
                 MacItemDetailView(itemId: "m1", session: kidSession, refreshRevision: 0),
                 sessionStore: kidStore
@@ -1600,7 +1600,7 @@ struct MacDetailJourneyTests {
             size: hostSize
         )
         defer { itemHost.tearDown() }
-        try await macDetailWait("kid item detail loaded") {
+        try await macHostedAXWait("kid item detail loaded") {
             itemHost.accessibilitySnapshot().contains("Arrival")
         }
         try await itemHost.settle()
@@ -1608,7 +1608,7 @@ struct MacDetailJourneyTests {
 
         let (arabicStore, arabicSession) = try macDetailSession(stub: stub)
         let arabicStrings = AppStrings.forLocale(.ar)
-        let seasonHost = MacDetailHost(
+        let seasonHost = MacHostedAXHost(
             root: macDetailRoot(
                 MacSeasonDetailView(seasonId: "sea1", session: arabicSession, refreshRevision: 0),
                 sessionStore: arabicStore,
@@ -1620,7 +1620,7 @@ struct MacDetailJourneyTests {
         let arabicEpisodeLabel = arabicStrings.openDetails(
             arabicStrings.episodeNumber(1, locale: AppLocale.ar.foundationLocale) + " الحلقة"
         )
-        try await macDetailWait("Arabic season detail loaded") {
+        try await macHostedAXWait("Arabic season detail loaded") {
             let snapshot = seasonHost.accessibilitySnapshot()
             return snapshot.contains(arabicStrings.detail.episodes)
                 && snapshot.contains(arabicEpisodeLabel)
@@ -1644,7 +1644,7 @@ struct MacDetailJourneyTests {
         }
         defer { await stub.invalidate() }
         let (sessionStore, session) = try macDetailSession(stub: stub)
-        let host = MacDetailHost(
+        let host = MacHostedAXHost(
             root: macDetailRoot(
                 MacItemDetailView(itemId: "m1", session: session, refreshRevision: 0),
                 sessionStore: sessionStore,
@@ -1668,7 +1668,7 @@ struct MacDetailJourneyTests {
             )
         )
         let modeLabel = try #require(strings.playbackModeLabel(for: technicalInfo))
-        try await macDetailWait("Arabic hero loaded with genres and playback mode") {
+        try await macHostedAXWait("Arabic hero loaded with genres and playback mode") {
             let snapshot = host.accessibilitySnapshot()
             return snapshot.contains("Arrival")
                 && snapshot.contains(strings.genres.drama)
@@ -1717,7 +1717,7 @@ struct MacDetailJourneyTests {
         }
         defer { await stub.invalidate() }
         let (sessionStore, session) = try macDetailSession(stub: stub)
-        let host = MacDetailHost(
+        let host = MacHostedAXHost(
             root: macDetailRoot(
                 MacItemDetailView(itemId: "m1", session: session, refreshRevision: 0),
                 sessionStore: sessionStore,
@@ -1729,7 +1729,7 @@ struct MacDetailJourneyTests {
         defer { host.tearDown() }
 
         let strings = AppStrings.forLocale(.en)
-        try await macDetailWait("technical info failure surfaced in Details") {
+        try await macHostedAXWait("technical info failure surfaced in Details") {
             let snapshot = host.accessibilitySnapshot()
             return snapshot.contains("Arrival")
                 && snapshot.contains("Probe unavailable")
@@ -1749,7 +1749,7 @@ struct MacDetailJourneyTests {
         }
         #expect(host.press(label: strings.common.tryAgain))
         let modeLabel = strings.player.directPlay
-        try await macDetailWait("technical info retry shows playback mode in hero") {
+        try await macHostedAXWait("technical info retry shows playback mode in hero") {
             let snapshot = host.accessibilitySnapshot()
             return snapshot.contains(modeLabel)
                 && snapshot.contains("Probe unavailable") == false
@@ -1830,23 +1830,23 @@ struct MacDetailJourneyTests {
             .background(MarinerPalette.background)
         }
 
-        let wideHost = MacDetailHost(
+        let wideHost = MacHostedAXHost(
             root: root(width: 520),
             size: CGSize(width: 520, height: 700)
         )
         defer { wideHost.tearDown() }
-        try await macDetailWait("wide episode row laid out") {
+        try await macHostedAXWait("wide episode row laid out") {
             wideHost.frame(label: label) != nil
         }
         try await wideHost.settle()
         let wideHeight = try #require(wideHost.frame(label: label)).height
 
-        let narrowHost = MacDetailHost(
+        let narrowHost = MacHostedAXHost(
             root: root(width: 260),
             size: CGSize(width: 260, height: 900)
         )
         defer { narrowHost.tearDown() }
-        try await macDetailWait("narrow episode row stacked") {
+        try await macHostedAXWait("narrow episode row stacked") {
             guard let frame = narrowHost.frame(label: label) else { return false }
             return frame.height > wideHeight + 20
         }
@@ -1880,12 +1880,12 @@ struct MacDetailJourneyTests {
             .background(MarinerPalette.background)
         }
 
-        let wideHost = MacDetailHost(
+        let wideHost = MacHostedAXHost(
             root: root(width: 460),
             size: CGSize(width: 500, height: 1200)
         )
         defer { wideHost.tearDown() }
-        try await macDetailWait("wide hero laid out") {
+        try await macHostedAXWait("wide hero laid out") {
             wideHost.frame(label: "Arrival") != nil
         }
         try await wideHost.settle()
@@ -1893,12 +1893,12 @@ struct MacDetailJourneyTests {
         let wideWindow = try #require(wideHost.windowFrame())
         let wideOffset = wideTitle.minY - wideWindow.minY
 
-        let narrowHost = MacDetailHost(
+        let narrowHost = MacHostedAXHost(
             root: root(width: 390),
             size: CGSize(width: 430, height: 1400)
         )
         defer { narrowHost.tearDown() }
-        try await macDetailWait("narrow hero stacked") {
+        try await macHostedAXWait("narrow hero stacked") {
             guard let title = narrowHost.frame(label: "Arrival"),
                   let window = narrowHost.windowFrame()
             else { return false }
@@ -1964,7 +1964,7 @@ struct MacDetailJourneyTests {
                 return .init(status: 404, json: macDetailNotFoundJSON)
             }
             let strings = AppStrings.forLocale(locale)
-            let host = MacDetailHost(
+            let host = MacHostedAXHost(
                 root: macDetailRoot(
                     MacItemDetailView(itemId: "m1", session: session, refreshRevision: 0),
                     sessionStore: sessionStore,
@@ -1976,7 +1976,7 @@ struct MacDetailJourneyTests {
                 size: CGSize(width: 1180, height: 1500)
             )
             defer { host.tearDown() }
-            try await macDetailWait("\(locale.rawValue) populated item detail loaded") {
+            try await macHostedAXWait("\(locale.rawValue) populated item detail loaded") {
                 let snapshot = host.accessibilitySnapshot()
                 return snapshot.contains(title)
                     && snapshot.contains(strings.genres.drama)
@@ -2097,10 +2097,10 @@ struct MacDetailHeroGeometryTests {
     }
 
     private func waitForFrames<Content: View>(
-        _ host: MacDetailHost<Content>,
+        _ host: MacHostedAXHost<Content>,
         labels: [String]
     ) async throws {
-        try await macDetailWait("action frames laid out") {
+        try await macHostedAXWait("action frames laid out") {
             labels.allSatisfy { host.frame(label: $0) != nil }
         }
         try await host.settle()
@@ -2120,7 +2120,7 @@ struct MacDetailHeroGeometryTests {
             let strings = AppStrings.forLocale(locale)
             let labels = actionLabels(strings)
             let active = Array(labels.prefix(3))
-            let host = MacDetailHost(
+            let host = MacHostedAXHost(
                 root: MacDetailActionProbe(
                     locale: locale,
                     width: 700,
@@ -2157,7 +2157,7 @@ struct MacDetailHeroGeometryTests {
     func flowLayoutMirrorsAndSpacesChips() async throws {
         let titles = ["Alpha", "Beta", "Gamma"]
         for locale in [AppLocale.ar, .en] {
-            let host = MacDetailHost(
+            let host = MacHostedAXHost(
                 root: MacDetailFlowProbe(locale: locale, width: 520, titles: titles),
                 size: CGSize(width: 520, height: 300)
             )
@@ -2186,7 +2186,7 @@ struct MacDetailHeroGeometryTests {
         let englishLabels = actionLabels(english)
         let addLabel = englishLabels[3]
 
-        let wideHost = MacDetailHost(
+        let wideHost = MacHostedAXHost(
             root: MacDetailActionProbe(
                 locale: .en,
                 width: 700,
@@ -2201,7 +2201,7 @@ struct MacDetailHeroGeometryTests {
         let wideAdd = try #require(wideHost.frame(label: addLabel))
         #expect(wideAdd.height >= 44)
 
-        let narrowHost = MacDetailHost(
+        let narrowHost = MacHostedAXHost(
             root: MacDetailActionProbe(locale: .en, width: 130),
             size: CGSize(width: 130, height: 700)
         )
@@ -2228,7 +2228,7 @@ struct MacDetailHeroGeometryTests {
 
         let arabic = AppStrings.forLocale(.ar)
         let arabicLabels = actionLabels(arabic)
-        let accessibleHost = MacDetailHost(
+        let accessibleHost = MacHostedAXHost(
             root: MacDetailActionProbe(
                 locale: .ar,
                 width: 120,
