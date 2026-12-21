@@ -8,14 +8,31 @@ import SwiftUI
 /// Downsample targets for macOS artwork. Cards and rails decode at a smaller
 /// ceiling than cinematic backdrops, mirroring the shared iOS pipeline.
 enum MacArtworkRendition: String, Sendable, Hashable, CaseIterable {
+    case thumbnail
+    case poster
     case card
     case backdrop
 
     var maxPixel: Int? {
         switch self {
+        case .thumbnail: 192
+        case .poster: 560
         case .card: 800
         case .backdrop: 1920
         }
+    }
+
+    /// Standard poster cards fit within the poster ceiling on Retina displays;
+    /// large-text and landscape cards can span wider columns and keep the card
+    /// ceiling so accessibility and wide layouts stay sharp.
+    static func posterCard(
+        isAccessibilitySize: Bool,
+        usesLandscapeCards: Bool
+    ) -> MacArtworkRendition {
+        if isAccessibilitySize || usesLandscapeCards {
+            return .card
+        }
+        return .poster
     }
 }
 
@@ -81,7 +98,7 @@ private enum MacArtworkPriority: Int, Sendable, Comparable {
     static func defaultPriority(for rendition: MacArtworkRendition) -> MacArtworkPriority {
         switch rendition {
         case .backdrop: .high
-        case .card: .normal
+        case .thumbnail, .poster, .card: .normal
         }
     }
 

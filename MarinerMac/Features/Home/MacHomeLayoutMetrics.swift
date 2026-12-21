@@ -35,6 +35,17 @@ struct MacHomeLayoutMetrics: Equatable, Sendable {
     let usesLandscapeCards: Bool
     let isAccessibilityType: Bool
 
+    /// Standard poster cards fit comfortably in the poster decode ceiling;
+    /// accessibility and landscape cards can span wider columns and keep the
+    /// larger card rendition. Wide cards and the spotlight always use card or
+    /// backdrop renditions.
+    var posterRendition: MacArtworkRendition {
+        MacArtworkRendition.posterCard(
+            isAccessibilitySize: isAccessibilityType,
+            usesLandscapeCards: usesLandscapeCards
+        )
+    }
+
     init(viewport: CGSize, layout: MarinerThemeLayout, typeSize: DynamicTypeSize) {
         let width = max(viewport.width, 0)
         let height = max(viewport.height, 0)

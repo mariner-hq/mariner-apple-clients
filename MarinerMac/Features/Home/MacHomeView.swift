@@ -114,7 +114,7 @@ struct MacHomeView: View {
         )
         return MacHomeLoadedContent(
             snapshot: snapshot,
-            togetherSelection: feed.videoFeed.spotlight(at: now),
+            togetherSelection: snapshot.selection,
             refreshError: refreshError,
             client: session.client,
             metrics: metrics,
@@ -153,17 +153,15 @@ struct MacHomeLoadedContent: View {
         )
     }
 
-    private var hasTogetherPresentation: Bool {
-        togetherPresentation != .hidden
-    }
-
     var body: some View {
-        VStack(alignment: .leading, spacing: metrics.sectionSpacing) {
+        let together = togetherPresentation
+        let showsTogether = together != .hidden
+        return VStack(alignment: .leading, spacing: metrics.sectionSpacing) {
             if let refreshError = refreshError?.trimmedNonEmpty {
                 MacHomeRefreshErrorView(message: refreshError, retry: retry)
             }
-            if snapshot.spotlight != nil || hasTogetherPresentation {
-                topComposition
+            if snapshot.spotlight != nil || showsTogether {
+                topComposition(showsTogether: showsTogether)
             }
             if let emptyState = snapshot.emptyState {
                 MacHomeMessageStateView(
@@ -197,8 +195,7 @@ struct MacHomeLoadedContent: View {
     }
 
     @ViewBuilder
-    private var topComposition: some View {
-        let showsTogether = hasTogetherPresentation
+    private func topComposition(showsTogether: Bool) -> some View {
         if let spotlight = snapshot.spotlight {
             if showsTogether {
                 if metrics.stacksTogether {

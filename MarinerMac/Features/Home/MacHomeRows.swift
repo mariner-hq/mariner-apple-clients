@@ -76,11 +76,12 @@ struct MacHomeRow<Item: Identifiable, Content: View>: View {
 struct MacHomeCardArtwork: View {
     let client: MarinerClient
     let path: String?
+    var rendition: MacArtworkRendition = .card
     @Environment(\.macHomeArtworkActive) private var isActive
 
     var body: some View {
         if isActive {
-            MacArtwork(client: client, path: path, rendition: .card)
+            MacArtwork(client: client, path: path, rendition: rendition)
         } else {
             MacArtworkPlaceholder()
         }
@@ -228,7 +229,11 @@ struct MacHomePosterCard: View {
             action: { onOpen(data.target) }
         ) {
             VStack(alignment: .leading, spacing: layout.density.textSpacing) {
-                MacHomeCardArtwork(client: client, path: data.artPath)
+                MacHomeCardArtwork(
+                    client: client,
+                    path: data.artPath,
+                    rendition: metrics.posterRendition
+                )
                     .frame(width: metrics.cardWidth, height: artHeight)
                     .overlay(alignment: .bottom) {
                         if let progress = data.progress {

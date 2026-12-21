@@ -79,6 +79,14 @@ struct MacLibraryPosterCard: View {
     let data: MacLibraryPosterData
     let client: MarinerClient
     @Environment(\.marinerLayout) private var layout
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var artworkRendition: MacArtworkRendition {
+        MacArtworkRendition.posterCard(
+            isAccessibilitySize: typeSize.isAccessibilitySize,
+            usesLandscapeCards: layout.cards.usesLandscapeAspect
+        )
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: layout.density.textSpacing) {
@@ -90,7 +98,11 @@ struct MacLibraryPosterCard: View {
                         contentMode: .fit
                     )
                     .overlay {
-                        MacArtwork(client: client, path: data.artPath)
+                        MacArtwork(
+                            client: client,
+                            path: data.artPath,
+                            rendition: artworkRendition
+                        )
                     }
                     .clipped()
                     .clipShape(RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous))

@@ -110,6 +110,7 @@ struct MacHomeLibraryRow: Identifiable, Equatable {
 /// favorites, later rails and recently added rows keep it untouched.
 struct MacHomeFeedSnapshot: Equatable {
     let spotlight: MacHomeSpotlightPresentation?
+    let selection: HomeSpotlight
     let continueWatching: [MacHomeWideCardData]
     let upNext: [MacHomeWideCardData]
     let featured: [MacHomePosterCardData]
@@ -127,6 +128,7 @@ struct MacHomeFeedSnapshot: Equatable {
     ) {
         let video = feed.videoFeed
         let selection = video.spotlight(at: date)
+        self.selection = selection
         let spotlight = showsSpotlight && video.hasLibraries && video.hasItems
             ? MacHomeFormatting.spotlight(
                 selection: selection,

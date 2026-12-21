@@ -118,6 +118,9 @@ private func macPartyPreloadArtwork(
         _ = await loader.image(
             for: MacArtworkKey(namespace: namespace, path: path, rendition: .card)
         ) { card }
+        _ = await loader.image(
+            for: MacArtworkKey(namespace: namespace, path: path, rendition: .poster)
+        ) { card }
     }
 }
 
