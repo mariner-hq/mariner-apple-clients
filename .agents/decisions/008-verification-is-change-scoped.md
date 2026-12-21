@@ -19,17 +19,22 @@ enforced_by:
    `--only=a,b`, `--skip=a,b`, `--list`.
 2. **Gates are standalone scripts.** Every gate lives in `scripts/verify/*.sh`
    and can be run alone: `guards`, `kit-test`, `coverage`, `ios-build`,
-   `ios-test`, `ui-test`, `release-build`, `project-drift`.
+   `ios-test`, `ui-test`, `release-build`, `macos-build`, `macos-test`,
+   `project-drift`.
 3. **Scopes.** Changes under `Packages/MarinerKit/` require `kit-test` and `coverage`;
    changes under `Mariner/`, `MarinerUITests/` or to the UI harness require
-   `ios-build`, `ios-test`, `ui-test` and `release-build`; changes to `project.yml` or
-   `Mariner.xcodeproj/` also require `project-drift`; docs/infra-only changes still
-   run `guards`. Guards always run.
+   `ios-build`, `ios-test`, `ui-test` and `release-build`; changes under
+   `MarinerMac/`, `MarinerMacTests/` or to the macOS gate scripts require
+   `macos-build` and `macos-test`; changes to `project.yml` or
+   `Mariner.xcodeproj/` require both app sets plus `project-drift`;
+   docs/infra-only changes still run `guards`. Guards always run.
 4. **A task is not done until applicable gates pass.** Never mark work complete
    with a failing gate; do not disable checks to silence warnings -- fix the
-   violation. Warnings in app builds fail `ios-build`.
-5. **`--all` is the release gate.** It runs every gate including simulator
-   UI automation. Physical-device checks remain in `docs/testing.md`.
+   violation. Warnings in app builds fail `ios-build`, `macos-build` and
+   `macos-test`.
+5. **`--all` is the release gate.** It runs every gate including macOS hosted
+   tests and simulator UI automation. Physical-device checks remain in
+   `docs/testing.md`.
 
 ## Enforcement
 
@@ -41,3 +46,8 @@ enforced_by:
 
 - Kit-only changes and docs edits do not boot a simulator.
 - Every failure is reproducible by running the single failing gate script.
+
+## Amendments
+
+- 2026-12-21 -- add `macos-build` and `macos-test` for the macOS 15 development
+  target, scoped to `MarinerMac/` and `MarinerMacTests/` changes and `--all`.

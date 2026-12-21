@@ -11,17 +11,19 @@
 #   bash scripts/verify/guards.sh
 #   bash scripts/verify/project-drift.sh
 #   bash scripts/verify/release-build.sh
+#   bash scripts/verify/macos-build.sh
+#   bash scripts/verify/macos-test.sh
 #
 # Flags:
 #   --all                 run every gate regardless of the diff
-#   --scope=kit|app|docs|all  force a scope, skipping detection
+#   --scope=kit|app|mac|docs|all  force a scope, skipping detection
 #   --base=<ref>          diff against <ref> instead of HEAD
 #   --only=a,b            run only the named gates
 #   --skip=a,b            skip the named gates
 #   --serial              accepted for compatibility (gates run sequentially)
 #   --list                print the gates that would run, then exit
 #
-# Gate names: guards, kit-test, coverage, ios-build, ios-test, ui-test, release-build, project-drift
+# Gate names: guards, kit-test, coverage, ios-build, ios-test, ui-test, release-build, macos-build, macos-test, project-drift
 set -euo pipefail
 
 . "$(dirname "$0")/verify/lib.sh"
@@ -36,8 +38,8 @@ LIST=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --all) ALL=1 ;;
-    --scope=kit|--scope=app|--scope=docs|--scope=all) SCOPE="${1#--scope=}" ;;
-    --scope=*) echo "ERROR: --scope must be one of kit|app|docs|all" >&2; exit 2 ;;
+    --scope=kit|--scope=app|--scope=mac|--scope=docs|--scope=all) SCOPE="${1#--scope=}" ;;
+    --scope=*) echo "ERROR: --scope must be one of kit|app|mac|docs|all" >&2; exit 2 ;;
     --base=*) BASE="${1#--base=}" ;;
     --only=*) ONLY="${1#--only=}" ;;
     --skip=*) SKIP="${1#--skip=}" ;;
@@ -53,7 +55,7 @@ if ! git rev-parse --verify "$BASE^{commit}" >/dev/null 2>&1; then
   exit 2
 fi
 
-ALL_GATES=(guards kit-test coverage ios-build ios-test ui-test release-build project-drift)
+ALL_GATES=(guards kit-test coverage ios-build ios-test ui-test release-build macos-build macos-test project-drift)
 
 valid_gate() {
   local candidate="$1" gate
@@ -88,17 +90,21 @@ FULL=0
 if [ "$ALL" = "1" ] || [ "$SCOPE" = "all" ]; then
   HAS_KIT=1
   HAS_APP=1
+  HAS_MAC=1
   HAS_PROJECT=1
   FULL=1
 fi
 if [ "$SCOPE" = "kit" ]; then
-  HAS_KIT=1; HAS_APP=0; HAS_PROJECT=0
+  HAS_KIT=1; HAS_APP=0; HAS_MAC=0; HAS_PROJECT=0
 fi
 if [ "$SCOPE" = "app" ]; then
-  HAS_KIT=0; HAS_APP=1; HAS_PROJECT=0
+  HAS_KIT=0; HAS_APP=1; HAS_MAC=1; HAS_PROJECT=0
+fi
+if [ "$SCOPE" = "mac" ]; then
+  HAS_KIT=0; HAS_APP=0; HAS_MAC=1; HAS_PROJECT=0
 fi
 if [ "$SCOPE" = "docs" ]; then
-  HAS_KIT=0; HAS_APP=0; HAS_PROJECT=0
+  HAS_KIT=0; HAS_APP=0; HAS_MAC=0; HAS_PROJECT=0
 fi
 
 gates=()
@@ -123,6 +129,10 @@ else
     add_gate ui-test
     add_gate release-build
   fi
+  if [ "$HAS_MAC" = "1" ]; then
+    add_gate macos-build
+    add_gate macos-test
+  fi
   if [ "$HAS_PROJECT" = "1" ]; then
     add_gate project-drift
   fi
@@ -140,7 +150,7 @@ if [ -n "$SKIP" ]; then
 fi
 
 echo ""
-echo "=== Mariner iOS verification (scoped, ADR-008) ==="
+echo "=== Mariner Apple platforms verification (scoped, ADR-008) ==="
 echo ""
 if [ -n "$CHANGED" ]; then
   echo "Changed paths (vs $BASE):"

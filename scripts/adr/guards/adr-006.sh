@@ -18,14 +18,14 @@ while IFS= read -r file; do
       fail "forbidden helper filename (name it for its responsibility): $file"
       ;;
   esac
-done < <(find Mariner Packages/MarinerKit/Sources -name '*.swift' -not -path '*/Tests/*' | sort)
+done < <(find Mariner MarinerMac Packages/MarinerKit/Sources -name '*.swift' -not -path '*/Tests/*' | sort)
 
 # Banned unsafe / debug calls in production code.
 banned='(\btry!|\bas!|fatalError\(|unsafeBitCast\(|\bunsafeFlags\b|(^|[^[:alnum:]_])print\()'
-hits="$(swift_grep "$banned" Mariner Packages/MarinerKit/Sources || true)"
+hits="$(swift_grep "$banned" Mariner MarinerMac Packages/MarinerKit/Sources || true)"
 [ -z "$hits" ] || fail "banned unsafe/debug call in production code: $hits"
 
-unwrap_hits="$(swift_grep '(\)|\]|[A-Za-z0-9_])![^=]' Mariner Packages/MarinerKit/Sources \
+unwrap_hits="$(swift_grep '(\)|\]|[A-Za-z0-9_])![^=]' Mariner MarinerMac Packages/MarinerKit/Sources \
   | grep -v '/Localization/' | grep -vE '"[^"]*![^"]*"' || true)"
 [ -z "$unwrap_hits" ] || fail "force unwrap in production code: $unwrap_hits"
 
@@ -36,6 +36,6 @@ while IFS= read -r file; do
   if [ "$lines" -gt 800 ]; then
     grep -qx "$file" "$ALLOWLIST" || fail "$file has $lines lines (> 800); split it or add to $ALLOWLIST"
   fi
-done < <(find Mariner Packages/MarinerKit/Sources -name '*.swift' -not -path '*/Tests/*' | sort)
+done < <(find Mariner MarinerMac Packages/MarinerKit/Sources -name '*.swift' -not -path '*/Tests/*' | sort)
 
 ok "code organisation and Swift safety guard intact"

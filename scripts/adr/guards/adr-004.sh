@@ -47,6 +47,25 @@ done < <(find "$APP_TESTS" -name '*.swift' | sort)
 app_skipped="$(grep -rnE '\.disabled\(|\.skip\b|XCTSkip|\.only\b' "$APP_TESTS" --include='*.swift' || true)"
 [ -z "$app_skipped" ] || fail "disabled/skipped/focused app tests are not allowed: $app_skipped"
 
+MAC_TESTS="MarinerMacTests"
+[ -d "$MAC_TESTS" ] || fail "missing macOS app test target directory $MAC_TESTS"
+grep -q '^  MarinerMacTests:' project.yml || fail "project.yml must declare MarinerMacTests target"
+grep -Fq 'TEST_HOST: "$(BUILT_PRODUCTS_DIR)/MarinerMac.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/MarinerMac"' project.yml \
+  || fail "MarinerMacTests must be hosted by MarinerMac.app"
+mac_count=0
+while IFS= read -r file; do
+  [ -n "$file" ] || continue
+  mac_count=$((mac_count + 1))
+  grep -q '@Test' "$file" || fail "$file must contain Swift Testing @Test"
+  grep -q '^import Testing' "$file" || fail "$file must use Swift Testing (import Testing)"
+  if grep -q '^import XCTest' "$file"; then
+    fail "$file must not use XCTest unless an ADR allows it"
+  fi
+done < <(find "$MAC_TESTS" -name '*.swift' | sort)
+[ "$mac_count" -gt 0 ] || fail "no macOS app test files found"
+mac_skipped="$(grep -rnE '\.disabled\(|\.skip\b|XCTSkip|\.only\b' "$MAC_TESTS" --include='*.swift' || true)"
+[ -z "$mac_skipped" ] || fail "disabled/skipped/focused macOS app tests are not allowed: $mac_skipped"
+
 grep -q '^  MarinerUITests:' project.yml || fail "missing MarinerUITests"
 grep -q 'type: bundle.ui-testing' project.yml || fail "missing XCUITest target"
 require_file scripts/verify/ui_fixture.py
@@ -66,5 +85,9 @@ require_file_script() {
 require_file_script scripts/verify/coverage.sh
 grep -q 'coverage' scripts/verify.sh || fail "verify.sh must wire the coverage gate"
 grep -q 'MARINER_MIN_LINE_COVERAGE:-85' scripts/verify/coverage.sh || fail "coverage gate must enforce the 85% minimum"
+require_file_script scripts/verify/macos-build.sh
+require_file_script scripts/verify/macos-test.sh
+grep -q 'macos-build' scripts/verify.sh || fail "verify.sh must wire the macos-build gate"
+grep -q 'macos-test' scripts/verify.sh || fail "verify.sh must wire the macos-test gate"
 
-ok "test suite structure and coverage intact ($count kit test files, $app_count app test files)"
+ok "test suite structure and coverage intact ($count kit test files, $app_count app test files, $mac_count macOS test files)"

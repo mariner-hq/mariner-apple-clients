@@ -1,8 +1,9 @@
 # Testing and verification harness
 
-`mariner-ios` mirrors the server repo's engineering harness: ADRs in
-`.agents/decisions/` with real executable guards, and a scoped verification
-orchestrator in `scripts/verify.sh` with standalone gates in `scripts/verify/`.
+`mariner-ios` mirrors the server repo's engineering harness for the iOS and
+macOS targets: ADRs in `.agents/decisions/` with real executable guards, and a
+scoped verification orchestrator in `scripts/verify.sh` with standalone gates
+in `scripts/verify/`.
 
 ## Run verification
 
@@ -10,7 +11,9 @@ orchestrator in `scripts/verify.sh` with standalone gates in `scripts/verify/`.
 bash scripts/verify.sh          # scoped to changed paths vs HEAD
 bash scripts/verify.sh --all    # everything (release gate)
 bash scripts/verify.sh --list --scope=app
+bash scripts/verify.sh --list --scope=mac
 bash scripts/verify.sh --only=kit-test
+bash scripts/verify.sh --only=macos-build
 bash scripts/verify.sh --skip=ios-build
 bash scripts/verify.sh --base=origin/main
 ```
@@ -19,13 +22,15 @@ Scopes are detected from changed paths (staged + unstaged + untracked):
 
 | Changed path | Gates |
 |---|---|
-| `.agents/**`, `docs/**`, `AGENTS.md`, `README.md`, `scripts/**` | `guards` (always) |
+| `.agents/**`, `docs/**`, `AGENTS.md`, `CONTRIBUTING.md`, `README.md`, `scripts/**` | `guards` (always) |
 | `Packages/MarinerKit/**` | `guards`, `kit-test`, `coverage` |
 | `Mariner/**`, `MarinerUITests/**`, `scripts/verify/ui-test.sh`, `scripts/verify/ui_fixture.py`, `scripts/verify/PlaybackFixture.swift` | `guards`, `ios-build`, `ios-test`, `ui-test`, `release-build` |
-| `project.yml`, `Mariner.xcodeproj/**` | app gates plus `project-drift` |
+| `MarinerMac/**`, `MarinerMacTests/**`, `scripts/verify/macos-build.sh`, `scripts/verify/macos-test.sh` | `guards`, `macos-build`, `macos-test` |
+| `project.yml`, `Mariner.xcodeproj/**` | both app gate sets plus `project-drift` |
 
-`--scope=kit|app|docs|all` forces a scope. `--only=` / `--skip=` override
-selection by gate name. Logs land in `.build/verify-logs/` (gitignored).
+`--scope=kit|app|mac|docs|all` forces a scope (`app` covers both the iOS and
+macOS targets; `mac` covers only the macOS target). `--only=` / `--skip=`
+override selection by gate name. Logs land in `.build/verify-logs/` (gitignored).
 
 ## Gates
 
@@ -38,6 +43,8 @@ selection by gate name. Logs land in `.build/verify-logs/` (gitignored).
 | `ui-test` | `scripts/verify/ui-test.sh` | native XCUITest release journeys (session, recovery, rotation, Activity, playback, themes, viewer management, discovery, collections, playlists, downloads, preferences, devices, party lobby and accessibility light/RTL audits) on a disposable iPhone |
 | `coverage` | `scripts/verify/coverage.sh` | runs `swift test --enable-code-coverage` and enforces at least 85% MarinerKit line coverage via `llvm-cov` |
 | `release-build` | `scripts/verify/release-build.sh` | `xcodebuild` compiles the `Mariner` scheme in Release for a generic iOS device with signing disabled; compiler warnings fail the gate |
+| `macos-build` | `scripts/verify/macos-build.sh` | `xcodebuild` builds the `MarinerMac` scheme Debug for macOS with ad hoc local signing; verifies the `.app` signature is ad hoc with no team, App Sandbox and network client entitlement; compiler warnings fail the gate |
+| `macos-test` | `scripts/verify/macos-test.sh` | runs the hosted `MarinerMacTests` Swift Testing suite on macOS with ad hoc host signing, including packaged-resource verification; compiler warnings fail the gate |
 | `project-drift` | `scripts/verify/project-drift.sh` | `xcodegen generate` from `project.yml` reproduces the committed `Mariner.xcodeproj` byte-for-byte |
 
 The verify scripts auto-select `/Applications/Xcode.app/Contents/Developer`
@@ -57,16 +64,18 @@ Guards in this repo:
 | ADR | Guard | Enforces |
 |---|---|---|
 | premise | `premise.sh` | pre-1.0 + no-breaking-changes posture |
-| 000 | `adr-000.sh` | Swift 6 / strict concurrency settings, platform floors, no committed user state |
-| 001 | `adr-001.sh` | local MarinerKit package for iOS/macOS/tvOS, app depends on it, kit stays free of UIKit/AppKit |
-| 002 | `adr-002.sh` | URLSession/URLRequest/auth headers only in `MarinerKit/API`; credential host scoping; contextual 401 mapping; TLS hint |
+| 000 | `adr-000.sh` | Swift 6 / strict concurrency settings, iOS 18 and macOS 15 platform floors, no committed user state |
+| 001 | `adr-001.sh` | local MarinerKit package for iOS/macOS/tvOS, both app targets depend on it, kit stays free of UIKit/AppKit |
+| 002 | `adr-002.sh` | URLSession/URLRequest/auth headers only in `MarinerKit/API` for both apps; credential host scoping; contextual 401 mapping; TLS hint |
 | 003 | `adr-003.sh` | Keychain device-only persistence, no secrets in UserDefaults/@AppStorage, no persisted password, single SessionStore authority |
-| 004 | `adr-004.sh` | Swift Testing for logic, XCUITest only for native UI automation, no skipped/focused tests, key symbols exercised |
-| 005 | `adr-005.sh` | no raw colour literals outside `MarinerPalette`; palette parity test; Port Light mark; required tokens |
+| 004 | `adr-004.sh` | Swift Testing for logic, hosted `MarinerMacTests` and iOS tests, XCUITest only for native UI automation, no skipped/focused tests, key symbols exercised |
+| 005 | `adr-005.sh` | no raw colour literals outside `MarinerPalette`; palette parity test; Port Light mark and shared macOS asset; required tokens |
 | 006 | `adr-006.sh` | PascalCase source names, no Utils/Helpers/Common, no `try!`/`as!`/`fatalError`/`print`, 800-line budget |
 | 007 | `adr-007.sh` | no remote Swift packages or suppressed warnings |
-| 008 | `adr-008.sh` | verify.sh + all gates exist, executable and wired with required flags |
+| 008 | `adr-008.sh` | verify.sh + all gates including macOS gates exist, executable and wired with required flags |
 | 009 | `adr-009.sh` | ADR index current, required docs present, README/AGENTS link the decision record, no em dash character (U+2014) or entity forms anywhere |
+| 014 | `adr-014.sh` | privacy manifests, six localized network prompts in both app resource folders, release gate wiring and unsigned CI archive |
+| 017 | `adr-017.sh` | macOS 15 `MarinerMac` target, ad hoc signing without teams, sandbox entitlements, Port Light and macOS icon slots, hosted resource tests and gate wiring |
 
 ADR-010 (accessibility and platform idioms) is `status: policy`:
 reviewed, not machine-enforced.
@@ -368,6 +377,35 @@ contrast, large text and physical-device interaction still need review.
 The PIN recovery journey checks the corrected input and waits for the
 Unlock button to settle after number-pad animation before tapping it.
 
+## macOS development build (M1)
+
+`MarinerMac` is a native macOS 15 development build in the same project. M1
+covers sign-in, Home, library browse and account; it makes no playback,
+downloads or party claims. It is ad hoc signed and runs in App Sandbox with the
+network client entitlement, so no Apple Developer team or provisioning profile
+is needed.
+
+```sh
+bash scripts/verify/macos-build.sh   # Debug build + ad hoc signature/entitlements
+bash scripts/verify/macos-test.sh    # hosted Swift Testing suite
+open .build/DerivedDataMac/Build/Products/Debug/MarinerMac.app
+```
+
+You can also open `Mariner.xcodeproj`, choose the `MarinerMac` scheme and **My
+Mac**, then press Run. `macos-build` verifies compiler warnings are absent, the
+built `MarinerMac.app` is a valid ad hoc signature with no team identifier and
+carries `com.apple.security.app-sandbox` plus
+`com.apple.security.network.client`. `macos-test` launches the hosted app and
+runs `MarinerMacTests` in Swift Testing; `MacResourceTests` verifies the bundle
+identity (`com.marinerhq.marinermac`), macOS 15 minimum version, ATS
+self-hosted HTTP policy, all six localized `NSLocalNetworkUsageDescription`
+prompts, the privacy manifest (`CA92.1`), the loaded `PortLight` asset and the
+valid multi-representation `AppIcon`. The gates need no real server or account.
+Interactive sign-in and browsing smoke checks use the same local server steps
+below; on the Mac enter `http://localhost:7797` for a server on the same Mac.
+Playback, distribution signing and notarization are not covered by this
+development build.
+
 ## Local device signing
 
 1. Sign in with your Apple Account in Xcode > Settings > Accounts.
@@ -383,6 +421,10 @@ Git ignores `Local.xcconfig`. The app's `Config/Signing.xcconfig` includes it
 optionally for device signing. No project regeneration is needed. Simulator
 builds work without a team. Selecting a team in the project editor instead
 writes personal settings directly into the tracked project.
+
+The macOS `MarinerMac` development app needs no local signing team: it uses
+ad hoc local signing and sandbox entitlements from `MarinerMac/Resources`
+(ADR-017).
 
 ## App / simulator checks
 
@@ -406,11 +448,16 @@ xcrun simctl boot 'iPhone 18 Pro'
 xcrun simctl install booted /tmp/mariner-ios-derived/Build/Products/Debug-iphonesimulator/Mariner.app
 xcrun simctl launch booted com.marinerhq.mariner
 xcrun simctl io booted screenshot /tmp/mariner.png
+
+# macOS development build (ad hoc signed, no team):
+xcodebuild -project Mariner.xcodeproj -scheme MarinerMac \
+  -destination 'platform=macOS' -derivedDataPath .build/DerivedDataMac build
+open .build/DerivedDataMac/Build/Products/Debug/MarinerMac.app
 ```
 
 Local server: run the [Mariner server](https://github.com/mariner-hq/mariner)
 from its repository, using its Docker container (`mariner` on `:7797`, plain
 HTTP) or `cargo run`. The server field starts empty and remembers the last
 successful sign-in. Enter `http://localhost:7797` for a server on the Mac
-when using the simulator. Physical
-devices need the Mac's LAN IP and [local device signing](#local-device-signing).
+when using the simulator, and for the macOS development build running on the
+same Mac. Physical devices need the Mac's LAN IP and [local device signing](#local-device-signing).

@@ -38,6 +38,9 @@ Mariner/                    iOS app target (SwiftUI, Swift 6 strict concurrency)
   Resources/                Info.plist, Assets.xcassets (AppIcon, Port Light, colors)
 MarinerTests/               iOS app-level Swift Testing target (artwork pipeline, view smoke)
 MarinerUITests/             Native XCUITest journeys and populated screen captures on disposable simulators
+MarinerMac/                 macOS 15 development app target (SwiftUI, Swift 6, ad hoc signed)
+  Resources/                Info.plist, entitlements, PrivacyInfo, localized prompts, PortLight, Mac AppIcon
+MarinerMacTests/            Hosted macOS Swift Testing target (resource verification, M1 app tests)
 Packages/MarinerKit/        Shared Swift package for iOS / macOS / tvOS
   Sources/MarinerKit/
     API/                    MarinerClient (only networking boundary), ServerAddress, errors
@@ -48,7 +51,7 @@ Packages/MarinerKit/        Shared Swift package for iOS / macOS / tvOS
   Tests/MarinerKitTests/    Swift Testing suite (MockURLProtocol, model/session/palette tests)
 scripts/
   verify.sh                 Scoped verification orchestrator (ADR-008)
-  verify/*.sh               Standalone gates: guards, kit-test, coverage, ios-build, ios-test, ui-test, release-build, project-drift
+  verify/*.sh               Standalone gates: guards, kit-test, coverage, ios-build, ios-test, ui-test, release-build, macos-build, macos-test, project-drift
   adr/adr.py                ADR format/index/enforcement checker
   adr/guards/*.sh           Executable guards declared in ADR front-matter
   adr/run-guards.sh         Runs all declared guards
@@ -72,10 +75,13 @@ docs/
 Commands:
 
 - Verify (auto-scoped): `bash scripts/verify.sh`
-- Full gate: `bash scripts/verify.sh --all` (guards + kit-test + coverage + ios-build + ios-test + ui-test + release-build + project-drift)
+- Full gate: `bash scripts/verify.sh --all` (guards + kit-test + coverage + ios-build + ios-test + ui-test + release-build + macos-build + macos-test + project-drift)
 - Kit tests: `swift test --package-path Packages/MarinerKit`
 - Build iOS simulator: `xcodebuild -project Mariner.xcodeproj -scheme Mariner -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build`
 - Build release device target: `bash scripts/verify/release-build.sh`
+- Build macOS development app: `bash scripts/verify/macos-build.sh` (Debug, ad hoc signed, App Sandbox + network client)
+- Test macOS hosted suite: `bash scripts/verify/macos-test.sh` (Swift Testing hosted by MarinerMac.app)
+- Run macOS app: `open .build/DerivedDataMac/Build/Products/Debug/MarinerMac.app`
 - Regenerate project: `xcodegen generate` (after changing `project.yml`)
 - ADR check: `python3 scripts/adr/adr.py check`
 - ADR index: `python3 scripts/adr/adr.py index --write`
@@ -127,17 +133,23 @@ Commands:
   `#expect`, `#require`). Network stubs live under the serialized `Network`
   suite; reset handlers with `defer`. No disabled/skipped/focused tests.
 
-### App (`Mariner/`)
+### App (`Mariner/` and `MarinerMac/`)
 
 - Feature folders under `Mariner/Features/<Feature>/`; shared chrome in
   `Mariner/Design/`; shared cross-feature views in `Mariner/Features/Shared/`.
+- The macOS development app lives in `MarinerMac/` and consumes `MarinerKit`
+  for auth, API, stores, tokens and localization. Its M1 scope is sign-in,
+  Home, library browse and account (development build; no playback claims,
+  ADR-017). Keep macOS idioms native (menus/windows/keyboard) rather than
+  porting touch layouts.
 - Views coordinate and render; `@Observable @MainActor` stores own async state
   (`HomeStore`, `SessionStore`). Pure derivations are computed, not synced.
 - Styling uses `MarinerPalette` semantic tokens only. No raw color literals
   (`Color(hex:)`, `Color(red:)`, `UIColor(`, `.white`/`.black`) in views; palette
   values live only in `MarinerPalette.swift` and are locked by `PaletteTests`.
-- Use `PortLight` for the mark/placeholder. Artwork overlaid with text gets a
-  scrim; missing/failed art shows the Port Light placeholder.
+- Use `PortLight` for the mark/placeholder in both app targets (each asset
+  catalog keeps the actual shipped `PortLight` asset). Artwork overlaid with
+  text gets a scrim; missing/failed art shows the Port Light placeholder.
 - File names are `PascalCase.swift` matching the primary type. No `Utils`,
   `Helpers`, `Common` files/modules.
 - Production Swift files stay under ~800 lines; split along responsibilities
@@ -165,6 +177,12 @@ Commands:
 - Never commit `xcuserdata/`, signing teams, derived data or secrets.
   Keep `MARINER_DEVELOPMENT_TEAM` in the ignored root `Local.xcconfig`;
   `Config/Signing.xcconfig` loads it optionally for physical devices.
+- `MarinerMac` signs ad hoc (`CODE_SIGN_IDENTITY = "-"`, manual style) with
+  App Sandbox and the network client entitlement. Never add a team ID or
+  secret to `project.yml` or `Mariner.xcodeproj` for the Mac development build
+  (ADR-017). Both apps ship `PrivacyInfo.xcprivacy` and six localized
+  `InfoPlist.strings` with `NSLocalNetworkUsageDescription` under their
+  `Resources/` directories.
 - No new third-party dependencies without a new ADR and guard allowlist update.
 - Docs/infra changes update the owning doc (`docs/architecture.md`,
   `docs/testing.md`, `README.md`) in the same change.
@@ -202,8 +220,12 @@ against `HEAD` (including staged/untracked) and runs the applicable gates;
   The playback journey generates its own H.264 test pattern with AVFoundation
   on macOS 26+ (`scripts/verify/PlaybackFixture.swift`).
   XCTest is reserved for XCUIApplication automation in `MarinerUITests/` (ADR-004).
+- `macos-build` -- macOS Debug app build, ad hoc local signing and sandbox
+  entitlement verification, warnings treated as failures (macOS/project changes)
+- `macos-test` -- hosted `MarinerMacTests` Swift Testing suite on macOS,
+  warnings treated as failures (macOS/project changes)
 - `project-drift` -- regenerates `Mariner.xcodeproj` from `project.yml` and diffs (project changes; `--all`)
-- `--only=a,b`, `--skip=a,b`, `--list`, `--scope=kit|app|docs|all`, `--base=<ref>`
+- `--only=a,b`, `--skip=a,b`, `--list`, `--scope=kit|app|mac|docs|all`, `--base=<ref>`
 
 A task is not done until applicable gates pass. Never disable a check or
 suppress a warning to silence it -- fix the violation. If a guard is wrong,

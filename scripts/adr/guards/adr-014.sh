@@ -2,16 +2,18 @@
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
 
-PRIVACY="Mariner/Resources/PrivacyInfo.xcprivacy"
-require_file "$PRIVACY"
-grep -q 'NSPrivacyTracking' "$PRIVACY" || fail "privacy manifest must declare tracking status"
-grep -q 'CA92.1' "$PRIVACY" || fail "privacy manifest must declare UserDefaults reason CA92.1"
-grep -q 'NSPrivacyAccessedAPICategoryUserDefaults' "$PRIVACY" || fail "privacy manifest must declare UserDefaults API category"
+for resources in Mariner/Resources MarinerMac/Resources; do
+  privacy="$resources/PrivacyInfo.xcprivacy"
+  require_file "$privacy"
+  grep -q 'NSPrivacyTracking' "$privacy" || fail "$privacy must declare tracking status"
+  grep -q 'CA92.1' "$privacy" || fail "$privacy must declare UserDefaults reason CA92.1"
+  grep -q 'NSPrivacyAccessedAPICategoryUserDefaults' "$privacy" || fail "$privacy must declare UserDefaults API category"
 
-for locale in en fr de ar es pt; do
-  file="Mariner/Resources/${locale}.lproj/InfoPlist.strings"
-  require_file "$file"
-  grep -q 'NSLocalNetworkUsageDescription' "$file" || fail "$file must localize NSLocalNetworkUsageDescription"
+  for locale in en fr de ar es pt; do
+    file="$resources/${locale}.lproj/InfoPlist.strings"
+    require_file "$file"
+    grep -q 'NSLocalNetworkUsageDescription' "$file" || fail "$file must localize NSLocalNetworkUsageDescription"
+  done
 done
 
 require_file scripts/verify/release-build.sh

@@ -1,5 +1,10 @@
 # Mariner iOS release runbook
 
+This runbook covers the iOS `Mariner` app. The macOS 15 `MarinerMac` target is
+an ad hoc signed development build for M1 (ADR-017), not an iOS distribution
+artifact; macOS signing, notarization and release packaging remain separate
+work.
+
 ## Reproduce verification
 
 Use a clean checkout of the candidate SHA, full Xcode with an available iPhone

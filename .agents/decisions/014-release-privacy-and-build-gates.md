@@ -13,11 +13,13 @@ enforced_by:
 
 ## Rule
 
-1. **Privacy manifest.** The app ships `PrivacyInfo.xcprivacy` declaring no
-   tracking, no collected data, and the UserDefaults required-reason API
-   (`CA92.1`) used by `@AppStorage`.
+1. **Privacy manifest.** The iOS `Mariner` app and macOS `MarinerMac`
+   development app each ship `PrivacyInfo.xcprivacy` declaring no tracking,
+   no collected data, and the UserDefaults required-reason API (`CA92.1`) used
+   by `@AppStorage`.
 2. **Localized system strings.** Every supported locale (`en`, `fr`, `de`,
-   `ar`, `es`, `pt`) carries an `InfoPlist.strings` with localized
+   `ar`, `es`, `pt`) in both `Mariner/Resources` and
+   `MarinerMac/Resources` carries an `InfoPlist.strings` with localized
    `NSLocalNetworkUsageDescription`; system permission prompts must not be
    English-only.
 3. **Release build gate.** `scripts/verify/release-build.sh` compiles the
@@ -45,3 +47,9 @@ enforced_by:
   and device behavior still require the checks in `docs/release.md`.
 - Release/device configuration failures are caught locally and in CI rather
   than only at archive time.
+
+## Amendments
+
+- 2026-12-21 -- extend the privacy manifest and six localized system prompts
+  to the macOS development target resources; see ADR-017 for its ad hoc
+  development signing and hosted resource tests.

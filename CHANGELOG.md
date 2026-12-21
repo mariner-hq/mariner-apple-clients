@@ -4,6 +4,22 @@ All notable changes to Mariner for Apple platforms are documented here. The
 format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the
 project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Native macOS 15 `MarinerMac` development target, module and hosted
+  `MarinerMacTests` Swift Testing target in the shared Xcode project and
+  `MarinerKit` dependency, for the M1 development build covering sign-in,
+  Home, library browse and account (no playback claims yet).
+- Ad hoc local signing with no development team, App Sandbox and network
+  client entitlement, self-hosted HTTP ATS policy, privacy manifest, six
+  localized local network prompts, shared `PortLight` asset and complete
+  macOS AppIcon set derived from the existing app icon.
+- Scoped `macos-build` and `macos-test` verification gates wired into
+  `scripts/verify.sh` and `--all`, with packaged-resource verification in
+  `MacResourceTests` and ADR-017 guard coverage.
+
 ## [1.0.0] - 2026-12-19
 
 ### Added

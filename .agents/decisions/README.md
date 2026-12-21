@@ -24,3 +24,4 @@ The table below is generated from the ADRs' front-matter by `python3 scripts/adr
 | [ADR-014](014-release-privacy-and-build-gates.md) | Release privacy manifest, localized system strings and release build gate | release | accepted | `adr-014.sh`, `release-build.sh` |
 | [ADR-015](015-generated-localization-catalogues.md) | Localization catalogues are generated from one typed JSON source | shared | accepted | `adr-015.sh`, `LocaleTests.swift` |
 | [ADR-016](016-openapi-contract-manifest.md) | Client endpoints and DTO fixtures are verified against a checked-in OpenAPI manifest | shared | accepted | `adr-016.sh`, `ContractTests.swift` |
+| [ADR-017](017-macos-mariner-mac-target-and-gates.md) | macOS MarinerMac development target, resources and verification gates | process | accepted | `adr-017.sh`, `MacResourceTests.swift` |
