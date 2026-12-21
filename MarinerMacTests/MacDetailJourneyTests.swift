@@ -1817,16 +1817,20 @@ struct MacDetailJourneyTests {
         )
 
         func root(width: CGFloat) -> some View {
-            MacLibraryEpisodeRow(
-                episode: episode,
-                client: client,
-                showsRating: true,
-                showsPlayBadge: false
-            )
+            ScrollView {
+                MacLibraryEpisodeRow(
+                    episode: episode,
+                    client: client,
+                    showsRating: true,
+                    showsPlayBadge: false
+                )
+                .frame(width: width)
+                .padding(.vertical, 20)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .environment(\.locale, locale)
             .environment(\.marinerLayout, MarinerThemeLayout())
             .marinerThemeContext(.marinerDark)
-            .frame(width: width)
             .background(MarinerPalette.background)
         }
 
@@ -1862,21 +1866,24 @@ struct MacDetailJourneyTests {
         let client = MarinerClient(baseURL: baseURL)
 
         func root(width: CGFloat) -> some View {
-            MacLibraryDetailHeroView(
-                title: "Arrival",
-                eyebrow: "Film",
-                metadata: ["2016"],
-                overview: nil,
-                backdropPath: nil,
-                posterPath: nil,
-                client: client
-            )
+            ScrollView {
+                MacLibraryDetailHeroView(
+                    title: "Arrival",
+                    eyebrow: "Film",
+                    metadata: ["2016"],
+                    overview: nil,
+                    backdropPath: nil,
+                    posterPath: nil,
+                    client: client
+                )
+                .frame(width: width, alignment: .leading)
+                .padding(20)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .environment(\.locale, AppLocale.en.foundationLocale)
             .environment(\.marinerLayout, MarinerThemeLayout())
             .environment(\.dynamicTypeSize, .large)
             .marinerThemeContext(.marinerDark)
-            .frame(width: width, alignment: .leading)
-            .padding(20)
             .background(MarinerPalette.background)
         }
 

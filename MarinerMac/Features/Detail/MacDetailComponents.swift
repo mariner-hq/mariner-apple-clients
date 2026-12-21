@@ -171,62 +171,21 @@ struct MacLibraryEpisodeRow: View {
     @Environment(\.locale) private var locale
     @Environment(\.marinerLayout) private var layout
     @Environment(\.dynamicTypeSize) private var typeSize
-    @State private var availableWidth: CGFloat = 0
-
-    private var stacksLayout: Bool {
-        MacDetailActionPolicy.stacksEpisodeRow(
-            availableWidth: availableWidth,
-            isAccessibilitySize: typeSize.isAccessibilitySize
-        )
-    }
 
     var body: some View {
-        let stacks = stacksLayout
-        let stack = stacks
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: MarinerSpacing.md))
-            : AnyLayout(HStackLayout(alignment: .top, spacing: MarinerSpacing.md))
-        stack {
-            artwork(fullWidth: stacks)
-            VStack(alignment: .leading, spacing: 3) {
-                if let number = episode.episodeNumber {
-                    Text(strings.episodeNumber(number, locale: locale))
-                        .font(MarinerTypography.captionSemibold)
-                        .foregroundStyle(MarinerPalette.accent)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Text(episode.displayTitle)
-                    .font(MarinerTypography.subheadlineSemibold)
-                    .foregroundStyle(MarinerPalette.textFoam)
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                if let metadata = MacDetailActionPolicy.episodeMetadata(
-                    episode,
-                    showsRating: showsRating,
-                    locale: locale
-                ) {
-                    Text(metadata)
-                        .font(MarinerTypography.caption)
-                        .foregroundStyle(MarinerPalette.textMuted)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                if episode.missingSince != nil {
-                    missingStatus
-                }
-                if let overview = episode.overview?.trimmedNonEmpty {
-                    Text(overview)
-                        .font(MarinerTypography.caption)
-                        .foregroundStyle(MarinerPalette.textMuted)
-                        .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
+        Group {
+            if typeSize.isAccessibilitySize {
+                stackedLayout
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    sideBySideLayout
+                        .frame(
+                            minWidth: MacDetailActionPolicy.episodeRowSideBySideMinimumWidth,
+                            alignment: .leading
+                        )
+                    stackedLayout
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .onGeometryChange(for: CGFloat.self) { proxy in
-            proxy.size.width
-        } action: { width in
-            availableWidth = width
         }
         .padding(layout.density.cardPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -252,6 +211,58 @@ struct MacLibraryEpisodeRow: View {
                 locale: locale
             )
         )
+    }
+
+    private var sideBySideLayout: some View {
+        HStack(alignment: .top, spacing: MarinerSpacing.md) {
+            artwork(fullWidth: false)
+            episodeText
+        }
+    }
+
+    private var stackedLayout: some View {
+        VStack(alignment: .leading, spacing: MarinerSpacing.md) {
+            artwork(fullWidth: true)
+            episodeText
+        }
+    }
+
+    private var episodeText: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            if let number = episode.episodeNumber {
+                Text(strings.episodeNumber(number, locale: locale))
+                    .font(MarinerTypography.captionSemibold)
+                    .foregroundStyle(MarinerPalette.accent)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Text(episode.displayTitle)
+                .font(MarinerTypography.subheadlineSemibold)
+                .foregroundStyle(MarinerPalette.textFoam)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+            if let metadata = MacDetailActionPolicy.episodeMetadata(
+                episode,
+                showsRating: showsRating,
+                locale: locale
+            ) {
+                Text(metadata)
+                    .font(MarinerTypography.caption)
+                    .foregroundStyle(MarinerPalette.textMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if episode.missingSince != nil {
+                missingStatus
+            }
+            if let overview = episode.overview?.trimmedNonEmpty {
+                Text(overview)
+                    .font(MarinerTypography.caption)
+                    .foregroundStyle(MarinerPalette.textMuted)
+                    .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func artwork(fullWidth: Bool) -> some View {

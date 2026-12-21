@@ -220,45 +220,135 @@ private func macPartySyntheticHomeJSON(locale: AppLocale) throws -> String {
 }
 
 @MainActor
-private func macPartyPopulatedHomeRoot(
-    snapshot: MacHomeFeedSnapshot,
-    selection: HomeSpotlight,
-    client: MarinerClient,
-    discovery: PartyDiscoveryStore,
-    metrics: MacHomeLayoutMetrics,
-    locale: AppLocale,
-    loader: MacArtworkLoader,
-    displayName: String
-) -> some View {
-    VStack(alignment: .leading, spacing: metrics.sectionSpacing) {
-        MacHomeMasthead(displayName: displayName)
-        MacHomeLoadedContent(
-            snapshot: snapshot,
-            togetherSelection: selection,
-            refreshError: nil,
-            client: client,
-            metrics: metrics,
-            fullNavigation: true,
-            onOpen: { _ in },
-            retry: {}
-        )
+private struct MacPartyHomeFixture {
+    let stub: MacPartyStubSession
+    let sessionStore: SessionStore
+    let session: SessionStore.Session
+    let home: HomeStore
+    let discovery: PartyDiscoveryStore
+    let loader: MacArtworkLoader
+    let snapshot: MacHomeFeedSnapshot
+    let selection: HomeSpotlight
+    let displayName: String
+    let roomItemTitle: String
+}
+
+@MainActor
+private func macPartyLoadHomeFixture(locale: AppLocale) async throws -> MacPartyHomeFixture {
+    let json = try macPartySyntheticHomeJSON(locale: locale)
+    let stub = MacPartyStubSession { request in
+        if request.url?.path == "/api/v1/home" {
+            return .init(json: json)
+        }
+        return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
     }
-    .frame(maxWidth: metrics.contentWidth, alignment: .leading)
-    .frame(maxWidth: .infinity, alignment: .center)
-    .padding(.horizontal, metrics.horizontalPadding)
-    .padding(.top, metrics.topPadding)
-    .padding(.bottom, metrics.bottomPadding)
-    .frame(width: metrics.viewport.width, height: metrics.viewport.height, alignment: .topLeading)
-    .clipped()
-    .background(MarinerPalette.background)
-    .environment(discovery)
+    let displayName = locale == .ar ? "آدا" : "Ada"
+    let (sessionStore, session) = try macPartyMakeSession(
+        stub: stub,
+        user: macPartyUser(displayName: displayName)
+    )
+    let loader = MacArtworkLoader(
+        namespace: session.client.cacheNamespace,
+        waitForRetry: { _ in }
+    )
+    let paths = [
+        "/synthetic/backdrop.jpg",
+        "/synthetic/backdrop2.jpg",
+        "/synthetic/poster.jpg",
+        "/synthetic/poster2.jpg",
+        "/synthetic/poster3.jpg",
+        "/synthetic/poster4.jpg",
+    ]
+    await macPartyPreloadArtwork(
+        loader: loader,
+        namespace: session.client.cacheNamespace,
+        paths: paths
+    )
+    let home = HomeStore()
+    await home.load(client: session.client)
+    let roomItemTitle = locale == .ar ? "الوصول" : "Arrival"
+    let discovery = try macPartySeededDiscovery(
+        client: session.client,
+        itemTitle: roomItemTitle,
+        posterUrl: "/synthetic/poster.jpg"
+    )
+    let (snapshot, selection) = try macPartyHomeSnapshot(json, locale: locale)
+    return MacPartyHomeFixture(
+        stub: stub,
+        sessionStore: sessionStore,
+        session: session,
+        home: home,
+        discovery: discovery,
+        loader: loader,
+        snapshot: snapshot,
+        selection: selection,
+        displayName: displayName,
+        roomItemTitle: roomItemTitle
+    )
+}
+
+@MainActor
+private func macPartyHomeRoot(
+    _ fixture: MacPartyHomeFixture,
+    locale: AppLocale,
+    viewport: CGSize
+) -> some View {
+    MacHomeView(
+        store: fixture.home,
+        session: fixture.session,
+        isVisible: false,
+        fullNavigation: true,
+        onOpen: { _ in }
+    )
+    .environment(fixture.sessionStore)
+    .environment(fixture.discovery)
     .environment(\.macOpenParty, { _ in })
+    .environment(\.macPlay, { _ in })
     .environment(\.marinerLayout, MarinerThemeLayout())
     .environment(\.locale, locale.foundationLocale)
     .environment(\.layoutDirection, locale.direction == .rtl ? .rightToLeft : .leftToRight)
-    .environment(\.macHomeViewportHeight, metrics.viewport.height)
-    .environment(\.macArtworkLoader, loader)
+    .environment(\.dynamicTypeSize, .large)
+    .environment(\.macArtworkLoader, fixture.loader)
     .marinerThemeContext(.marinerDark)
+    .frame(width: viewport.width, height: viewport.height)
+}
+
+private func macPartyCardLabel(title: String, subtitle: String?) -> String {
+    guard let subtitle, !subtitle.isEmpty else { return title }
+    return "\(title), \(subtitle)"
+}
+
+private func macPartyBitmapHasWarmArtwork(
+    _ bitmap: MacPartyBitmap,
+    frame: CGRect,
+    window: CGRect
+) throws -> Bool {
+    guard window.width > 0, window.height > 0 else { return false }
+    let rep = try #require(NSBitmapImageRep(data: bitmap.png))
+    let relX = (frame.minX - window.minX) / window.width
+    let relY = (frame.minY - window.minY) / window.height
+    let relW = frame.width / window.width
+    let relH = frame.height / window.height
+    let minX = max(0, Int(relX * CGFloat(rep.pixelsWide)))
+    let maxX = min(rep.pixelsWide - 1, Int((relX + relW) * CGFloat(rep.pixelsWide)))
+    let minY = max(0, Int(relY * CGFloat(rep.pixelsHigh)))
+    let maxY = min(rep.pixelsHigh - 1, Int((relY + relH) * CGFloat(rep.pixelsHigh)))
+    guard minX < maxX, minY < maxY else { return false }
+    let stepsX = min(32, max(1, maxX - minX))
+    let stepsY = min(24, max(1, maxY - minY))
+    for stepY in 0...stepsY {
+        let y = minY + (maxY - minY) * stepY / stepsY
+        for stepX in 0...stepsX {
+            let x = minX + (maxX - minX) * stepX / stepsX
+            guard let color = rep.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB) else { continue }
+            if color.redComponent > 0.8,
+               color.greenComponent > 0.7,
+               color.blueComponent < 0.65 {
+                return true
+            }
+        }
+    }
+    return false
 }
 
 @MainActor
@@ -670,54 +760,33 @@ struct MacPartyRenderingTests {
 
     @Test("Arabic Home mirrors spotlight actions and the Together column while keeping Play first")
     func arabicHomeMirrorsSpotlightAndTogether() async throws {
-        let stub = MacPartyStubSession { _ in
-            .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
-        }
-        defer { await stub.invalidate() }
-        let baseURL = try #require(URL(string: macPartyBaseURLString))
-        let client = MarinerClient(baseURL: baseURL, session: stub.session)
+        let fixture = try await macPartyLoadHomeFixture(locale: .ar)
+        defer { await fixture.stub.invalidate() }
         let strings = AppStrings.forLocale(.ar)
-        let title = "الوصول"
-        let homeJSON = try macPartyHomeJSON(
-            continueWatching: [macPartyMovieObject(title: title, position: 60, duration: 600)]
-        )
-        let (snapshot, selection) = try macPartyHomeSnapshot(homeJSON, locale: .ar)
-        let discovery = try macPartySeededDiscovery(client: client, itemTitle: title)
-        let metrics = MacHomeLayoutMetrics(
-            viewport: CGSize(width: 1200, height: 800),
-            layout: MarinerThemeLayout(),
-            typeSize: .large
-        )
-        #expect(!metrics.stacksTogether)
-        let openRoomLabel = "\(strings.home.openRoom), \(title)"
+        let resumeTitle = try #require(fixture.snapshot.spotlight?.title)
+        let openRoomLabel = "\(strings.home.openRoom), \(fixture.roomItemTitle)"
         let playLabel = MacHomeFormatting.playAccessibilityLabel(
             kind: .resume,
-            title: title,
+            title: resumeTitle,
             strings: strings
         )
-        let detailsLabel = strings.openDetails(title)
-        let host = MacTogetherLayoutHost(
-            root: macPartyHomeCompositionRoot(
-                snapshot: snapshot,
-                selection: selection,
-                client: client,
-                discovery: discovery,
-                metrics: metrics,
-                locale: .ar
-            ),
-            size: metrics.viewport
+        let detailsLabel = strings.openDetails(resumeTitle)
+        let viewport = CGSize(width: 1200, height: 800)
+        let host = MacHostedAXHost(
+            root: macPartyHomeRoot(fixture, locale: .ar, viewport: viewport),
+            size: viewport
         )
         defer { host.tearDown() }
-        try await macPartyWait("Arabic Home spotlight and Together laid out") {
-            host.frame(ofLabel: openRoomLabel) != nil
-                && host.frame(ofLabel: playLabel) != nil
-                && host.frame(ofLabel: detailsLabel) != nil
+        try await macHostedAXWait("Arabic Home spotlight and Together laid out") {
+            host.frame(label: openRoomLabel) != nil
+                && host.frame(label: playLabel) != nil
+                && host.frame(label: detailsLabel) != nil
         }
         try await host.settle()
-        let openRoom = try #require(host.frame(ofLabel: openRoomLabel))
-        let play = try #require(host.frame(ofLabel: playLabel))
-        let details = try #require(host.frame(ofLabel: detailsLabel))
-        let root = host.screenFrame()
+        let openRoom = try #require(host.frame(label: openRoomLabel))
+        let play = try #require(host.frame(label: playLabel))
+        let details = try #require(host.frame(label: detailsLabel))
+        let root = try #require(host.windowFrame())
         #expect(openRoom.maxX < play.minX)
         #expect(play.maxX > details.maxX)
         #expect(abs(play.minY - details.minY) <= 2)
@@ -730,76 +799,95 @@ struct MacPartyRenderingTests {
 
     @Test("populated English and Arabic Home render with synthetic artwork")
     func populatedHomeRendering() async throws {
-        let stub = MacPartyStubSession { _ in
-            .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
-        }
-        defer { await stub.invalidate() }
-        let baseURL = try #require(URL(string: macPartyBaseURLString))
-        let client = MarinerClient(baseURL: baseURL, session: stub.session)
-        let loader = MacArtworkLoader(
-            namespace: client.cacheNamespace,
-            waitForRetry: { _ in }
-        )
-        let paths = [
-            "/synthetic/backdrop.jpg",
-            "/synthetic/backdrop2.jpg",
-            "/synthetic/poster.jpg",
-            "/synthetic/poster2.jpg",
-            "/synthetic/poster3.jpg",
-            "/synthetic/poster4.jpg",
-        ]
-        await macPartyPreloadArtwork(
-            loader: loader,
-            namespace: client.cacheNamespace,
-            paths: paths
-        )
-        let metrics = MacHomeLayoutMetrics(
-            viewport: CGSize(width: 1180, height: 920),
-            layout: MarinerThemeLayout(),
-            typeSize: .large
-        )
+        let viewport = CGSize(width: 1180, height: 1600)
         var englishBitmap: MacPartyBitmap?
         var arabicBitmap: MacPartyBitmap?
         for locale in [AppLocale.en, .ar] {
+            let fixture = try await macPartyLoadHomeFixture(locale: locale)
+            defer { await fixture.stub.invalidate() }
             let strings = AppStrings.forLocale(locale)
-            let json = try macPartySyntheticHomeJSON(locale: locale)
-            let (snapshot, selection) = try macPartyHomeSnapshot(json, locale: locale)
-            let itemTitle = locale == .ar ? "الوصول" : "Arrival"
-            let displayName = locale == .ar ? "آدا" : "Ada"
-            let discovery = try macPartySeededDiscovery(
-                client: client,
-                itemTitle: itemTitle,
-                posterUrl: "/synthetic/poster.jpg"
+            let snapshot = fixture.snapshot
+            let host = MacHostedAXHost(
+                root: macPartyHomeRoot(fixture, locale: locale, viewport: viewport),
+                size: viewport
             )
-            let root = macPartyPopulatedHomeRoot(
-                snapshot: snapshot,
-                selection: selection,
-                client: client,
-                discovery: discovery,
-                metrics: metrics,
-                locale: locale,
-                loader: loader,
-                displayName: displayName
-            )
-            let host = MacTogetherLayoutHost(root: root, size: metrics.viewport)
             defer { host.tearDown() }
-            let openRoomLabel = "\(strings.home.openRoom), \(itemTitle)"
-            try await macPartyWait("\(locale.rawValue) populated Home rendered") {
+            let resumeTitle = try #require(snapshot.spotlight?.title)
+            let resumeLabel = MacHomeFormatting.playAccessibilityLabel(
+                kind: .resume,
+                title: resumeTitle,
+                strings: strings
+            )
+            let detailsLabel = strings.openDetails(resumeTitle)
+            let openRoomLabel = "\(strings.home.openRoom), \(fixture.roomItemTitle)"
+            try await macHostedAXWait("\(locale.rawValue) populated Home rendered") {
                 let ax = host.accessibilitySnapshot()
-                return ax.contains(strings.welcome(displayName))
-                    && ax.contains(strings.home.watchTogether.uppercased())
+                return ax.contains(strings.welcome(fixture.displayName))
+                    && ax.contains(resumeLabel)
+                    && ax.contains(detailsLabel)
                     && ax.contains(openRoomLabel)
             }
             try await host.settle()
             try await host.settle()
             let ax = host.accessibilitySnapshot()
             #expect(ax.contains(strings.home.continueWatching))
+            #expect(ax.contains(strings.home.watchTogether.uppercased()))
             #expect(ax.contains(strings.home.myFavorites))
+            #expect(ax.contains(resumeLabel))
             #expect(ax.contains(openRoomLabel))
+
+            let window = try #require(host.windowFrame())
+            let resume = try #require(host.frame(label: resumeLabel))
+            let details = try #require(host.frame(label: detailsLabel))
+            let openRoom = try #require(host.frame(label: openRoomLabel))
+            #expect(resume.width >= 44)
+            #expect(resume.height >= 44)
+            #expect(resume.minX >= window.minX - 1)
+            #expect(resume.maxX <= window.maxX + 1)
+            #expect(resume.minY >= window.minY - 1)
+            #expect(resume.maxY <= window.maxY + 1)
+            #expect(abs(resume.minY - details.minY) <= 2)
+            if locale == .ar {
+                #expect(resume.maxX > details.maxX)
+            } else {
+                #expect(resume.minX < details.minX)
+            }
+            #expect(openRoom.width >= 44)
+            #expect(openRoom.height >= 44)
+
+            let second = try #require(snapshot.continueWatching.first)
+            let upNext = try #require(snapshot.upNext.first)
+            let featured = try #require(snapshot.featured.first)
+            let cards = [
+                (title: second.title, label: macPartyCardLabel(title: second.title, subtitle: second.subtitle)),
+                (title: upNext.title, label: macPartyCardLabel(title: upNext.title, subtitle: upNext.subtitle)),
+                (title: featured.title, label: macPartyCardLabel(title: featured.title, subtitle: featured.subtitle)),
+            ]
             let bitmap = try host.bitmap()
-            #expect(bitmap.pixelWidth >= 1180)
-            #expect(bitmap.pixelHeight >= 920)
+            #expect(bitmap.pixelWidth >= Int(viewport.width))
+            #expect(bitmap.pixelHeight >= Int(viewport.height))
             #expect(bitmap.distinctColors >= 16)
+            for card in cards {
+                let frame = try #require(host.frame(label: card.label), "Missing rail card \(card.label)")
+                #expect(frame.width >= 100, "\(locale.rawValue) \(card.title)")
+                #expect(frame.height >= 100, "\(locale.rawValue) \(card.title)")
+                #expect(frame.minX >= window.minX - 1)
+                #expect(frame.maxX <= window.maxX + 1)
+                #expect(frame.minY >= window.minY - 1, "\(locale.rawValue) \(card.title) above window")
+                #expect(
+                    frame.maxY <= window.maxY + 1,
+                    "\(locale.rawValue) \(card.title) below window \(frame) in \(window)"
+                )
+                let hasArtwork = try macPartyBitmapHasWarmArtwork(
+                    bitmap,
+                    frame: frame,
+                    window: window
+                )
+                #expect(
+                    hasArtwork,
+                    "\(locale.rawValue) rail card artwork missing for \(card.title)"
+                )
+            }
             if locale == .en {
                 englishBitmap = bitmap
             } else {

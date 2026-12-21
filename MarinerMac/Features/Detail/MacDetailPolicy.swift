@@ -61,16 +61,19 @@ enum MacDetailActionPolicy {
         backdrop?.trimmedNonEmpty ?? poster?.trimmedNonEmpty
     }
 
-    /// Narrow or enlarged episode detail rows stack artwork above the text
-    /// instead of squeezing a side column. Unknown zero widths keep the
-    /// compact side layout until layout reports a real width.
+    /// Minimum inner width for the side-by-side episode row. Views express
+    /// this through proposal-driven `ViewThatFits` minimum frames instead of
+    /// geometry state so resizing cannot feed back into window constraints.
+    static let episodeRowSideBySideMinimumWidth: CGFloat = 320
+
+    /// Pure threshold rule mirroring the proposal-driven episode row layout.
     static func stacksEpisodeRow(
         availableWidth: CGFloat,
         isAccessibilitySize: Bool
     ) -> Bool {
         if isAccessibilitySize { return true }
         guard availableWidth.isFinite, availableWidth > 0 else { return false }
-        return availableWidth < 320
+        return availableWidth < episodeRowSideBySideMinimumWidth
     }
 
     /// Playback or transcode mode shown beside the item hero metadata. It is
