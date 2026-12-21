@@ -902,19 +902,41 @@ struct MacHomeTests {
     @Test("artwork loader deduplicates in-flight requests for the same key")
     func artworkLoaderDeduplicates() async throws {
         let namespace = UUID()
-        let loader = MacArtworkLoader(namespace: namespace, waitForRetry: { _ in })
+        let joined = AsyncStream<Void>.makeStream()
+        let loader = MacArtworkLoader(
+            namespace: namespace,
+            waitForRetry: { _ in },
+            onWaiterCountChange: { _, count in
+                if count >= 2 { joined.continuation.yield(()) }
+            }
+        )
         let counter = LoadCounter()
         let data = pngData(width: 8, height: 8)
         let key = MacArtworkKey(namespace: namespace, path: "/poster")
-        async let first = loader.image(for: key) {
-            await counter.increment()
-            return data
+        let started = AsyncStream<Void>.makeStream()
+        let release = AsyncStream<Void>.makeStream()
+        let first = Task {
+            await loader.image(for: key) {
+                await counter.increment()
+                started.continuation.yield(())
+                for await _ in release.stream { break }
+                return data
+            }
         }
-        async let second = loader.image(for: key) {
-            Issue.record("Duplicate in-flight load started")
-            return Data()
+        var iterator = started.stream.makeAsyncIterator()
+        _ = await iterator.next()
+        started.continuation.finish()
+        let second = Task {
+            await loader.image(for: key) {
+                Issue.record("Duplicate in-flight load started")
+                return Data()
+            }
         }
-        let images = await (first, second)
+        for await _ in joined.stream.prefix(1) {}
+        joined.continuation.finish()
+        release.continuation.yield(())
+        release.continuation.finish()
+        let images = await (first.value, second.value)
         #expect(images.0 != nil)
         #expect(images.1 != nil)
         #expect(await counter.value == 1)
