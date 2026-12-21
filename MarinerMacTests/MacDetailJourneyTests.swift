@@ -533,10 +533,13 @@ private final class MacDetailHost<Content: View> {
         return MacDetailAXSnapshot(strings: strings)
     }
 
-    func press(label: String) -> Bool {
+    func press(label: String, requireEnabled: Bool = false) -> Bool {
         guard let window = applicationWindow(),
               let element = macDetailAXFind(window, label: label)
         else { return false }
+        if requireEnabled, macDetailAXAttribute(element, kAXEnabledAttribute) as? Bool != true {
+            return false
+        }
         return AXUIElementPerformAction(element, kAXPressAction as CFString) == .success
     }
 
@@ -772,7 +775,9 @@ struct MacDetailJourneyTests {
             return .init(status: 404, json: macDetailNotFoundJSON)
         }
 
-        #expect(host.press(label: strings.common.addFavorite))
+        try await macDetailWait("favorite retry enabled") {
+            host.press(label: strings.common.addFavorite, requireEnabled: true)
+        }
         try await macDetailWait("favorite add succeeded") {
             let snapshot = host.accessibilitySnapshot()
             return snapshot.contains(strings.common.removeFavorite)
@@ -783,7 +788,9 @@ struct MacDetailJourneyTests {
             feedChanges.value == 1
         }
 
-        #expect(host.press(label: strings.common.removeFavorite))
+        try await macDetailWait("favorite removal enabled") {
+            host.press(label: strings.common.removeFavorite, requireEnabled: true)
+        }
         try await macDetailWait("favorite removal succeeded") {
             let snapshot = host.accessibilitySnapshot()
             return snapshot.contains(strings.common.addFavorite)
