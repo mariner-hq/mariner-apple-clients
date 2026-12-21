@@ -15,8 +15,8 @@ enum MacPlayerChromeText {
         )
     }
 
-    static func volumeSymbolName(percent: Double) -> String {
-        if percent <= 0 { return "speaker.slash.fill" }
+    static func volumeSymbolName(percent: Double, isMuted: Bool = false) -> String {
+        if isMuted || percent <= 0 { return "speaker.slash.fill" }
         if percent < 50 { return "speaker.wave.1.fill" }
         if percent < 75 { return "speaker.wave.2.fill" }
         return "speaker.wave.3.fill"
@@ -47,6 +47,7 @@ struct MacPlayerControlsView: View {
     let model: MacPlayerModel
     let client: MarinerClient
     let onClose: () -> Void
+    var onExitCommand: (() -> Void)? = nil
     var isFullScreen = false
     var canShowFullScreen = true
     var onToggleFullScreen: () -> Void = {}
@@ -96,11 +97,14 @@ struct MacPlayerControlsView: View {
     }
 
     private var volumeSymbolName: String {
-        MacPlayerChromeText.volumeSymbolName(percent: model.volumePercent)
+        MacPlayerChromeText.volumeSymbolName(
+            percent: model.volumePercent,
+            isMuted: model.isMuted
+        )
     }
 
     private var volumeAccessibilityValue: String {
-        MacPlayerChromeText.volumeValue(strings, percent: model.volumePercent)
+        MacPlayerChromeText.volumeValue(strings, percent: model.effectiveVolumePercent)
     }
 
     private var fullScreenLabel: String {
@@ -161,7 +165,7 @@ struct MacPlayerControlsView: View {
             }
         }
         .simultaneousGesture(TapGesture().onEnded { noteInteraction() })
-        .onExitCommand(perform: onClose)
+        .onExitCommand(perform: onExitCommand ?? onClose)
         .animation(
             layout.motion.animation(.easeOut(duration: 0.2), reduceMotion: reduceMotion),
             value: hidden
@@ -427,13 +431,24 @@ struct MacPlayerControlsView: View {
 
     private var volumeControl: some View {
         HStack(spacing: MarinerSpacing.sm) {
-            Image(systemName: volumeSymbolName)
-                .font(MarinerTypography.iconBody)
-                .foregroundStyle(MarinerPalette.onMedia)
-                .accessibilityHidden(true)
+            Button {
+                noteInteraction()
+                model.toggleMute()
+            } label: {
+                Image(systemName: volumeSymbolName)
+                    .font(MarinerTypography.iconBody)
+                    .foregroundStyle(MarinerPalette.onMedia)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(MacPlayerChromeText.volumeLabel(strings))
+            .accessibilityValue(volumeAccessibilityValue)
+            .accessibilityAddTraits(model.isMuted ? .isSelected : [])
+            .help(MacPlayerChromeText.volumeLabel(strings))
             Slider(
                 value: Binding(
-                    get: { model.volumePercent },
+                    get: { model.effectiveVolumePercent },
                     set: { newValue in
                         model.setVolumePercent(newValue)
                         noteInteraction()

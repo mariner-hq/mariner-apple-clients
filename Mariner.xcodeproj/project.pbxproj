@@ -186,6 +186,7 @@
 		C6CB5C5A50FDCBD0B93F0B4C /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = EB2423F4FB3840DF96C42B21 /* Assets.xcassets */; };
 		C716734029F0B467085E148D /* MacCollectionPresentationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0BA1678550D05412A0C84614 /* MacCollectionPresentationTests.swift */; };
 		C7E519CB9CE89320E94721D1 /* MacDownloadsViewTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE8283D1614E2670B4730FE8 /* MacDownloadsViewTests.swift */; };
+		C7E805B9DB21A9FC617E67DF /* MacTrickplaySpriteLoader.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA542AF4359C520BB2B7CF6D /* MacTrickplaySpriteLoader.swift */; };
 		C9112EEA14BB362A8221B66B /* MacPlayerWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 601CA679AB56E5B62E5ED070 /* MacPlayerWindowController.swift */; };
 		C97A7666DACD181ABBBEAFD7 /* MacBrowseFilterTree.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF1B332F7F9F82C909DF949D /* MacBrowseFilterTree.swift */; };
 		C983C768C7A8F9546D29685A /* DownloadsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 17FFDE52349A97103760D11A /* DownloadsView.swift */; };
@@ -452,6 +453,7 @@
 		C6CBA8A42CB367E84BA00E5D /* MacAccountStatsCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacAccountStatsCard.swift; sourceTree = "<group>"; };
 		C7A4FE3FE82AD0BD1F3A720D /* PlayerModelTracks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerModelTracks.swift; sourceTree = "<group>"; };
 		C92BD6C25696B63958D58C97 /* MacPlayerKeyboardMap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacPlayerKeyboardMap.swift; sourceTree = "<group>"; };
+		CA542AF4359C520BB2B7CF6D /* MacTrickplaySpriteLoader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacTrickplaySpriteLoader.swift; sourceTree = "<group>"; };
 		CCB9D30009B0FB0F2B1B4EB7 /* MacHomeFeedModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacHomeFeedModel.swift; sourceTree = "<group>"; };
 		CD7DB122DF271303AB776EBA /* Signing.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Signing.xcconfig; sourceTree = "<group>"; };
 		CE813E180295FB3959A32FE0 /* MacAccountActions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacAccountActions.swift; sourceTree = "<group>"; };
@@ -592,6 +594,7 @@
 				38FBED856A5BBB38F254B167 /* MacPlayerSystemIntegration.swift */,
 				96AC09A252CE9E821C5D0A5E /* MacPlayerView.swift */,
 				601CA679AB56E5B62E5ED070 /* MacPlayerWindowController.swift */,
+				CA542AF4359C520BB2B7CF6D /* MacTrickplaySpriteLoader.swift */,
 			);
 			path = Player;
 			sourceTree = "<group>";
@@ -1464,6 +1467,7 @@
 				79B1AB4D61B29C7BD5DC3971 /* MacSmartPlaylistEditorView.swift in Sources */,
 				07CB276A70F1CCC3CAA69F44 /* MacSmartPlaylistRuleEditor.swift in Sources */,
 				677F6B6516BF8DC74E9B3282 /* MacSmartPlaylistRuleValues.swift in Sources */,
+				C7E805B9DB21A9FC617E67DF /* MacTrickplaySpriteLoader.swift in Sources */,
 				1C588800C5CCCD325A384069 /* MacWelcomeTourView.swift in Sources */,
 				8C98EC88794CCD51E609D173 /* MacWindowMetrics.swift in Sources */,
 				FC36539610635ABF988E2AC6 /* MarinerMacApp.swift in Sources */,

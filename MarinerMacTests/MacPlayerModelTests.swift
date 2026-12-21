@@ -550,6 +550,100 @@ struct MacPlayerOnlineAdapterTests {
         #expect(model.authExpired)
     }
 
+    @Test("mute silences and restores volume and manual volume changes unmute")
+    func muteToggleAndRestore() async throws {
+        let log = MacPlayerRequestLog()
+        let fixture = MacPlayerOnlineFixture(
+            savedStateJSON: nil,
+            preferencesJSON: macPlayerPreferencesJSON(
+                resumeBehaviour: "resume",
+                defaultVolume: 55
+            )
+        )
+        let stub = MacPlayerStubSession(handler: macPlayerOnlineHandler(log: log, fixture: fixture))
+        defer { await stub.invalidate() }
+        let client = MarinerClient(baseURL: macPlayerBaseURL, token: "viewer-token", session: stub.session)
+        let player = MacPlayerFakePlayer()
+        player.assetDuration = 600
+        player.itemDurationSeconds = 600
+        let service = MacPlayerFakeService()
+        service.streamURLResult = directStreamURL
+        let model = MacPlayerModel(player: player, serviceOverride: service, systemIntegration: nil)
+        defer { model.tearDown() }
+
+        await model.load(itemId: "m1", client: client)
+        #expect(!model.isMuted)
+        #expect(model.volumePercent == 55)
+        #expect(model.effectiveVolumePercent == 55)
+        #expect(player.volumeCalls.last == 0.55)
+
+        model.toggleMute()
+        #expect(model.isMuted)
+        #expect(model.volumePercent == 55)
+        #expect(model.effectiveVolumePercent == 0)
+        #expect(player.volumeCalls.last == 0)
+        model.toggleMute()
+        #expect(!model.isMuted)
+        #expect(model.effectiveVolumePercent == 55)
+        #expect(player.volumeCalls.last == 0.55)
+
+        model.toggleMute()
+        model.adjustVolume(by: 5)
+        #expect(!model.isMuted)
+        #expect(model.volumePercent == 60)
+        #expect(player.volumeCalls.last == 0.6)
+
+        model.toggleMute()
+        model.setVolumePercent(25)
+        #expect(!model.isMuted)
+        #expect(model.volumePercent == 25)
+        #expect(player.volumeCalls.last == 0.25)
+
+        model.toggleMute()
+        #expect(model.isMuted)
+        await model.load(itemId: "m2", client: client)
+        #expect(model.item?.id == "m2")
+        #expect(!model.isMuted)
+        #expect(model.volumePercent == 55)
+        #expect(player.volumeCalls.last == 0.55)
+    }
+
+    @Test("skip marker shortcut only acts inside the active intro window")
+    func activeSkipMarkerWindow() async throws {
+        let log = MacPlayerRequestLog()
+        let fixture = MacPlayerOnlineFixture(
+            savedStateJSON: nil,
+            preferencesJSON: macPlayerPreferencesJSON(resumeBehaviour: "resume")
+        )
+        let stub = MacPlayerStubSession(handler: macPlayerOnlineHandler(log: log, fixture: fixture))
+        defer { await stub.invalidate() }
+        let client = MarinerClient(baseURL: macPlayerBaseURL, token: "viewer-token", session: stub.session)
+        let player = MacPlayerFakePlayer()
+        player.assetDuration = 600
+        player.itemDurationSeconds = 600
+        let service = MacPlayerFakeService()
+        service.streamURLResult = directStreamURL
+        let model = MacPlayerModel(player: player, serviceOverride: service, systemIntegration: nil)
+        defer { model.tearDown() }
+
+        await model.load(itemId: "m1", client: client)
+        await model.engine.handle(.itemStatus(.readyToPlay, message: nil))
+        try await macPlayerWait("markers loaded for skip shortcut") {
+            model.markers != nil
+        }
+        await model.engine.handle(.timeMoved(5))
+        #expect(model.activeSkipMarker == nil)
+        await model.engine.handle(.timeMoved(15))
+        let marker = try #require(model.activeSkipMarker)
+        #expect(marker.kind == "intro")
+        #expect(marker.endSeconds == 30)
+        await model.skipMarker(marker)
+        #expect(model.position == 30)
+        #expect(player.seekCalls.last == 30)
+        await model.engine.handle(.timeMoved(40))
+        #expect(model.activeSkipMarker == nil)
+    }
+
     @Test("end of playback offers next up, writes autoplay and advances to the next item")
     func nextUpOfferAndAdvance() async throws {
         let log = MacPlayerRequestLog()
@@ -689,7 +783,7 @@ struct MacPlayerOnlineAdapterTests {
 
         let key = MacTrickplaySpriteKey(namespace: client.cacheNamespace, path: manifest.spriteUrl)
         let loader = MacTrickplaySpriteLoader()
-        let sprite = try #require(await loader.image(for: key) {
+        let sprite = try #require(try await loader.image(for: key) {
             try await client.trickplaySpriteData(path: manifest.spriteUrl)
         })
         #expect(sprite.width == 64)
