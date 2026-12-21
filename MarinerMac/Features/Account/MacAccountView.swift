@@ -31,7 +31,7 @@ struct MacAccountView: View {
     @State private var isSelectingLanguage = false
     @State private var displayName = ""
     @State private var account = AccountStore()
-    @State private var devices = DevicesStore()
+    @Environment(DevicesStore.self) private var devices
     @State private var activeSheet: Sheet?
     @State private var showPinPrompt = false
     @State private var pin = ""
