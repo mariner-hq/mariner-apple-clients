@@ -440,8 +440,11 @@ Testing with warnings treated as failures. Hosted coverage includes:
   metadata; and player chrome/settings rendering in dark, light, RTL and Easy
   Reading.
 
-These gates use stubbed transport in-process and local generated media; they
-need no real server or account.
+The Debug test host checks `XCTestBundlePath` before constructing the app
+model and opens an inert window. This keeps normal startup from restoring a
+saved Keychain session or contacting its server. Synthetic sessions use
+temporary download directories and isolated defaults suites. Tests use
+stubbed transport and locally generated media; they need no real account.
 
 ### Manual and hardware validation still open
 

@@ -26,7 +26,7 @@ struct MacArtwork: View {
     let client: MarinerClient
     let path: String?
     let contentMode: MacArtworkContentMode
-    private let rendition: MacArtworkRendition
+    private let currentKey: MacArtworkKey
     private let loader: MacArtworkLoader
     @State private var artwork: MacLoadedArtwork?
     @Environment(\.marinerLayout) private var layout
@@ -60,28 +60,16 @@ struct MacArtwork: View {
         self.client = client
         self.path = path
         self.contentMode = contentMode
-        self.rendition = rendition
         self.loader = loader
         let key = MacArtworkKey(
             namespace: client.cacheNamespace,
             path: path?.trimmedNonEmpty ?? "",
             rendition: rendition
         )
+        currentKey = key
         _artwork = State(initialValue: loader.cachedImage(for: key).map {
             MacLoadedArtwork(key: key, image: $0)
         })
-    }
-
-    private var normalizedPath: String? {
-        path?.trimmedNonEmpty
-    }
-
-    private var currentKey: MacArtworkKey {
-        MacArtworkKey(
-            namespace: client.cacheNamespace,
-            path: normalizedPath ?? "",
-            rendition: rendition
-        )
     }
 
     var body: some View {
@@ -106,9 +94,8 @@ struct MacArtwork: View {
 
     @MainActor
     private func load() async {
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled, let path = path?.trimmedNonEmpty else { return }
         let key = currentKey
-        guard !Task.isCancelled, let path = normalizedPath else { return }
         guard artwork?.key != key else { return }
         let activeLoader = environmentLoader ?? loader
         if let cached = activeLoader.cachedImage(for: key) {
