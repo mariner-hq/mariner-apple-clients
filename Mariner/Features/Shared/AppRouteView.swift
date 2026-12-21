@@ -20,9 +20,9 @@ struct AppRouteView: View {
         case let .librarySection(section):
             LibraryBrowseView(section: section, client: client)
         case let .player(id):
-            PlayerView(itemId: id, client: client)
+            PlayerRouteLauncher(itemId: id, client: client)
         case let .offlinePlayer(itemId, downloadID):
-            PlayerView(itemId: itemId, client: client, downloadID: downloadID)
+            PlayerRouteLauncher(itemId: itemId, client: client, downloadID: downloadID)
         case .search:
             SearchView(client: client)
         case .genres:

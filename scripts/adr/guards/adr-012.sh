@@ -28,6 +28,9 @@ grep -Fq 'downloads.clearLocalCopies()' "$OWNER" || fail "offline removal must r
 grep -Fq 'await removal.value' "$OWNER" || fail "verify offline removal"
 unsafe="$(swift_grep 'DownloadsStore\(|\.stopMonitoring\(|\.handleUnauthorized\([[:space:]]*\)|\.signOut\([[:space:]]*\)' Mariner || true)"
 [ -z "$unsafe" ] || fail "views must respect session ownership: $unsafe"
-grep -q 'downloads.localURL' Mariner/Features/Player/PlayerView.swift || fail "offline playback must resolve copies through the session DownloadsStore"
+grep -Eq 'downloads\.localURL' \
+  Mariner/Features/Player/PlayerView.swift \
+  Mariner/Features/Player/PlayerSession.swift \
+  || fail "offline playback must resolve copies through the session DownloadsStore"
 
 ok "offline download isolation guard intact"

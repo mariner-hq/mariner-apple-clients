@@ -171,7 +171,11 @@ struct DownloadsView: View {
                     if download.isReady || store.isSaved(download) {
                         if store.isSaved(download) {
                             NavigationLink {
-                                PlayerView(itemId: download.mediaItemId, client: client, downloadID: download.id)
+                                PlayerRouteLauncher(
+                                    itemId: download.mediaItemId,
+                                    client: client,
+                                    downloadID: download.id
+                                )
                             } label: {
                                 MediaActionLabel(title: strings.downloads.playOffline, symbol: "play.fill")
                             }

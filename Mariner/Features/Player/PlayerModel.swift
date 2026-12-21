@@ -47,7 +47,8 @@ final class PlayerModel {
     private var awaitingNextUp = false
     @ObservationIgnored private var nextUpTask: Task<Void, Never>?
     private(set) var nextOffer: NextUpOffer?
-    @ObservationIgnored private var countdownTask: Task<Void, Never>?
+    @ObservationIgnored var countdownTask: Task<Void, Never>?
+    @ObservationIgnored var nextUpSuspended = false
     private(set) var resumePromptPosition: Double?
     private(set) var didFinish = false
     private(set) var unavailableMessage: String?
@@ -598,7 +599,8 @@ final class PlayerModel {
 
     func playNext(_ offer: NextUpOffer) async {
         guard nextOffer === offer, !isOfflinePlayback, !engine.isTornDown,
-              !authExpired, !Task.isCancelled, phase == .ready, let client else { return }
+              !nextUpSuspended, !authExpired, !Task.isCancelled, phase == .ready,
+              let client else { return }
         await load(itemId: offer.item.id, client: client)
     }
 
@@ -610,14 +612,17 @@ final class PlayerModel {
             guard let self, self.nextOffer === offer, !Task.isCancelled else { return }
             if offer.authExpired { self.engine.markAuthExpired() }
             self.settings.autoplayNext = offer.autoplay
-            self.startCountdown(for: offer)
+            if !self.nextUpSuspended {
+                self.startCountdown(for: offer)
+            }
         }
     }
 
-    private func startCountdown(for offer: NextUpOffer) {
-        guard offer.remaining != nil else { return }
+    func startCountdown(for offer: NextUpOffer) {
+        guard !nextUpSuspended, offer.remaining != nil else { return }
         countdownTask = Task { [weak self] in
-            guard await offer.countDown(), let self, self.nextOffer === offer else { return }
+            guard await offer.countDown(), let self, self.nextOffer === offer,
+                  !self.nextUpSuspended, !Task.isCancelled else { return }
             // Preparing the next episode cancels outstanding timers, not this load.
             self.countdownTask = nil
             await self.playNext(offer)
@@ -637,7 +642,9 @@ final class PlayerModel {
         if !isOfflinePlayback, let nextUp {
             let offer = NextUpOffer(item: nextUp, preferences: settings)
             nextOffer = offer
-            startCountdown(for: offer)
+            if !nextUpSuspended {
+                startCountdown(for: offer)
+            }
         }
     }
 
