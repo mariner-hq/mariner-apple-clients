@@ -216,6 +216,10 @@ struct MacSubtitleManagementSheet: View {
                 .foregroundStyle(MarinerPalette.textMuted)
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
+                .frame(
+                    minHeight: max(44, layout.targets.minimumTargetHeight),
+                    alignment: .leading
+                )
             if let url = Self.creditURL {
                 Link(strings.subtitles.creditLinkLabel, destination: url)
                     .font(MarinerTypography.caption.weight(.semibold))
