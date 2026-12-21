@@ -1,0 +1,1175 @@
+import AppKit
+import ApplicationServices
+import CoreGraphics
+import Foundation
+import MarinerKit
+import SwiftUI
+import Testing
+@testable import MarinerMac
+
+// MARK: - Isolated URLProtocol fixture transport
+
+private final class MacSmokeURLProtocol: URLProtocol {
+    struct Response: Sendable {
+        let status: Int
+        let headers: [String: String]
+        let body: Data
+
+        init(
+            status: Int = 200,
+            headers: [String: String] = ["Content-Type": "application/json"],
+            json: String = "{}"
+        ) {
+            self.status = status
+            self.headers = headers
+            body = Data(json.utf8)
+        }
+    }
+
+    typealias Handler = @Sendable (URLRequest) throws -> Response
+    private static let tokenHeader = "X-Mariner-Mac-Smoke-Stub"
+
+    private final class Registry: @unchecked Sendable {
+        private let lock = NSLock()
+        private var handlers: [String: Handler] = [:]
+
+        func register(_ handler: @escaping Handler, for token: String) {
+            lock.withLock { handlers[token] = handler }
+        }
+
+        func handler(for token: String?) -> Handler? {
+            guard let token else { return nil }
+            return lock.withLock { handlers[token] }
+        }
+
+        func unregister(_ token: String) {
+            lock.withLock { handlers[token] = nil }
+        }
+    }
+
+    private static let registry = Registry()
+
+    fileprivate static func register(_ handler: @escaping Handler, for token: String) {
+        registry.register(handler, for: token)
+    }
+
+    fileprivate static func unregister(_ token: String) {
+        registry.unregister(token)
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        guard let token = request.value(forHTTPHeaderField: Self.tokenHeader),
+              let handler = Self.registry.handler(for: token)
+        else {
+            client?.urlProtocol(self, didFailWithError: URLError(.unsupportedURL))
+            return
+        }
+        do {
+            let stub = try handler(request)
+            guard let url = request.url,
+                  let response = HTTPURLResponse(
+                      url: url,
+                      statusCode: stub.status,
+                      httpVersion: "HTTP/1.1",
+                      headerFields: stub.headers
+                  )
+            else {
+                client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
+                return
+            }
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            if !stub.body.isEmpty {
+                client?.urlProtocol(self, didLoad: stub.body)
+            }
+            client?.urlProtocolDidFinishLoading(self)
+        } catch {
+            client?.urlProtocol(self, didFailWithError: error)
+        }
+    }
+
+    override func stopLoading() {}
+}
+
+private struct MacSmokeRequest: Sendable {
+    let method: String
+    let url: URL?
+    let headers: [String: String]
+    let body: Data
+
+    init(_ request: URLRequest) {
+        method = request.httpMethod ?? "GET"
+        url = request.url
+        var fields = request.allHTTPHeaderFields ?? [:]
+        fields = fields.filter {
+            $0.key.caseInsensitiveCompare("X-Mariner-Mac-Smoke-Stub") != .orderedSame
+        }
+        headers = fields
+        body = macSmokeRequestBody(request)
+    }
+
+    var path: String { url?.path ?? "" }
+    var host: String? { url?.host }
+
+    func header(_ name: String) -> String? {
+        headers.first { $0.key.caseInsensitiveCompare(name) == .orderedSame }?.value
+    }
+}
+
+private final class MacSmokeStubSession: @unchecked Sendable {
+    let session: URLSession
+    let token: String
+
+    init(handler: @escaping MacSmokeURLProtocol.Handler) {
+        let token = UUID().uuidString
+        self.token = token
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MacSmokeURLProtocol.self]
+        configuration.urlCache = nil
+        configuration.httpCookieStorage = nil
+        configuration.httpShouldSetCookies = false
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        configuration.httpAdditionalHeaders = ["X-Mariner-Mac-Smoke-Stub": token]
+        session = URLSession(configuration: configuration)
+        MacSmokeURLProtocol.register(handler, for: token)
+    }
+
+    func invalidate() {
+        MacSmokeURLProtocol.unregister(token)
+        session.invalidateAndCancel()
+    }
+
+    deinit {
+        MacSmokeURLProtocol.unregister(token)
+    }
+}
+
+private final class MacSmokeRequestLog: @unchecked Sendable {
+    private let lock = NSLock()
+    private var storage: [MacSmokeRequest] = []
+
+    var requests: [MacSmokeRequest] {
+        lock.withLock { storage }
+    }
+
+    func append(_ request: URLRequest) {
+        let recorded = MacSmokeRequest(request)
+        lock.withLock { storage.append(recorded) }
+    }
+
+    func requests(path: String, method: String? = nil) -> [MacSmokeRequest] {
+        lock.withLock {
+            storage.filter { request in
+                guard request.path == path else { return false }
+                if let method {
+                    return request.method == method
+                }
+                return true
+            }
+        }
+    }
+
+    func count(path: String, method: String? = nil) -> Int {
+        requests(path: path, method: method).count
+    }
+
+    func first(path: String, method: String? = nil) -> MacSmokeRequest? {
+        requests(path: path, method: method).first
+    }
+}
+
+private func macSmokeRequestBody(_ request: URLRequest) -> Data {
+    if let body = request.httpBody { return body }
+    guard let stream = request.httpBodyStream else { return Data() }
+    stream.open()
+    defer { stream.close() }
+    var data = Data()
+    var buffer = [UInt8](repeating: 0, count: 4096)
+    while stream.hasBytesAvailable {
+        let read = stream.read(&buffer, maxLength: buffer.count)
+        if read <= 0 { break }
+        data.append(buffer, count: read)
+    }
+    return data
+}
+
+// MARK: - Synthetic server fixtures
+
+private let macSmokeBaseURLString = "http://mariner.smoke.test:7797"
+
+private struct MacSmokeUser: Sendable {
+    let id: String
+    let username: String
+    let displayName: String
+    let profileID: String
+    let kind: String
+
+    var user: User {
+        User(
+            id: id,
+            username: username,
+            displayName: displayName,
+            isAdmin: false,
+            profile: UserProfile(id: profileID, displayName: displayName, kind: kind)
+        )
+    }
+
+    var json: String {
+        """
+        {"id":"\(id)","username":"\(username)","display_name":"\(displayName)","is_admin":false,"profile":{"id":"\(profileID)","display_name":"\(displayName)","kind":"\(kind)"}}
+        """
+    }
+}
+
+private struct MacSmokeFixture: Sendable {
+    let profileLanguage: String
+    let meUser: MacSmokeUser
+    let loginUser: MacSmokeUser
+    let loginToken: String
+    let loginDeviceToken: String
+
+    init(
+        profileLanguage: String = "en",
+        meUser: MacSmokeUser,
+        loginUser: MacSmokeUser,
+        loginToken: String = "smoke-restored-token",
+        loginDeviceToken: String = "smoke-restored-device"
+    ) {
+        self.profileLanguage = profileLanguage
+        self.meUser = meUser
+        self.loginUser = loginUser
+        self.loginToken = loginToken
+        self.loginDeviceToken = loginDeviceToken
+    }
+}
+
+private let macSmokeRestoredUser = MacSmokeUser(
+    id: "u1",
+    username: "ada",
+    displayName: "Ada",
+    profileID: "p1",
+    kind: "standard"
+)
+
+private let macSmokeRefreshedUser = MacSmokeUser(
+    id: "u1",
+    username: "ada",
+    displayName: "Ada Lovelace",
+    profileID: "p1",
+    kind: "standard"
+)
+
+private let macSmokeLoginUser = MacSmokeUser(
+    id: "u2",
+    username: "grace",
+    displayName: "Grace Hopper",
+    profileID: "p2",
+    kind: "standard"
+)
+
+private let macSmokePopulatedHomeJSON = """
+{
+  "libraries": [
+    {"id":"movies","name":"Movies","type":"movie","path":"/media/movies","scan_status":"idle","item_count":3},
+    {"id":"shows","name":"Shows","type":"tv","path":"/media/tv","scan_status":"idle","item_count":1}
+  ],
+  "featured": [
+    {"kind":"movie","item":{"id":"featured","library_id":"movies","title":"Beacon","year":2019,"favorited":true}},
+    {"kind":"tv","show":{"id":"harbor","library_id":"shows","title":"Harbor Lights","year":2020},"episode_count":6}
+  ],
+  "continue_watching": [
+    {"id":"voyage","library_id":"movies","title":"The Long Voyage","year":2021,"overview":"A quiet crossing.","position_seconds":1500,"duration_seconds":3600,"content_rating":"PG-13","runtime":120,"favorited":false}
+  ],
+  "up_next": [
+    {"id":"ep-2","library_id":"shows","title":"Episode 2","episode_number":2,"season_number":1,"show_title":"Harbor Lights","favorited":false}
+  ],
+  "favorites": [
+    {"id":"favorite","library_id":"movies","title":"Beacon","year":2019,"favorited":true}
+  ],
+  "recently_added": [
+    {"library":{"id":"movies","name":"Movies","type":"movie","path":"/media/movies","scan_status":"idle","item_count":3},"recently_added":[
+      {"kind":"movie","item":{"id":"beacon","library_id":"movies","title":"Beacon","year":2019,"favorited":true}}
+    ]}
+  ]
+}
+"""
+
+private func macSmokeThemeBootScript() -> String {
+    """
+    (function(){var t={"schema":1,"id":"harbor","name":"Harbor","tokens":{"background":"#123456","color-scheme":"dark"},"layout":{"nav":"top","navSet":"full","targets":"standard","density":"comfortable","content":"wide","hero":"cinema","cards":"poster","motion":"full","chrome":"glass","focus":"subtle","typeScale":"standard"},"capabilities":{"showRatingText":true}};var r=document.documentElement;window.__MARINER_THEME_ENGINE__=true;window.__MARINER_THEME__=t;})();
+    """
+}
+
+private func macSmokeLocaleBootScript(profileLanguage: String) -> String {
+    """
+    window.__MARINER_LOCALE__={"serverDefault":"en","acceptLanguage":"en","profileLanguage":"\(profileLanguage)"};
+    """
+}
+
+private func macSmokeHandler(
+    log: MacSmokeRequestLog,
+    fixture: MacSmokeFixture
+) -> MacSmokeURLProtocol.Handler {
+    { request in
+        log.append(request)
+        let path = request.url?.path ?? ""
+        let method = request.httpMethod ?? "GET"
+        switch (method, path) {
+        case ("GET", "/api/v1/auth/me"):
+            return .init(json: fixture.meUser.json)
+        case ("GET", "/api/v1/theme/boot.js"):
+            return .init(
+                headers: ["Content-Type": "application/javascript"],
+                json: macSmokeThemeBootScript()
+            )
+        case ("GET", "/api/v1/locale/boot.js"):
+            return .init(
+                headers: ["Content-Type": "application/javascript"],
+                json: macSmokeLocaleBootScript(profileLanguage: fixture.profileLanguage)
+            )
+        case ("GET", "/api/v1/home"):
+            return .init(json: macSmokePopulatedHomeJSON)
+        case ("POST", "/api/v1/auth/login"):
+            let body = """
+            {"token":"\(fixture.loginToken)","user":\(fixture.loginUser.json)}
+            """
+            return .init(
+                headers: [
+                    "Content-Type": "application/json",
+                    "Set-Cookie": "mariner_device=\(fixture.loginDeviceToken); Path=/",
+                ],
+                json: body
+            )
+        case ("POST", "/api/v1/auth/logout"):
+            return .init(status: 204)
+        default:
+            return .init(
+                status: 404,
+                json: #"{"code":"not_found","message":"Smoke fixture has no route"}"#
+            )
+        }
+    }
+}
+
+// MARK: - Hosted SwiftUI layout and rendering helpers
+
+@MainActor
+private func macSmokeModel(
+    persistence: InMemorySessionPersistence,
+    stub: MacSmokeStubSession,
+    deviceLanguage: String
+) -> MacAppModel {
+    let store = SessionStore(
+        persistence: persistence,
+        session: stub.session,
+        userAgent: "MarinerMacSmoke/1.0"
+    )
+    return MacAppModel(
+        session: store,
+        theme: ThemeStore(),
+        language: LanguageStore(deviceLanguage: deviceLanguage)
+    )
+}
+
+@MainActor
+private func macSmokeRootView(
+    model: MacAppModel,
+    easyReading: Bool,
+    direction: LayoutDirection,
+    locale: Locale
+) -> some View {
+    MacRootView()
+        .environment(model.session)
+        .environment(model.theme)
+        .environment(model.language)
+        .tint(MarinerPalette.accent)
+        .environment(\.layoutDirection, direction)
+        .environment(\.locale, locale)
+        .modifier(MacTypeScaleModifier())
+        .modifier(MacEasyReadingModifier(enabled: easyReading))
+        .marinerThemeContext(model.theme.current)
+        .preferredColorScheme(model.theme.current.colorScheme == "light" ? .light : .dark)
+        .frame(minWidth: MacWindowMetrics.minWidth, minHeight: MacWindowMetrics.minHeight)
+}
+
+@MainActor
+private func macSmokeShellView(
+    model: MacAppModel,
+    session: SessionStore.Session,
+    easyReading: Bool,
+    direction: LayoutDirection,
+    locale: Locale
+) -> some View {
+    MacLibraryShell(session: session)
+        .environment(model.session)
+        .environment(model.theme)
+        .environment(model.language)
+        .tint(MarinerPalette.accent)
+        .environment(\.layoutDirection, direction)
+        .environment(\.locale, locale)
+        .modifier(MacTypeScaleModifier())
+        .modifier(MacEasyReadingModifier(enabled: easyReading))
+        .marinerThemeContext(
+            model.theme.current,
+            showsRatingText: model.theme.shouldShowRatingText(
+                profileKind: session.user.profile.kind,
+                snapshot: model.theme.current
+            )
+        )
+        .preferredColorScheme(model.theme.current.colorScheme == "light" ? .light : .dark)
+        .frame(minWidth: MacWindowMetrics.minWidth, minHeight: MacWindowMetrics.minHeight)
+}
+
+private struct MacSmokeBitmap: Sendable {
+    let pixelWidth: Int
+    let pixelHeight: Int
+    let png: Data
+    let distinctColors: Int
+}
+
+private struct MacSmokeScenarioResult {
+    let bitmap: MacSmokeBitmap
+    let frameSize: CGSize
+    let isRTL: Bool
+}
+
+private struct MacSmokeAccessibilitySnapshot {
+    let strings: [String]
+
+    func contains(_ text: String) -> Bool {
+        strings.contains { $0.contains(text) }
+    }
+}
+
+private func macSmokeAXAttribute(_ element: AXUIElement, _ attribute: String) -> Any? {
+    var value: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success else {
+        return nil
+    }
+    return value
+}
+
+private func macSmokeAXCollectStrings(
+    _ element: AXUIElement,
+    depth: Int = 0,
+    into strings: inout [String]
+) {
+    guard depth < 16 else { return }
+    let attributes = [
+        kAXIdentifierAttribute,
+        kAXTitleAttribute,
+        kAXDescriptionAttribute,
+        kAXValueAttribute,
+        kAXHelpAttribute,
+    ]
+    for attribute in attributes {
+        if let text = macSmokeAXAttribute(element, attribute) as? String {
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty {
+                strings.append(trimmed)
+            }
+        }
+    }
+    if let children = macSmokeAXAttribute(element, kAXChildrenAttribute) as? [AXUIElement] {
+        for child in children {
+            macSmokeAXCollectStrings(child, depth: depth + 1, into: &strings)
+        }
+    }
+}
+
+@MainActor
+private func macSmokeAccessibilitySnapshot(identifier: String) -> MacSmokeAccessibilitySnapshot {
+    let application = AXUIElementCreateApplication(getpid())
+    guard let windows = macSmokeAXAttribute(application, kAXWindowsAttribute) as? [AXUIElement]
+    else {
+        return MacSmokeAccessibilitySnapshot(strings: [])
+    }
+    for window in windows {
+        let windowIdentifier = macSmokeAXAttribute(window, kAXIdentifierAttribute) as? String
+        let windowTitle = macSmokeAXAttribute(window, kAXTitleAttribute) as? String
+        guard windowIdentifier == identifier || windowTitle == identifier else { continue }
+        var strings: [String] = []
+        macSmokeAXCollectStrings(window, into: &strings)
+        return MacSmokeAccessibilitySnapshot(strings: strings)
+    }
+    return MacSmokeAccessibilitySnapshot(strings: [])
+}
+
+/// Offscreen, alpha-zero hosting window ordered far outside the display so
+/// SwiftUI materializes its accessibility tree. Tests inspect that tree and
+/// render only the hosted view into a bitmap; they never capture the desktop
+/// or touch the app's real stores.
+@MainActor
+private final class MacSmokeHost {
+    private let window: NSWindow
+    private let hosting: NSView
+    private let identifier: String
+
+    init<Content: View>(root: Content, size: CGSize) {
+        let identifier = "MarinerMacSmoke-\(UUID().uuidString)"
+        let hosting = NSHostingView(rootView: root)
+        hosting.frame = NSRect(origin: .zero, size: size)
+        let window = NSWindow(
+            contentRect: NSRect(x: -20000, y: -20000, width: size.width, height: size.height),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.title = identifier
+        window.identifier = NSUserInterfaceItemIdentifier(identifier)
+        window.alphaValue = 0
+        window.contentView = hosting
+        hosting.frame = NSRect(origin: .zero, size: size)
+        self.hosting = hosting
+        self.window = window
+        self.identifier = identifier
+        window.orderFrontRegardless()
+        layout()
+    }
+
+    var frameSize: CGSize { hosting.frame.size }
+    var fittingSize: CGSize { hosting.fittingSize }
+
+    func accessibilitySnapshot() -> MacSmokeAccessibilitySnapshot {
+        macSmokeAccessibilitySnapshot(identifier: identifier)
+    }
+
+    func layout() {
+        hosting.layoutSubtreeIfNeeded()
+        window.contentView?.layoutSubtreeIfNeeded()
+    }
+
+    func bitmap() throws -> MacSmokeBitmap {
+        layout()
+        hosting.displayIfNeeded()
+        let representation = try #require(
+            hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds)
+        )
+        hosting.cacheDisplay(in: hosting.bounds, to: representation)
+        let png = try #require(representation.representation(using: .png, properties: [:]))
+        var colors = Set<UInt32>()
+        let stepX = max(1, representation.pixelsWide / 64)
+        let stepY = max(1, representation.pixelsHigh / 64)
+        var y = 0
+        while y < representation.pixelsHigh {
+            var x = 0
+            while x < representation.pixelsWide {
+                if let color = representation.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB) {
+                    let red = UInt32(max(0, min(255, color.redComponent * 255)))
+                    let green = UInt32(max(0, min(255, color.greenComponent * 255)))
+                    let blue = UInt32(max(0, min(255, color.blueComponent * 255)))
+                    colors.insert((red << 16) | (green << 8) | blue)
+                }
+                x += stepX
+            }
+            y += stepY
+        }
+        return MacSmokeBitmap(
+            pixelWidth: representation.pixelsWide,
+            pixelHeight: representation.pixelsHigh,
+            png: png,
+            distinctColors: colors.count
+        )
+    }
+
+    func tearDown() {
+        window.orderOut(nil)
+        window.contentView = nil
+        hosting.removeFromSuperview()
+    }
+}
+
+private enum MacSmokeTimeout: Error, CustomStringConvertible {
+    case unmet(String)
+
+    var description: String {
+        switch self {
+        case let .unmet(description):
+            "Timed out waiting for \(description)"
+        }
+    }
+}
+
+@MainActor
+private func macSmokeWait(
+    _ description: String,
+    timeout: Duration = .seconds(4),
+    _ condition: @MainActor () -> Bool
+) async throws {
+    let clock = ContinuousClock()
+    let deadline = clock.now.advanced(by: timeout)
+    while clock.now < deadline {
+        if condition() { return }
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    if condition() { return }
+    throw MacSmokeTimeout.unmet(description)
+}
+
+@MainActor
+private func macSmokeSettle(_ host: MacSmokeHost) async throws {
+    try await Task.sleep(for: .milliseconds(140))
+    host.layout()
+}
+
+private func macSmokeAssertAuthenticated(
+    _ request: MacSmokeRequest,
+    baseURL: URL,
+    token: String,
+    deviceToken: String? = nil
+) {
+    #expect(request.host == baseURL.host)
+    #expect(request.header("Authorization") == "Bearer \(token)")
+    if let deviceToken {
+        #expect(request.header("X-Mariner-Device") == deviceToken)
+    }
+}
+
+private func macSmokeAssertRendered(_ bitmap: MacSmokeBitmap, size: CGSize) {
+    #expect(bitmap.pixelWidth >= Int(size.width))
+    #expect(bitmap.pixelHeight >= Int(size.height))
+    #expect(!bitmap.png.isEmpty)
+    #expect(bitmap.distinctColors >= 16)
+}
+
+private func macSmokeAssertPopulatedHomeAccessibility(
+    _ snapshot: MacSmokeAccessibilitySnapshot,
+    displayName: String,
+    username: String,
+    strings: AppStrings,
+    context: String
+) {
+    #expect(snapshot.contains(strings.welcome(displayName)), "\(context): welcome masthead")
+    #expect(snapshot.contains(strings.tabs.home), "\(context): Home destination")
+    #expect(snapshot.contains(strings.libraries.title), "\(context): Libraries destination")
+    #expect(snapshot.contains(strings.libraryTypes.movie), "\(context): Movies destination")
+    #expect(snapshot.contains(strings.libraryTypes.tv), "\(context): TV destination")
+    #expect(snapshot.contains(strings.favorites.title), "\(context): Favorites destination")
+    #expect(snapshot.contains(strings.tabs.account), "\(context): Account destination")
+    #expect(snapshot.contains("@\(username)"), "\(context): account username")
+    #expect(snapshot.contains(strings.home.continueWatching), "\(context): spotlight label")
+    #expect(snapshot.contains(strings.home.featured), "\(context): Featured heading")
+    #expect(snapshot.contains(strings.home.myFavorites), "\(context): favorites heading")
+    #expect(snapshot.contains(strings.home.upNext), "\(context): Up next heading")
+    #expect(snapshot.contains("The Long Voyage"), "\(context): spotlight title")
+    #expect(snapshot.contains(strings.openDetails("The Long Voyage")), "\(context): spotlight details")
+    #expect(snapshot.contains("Beacon"), "\(context): featured and favorite title")
+    #expect(snapshot.contains("Harbor Lights"), "\(context): show title")
+    #expect(snapshot.contains("Episode 2"), "\(context): up next title")
+    #expect(!snapshot.contains(strings.home.couldNotLoad), "\(context): Home must not show an error")
+}
+
+@MainActor
+private func macSmokeRunRootScenario(
+    name: String,
+    size: CGSize,
+    locale: AppLocale,
+    easyReading: Bool
+) async throws -> MacSmokeScenarioResult {
+    let baseURL = try #require(URL(string: macSmokeBaseURLString))
+    let log = MacSmokeRequestLog()
+    let fixture = MacSmokeFixture(
+        profileLanguage: locale.rawValue,
+        meUser: macSmokeRefreshedUser,
+        loginUser: macSmokeLoginUser
+    )
+    let stub = MacSmokeStubSession(handler: macSmokeHandler(log: log, fixture: fixture))
+    defer { stub.invalidate() }
+    let persistence = InMemorySessionPersistence(
+        initial: PersistedSession(
+            serverURL: baseURL,
+            token: "smoke-restored-token",
+            deviceToken: "smoke-restored-device",
+            user: macSmokeRestoredUser.user
+        )
+    )
+    let model = macSmokeModel(persistence: persistence, stub: stub, deviceLanguage: "en")
+    let direction: LayoutDirection = locale.direction == .rtl ? .rightToLeft : .leftToRight
+    let host = MacSmokeHost(
+        root: macSmokeRootView(
+            model: model,
+            easyReading: easyReading,
+            direction: direction,
+            locale: locale.foundationLocale
+        ),
+        size: size
+    )
+    defer { host.tearDown() }
+    host.layout()
+
+    try await macSmokeWait("\(name) root requests and stores") {
+        log.count(path: "/api/v1/auth/me") == 1
+            && log.count(path: "/api/v1/theme/boot.js") == 1
+            && log.count(path: "/api/v1/locale/boot.js") == 1
+            && log.count(path: "/api/v1/home") == 1
+            && model.theme.isBootSettled
+            && model.theme.resolvedTheme?.id == "harbor"
+            && model.language.current.locale == locale
+            && model.session.currentSession?.user.effectiveDisplayName == "Ada Lovelace"
+    }
+    try await macSmokeSettle(host)
+
+    #expect(host.frameSize == size, "\(name)")
+    #expect(host.fittingSize.width > 0 && host.fittingSize.height > 0, "\(name)")
+    #expect(log.requests.count == 4, "\(name) unexpected requests: \(log.requests.map(\.path))")
+    let allowedPaths = Set([
+        "/api/v1/auth/me",
+        "/api/v1/theme/boot.js",
+        "/api/v1/locale/boot.js",
+        "/api/v1/home",
+    ])
+    for request in log.requests {
+        #expect(allowedPaths.contains(request.path), "\(name)")
+        macSmokeAssertAuthenticated(
+            request,
+            baseURL: baseURL,
+            token: "smoke-restored-token",
+            deviceToken: ["/api/v1/auth/me", "/api/v1/home"].contains(request.path)
+                ? "smoke-restored-device"
+                : nil
+        )
+    }
+    let isRTL = model.language.current.direction == .rtl
+    #expect(isRTL == (locale == .ar), "\(name)")
+    #expect(persistence.load()?.user.effectiveDisplayName == "Ada Lovelace", "\(name)")
+
+    let strings = AppStrings.forLocale(locale)
+    try await macSmokeWait("\(name) rendered accessibility") {
+        host.accessibilitySnapshot().contains(strings.welcome("Ada Lovelace"))
+    }
+    macSmokeAssertPopulatedHomeAccessibility(
+        host.accessibilitySnapshot(),
+        displayName: "Ada Lovelace",
+        username: "ada",
+        strings: strings,
+        context: name
+    )
+
+    let bitmap = try host.bitmap()
+    macSmokeAssertRendered(bitmap, size: size)
+    return MacSmokeScenarioResult(bitmap: bitmap, frameSize: host.frameSize, isRTL: isRTL)
+}
+
+@MainActor
+private func macSmokeRunShellScenario(
+    name: String,
+    size: CGSize,
+    locale: AppLocale,
+    easyReading: Bool
+) async throws -> MacSmokeScenarioResult {
+    let baseURL = try #require(URL(string: macSmokeBaseURLString))
+    let log = MacSmokeRequestLog()
+    let fixture = MacSmokeFixture(
+        profileLanguage: locale.rawValue,
+        meUser: macSmokeRefreshedUser,
+        loginUser: macSmokeLoginUser
+    )
+    let stub = MacSmokeStubSession(handler: macSmokeHandler(log: log, fixture: fixture))
+    defer { stub.invalidate() }
+    let persistence = InMemorySessionPersistence(
+        initial: PersistedSession(
+            serverURL: baseURL,
+            token: "smoke-restored-token",
+            deviceToken: "smoke-restored-device",
+            user: macSmokeRestoredUser.user
+        )
+    )
+    let model = macSmokeModel(persistence: persistence, stub: stub, deviceLanguage: "en")
+    let active = try #require(model.session.currentSession)
+
+    await model.theme.load(client: active.client)
+    await model.language.load(client: active.client)
+    #expect(model.theme.resolvedTheme?.id == "harbor")
+    #expect(model.language.current.locale == locale)
+
+    let direction: LayoutDirection = locale.direction == .rtl ? .rightToLeft : .leftToRight
+    let host = MacSmokeHost(
+        root: macSmokeShellView(
+            model: model,
+            session: active,
+            easyReading: easyReading,
+            direction: direction,
+            locale: locale.foundationLocale
+        ),
+        size: size
+    )
+    defer { host.tearDown() }
+    host.layout()
+
+    try await macSmokeWait("\(name) shell Home request") {
+        log.count(path: "/api/v1/home") == 1
+    }
+    try await macSmokeSettle(host)
+
+    #expect(host.frameSize == size, "\(name)")
+    #expect(host.fittingSize.width > 0 && host.fittingSize.height > 0, "\(name)")
+    #expect(log.requests.count == 3, "\(name) unexpected requests: \(log.requests.map(\.path))")
+    for request in log.requests {
+        macSmokeAssertAuthenticated(
+            request,
+            baseURL: baseURL,
+            token: "smoke-restored-token",
+            deviceToken: request.path == "/api/v1/home" ? "smoke-restored-device" : nil
+        )
+    }
+    #expect(
+        log.count(path: "/api/v1/theme/boot.js") == 1
+            && log.count(path: "/api/v1/locale/boot.js") == 1
+            && log.count(path: "/api/v1/home") == 1,
+        "\(name)"
+    )
+    let strings = AppStrings.forLocale(locale)
+    let displayName = active.user.effectiveDisplayName
+    try await macSmokeWait("\(name) rendered accessibility") {
+        host.accessibilitySnapshot().contains(strings.welcome(displayName))
+    }
+    macSmokeAssertPopulatedHomeAccessibility(
+        host.accessibilitySnapshot(),
+        displayName: displayName,
+        username: active.user.username,
+        strings: strings,
+        context: name
+    )
+
+    let bitmap = try host.bitmap()
+    macSmokeAssertRendered(bitmap, size: size)
+    return MacSmokeScenarioResult(
+        bitmap: bitmap,
+        frameSize: host.frameSize,
+        isRTL: model.language.current.direction == .rtl
+    )
+}
+
+// MARK: - Integration smoke suite
+
+@Suite("Mac shell integration smoke", .serialized, .timeLimit(.minutes(1)))
+@MainActor
+struct MacShellSmokeTests {
+    private let desktop = CGSize(width: 1280, height: 820)
+    private let minimum = CGSize(width: 760, height: 520)
+
+    @Test("restored session validates once and renders authenticated populated Home")
+    func restoredSessionPopulatedHome() async throws {
+        let baseURL = try #require(URL(string: macSmokeBaseURLString))
+        let log = MacSmokeRequestLog()
+        let fixture = MacSmokeFixture(
+            meUser: macSmokeRefreshedUser,
+            loginUser: macSmokeLoginUser
+        )
+        let stub = MacSmokeStubSession(handler: macSmokeHandler(log: log, fixture: fixture))
+        defer { stub.invalidate() }
+        let persistence = InMemorySessionPersistence(
+            initial: PersistedSession(
+                serverURL: baseURL,
+                token: "smoke-restored-token",
+                deviceToken: "smoke-restored-device",
+                user: macSmokeRestoredUser.user
+            )
+        )
+        let model = macSmokeModel(persistence: persistence, stub: stub, deviceLanguage: "en")
+        let host = MacSmokeHost(
+            root: macSmokeRootView(
+                model: model,
+                easyReading: false,
+                direction: .leftToRight,
+                locale: Locale(identifier: "en")
+            ),
+            size: desktop
+        )
+        defer { host.tearDown() }
+        host.layout()
+
+        try await macSmokeWait("restored root populated Home") {
+            log.count(path: "/api/v1/auth/me") == 1
+                && log.count(path: "/api/v1/theme/boot.js") == 1
+                && log.count(path: "/api/v1/locale/boot.js") == 1
+                && log.count(path: "/api/v1/home") == 1
+                && model.theme.isBootSettled
+                && model.theme.resolvedTheme?.id == "harbor"
+                && model.language.current.locale == .en
+                && model.session.currentSession?.user.effectiveDisplayName == "Ada Lovelace"
+        }
+        try await macSmokeSettle(host)
+
+        #expect(log.requests.count == 4)
+        #expect(log.count(path: "/api/v1/auth/me") == 1)
+        #expect(log.count(path: "/api/v1/theme/boot.js") == 1)
+        #expect(log.count(path: "/api/v1/locale/boot.js") == 1)
+        #expect(log.count(path: "/api/v1/home") == 1)
+        #expect(log.count(path: "/api/v1/auth/login") == 0)
+        for request in log.requests {
+            macSmokeAssertAuthenticated(
+                request,
+                baseURL: baseURL,
+                token: "smoke-restored-token",
+                deviceToken: ["/api/v1/auth/me", "/api/v1/home"].contains(request.path)
+                    ? "smoke-restored-device"
+                    : nil
+            )
+        }
+        #expect(model.session.currentSession?.token == "smoke-restored-token")
+        #expect(model.session.currentSession?.deviceToken == "smoke-restored-device")
+        #expect(persistence.load()?.user.effectiveDisplayName == "Ada Lovelace")
+        #expect(host.frameSize == desktop)
+
+        let strings = AppStrings.forLocale(.en)
+        try await macSmokeWait("restored root accessibility") {
+            host.accessibilitySnapshot().contains(strings.welcome("Ada Lovelace"))
+        }
+        let accessibility = host.accessibilitySnapshot()
+        macSmokeAssertPopulatedHomeAccessibility(
+            accessibility,
+            displayName: "Ada Lovelace",
+            username: "ada",
+            strings: strings,
+            context: "restored root"
+        )
+        #expect(!accessibility.contains("login.connect"))
+        #expect(!accessibility.contains("login.server"))
+
+        let bitmap = try host.bitmap()
+        macSmokeAssertRendered(bitmap, size: desktop)
+    }
+
+    @Test("sign-in and expired-session transition between login and authenticated Home")
+    func signInAndExpiredSessionTransition() async throws {
+        let baseURL = try #require(URL(string: macSmokeBaseURLString))
+        let log = MacSmokeRequestLog()
+        let fixture = MacSmokeFixture(
+            meUser: macSmokeLoginUser,
+            loginUser: macSmokeLoginUser,
+            loginToken: "smoke-login-token",
+            loginDeviceToken: "smoke-login-device"
+        )
+        let stub = MacSmokeStubSession(handler: macSmokeHandler(log: log, fixture: fixture))
+        defer { stub.invalidate() }
+        let persistence = InMemorySessionPersistence()
+        let model = macSmokeModel(persistence: persistence, stub: stub, deviceLanguage: "en")
+        let host = MacSmokeHost(
+            root: macSmokeRootView(
+                model: model,
+                easyReading: false,
+                direction: .leftToRight,
+                locale: Locale(identifier: "en")
+            ),
+            size: desktop
+        )
+        defer { host.tearDown() }
+        host.layout()
+        try await macSmokeSettle(host)
+
+        let strings = AppStrings.forLocale(.en)
+        #expect(model.session.currentSession == nil)
+        if case .signedOut = model.session.state {
+            // Expected signed-out state before sign-in.
+        } else {
+            Issue.record("Expected signedOut before sign-in")
+        }
+        #expect(log.requests.isEmpty)
+        try await macSmokeWait("initial sign-in accessibility") {
+            let snapshot = host.accessibilitySnapshot()
+            return snapshot.contains("login.server")
+                && snapshot.contains("login.username")
+                && snapshot.contains("login.password")
+                && snapshot.contains("login.connect")
+        }
+        let loginAccessibility = host.accessibilitySnapshot()
+        #expect(loginAccessibility.contains(strings.login.server))
+        #expect(loginAccessibility.contains(strings.login.username))
+        #expect(loginAccessibility.contains(strings.login.password))
+        #expect(loginAccessibility.contains(strings.login.connect))
+        #expect(!loginAccessibility.contains(strings.welcome("Grace Hopper")))
+        #expect(!loginAccessibility.contains("The Long Voyage"))
+        let loginBitmap = try host.bitmap()
+        macSmokeAssertRendered(loginBitmap, size: desktop)
+
+        let signedInUser = try await model.session.signIn(
+            serverAddress: macSmokeBaseURLString,
+            username: "grace",
+            password: "smoke-password"
+        )
+        #expect(signedInUser.effectiveDisplayName == "Grace Hopper")
+        #expect(model.session.currentSession?.token == "smoke-login-token")
+        #expect(model.session.currentSession?.deviceToken == "smoke-login-device")
+        #expect(persistence.load()?.user.effectiveDisplayName == "Grace Hopper")
+
+        try await macSmokeWait("sign-in shell requests") {
+            log.count(path: "/api/v1/auth/login", method: "POST") == 1
+                && log.count(path: "/api/v1/theme/boot.js") == 1
+                && log.count(path: "/api/v1/locale/boot.js") == 1
+                && log.count(path: "/api/v1/home") == 1
+                && model.theme.isBootSettled
+                && model.theme.resolvedTheme?.id == "harbor"
+                && model.language.current.locale == .en
+        }
+        try await macSmokeSettle(host)
+
+        #expect(log.requests.count == 4)
+        let loginRequest = try #require(
+            log.first(path: "/api/v1/auth/login", method: "POST")
+        )
+        #expect(loginRequest.host == baseURL.host)
+        #expect(loginRequest.header("Authorization") == nil)
+        #expect(loginRequest.header("X-Mariner-Device") == nil)
+        let loginBody = try #require(
+            JSONSerialization.jsonObject(with: loginRequest.body) as? [String: Any]
+        )
+        #expect(loginBody["username"] as? String == "grace")
+        #expect(loginBody["password"] as? String == "smoke-password")
+        for path in ["/api/v1/theme/boot.js", "/api/v1/locale/boot.js", "/api/v1/home"] {
+            let request = try #require(log.first(path: path))
+            macSmokeAssertAuthenticated(
+                request,
+                baseURL: baseURL,
+                token: "smoke-login-token",
+                deviceToken: path == "/api/v1/home" ? "smoke-login-device" : nil
+            )
+        }
+        #expect(log.count(path: "/api/v1/auth/me") == 0)
+
+        try await macSmokeWait("signed-in root accessibility") {
+            host.accessibilitySnapshot().contains(strings.welcome("Grace Hopper"))
+        }
+        let homeAccessibility = host.accessibilitySnapshot()
+        macSmokeAssertPopulatedHomeAccessibility(
+            homeAccessibility,
+            displayName: "Grace Hopper",
+            username: "grace",
+            strings: strings,
+            context: "signed-in root"
+        )
+        #expect(!homeAccessibility.contains("login.connect"))
+        #expect(!homeAccessibility.contains("login.server"))
+
+        let homeBitmap = try host.bitmap()
+        macSmokeAssertRendered(homeBitmap, size: desktop)
+        #expect(homeBitmap.png != loginBitmap.png)
+
+        // Expiry exercises the authenticated-to-login root transition without
+        // SessionStore.signOut's offline-copy purge, which writes defaults and
+        // downloads state that hosted smoke tests must not touch.
+        let client = try #require(model.session.currentSession?.client)
+        model.session.handleUnauthorized(for: client)
+        #expect(model.session.currentSession == nil)
+        #expect(persistence.load() == nil)
+        let notice = try #require(model.session.notice)
+        #expect(!notice.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        #expect(model.theme.current == .marinerDark)
+        #expect(model.theme.resolvedTheme == nil)
+        #expect(model.theme.isBootSettled == false)
+        #expect(model.language.profileLanguage.isEmpty)
+        #expect(model.language.current.locale == .en)
+        #expect(log.requests.count == 4)
+
+        try await macSmokeSettle(host)
+        try await macSmokeWait("expired-session sign-in accessibility") {
+            let snapshot = host.accessibilitySnapshot()
+            return snapshot.contains(notice) && snapshot.contains("login.connect")
+        }
+        let signedOutAccessibility = host.accessibilitySnapshot()
+        #expect(signedOutAccessibility.contains("login.server"))
+        #expect(signedOutAccessibility.contains("login.username"))
+        #expect(signedOutAccessibility.contains("login.password"))
+        #expect(signedOutAccessibility.contains(notice))
+        #expect(!signedOutAccessibility.contains(strings.welcome("Grace Hopper")))
+        #expect(!signedOutAccessibility.contains("The Long Voyage"))
+        #expect(log.requests.count == 4)
+        #expect(host.frameSize == desktop)
+        let signedOutBitmap = try host.bitmap()
+        macSmokeAssertRendered(signedOutBitmap, size: desktop)
+        #expect(signedOutBitmap.png != homeBitmap.png)
+    }
+
+    @Test("real MacRootView lays out at desktop and minimum sizes with Arabic RTL and Easy Reading")
+    func rootLayoutMatrix() async throws {
+        let desktopEnglish = try await macSmokeRunRootScenario(
+            name: "root-desktop-en",
+            size: desktop,
+            locale: .en,
+            easyReading: false
+        )
+        let desktopEasy = try await macSmokeRunRootScenario(
+            name: "root-desktop-en-easy",
+            size: desktop,
+            locale: .en,
+            easyReading: true
+        )
+        let minimumEnglish = try await macSmokeRunRootScenario(
+            name: "root-min-en",
+            size: minimum,
+            locale: .en,
+            easyReading: false
+        )
+        let minimumArabic = try await macSmokeRunRootScenario(
+            name: "root-min-ar",
+            size: minimum,
+            locale: .ar,
+            easyReading: false
+        )
+        let minimumArabicEasy = try await macSmokeRunRootScenario(
+            name: "root-min-ar-easy",
+            size: minimum,
+            locale: .ar,
+            easyReading: true
+        )
+
+        #expect(!desktopEnglish.isRTL)
+        #expect(desktopEasy.frameSize == desktop)
+        #expect(desktopEasy.bitmap.png != desktopEnglish.bitmap.png)
+        #expect(MacEasyReadingPolicy.resolvedSize(systemSize: .large, enabled: true) == .xxLarge)
+        #expect(minimumEnglish.frameSize == minimum)
+        #expect(minimumArabic.isRTL)
+        #expect(minimumArabic.bitmap.png != minimumEnglish.bitmap.png)
+        #expect(minimumArabicEasy.isRTL)
+        #expect(minimumArabicEasy.frameSize == minimum)
+        #expect(minimumArabicEasy.bitmap.png != minimumArabic.bitmap.png)
+    }
+
+    @Test("real MacLibraryShell lays out at desktop and minimum sizes with Arabic RTL and Easy Reading")
+    func shellLayoutMatrix() async throws {
+        let desktopEnglish = try await macSmokeRunShellScenario(
+            name: "shell-desktop-en",
+            size: desktop,
+            locale: .en,
+            easyReading: false
+        )
+        let desktopEasy = try await macSmokeRunShellScenario(
+            name: "shell-desktop-en-easy",
+            size: desktop,
+            locale: .en,
+            easyReading: true
+        )
+        let minimumEnglish = try await macSmokeRunShellScenario(
+            name: "shell-min-en",
+            size: minimum,
+            locale: .en,
+            easyReading: false
+        )
+        let minimumArabic = try await macSmokeRunShellScenario(
+            name: "shell-min-ar",
+            size: minimum,
+            locale: .ar,
+            easyReading: false
+        )
+        let minimumArabicEasy = try await macSmokeRunShellScenario(
+            name: "shell-min-ar-easy",
+            size: minimum,
+            locale: .ar,
+            easyReading: true
+        )
+
+        #expect(!desktopEnglish.isRTL)
+        #expect(desktopEasy.frameSize == desktop)
+        #expect(desktopEasy.bitmap.png != desktopEnglish.bitmap.png)
+        #expect(MacEasyReadingPolicy.resolvedSize(systemSize: .large, enabled: true) == .xxLarge)
+        #expect(minimumEnglish.frameSize == minimum)
+        #expect(minimumArabic.isRTL)
+        #expect(minimumArabic.bitmap.png != minimumEnglish.bitmap.png)
+        #expect(minimumArabicEasy.isRTL)
+        #expect(minimumArabicEasy.frameSize == minimum)
+        #expect(minimumArabicEasy.bitmap.png != minimumArabic.bitmap.png)
+    }
+}
