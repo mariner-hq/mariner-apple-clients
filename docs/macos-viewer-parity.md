@@ -34,10 +34,20 @@ by the gap IDs in section 11.
   `MacDownloadOptionsView` offer HDR or 10-bit when the server, source and
   selected codec qualify. The default is off. This does not add an HDR
   switch to the streaming player or verify a display's HDR capabilities.
+- **G6, implemented:** `MacPartyLivePlayerView` and `MacPartySettingsView`
+  share the solo player's volume/mute, full-screen, Picture in Picture,
+  AirPlay, keyboard shortcuts, skip-marker pill, trickplay previews, chapters
+  and settings components while preserving room-controlled transport.
+  Native full-screen, PiP and AirPlay routing remain hardware checks.
 - **G7, solo player:** M toggles mute, P toggles available Picture in Picture
   and S skips an active marker. Escape leaves full screen before closing the
   player. Hosted tests cover shortcut routing, repeat handling, text fields,
   sheets and volume restoration. Hardware PiP remains a manual check.
+- **RTL shell:** `MacToolbarLayoutPolicy` mirrors navigation and primary
+  toolbar groups for Arabic, with the sidebar toggle and Back beside the
+  trailing sidebar and search/filter/refresh actions opposite. Hosted geometry
+  tests cover LTR, RTL, compact widths and the single-back-control contract.
+  Native iOS navigation bars already mirror in simulator probes.
 
 ## Status vocabulary
 
