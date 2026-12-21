@@ -12,6 +12,9 @@ enum MacLibraryDetailHeroLayout {
     static let identityStackMinimumWidth: CGFloat = 420
     static let maximumStackedBackdropWidth: CGFloat = 720
 
+    /// Pure threshold rules mirroring the proposal-driven hero layout. Views
+    /// use `ViewThatFits` minimum frames at these widths so resizing never
+    /// feeds geometry state back into window constraints.
     static func usesOverlayContent(
         availableWidth: CGFloat,
         typeSize: DynamicTypeSize
@@ -57,7 +60,6 @@ struct MacLibraryDetailHeroView<Actions: View>: View {
     @Environment(\.locale) private var locale
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.marinerLayout) private var layout
-    @State private var availableWidth: CGFloat = 0
 
     init(
         title: String,
@@ -91,13 +93,6 @@ struct MacLibraryDetailHeroView<Actions: View>: View {
         RoundedRectangle(cornerRadius: MarinerRadius.large, style: .continuous)
     }
 
-    private var usesOverlayContent: Bool {
-        MacLibraryDetailHeroLayout.usesOverlayContent(
-            availableWidth: availableWidth,
-            typeSize: typeSize
-        )
-    }
-
     private var artworkPath: String? {
         MacDetailActionPolicy.heroArtworkPath(
             backdrop: backdropPath,
@@ -107,18 +102,20 @@ struct MacLibraryDetailHeroView<Actions: View>: View {
 
     var body: some View {
         Group {
-            if usesOverlayContent {
-                overlayHero
-            } else {
+            if typeSize.isAccessibilitySize {
                 stackedHero
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    overlayHero
+                        .frame(
+                            minWidth: MacLibraryDetailHeroLayout.overlayMinimumWidth,
+                            alignment: .leading
+                        )
+                    stackedHero
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .onGeometryChange(for: CGFloat.self) { proxy in
-            proxy.size.width
-        } action: { width in
-            availableWidth = width
-        }
     }
 
     private var overlayHero: some View {
@@ -205,43 +202,64 @@ struct MacLibraryDetailHeroView<Actions: View>: View {
         .accessibilityHidden(true)
     }
 
+    @ViewBuilder
     private func identity(overArt: Bool) -> some View {
-        let stacksPoster = MacLibraryDetailHeroLayout.stacksIdentity(
-            availableWidth: availableWidth,
-            typeSize: typeSize
-        )
-        let stack = stacksPoster
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: layout.density.rowSpacing))
-            : AnyLayout(HStackLayout(alignment: .top, spacing: layout.density.rowSpacing))
-        return stack {
-            poster
-            VStack(alignment: .leading, spacing: 6) {
-                if let eyebrow = eyebrow?.trimmedNonEmpty {
-                    Text(eyebrow.uppercased())
-                        .font(MarinerTypography.captionSemibold)
-                        .tracking(1.1)
-                        .foregroundStyle(overArt ? MarinerPalette.onMedia : MarinerPalette.accent)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Text(title)
-                    .font(typeSize.isAccessibilitySize ? MarinerTypography.screenTitle : MarinerTypography.hero)
-                    .foregroundStyle(overArt ? MarinerPalette.onMedia : MarinerPalette.textFoam)
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityAddTraits(.isHeader)
-                badges
-                if !metadata.isEmpty {
-                    Text(MacMediaFormatting.metadataLine(metadata, locale: locale))
-                        .font(MarinerTypography.subheadline)
-                        .foregroundStyle(
-                            overArt
-                                ? MarinerPalette.onMedia.opacity(0.88)
-                                : MarinerPalette.onSurfaceVariant
-                        )
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+        if typeSize.isAccessibilitySize {
+            stackedIdentity(overArt: overArt)
+        } else {
+            ViewThatFits(in: .horizontal) {
+                sideBySideIdentity(overArt: overArt)
+                    .frame(
+                        minWidth: MacLibraryDetailHeroLayout.identityStackMinimumWidth,
+                        alignment: .leading
+                    )
+                stackedIdentity(overArt: overArt)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func sideBySideIdentity(overArt: Bool) -> some View {
+        HStack(alignment: .top, spacing: layout.density.rowSpacing) {
+            poster
+            identityText(overArt: overArt)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func stackedIdentity(overArt: Bool) -> some View {
+        VStack(alignment: .leading, spacing: layout.density.rowSpacing) {
+            poster
+            identityText(overArt: overArt)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func identityText(overArt: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let eyebrow = eyebrow?.trimmedNonEmpty {
+                Text(eyebrow.uppercased())
+                    .font(MarinerTypography.captionSemibold)
+                    .tracking(1.1)
+                    .foregroundStyle(overArt ? MarinerPalette.onMedia : MarinerPalette.accent)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Text(title)
+                .font(typeSize.isAccessibilitySize ? MarinerTypography.screenTitle : MarinerTypography.hero)
+                .foregroundStyle(overArt ? MarinerPalette.onMedia : MarinerPalette.textFoam)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+            badges
+            if !metadata.isEmpty {
+                Text(MacMediaFormatting.metadataLine(metadata, locale: locale))
+                    .font(MarinerTypography.subheadline)
+                    .foregroundStyle(
+                        overArt
+                            ? MarinerPalette.onMedia.opacity(0.88)
+                            : MarinerPalette.onSurfaceVariant
+                    )
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 
