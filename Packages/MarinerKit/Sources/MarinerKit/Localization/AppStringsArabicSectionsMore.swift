@@ -436,7 +436,9 @@ extension AppStrings {
         volume: "مستوى الصوت",
         enterFullScreen: "الدخول إلى ملء الشاشة",
         exitFullScreen: "الخروج من ملء الشاشة",
-        exitPictureInPicture: "الخروج من صورة داخل صورة"
+        exitPictureInPicture: "الخروج من صورة داخل صورة",
+        mute: "كتم الصوت",
+        unmute: "إلغاء كتم الصوت"
     )
 
     static let arabicErrors = Errors(

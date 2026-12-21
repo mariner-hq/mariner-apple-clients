@@ -77,6 +77,10 @@
               [
                 "selectedFormat",
                 "%@, selected"
+              ],
+              [
+                "refresh",
+                "Refresh"
               ]
             ]
           }
@@ -3825,6 +3829,14 @@
               [
                 "exitPictureInPicture",
                 "Exit Picture in Picture"
+              ],
+              [
+                "mute",
+                "Mute"
+              ],
+              [
+                "unmute",
+                "Unmute"
               ]
             ]
           }
@@ -4216,6 +4228,10 @@
               [
                 "selectedFormat",
                 "%@, sélectionné"
+              ],
+              [
+                "refresh",
+                "Actualiser"
               ]
             ]
           }
@@ -7964,6 +7980,14 @@
               [
                 "exitPictureInPicture",
                 "Quitter l'image dans l'image"
+              ],
+              [
+                "mute",
+                "Couper le son"
+              ],
+              [
+                "unmute",
+                "Rétablir le son"
               ]
             ]
           }
@@ -8355,6 +8379,10 @@
               [
                 "selectedFormat",
                 "%@, ausgewählt"
+              ],
+              [
+                "refresh",
+                "Aktualisieren"
               ]
             ]
           }
@@ -12103,6 +12131,14 @@
               [
                 "exitPictureInPicture",
                 "Bild-in-Bild beenden"
+              ],
+              [
+                "mute",
+                "Stummschalten"
+              ],
+              [
+                "unmute",
+                "Ton einschalten"
               ]
             ]
           }
@@ -12494,6 +12530,10 @@
               [
                 "selectedFormat",
                 "%@، محدد"
+              ],
+              [
+                "refresh",
+                "تحديث"
               ]
             ]
           }
@@ -16242,6 +16282,14 @@
               [
                 "exitPictureInPicture",
                 "الخروج من صورة داخل صورة"
+              ],
+              [
+                "mute",
+                "كتم الصوت"
+              ],
+              [
+                "unmute",
+                "إلغاء كتم الصوت"
               ]
             ]
           }
@@ -16633,6 +16681,10 @@
               [
                 "selectedFormat",
                 "%@, seleccionado"
+              ],
+              [
+                "refresh",
+                "Actualizar"
               ]
             ]
           }
@@ -20381,6 +20433,14 @@
               [
                 "exitPictureInPicture",
                 "Salir de imagen en imagen"
+              ],
+              [
+                "mute",
+                "Silenciar"
+              ],
+              [
+                "unmute",
+                "Activar sonido"
               ]
             ]
           }
@@ -20772,6 +20832,10 @@
               [
                 "selectedFormat",
                 "%@, selecionado"
+              ],
+              [
+                "refresh",
+                "Atualizar"
               ]
             ]
           }
@@ -24520,6 +24584,14 @@
               [
                 "exitPictureInPicture",
                 "Sair do Picture in Picture"
+              ],
+              [
+                "mute",
+                "Silenciar"
+              ],
+              [
+                "unmute",
+                "Ativar som"
               ]
             ]
           }

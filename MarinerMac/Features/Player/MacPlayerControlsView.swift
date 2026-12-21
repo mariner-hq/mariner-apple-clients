@@ -15,6 +15,10 @@ enum MacPlayerChromeText {
         )
     }
 
+    static func muteLabel(isMuted: Bool, strings: AppStrings) -> String {
+        isMuted ? strings.player.unmute : strings.player.mute
+    }
+
     static func volumeSymbolName(percent: Double, isMuted: Bool = false) -> String {
         if isMuted || percent <= 0 { return "speaker.slash.fill" }
         if percent < 50 { return "speaker.wave.1.fill" }
@@ -105,6 +109,10 @@ struct MacPlayerControlsView: View {
 
     private var volumeAccessibilityValue: String {
         MacPlayerChromeText.volumeValue(strings, percent: model.effectiveVolumePercent)
+    }
+
+    private var muteLabel: String {
+        MacPlayerChromeText.muteLabel(isMuted: model.isMuted, strings: strings)
     }
 
     private var fullScreenLabel: String {
@@ -442,10 +450,9 @@ struct MacPlayerControlsView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(MacPlayerChromeText.volumeLabel(strings))
+            .accessibilityLabel(muteLabel)
             .accessibilityValue(volumeAccessibilityValue)
-            .accessibilityAddTraits(model.isMuted ? .isSelected : [])
-            .help(MacPlayerChromeText.volumeLabel(strings))
+            .help(muteLabel)
             Slider(
                 value: Binding(
                     get: { model.effectiveVolumePercent },

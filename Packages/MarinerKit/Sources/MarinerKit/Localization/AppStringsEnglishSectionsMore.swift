@@ -436,7 +436,9 @@ extension AppStrings {
         volume: "Volume",
         enterFullScreen: "Enter full screen",
         exitFullScreen: "Exit full screen",
-        exitPictureInPicture: "Exit Picture in Picture"
+        exitPictureInPicture: "Exit Picture in Picture",
+        mute: "Mute",
+        unmute: "Unmute"
     )
 
     static let englishErrors = Errors(

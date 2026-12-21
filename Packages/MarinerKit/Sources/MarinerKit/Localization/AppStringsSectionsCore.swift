@@ -22,6 +22,7 @@ extension AppStrings {
         public let addFavorite: String
         public let removeFavorite: String
         public let selectedFormat: String
+        public let refresh: String
     }
 
     public struct Tabs: Sendable {

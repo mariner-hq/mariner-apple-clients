@@ -357,6 +357,8 @@ extension AppStrings {
         public let enterFullScreen: String
         public let exitFullScreen: String
         public let exitPictureInPicture: String
+        public let mute: String
+        public let unmute: String
     }
 
     public struct Errors: Sendable {
