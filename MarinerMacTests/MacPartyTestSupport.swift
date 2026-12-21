@@ -1009,7 +1009,22 @@ final class MacPartyHost<Content: View> {
     /// Sends a real left click through the window's hit testing, so tests can
     /// verify decorative subviews do not intercept button or card actions.
     func click(at point: NSPoint) {
+        sendClick(at: point, clickCount: 1, eventStart: 1, timestamp: ProcessInfo.processInfo.systemUptime)
+    }
+
+    /// Sends a real double click through the window's hit testing.
+    func doubleClick(at point: NSPoint) {
         let timestamp = ProcessInfo.processInfo.systemUptime
+        sendClick(at: point, clickCount: 1, eventStart: 1, timestamp: timestamp)
+        sendClick(at: point, clickCount: 2, eventStart: 3, timestamp: timestamp + 0.05)
+    }
+
+    private func sendClick(
+        at point: NSPoint,
+        clickCount: Int,
+        eventStart: Int,
+        timestamp: TimeInterval
+    ) {
         guard let down = NSEvent.mouseEvent(
             with: .leftMouseDown,
             location: point,
@@ -1017,8 +1032,8 @@ final class MacPartyHost<Content: View> {
             timestamp: timestamp,
             windowNumber: window.windowNumber,
             context: nil,
-            eventNumber: 1,
-            clickCount: 1,
+            eventNumber: eventStart,
+            clickCount: clickCount,
             pressure: 1
         ), let up = NSEvent.mouseEvent(
             with: .leftMouseUp,
@@ -1027,8 +1042,8 @@ final class MacPartyHost<Content: View> {
             timestamp: timestamp + 0.01,
             windowNumber: window.windowNumber,
             context: nil,
-            eventNumber: 2,
-            clickCount: 1,
+            eventNumber: eventStart + 1,
+            clickCount: clickCount,
             pressure: 0
         ) else { return }
         window.sendEvent(down)

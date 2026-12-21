@@ -574,13 +574,13 @@ struct MacPlayerSystemAndInputTests {
         func exact(_ label: String, in snapshot: MacPartyAXSnapshot) -> Bool {
             snapshot.strings.contains(label)
         }
-        try await macPlayerWait("player chrome exposes mute and volume labels") {
+        try await macPlayerWait("player chrome exposes compact mute control") {
             let snapshot = host.accessibilitySnapshot()
-            return exact("Mute", in: snapshot) && exact("Volume", in: snapshot)
+            return exact("Mute", in: snapshot) && !exact("Volume", in: snapshot)
         }
         try await host.settle()
         #expect(host.press(label: "Mute"))
-        try await macPlayerWait("pressing mute updates the action label") {
+        try await macPlayerWait("pressing mute updates the action label and exposes the panel slider") {
             let snapshot = host.accessibilitySnapshot()
             return model.isMuted && exact("Unmute", in: snapshot)
                 && exact("Volume", in: snapshot) && !exact("Mute", in: snapshot)

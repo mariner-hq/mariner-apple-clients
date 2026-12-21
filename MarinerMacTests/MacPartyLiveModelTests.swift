@@ -47,6 +47,50 @@ private let macPartyLiveExtrasMarkersJSON = #"{"markers":[{"id":"c1","kind":"cha
 
 private let macPartyLiveExtrasTrickplayJSON = #"{"sprite_url":"/api/v1/items/m1/trickplay/sprite.jpg","thumb_width":32,"thumb_height":18,"tile_columns":2,"tile_rows":1,"interval_seconds":10,"frame_count":2,"frames":[{"t":0,"x":0,"y":0},{"t":10,"x":32,"y":0}]}"#
 
+@MainActor
+private func macPartyHostedLiveFixture(
+    detail: String,
+    log: MacPartyRequestLog = MacPartyRequestLog()
+) throws -> (
+    stub: MacPartyStubSession,
+    sessionStore: SessionStore,
+    session: SessionStore.Session,
+    player: MacPartyFakePlayer,
+    model: MacPartyLivePlayerModel
+) {
+    let stub = MacPartyStubSession { request in
+        log.append(request)
+        let path = request.url?.path ?? ""
+        let method = request.httpMethod ?? "GET"
+        switch (method, path) {
+        case ("GET", "/api/v1/parties/p1"):
+            return .init(json: detail)
+        case ("GET", "/api/v1/items/m1/subtitles"):
+            return .init(json: macPartyBurnableSubtitlesJSON)
+        case ("GET", "/api/v1/items/m1/markers"):
+            return .init(json: macPartyLiveExtrasMarkersJSON)
+        case ("GET", "/api/v1/items/m1/trickplay"):
+            return .init(json: macPartyLiveExtrasTrickplayJSON)
+        case ("GET", "/api/v1/parties/p1/events"):
+            return .init(text: "")
+        case ("POST", "/api/v1/parties/p1/control"), ("POST", "/api/v1/parties/p1/leave"):
+            return .init(status: 204)
+        default:
+            return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+        }
+    }
+    let (sessionStore, session) = try macPartyMakeSession(stub: stub)
+    let player = MacPartyFakePlayer()
+    let model = MacPartyLivePlayerModel(
+        partyId: "p1",
+        client: session.client,
+        player: player,
+        serviceOverride: MacPartyFakeService(),
+        systemIntegration: nil
+    )
+    return (stub, sessionStore, session, player, model)
+}
+
 private final class MacPartySSEReleaseGate: @unchecked Sendable {
     private let release = DispatchSemaphore(value: 0)
 
@@ -93,6 +137,25 @@ private final class MacPartyLeaveRequestGate: @unchecked Sendable {
     }
 }
 
+private final class MacPartyBlockingRequestGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private let release = DispatchSemaphore(value: 0)
+    private var started = false
+
+    func wait() {
+        lock.withLock { started = true }
+        _ = release.wait(timeout: .now() + 3)
+    }
+
+    var hasStarted: Bool {
+        lock.withLock { started }
+    }
+
+    func open() {
+        release.signal()
+    }
+}
+
 @MainActor
 private final class MacPartyLiveCloseRecorder {
     var activeLiveRoom: String? = "p1"
@@ -116,6 +179,10 @@ private func macPartyLivePlayerRoot(
     sessionStore: SessionStore,
     model: MacPartyLivePlayerModel,
     windowController: MacPlayerWindowController? = nil,
+    chrome: MacPlayerChromeVisibility? = nil,
+    locale: AppLocale = .en,
+    easyReading: Bool = false,
+    typeSize: DynamicTypeSize = .large,
     onClose: @escaping () -> Void
 ) -> some View {
     MacPartyLivePlayerView(
@@ -123,11 +190,16 @@ private func macPartyLivePlayerRoot(
         session: session,
         model: model,
         windowController: windowController,
+        chrome: chrome,
         onClose: onClose
     )
     .environment(sessionStore)
-    .environment(\.locale, Locale(identifier: "en"))
+    .environment(\.locale, locale.foundationLocale)
+    .environment(\.layoutDirection, locale.direction == .rtl ? .rightToLeft : .leftToRight)
+    .modifier(MacEasyReadingModifier(enabled: easyReading))
     .marinerThemeContext(.marinerDark)
+    .environment(\.dynamicTypeSize, typeSize)
+    .environment(\.scenePhase, .active)
     .frame(maxWidth: .infinity, maxHeight: .infinity)
 }
 
@@ -1525,7 +1597,7 @@ struct MacPartyLiveModelTests {
         await model.engine.handle(.timeMoved(15))
         try await host.settle()
         let snapshot = host.accessibilitySnapshot()
-        #expect(snapshot.contains(strings.player.volume))
+        #expect(!snapshot.contains(strings.player.volume))
         #expect(snapshot.contains(strings.player.mute))
         #expect(snapshot.contains(strings.player.skipIntro))
         #expect(snapshot.contains(strings.player.airPlay))
@@ -1735,5 +1807,279 @@ struct MacPartyLiveModelTests {
         try await macPartyWait("keyboard test closed") {
             recorder.closeDeliveries == 1
         }
+    }
+
+    @Test("hosted party compact volume leads transport in English and Arabic RTL")
+    func hostedPartyVolumeLeadsAndPanelAnchors() async throws {
+        let detail = try macPartyLiveDetailJSON(
+            transport: macPartyTransportObject(
+                playing: true,
+                positionSeconds: 15,
+                session: macPartySessionObject(id: "s1", startSeconds: 0)
+            )
+        )
+        let englishFixture = try macPartyHostedLiveFixture(detail: detail)
+        defer { await englishFixture.stub.invalidate() }
+        defer { englishFixture.model.tearDown() }
+        let englishStrings = AppStrings.forLocale(.en)
+        let english = MacPartyHost(
+            root: macPartyLivePlayerRoot(
+                session: englishFixture.session,
+                sessionStore: englishFixture.sessionStore,
+                model: englishFixture.model,
+                locale: .en,
+                onClose: {}
+            ),
+            size: CGSize(width: 1100, height: 760)
+        )
+        defer { english.tearDown() }
+        try await macPartyWait("english party volume loaded") {
+            englishFixture.model.detail?.itemTitle == "Arrival"
+                && englishFixture.player.installed.count == 1
+                && englishFixture.model.markers != nil
+                && englishFixture.model.subtitleDiscoveryPhase == .loaded
+        }
+        await englishFixture.model.engine.handle(.itemStatus(.readyToPlay, message: nil))
+        await englishFixture.model.engine.handle(.timeControl(.playing))
+        await englishFixture.model.engine.handle(.timeMoved(15))
+        try await english.settle()
+        try await english.settle()
+        let initialEnglish = english.accessibilitySnapshot()
+        #expect(initialEnglish.contains(englishStrings.player.mute))
+        #expect(!initialEnglish.contains(englishStrings.player.volume))
+        #expect(initialEnglish.strings.filter { $0 == englishStrings.player.seek }.count == 1)
+        let englishMute = try #require(english.frame(label: englishStrings.player.mute))
+        let englishPause = try #require(english.frame(label: englishStrings.common.pause))
+        let englishSkip = try #require(english.frame(label: englishStrings.player.goBack10))
+        #expect(englishMute.midX < englishPause.midX)
+        #expect(englishMute.midX < englishSkip.midX)
+        if let airPlay = english.frame(label: englishStrings.player.airPlay) {
+            #expect(englishMute.midX < airPlay.midX)
+        }
+        #expect(english.press(label: englishStrings.player.mute))
+        try await macPartyWait("party mute activation reveals anchored panel") {
+            let snapshot = english.accessibilitySnapshot()
+            return englishFixture.model.isMuted
+                && snapshot.contains(englishStrings.player.unmute)
+                && snapshot.contains(englishStrings.player.volume)
+        }
+        let sliderFrame = try #require(english.frame(label: englishStrings.player.volume))
+        #expect(sliderFrame.maxY <= englishMute.minY)
+        #expect(english.press(label: englishStrings.player.unmute))
+        try await macPartyWait("party unmute restores label") {
+            !englishFixture.model.isMuted
+                && english.accessibilitySnapshot().contains(englishStrings.player.mute)
+        }
+
+        let arabicFixture = try macPartyHostedLiveFixture(detail: detail)
+        defer { await arabicFixture.stub.invalidate() }
+        defer { arabicFixture.model.tearDown() }
+        let arabicStrings = AppStrings.forLocale(.ar)
+        let arabic = MacPartyHost(
+            root: macPartyLivePlayerRoot(
+                session: arabicFixture.session,
+                sessionStore: arabicFixture.sessionStore,
+                model: arabicFixture.model,
+                locale: .ar,
+                easyReading: true,
+                typeSize: .accessibility2,
+                onClose: {}
+            ),
+            size: CGSize(width: 1100, height: 860)
+        )
+        defer { arabic.tearDown() }
+        try await macPartyWait("arabic party volume loaded") {
+            arabicFixture.model.detail?.itemTitle == "Arrival"
+                && arabicFixture.player.installed.count == 1
+                && arabicFixture.model.markers != nil
+                && arabicFixture.model.subtitleDiscoveryPhase == .loaded
+        }
+        await arabicFixture.model.engine.handle(.itemStatus(.readyToPlay, message: nil))
+        await arabicFixture.model.engine.handle(.timeControl(.playing))
+        await arabicFixture.model.engine.handle(.timeMoved(15))
+        try await arabic.settle()
+        try await arabic.settle()
+        try await macPartyWait("arabic party volume visible") {
+            arabic.accessibilitySnapshot().contains(arabicStrings.player.mute)
+        }
+        let arabicMute = try #require(arabic.frame(label: arabicStrings.player.mute))
+        let arabicPause = try #require(arabic.frame(label: arabicStrings.common.pause))
+        let arabicSkip = try #require(arabic.frame(label: arabicStrings.player.goBack10))
+        #expect(arabicMute.midX > arabicPause.midX)
+        #expect(arabicMute.midX > arabicSkip.midX)
+        if let airPlay = arabic.frame(label: arabicStrings.player.airPlay) {
+            #expect(arabicMute.midX > airPlay.midX)
+        }
+    }
+
+    @Test("hosted party chrome auto-hides while playing, reveals on tap and keyboard controls still work")
+    func hostedPartyChromeAutoHide() async throws {
+        let log = MacPartyRequestLog()
+        let detail = try macPartyLiveDetailJSON(
+            transport: macPartyTransportObject(
+                playing: true,
+                positionSeconds: 15,
+                session: macPartySessionObject(id: "s1", startSeconds: 0)
+            )
+        )
+        let stub = MacPartyStubSession { request in
+            log.append(request)
+            let path = request.url?.path ?? ""
+            let method = request.httpMethod ?? "GET"
+            switch (method, path) {
+            case ("GET", "/api/v1/parties/p1"):
+                return .init(json: detail)
+            case ("GET", "/api/v1/items/m1/subtitles"):
+                return .init(json: macPartyBurnableSubtitlesJSON)
+            case ("GET", "/api/v1/items/m1/markers"):
+                return .init(json: macPartyLiveExtrasMarkersJSON)
+            case ("GET", "/api/v1/items/m1/trickplay"):
+                return .init(json: macPartyLiveExtrasTrickplayJSON)
+            case ("GET", "/api/v1/parties/p1/events"):
+                return .init(text: "")
+            case ("POST", "/api/v1/parties/p1/control"), ("POST", "/api/v1/parties/p1/leave"):
+                return .init(status: 204)
+            default:
+                return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+            }
+        }
+        defer { await stub.invalidate() }
+        let (sessionStore, session) = try macPartyMakeSession(stub: stub)
+        let player = MacPartyFakePlayer()
+        let model = MacPartyLivePlayerModel(
+            partyId: "p1",
+            client: session.client,
+            player: player,
+            serviceOverride: MacPartyFakeService(),
+            systemIntegration: nil
+        )
+        defer { model.tearDown() }
+        let chrome = MacPlayerChromeVisibility(autoHideDelay: .milliseconds(700))
+        let controller = MacPlayerWindowController()
+        let host = MacPartyHost(
+            root: macPartyLivePlayerRoot(
+                session: session,
+                sessionStore: sessionStore,
+                model: model,
+                windowController: controller,
+                chrome: chrome,
+                onClose: {}
+            ),
+            size: CGSize(width: 1100, height: 760)
+        )
+        defer { host.tearDown() }
+        let strings = AppStrings.forLocale(.en)
+        try await macPartyWait("party auto-hide loaded") {
+            model.detail?.itemTitle == "Arrival" && player.installed.count == 1
+                && model.markers != nil && model.subtitleDiscoveryPhase == .loaded
+        }
+        await model.engine.handle(.itemStatus(.readyToPlay, message: nil))
+        await model.engine.handle(.timeControl(.playing))
+        await model.engine.handle(.timeMoved(15))
+        try await host.settle()
+        try await macPartyWait("party chrome starts visible") {
+            host.accessibilitySnapshot().contains(strings.party.leaveParty)
+                && host.accessibilitySnapshot().contains(strings.player.mute)
+        }
+        try await macPartyWait("party chrome hidden while playing") {
+            chrome.isHidden
+                && !host.accessibilitySnapshot().contains(strings.party.leaveParty)
+                && !host.accessibilitySnapshot().contains(strings.player.mute)
+        }
+        #expect(chrome.isHidden)
+        #expect(!host.press(label: strings.party.leaveParty))
+        #expect(host.isEnabled(label: strings.player.mute) != true)
+
+        host.click(at: NSPoint(x: 550, y: 380))
+        try await macPartyWait("party tap reveals chrome") {
+            !chrome.isHidden
+                && host.accessibilitySnapshot().contains(strings.party.leaveParty)
+                && host.accessibilitySnapshot().contains(strings.player.mute)
+        }
+        #expect(!chrome.isHidden)
+        try await macPartyWait("party chrome hides again") {
+            chrome.isHidden
+                && !host.accessibilitySnapshot().contains(strings.party.leaveParty)
+        }
+
+        let window = try #require(controller.window)
+        let mute = try macPartyKeyEvent(window: window, keyCode: 46, characters: "m")
+        #expect(controller.handleKeyEvent(mute) == nil)
+        #expect(model.isMuted)
+        try await macPartyWait("party keyboard mute reveals chrome") {
+            !chrome.isHidden
+                && host.accessibilitySnapshot().contains(strings.player.unmute)
+        }
+        try await macPartyWait("party chrome hides after keyboard interaction") {
+            chrome.isHidden
+                && !host.accessibilitySnapshot().contains(strings.party.leaveParty)
+        }
+        let seek = try macPartyKeyEvent(window: window, keyCode: 124, characters: "")
+        #expect(controller.handleKeyEvent(seek) == nil)
+        try await macPartyWait("party keyboard seek works while hidden") {
+            let request = log.requests(path: "/api/v1/parties/p1/control", method: "POST").last
+            return request?.jsonObject?["action"] as? String == "seek"
+        }
+        try await macPartyWait("party keyboard seek reveals chrome") {
+            !chrome.isHidden
+                && host.accessibilitySnapshot().contains(strings.party.leaveParty)
+        }
+        let pause = try macPartyKeyEvent(window: window, keyCode: 49, characters: " ")
+        #expect(controller.handleKeyEvent(pause) == nil)
+        try await macPartyWait("party keyboard pause posts control") {
+            log.requests(path: "/api/v1/parties/p1/control", method: "POST").last?
+                .jsonObject?["action"] as? String == "pause"
+        }
+        await model.engine.handle(.timeControl(.paused))
+        try await macPartyWait("pause keeps party chrome visible") {
+            host.accessibilitySnapshot().contains(strings.party.leaveParty)
+        }
+        try await Task.sleep(for: .milliseconds(850))
+        #expect(!chrome.isHidden)
+        #expect(host.accessibilitySnapshot().contains(strings.party.leaveParty))
+    }
+
+    @Test("hosted party initial loading shows only one branded PortLight loading mark")
+    func hostedPartyLoadingMark() async throws {
+        let gate = MacPartyBlockingRequestGate()
+        let stub = MacPartyStubSession { request in
+            gate.wait()
+            return .init(status: 503, json: #"{"code":"unavailable","message":"blocked"}"#)
+        }
+        defer { await stub.invalidate() }
+        defer { gate.open() }
+        let (sessionStore, session) = try macPartyMakeSession(stub: stub)
+        let model = MacPartyLivePlayerModel(
+            partyId: "p1",
+            client: session.client,
+            player: MacPartyFakePlayer(),
+            serviceOverride: MacPartyFakeService(),
+            systemIntegration: nil
+        )
+        defer { model.tearDown() }
+        let host = MacPartyHost(
+            root: macPartyLivePlayerRoot(
+                session: session,
+                sessionStore: sessionStore,
+                model: model,
+                onClose: {}
+            ),
+            size: CGSize(width: 1000, height: 640)
+        )
+        defer { host.tearDown() }
+        let strings = AppStrings.forLocale(.en)
+        try await macPartyWait("party load request started") {
+            gate.hasStarted
+        }
+        try await host.settle()
+        let snapshot = host.accessibilitySnapshot()
+        #expect(snapshot.contains(strings.player.preparingAccessibility))
+        #expect(snapshot.contains(strings.common.close))
+        #expect(!snapshot.contains(strings.player.mute))
+        #expect(!snapshot.contains(strings.player.volume))
+        #expect(!snapshot.contains(strings.party.leaveParty))
+        let bitmap = try host.bitmap()
+        #expect(bitmap.pixelWidth >= 1000)
+        #expect(bitmap.distinctColors >= 6)
     }
 }

@@ -18,6 +18,7 @@ struct MacPlayerView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var model = MacPlayerModel()
     @State private var pictureInPicture = MacPictureInPictureController()
+    @State private var chrome = MacPlayerChromeVisibility()
     @ScaledMetric(relativeTo: .body) private var subtitleLowClearance: CGFloat = 140
 
     var body: some View {
@@ -29,12 +30,12 @@ struct MacPlayerView: View {
 
             switch model.phase {
             case .idle, .loading:
-                playbackPanel {
-                    if let resumePosition = model.resumePromptPosition {
+                if let resumePosition = model.resumePromptPosition {
+                    playbackPanel {
                         resumePromptOverlay(position: resumePosition)
-                    } else {
-                        loadingOverlay
                     }
+                } else {
+                    initialLoadingOverlay
                 }
             case let .failed(message):
                 playbackPanel { errorOverlay(message: message) }
@@ -56,7 +57,8 @@ struct MacPlayerView: View {
                     showsPictureInPicture: pictureInPicture.isAvailable,
                     isPictureInPictureActive: pictureInPicture.isActive,
                     onTogglePictureInPicture: { pictureInPicture.toggle() },
-                    supportsAirPlay: MacPlayerSystemCapabilities.supportsAirPlayRoutes
+                    supportsAirPlay: MacPlayerSystemCapabilities.supportsAirPlayRoutes,
+                    chrome: chrome
                 )
                 skipMarkerOverlay
                 nextUpOverlay
@@ -134,28 +136,37 @@ struct MacPlayerView: View {
             _ = model.finishSession()
             onClose()
         }
-        windowController.installKeyMonitor { [model, pictureInPicture, windowController, onClose] action in
+        windowController.installKeyMonitor { [model, pictureInPicture, windowController, chrome, onClose] action in
             switch action {
             case .togglePlayback:
+                chrome.noteInteraction()
                 model.togglePlayback()
             case let .seekBackward(seconds):
+                chrome.noteInteraction()
                 Task { await model.skip(by: -seconds) }
             case let .seekForward(seconds):
+                chrome.noteInteraction()
                 Task { await model.skip(by: seconds) }
             case .volumeUp:
+                chrome.noteInteraction()
                 model.adjustVolume(by: MacPlayerKeyboardMap.volumeStepPercent)
             case .volumeDown:
+                chrome.noteInteraction()
                 model.adjustVolume(by: -MacPlayerKeyboardMap.volumeStepPercent)
             case .toggleMute:
+                chrome.noteInteraction()
                 model.toggleMute()
             case .togglePictureInPicture:
                 guard pictureInPicture.isAvailable else { return }
+                chrome.noteInteraction()
                 pictureInPicture.toggle()
             case .skipMarker:
                 guard model.phase == .ready, !model.isBuffering, !model.authExpired,
                       let marker = model.activeSkipMarker else { return }
+                chrome.noteInteraction()
                 Task { await model.skipMarker(marker) }
             case .toggleFullScreen:
+                chrome.noteInteraction()
                 windowController.toggleFullScreen()
             case .close:
                 _ = model.finishSession()
@@ -166,7 +177,10 @@ struct MacPlayerView: View {
     }
 
     private func handleEscapeCommand() {
-        if windowController.exitFullScreenForEscape() { return }
+        if windowController.exitFullScreenForEscape() {
+            chrome.noteInteraction()
+            return
+        }
         close()
     }
 
@@ -360,26 +374,21 @@ struct MacPlayerView: View {
         }
     }
 
-    private var loadingOverlay: some View {
-        VStack(spacing: 14) {
-            ProgressView()
-                .tint(MarinerPalette.accent)
-                .controlSize(.large)
-            Text(model.plan == nil ? strings.player.preparing : strings.player.starting)
-                .font(MarinerTypography.subheadline)
-                .foregroundStyle(MarinerPalette.textMuted)
+    private var initialLoadingOverlay: some View {
+        VStack(spacing: MarinerSpacing.md) {
+            MacPlayerLoadingMark(phase: model.plan == nil ? .preparing : .starting)
+            Button(strings.player.closePlayer, action: close)
+                .buttonStyle(MacLibrarySecondaryButtonStyle())
+                .keyboardShortcut(.cancelAction)
         }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(strings.player.preparingAccessibility)
+        .padding(layout.density.detailSpacing)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityElement(children: .contain)
     }
 
     private var bufferingOverlay: some View {
-        ProgressView()
-            .tint(MarinerPalette.onMedia)
-            .controlSize(.large)
-            .padding(18)
-            .background(Circle().fill(panelFill))
-            .accessibilityLabel(strings.player.bufferingAccessibility)
+        MacPlayerLoadingMark(phase: .buffering, compact: true)
+            .allowsHitTesting(false)
     }
 
     private func errorOverlay(message: String) -> some View {

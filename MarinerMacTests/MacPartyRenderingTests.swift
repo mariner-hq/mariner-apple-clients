@@ -196,7 +196,7 @@ private func macPartyCaptureLive(
     let strings = AppStrings.forLocale(locale)
     let snapshot = host.accessibilitySnapshot()
     #expect(snapshot.contains(title))
-    #expect(snapshot.contains(strings.player.volume))
+    #expect(!snapshot.contains(strings.player.volume))
     #expect(snapshot.contains(strings.player.mute))
     #expect(snapshot.contains(strings.player.skipIntro))
     #expect(snapshot.contains(strings.player.airPlay))
