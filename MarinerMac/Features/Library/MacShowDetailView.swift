@@ -62,13 +62,6 @@ struct MacShowDetailView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(MarinerPalette.background)
         .navigationTitle(navigationTitle)
-        .navigationDestination(for: MacSeasonDestination.self) { destination in
-            MacSeasonDetailView(
-                seasonId: destination.seasonId,
-                session: session,
-                refreshRevision: refreshRevision
-            )
-        }
         .task(id: showId) {
             guard sessionStore.isCurrent(session.client) else { return }
             await store.load(showId: showId, client: session.client)
@@ -138,7 +131,7 @@ struct MacShowDetailView: View {
                     ) {
                         ForEach(detail.seasons) { season in
                             MacLibraryFocusableNavigationLink(
-                                value: MacSeasonDestination(seasonId: season.id),
+                                value: MacMediaTarget.season(season.id),
                                 accessibilityLabel: strings.openDetails(season.displayTitle)
                             ) {
                                 MacLibrarySeasonCard(season: season, client: session.client)

@@ -303,13 +303,16 @@ struct MacDetailActionPolicyTests {
         #expect(missingMovieSnapshot.spotlight == nil)
     }
 
-    @Test("Season destinations are stable hashable values for local navigation")
-    func seasonDestination() {
-        let first = MacSeasonDestination(seasonId: "sea1")
-        let second = MacSeasonDestination(seasonId: "sea1")
-        let other = MacSeasonDestination(seasonId: "sea2")
+    @Test("Season targets are stable hashable values on the shared route path")
+    func seasonTarget() {
+        let season = Season(id: "sea1", showId: "s1", seasonNumber: 1)
+        let first = MacMediaTarget(season: season)
+        let second = MacMediaTarget.season("sea1")
+        let other = MacMediaTarget.season("sea2")
         #expect(first == second)
         #expect(Set([first, second, other]).count == 2)
-        #expect(first.seasonId == "sea1")
+        #expect(first != .show("s1"))
+        #expect(first != .item("sea1"))
+        #expect(first != .library("sea1"))
     }
 }

@@ -3,6 +3,7 @@ import ApplicationServices
 import CoreGraphics
 import Foundation
 import MarinerKit
+import Observation
 import SwiftUI
 import Testing
 @testable import MarinerMac
@@ -610,35 +611,49 @@ private func macDetailRoot<Content: View>(
         .marinerThemeContext(.marinerDark)
 }
 
+@MainActor
+@Observable
+private final class MacDetailPathModel {
+    var path: [MacMediaTarget]
+
+    init(path: [MacMediaTarget]) {
+        self.path = path
+    }
+}
+
 private struct MacDetailTestRoutes: View {
     let session: SessionStore.Session
     let refreshRevision: UInt64
+    @Bindable var pathModel: MacDetailPathModel
 
     var body: some View {
-        NavigationStack {
-            MacShowDetailView(
-                showId: "s1",
-                session: session,
-                refreshRevision: refreshRevision
-            )
-            .navigationDestination(for: MacMediaTarget.self) { target in
-                switch target {
-                case let .item(id):
-                    MacItemDetailView(
-                        itemId: id,
-                        session: session,
-                        refreshRevision: refreshRevision
-                    )
-                case let .show(id):
-                    MacShowDetailView(
-                        showId: id,
-                        session: session,
-                        refreshRevision: refreshRevision
-                    )
-                case let .library(id):
-                    Text(id)
+        NavigationStack(path: $pathModel.path) {
+            Color.clear
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .navigationDestination(for: MacMediaTarget.self) { target in
+                    switch target {
+                    case let .item(id):
+                        MacItemDetailView(
+                            itemId: id,
+                            session: session,
+                            refreshRevision: refreshRevision
+                        )
+                    case let .show(id):
+                        MacShowDetailView(
+                            showId: id,
+                            session: session,
+                            refreshRevision: refreshRevision
+                        )
+                    case let .season(id):
+                        MacSeasonDetailView(
+                            seasonId: id,
+                            session: session,
+                            refreshRevision: refreshRevision
+                        )
+                    case let .library(id):
+                        Text(id)
+                    }
                 }
-            }
         }
     }
 }
@@ -948,9 +963,14 @@ struct MacDetailJourneyTests {
         defer { stub.invalidate() }
         let (sessionStore, session) = try macDetailSession(stub: stub)
         let recorder = MacDetailRecorder()
+        let pathModel = MacDetailPathModel(path: [.show("s1")])
         let host = MacDetailHost(
             root: macDetailRoot(
-                MacDetailTestRoutes(session: session, refreshRevision: 0),
+                MacDetailTestRoutes(
+                    session: session,
+                    refreshRevision: 0,
+                    pathModel: pathModel
+                ),
                 sessionStore: sessionStore,
                 play: { item in recorder.recordPlay(item) }
             ),
@@ -965,6 +985,7 @@ struct MacDetailJourneyTests {
                 && snapshot.contains(strings.playNamed("Harbor Return"))
         }
         try await host.settle()
+        #expect(pathModel.path == [.show("s1")])
         #expect(log.requests(path: "/api/v1/shows/s1").count == 1)
         #expect(log.requests(path: "/api/v1/seasons/sea1/items").count == 1)
         #expect(log.requests(path: "/api/v1/seasons/sea2/items").count == 1)
@@ -979,11 +1000,13 @@ struct MacDetailJourneyTests {
 
         #expect(host.press(label: strings.openDetails("Season One")))
         try await macDetailWait("season detail loaded after navigation") {
-            log.count(path: "/api/v1/seasons/sea1") == 1
+            pathModel.path == [.show("s1"), .season("sea1")]
+                && log.count(path: "/api/v1/seasons/sea1") == 1
                 && host.accessibilitySnapshot().contains(strings.detail.episodes)
                 && host.accessibilitySnapshot().contains(strings.detail.sourceUnavailable)
         }
         try await host.settle()
+        #expect(pathModel.path == [.show("s1"), .season("sea1")])
         #expect(host.accessibilitySnapshot().contains(strings.playNamed("Missing Opener")) == false)
         #expect(host.accessibilitySnapshot().contains(strings.openDetails("E1 Missing Opener")))
         #expect(log.requests(path: "/api/v1/seasons/sea1/items").contains { $0.query["limit"] == "20" })
@@ -1008,7 +1031,8 @@ struct MacDetailJourneyTests {
         )
         #expect(host.press(label: episodeDetailLabel))
         try await macDetailWait("episode detail loaded after navigation") {
-            log.count(path: "/api/v1/items/s1e1") == 1
+            pathModel.path == [.show("s1"), .season("sea1"), .item("s1e1")]
+                && log.count(path: "/api/v1/items/s1e1") == 1
                 && host.accessibilitySnapshot().contains(strings.common.addFavorite)
         }
         try await host.settle()
@@ -1016,6 +1040,154 @@ struct MacDetailJourneyTests {
         #expect(episodeSnapshot.contains(strings.detail.sourceUnavailable))
         #expect(episodeSnapshot.contains(strings.playNamed("Missing Opener")) == false)
         #expect(episodeSnapshot.contains(strings.common.addFavorite))
+
+        pathModel.path.removeLast()
+        try await macDetailWait("back returns to season from episode") {
+            pathModel.path == [.show("s1"), .season("sea1")]
+                && host.accessibilitySnapshot().contains(strings.openDetails("E1 Missing Opener"))
+                && !host.accessibilitySnapshot().contains(strings.common.addFavorite)
+        }
+
+        pathModel.path.removeLast()
+        try await macDetailWait("back returns to show from season") {
+            let snapshot = host.accessibilitySnapshot()
+            return pathModel.path == [.show("s1")]
+                && snapshot.contains(strings.openDetails("Season One"))
+                && snapshot.contains(strings.playNamed("Harbor Return"))
+        }
+
+        pathModel.path.removeLast()
+        try await macDetailWait("back returns to root from show") {
+            pathModel.path.isEmpty
+                && !host.accessibilitySnapshot().contains(strings.openDetails("Season One"))
+        }
+    }
+
+    @Test("shell bound route pushes show, season and episode through MacMediaTarget")
+    func shellRoutePushesShowSeasonEpisode() async throws {
+        let log = MacDetailRequestLog()
+        let homeJSON = """
+        {
+          "libraries": [
+            {"id":"shows","name":"Shows","type":"tv","path":"/media/tv","scan_status":"idle","item_count":2}
+          ],
+          "featured": [
+            {"kind":"tv","show":{"id":"harbor","library_id":"shows","title":"Harbor Lights","year":2020,"favorited":false},"episode_count":2}
+          ],
+          "continue_watching": [],
+          "up_next": [],
+          "favorites": [],
+          "recently_added": []
+        }
+        """
+        let showJSON = macDetailShowJSON(
+            "harbor",
+            title: "Harbor Lights",
+            seasons: [("sea1", 1, "Season One")]
+        )
+        let seasonJSON = macDetailSeasonJSON(
+            "sea1",
+            showTitle: "Harbor Lights",
+            number: 1,
+            name: "Season One"
+        )
+        let lookupPage = macDetailEpisodesPageJSON(
+            offset: 0,
+            limit: 100,
+            total: 1,
+            episodes: [macDetailEpisodeJSON("e1", title: "Pilot", number: 1)]
+        )
+        let episodePage = macDetailEpisodesPageJSON(
+            offset: 0,
+            limit: 20,
+            total: 1,
+            episodes: [macDetailEpisodeJSON("e1", title: "Pilot", number: 1)]
+        )
+        let stub = MacDetailStubSession { request in
+            log.append(request)
+            let path = request.url?.path ?? ""
+            let query = URLComponents(url: request.url ?? URL(fileURLWithPath: "/"), resolvingAgainstBaseURL: false)?
+                .queryItems ?? []
+            let limit = query.first(where: { $0.name == "limit" })?.value ?? ""
+            switch path {
+            case "/api/v1/home":
+                return .init(json: homeJSON)
+            case "/api/v1/shows/harbor":
+                return .init(json: showJSON)
+            case "/api/v1/seasons/sea1":
+                return .init(json: seasonJSON)
+            case "/api/v1/seasons/sea1/items":
+                return .init(json: limit == "100" ? lookupPage : episodePage)
+            case "/api/v1/items/e1":
+                return .init(json: macDetailEpisodeJSON("e1", title: "Pilot", number: 1))
+            case "/api/v1/items/e1/technical-info":
+                return .init(json: macDetailTechnicalJSON)
+            default:
+                return .init(status: 404, json: macDetailNotFoundJSON)
+            }
+        }
+        defer { stub.invalidate() }
+        let (sessionStore, session) = try macDetailSession(stub: stub)
+        let recorder = MacDetailRecorder()
+        let theme = ThemeStore()
+        let language = LanguageStore(deviceLanguage: "en")
+        let host = MacDetailHost(
+            root: macDetailRoot(
+                MacLibraryShell(session: session)
+                    .environment(theme)
+                    .environment(language),
+                sessionStore: sessionStore,
+                play: { item in recorder.recordPlay(item) }
+            ),
+            size: CGSize(width: 1280, height: 1400)
+        )
+        defer { host.tearDown() }
+
+        let strings = AppStrings.forLocale(.en)
+        try await macDetailWait("shell Home loaded spotlight show") {
+            let snapshot = host.accessibilitySnapshot()
+            return log.count(path: "/api/v1/home") == 1
+                && snapshot.contains(strings.openDetails("Harbor Lights"))
+        }
+        try await host.settle()
+        #expect(host.press(label: strings.openDetails("Harbor Lights")))
+        try await macDetailWait("shell show detail loaded") {
+            let snapshot = host.accessibilitySnapshot()
+            return log.count(path: "/api/v1/shows/harbor") == 1
+                && snapshot.contains(strings.openDetails("Season One"))
+                && snapshot.contains(strings.playNamed("Pilot"))
+        }
+        try await host.settle()
+        #expect(host.press(label: strings.openDetails("Season One")))
+        let pilot = MediaItem(
+            id: "e1",
+            libraryId: "shows",
+            title: "Pilot",
+            episodeNumber: 1,
+            seasonNumber: 1,
+            showTitle: "Harbor Lights",
+            seasonId: "sea1",
+            contentRating: "TV-14",
+            runtime: 47
+        )
+        let pilotDetailLabel = MacDetailActionPolicy.episodeDetailAccessibilityLabel(
+            pilot,
+            showsRating: true,
+            strings: strings,
+            locale: AppLocale.en.foundationLocale
+        )
+        try await macDetailWait("shell season detail loaded from MacMediaTarget season") {
+            let snapshot = host.accessibilitySnapshot()
+            return log.count(path: "/api/v1/seasons/sea1") == 1
+                && snapshot.contains(pilotDetailLabel)
+        }
+        try await host.settle()
+        #expect(host.press(label: pilotDetailLabel))
+        try await macDetailWait("shell episode detail loaded from MacMediaTarget item") {
+            let snapshot = host.accessibilitySnapshot()
+            return log.count(path: "/api/v1/items/e1") == 1
+                && snapshot.contains(strings.common.addFavorite)
+        }
     }
 
     @Test("season detail paginates episodes, hides missing Play and passes the played item")

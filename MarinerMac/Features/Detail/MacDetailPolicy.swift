@@ -1,12 +1,6 @@
 import Foundation
 import MarinerKit
 
-/// Local season route pushed inside the detail stack without changing the
-/// shell's shared route table.
-struct MacSeasonDestination: Hashable, Sendable {
-    let seasonId: String
-}
-
 /// Pure action, rating and metadata rules shared by the macOS detail surfaces.
 /// Views render these decisions; shared MarinerKit stores own async work.
 enum MacDetailActionPolicy {

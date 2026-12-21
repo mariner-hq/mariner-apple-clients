@@ -6,6 +6,7 @@ import MarinerKit
 enum MacMediaTarget: Hashable, Sendable {
     case item(String)
     case show(String)
+    case season(String)
     case library(String)
 }
 
@@ -16,6 +17,10 @@ extension MacMediaTarget {
 
     init(show: Show) {
         self = .show(show.id)
+    }
+
+    init(season: Season) {
+        self = .season(season.id)
     }
 
     init(library: MediaLibrary) {

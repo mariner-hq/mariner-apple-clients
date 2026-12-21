@@ -282,6 +282,12 @@ private struct MacLibraryRouteView: View {
                 session: session,
                 refreshRevision: refreshRevision
             )
+        case let .season(id):
+            MacSeasonDetailView(
+                seasonId: id,
+                session: session,
+                refreshRevision: refreshRevision
+            )
         case let .library(id):
             MacLibraryBrowseScreen(
                 libraryId: id,
