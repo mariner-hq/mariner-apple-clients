@@ -1,8 +1,129 @@
+import Foundation
 import MarinerKit
 import SwiftUI
 
+/// Shared subtitle burn-in state mutations for the party model, surfaced in
+/// the in-party settings sheet. Only verified burnable image tracks can be
+/// sent as the room's authoritative `set_subtitle` control.
+extension MacPartyLivePlayerModel {
+    func retrySharedSubtitleTracks() {
+        loadSharedSubtitleTracks()
+    }
+
+    func loadSharedSubtitleTracks() {
+        guard !leftParty, !engine.isTornDown,
+              let itemId = detail?.itemId, !itemId.isEmpty else { return }
+        startSubtitleDiscovery(itemId: itemId)
+    }
+
+    func selectSharedBurnTrack(_ trackID: String) async {
+        guard let itemId = detail?.itemId,
+              PartySharedSubtitles.contains(
+                  trackID: trackID,
+                  in: burnableSubtitleTracks,
+                  itemID: itemId
+              ),
+              burnTracker.shouldSendSelect(trackID, currentSharedTrackId: sharedBurnTrackId)
+        else { return }
+        await requestSharedBurn(trackId: trackID)
+    }
+
+    func clearSharedBurn() async {
+        guard burnTracker.shouldSendClear(currentSharedTrackId: sharedBurnTrackId) else { return }
+        await requestSharedBurn(trackId: nil)
+    }
+
+    func startSubtitleDiscovery(itemId: String) {
+        guard !leftParty, !engine.isTornDown else { return }
+        subtitleTask?.cancel()
+        subtitleDiscoveryPhase = .loading
+        let generation = generation
+        subtitleTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let tracks = try await self.client.subtitles(itemId: itemId)
+                guard !Task.isCancelled,
+                      self.generation == generation,
+                      self.detail?.itemId == itemId,
+                      !self.leftParty
+                else { return }
+                self.burnableSubtitleTracks = PartySharedSubtitles.burnableTracks(
+                    from: tracks,
+                    itemID: itemId
+                )
+                self.subtitleDiscoveryPhase = .loaded
+            } catch is CancellationError {
+            } catch MarinerError.unauthorized {
+                guard !Task.isCancelled,
+                      self.generation == generation,
+                      !self.leftParty,
+                      !self.engine.isTornDown
+                else { return }
+                self.subtitleDiscoveryPhase = .failed
+                self.engine.markAuthExpired()
+            } catch {
+                guard !Task.isCancelled,
+                      self.generation == generation,
+                      self.detail?.itemId == itemId,
+                      !self.leftParty
+                else { return }
+                self.subtitleDiscoveryPhase = .failed
+            }
+        }
+    }
+
+    private func requestSharedBurn(trackId: String?) async {
+        let target = trackId?.trimmedNonEmpty
+        var next = burnTracker
+        next.begin(select: target)
+        guard let pending = next.pending else { return }
+        burnTracker = next
+        burnRequestFailed = false
+        scheduleBurnTimeout(for: pending)
+        let sent = await sendControl(.setSubtitle(trackId: target))
+        guard !sent else { return }
+        var current = burnTracker
+        if current.pending == pending {
+            current.fail()
+            burnTracker = current
+            burnTimeoutTask?.cancel()
+            burnTimeoutTask = nil
+            if !leftParty && !engine.isTornDown {
+                burnRequestFailed = true
+            }
+        }
+    }
+
+    private func scheduleBurnTimeout(for pending: PartyBurnRequestTracker.Pending) {
+        burnTimeoutTask?.cancel()
+        burnTimeoutTask = Task { [weak self] in
+            do {
+                try await Task.sleep(for: .seconds(5))
+            } catch {
+                return
+            }
+            guard let self, !Task.isCancelled, self.burnTracker.pending == pending else { return }
+            var next = self.burnTracker
+            next.expire(pending)
+            self.burnTracker = next
+            self.burnTimeoutTask = nil
+        }
+    }
+
+    func observeSharedBurn(_ sharedTrackId: String?) {
+        var next = burnTracker
+        guard next.observe(sharedTrackId: sharedTrackId) else { return }
+        burnTracker = next
+        burnTimeoutTask?.cancel()
+        burnTimeoutTask = nil
+        burnRequestFailed = false
+    }
+}
+
 /// In-party settings: honest read-only quality and speed explanations plus
-/// the shared embedded subtitle burn-in picker with explicit clear.
+/// the shared embedded subtitle burn-in picker with explicit clear. Viewed
+/// text track sync/style remain solo-only because party playback burns the
+/// one server-authoritative shared subtitle track into the shared HLS stream.
 struct MacPartySettingsView: View {
     @MarinerStrings private var strings
     let model: MacPartyLivePlayerModel
@@ -30,17 +151,22 @@ struct MacPartySettingsView: View {
                 .overlay(MarinerPalette.outlineVariant.opacity(0.35))
             ScrollView {
                 VStack(alignment: .leading, spacing: layout.density.detailSpacing) {
-                    infoSection(
-                        title: strings.player.quality,
-                        note: strings.party.qualityNote,
-                        symbol: "slider.horizontal.3"
-                    )
+                    qualitySection
                     infoSection(
                         title: strings.player.playbackSpeed,
                         note: strings.party.speedNote,
                         symbol: "speedometer"
                     )
                     subtitlesSection
+                    if !model.chapters.isEmpty {
+                        MacPlayerChaptersSection(
+                            chapters: model.chapters,
+                            activeIndex: model.activeChapterIndex
+                        ) { chapter in
+                            dismiss()
+                            Task { await model.selectChapter(chapter) }
+                        }
+                    }
                 }
                 .padding(.horizontal, MarinerSpacing.lg)
                 .padding(.vertical, MarinerSpacing.md)
@@ -53,29 +179,74 @@ struct MacPartySettingsView: View {
         .background(MarinerPalette.background)
     }
 
+    private var qualitySection: some View {
+        VStack(alignment: .leading, spacing: MarinerSpacing.sm) {
+            sectionHeader(strings.player.quality)
+            noteCard(note: strings.party.qualityNote, symbol: "slider.horizontal.3")
+            if !model.sharedTierNames.isEmpty {
+                sharedTierList
+            }
+        }
+    }
+
+    /// The room session's server-selected ladder is read-only on macOS:
+    /// AVPlayer adapts within the shared HLS stream and the server owns the
+    /// room's tier authority, so these names describe rather than control it.
+    private var sharedTierList: some View {
+        LazyVGrid(
+            columns: [GridItem(.adaptive(minimum: 88), alignment: .leading)],
+            alignment: .leading,
+            spacing: MarinerSpacing.xs
+        ) {
+            ForEach(Array(model.sharedTierNames.enumerated()), id: \.offset) { _, tier in
+                Text(tier)
+                    .font(MarinerTypography.captionSemibold)
+                    .foregroundStyle(MarinerPalette.textFoam)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, MarinerSpacing.sm)
+                    .padding(.vertical, MarinerSpacing.xs)
+                    .background(
+                        Capsule().fill(MarinerPalette.surfaceContainerHigh)
+                    )
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(
+            ([strings.player.quality] + model.sharedTierNames).joined(separator: ", ")
+        )
+    }
+
+    private func sectionHeader(_ title: String) -> some View {
+        Text(title)
+            .font(MarinerTypography.heading)
+            .foregroundStyle(MarinerPalette.textFoam)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private func noteCard(note: String, symbol: String) -> some View {
+        HStack(alignment: .top, spacing: MarinerSpacing.sm) {
+            Image(systemName: symbol)
+                .font(MarinerTypography.footnoteSemibold)
+                .foregroundStyle(MarinerPalette.textMuted)
+                .accessibilityHidden(true)
+            Text(note)
+                .font(MarinerTypography.footnote)
+                .foregroundStyle(MarinerPalette.textMuted)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(layout.density.cardPadding)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
+                .fill(MarinerPalette.surfaceContainer)
+        )
+    }
+
     private func infoSection(title: String, note: String, symbol: String) -> some View {
         VStack(alignment: .leading, spacing: MarinerSpacing.sm) {
-            Text(title)
-                .font(MarinerTypography.heading)
-                .foregroundStyle(MarinerPalette.textFoam)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityAddTraits(.isHeader)
-            HStack(alignment: .top, spacing: MarinerSpacing.sm) {
-                Image(systemName: symbol)
-                    .font(MarinerTypography.footnoteSemibold)
-                    .foregroundStyle(MarinerPalette.textMuted)
-                    .accessibilityHidden(true)
-                Text(note)
-                    .font(MarinerTypography.footnote)
-                    .foregroundStyle(MarinerPalette.textMuted)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(layout.density.cardPadding)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
-                    .fill(MarinerPalette.surfaceContainer)
-            )
+            sectionHeader(title)
+            noteCard(note: note, symbol: symbol)
         }
     }
 

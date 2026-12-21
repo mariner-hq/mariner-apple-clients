@@ -1,3 +1,5 @@
+import AVFoundation
+import AVKit
 import AppKit
 import ApplicationServices
 import CoreGraphics
@@ -7,6 +9,276 @@ import MarinerKit
 import SwiftUI
 import Testing
 @testable import MarinerMac
+
+private let macPartyCaptureBurnableSubtitlesJSON = #"[{"id":"t1","media_item_id":"m1","format":"pgs","source":"embedded","servable":false,"burnable":true,"forced":false,"is_default":false,"hearing_impaired":false,"language":"ar","title":"Arabic"}]"#
+
+private let macPartyCaptureMarkersJSON = #"{"markers":[{"id":"c1","kind":"chapter","start_seconds":0,"end_seconds":300,"title":"Opening","source":"embedded"},{"id":"i1","kind":"intro","start_seconds":10,"end_seconds":30,"source":"embedded"},{"id":"c2","kind":"chapter","start_seconds":300,"end_seconds":600,"title":"Arrival","source":"embedded"}],"analysis_status":"completed"}"#
+
+private let macPartyCaptureTrickplayJSON = #"{"sprite_url":"/api/v1/items/m1/trickplay/sprite.jpg","thumb_width":32,"thumb_height":18,"tile_columns":2,"tile_rows":1,"interval_seconds":10,"frame_count":2,"frames":[{"t":0,"x":0,"y":0},{"t":10,"x":32,"y":0}]}"#
+
+@MainActor
+private final class MacPartyCapturePictureInPictureDriver: NSObject, MacPictureInPictureControlling {
+    var isPictureInPictureActive = false
+    weak var delegate: (any AVPictureInPictureControllerDelegate)?
+
+    func startPictureInPicture() {
+        isPictureInPictureActive = true
+    }
+
+    func stopPictureInPicture() {
+        isPictureInPictureActive = false
+    }
+}
+
+@MainActor
+private final class MacPartyCaptureCloseBox {
+    var count = 0
+}
+
+@MainActor
+private func macPartyCapturePiPController() -> MacPictureInPictureController {
+    let controller = MacPictureInPictureController(isSupported: true) { _ in
+        MacPartyCapturePictureInPictureDriver()
+    }
+    controller.attach(layer: AVPlayerLayer())
+    return controller
+}
+
+@MainActor
+private func macPartyCaptureLiveHost(
+    session: SessionStore.Session,
+    sessionStore: SessionStore,
+    model: MacPartyLivePlayerModel,
+    pictureInPicture: MacPictureInPictureController,
+    locale: AppLocale,
+    easyReading: Bool,
+    typeSize: DynamicTypeSize,
+    size: CGSize,
+    onClose: @escaping () -> Void
+) -> MacPartyHost<AnyView> {
+    let root = AnyView(
+        MacPartyLivePlayerView(
+            partyId: "p1",
+            session: session,
+            model: model,
+            pictureInPicture: pictureInPicture,
+            onClose: onClose
+        )
+        .environment(sessionStore)
+        .environment(\.locale, locale.foundationLocale)
+        .environment(\.layoutDirection, locale.direction == .rtl ? .rightToLeft : .leftToRight)
+        .modifier(MacEasyReadingModifier(enabled: easyReading))
+        .marinerThemeContext(.marinerDark)
+        .environment(\.dynamicTypeSize, typeSize)
+    )
+    return MacPartyHost(root: root, size: size)
+}
+
+private func macPartyCaptureDirectory() throws -> URL {
+    // Hosted tests run inside the sandboxed MarinerMac host, so captures land
+    // in its temporary directory before being copied to .build/excellence2/party.
+    let directory = FileManager.default.temporaryDirectory
+        .appendingPathComponent("mariner-party-captures", isDirectory: true)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    return directory
+}
+
+private func macPartyCaptureBackend(
+    log: MacPartyRequestLog,
+    detail: String
+) -> MacPartyStubSession {
+    MacPartyStubSession { request in
+        log.append(request)
+        let path = request.url?.path ?? ""
+        let method = request.httpMethod ?? "GET"
+        switch (method, path) {
+        case ("GET", "/api/v1/parties/p1"):
+            return .init(json: detail)
+        case ("GET", "/api/v1/items/m1/subtitles"):
+            return .init(json: macPartyCaptureBurnableSubtitlesJSON)
+        case ("GET", "/api/v1/items/m1/markers"):
+            return .init(json: macPartyCaptureMarkersJSON)
+        case ("GET", "/api/v1/items/m1/trickplay"):
+            return .init(json: macPartyCaptureTrickplayJSON)
+        case ("GET", "/api/v1/parties/p1/events"):
+            return .init(text: "")
+        case ("POST", "/api/v1/parties/p1/control"), ("POST", "/api/v1/parties/p1/leave"):
+            return .init(status: 204)
+        default:
+            return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+        }
+    }
+}
+
+private func macPartyLiveDetailJSONForCapture(
+    itemTitle: String,
+    seats: [[String: Any]] = [
+        macPartySeatObject(userId: "u1", displayName: "Ada"),
+        macPartySeatObject(userId: "u-host", displayName: "Nora"),
+    ],
+    transport: [String: Any]
+) throws -> String {
+    try macPartyDetailJSON(
+        id: "p1",
+        itemId: "m1",
+        itemTitle: itemTitle,
+        state: "live",
+        seats: seats,
+        transport: transport
+    )
+}
+
+@MainActor
+private func macPartyCaptureLive(
+    locale: AppLocale,
+    title: String,
+    easyReading: Bool,
+    typeSize: DynamicTypeSize,
+    size: CGSize,
+    name: String,
+    directory: URL
+) async throws -> MacPartyBitmap {
+    let log = MacPartyRequestLog()
+    let detail = try macPartyLiveDetailJSONForCapture(
+        itemTitle: title,
+        seats: [
+            macPartySeatObject(userId: "u1", displayName: "Ada"),
+            macPartySeatObject(userId: "u-host", displayName: "Nora"),
+            macPartySeatObject(userId: "u2", displayName: "Miles"),
+        ],
+        transport: macPartyTransportObject(
+            playing: true,
+            positionSeconds: 15,
+            session: macPartySessionObject(
+                id: "s1",
+                startSeconds: 0,
+                tierNames: ["720p", "1080p"]
+            )
+        )
+    )
+    let stub = macPartyCaptureBackend(log: log, detail: detail)
+    defer { await stub.invalidate() }
+    let (sessionStore, session) = try macPartyMakeSession(stub: stub)
+    let player = MacPartyFakePlayer()
+    let model = MacPartyLivePlayerModel(
+        partyId: "p1",
+        client: session.client,
+        player: player,
+        serviceOverride: MacPartyFakeService(),
+        systemIntegration: nil
+    )
+    defer { model.tearDown() }
+    let closeBox = MacPartyCaptureCloseBox()
+    let host = macPartyCaptureLiveHost(
+        session: session,
+        sessionStore: sessionStore,
+        model: model,
+        pictureInPicture: macPartyCapturePiPController(),
+        locale: locale,
+        easyReading: easyReading,
+        typeSize: typeSize,
+        size: size,
+        onClose: { closeBox.count += 1 }
+    )
+    defer { host.tearDown() }
+
+    try await macPartyWait("\(name) party live data loaded") {
+        model.detail?.itemTitle == title && player.installed.count == 1
+            && model.markers != nil && model.trickplay != nil
+            && model.subtitleDiscoveryPhase == .loaded
+    }
+    await model.engine.handle(.itemStatus(.readyToPlay, message: nil))
+    await model.engine.handle(.timeControl(.playing))
+    await model.engine.handle(.timeMoved(15))
+    try await host.settle()
+    try await host.settle()
+
+    let strings = AppStrings.forLocale(locale)
+    let snapshot = host.accessibilitySnapshot()
+    #expect(snapshot.contains(title))
+    #expect(snapshot.contains(strings.player.volume))
+    #expect(snapshot.contains(strings.player.mute))
+    #expect(snapshot.contains(strings.player.skipIntro))
+    #expect(snapshot.contains(strings.player.airPlay))
+    #expect(snapshot.contains(strings.player.pictureInPicture))
+    #expect(snapshot.contains(strings.player.enterFullScreen))
+    let bitmap = try host.bitmap()
+    #expect(bitmap.pixelWidth >= Int(size.width))
+    #expect(bitmap.pixelHeight >= Int(size.height))
+    #expect(bitmap.distinctColors >= 8)
+    try bitmap.png.write(to: directory.appendingPathComponent(name))
+
+    #expect(host.press(label: strings.party.leaveParty))
+    try await macPartyWait("\(name) leave confirmation") {
+        host.accessibilitySnapshot().contains(strings.party.leaveConfirmTitle)
+    }
+    try await host.settle()
+    #expect(host.press(label: strings.party.leave))
+    try await macPartyWait("\(name) closed") {
+        closeBox.count == 1
+    }
+    return bitmap
+}
+
+@MainActor
+private func macPartyCaptureSettings(
+    locale: AppLocale,
+    title: String,
+    easyReading: Bool,
+    typeSize: DynamicTypeSize,
+    name: String,
+    directory: URL
+) async throws -> MacPartyBitmap {
+    let log = MacPartyRequestLog()
+    let detail = try macPartyLiveDetailJSONForCapture(
+        itemTitle: title,
+        transport: macPartyTransportObject(
+            playing: true,
+            positionSeconds: 15,
+            session: macPartySessionObject(
+                id: "s1",
+                startSeconds: 0,
+                tierNames: ["720p", "1080p"]
+            )
+        )
+    )
+    let stub = macPartyCaptureBackend(log: log, detail: detail)
+    defer { await stub.invalidate() }
+    let baseURL = try #require(URL(string: macPartyBaseURLString))
+    let client = MarinerClient(baseURL: baseURL, session: stub.session)
+    let model = MacPartyLivePlayerModel(
+        partyId: "p1",
+        client: client,
+        player: MacPartyFakePlayer(),
+        serviceOverride: MacPartyFakeService(),
+        systemIntegration: nil
+    )
+    defer { model.tearDown() }
+    await model.load(viewerId: "u1")
+    try await macPartyWait("\(name) party settings data loaded") {
+        model.markers != nil && model.subtitleDiscoveryPhase == .loaded
+    }
+    await model.engine.handle(.itemStatus(.readyToPlay, message: nil))
+    await model.engine.handle(.timeMoved(15))
+    let image = try macPartyRender(
+        MacPartySettingsView(model: model)
+            .frame(height: 820),
+        width: 560,
+        locale: locale,
+        easyReading: easyReading,
+        typeSize: typeSize
+    )
+    let representation = NSBitmapImageRep(cgImage: image)
+    let data = try #require(representation.representation(using: .png, properties: [:]))
+    let bitmap = MacPartyBitmap(
+        pixelWidth: image.width,
+        pixelHeight: image.height,
+        png: data,
+        distinctColors: 1
+    )
+    try data.write(to: directory.appendingPathComponent(name))
+    return bitmap
+}
 
 @MainActor
 private func macPartySeededDiscovery(
@@ -956,6 +1228,61 @@ struct MacPartyRenderingTests {
             )
             #expect(image.width == 520)
             #expect(image.height > 300)
+        }
+    }
+
+    @Test("populated party live player and settings render localized captures")
+    func populatedPartyLiveAndSettingsCaptures() async throws {
+        let directory = try macPartyCaptureDirectory()
+        let englishLive = try await macPartyCaptureLive(
+            locale: .en,
+            title: "Arrival",
+            easyReading: false,
+            typeSize: .large,
+            size: CGSize(width: 1280, height: 720),
+            name: "party-live-en-dark.png",
+            directory: directory
+        )
+        let arabicLive = try await macPartyCaptureLive(
+            locale: .ar,
+            title: "الوصول",
+            easyReading: true,
+            typeSize: .accessibility2,
+            size: CGSize(width: 1024, height: 720),
+            name: "party-live-ar-rtl-easy-accessibility.png",
+            directory: directory
+        )
+        let englishSettings = try await macPartyCaptureSettings(
+            locale: .en,
+            title: "Arrival",
+            easyReading: false,
+            typeSize: .large,
+            name: "party-settings-en-dark.png",
+            directory: directory
+        )
+        let arabicSettings = try await macPartyCaptureSettings(
+            locale: .ar,
+            title: "الوصول",
+            easyReading: true,
+            typeSize: .accessibility2,
+            name: "party-settings-ar-rtl-easy-accessibility.png",
+            directory: directory
+        )
+
+        #expect(englishLive.png != arabicLive.png)
+        #expect(englishLive.pixelWidth >= 1280)
+        #expect(arabicLive.pixelWidth >= 1024)
+        #expect(englishSettings.pixelHeight > 300)
+        #expect(arabicSettings.pixelHeight > 300)
+        for name in [
+            "party-live-en-dark.png",
+            "party-live-ar-rtl-easy-accessibility.png",
+            "party-settings-en-dark.png",
+            "party-settings-ar-rtl-easy-accessibility.png",
+        ] {
+            let url = directory.appendingPathComponent(name)
+            let data = try Data(contentsOf: url)
+            #expect(data.count > 1000, "missing capture \(name)")
         }
     }
 }

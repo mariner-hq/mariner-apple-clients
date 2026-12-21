@@ -4,38 +4,6 @@ import ImageIO
 import MarinerKit
 import SwiftUI
 
-extension MacPlayerModel {
-    /// Loads the seek preview manifest once playback is ready and polls while
-    /// generation is pending, matching the shared player extras contract.
-    func loadTrickplay(itemId: String, client: MarinerClient, generation: Int) async {
-        guard isCurrent(generation), !Task.isCancelled else { return }
-        do {
-            if let manifest = try await client.trickplayManifest(itemId: itemId) {
-                guard isCurrent(generation) else { return }
-                updateTrickplay(manifest)
-            } else if isCurrent(generation) {
-                extrasPoller.startTrickplayPolling(
-                    itemId: itemId,
-                    client: client,
-                    onManifest: { [weak self] manifest in
-                        guard let self, self.isCurrent(generation) else { return }
-                        self.updateTrickplay(manifest)
-                    },
-                    onUnauthorized: { [weak self] in
-                        guard let self, self.isCurrent(generation) else { return }
-                        self.engine.markAuthExpired()
-                    }
-                )
-            }
-        } catch MarinerError.unauthorized {
-            guard isCurrent(generation) else { return }
-            engine.markAuthExpired()
-        } catch {
-            // Trickplay is optional.
-        }
-    }
-}
-
 // MARK: - Trickplay seek preview
 
 struct MacTrickplaySpriteKey: Hashable, Sendable {

@@ -13,6 +13,7 @@ struct MacPartyLivePlayerView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.layoutDirection) private var layoutDirection
     @State private var model: MacPartyLivePlayerModel
     @State private var showChat = false
     @State private var showSettings = false
@@ -20,11 +21,16 @@ struct MacPartyLivePlayerView: View {
     @State private var isLeaving = false
     @State private var scrubValue: Double?
     @State private var retryTask: Task<Void, Never>?
+    @State private var pictureInPicture = MacPictureInPictureController()
+    @State private var windowController = MacPlayerWindowController()
+    @State private var trickplayLoader = MacTrickplaySpriteLoader()
 
     init(
         partyId: String,
         session: SessionStore.Session,
         model: MacPartyLivePlayerModel? = nil,
+        pictureInPicture: MacPictureInPictureController? = nil,
+        windowController: MacPlayerWindowController? = nil,
         onClose: @escaping () -> Void
     ) {
         self.session = session
@@ -35,13 +41,19 @@ struct MacPartyLivePlayerView: View {
                 client: session.client
             )
         )
+        _pictureInPicture = State(
+            initialValue: pictureInPicture ?? MacPictureInPictureController()
+        )
+        _windowController = State(
+            initialValue: windowController ?? MacPlayerWindowController()
+        )
     }
 
     var body: some View {
         ZStack {
             MarinerPalette.surfaceContainerLowest
             if let avPlayer = model.avPlayer {
-                MacPlayerSurfaceView(player: avPlayer)
+                MacPlayerSurfaceView(player: avPlayer, pictureInPicture: pictureInPicture)
             }
 
             switch model.phase {
@@ -63,15 +75,21 @@ struct MacPartyLivePlayerView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(MarinerPalette.surfaceContainerLowest)
+        .background(MacPlayerWindowBridge(controller: windowController))
         .clipped()
         .task {
             guard sessionStore.isCurrent(session.client) else { return }
             await model.load(viewerId: session.user.id)
         }
+        .onAppear {
+            configureWindowController()
+        }
         .onDisappear {
             retryTask?.cancel()
             retryTask = nil
+            pictureInPicture.detach()
             model.tearDown()
+            windowController.finish()
         }
         .onChange(of: showChat) { _, open in
             model.setChatOpen(open)
@@ -82,6 +100,9 @@ struct MacPartyLivePlayerView: View {
             }
         }
         .onChange(of: model.phase) { _, phase in
+            if phase != .ready {
+                pictureInPicture.stop()
+            }
             model.phaseDidChange(phase)
         }
         .sheet(isPresented: $showChat) {
@@ -313,6 +334,20 @@ struct MacPartyLivePlayerView: View {
                     .accessibilityLabel(error)
             }
 
+            if !model.isBuffering,
+               let marker = model.activeSkipMarker,
+               let end = marker.endSeconds {
+                HStack {
+                    Spacer(minLength: 0)
+                    MacPlayerSkipMarkerPill(marker: marker, fill: panelFill) {
+                        Task { await model.skipMarker(marker) }
+                    }
+                }
+                .id(end)
+                .padding(.horizontal, layout.density.screenMargin - 4)
+                .padding(.bottom, MarinerSpacing.sm)
+            }
+
             bottomControls
                 .padding(.horizontal, layout.density.screenMargin)
                 .padding(.bottom, MarinerSpacing.xxl)
@@ -402,6 +437,15 @@ struct MacPartyLivePlayerView: View {
                     : strings.party.chatOpen
             )
 
+            if windowController.fullScreenAvailable {
+                MacPlayerFullScreenButton(
+                    isFullScreen: windowController.isFullScreen,
+                    fill: controlFill
+                ) {
+                    windowController.toggleFullScreen()
+                }
+            }
+
             Button {
                 showSettings = true
             } label: {
@@ -455,6 +499,16 @@ struct MacPartyLivePlayerView: View {
         let total = max(model.duration, 0)
         let current = scrubValue ?? min(max(model.position, 0), total > 0 ? total : max(model.position, 0))
         return VStack(spacing: MarinerSpacing.sm) {
+            if let manifest = model.trickplay, let scrubValue {
+                MacPlayerTrickplayPreview(
+                    manifest: manifest,
+                    client: session.client,
+                    seconds: scrubValue,
+                    loader: trickplayLoader,
+                    fill: controlFill,
+                    onUnauthorized: { model.markAuthExpired() }
+                )
+            }
             Slider(
                 value: Binding(
                     get: { scrubValue ?? min(max(model.position, 0), max(total, 1)) },
@@ -487,39 +541,124 @@ struct MacPartyLivePlayerView: View {
             }
             .foregroundStyle(MarinerPalette.onMedia.opacity(0.85))
 
-            HStack(spacing: MarinerSpacing.lg) {
-                Button {
-                    Task { await model.skip(by: -10) }
-                } label: {
-                    Image(systemName: "gobackward.10")
-                        .font(MarinerTypography.iconTitle2)
+            if typeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: MarinerSpacing.sm) {
+                    transportControls
+                    volumeControl
                 }
-                .buttonStyle(MacPlayerChromeIconButtonStyle(fill: controlFill, size: 44))
-                .disabled(isLeaving)
-                .accessibilityLabel(strings.player.goBack10)
-
-                Button {
-                    Task { await model.togglePlayback() }
-                } label: {
-                    Image(systemName: model.isPlaying ? "pause.fill" : "play.fill")
-                        .font(MarinerTypography.iconTitle)
+            } else {
+                HStack(spacing: MarinerSpacing.md) {
+                    transportControls
+                    volumeControl
                 }
-                .buttonStyle(MacPlayerChromeIconButtonStyle(fill: controlFill, size: 60))
-                .disabled(isLeaving || model.phase != .ready)
-                .accessibilityLabel(model.isPlaying ? strings.common.pause : strings.common.play)
-
-                Button {
-                    Task { await model.skip(by: 10) }
-                } label: {
-                    Image(systemName: "goforward.10")
-                        .font(MarinerTypography.iconTitle2)
-                }
-                .buttonStyle(MacPlayerChromeIconButtonStyle(fill: controlFill, size: 44))
-                .disabled(isLeaving)
-                .accessibilityLabel(strings.player.goForward10)
-
-                Spacer(minLength: 0)
             }
+        }
+    }
+
+    private var transportControls: some View {
+        HStack(spacing: MarinerSpacing.sm) {
+            transportButton(systemName: "gobackward.10", label: strings.player.goBack10) {
+                Task { await model.skip(by: -10) }
+            }
+
+            Button {
+                Task { await model.togglePlayback() }
+            } label: {
+                Image(systemName: model.isPlaying ? "pause.fill" : "play.fill")
+                    .font(MarinerTypography.iconTitle)
+            }
+            .buttonStyle(MacPlayerChromeIconButtonStyle(fill: controlFill, size: 60))
+            .disabled(isLeaving || model.phase != .ready)
+            .accessibilityLabel(model.isPlaying ? strings.common.pause : strings.common.play)
+            .help(model.isPlaying ? strings.common.pause : strings.common.play)
+
+            transportButton(systemName: "goforward.10", label: strings.player.goForward10) {
+                Task { await model.skip(by: 10) }
+            }
+
+            Spacer(minLength: MarinerSpacing.sm)
+
+            if pictureInPicture.isAvailable {
+                MacPlayerPictureInPictureButton(
+                    isActive: pictureInPicture.isActive,
+                    fill: controlFill
+                ) {
+                    pictureInPicture.toggle()
+                }
+            }
+            if MacPlayerSystemCapabilities.supportsAirPlayRoutes {
+                MacPlayerAirPlayControl(player: model.avPlayer, fill: controlFill)
+            }
+        }
+    }
+
+    private var volumeControl: some View {
+        MacPlayerVolumeControl(
+            volumePercent: model.volumePercent,
+            effectiveVolumePercent: model.effectiveVolumePercent,
+            isMuted: model.isMuted,
+            fill: controlFill,
+            onSetVolumePercent: { model.setVolumePercent($0) },
+            onToggleMute: { model.toggleMute() }
+        )
+    }
+
+    private func transportButton(
+        systemName: String,
+        label: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Image(systemName: systemName)
+                .flipsForRightToLeftLayoutDirection(layoutDirection == .rightToLeft)
+                .font(MarinerTypography.iconTitle2)
+        }
+        .buttonStyle(MacPlayerChromeIconButtonStyle(fill: controlFill, size: 44))
+        .disabled(isLeaving)
+        .accessibilityLabel(label)
+        .help(label)
+    }
+
+    private func configureWindowController() {
+        windowController.setWindowCloseHandler { [model, onClose] in
+            _ = model.beginLeaveAndTearDown()
+            onClose()
+        }
+        windowController.installKeyMonitor { [model, pictureInPicture, windowController] action in
+            switch action {
+            case .togglePlayback:
+                Task { await model.togglePlayback() }
+            case let .seekBackward(seconds):
+                Task { await model.skip(by: -seconds) }
+            case let .seekForward(seconds):
+                Task { await model.skip(by: seconds) }
+            case .volumeUp:
+                model.adjustVolume(by: MacPlayerKeyboardMap.volumeStepPercent)
+            case .volumeDown:
+                model.adjustVolume(by: -MacPlayerKeyboardMap.volumeStepPercent)
+            case .toggleMute:
+                model.toggleMute()
+            case .togglePictureInPicture:
+                guard pictureInPicture.isAvailable else { return }
+                pictureInPicture.toggle()
+            case .skipMarker:
+                guard model.phase == .ready, !model.isBuffering, !model.authExpired,
+                      let marker = model.activeSkipMarker else { return }
+                Task { await model.skipMarker(marker) }
+            case .toggleFullScreen:
+                windowController.toggleFullScreen()
+            case .close:
+                requestCloseFromShortcut()
+            }
+        }
+    }
+
+    private func requestCloseFromShortcut() {
+        guard !isLeaving else { return }
+        if model.phase == .ready {
+            showLeaveConfirm = true
+        } else {
+            closePlayer()
         }
     }
 
@@ -549,7 +688,9 @@ struct MacPartyLivePlayerView: View {
         isLeaving = true
         retryTask?.cancel()
         retryTask = nil
+        pictureInPicture.detach()
         _ = model.beginLeaveAndTearDown()
+        windowController.finish()
         onClose()
     }
 }

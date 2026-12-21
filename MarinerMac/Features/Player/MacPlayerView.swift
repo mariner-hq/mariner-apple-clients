@@ -277,27 +277,9 @@ struct MacPlayerView: View {
                 Spacer()
                 HStack {
                     Spacer()
-                    Button {
+                    MacPlayerSkipMarkerPill(marker: marker, fill: panelFill) {
                         Task { await model.skipMarker(marker) }
-                    } label: {
-                        HStack(spacing: 6) {
-                            Text(marker.kind == "intro" ? strings.player.skipIntro : strings.player.skipCredits)
-                            Image(systemName: "forward.end.fill")
-                                .font(MarinerTypography.caption)
-                        }
-                        .font(MarinerTypography.footnoteSemibold)
-                        .foregroundStyle(MarinerPalette.onMedia)
-                        .padding(.horizontal, MarinerSpacing.compact)
-                        .frame(minHeight: 44)
-                        .background(Capsule().fill(panelFill))
-                        .overlay(
-                            Capsule().stroke(MarinerPalette.onMedia.opacity(0.35), lineWidth: 1)
-                        )
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(
-                        marker.kind == "intro" ? strings.player.skipIntro : strings.player.skipCredits
-                    )
                 }
                 .padding(.trailing, layout.density.screenMargin - 4)
                 .padding(.bottom, 150)
