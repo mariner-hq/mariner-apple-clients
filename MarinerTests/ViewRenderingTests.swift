@@ -36,6 +36,35 @@ struct ViewRenderingTests {
         #expect((image?.size.height ?? 0) > 0)
     }
 
+    @Test("login server placeholder resolves and renders across all six locales")
+    func loginServerPlaceholderLocalized() throws {
+        let session = SessionStore(persistence: InMemorySessionPersistence())
+        for locale in AppLocale.allCases {
+            let catalog = AppStrings.forLocale(locale)
+            #expect(catalog.login.serverPlaceholder == "https://media.example.com", "\(locale.rawValue)")
+            #expect(
+                catalog.login.serverPlaceholder != catalog.login.server,
+                "\(locale.rawValue)"
+            )
+            #expect(
+                !catalog.login.server.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                "\(locale.rawValue)"
+            )
+            let snapshot = try #require(
+                RenderHarness.renderLocalized(
+                    LoginContent()
+                        .environment(session)
+                        .background(MarinerPalette.background),
+                    locale: locale,
+                    width: 390,
+                    height: 844
+                ),
+                "\(locale.rawValue) login should render"
+            )
+            #expect(snapshot.hasVisibleContent, "\(locale.rawValue)")
+        }
+    }
+
     @Test("shared empty state renders with an action")
     func messageStateRenders() {
         let renderer = ImageRenderer(

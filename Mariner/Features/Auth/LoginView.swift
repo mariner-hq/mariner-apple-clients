@@ -104,7 +104,7 @@ struct LoginContent: View {
             }
 
             MarinerField(label: strings.login.server, symbol: "server.rack") {
-                TextField("", text: $serverAddress)
+                TextField(strings.login.serverPlaceholder, text: $serverAddress)
                     .accessibilityLabel(strings.login.server)
                     .accessibilityIdentifier("login.server")
                     .textInputAutocapitalization(.never)

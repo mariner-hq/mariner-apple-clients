@@ -683,6 +683,7 @@ private func macSmokeAXCollectStrings(
         kAXTitleAttribute,
         kAXDescriptionAttribute,
         kAXValueAttribute,
+        kAXPlaceholderValueAttribute,
         kAXHelpAttribute,
     ]
     for attribute in attributes {
@@ -1336,6 +1337,7 @@ struct MacShellSmokeTests {
         }
         let loginAccessibility = host.accessibilitySnapshot()
         #expect(loginAccessibility.contains(strings.login.server))
+        #expect(loginAccessibility.contains(strings.login.serverPlaceholder))
         #expect(loginAccessibility.contains(strings.login.username))
         #expect(loginAccessibility.contains(strings.login.password))
         #expect(loginAccessibility.contains(strings.login.connect))

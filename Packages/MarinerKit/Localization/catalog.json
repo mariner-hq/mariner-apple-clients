@@ -155,6 +155,10 @@
                 "Server"
               ],
               [
+                "serverPlaceholder",
+                "https://media.example.com"
+              ],
+              [
                 "username",
                 "Username"
               ],
@@ -4288,6 +4292,10 @@
               [
                 "server",
                 "Serveur"
+              ],
+              [
+                "serverPlaceholder",
+                "https://media.example.com"
               ],
               [
                 "username",
@@ -8425,6 +8433,10 @@
                 "Server"
               ],
               [
+                "serverPlaceholder",
+                "https://media.example.com"
+              ],
+              [
                 "username",
                 "Benutzername"
               ],
@@ -12558,6 +12570,10 @@
               [
                 "server",
                 "الخادم"
+              ],
+              [
+                "serverPlaceholder",
+                "https://media.example.com"
               ],
               [
                 "username",
@@ -16695,6 +16711,10 @@
                 "Servidor"
               ],
               [
+                "serverPlaceholder",
+                "https://media.example.com"
+              ],
+              [
                 "username",
                 "Usuario"
               ],
@@ -20828,6 +20848,10 @@
               [
                 "server",
                 "Servidor"
+              ],
+              [
+                "serverPlaceholder",
+                "https://media.example.com"
               ],
               [
                 "username",

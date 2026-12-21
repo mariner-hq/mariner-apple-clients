@@ -44,6 +44,7 @@ extension AppStrings {
     public struct Login: Sendable {
         public let tagline: String
         public let server: String
+        public let serverPlaceholder: String
         public let username: String
         public let usernamePlaceholder: String
         public let password: String
