@@ -51,10 +51,16 @@ public extension PlaybackService {
         )
     }
 
-    /// The production adapter below always derives authorization from the
-    /// configured server scope.
+    /// Compatibility default for existing conformers. HTTP(S) URLs keep the
+    /// previous behavior; local files and other schemes never receive media
+    /// headers. Conformers that serve multiple origins should implement
+    /// `mediaRequest(for:)` with an explicit scope check, as the production
+    /// adapter below does from the configured server scope.
     func mediaRequest(for url: URL) -> PlaybackMediaRequest {
-        PlaybackMediaRequest(url: url, headers: mediaRequestHeaders())
+        guard ServerScope.isWebURL(url) else {
+            return PlaybackMediaRequest(url: url, headers: [:])
+        }
+        return PlaybackMediaRequest(url: url, headers: mediaRequestHeaders())
     }
 }
 

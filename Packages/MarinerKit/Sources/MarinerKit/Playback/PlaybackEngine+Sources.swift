@@ -279,6 +279,9 @@ extension PlaybackEngine {
             player.setVolume(volume)
         }
         let request = source.kind == .offline ? nil : service?.mediaRequest(for: source.url)
+        let installURL = request?.url ?? source.url
+        let installHeaders: [String: String] = source.kind == .offline || !ServerScope.isWebURL(installURL)
+            ? [:] : request?.headers ?? [:]
         isBuffering = true
         transition(.loading)
         let generation = sourceGeneration
@@ -288,7 +291,7 @@ extension PlaybackEngine {
                 await self.handle(event)
             }
         }
-        player.install(url: request?.url ?? source.url, headers: request?.headers ?? [:])
+        player.install(url: installURL, headers: installHeaders)
         applyQualityPreference()
         if player.supportsPlaybackRate {
             player.setPlaybackRate(playbackRate)
