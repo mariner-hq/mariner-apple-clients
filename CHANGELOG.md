@@ -194,6 +194,13 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Legacy Home, Browse, Search and smart playlist listing responses preserve
+  embedded seasons for public and store callers while keeping common bodies in
+  memory, spilling larger successful legacy bodies to exact UUID protected
+  temporary files under a provisional 128 MiB delivered-byte client ceiling
+  (not a server maximum), serializing spilled decode work without bounding
+  caller-retained model memory, failing closed on success unlink failures and
+  recovering unlocked orphans through locked sweeps.
 - OpenAPI pin and DTO fixtures now track server 0.4.3 summary card listings,
   compatible with both legacy TV season trees and `episode_count` summaries,
   and localize canonical genre keys across all six app locales with

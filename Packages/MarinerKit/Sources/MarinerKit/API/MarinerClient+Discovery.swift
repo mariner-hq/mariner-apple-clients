@@ -17,7 +17,12 @@ extension MarinerClient {
             items.append(URLQueryItem(name: "type", value: type))
         }
         let request = try makeRequest(endpoint: .search, queryItems: items)
-        return try await send(request, as: SearchResponse.self).value
+        return try await send(
+            request,
+            as: SearchResponse.self,
+            maxBytes: MarinerResponseLimitPolicy.legacyDetailBytes,
+            spillThreshold: MarinerResponseLimitPolicy.ordinaryBytes
+        ).value
     }
 
     /// `GET /api/v1/genres` -- visible genres with tagged item counts.

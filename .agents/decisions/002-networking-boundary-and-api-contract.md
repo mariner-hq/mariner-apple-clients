@@ -7,6 +7,7 @@ date: 2026-12-17
 enforced_by:
   - scripts/adr/guards/adr-002.sh
   - Packages/MarinerKit/Tests/MarinerKitTests/NetworkClientTests.swift
+  - Packages/MarinerKit/Tests/MarinerKitTests/LegacyResponseTransportTests.swift
 ---
 
 # ADR-002: Networking boundary and API contract
@@ -66,3 +67,12 @@ enforced_by:
 - 2026-12-18 -- artwork transfers stream under bounded byte ceilings (10 MiB
   images, 32 MiB trickplay sheets) and cancel oversized responses instead of
   buffering them.
+- 2026-12-22 -- ordinary non-streaming responses stay capped at 16 MiB in
+  memory and errors at 64 KiB. Four legacy listing endpoints backing five
+  client operations keep common bodies up to 16 MiB, spill larger successful
+  bodies to exact UUID temp files in a private directory with a directory lock
+  and exclusive nonblocking file locks across write, map and unlink, enforce a
+  provisional 128 MiB delivered-byte ceiling before writes without timestamp
+  or PID probes, map `.alwaysMapped` off the main actor, and serialize spilled
+  decode work only (not model memory retained by callers). Success requires
+  unlink; failure cleanup is best effort with locked orphan recovery.

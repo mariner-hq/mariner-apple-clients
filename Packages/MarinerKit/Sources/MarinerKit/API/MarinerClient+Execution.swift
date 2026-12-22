@@ -1,36 +1,68 @@
 import Foundation
 
 extension MarinerClient {
-    static let maxErrorBodyBytes = 64 * 1024
-
     func send<T: Decodable>(
         _ request: URLRequest,
         as type: T.Type,
+        maxBytes: Int = MarinerResponseLimitPolicy.ordinaryBytes,
+        spillThreshold: Int? = nil,
         unauthorizedContext: UnauthorizedContext = .session
     ) async throws -> (value: T, response: HTTPURLResponse) {
-        let (data, response) = try await perform(request, unauthorizedContext: unauthorizedContext)
-        let value = try Self.decode(type, from: data)
-        return (value, response)
+        let performed = try await performDetailed(
+            request,
+            maxBytes: maxBytes,
+            spillThreshold: spillThreshold,
+            unauthorizedContext: unauthorizedContext
+        )
+        let value: T
+        if performed.spilledToDisk {
+            value = try await decodeSpilledResult(type, from: performed.data)
+        } else {
+            value = try Self.decode(type, from: performed.data)
+            try Task.checkCancellation()
+        }
+        return (value, performed.response)
     }
 
     func perform(
         _ request: URLRequest,
-        maxBytes: Int? = nil,
+        maxBytes: Int = MarinerResponseLimitPolicy.ordinaryBytes,
+        spillThreshold: Int? = nil,
         unauthorizedContext: UnauthorizedContext = .session
     ) async throws -> (data: Data, response: HTTPURLResponse) {
+        let performed = try await performDetailed(
+            request,
+            maxBytes: maxBytes,
+            spillThreshold: spillThreshold,
+            unauthorizedContext: unauthorizedContext
+        )
+        return (performed.data, performed.response)
+    }
+
+    private func performDetailed(
+        _ request: URLRequest,
+        maxBytes: Int,
+        spillThreshold: Int?,
+        unauthorizedContext: UnauthorizedContext
+    ) async throws -> MarinerPerformedResponse {
+        guard maxBytes > 0 else { throw MarinerError.invalidResponse }
+        if let spillThreshold {
+            guard spillThreshold > 0, spillThreshold <= maxBytes else {
+                throw MarinerError.invalidResponse
+            }
+        }
         var attempt = 1
         while true {
             try Task.checkCancellation()
             let data: Data
             let response: URLResponse
+            let spilledToDisk: Bool
             do {
-                if let maxBytes {
-                    (data, response) = try await boundedResponse(for: request, maxBytes: maxBytes)
-                } else {
-                    (data, response) = try await session.data(
-                        for: request, delegate: MarinerRedirectPolicy(scope: scope)
-                    )
-                }
+                (data, response, spilledToDisk) = try await boundedResponse(
+                    for: request,
+                    maxBytes: maxBytes,
+                    spillThreshold: spillThreshold
+                )
             } catch {
                 try Task.checkCancellation()
                 if let urlError = error as? URLError, RetryPolicy.isTransient(urlError),
@@ -46,7 +78,11 @@ extension MarinerClient {
                 throw MarinerError.invalidResponse
             }
             if (200..<300).contains(http.statusCode) {
-                return (data, http)
+                return MarinerPerformedResponse(
+                    data: data,
+                    response: http,
+                    spilledToDisk: spilledToDisk
+                )
             }
             try Task.checkCancellation()
             if retryPolicy.allowsRetry(of: request, attempt: attempt),
@@ -65,17 +101,42 @@ extension MarinerClient {
 
     private func boundedResponse(
         for request: URLRequest,
-        maxBytes: Int
-    ) async throws -> (data: Data, response: URLResponse) {
-        let result = try await boundedTransport.fetch(request, maxBytes: maxBytes)
-        if result.exceeded {
+        maxBytes: Int,
+        spillThreshold: Int?
+    ) async throws -> (data: Data, response: URLResponse, spilledToDisk: Bool) {
+        let result = try await boundedTransport.fetch(
+            request,
+            maxBytes: maxBytes,
+            spillThreshold: spillThreshold
+        )
+        if result.rejected {
             if let http = result.response as? HTTPURLResponse,
                !(200..<300).contains(http.statusCode) {
-                return (Data(), result.response)
+                return (Data(), result.response, false)
             }
             throw MarinerError.invalidResponse
         }
-        return (result.data, result.response)
+        return (result.data, result.response, result.spilledToDisk)
+    }
+
+    private func decodeSpilledResult<T: Decodable>(
+        _ type: T.Type,
+        from data: Data
+    ) async throws -> T {
+        try Task.checkCancellation()
+        let gate = legacyDecodeGate
+        try await gate.acquire()
+        let value: T
+        do {
+            try Task.checkCancellation()
+            value = try Self.decode(type, from: data)
+        } catch {
+            await gate.release()
+            throw error
+        }
+        await gate.release()
+        try Task.checkCancellation()
+        return value
     }
 
     func waitBeforeRetry(attempt: Int) async throws {
@@ -85,23 +146,37 @@ extension MarinerClient {
     }
 }
 
+struct MarinerPerformedResponse: Sendable {
+    let data: Data
+    let response: HTTPURLResponse
+    let spilledToDisk: Bool
+}
+
 struct MarinerBoundedTransferResult: Sendable {
     let data: Data
     let response: URLResponse
-    let exceeded: Bool
+    let rejected: Bool
+    let spilledToDisk: Bool
 }
 
-/// A dedicated streaming session for bounded image bytes. Keeping per-task
-/// handlers on a session delegate lets URLSession deliver network-sized chunks
-/// instead of iterating every byte in Swift, while the same redirect policy and
-/// cache/cookie hardening still apply.
+/// A dedicated streaming session for bounded response bytes. Keeping per-task
+/// handlers on a session delegate lets URLSession deliver network-sized chunks,
+/// counts delivered bytes before accumulation or writes, and cancels oversized
+/// transfers early. Successful legacy listings above the spill threshold move
+/// to a private protected temporary file and map for full-fidelity decoding.
+/// The same redirect policy and cache/cookie hardening still apply.
 final class MarinerBoundedTransport: @unchecked Sendable {
     private let configuration: URLSessionConfiguration
     private let delegate: MarinerBoundedSessionDelegate
+    private let temporaryDirectory: URL
     private let lock = NSLock()
     private var session: URLSession?
 
-    init(configuration: URLSessionConfiguration, scope: ServerScope?) {
+    init(
+        configuration: URLSessionConfiguration,
+        scope: ServerScope?,
+        temporaryDirectory: URL = MarinerResponseSpool.defaultDirectory
+    ) {
         let copy = configuration.copy() as? URLSessionConfiguration ?? configuration
         copy.urlCredentialStorage = nil
         copy.httpCookieStorage = nil
@@ -110,6 +185,7 @@ final class MarinerBoundedTransport: @unchecked Sendable {
         copy.urlCache = nil
         copy.requestCachePolicy = .reloadIgnoringLocalCacheData
         self.configuration = copy
+        self.temporaryDirectory = temporaryDirectory
         delegate = MarinerBoundedSessionDelegate(scope: scope)
     }
 
@@ -117,7 +193,11 @@ final class MarinerBoundedTransport: @unchecked Sendable {
         session?.invalidateAndCancel()
     }
 
-    func fetch(_ request: URLRequest, maxBytes: Int) async throws -> MarinerBoundedTransferResult {
+    func fetch(
+        _ request: URLRequest,
+        maxBytes: Int,
+        spillThreshold: Int? = nil
+    ) async throws -> MarinerBoundedTransferResult {
         let session = urlSession()
         let task = session.dataTask(with: request)
         return try await withTaskCancellationHandler {
@@ -126,7 +206,9 @@ final class MarinerBoundedTransport: @unchecked Sendable {
                 // resume(). Publish only a fully initialized handler.
                 let handler = MarinerBoundedTaskHandler(
                     maxSuccessBytes: maxBytes,
-                    maxErrorBytes: min(maxBytes, MarinerClient.maxErrorBodyBytes),
+                    maxErrorBytes: min(maxBytes, MarinerResponseLimitPolicy.errorBodyBytes),
+                    spillThreshold: spillThreshold,
+                    temporaryDirectory: temporaryDirectory,
                     continuation: continuation
                 )
                 delegate.register(handler, for: task.taskIdentifier)
@@ -221,20 +303,29 @@ private final class MarinerBoundedSessionDelegate: NSObject, URLSessionDataDeleg
 private final class MarinerBoundedTaskHandler: @unchecked Sendable {
     private let maxSuccessBytes: Int
     private let maxErrorBytes: Int
+    private let spillThreshold: Int?
+    private let temporaryDirectory: URL
     private let lock = NSLock()
     private var limit: Int
     private var response: URLResponse?
     private var data = Data()
-    private var exceeded = false
+    private var spool: MarinerResponseSpool?
+    private var receivedBytes = 0
+    private var canSpill = false
+    private var rejected = false
     private var continuation: CheckedContinuation<MarinerBoundedTransferResult, Error>?
 
     init(
         maxSuccessBytes: Int,
         maxErrorBytes: Int,
+        spillThreshold: Int?,
+        temporaryDirectory: URL,
         continuation: CheckedContinuation<MarinerBoundedTransferResult, Error>
     ) {
         self.maxSuccessBytes = maxSuccessBytes
         self.maxErrorBytes = maxErrorBytes
+        self.spillThreshold = spillThreshold
+        self.temporaryDirectory = temporaryDirectory
         limit = maxSuccessBytes
         self.continuation = continuation
     }
@@ -248,15 +339,26 @@ private final class MarinerBoundedTaskHandler: @unchecked Sendable {
             if let http = response as? HTTPURLResponse {
                 let success = (200..<300).contains(http.statusCode)
                 limit = success ? maxSuccessBytes : maxErrorBytes
+                canSpill = success && spillThreshold != nil
             } else {
                 limit = maxSuccessBytes
-            }
-            if response.expectedContentLength > Int64(limit) {
-                exceeded = true
-                return true
+                canSpill = false
             }
             let expected = response.expectedContentLength
-            if expected > 0, expected <= Int64(limit) {
+            if expected > Int64(limit) {
+                rejected = true
+                return true
+            }
+            if canSpill, let spillThreshold, expected > 0,
+               expected > Int64(spillThreshold), expected <= Int64(limit) {
+                do {
+                    spool = try MarinerResponseSpool(directory: temporaryDirectory)
+                } catch {
+                    rejected = true
+                    return true
+                }
+            }
+            if expected > 0, expected <= Int64(limit), spool == nil {
                 data.reserveCapacity(Int(expected))
             }
             return false
@@ -266,12 +368,47 @@ private final class MarinerBoundedTaskHandler: @unchecked Sendable {
 
     func didReceive(data chunk: Data, task: URLSessionDataTask) {
         let cancel: Bool = lock.withLock {
-            guard !exceeded, !chunk.isEmpty else { return false }
-            if chunk.count > limit - data.count {
-                exceeded = true
+            guard !rejected, !chunk.isEmpty else { return false }
+            guard chunk.count <= limit - receivedBytes else {
+                rejected = true
+                // Release partial bytes immediately; callers never decode or
+                // surface a body that crossed the ceiling.
+                data.removeAll(keepingCapacity: false)
+                spool?.discard()
+                spool = nil
                 return true
             }
-            data.append(chunk)
+            if let spool {
+                do {
+                    try spool.write(chunk)
+                } catch {
+                    rejected = true
+                    spool.discard()
+                    self.spool = nil
+                    data.removeAll(keepingCapacity: false)
+                    return true
+                }
+            } else if canSpill, let spillThreshold,
+                      receivedBytes + chunk.count > spillThreshold {
+                do {
+                    let created = try MarinerResponseSpool(
+                        directory: temporaryDirectory,
+                        initialData: data
+                    )
+                    data.removeAll(keepingCapacity: false)
+                    try created.write(chunk)
+                    spool = created
+                } catch {
+                    rejected = true
+                    data.removeAll(keepingCapacity: false)
+                    spool?.discard()
+                    spool = nil
+                    return true
+                }
+            } else {
+                data.append(chunk)
+            }
+            receivedBytes += chunk.count
             return false
         }
         if cancel { task.cancel() }
@@ -279,26 +416,74 @@ private final class MarinerBoundedTaskHandler: @unchecked Sendable {
 
     func didComplete(error: Error?) {
         let continuation: CheckedContinuation<MarinerBoundedTransferResult, Error>?
-        let result: MarinerBoundedTransferResult?
-        let exceeded: Bool
+        let outcome: Result<MarinerBoundedTransferResult, Error>
         lock.lock()
         continuation = self.continuation
         self.continuation = nil
-        exceeded = self.exceeded
-        result = response.map {
-            MarinerBoundedTransferResult(data: data, response: $0, exceeded: exceeded)
+        if rejected, let response {
+            let activeSpool = spool
+            spool = nil
+            activeSpool?.discard()
+            outcome = .success(
+                MarinerBoundedTransferResult(
+                    data: Data(),
+                    response: response,
+                    rejected: true,
+                    spilledToDisk: false
+                )
+            )
+        } else if let error {
+            let activeSpool = spool
+            spool = nil
+            activeSpool?.discard()
+            outcome = .failure(error)
+        } else if let response {
+            if let activeSpool = spool {
+                spool = nil
+                do {
+                    let mapped = try activeSpool.finishMapping(expectedBytes: receivedBytes)
+                    outcome = .success(
+                        MarinerBoundedTransferResult(
+                            data: mapped,
+                            response: response,
+                            rejected: false,
+                            spilledToDisk: true
+                        )
+                    )
+                } catch {
+                    outcome = .success(
+                        MarinerBoundedTransferResult(
+                            data: Data(),
+                            response: response,
+                            rejected: true,
+                            spilledToDisk: false
+                        )
+                    )
+                }
+            } else {
+                outcome = .success(
+                    MarinerBoundedTransferResult(
+                        data: data,
+                        response: response,
+                        rejected: false,
+                        spilledToDisk: false
+                    )
+                )
+            }
+        } else {
+            let activeSpool = spool
+            spool = nil
+            activeSpool?.discard()
+            outcome = .failure(MarinerError.invalidResponse)
         }
         lock.unlock()
 
         guard let continuation else { return }
-        if exceeded, let result {
+        switch outcome {
+        case let .success(result):
             continuation.resume(returning: result)
-        } else if let error {
+        case let .failure(error):
             continuation.resume(throwing: error)
-        } else if let result {
-            continuation.resume(returning: result)
-        } else {
-            continuation.resume(throwing: MarinerError.invalidResponse)
         }
     }
 }

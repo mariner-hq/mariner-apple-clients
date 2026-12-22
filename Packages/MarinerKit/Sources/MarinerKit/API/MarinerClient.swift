@@ -11,11 +11,11 @@ public struct MarinerClient: Sendable {
     /// The server's artwork cache rejects origin bodies over 10 MiB. Native
     /// transfers enforce the same ceiling while streaming instead of buffering
     /// an unbounded response first.
-    public static let maxArtworkBytes = 10 * 1024 * 1024
+    public static let maxArtworkBytes = MarinerResponseLimitPolicy.artworkBytes
     /// Trickplay sheets are generated locally by the server and have no origin
     /// 10 MiB cap; a long title's sheet can be larger. Keep a separate bounded
     /// ceiling for that endpoint.
-    public static let maxSpriteBytes = 32 * 1024 * 1024
+    public static let maxSpriteBytes = MarinerResponseLimitPolicy.spriteBytes
 
     public let baseURL: URL
     /// Opaque identity shared by value copies, rotated on authentication.
@@ -30,6 +30,8 @@ public struct MarinerClient: Sendable {
     public let retryPolicy: RetryPolicy
     let session: URLSession
     let boundedTransport: MarinerBoundedTransport
+    let responseTemporaryDirectory: URL
+    let legacyDecodeGate: MarinerLegacyDecodeGate
 
     public static var defaultUserAgent: String {
         userAgent(version: "0.1")
@@ -62,6 +64,30 @@ public struct MarinerClient: Sendable {
         acceptLanguage: String = Locale.preferredLanguages.joined(separator: ", "),
         retryPolicy: RetryPolicy = RetryPolicy()
     ) {
+        self.init(
+            baseURL: baseURL,
+            token: token,
+            deviceToken: deviceToken,
+            session: session,
+            userAgent: userAgent,
+            acceptLanguage: acceptLanguage,
+            retryPolicy: retryPolicy,
+            responseTemporaryDirectory: MarinerResponseSpool.defaultDirectory,
+            legacyDecodeGate: MarinerLegacyDecodeGate.shared
+        )
+    }
+
+    init(
+        baseURL: URL,
+        token: String? = nil,
+        deviceToken: String? = nil,
+        session: URLSession = .mariner(),
+        userAgent: String = MarinerClient.defaultUserAgent,
+        acceptLanguage: String = Locale.preferredLanguages.joined(separator: ", "),
+        retryPolicy: RetryPolicy = RetryPolicy(),
+        responseTemporaryDirectory: URL,
+        legacyDecodeGate: MarinerLegacyDecodeGate = MarinerLegacyDecodeGate.shared
+    ) {
         let scope = ServerScope(baseURL)
         self.baseURL = baseURL
         self.scope = scope
@@ -71,7 +97,13 @@ public struct MarinerClient: Sendable {
         self.userAgent = userAgent
         self.acceptLanguage = acceptLanguage
         self.retryPolicy = retryPolicy
-        boundedTransport = MarinerBoundedTransport(configuration: session.configuration, scope: scope)
+        self.responseTemporaryDirectory = responseTemporaryDirectory
+        self.legacyDecodeGate = legacyDecodeGate
+        boundedTransport = MarinerBoundedTransport(
+            configuration: session.configuration,
+            scope: scope,
+            temporaryDirectory: responseTemporaryDirectory
+        )
     }
 
     /// A copy of this client carrying freshly issued credentials.
@@ -83,7 +115,9 @@ public struct MarinerClient: Sendable {
             session: session,
             userAgent: userAgent,
             acceptLanguage: acceptLanguage,
-            retryPolicy: retryPolicy
+            retryPolicy: retryPolicy,
+            responseTemporaryDirectory: responseTemporaryDirectory,
+            legacyDecodeGate: legacyDecodeGate
         )
     }
 
@@ -113,10 +147,17 @@ public struct MarinerClient: Sendable {
     }
 
     /// `GET /api/v1/home` -- the complete home feed in one request. Ordering is
-    /// server-owned (ADR-082); the client preserves it.
+    /// server-owned (ADR-082); the client preserves it. Common bodies stay in
+    /// memory; larger successful legacy bodies spill to a protected temporary
+    /// file and map for full-fidelity decoding, preserving embedded seasons.
     public func home() async throws -> HomeResponse {
         let request = try makeRequest(endpoint: .home)
-        return try await send(request, as: HomeResponse.self).value
+        return try await send(
+            request,
+            as: HomeResponse.self,
+            maxBytes: MarinerResponseLimitPolicy.legacyDetailBytes,
+            spillThreshold: MarinerResponseLimitPolicy.ordinaryBytes
+        ).value
     }
 
     /// `POST /api/v1/auth/logout` -- destroys the current session.
@@ -126,11 +167,19 @@ public struct MarinerClient: Sendable {
     }
 
     /// `POST /api/v1/browse` -- one page of structured library entries for a
-    /// compound query. Server ordering and viewer gating are preserved.
+    /// compound query. Server ordering and viewer gating are preserved. Common
+    /// bodies stay in memory; larger successful legacy bodies spill to a
+    /// protected temporary file and map for full-fidelity decoding, preserving
+    /// embedded seasons.
     public func browse(_ query: BrowseRequest) async throws -> PaginatedLibraryEntries {
         let body = try encodeBody(query)
         let request = try makeRequest(endpoint: .browse, body: body)
-        return try await send(request, as: PaginatedLibraryEntries.self).value
+        return try await send(
+            request,
+            as: PaginatedLibraryEntries.self,
+            maxBytes: MarinerResponseLimitPolicy.legacyDetailBytes,
+            spillThreshold: MarinerResponseLimitPolicy.ordinaryBytes
+        ).value
     }
 
     /// `GET /api/v1/items/{id}` -- an item with its effective metadata.

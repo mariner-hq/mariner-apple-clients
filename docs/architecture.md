@@ -217,6 +217,27 @@ Decisions behind this layout are recorded in `.agents/decisions/` (read the
   injects its bundle `CFBundleShortVersionString` through
   `MarinerClient.userAgent(version:)` when creating `SessionStore`, so request
   headers follow app releases while the shared package default stays `0.1`.
+  Non-streaming response receipts stay bounded by provisional client receipt
+  ceilings, not server or publisher maximums. Ordinary JSON, theme/locale boot
+  scripts and subtitle text use the 16 MiB in-memory ceiling, and error bodies
+  stay at 64 KiB. Four legacy listing endpoints back five client operations:
+  `home`, `browse` and `smartPlaylistPreview` (sharing `POST /api/v1/browse`),
+  `search`, and `smartPlaylistItems`. They keep common bodies up to 16 MiB in
+  memory and spill larger successful bodies to uniquely named, owner-only
+  protected temporary files under the private `MarinerResponseSpool` temp
+  directory. File names are exact `legacy-response-<lowercase-uuid>.tmp`
+  values; creation and orphan sweeps hold a directory-wide exclusive lock, and
+  each live file holds a nonblocking exclusive file lock from creation through
+  writing, `.alwaysMapped` mapping and unlink, with no process-identifier or
+  file-timestamp probes. Delivered bytes are capped at 128 MiB before any
+  write for declared, missing or inaccurate lengths; mapping and decoding run
+  off the main actor. Success requires unlink to succeed (fail closed);
+  failure and cancellation cleanup is best-effort and unlocked leftovers are
+  recovered by later locked sweeps. One spilled JSON decode runs at a time to
+  bound decode working memory; this does not bound model memory retained by
+  callers, so concurrent retained legacy results still multiply memory. Public
+  and store results keep embedded legacy seasons intact. Artwork (10 MiB) and
+  trickplay sprite (32 MiB) ceilings remain separate.
 - **Viewer realtime hints.** `SSEFrameParser` owns the shared bounded SSE
   framing (LF/CRLF/lone CR, multiline data, `event:` fields, comments, bounded
   line and event bytes, malformed/oversized frame discard) used by both

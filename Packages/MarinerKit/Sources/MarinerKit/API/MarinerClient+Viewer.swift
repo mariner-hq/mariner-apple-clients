@@ -165,7 +165,12 @@ extension MarinerClient {
     public func smartPlaylistPreview(rules: JSONValue?, sorts: [String]) async throws -> Int {
         let body = try encodeBody(SmartPlaylistPreviewRequest(rules: rules, sorts: sorts))
         let request = try makeRequest(endpoint: .browse, body: body)
-        return try await send(request, as: PaginatedLibraryEntries.self).value.total
+        return try await send(
+            request,
+            as: PaginatedLibraryEntries.self,
+            maxBytes: MarinerResponseLimitPolicy.legacyDetailBytes,
+            spillThreshold: MarinerResponseLimitPolicy.ordinaryBytes
+        ).value.total
     }
 
     /// `GET /api/v1/smart-playlists/{id}/items` -- paginated playlist results.
@@ -181,7 +186,12 @@ extension MarinerClient {
                 URLQueryItem(name: "limit", value: String(limit)),
             ]
         )
-        return try await send(request, as: PaginatedLibraryEntries.self).value
+        return try await send(
+            request,
+            as: PaginatedLibraryEntries.self,
+            maxBytes: MarinerResponseLimitPolicy.legacyDetailBytes,
+            spillThreshold: MarinerResponseLimitPolicy.ordinaryBytes
+        ).value
     }
 
     /// `GET /api/v1/downloads` -- the viewer's prepared copies, newest first.
