@@ -58,9 +58,5 @@ grep -q '\*\* TEST SUCCEEDED \*\*' "$log" || {
   exit 1
 }
 
-if ! grep -Eq 'Test run with [1-9][0-9]* tests? .* passed' "$log"; then
-  tail -100 "$log" >&2
-  echo "ERROR: macos-test did not run any hosted Swift Testing tests" >&2
-  exit 1
-fi
+require_swift_testing_summary "$log" "macos-test"
 echo "OK - macOS hosted Swift Testing suite passed with no warnings"

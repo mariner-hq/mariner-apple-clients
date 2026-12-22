@@ -415,6 +415,19 @@ Mac**, then press Run.
 `macos-build` verifies compiler warnings are absent, the built `MarinerMac.app`
 is a valid ad hoc signature with no team identifier and carries
 `com.apple.security.app-sandbox` plus `com.apple.security.network.client`.
+Run `macos-test` in an unlocked GUI session. A reported screen lock fails
+preflight. The hosted mini-player tests require an accessible window and
+working controls; bitmap captures alone cannot satisfy interaction checks.
+To repeat the transport check, run the following and verify 20 repetitions
+in the result bundle. The selector includes the method parentheses.
+
+```sh
+xcodebuild -project Mariner.xcodeproj -scheme MarinerMac -destination 'platform=macOS' \
+  -derivedDataPath .build/DerivedDataMacTests \
+  '-only-testing:MarinerMacTests/MacMiniPlayerTests/hostedMiniPlayerControls()' \
+  -test-iterations 20 test
+```
+
 `macos-test` launches the hosted app and runs `MarinerMacTests` in Swift
 Testing with warnings treated as failures. Hosted coverage includes:
 

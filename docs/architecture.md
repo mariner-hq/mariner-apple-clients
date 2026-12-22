@@ -512,8 +512,12 @@ logic in `PlaybackPlanner`:
   when seeking before the session window.
 
 `MarinerClient` scopes the initial media request to the server mount.
-AVFoundation controls downstream redirects and subrequests; propagation via
-the undocumented `AVURLAssetHTTPHeaderFieldsKey` requires device validation.
+The playback engine drops headers for non-HTTP(S) destinations, including
+local files. `PlaybackMediaIsolationTests` covers this installation boundary.
+AVFoundation controls downstream redirects and subrequests independently
+of the API redirect delegate. Initial scope checks do not prove credential
+isolation for later requests. The undocumented `AVURLAssetHTTPHeaderFieldsKey`
+requires separate transport qualification before distribution.
 Source generations reject stale events and late HLS registrations are released.
 Failed solo direct playback falls back once per direct source failure to a fresh
 HLS session anchored at the current content position (capped one second before

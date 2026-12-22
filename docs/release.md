@@ -24,6 +24,9 @@ bash scripts/verify.sh --only=macos-build,macos-test
 
 `macos-build` checks the Debug build, absent compiler warnings, ad hoc
 signature with no team identifier and sandbox/network client entitlements.
+Run `macos-test` in an unlocked GUI session with the hosted accessibility
+tree available. A rendering snapshot does not prove interaction coverage.
+
 `macos-test` runs the hosted `MarinerMacTests` Swift Testing suite covering
 packaged resources, models and stores, rendering and hosted journeys. These
 gates use stub transport and generated local media; they do not exercise a real
