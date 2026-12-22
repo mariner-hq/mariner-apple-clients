@@ -866,13 +866,23 @@ struct MacMiniPlayerTests {
         }
         await prepared.model.engine.handle(.timeControl(.paused))
         try await macPartyWait("mini-player reflects paused state") {
-            host.accessibilitySnapshot().contains(strings.common.play)
+            let snapshot = host.accessibilitySnapshot()
+            return snapshot.strings.contains(strings.common.play)
+                && host.isEnabled(label: strings.common.play) == true
         }
+        let playCallsBeforePlay = prepared.player.playCalls
         #expect(host.press(label: strings.common.play))
         try await macPlayerWait("play transport reaches the player") {
-            prepared.player.playCalls == 1
+            prepared.player.playCalls == playCallsBeforePlay + 1
         }
         await prepared.model.engine.handle(.timeControl(.playing))
+        #expect(prepared.model.isPlaying)
+        #expect(prepared.player.playCalls == playCallsBeforePlay + 1)
+        try await macPartyWait("mini-player reflects playing state") {
+            let snapshot = host.accessibilitySnapshot()
+            return snapshot.strings.contains(strings.common.pause)
+                && host.isEnabled(label: strings.common.pause) == true
+        }
 
         #expect(host.press(label: strings.player.goBack10))
         try await macPlayerWait("skip back seeks ten seconds") {
