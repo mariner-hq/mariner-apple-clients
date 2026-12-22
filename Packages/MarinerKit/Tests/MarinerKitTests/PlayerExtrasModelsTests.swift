@@ -243,4 +243,253 @@ struct PlayerExtrasModelsTests {
             _ = try await previewTask.value
         }
     }
+
+    @Test("streaming WebVTT parsing matches reference line, markup, entity and preview semantics")
+    func streamingParserMatchesReference() {
+        let fixtures = [
+            "",
+            "\n",
+            "\r\n",
+            "WEBVTT\r\n\r\n00:00:01.000 --> 00:00:02.000\r\nHello\r\n",
+            "00:01.000 --> 00:03.000\rA\r00:02.000 --> 00:04.000\rB",
+            "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n<a\nb>Line\n\n00:00:03.000 --> 00:00:04.000\n<unclosed < bold",
+            "00:00:00.000 --> 00:00:01.000\n&amp;lt; &amp;gt; &amp;nbsp; &amp;amp; &lt;b&gt;\n\n00:00:02.000 --> 00:00:03.000\n<><<b>x> &nbsp; &unknown;",
+            "00:00:00.000 --> 00:00:01.000\n   \n\n00:00:02.000 --> 00:00:03.000\n\t\n",
+            "00:00:00.000 --> 00:00:01.000\nمرحبا\u{200D}بالعالم <b>שלום</b> &amp; مرحبا\n",
+            "malformed --> line\n00:00:01 --> 00:00:02\nNo",
+            "00:00:01.000 --> 00:00:02.000\nA\n00:00:02.000 --> 00:00:03.000\nB",
+            "  plain text only  \n",
+            "00:00:01.000 --> 00:00:02.000\n\u{00A0}trimmed\u{2003}\n",
+            "00:00:01.000 --> 00:00:02.000\nline1\r\nline2\rline3\n\n",
+            "00:00:01.000 --> 00:00:02.000\n<tag\nacross\r\nlines>\rAfter",
+            "00:00:01.500 --> 00:00:02.500 align:center\nFirst\nSecond\n\n00:00:02.000 --> 00:00:04.000\nOverlap",
+        ]
+        for (index, vtt) in fixtures.enumerated() {
+            #expect(WebVTT.parse(vtt) == referenceWebVTTParse(vtt), "parse fixture \(index)")
+            #expect(
+                SubtitlePreviewText.readable(vtt) == referencePreviewText(vtt),
+                "preview fixture \(index)"
+            )
+        }
+    }
+
+    @Test("dense payload parsing and preview formatting honor cancellation between chunks")
+    func denseParsingCancellation() {
+        let multiline = "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n"
+            + String(repeating: "<i>x</i> &amp; مرحبا\n", count: 20_000)
+        var parseChecks = 0
+        var publishedCues = 0
+        #expect(throws: CancellationError.self) {
+            try WebVTT.enumerateCues(multiline, cancellation: {
+                parseChecks += 1
+                if parseChecks > 6 {
+                    throw CancellationError()
+                }
+            }) { _ in
+                publishedCues += 1
+            }
+        }
+        #expect(parseChecks > 1)
+        #expect(publishedCues == 0)
+
+        let singleLine = "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n"
+            + String(repeating: "<i>x</i> &amp; x", count: 12_000)
+        var singleChecks = 0
+        #expect(throws: CancellationError.self) {
+            try WebVTT.enumerateCues(singleLine, cancellation: {
+                singleChecks += 1
+                if singleChecks > 4 {
+                    throw CancellationError()
+                }
+            }) { _ in
+                publishedCues += 1
+            }
+        }
+        #expect(singleChecks > 4)
+        #expect(publishedCues == 0)
+
+        var previewChecks = 0
+        #expect(throws: CancellationError.self) {
+            _ = try SubtitlePreviewText.readableCancellable(multiline, cancellation: {
+                previewChecks += 1
+                if previewChecks > 8 {
+                    throw CancellationError()
+                }
+            })
+        }
+        #expect(previewChecks > 1)
+    }
+
+    @Test("multi-MiB single ignored line cancels while the cursor scans it")
+    func multiMegabyteIgnoredLineCancellation() {
+        let ignored = String(repeating: "x", count: 4 * 1024 * 1024)
+        var parseChecks = 0
+        var publishedCues = 0
+        #expect(throws: CancellationError.self) {
+            try WebVTT.enumerateCues(ignored, cancellation: {
+                parseChecks += 1
+                if parseChecks > 4 {
+                    throw CancellationError()
+                }
+            }) { _ in
+                publishedCues += 1
+            }
+        }
+        #expect(parseChecks > 1)
+        #expect(parseChecks < 20)
+        #expect(publishedCues == 0)
+
+        var previewChecks = 0
+        #expect(throws: CancellationError.self) {
+            _ = try SubtitlePreviewText.readableCancellable(ignored, cancellation: {
+                previewChecks += 1
+                if previewChecks > 4 {
+                    throw CancellationError()
+                }
+            })
+        }
+        #expect(previewChecks > 1)
+        #expect(previewChecks < 20)
+    }
+
+    @Test("misaligned repeated entities interrupt inside both threshold-crossing entity passes")
+    func misalignedEntityCancellation() {
+        let ltPayload = "x" + String(repeating: "&lt;", count: 40_000)
+        var ltBuilder = WebVTTCueTextBuilder()
+        ltBuilder.begin()
+        ltBuilder.appendLine(ltPayload[...], leadingNewline: false, cancellation: {})
+        var ltChecks = 0
+        #expect(throws: CancellationError.self) {
+            _ = try ltBuilder.finish(cancellation: {
+                ltChecks += 1
+                if ltChecks > 12 {
+                    throw CancellationError()
+                }
+            })
+        }
+        #expect(ltChecks > 10)
+        #expect(ltChecks < 20)
+        var syncLTBuilder = WebVTTCueTextBuilder()
+        syncLTBuilder.begin()
+        syncLTBuilder.appendLine(ltPayload[...], leadingNewline: false, cancellation: {})
+        let syncLTText = syncLTBuilder.finish(cancellation: {})
+        #expect(syncLTText == "x" + String(repeating: "<", count: 40_000))
+
+        let ampPayload = "x" + String(repeating: "&amp;", count: 20_000)
+        var ampBuilder = WebVTTCueTextBuilder()
+        ampBuilder.begin()
+        ampBuilder.appendLine(ampPayload[...], leadingNewline: false, cancellation: {})
+        var ampChecks = 0
+        #expect(throws: CancellationError.self) {
+            _ = try ampBuilder.finish(cancellation: {
+                ampChecks += 1
+                if ampChecks > 3 {
+                    throw CancellationError()
+                }
+            })
+        }
+        #expect(ampChecks > 1)
+        var syncAmpBuilder = WebVTTCueTextBuilder()
+        syncAmpBuilder.begin()
+        syncAmpBuilder.appendLine(ampPayload[...], leadingNewline: false, cancellation: {})
+        let syncAmpText = syncAmpBuilder.finish(cancellation: {})
+        #expect(syncAmpText == "x" + String(repeating: "&", count: 20_000))
+    }
+}
+
+private func referenceWebVTTParse(_ text: String) -> [VttCue] {
+    let normalized = text
+        .replacingOccurrences(of: "\r\n", with: "\n")
+        .replacingOccurrences(of: "\r", with: "\n")
+    let lines = normalized
+        .split(separator: "\n", omittingEmptySubsequences: false)
+        .map(String.init)
+    var cues: [VttCue] = []
+    var index = 0
+    while index < lines.count {
+        let line = lines[index]
+        guard let arrow = line.range(of: "-->") else {
+            index += 1
+            continue
+        }
+        let startText = String(line[..<arrow.lowerBound])
+        let endText = String(line[arrow.upperBound...])
+        guard let start = referenceTimestamp(startText), let end = referenceTimestamp(endText) else {
+            index += 1
+            continue
+        }
+        var payload: [String] = []
+        var next = index + 1
+        while next < lines.count {
+            let candidate = lines[next]
+            if candidate.trimmingCharacters(in: .whitespaces).isEmpty
+                || candidate.contains("-->")
+            {
+                break
+            }
+            payload.append(candidate)
+            next += 1
+        }
+        let cleaned = referenceCleanCueText(payload.joined(separator: "\n"))
+        if !cleaned.isEmpty {
+            cues.append(VttCue(start: start, end: end, text: cleaned))
+        }
+        index = next
+    }
+    return cues
+}
+
+private func referenceTimestamp(_ raw: String) -> Double? {
+    let token = raw
+        .trimmingCharacters(in: .whitespaces)
+        .split(separator: " ")
+        .first
+        .map(String.init) ?? ""
+    let parts = token
+        .replacingOccurrences(of: ",", with: ".")
+        .split(separator: ":")
+        .map(String.init)
+    guard parts.count == 2 || parts.count == 3 else { return nil }
+    let secondsPart = parts[parts.count - 1]
+    let minutesPart = parts[parts.count - 2]
+    guard let seconds = Double(secondsPart),
+          let minutes = Int(minutesPart),
+          seconds.isFinite, seconds >= 0, minutes >= 0
+    else { return nil }
+    let hours = parts.count == 3 ? Int(parts[0]) ?? -1 : 0
+    guard hours >= 0 else { return nil }
+    return Double(hours) * 3600 + Double(minutes) * 60 + seconds
+}
+
+private func referenceCleanCueText(_ text: String) -> String {
+    text
+        .replacingOccurrences(of: "<[^>]*>", with: "", options: .regularExpression)
+        .replacingOccurrences(of: "&amp;", with: "&")
+        .replacingOccurrences(of: "&lt;", with: "<")
+        .replacingOccurrences(of: "&gt;", with: ">")
+        .replacingOccurrences(of: "&nbsp;", with: " ")
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+}
+
+private func referencePreviewText(_ vtt: String) -> String {
+    let cues = referenceWebVTTParse(vtt)
+    guard !cues.isEmpty else {
+        return vtt.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+    return cues.map { cue in
+        "\(referenceTimecode(cue.start)) --> \(referenceTimecode(cue.end))\n\(cue.text)"
+    }.joined(separator: "\n\n")
+}
+
+private func referenceTimecode(_ seconds: Double) -> String {
+    let clamped = max(0, seconds.isFinite ? seconds : 0)
+    let whole = Int(min(clamped.rounded(.towardZero), Double(Int32.max)))
+    let hours = whole / 3600
+    let minutes = (whole % 3600) / 60
+    let remainder = whole % 60
+    let format = hours > 0 ? "%02d:%02d:%02d" : "%02d:%02d"
+    if hours > 0 {
+        return String(format: format, hours, minutes, remainder)
+    }
+    return String(format: format, minutes, remainder)
 }

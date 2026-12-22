@@ -201,8 +201,7 @@ public enum SubtitleLanguage {
 /// trimmed source text.
 public enum SubtitlePreviewText {
     public static func readable(_ vtt: String) -> String {
-        let cues = WebVTT.parse(vtt)
-        return formatted(vtt: vtt, cues: cues) {}
+        readableCancellable(vtt, cancellation: {})
     }
 
     /// Builds preview text on the bounded background worker, propagating cancellation.
@@ -211,29 +210,40 @@ public enum SubtitlePreviewText {
     }
 
     static func readableCancellable(_ vtt: String) throws -> String {
-        let cues = try WebVTT.parseCancellable(vtt)
-        return try formatted(vtt: vtt, cues: cues) {
+        try readableCancellable(vtt, cancellation: {
             try Task.checkCancellation()
-        }
+        })
     }
 
-    private static func formatted(
-        vtt: String,
-        cues: [VttCue],
+    static func readableCancellable(
+        _ vtt: String,
         cancellation: () throws -> Void
     ) rethrows -> String {
+        var output = ""
+        var cueCount = 0
+        try WebVTT.enumerateCues(vtt, cancellation: cancellation) { cue in
+            try cancellation()
+            if cueCount == 0 {
+                output.reserveCapacity(vtt.utf8.count)
+            } else {
+                output.append("\n\n")
+            }
+            appendCue(cue, to: &output)
+            cueCount += 1
+        }
         try cancellation()
-        guard !cues.isEmpty else {
+        guard cueCount > 0 else {
             return vtt.trimmingCharacters(in: .whitespacesAndNewlines)
         }
-        var lines: [String] = []
-        lines.reserveCapacity(cues.count)
-        for cue in cues {
-            try cancellation()
-            lines.append("\(timecode(cue.start)) --> \(timecode(cue.end))\n\(cue.text)")
-        }
-        try cancellation()
-        return lines.joined(separator: "\n\n")
+        return output
+    }
+
+    private static func appendCue(_ cue: VttCue, to output: inout String) {
+        output.append(timecode(cue.start))
+        output.append(" --> ")
+        output.append(timecode(cue.end))
+        output.append("\n")
+        output.append(cue.text)
     }
 
     private static func timecode(_ seconds: Double) -> String {

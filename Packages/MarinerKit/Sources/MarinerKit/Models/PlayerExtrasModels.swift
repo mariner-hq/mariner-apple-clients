@@ -248,7 +248,11 @@ public struct VttCue: Sendable, Equatable {
 /// blocks, cue ids and inline tags are skipped; timings and plain text matter.
 public enum WebVTT {
     public static func parse(_ text: String) -> [VttCue] {
-        parseInternal(text) {}
+        var cues: [VttCue] = []
+        enumerateCues(text, cancellation: {}) { cue in
+            cues.append(cue)
+        }
+        return cues
     }
 
     /// Parses WebVTT on the bounded background worker, propagating cancellation.
@@ -257,56 +261,60 @@ public enum WebVTT {
     }
 
     static func parseCancellable(_ text: String) throws -> [VttCue] {
-        try parseInternal(text) {
+        var cues: [VttCue] = []
+        try enumerateCues(text, cancellation: {
             try Task.checkCancellation()
+        }) { cue in
+            cues.append(cue)
         }
+        return cues
     }
 
-    private static func parseInternal(
+    static func enumerateCues(
         _ text: String,
-        cancellation: () throws -> Void
-    ) rethrows -> [VttCue] {
-        try cancellation()
-        let normalized = text
-            .replacingOccurrences(of: "\r\n", with: "\n")
-            .replacingOccurrences(of: "\r", with: "\n")
-        try cancellation()
-        let lines = normalized.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
-        var cues: [VttCue] = []
-        var index = 0
-        while index < lines.count {
+        cancellation: () throws -> Void,
+        _ body: (VttCue) throws -> Void
+    ) rethrows {
+        var cursor = WebVTTLineCursor(text)
+        var builder = WebVTTCueTextBuilder()
+        var current = try cursor.next(cancellation: cancellation)
+        while let line = current {
             try cancellation()
-            let line = lines[index]
             guard let arrow = line.range(of: "-->") else {
-                index += 1
+                current = try cursor.next(cancellation: cancellation)
                 continue
             }
             let startText = String(line[..<arrow.lowerBound])
             let endText = String(line[arrow.upperBound...])
             guard let start = parseTimestamp(startText), let end = parseTimestamp(endText) else {
-                index += 1
+                current = try cursor.next(cancellation: cancellation)
                 continue
             }
-            var payload: [String] = []
-            var next = index + 1
-            while next < lines.count {
+            builder.begin()
+            var firstPayloadLine = true
+            var nextLine = try cursor.next(cancellation: cancellation)
+            while let candidate = nextLine {
                 try cancellation()
-                let candidate = lines[next]
-                if candidate.trimmingCharacters(in: .whitespaces).isEmpty || candidate.contains("-->") {
+                if candidate.trimmingCharacters(in: .whitespaces).isEmpty
+                    || candidate.contains("-->")
+                {
                     break
                 }
-                payload.append(candidate)
-                next += 1
+                try builder.appendLine(
+                    candidate,
+                    leadingNewline: !firstPayloadLine,
+                    cancellation: cancellation
+                )
+                firstPayloadLine = false
+                nextLine = try cursor.next(cancellation: cancellation)
             }
-            let cleaned = cleanCueText(payload.joined(separator: "\n"))
-            try cancellation()
+            let cleaned = try builder.finish(cancellation: cancellation)
             if !cleaned.isEmpty {
-                cues.append(VttCue(start: start, end: end, text: cleaned))
+                try body(VttCue(start: start, end: end, text: cleaned))
             }
-            index = next
+            current = nextLine
         }
         try cancellation()
-        return cues
     }
 
     /// Active cue text at a content-time position, newline-joined.
@@ -339,14 +347,222 @@ public enum WebVTT {
         return Double(hours) * 3600 + Double(minutes) * 60 + seconds
     }
 
-    private static func cleanCueText(_ text: String) -> String {
-        text
-            .replacingOccurrences(of: "<[^>]*>", with: "", options: .regularExpression)
-            .replacingOccurrences(of: "&amp;", with: "&")
-            .replacingOccurrences(of: "&lt;", with: "<")
-            .replacingOccurrences(of: "&gt;", with: ">")
-            .replacingOccurrences(of: "&nbsp;", with: " ")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+}
+
+private let subtitleCancellationStride = 16_384
+
+/// Streams logical lines over the original String without materializing a
+/// normalized copy or a per-line String array. Line endings follow the
+/// earlier `\r\n`/`\r` -> `\n` normalization and preserve trailing empty lines.
+private struct WebVTTLineCursor {
+    private let text: String
+    private let scalars: String.UnicodeScalarView
+    private var position: String.Index
+    private var didYieldLine = false
+    private var pendingTrailingEmptyLine = false
+
+    init(_ text: String) {
+        self.text = text
+        scalars = text.unicodeScalars
+        position = text.unicodeScalars.startIndex
+    }
+
+    mutating func next(cancellation: () throws -> Void) rethrows -> Substring? {
+        if position == scalars.endIndex {
+            if !didYieldLine {
+                didYieldLine = true
+                return text[position...]
+            }
+            if pendingTrailingEmptyLine {
+                pendingTrailingEmptyLine = false
+                return text[position...]
+            }
+            return nil
+        }
+        try cancellation()
+        let start = position
+        var index = start
+        var processed = 0
+        var nextCancellationCheck = subtitleCancellationStride
+        while index < scalars.endIndex {
+            let value = scalars[index].value
+            if value == 10 {
+                let line = text[start..<index]
+                position = scalars.index(after: index)
+                pendingTrailingEmptyLine = true
+                didYieldLine = true
+                return line
+            }
+            if value == 13 {
+                let line = text[start..<index]
+                let afterCarriageReturn = scalars.index(after: index)
+                if afterCarriageReturn < scalars.endIndex,
+                   scalars[afterCarriageReturn].value == 10
+                {
+                    position = scalars.index(after: afterCarriageReturn)
+                } else {
+                    position = afterCarriageReturn
+                }
+                pendingTrailingEmptyLine = true
+                didYieldLine = true
+                return line
+            }
+            processed += 1
+            if processed >= nextCancellationCheck {
+                try cancellation()
+                nextCancellationCheck = processed + subtitleCancellationStride
+            }
+            index = scalars.index(after: index)
+        }
+        let line = text[start..<scalars.endIndex]
+        position = scalars.endIndex
+        pendingTrailingEmptyLine = false
+        didYieldLine = true
+        return line
+    }
+}
+
+/// Reuses one byte buffer across cues. Tag removal, ordered entity decoding
+/// and decoding into the final String happen in bounded temporary space.
+struct WebVTTCueTextBuilder {
+    private static let ampersand = UInt8(ascii: "&")
+    private static let lessThan = UInt8(ascii: "<")
+    private static let greaterThan = UInt8(ascii: ">")
+    private static let newline = UInt8(ascii: "\n")
+    private static let ampEntity = Array("&amp;".utf8)
+    private static let ltEntity = Array("&lt;".utf8)
+    private static let gtEntity = Array("&gt;".utf8)
+    private static let nbspEntity = Array("&nbsp;".utf8)
+
+    private var bytes: [UInt8] = []
+    private var tagStart: Int?
+
+    mutating func begin() {
+        bytes.removeAll(keepingCapacity: true)
+        tagStart = nil
+    }
+
+    mutating func appendLine(
+        _ line: Substring,
+        leadingNewline: Bool,
+        cancellation: () throws -> Void
+    ) rethrows {
+        if leadingNewline {
+            appendStripped(Self.newline)
+        }
+        var processed = 0
+        var nextCancellationCheck = subtitleCancellationStride
+        for byte in line.utf8 {
+            appendStripped(byte)
+            processed += 1
+            if processed >= nextCancellationCheck {
+                try cancellation()
+                nextCancellationCheck = processed + subtitleCancellationStride
+            }
+        }
+    }
+
+    private mutating func appendStripped(_ byte: UInt8) {
+        if byte == Self.lessThan {
+            if tagStart == nil { tagStart = bytes.count }
+            bytes.append(byte)
+        } else if let start = tagStart {
+            bytes.append(byte)
+            if byte == Self.greaterThan {
+                bytes.removeSubrange(start..<bytes.count)
+                tagStart = nil
+            }
+        } else {
+            bytes.append(byte)
+        }
+    }
+
+    mutating func finish(cancellation: () throws -> Void) rethrows -> String {
+        try cancellation()
+        let count = bytes.count
+        var read = 0
+        var write = 0
+        var nextCancellationCheck = subtitleCancellationStride
+        while read < count {
+            if bytes[read] == Self.ampersand,
+               Self.matches(Self.ampEntity, in: bytes, at: read, limit: count)
+            {
+                bytes[write] = Self.ampersand
+                write += 1
+                read += Self.ampEntity.count
+            } else {
+                bytes[write] = bytes[read]
+                write += 1
+                read += 1
+            }
+            if read >= nextCancellationCheck {
+                try cancellation()
+                nextCancellationCheck = read + subtitleCancellationStride
+            }
+        }
+        let afterAmpersand = write
+        read = 0
+        write = 0
+        nextCancellationCheck = subtitleCancellationStride
+        while read < afterAmpersand {
+            let byte = bytes[read]
+            if byte == Self.ampersand {
+                if Self.matches(Self.ltEntity, in: bytes, at: read, limit: afterAmpersand) {
+                    bytes[write] = Self.lessThan
+                    write += 1
+                    read += Self.ltEntity.count
+                } else if Self.matches(Self.gtEntity, in: bytes, at: read, limit: afterAmpersand) {
+                    bytes[write] = Self.greaterThan
+                    write += 1
+                    read += Self.gtEntity.count
+                } else if Self.matches(Self.nbspEntity, in: bytes, at: read, limit: afterAmpersand) {
+                    bytes[write] = UInt8(ascii: " ")
+                    write += 1
+                    read += Self.nbspEntity.count
+                } else {
+                    bytes[write] = byte
+                    write += 1
+                    read += 1
+                }
+            } else {
+                bytes[write] = byte
+                write += 1
+                read += 1
+            }
+            if read >= nextCancellationCheck {
+                try cancellation()
+                nextCancellationCheck = read + subtitleCancellationStride
+            }
+        }
+        try cancellation()
+        guard write > 0 else {
+            if bytes.capacity > 65_536 { bytes = [] }
+            return ""
+        }
+        let cleaned = String(decoding: bytes[0..<write], as: UTF8.self)
+        if bytes.capacity > 65_536 {
+            bytes = []
+        }
+        return cleaned.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    @inline(__always)
+    private static func matches(
+        _ pattern: [UInt8],
+        in bytes: [UInt8],
+        at index: Int,
+        limit: Int
+    ) -> Bool {
+        let count = pattern.count
+        guard index + count <= limit else { return false }
+        var offset = 0
+        while offset < count {
+            if bytes[index + offset] != pattern[offset] {
+                return false
+            }
+            offset += 1
+        }
+        return true
     }
 }
 

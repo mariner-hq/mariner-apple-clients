@@ -544,8 +544,9 @@ threshold). Player state is owned by `PlayerModel`; `PlayerControlsView` and
 primary stream begins so they never delay playback: a subtitle track list and
 WebVTT parser drive a custom overlay for servable text tracks (SRT/ASS/VTT).
 Playback and subtitle previews share a serial `SubtitleTextWorker` actor.
-It parses cues and formats previews off the main actor, checking cancellation
-between blocks and cues. Before publishing results, playback rechecks the
+It scans lines off the main actor and formats previews one cue at a time
+without retaining a second cue list. Long line scans and entity decoding
+check cancellation within a cue. Before publishing results, playback rechecks the
 item and track selection, and previews recheck the account, item and request.
 `PlayerSubtitleSession` mirrors the WebUI selection settings: `off` selects
 nothing automatically, `always` prefers an exact profile `preferred_language`
