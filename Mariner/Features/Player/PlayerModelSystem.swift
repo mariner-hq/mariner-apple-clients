@@ -3,7 +3,7 @@ import MarinerKit
 
 extension PlayerModel {
     func configureSystemIntegration() {
-        systemIntegration.start(
+        systemIntegration?.start(
             player: avPlayer,
             engine: engine,
             onPlay: { [weak self] in self?.engine.play() },
@@ -15,7 +15,7 @@ extension PlayerModel {
     }
 
     func updateSystemNowPlaying() {
-        systemIntegration.updateNowPlaying(
+        systemIntegration?.updateNowPlaying(
             title: item?.displayTitle,
             subtitle: item?.contextLabel,
             position: position,

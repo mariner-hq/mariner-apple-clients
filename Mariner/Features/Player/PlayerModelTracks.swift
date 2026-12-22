@@ -4,6 +4,21 @@ import MarinerKit
 /// Track options for one solo playback session: native AVFoundation audio
 /// selection and subtitle discovery, burn-in requests and stale-state fencing.
 extension PlayerModel {
+    var subtitleTracks: [SubtitleTrack] { subtitleSession.tracks }
+    var selectedSubtitleId: String? { subtitleSession.selectedSubtitleId }
+    var activeSubtitleText: String? { subtitleSession.activeSubtitleText }
+    var showsForcedWhileOff: Bool { subtitleSession.showsForcedTrackWhileOff }
+    var subtitleDiscoveryState: SubtitleDiscoveryState { subtitleSession.discoveryState }
+    var subtitleCueLoadState: SubtitleCueLoadState { subtitleSession.cueLoadState }
+    var subtitleSyncOffset: Double { subtitleSession.syncOffset }
+    var subtitleStyle: SubtitleStyle { subtitleSession.style }
+    var subtitleState: SubtitleState { SubtitleState(itemID: itemId, generation: loadGeneration) }
+    var audioOptions: [PlaybackAudioOption] { engine.audioOptions }
+    var selectedAudioOptionID: String? { engine.selectedAudioOptionID }
+    var supportsAudioTrackSelection: Bool { engine.supportsAudioTrackSelection }
+    var audioSelectionApplyFailed: Bool { engine.audioSelectionApplyFailed }
+    var audioState: PlaybackAudioState { engine.audioState }
+
     @discardableResult
     func selectAudioOption(
         _ id: String,

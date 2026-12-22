@@ -194,6 +194,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Closing the iOS player dismisses it immediately. Home refreshes after the
+  final online progress update finishes, and reopening the same episode waits
+  for that update before reading the resume position.
+
 - Legacy Home, Browse, Search and smart playlist listing responses preserve
   embedded seasons for public and store callers while keeping common bodies in
   memory, spilling larger successful legacy bodies to exact UUID protected

@@ -22,19 +22,34 @@ final class PlayerSession {
         let downloadID: String?
     }
 
+    private struct TeardownKey: Hashable {
+        let account: UUID
+        let itemId: String
+    }
+
     private(set) var presentation: Presentation = .hidden
     private(set) var request: Request?
     private(set) var model: PlayerModel
     let pip: PictureInPictureController
 
     @ObservationIgnored private let downloads: DownloadsStore
+    @ObservationIgnored private let makeModel: @MainActor () -> PlayerModel
     @ObservationIgnored private var loadTask: Task<Void, Never>?
     @ObservationIgnored private var generation = 0
+    @ObservationIgnored private var accountNamespace: UUID?
+    @ObservationIgnored private var pendingTeardowns: [TeardownKey: Task<Void, Never>] = [:]
+    @ObservationIgnored private var pendingTeardownTokens: [TeardownKey: UUID] = [:]
+    @ObservationIgnored private var refreshEpoch = 0
 
-    init(downloads: DownloadsStore) {
+    init(
+        downloads: DownloadsStore,
+        makeModel: @escaping @MainActor () -> PlayerModel = { PlayerModel() }
+    ) {
+        let factory = makeModel
         self.downloads = downloads
-        model = PlayerModel()
-        pip = PictureInPictureController()
+        self.makeModel = factory
+        self.model = factory()
+        self.pip = PictureInPictureController()
     }
 
     var isActive: Bool { presentation != .hidden }
@@ -44,24 +59,46 @@ final class PlayerSession {
     /// Starts a play request. Any existing session is stopped and cleaned up
     /// first, so only one PlayerModel, audio session and PiP owner can exist.
     func play(itemId: String, client: MarinerClient, downloadID: String? = nil) {
-        let replacing = isActive || request != nil
+        let replacing = isActive || request != nil || loadTask != nil
         loadTask?.cancel()
         loadTask = nil
         generation += 1
+        let previousModel = model
+        let previousAccount = accountNamespace
+        let previousRequestItemId = request?.itemId
+        let previousActiveItemId = previousModel.itemId.isEmpty
+            ? previousRequestItemId
+            : previousModel.itemId
         if replacing {
             pip.stop()
-            let previous = model
-            _ = previous.tearDown()
         }
         let next = Request(itemId: itemId, downloadID: downloadID)
-        let nextModel = PlayerModel()
+        let nextModel = makeModel()
         request = next
         presentation = .full
         model = nextModel
+        accountNamespace = client.cacheNamespace
+        if replacing {
+            finish(
+                previousModel,
+                account: previousAccount,
+                itemId: previousActiveItemId,
+                postHomeRefresh: true
+            )
+        }
+        let barrier = pendingTeardowns[
+            TeardownKey(account: client.cacheNamespace, itemId: itemId)
+        ]
         let revision = generation
         loadTask = Task { [weak self] in
-            guard let self else { return }
-            await self.load(next, client: client, model: nextModel, revision: revision)
+            guard let self, !Task.isCancelled else { return }
+            await self.load(
+                next,
+                client: client,
+                model: nextModel,
+                revision: revision,
+                progressBarrier: barrier
+            )
         }
     }
 
@@ -81,8 +118,9 @@ final class PlayerSession {
         model.setNextUpSuspended(false)
     }
 
-    /// Ends playback from the user-facing Close/End actions, saves the final
-    /// position and posts the Home feed refresh once per ended session.
+    /// Ends playback from the user-facing Close/End actions. UI dismissal is
+    /// immediate; the final progress save and HLS release continue in the
+    /// background and one account-scoped Home refresh posts after they drain.
     func close() {
         guard isActive || request != nil || loadTask != nil else { return }
         stopCurrentSession(postHomeRefresh: true)
@@ -91,6 +129,7 @@ final class PlayerSession {
     /// Stops and clears the session when the signed-in shell disappears, signs
     /// out, switches accounts or its authorization expires.
     func tearDown() {
+        refreshEpoch &+= 1
         guard isActive || request != nil || loadTask != nil else { return }
         stopCurrentSession(postHomeRefresh: false)
     }
@@ -101,12 +140,82 @@ final class PlayerSession {
         generation += 1
         pip.stop()
         let previous = model
+        let account = accountNamespace
+        let requestItemId = request?.itemId
+        let itemId = previous.itemId.isEmpty ? requestItemId : previous.itemId
         request = nil
         presentation = .hidden
-        _ = previous.tearDown()
-        model = PlayerModel()
-        if postHomeRefresh {
-            NotificationCenter.default.post(name: .homeFeedDidChange, object: nil)
+        accountNamespace = nil
+        model = makeModel()
+        finish(
+            previous,
+            account: account,
+            itemId: itemId,
+            postHomeRefresh: postHomeRefresh
+        )
+    }
+
+    private func finish(
+        _ model: PlayerModel,
+        account: UUID?,
+        itemId: String?,
+        postHomeRefresh: Bool
+    ) {
+        let shouldRefresh = postHomeRefresh && model.usedOnlineService
+        let key = account.flatMap { account in
+            itemId.map { TeardownKey(account: account, itemId: $0) }
+        }
+        let previousBarrier = key.flatMap { pendingTeardowns[$0] }
+        let modelTeardown = model.tearDown()
+        let completion = chain(previousBarrier, modelTeardown)
+        if let key {
+            if let completion {
+                let token = UUID()
+                pendingTeardowns[key] = completion
+                pendingTeardownTokens[key] = token
+                Task { @MainActor [weak self] in
+                    await completion.value
+                    guard let self, self.pendingTeardownTokens[key] == token else {
+                        return
+                    }
+                    self.pendingTeardowns[key] = nil
+                    self.pendingTeardownTokens[key] = nil
+                }
+            } else {
+                pendingTeardowns[key] = nil
+                pendingTeardownTokens[key] = nil
+            }
+        }
+        guard shouldRefresh, let account else { return }
+        let scope = account.uuidString
+        let epoch = refreshEpoch
+        guard let completion else {
+            NotificationCenter.default.post(name: .homeFeedDidChange, object: scope)
+            return
+        }
+        Task { @MainActor [weak self] in
+            await completion.value
+            guard let self, self.refreshEpoch == epoch else { return }
+            NotificationCenter.default.post(name: .homeFeedDidChange, object: scope)
+        }
+    }
+
+    private func chain(
+        _ first: Task<Void, Never>?,
+        _ second: Task<Void, Never>?
+    ) -> Task<Void, Never>? {
+        switch (first, second) {
+        case let (first?, second?):
+            return Task { @MainActor in
+                await first.value
+                await second.value
+            }
+        case let (first?, nil):
+            return first
+        case let (nil, second?):
+            return second
+        case (nil, nil):
+            return nil
         }
     }
 
@@ -114,7 +223,8 @@ final class PlayerSession {
         _ request: Request,
         client: MarinerClient,
         model: PlayerModel,
-        revision: Int
+        revision: Int,
+        progressBarrier: Task<Void, Never>?
     ) async {
         await downloads.restoreLocalCopies()
         guard !Task.isCancelled, isCurrent(revision), !downloads.isInvalidated else { return }
@@ -143,6 +253,8 @@ final class PlayerSession {
                 resumeStore: downloads
             )
         } else {
+            await progressBarrier?.value
+            guard !Task.isCancelled, isCurrent(revision), !downloads.isInvalidated else { return }
             await model.load(itemId: request.itemId, client: client)
         }
     }

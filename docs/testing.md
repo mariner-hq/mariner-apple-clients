@@ -474,6 +474,9 @@ Testing with warnings treated as failures. Hosted coverage includes:
   layout, Port Light loading labels and fullscreen hide/double-click behavior;
   iOS `PlayerPolishTests` cover shared chrome visibility, solo/party volume,
   keyboard routing, compact layouts, loading and captures.
+  `PlayerSessionLifecycleTests` blocks final writes to verify immediate
+  dismissal, account-scoped Home refresh, repeated close, offline isolation
+  and same-episode resume ordering after Next Up.
   `MiniPlayerTests` and `MiniPlayerRenderingTests` cover the shell-owned iOS
   session, route-launcher pop, minimize/expand continuity, offline isolation,
   Next Up suspension, PiP handling and hosted English/Arabic/compact captures;

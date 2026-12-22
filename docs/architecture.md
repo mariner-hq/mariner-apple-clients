@@ -517,8 +517,13 @@ tab bar. `PlayerRouteLauncher` starts the session from the existing
 `AppRoute.player`/`offlinePlayer` destinations and pops the placeholder route.
 Minimizing suspends Next Up so an offer cannot swap the item behind the
 viewer; expanding resumes the same session at its current position. Closing,
-sign-out, session replacement and auth expiry tear down the one session. The
-`MacPlayerSession` counterpart owns the equivalent model, controller and PiP
+sign-out, session replacement and auth expiry tear down the one session.
+Closing hides the player immediately. After final progress and HLS cleanup
+finish, an online session requests one Home refresh for its account. Reopening
+the same title online waits for that account's pending cleanup, using the
+active episode after Next Up. Other titles and offline playback do not wait.
+
+`MacPlayerSession` owns the equivalent model, controller and PiP
 state for the library window, exposing a compact in-window `MacMiniPlayerView`
 bar while minimized and preserving the native window controller across
 transitions. Playback starts in one of two modes, decided by pure, tested

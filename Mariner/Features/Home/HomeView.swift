@@ -1,6 +1,16 @@
 import MarinerKit
 import SwiftUI
 
+/// Player-triggered Home refreshes carry the originating account namespace so
+/// a late completion cannot refresh a different signed-in account. Generic
+/// mutations such as favorites post without an object and stay unscoped.
+enum HomeFeedRefreshScope {
+    static func matches(_ object: Any?, client: MarinerClient) -> Bool {
+        guard let scope = object as? String else { return object == nil }
+        return scope == client.cacheNamespace.uuidString
+    }
+}
+
 struct HomeView: View {
     @MarinerStrings private var strings
     let store: HomeStore
@@ -60,7 +70,10 @@ struct HomeView: View {
             .task {
                 await store.load(client: client)
             }
-            .onReceive(NotificationCenter.default.publisher(for: .homeFeedDidChange)) { _ in
+            .onReceive(NotificationCenter.default.publisher(for: .homeFeedDidChange)) { notification in
+                guard session.isCurrent(client),
+                      HomeFeedRefreshScope.matches(notification.object, client: client)
+                else { return }
                 Task { await store.refresh(client: client) }
             }
             .onAppear { isVisible = true }

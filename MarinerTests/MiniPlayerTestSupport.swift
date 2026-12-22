@@ -142,3 +142,327 @@ final class MiniPlayerUnexpectedRequestURLProtocol: URLProtocol {
 
     override func stopLoading() {}
 }
+
+final class MiniPlayerStubURLProtocol: URLProtocol {
+    struct Stub: Sendable {
+        let status: Int
+        let headers: [String: String]
+        let body: Data
+
+        init(
+            status: Int = 200,
+            headers: [String: String] = ["Content-Type": "application/json"],
+            body: Data = Data()
+        ) {
+            self.status = status
+            self.headers = headers
+            self.body = body
+        }
+
+        init(
+            status: Int = 200,
+            headers: [String: String] = ["Content-Type": "application/json"],
+            json: String
+        ) {
+            self.init(status: status, headers: headers, body: Data(json.utf8))
+        }
+    }
+
+    typealias Handler = @Sendable (URLRequest) throws -> Stub
+
+    private final class Registry: @unchecked Sendable {
+        private let lock = NSLock()
+        private var handler: Handler?
+
+        func set(_ handler: Handler?) {
+            lock.withLock { self.handler = handler }
+        }
+
+        func current() -> Handler? {
+            lock.withLock { handler }
+        }
+    }
+
+    private static let registry = Registry()
+
+    static func setHandler(_ handler: Handler?) {
+        registry.set(handler)
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        guard let handler = Self.registry.current() else {
+            client?.urlProtocol(self, didFailWithError: URLError(.unsupportedURL))
+            return
+        }
+        do {
+            let stub = try handler(request)
+            guard let url = request.url,
+                  let response = HTTPURLResponse(
+                      url: url,
+                      statusCode: stub.status,
+                      httpVersion: "HTTP/1.1",
+                      headerFields: stub.headers
+                  )
+            else {
+                client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
+                return
+            }
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            if !stub.body.isEmpty {
+                client?.urlProtocol(self, didLoad: stub.body)
+            }
+            client?.urlProtocolDidFinishLoading(self)
+        } catch {
+            client?.urlProtocol(self, didFailWithError: error)
+        }
+    }
+
+    override func stopLoading() {}
+}
+
+final class MiniPlayerRequestLog: @unchecked Sendable {
+    private let lock = NSLock()
+    private var storage: [URLRequest] = []
+
+    var requests: [URLRequest] {
+        lock.withLock { storage }
+    }
+
+    func append(_ request: URLRequest) {
+        lock.withLock { storage.append(request) }
+    }
+
+    func count(path: String, method: String? = nil) -> Int {
+        requests.filter { request in
+            request.url?.path == path && (method == nil || request.httpMethod == method)
+        }.count
+    }
+}
+
+final class MiniPlayerSavedStateCursor: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: Double?
+
+    init(_ value: Double? = nil) {
+        self.value = value
+    }
+
+    func set(_ position: Double) {
+        lock.withLock { value = position }
+    }
+
+    func position() -> Double? {
+        lock.withLock { value }
+    }
+}
+
+final class MiniPlayerHomeRefreshRecorder: @unchecked Sendable {
+    private let lock = NSLock()
+    private var scopes: [String?] = []
+
+    func record(_ notification: Notification) {
+        lock.withLock { scopes.append(notification.object as? String) }
+    }
+
+    var count: Int {
+        lock.withLock { scopes.count }
+    }
+
+    var objects: [String?] {
+        lock.withLock { scopes }
+    }
+}
+
+@MainActor
+final class MiniPlayerSuspension {
+    private var released = false
+    private var entered = false
+    private var waiter: CheckedContinuation<Void, Never>?
+    private var enteredWaiter: CheckedContinuation<Void, Never>?
+
+    func suspend() async {
+        entered = true
+        enteredWaiter?.resume()
+        enteredWaiter = nil
+        if released { return }
+        await withCheckedContinuation { continuation in
+            if released {
+                continuation.resume()
+            } else {
+                waiter = continuation
+            }
+        }
+    }
+
+    func waitUntilSuspended() async {
+        if entered { return }
+        await withCheckedContinuation { continuation in
+            if entered {
+                continuation.resume()
+            } else {
+                enteredWaiter = continuation
+            }
+        }
+    }
+
+    func release() {
+        released = true
+        waiter?.resume()
+        waiter = nil
+    }
+}
+
+@MainActor
+final class MiniPlayerFakePlayer: PlaybackPlayer {
+    var eventHandler: (@MainActor (PlaybackPlayerEvent) -> Void)?
+    var currentTimeSeconds: Double = 0
+    var itemDurationSeconds: Double = 0
+    var hasItem = false
+    var isExternalPlaybackAllowed = false
+    var supportsPlaybackRate = true
+    var supportsPlaybackQualityPreference = false
+    var supportsAudioTrackSelection = false
+    var installed: [(url: URL, headers: [String: String])] = []
+    var clearCalls = 0
+    var playCalls = 0
+    var pauseCalls = 0
+    var seekCalls: [Double] = []
+    var seekNowCalls: [Double] = []
+    var assetDuration: Double?
+
+    func install(url: URL, headers: [String: String]) {
+        hasItem = true
+        installed.append((url, headers))
+    }
+
+    func clearItem() {
+        hasItem = false
+        clearCalls += 1
+    }
+
+    func play() { playCalls += 1 }
+
+    func pause() { pauseCalls += 1 }
+
+    func seek(toSeconds seconds: Double) async {
+        seekCalls.append(seconds)
+        currentTimeSeconds = seconds
+    }
+
+    func seekNow(toSeconds seconds: Double) {
+        seekNowCalls.append(seconds)
+        currentTimeSeconds = seconds
+    }
+
+    func setVolume(_ volume: Float) {}
+    func setPlaybackRate(_ rate: Double) {}
+    func applyPlaybackQualityPreference(_ cap: PlaybackQualityCap?) {}
+
+    func loadAudioOptions() async -> PlaybackAudioSelection? { nil }
+
+    func selectAudioOption(_ id: String) -> PlaybackAudioApplyOutcome { .unavailable }
+
+    func assetDurationSeconds(for url: URL) async -> Double? { assetDuration }
+}
+
+@MainActor
+final class MiniPlayerFakeService: PlaybackService {
+    var streamURLResult: URL?
+    var headers: [String: String] = [:]
+    var hlsSession: HlsSession?
+    var startCalls: [(itemId: String, startSeconds: Double, clientSessionId: String, subtitleTrackId: String?)] = []
+    var waitPaths: [String] = []
+    var endCalls: [(sessionId: String, clientSessionId: String)] = []
+    var savedStates: [(itemId: String, position: Double, duration: Double)] = []
+    var saveError: Error?
+    var endError: Error?
+    var saveSuspension: MiniPlayerSuspension?
+    var endSuspension: MiniPlayerSuspension?
+    var onSave: ((String, Double) -> Void)?
+    var resolvedBaseURL = URL(string: "http://mariner.test:7797")!
+
+    func streamURL(itemId: String) -> URL? { streamURLResult }
+
+    func startHlsSession(
+        itemId: String,
+        startSeconds: Double,
+        clientSessionId: String
+    ) async throws -> HlsSession {
+        try await startHlsSession(
+            itemId: itemId,
+            startSeconds: startSeconds,
+            clientSessionId: clientSessionId,
+            subtitleTrackId: nil
+        )
+    }
+
+    func startHlsSession(
+        itemId: String,
+        startSeconds: Double,
+        clientSessionId: String,
+        subtitleTrackId: String?
+    ) async throws -> HlsSession {
+        startCalls.append((itemId, startSeconds, clientSessionId, subtitleTrackId))
+        guard let hlsSession else { throw MarinerError.invalidResponse }
+        return hlsSession
+    }
+
+    func waitForPlaylist(path: String) async throws {
+        waitPaths.append(path)
+    }
+
+    func resolvedURL(forPath path: String) -> URL? {
+        URL(string: path, relativeTo: resolvedBaseURL)?.absoluteURL
+    }
+
+    func mediaRequestHeaders() -> [String: String] { headers }
+
+    func endHlsSession(sessionId: String, clientSessionId: String) async throws {
+        endCalls.append((sessionId, clientSessionId))
+        await endSuspension?.suspend()
+        if let endError { throw endError }
+    }
+
+    func savePlaybackState(
+        itemId: String,
+        position: Double,
+        duration: Double
+    ) async throws {
+        savedStates.append((itemId, position, duration))
+        await saveSuspension?.suspend()
+        if let saveError { throw saveError }
+        onSave?(itemId, position)
+    }
+}
+
+extension MiniPlayerTestSupport {
+    nonisolated static func onlineItemJSON(id: String) -> String {
+        let title = id == "m1" ? "Arrival" : id
+        return #"{"id":"\#(id)","library_id":"movies","title":"\#(title)","duration_seconds":600,"favorited":false}"#
+    }
+
+    nonisolated static let onlineTechnicalJSON = #"{"probe_state":"ok","audio_tracks":[],"summary":{"container":"mp4","video_codec":"h264","audio_codec":"aac","duration_seconds":600}}"#
+    nonisolated static let onlineHLSTechnicalJSON = #"{"probe_state":"ok","audio_tracks":[],"summary":{"container":"mkv","video_codec":"h264","audio_codec":"aac","duration_seconds":600}}"#
+    nonisolated static let onlinePreferencesJSON = #"{"preferences":[]}"#
+
+    nonisolated static func playbackStateJSON(itemId: String, position: Double) -> String {
+        #"{"media_item_id":"\#(itemId)","position_seconds":\#(position),"duration_seconds":600,"completed":false,"updated_at":1}"#
+    }
+
+    static func makeStubSession(handler: @escaping MiniPlayerStubURLProtocol.Handler) -> URLSession {
+        MiniPlayerStubURLProtocol.setHandler(handler)
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MiniPlayerStubURLProtocol.self]
+        configuration.httpCookieStorage = nil
+        configuration.httpShouldSetCookies = false
+        return URLSession(configuration: configuration)
+    }
+
+    static func clearStubHandler() {
+        MiniPlayerStubURLProtocol.setHandler(nil)
+    }
+}

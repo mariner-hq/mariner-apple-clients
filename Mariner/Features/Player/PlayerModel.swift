@@ -53,30 +53,17 @@ final class PlayerModel {
     private(set) var didFinish = false
     private(set) var unavailableMessage: String?
 
-    var subtitleTracks: [SubtitleTrack] { subtitleSession.tracks }
-    var selectedSubtitleId: String? { subtitleSession.selectedSubtitleId }
-    var activeSubtitleText: String? { subtitleSession.activeSubtitleText }
-    var showsForcedWhileOff: Bool { subtitleSession.showsForcedTrackWhileOff }
-    var subtitleDiscoveryState: SubtitleDiscoveryState { subtitleSession.discoveryState }
-    var subtitleCueLoadState: SubtitleCueLoadState { subtitleSession.cueLoadState }
-    var subtitleSyncOffset: Double { subtitleSession.syncOffset }
-    var subtitleStyle: SubtitleStyle { subtitleSession.style }
-    var subtitleState: SubtitleState { SubtitleState(itemID: itemId, generation: loadGeneration) }
-    var audioOptions: [PlaybackAudioOption] { engine.audioOptions }
-    var selectedAudioOptionID: String? { engine.selectedAudioOptionID }
-    var supportsAudioTrackSelection: Bool { engine.supportsAudioTrackSelection }
-    var audioSelectionApplyFailed: Bool { engine.audioSelectionApplyFailed }
-    var audioState: PlaybackAudioState { engine.audioState }
-
     @ObservationIgnored let engine: PlaybackEngine
-    @ObservationIgnored private let playbackPlayer: AVPlaybackPlayer
+    @ObservationIgnored private let playbackPlayer: any PlaybackPlayer
+    @ObservationIgnored let avPlayer: AVPlayer
+    @ObservationIgnored private let serviceOverride: (any PlaybackService)?
     @ObservationIgnored let subtitleSession: PlayerSubtitleSession
     @ObservationIgnored let burnInController: SubtitleBurnInController
     @ObservationIgnored var client: MarinerClient?
     @ObservationIgnored var itemId = ""
     @ObservationIgnored var loadGeneration = 0
     @ObservationIgnored private var extrasTask: Task<Void, Never>?
-    @ObservationIgnored let systemIntegration = PlayerSystemIntegration()
+    @ObservationIgnored let systemIntegration: PlayerSystemIntegration?
     @ObservationIgnored private let extrasPoller = PlayerExtrasPoller()
     @ObservationIgnored private(set) var settings = PlaybackPreferences()
     @ObservationIgnored var primaryAudioLanguage: String?
@@ -89,6 +76,9 @@ final class PlayerModel {
     }
 
     @ObservationIgnored private var offlineContext: OfflineContext?
+    /// True once the current load entered the online path; offline playback
+    /// keeps it false so end-of-session refresh stays offline.
+    private(set) var usedOnlineService = false
     var isOfflinePlayback: Bool { offlineContext != nil || unavailableMessage != nil }
     @ObservationIgnored var lastSubtitleAudioLanguage: String?
     @ObservationIgnored var hasPublishedSubtitleAudioLanguage = false
@@ -97,8 +87,6 @@ final class PlayerModel {
     @ObservationIgnored private var pendingStartPlan: PlaybackPlan?
     @ObservationIgnored private var pendingStartClient: MarinerClient?
     @ObservationIgnored private var pendingStartDuration: Double = 0
-
-    var avPlayer: AVPlayer { playbackPlayer.avPlayer }
 
     var phase: Phase {
         if let unavailableMessage { return .unavailable(unavailableMessage) }
@@ -150,8 +138,22 @@ final class PlayerModel {
         }
     }
 
-    init() {
+    convenience init() {
         let player = AVPlaybackPlayer(includesFailureDetails: false)
+        self.init(
+            player: player,
+            serviceOverride: nil,
+            systemIntegration: PlayerSystemIntegration(),
+            avPlayer: player.avPlayer
+        )
+    }
+
+    init(
+        player: any PlaybackPlayer,
+        serviceOverride: (any PlaybackService)? = nil,
+        systemIntegration: PlayerSystemIntegration? = nil,
+        avPlayer: AVPlayer? = nil
+    ) {
         let engine = PlaybackEngine(
             player: player,
             service: nil,
@@ -160,6 +162,9 @@ final class PlayerModel {
         )
         let subtitles = PlayerSubtitleSession()
         playbackPlayer = player
+        self.serviceOverride = serviceOverride
+        self.systemIntegration = systemIntegration
+        self.avPlayer = avPlayer ?? (player as? AVPlaybackPlayer)?.avPlayer ?? AVPlayer()
         self.engine = engine
         subtitleSession = subtitles
         burnInController = SubtitleBurnInController(engine: engine, session: subtitles)
@@ -181,7 +186,8 @@ final class PlayerModel {
 
     func load(itemId: String, client: MarinerClient) async {
         guard let generation = await prepare(itemId: itemId) else { return }
-        engine.configure(service: ClientPlaybackService(client: client))
+        usedOnlineService = true
+        engine.configure(service: serviceOverride ?? ClientPlaybackService(client: client))
         self.client = client
 
         do {
@@ -245,7 +251,7 @@ final class PlayerModel {
     }
 
     private func prepare(itemId: String) async -> Int? {
-        guard !Task.isCancelled else { return nil }
+        guard !Task.isCancelled, !engine.isTornDown else { return nil }
         loadGeneration += 1
         let generation = loadGeneration
         cancelExtras()
@@ -255,7 +261,7 @@ final class PlayerModel {
         primaryAudioLanguage = nil
         lastSubtitleAudioLanguage = nil
         hasPublishedSubtitleAudioLanguage = false
-        systemIntegration.stop()
+        systemIntegration?.stop()
         item = nil
         plan = nil
         markers = nil
@@ -431,6 +437,7 @@ final class PlayerModel {
         resumeStore: DownloadsStore? = nil
     ) async {
         guard await prepare(itemId: item.id) != nil else { return }
+        usedOnlineService = false
         settings = PlaybackPreferences()
         volumePercent = Double(settings.defaultVolume)
         applyVolume()
@@ -515,7 +522,8 @@ final class PlayerModel {
         lastSubtitleAudioLanguage = nil
         hasPublishedSubtitleAudioLanguage = false
         _ = engine.tearDown()
-        systemIntegration.stop()
+        usedOnlineService = false
+        systemIntegration?.stop()
         engine.clearService()
         client = nil
         item = nil
@@ -549,7 +557,13 @@ final class PlayerModel {
         lastSubtitleAudioLanguage = nil
         hasPublishedSubtitleAudioLanguage = false
         let task = engine.tearDown()
-        systemIntegration.stop()
+        engine.clearService()
+        client = nil
+        offlineContext = nil
+        pendingStartPlan = nil
+        pendingStartClient = nil
+        pendingStartDuration = 0
+        systemIntegration?.stop()
         return task
     }
 
