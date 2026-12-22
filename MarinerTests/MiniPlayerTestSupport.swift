@@ -34,7 +34,8 @@ enum MiniPlayerTestSupport {
     }
 
     static func makeStoredCopies(
-        _ copies: [(itemId: String, downloadID: String, title: String, payload: Data)]
+        _ copies: [(itemId: String, downloadID: String, title: String, payload: Data)],
+        playbackProbe: DownloadsStore.PlaybackProbe? = nil
     ) async throws -> (store: DownloadsStore, root: URL) {
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
@@ -59,7 +60,11 @@ enum MiniPlayerTestSupport {
             try JSONEncoder().encode(DiskRecord(item: download, bytes: copy.payload.count))
                 .write(to: folder.appendingPathComponent("\(diskName).json"))
         }
-        let store = DownloadsStore(directory: root, userID: "u1", playbackProbe: { _ in true })
+        let store = DownloadsStore(
+            directory: root,
+            userID: "u1",
+            playbackProbe: playbackProbe ?? { _ in true }
+        )
         await store.restoreLocalCopies()
         return (store, root)
     }

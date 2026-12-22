@@ -996,9 +996,14 @@ final class SessionUITests: XCTestCase {
         let arabicPlay = app.buttons.matching(
             NSPredicate(format: "label CONTAINS 'Interstellar' AND label CONTAINS %@", "تشغيل")
         ).firstMatch
+        let arabicSaved = app.staticTexts["محفوظ على هذا الجهاز"]
+        reveal(arabicSaved, in: app, maxSwipes: 40)
+        requireElement(arabicSaved)
+        requireElement(app.staticTexts["جاهز على الخادم"])
+        capture("Downloads Arabic RTL Large Text")
         reveal(arabicPlay, in: app, maxSwipes: 40)
         requireElement(arabicPlay)
-        capture("Downloads Arabic RTL Large Text")
+        capture("Downloads Arabic RTL Actions")
         app.terminate()
         launchEnglish(app)
         let restoredMore = tabButtons(app)["More"].firstMatch
@@ -1134,7 +1139,7 @@ final class SessionUITests: XCTestCase {
         requireElement(text(containing: rejectedRequest, in: app))
         capture("Original Download Error")
         copyRecommended.tap()
-        let start = app.buttons["Start download"]
+        let start = app.buttons["Prepare copy"]
         requireElement(start)
         requireElement(app.staticTexts["Quality"])
         requireElement(app.staticTexts["Burn in subtitles"])
@@ -1146,11 +1151,24 @@ final class SessionUITests: XCTestCase {
         capture("Download Options Copy Details")
         reveal(start, in: app, maxSwipes: 12)
         start.tap()
-        requireElement(text(containing: "Download queued", in: app))
-        requireElement(text(containing: "Find it in Downloads.", in: app))
+        let queued = app.staticTexts["Queued on the server"]
+        requireElement(queued)
+        requireElement(app.staticTexts["When the copy is ready, open Downloads and choose Save to device."])
+        XCTAssertFalse(app.staticTexts["Saved on this device"].exists)
+        XCTAssertEqual(app.buttons.matching(identifier: "View downloads").count, 1)
+        XCTAssertEqual(app.buttons.matching(identifier: "Close").count, 1)
+        requireElement(closeOptions)
         capture("Download Queued")
-        app.buttons["Close"].firstMatch.tap()
-        XCTAssertTrue(text(containing: "Download queued", in: app).waitForNonExistence(timeout: 5))
+        app.buttons["View downloads"].tap()
+        requireElement(app.navigationBars["Downloads"])
+        requireElement(backToOptions)
+        waitUntil(10) { backToOptions.isHittable }
+        backToOptions.tap()
+        requireElement(closeOptions)
+        waitUntil(10) { closeOptions.isHittable }
+        closeOptions.tap()
+        XCTAssertTrue(app.navigationBars["Download this title"].waitForNonExistence(timeout: 5))
+        XCTAssertFalse(queued.exists)
         signOutAndVerify(app: app, context: context)
     }
 

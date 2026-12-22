@@ -2496,7 +2496,7 @@
               ],
               [
                 "start",
-                "Start download"
+                "Prepare copy"
               ],
               [
                 "cancel",
@@ -2552,7 +2552,19 @@
               ],
               [
                 "dialogBody",
-                "Save the file exactly as it is, or prepare a copy that plays anywhere."
+                "Save the original file or ask the server to prepare a copy."
+              ],
+              [
+                "saveWhenReady",
+                "When the copy is ready, open Downloads and choose Save to device."
+              ],
+              [
+                "saveReadyCopy",
+                "Open Downloads and choose Save to device to watch offline."
+              ],
+              [
+                "retryPreparation",
+                "To try again, open Downloads and choose Retry."
               ],
               [
                 "downloadCopy",
@@ -2596,7 +2608,7 @@
               ],
               [
                 "codecH264",
-                "H.264: plays everywhere"
+                "H.264: widely supported"
               ],
               [
                 "codecOtherFormat",
@@ -2628,7 +2640,7 @@
               ],
               [
                 "starting",
-                "Queuing..."
+                "Requesting copy..."
               ],
               [
                 "complete",
@@ -2636,7 +2648,7 @@
               ],
               [
                 "failed",
-                "Couldn't start the download."
+                "Couldn't request a copy."
               ],
               [
                 "actionFailed",
@@ -6875,7 +6887,7 @@
               ],
               [
                 "start",
-                "Lancer le téléchargement"
+                "Préparer une copie"
               ],
               [
                 "cancel",
@@ -6931,7 +6943,19 @@
               ],
               [
                 "dialogBody",
-                "Enregistrez le fichier tel quel ou préparez une copie lisible partout."
+                "Enregistrez le fichier original ou demandez au serveur de préparer une copie."
+              ],
+              [
+                "saveWhenReady",
+                "Une fois la copie prête, ouvrez Téléchargements et choisissez Enregistrer sur l'appareil."
+              ],
+              [
+                "saveReadyCopy",
+                "Pour regarder hors ligne, ouvrez Téléchargements et choisissez Enregistrer sur l'appareil."
+              ],
+              [
+                "retryPreparation",
+                "Ouvrez Téléchargements et choisissez Réessayer pour relancer la préparation."
               ],
               [
                 "downloadCopy",
@@ -6975,7 +6999,7 @@
               ],
               [
                 "codecH264",
-                "H.264 : lisible partout"
+                "H.264 : largement pris en charge"
               ],
               [
                 "codecOtherFormat",
@@ -7007,7 +7031,7 @@
               ],
               [
                 "starting",
-                "Mise en file..."
+                "Demande de copie..."
               ],
               [
                 "complete",
@@ -7015,7 +7039,7 @@
               ],
               [
                 "failed",
-                "Impossible de démarrer le téléchargement."
+                "Impossible de demander une copie."
               ],
               [
                 "actionFailed",
@@ -11254,7 +11278,7 @@
               ],
               [
                 "start",
-                "Download starten"
+                "Kopie vorbereiten"
               ],
               [
                 "cancel",
@@ -11310,7 +11334,19 @@
               ],
               [
                 "dialogBody",
-                "Speichere die Datei unverändert oder bereite eine überall abspielbare Kopie vor."
+                "Speichere die Originaldatei oder lass den Server eine Kopie vorbereiten."
+              ],
+              [
+                "saveWhenReady",
+                "Wenn die Kopie bereit ist, öffne Downloads und wähle „Auf Gerät speichern“."
+              ],
+              [
+                "saveReadyCopy",
+                "Öffne Downloads und wähle „Auf Gerät speichern“, um die Kopie offline anzusehen."
+              ],
+              [
+                "retryPreparation",
+                "Öffne Downloads und wähle „Erneut versuchen“, um die Vorbereitung neu zu starten."
               ],
               [
                 "downloadCopy",
@@ -11354,7 +11390,7 @@
               ],
               [
                 "codecH264",
-                "H.264: überall abspielbar"
+                "H.264: weit verbreitet"
               ],
               [
                 "codecOtherFormat",
@@ -11386,7 +11422,7 @@
               ],
               [
                 "starting",
-                "Wird eingereiht..."
+                "Kopie wird angefordert..."
               ],
               [
                 "complete",
@@ -11394,7 +11430,7 @@
               ],
               [
                 "failed",
-                "Der Download konnte nicht gestartet werden."
+                "Die Kopie konnte nicht angefordert werden."
               ],
               [
                 "actionFailed",
@@ -15633,7 +15669,7 @@
               ],
               [
                 "start",
-                "بدء التنزيل"
+                "تحضير نسخة"
               ],
               [
                 "cancel",
@@ -15689,7 +15725,19 @@
               ],
               [
                 "dialogBody",
-                "احفظ الملف كما هو، أو جهّز نسخة تعمل في أي مكان."
+                "احفظ الملف الأصلي أو اطلب من الخادم تحضير نسخة."
+              ],
+              [
+                "saveWhenReady",
+                "عندما تصبح النسخة جاهزة، افتح «التنزيلات» واختر «حفظ على الجهاز»."
+              ],
+              [
+                "saveReadyCopy",
+                "للمشاهدة دون اتصال، افتح «التنزيلات» واختر «حفظ على الجهاز»."
+              ],
+              [
+                "retryPreparation",
+                "لتحضير النسخة من جديد، افتح «التنزيلات» واختر «إعادة المحاولة»."
               ],
               [
                 "downloadCopy",
@@ -15733,7 +15781,7 @@
               ],
               [
                 "codecH264",
-                "H.264: يعمل في كل مكان"
+                "H.264: مدعوم على نطاق واسع"
               ],
               [
                 "codecOtherFormat",
@@ -15765,7 +15813,7 @@
               ],
               [
                 "starting",
-                "جارٍ وضع الطلب في قائمة الانتظار..."
+                "جارٍ طلب نسخة..."
               ],
               [
                 "complete",
@@ -15773,7 +15821,7 @@
               ],
               [
                 "failed",
-                "تعذّر بدء التنزيل."
+                "تعذّر طلب نسخة."
               ],
               [
                 "actionFailed",
@@ -20012,7 +20060,7 @@
               ],
               [
                 "start",
-                "Iniciar descarga"
+                "Preparar copia"
               ],
               [
                 "cancel",
@@ -20068,7 +20116,19 @@
               ],
               [
                 "dialogBody",
-                "Guarda el archivo tal como está o prepara una copia que se reproduzca en cualquier lugar."
+                "Guarda el archivo original o pide al servidor que prepare una copia."
+              ],
+              [
+                "saveWhenReady",
+                "Cuando la copia esté lista, abre Descargas y elige Guardar en el dispositivo."
+              ],
+              [
+                "saveReadyCopy",
+                "Para ver sin conexión, abre Descargas y elige Guardar en el dispositivo."
+              ],
+              [
+                "retryPreparation",
+                "Para volver a preparar la copia, abre Descargas y elige Reintentar."
               ],
               [
                 "downloadCopy",
@@ -20112,7 +20172,7 @@
               ],
               [
                 "codecH264",
-                "H.264: se reproduce en todas partes"
+                "H.264: amplia compatibilidad"
               ],
               [
                 "codecOtherFormat",
@@ -20144,7 +20204,7 @@
               ],
               [
                 "starting",
-                "En cola..."
+                "Solicitando copia..."
               ],
               [
                 "complete",
@@ -20152,7 +20212,7 @@
               ],
               [
                 "failed",
-                "No se pudo iniciar la descarga."
+                "No se pudo solicitar la copia."
               ],
               [
                 "actionFailed",
@@ -24391,7 +24451,7 @@
               ],
               [
                 "start",
-                "Iniciar download"
+                "Preparar cópia"
               ],
               [
                 "cancel",
@@ -24447,7 +24507,19 @@
               ],
               [
                 "dialogBody",
-                "Salve o arquivo como está ou prepare uma cópia que reproduza em qualquer lugar."
+                "Salve o arquivo original ou peça ao servidor para preparar uma cópia."
+              ],
+              [
+                "saveWhenReady",
+                "Quando a cópia estiver pronta, abra Downloads e escolha Salvar no dispositivo."
+              ],
+              [
+                "saveReadyCopy",
+                "Para assistir offline, abra Downloads e escolha Salvar no dispositivo."
+              ],
+              [
+                "retryPreparation",
+                "Para preparar a cópia de novo, abra Downloads e escolha Tentar novamente."
               ],
               [
                 "downloadCopy",
@@ -24491,7 +24563,7 @@
               ],
               [
                 "codecH264",
-                "H.264: reproduz em qualquer lugar"
+                "H.264: ampla compatibilidade"
               ],
               [
                 "codecOtherFormat",
@@ -24523,7 +24595,7 @@
               ],
               [
                 "starting",
-                "Na fila..."
+                "Solicitando cópia..."
               ],
               [
                 "complete",
@@ -24531,7 +24603,7 @@
               ],
               [
                 "failed",
-                "Não foi possível iniciar o download."
+                "Não foi possível solicitar a cópia."
               ],
               [
                 "actionFailed",

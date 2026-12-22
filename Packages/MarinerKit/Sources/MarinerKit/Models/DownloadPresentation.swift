@@ -75,6 +75,28 @@ public enum DownloadServerPhase: Sendable, Equatable {
     case failed
     case cancelled
 
+    public init?(status: String) {
+        switch status {
+        case "queued": self = .queued
+        case "waiting": self = .waitingForPlayback
+        case "preparing": self = .preparing
+        case "ready": self = .ready
+        case "failed": self = .failed
+        case "cancelled": self = .cancelled
+        default: return nil
+        }
+    }
+
+    /// For clients where the viewer starts the device transfer explicitly.
+    public func manualSaveGuidance(strings: AppStrings) -> String {
+        switch self {
+        case .queued, .waitingForPlayback, .preparing: strings.downloads.saveWhenReady
+        case .ready: strings.downloads.saveReadyCopy
+        case .failed, .cancelled: strings.downloads.retryPreparation
+        case .original: strings.downloads.findInDownloads
+        }
+    }
+
     public func statusText(strings: AppStrings) -> String {
         switch self {
         case .original: strings.downloads.original
@@ -142,33 +164,10 @@ public struct DownloadRowState: Sendable, Equatable {
         playbackValidation: DownloadPlaybackValidation = .notChecked
     ) {
         let saved = isSaved && hasLocalFile
-        if download.isOriginalLocalCopy {
-            server = .original
-            serverProgress = nil
-        } else {
-            switch download.status {
-            case "queued":
-                server = .queued
-                serverProgress = download.progress?.fraction
-            case "waiting":
-                server = .waitingForPlayback
-                serverProgress = nil
-            case "preparing":
-                server = .preparing
-                serverProgress = download.progress?.fraction
-            case "ready":
-                server = .ready
-                serverProgress = download.progress?.fraction
-            case "failed":
-                server = .failed
-                serverProgress = nil
-            case "cancelled":
-                server = .cancelled
-                serverProgress = nil
-            default:
-                server = .queued
-                serverProgress = download.progress?.fraction
-            }
+        server = download.isOriginalLocalCopy ? .original : DownloadServerPhase(status: download.status) ?? .queued
+        switch server {
+        case .queued, .preparing, .ready: serverProgress = download.progress?.fraction
+        case .original, .waitingForPlayback, .failed, .cancelled: serverProgress = nil
         }
 
         if saved {

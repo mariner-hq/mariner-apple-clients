@@ -74,7 +74,12 @@ struct MainTabView: View {
         self.session = session
         self.downloads = downloads
         _partyDiscovery = State(initialValue: PartyDiscoveryStore(client: session.client))
-        _player = State(initialValue: PlayerSession(downloads: downloads))
+        _player = State(
+            initialValue: PlayerSession(
+                downloads: downloads,
+                currentViewer: session.client.cacheNamespace
+            )
+        )
     }
 
     private var navSet: MarinerNavSet {

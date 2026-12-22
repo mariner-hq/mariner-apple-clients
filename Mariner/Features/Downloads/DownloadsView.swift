@@ -1,6 +1,29 @@
 import MarinerKit
 import SwiftUI
 
+extension DownloadServerPhase {
+    var preparationSymbol: String {
+        switch self {
+        case .original: "doc.fill"
+        case .queued: "clock.fill"
+        case .waitingForPlayback: "pause.circle.fill"
+        case .preparing: "gearshape.2.fill"
+        case .ready: "arrow.down.circle.fill"
+        case .failed: "exclamationmark.triangle.fill"
+        case .cancelled: "xmark.circle.fill"
+        }
+    }
+
+    var preparationTint: Color {
+        switch self {
+        case .waitingForPlayback: MarinerPalette.warning
+        case .failed: MarinerPalette.error
+        case .cancelled: MarinerPalette.textMuted
+        default: MarinerPalette.textFoam
+        }
+    }
+}
+
 /// Lists server preparations and installed offline copies as two distinct
 /// stages, with real progress, cancel/retry controls, explicit original
 /// export, and offline playback only after local playability validation.
@@ -163,8 +186,9 @@ struct DownloadsView: View {
         }
     }
 
+    private var singleColumn: Bool { typeSize.isAccessibilitySize || sizeClass == .compact }
+
     private var downloadsGrid: some View {
-        let singleColumn = typeSize.isAccessibilitySize || sizeClass == .compact
         let columns: [GridItem] = singleColumn
             ? [GridItem(.flexible(), spacing: layout.density.rowSpacing)]
             : [GridItem(.adaptive(minimum: 340), spacing: layout.density.rowSpacing)]
@@ -189,7 +213,7 @@ struct DownloadsView: View {
             playbackValidation: store.playbackValidationState(for: download)
         )
         return VStack(alignment: .leading, spacing: MarinerSpacing.md) {
-            HStack(alignment: .top, spacing: MarinerSpacing.md) {
+            HStack(alignment: singleColumn ? .center : .top, spacing: MarinerSpacing.md) {
                 artworkTile(for: download, state: state)
                 VStack(alignment: .leading, spacing: MarinerSpacing.xs) {
                     Text(download.title)
@@ -197,14 +221,13 @@ struct DownloadsView: View {
                         .foregroundStyle(MarinerPalette.textFoam)
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
-                    Text(metadataText(download))
-                        .font(MarinerTypography.caption)
-                        .foregroundStyle(MarinerPalette.textMuted)
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                    serverStage(download: download, state: state)
-                    deviceStage(download: download, state: state)
+                    if !singleColumn {
+                        stagesAndMetadata(download, state: state)
+                    }
                 }
+            }
+            if singleColumn {
+                stagesAndMetadata(download, state: state)
             }
             actions(download: download, state: state, isDeleting: isDeleting, busy: busy)
         }
@@ -224,6 +247,18 @@ struct DownloadsView: View {
         .task(id: store.localCopyToken(for: download)) {
             await store.validatePlaybackIfNeeded(for: download)
         }
+    }
+
+    private func stagesAndMetadata(_ download: DownloadItem, state: DownloadRowState) -> some View {
+        VStack(alignment: .leading, spacing: MarinerSpacing.sm) {
+            serverStage(download: download, state: state)
+            deviceStage(download: download, state: state)
+            Text(metadataText(download))
+                .font(MarinerTypography.caption)
+                .foregroundStyle(MarinerPalette.textMuted)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func artworkTile(for download: DownloadItem, state: DownloadRowState) -> some View {
@@ -252,7 +287,7 @@ struct DownloadsView: View {
         }
         return ZStack(alignment: .bottomLeading) {
             MissingArtworkView()
-            Image(systemName: artworkSymbol(for: download, state: state))
+            Image(systemName: artworkSymbol(state: state))
                 .font(MarinerTypography.iconHeadline)
                 .foregroundStyle(tint)
                 .padding(MarinerSpacing.sm)
@@ -262,12 +297,12 @@ struct DownloadsView: View {
                 )
                 .padding(MarinerSpacing.xs)
         }
-        .frame(width: 72, height: 108)
+        .frame(width: singleColumn ? 52 : 72, height: singleColumn ? 78 : 108)
         .modifier(ArtworkFrame())
         .accessibilityHidden(true)
     }
 
-    private func artworkSymbol(for download: DownloadItem, state: DownloadRowState) -> String {
+    private func artworkSymbol(state: DownloadRowState) -> String {
         if state.canPlayOffline { return "checkmark.circle.fill" }
         switch state.device {
         case .saving: return "arrow.down.circle.fill"
@@ -280,16 +315,7 @@ struct DownloadsView: View {
             case .playable, .notChecked: return "checkmark.circle.fill"
             }
         case .notOnDevice:
-            if download.isOriginalLocalCopy { return "doc.fill" }
-            switch state.server {
-            case .queued: return "clock.fill"
-            case .waitingForPlayback: return "pause.circle.fill"
-            case .preparing: return "gearshape.2.fill"
-            case .ready: return "arrow.down.circle.fill"
-            case .failed: return "exclamationmark.triangle.fill"
-            case .cancelled: return "xmark.circle.fill"
-            case .original: return "doc.fill"
-            }
+            return state.server.preparationSymbol
         }
     }
 
@@ -310,13 +336,13 @@ struct DownloadsView: View {
                             .tint(MarinerPalette.accent)
                             .accessibilityLabel(strings.downloads.serverProgressLabel)
                     } else {
-                        Image(systemName: serverSymbol(for: state.server))
-                            .foregroundStyle(serverTint(for: state.server))
+                        Image(systemName: state.server.preparationSymbol)
+                            .foregroundStyle(state.server.preparationTint)
                             .accessibilityHidden(true)
                     }
                     Text(state.server.statusText(strings: strings))
                         .font(MarinerTypography.footnote)
-                        .foregroundStyle(serverTint(for: state.server))
+                        .foregroundStyle(state.server.preparationTint)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if let progress = state.serverProgress,
@@ -345,27 +371,6 @@ struct DownloadsView: View {
             Text(percentText(fraction))
                 .font(MarinerTypography.caption.monospacedDigit())
                 .foregroundStyle(MarinerPalette.textMuted)
-        }
-    }
-
-    private func serverSymbol(for phase: DownloadServerPhase) -> String {
-        switch phase {
-        case .original: "doc.fill"
-        case .queued: "clock.fill"
-        case .waitingForPlayback: "pause.circle.fill"
-        case .preparing: "gearshape.2.fill"
-        case .ready: "checkmark.circle.fill"
-        case .failed: "exclamationmark.triangle.fill"
-        case .cancelled: "xmark.circle.fill"
-        }
-    }
-
-    private func serverTint(for phase: DownloadServerPhase) -> Color {
-        switch phase {
-        case .waitingForPlayback: MarinerPalette.warning
-        case .failed: MarinerPalette.error
-        case .cancelled: MarinerPalette.textMuted
-        default: MarinerPalette.textFoam
         }
     }
 

@@ -21,6 +21,10 @@ extension EnvironmentValues {
 final class MacPartyRoute {
     private(set) var lobbyPartyId: String?
     private(set) var livePartyId: String?
+    /// Synchronous shell handoff invoked only when a real lobby-to-live
+    /// transition happens, before the live overlay can mount. Opening or
+    /// viewing a lobby never calls it.
+    @ObservationIgnored var onWillPresentLive: (@MainActor () -> Void)?
 
     var isPresentingLive: Bool { livePartyId != nil }
 
@@ -42,6 +46,8 @@ final class MacPartyRoute {
 
     func presentLive(_ id: String) {
         guard let id = id.trimmedNonEmpty, lobbyPartyId == id else { return }
+        guard livePartyId != id else { return }
+        onWillPresentLive?()
         livePartyId = id
     }
 

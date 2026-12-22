@@ -199,7 +199,10 @@ struct MacRootView: View {
             guard session.currentSession?.id == sessionID else { return }
             route.playOffline(itemId: itemId, downloadID: downloadID, sessionID: sessionID)
         }
-        return MacLibraryShell(session: active)
+        return MacLibraryShell(
+            session: active,
+            onWillPresentLive: { route.dismiss() }
+        )
             .id(active.id)
             .environment(\.macPlay, play)
             .environment(\.macPlayOffline, playOffline)

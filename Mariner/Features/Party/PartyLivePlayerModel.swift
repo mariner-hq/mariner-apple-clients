@@ -324,11 +324,30 @@ final class PartyLivePlayerModel {
 
     // MARK: - Teardown
 
-    func leaveAndTearDown() async {
+    /// Stops local playback immediately and returns at most one asynchronous
+    /// best-effort leave request for the originating room.
+    @discardableResult
+    func beginLeaveAndTearDown() -> Task<Void, Never>? {
         tearDown()
-        guard !leftParty else { return }
+        return beginLeaveAfterTearDown()
+    }
+
+    /// Starts the single asynchronous best-effort leave request after local
+    /// teardown has already stopped playback and released remote ownership.
+    @discardableResult
+    func beginLeaveAfterTearDown() -> Task<Void, Never>? {
+        guard !leftParty else { return nil }
         leftParty = true
-        try? await client.leaveParty(id: partyId)
+        let client = self.client
+        let partyId = self.partyId
+        return Task {
+            try? await client.leaveParty(id: partyId)
+        }
+    }
+
+    func leaveAndTearDown() async {
+        guard let leave = beginLeaveAndTearDown() else { return }
+        await leave.value
     }
 
     func tearDown() {

@@ -29,6 +29,9 @@ extension AppStrings {
         public let noOptions: String
         public let dialogTitle: String
         public let dialogBody: String
+        public let saveWhenReady: String
+        public let saveReadyCopy: String
+        public let retryPreparation: String
         public let downloadCopy: String
         public let originalNote: String
         public let originalUnknown: String

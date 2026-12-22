@@ -380,8 +380,8 @@ or notarized release. It implements the full native development scope.
   and lost-membership or ended states. Live playback runs the shared HLS
   transport and timeline through `MacPartyLivePlayerModel`, with server-owned
   controls, fenced seeks, paced chat and reactions, shared subtitle burn-in and
-  the same system integration. Lobby, live overlay, solo player and sheets are
-  mutually exclusive.
+  the same system integration. The Mac lobby can coexist with a minimized solo
+  player. The party route dismisses solo playback before showing live video.
 - **Account, Settings, onboarding and appearance.** Account uses
   `AccountStore`, `DevicesStore`, `PreferencesStore` and the shared session
   store for profile and avatar edits, watch stats, PIN unlock, password change,
@@ -525,7 +525,13 @@ replacement stay ordered. Solid player chrome and Reduce Transparency controls
 use the opaque media backing token so `on-media` foregrounds remain readable
 on light themes.
 
-`PlayerSession` is the shell-owned solo playback owner: one `PlayerModel`
+`PlayerSession` coordinates solo and live playback in the iOS shell. Entering
+live playback closes the solo player through its normal cleanup path. A
+viewer-bound token owns live playback until local audio, PiP and remote
+integration stop. Network leave runs separately. Retired tokens cannot take
+ownership back or release a successor.
+
+During solo playback, one `PlayerModel`
 (`@MainActor @Observable`), AVPlayer, PiP controller and system integration
 survive minimizing, while `PlayerView` presents as a full-bleed overlay above
 the tab shell and `MiniPlayerView` appears in the bottom safe area above the

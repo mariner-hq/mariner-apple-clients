@@ -1291,6 +1291,7 @@ struct DownloadDialogModelTests {
 
     @Test("localized helper labels interpolate tier, codec and sizes")
     func localizedDownloadLabels() throws {
+        #expect(AppStrings.english.downloads.start == "Prepare copy")
         let tierJSON = #"{"name":"720p","width":1280,"height":720,"video_bitrate_kbps":2500}"#
         let tier = try decoder.decode(DownloadTier.self, from: Data(tierJSON.utf8))
         #expect(AppStrings.english.downloadTierOption(tier) == "720p · 1280x720 · 2500 kbps")
@@ -1298,7 +1299,7 @@ struct DownloadDialogModelTests {
             DownloadCodec.self,
             from: Data(#"{"video_codec":"h264","container":"mp4","label":"H.264","hardware":true}"#.utf8)
         )
-        #expect(AppStrings.english.downloadCodecLabel(h264) == "H.264: plays everywhere")
+        #expect(AppStrings.english.downloadCodecLabel(h264) == "H.264: widely supported")
         let hevc = try decoder.decode(
             DownloadCodec.self,
             from: Data(#"{"video_codec":"hevc","container":"mp4","label":"HEVC","hardware":false}"#.utf8)

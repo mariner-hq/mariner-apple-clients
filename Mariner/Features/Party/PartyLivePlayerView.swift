@@ -9,6 +9,7 @@ struct PartyLivePlayerView: View {
     let client: MarinerClient
     @Environment(\.dismiss) private var dismiss
     @Environment(SessionStore.self) private var session
+    @Environment(PlayerSession.self) private var player
     @Environment(\.marinerLayout) private var layout
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -19,6 +20,7 @@ struct PartyLivePlayerView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @FocusState private var receivesKeyPresses: Bool
     @State private var model: PartyLivePlayerModel
+    @State private var ownershipToken = PlayerSession.LivePartyToken()
     @State private var pip = PictureInPictureController()
     @State private var showChat = false
     @State private var showSettings = false
@@ -122,11 +124,16 @@ struct PartyLivePlayerView: View {
             value: controlsHidden
         )
         .task {
+            guard !Task.isCancelled else { return }
+            guard beginOwnedPartyLive() else { return }
+            guard !Task.isCancelled else {
+                _ = endOwnedPartyLive()
+                return
+            }
             await model.load(viewerId: session.currentSession?.user.id)
         }
         .onDisappear {
-            pip.stop()
-            Task { await model.leaveAndTearDown() }
+            _ = endOwnedPartyLive()
         }
         .onChange(of: showChat) { _, open in
             model.setChatOpen(open)
@@ -633,19 +640,51 @@ struct PartyLivePlayerView: View {
             : MarinerPalette.overlayScrim.opacity(0.85)
     }
 
-    private func closeWithoutLeave() {
-        Task {
-            await model.leaveAndTearDown()
-            dismiss()
+    @discardableResult
+    private func beginOwnedPartyLive() -> Bool {
+        let model = model
+        let pip = pip
+        return player.beginPartyLive(
+            partyId: partyId,
+            client: client,
+            token: ownershipToken,
+            stopLocal: {
+                pip.stop()
+                model.tearDown()
+            },
+            leaveAsync: {
+                _ = model.beginLeaveAfterTearDown()
+            }
+        )
+    }
+
+    /// Stops this view's local live audio, PiP and remote integration
+    /// synchronously before the shell lease clears. Only the current owner
+    /// schedules one asynchronous room leave; stale or unclaimed views clean
+    /// up locally and never leave for the successor.
+    @discardableResult
+    private func endOwnedPartyLive() -> Bool {
+        let released = player.endPartyLive(
+            partyId: partyId,
+            client: client,
+            token: ownershipToken
+        )
+        if !released {
+            pip.stop()
+            model.tearDown()
         }
+        return released
+    }
+
+    private func closeWithoutLeave() {
+        _ = endOwnedPartyLive()
+        dismiss()
     }
 
     private func leave() {
         guard !isLeaving else { return }
         isLeaving = true
-        Task {
-            await model.leaveAndTearDown()
-            dismiss()
-        }
+        _ = endOwnedPartyLive()
+        dismiss()
     }
 }

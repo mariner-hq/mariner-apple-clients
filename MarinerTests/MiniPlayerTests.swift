@@ -427,6 +427,10 @@ struct PlayerSessionLifecycleTests {
         }
     }
 
+    private func activeOwnerCount(_ session: PlayerSession) -> Int {
+        (session.isActive ? 1 : 0) + (session.isPartyLiveActive ? 1 : 0)
+    }
+
     private func observeHomeRefresh(
         _ recorder: MiniPlayerHomeRefreshRecorder
     ) -> NSObjectProtocol {
@@ -1093,6 +1097,881 @@ struct PlayerSessionLifecycleTests {
             client.cacheNamespace.uuidString,
             client.cacheNamespace.uuidString,
         ])
+    }
+
+    @Test("live entry retires minimized online solo normally, keeps scoped refresh and blocks competing owners")
+    func liveEntryRetiresMinimizedSolo() async throws {
+        let log = MiniPlayerRequestLog()
+        let network = MiniPlayerTestSupport.makeStubSession(handler: onlineHandler(log: log))
+        defer {
+            MiniPlayerTestSupport.clearStubHandler()
+            network.invalidateAndCancel()
+        }
+        let client = try onlineClient(session: network)
+        let (downloads, root) = try await MiniPlayerTestSupport.makeStoredCopies([])
+        defer { try? FileManager.default.removeItem(at: root) }
+        let harness = directHarness(downloads: downloads)
+        let session = harness.session
+        let recorder = MiniPlayerHomeRefreshRecorder()
+        let observer = observeHomeRefresh(recorder)
+        defer { NotificationCenter.default.removeObserver(observer) }
+
+        session.play(itemId: "m1", client: client)
+        let loaded = await MiniPlayerTestSupport.waitUntil {
+            session.model.item?.id == "m1" && session.model.engine.sourceKind == .direct
+        }
+        #expect(loaded)
+        let soloModel = session.model
+        let service = try #require(harness.services.last)
+        await soloModel.engine.handle(.timeMoved(42))
+        let gate = MiniPlayerSuspension()
+        service.saveSuspension = gate
+        session.minimize()
+        #expect(session.presentation == .minimized)
+        #expect(session.ownership == .solo)
+        #expect(activeOwnerCount(session) == 1)
+
+        let token = PlayerSession.LivePartyToken()
+        #expect(session.beginPartyLive(partyId: "p1", client: client, token: token))
+        #expect(session.ownership == .partyLive(partyId: "p1"))
+        #expect(session.isPartyLiveActive)
+        #expect(session.livePartyId == "p1")
+        #expect(session.presentation == .hidden)
+        #expect(!session.isActive)
+        #expect(!session.isMinimized)
+        #expect(!session.isFullPlayerPresented)
+        #expect(session.request == nil)
+        #expect(soloModel.engine.isTornDown)
+        #expect(session.model !== soloModel)
+        #expect(activeOwnerCount(session) == 1)
+        await gate.waitUntilSuspended()
+        #expect(recorder.count == 0)
+
+        // Duplicate entry is idempotent and cannot issue another close or refresh.
+        #expect(session.beginPartyLive(partyId: "p1", client: client, token: token))
+        #expect(session.ownership == .partyLive(partyId: "p1"))
+        #expect(activeOwnerCount(session) == 1)
+        #expect(recorder.count == 0)
+
+        // Competing solo play, expansion and solo close cannot disturb live ownership.
+        session.play(itemId: "m2", client: client)
+        session.expand()
+        session.close()
+        #expect(session.ownership == .partyLive(partyId: "p1"))
+        #expect(session.presentation == .hidden)
+        #expect(session.request == nil)
+        #expect(session.model !== soloModel)
+        #expect(session.model.item == nil)
+        let issuedM2Request = log.requests.contains {
+            $0.url?.path.hasPrefix("/api/v1/items/m2") == true
+        }
+        #expect(!issuedM2Request)
+
+        gate.release()
+        let refreshed = await MiniPlayerTestSupport.waitUntil { recorder.count == 1 }
+        #expect(refreshed)
+        let scope = try #require(recorder.objects.first.flatMap { $0 })
+        #expect(scope == client.cacheNamespace.uuidString)
+        #expect(HomeFeedRefreshScope.matches(scope, client: client))
+        let saved = try #require(service.savedStates.last)
+        #expect(saved.itemId == "m1")
+        #expect(abs(saved.position - 42) < 0.001)
+        #expect(log.count(path: "/api/v1/parties/p1/leave") == 0)
+
+        // Leaving live releases ownership without recreating or resuming solo.
+        session.endPartyLive(partyId: "p1", client: client, token: token)
+        #expect(session.ownership == .none)
+        #expect(!session.isPartyLiveActive)
+        #expect(session.livePartyId == nil)
+        #expect(session.presentation == .hidden)
+        #expect(session.request == nil)
+        #expect(session.model.item == nil)
+        #expect(activeOwnerCount(session) == 0)
+        #expect(recorder.count == 1)
+        session.endPartyLive(partyId: "p1", client: client, token: token)
+        #expect(session.ownership == .none)
+        #expect(recorder.count == 1)
+    }
+
+    @Test("live entry preserves HLS reader cleanup and waits for all solo cleanup before refresh")
+    func liveEntryPreservesHLSReaderCleanup() async throws {
+        let log = MiniPlayerRequestLog()
+        let network = MiniPlayerTestSupport.makeStubSession(
+            handler: onlineHandler(
+                log: log,
+                technicalJSON: MiniPlayerTestSupport.onlineHLSTechnicalJSON
+            )
+        )
+        defer {
+            MiniPlayerTestSupport.clearStubHandler()
+            network.invalidateAndCancel()
+        }
+        let client = try onlineClient(session: network)
+        let (downloads, root) = try await MiniPlayerTestSupport.makeStoredCopies([])
+        defer { try? FileManager.default.removeItem(at: root) }
+        let harness = MiniPlayerSessionHarness(downloads: downloads) { service, _ in
+            service.hlsSession = HlsSession(
+                sessionId: "hls-live-entry",
+                masterPlaylistUrl: "/api/v1/hls/hls-live-entry/master.m3u8",
+                activeTiers: [],
+                durationSeconds: 600,
+                startSeconds: 0
+            )
+        }
+        let session = harness.session
+        let recorder = MiniPlayerHomeRefreshRecorder()
+        let observer = observeHomeRefresh(recorder)
+        defer { NotificationCenter.default.removeObserver(observer) }
+
+        session.play(itemId: "m1", client: client)
+        let loaded = await MiniPlayerTestSupport.waitUntil {
+            session.model.item?.id == "m1" && session.model.engine.sourceKind == .hls
+        }
+        #expect(loaded)
+        let model = session.model
+        let service = try #require(harness.services.last)
+        await model.engine.handle(.timeMoved(30))
+        let saveGate = MiniPlayerSuspension()
+        let endGate = MiniPlayerSuspension()
+        service.saveSuspension = saveGate
+        service.endSuspension = endGate
+        session.minimize()
+
+        let token = PlayerSession.LivePartyToken()
+        #expect(session.beginPartyLive(partyId: "p1", client: client, token: token))
+        #expect(session.presentation == .hidden)
+        #expect(session.ownership == .partyLive(partyId: "p1"))
+        #expect(model.engine.isTornDown)
+        #expect(session.request == nil)
+        await saveGate.waitUntilSuspended()
+        await endGate.waitUntilSuspended()
+        #expect(recorder.count == 0)
+
+        saveGate.release()
+        #expect(recorder.count == 0)
+        endGate.release()
+        let refreshed = await MiniPlayerTestSupport.waitUntil { recorder.count == 1 }
+        #expect(refreshed)
+        let scope = try #require(recorder.objects.first.flatMap { $0 })
+        #expect(scope == client.cacheNamespace.uuidString)
+        #expect(service.startCalls.count == 1)
+        #expect(service.endCalls.count == 1)
+        #expect(service.endCalls.first?.sessionId == "hls-live-entry")
+        #expect(
+            service.endCalls.first?.clientSessionId
+                == service.startCalls.first?.clientSessionId
+        )
+
+        session.endPartyLive(partyId: "p1", client: client, token: token)
+        #expect(session.ownership == .none)
+        #expect(session.presentation == .hidden)
+        #expect(recorder.count == 1)
+        #expect(service.endCalls.count == 1)
+    }
+
+    @Test("live entry retires an offline solo copy with no network refresh and no resume on leave")
+    func liveEntryRetiresOfflineSoloCleanly() async throws {
+        let payload = try MiniPlayerTestSupport.silenceData()
+        let (store, root) = try await MiniPlayerTestSupport.makeStoredCopies([
+            (itemId: "m-offline", downloadID: "d1", title: "Local Film", payload: payload),
+        ])
+        defer { try? FileManager.default.removeItem(at: root) }
+        let network = offlineClient()
+        defer { network.session.invalidateAndCancel() }
+        let session = PlayerSession(downloads: store)
+        let recorder = MiniPlayerHomeRefreshRecorder()
+        let observer = observeHomeRefresh(recorder)
+        defer { NotificationCenter.default.removeObserver(observer) }
+
+        session.play(itemId: "m-offline", client: network.client, downloadID: "d1")
+        let loaded = await MiniPlayerTestSupport.waitUntil {
+            session.model.item?.id == "m-offline"
+                && session.model.isOfflinePlayback
+                && session.model.engine.sourceKind == .offline
+        }
+        #expect(loaded)
+        let model = session.model
+        let token = PlayerSession.LivePartyToken()
+        session.minimize()
+        #expect(session.presentation == .minimized)
+        #expect(session.beginPartyLive(partyId: "p1", client: network.client, token: token))
+        #expect(session.ownership == .partyLive(partyId: "p1"))
+        #expect(session.presentation == .hidden)
+        #expect(session.request == nil)
+        #expect(model.engine.isTornDown)
+        #expect(session.model !== model)
+        #expect(recorder.count == 0)
+        #expect(!session.pip.isActive)
+
+        session.endPartyLive(partyId: "p1", client: network.client, token: token)
+        #expect(session.ownership == .none)
+        #expect(session.presentation == .hidden)
+        #expect(session.request == nil)
+        #expect(session.model.item == nil)
+        #expect(recorder.count == 0)
+    }
+
+    @Test("stale delayed solo loads, duplicate live entries and viewer changes stay fenced")
+    func liveEntryFencesStaleWorkAndViewerChanges() async throws {
+        let gate = ShellPlaybackProbeGate()
+        let payload = try MiniPlayerTestSupport.silenceData(seconds: 0.2)
+        let (store, root) = try await MiniPlayerTestSupport.makeStoredCopies(
+            [
+                (itemId: "m-slow", downloadID: "d1", title: "Slow Copy", payload: payload),
+            ],
+            playbackProbe: { _ in
+                await gate.wait()
+                gate.markFinished()
+                return true
+            }
+        )
+        defer { try? FileManager.default.removeItem(at: root) }
+        let network = offlineClient()
+        defer { network.session.invalidateAndCancel() }
+        let harness = MiniPlayerSessionHarness(downloads: store) { _, _ in }
+        let session = harness.session
+        let recorder = MiniPlayerHomeRefreshRecorder()
+        let observer = observeHomeRefresh(recorder)
+        defer { NotificationCenter.default.removeObserver(observer) }
+
+        session.play(itemId: "m-slow", client: network.client)
+        let entered = await MiniPlayerTestSupport.waitUntil { gate.enteredCount == 1 }
+        #expect(entered)
+        let delayedModel = session.model
+        #expect(session.ownership == .solo)
+        #expect(session.presentation == .full)
+
+        let token = PlayerSession.LivePartyToken()
+        #expect(session.beginPartyLive(partyId: "p1", client: network.client, token: token))
+        #expect(session.ownership == .partyLive(partyId: "p1"))
+        #expect(session.request == nil)
+        #expect(delayedModel.engine.isTornDown)
+        let liveModel = session.model
+        #expect(liveModel !== delayedModel)
+        #expect(recorder.count == 0)
+
+        gate.open()
+        let finished = await MiniPlayerTestSupport.waitUntil { gate.hasFinished }
+        #expect(finished)
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(session.ownership == .partyLive(partyId: "p1"))
+        #expect(session.model === liveModel)
+        #expect(liveModel.item == nil)
+        #expect(!liveModel.isOfflinePlayback)
+        #expect(harness.players.allSatisfy { $0.installed.isEmpty })
+        #expect(activeOwnerCount(session) == 1)
+        #expect(recorder.count == 0)
+
+        // Same-token duplicate is idempotent; a newer live entry supersedes the lease.
+        #expect(session.beginPartyLive(partyId: "p1", client: network.client, token: token))
+        let replacementToken = PlayerSession.LivePartyToken()
+        #expect(
+            session.beginPartyLive(
+                partyId: "p2",
+                client: network.client,
+                token: replacementToken
+            )
+        )
+        #expect(session.ownership == .partyLive(partyId: "p2"))
+        #expect(session.livePartyId == "p2")
+        #expect(activeOwnerCount(session) == 1)
+        session.endPartyLive(partyId: "p1", client: network.client, token: token)
+        #expect(session.livePartyId == "p2")
+
+        // Another viewer cannot claim or release a session owned by the current viewer.
+        let clientB = MarinerClient(
+            baseURL: network.client.baseURL,
+            token: "viewer-b",
+            session: network.session
+        )
+        #expect(
+            !session.beginPartyLive(
+                partyId: "p1",
+                client: clientB,
+                token: PlayerSession.LivePartyToken()
+            )
+        )
+        #expect(session.livePartyId == "p2")
+        session.endPartyLive(
+            partyId: "p2",
+            client: clientB,
+            token: replacementToken
+        )
+        #expect(session.livePartyId == "p2")
+        session.endPartyLive(
+            partyId: "p2",
+            client: network.client,
+            token: replacementToken
+        )
+        #expect(session.ownership == .none)
+        #expect(session.presentation == .hidden)
+        #expect(recorder.count == 0)
+
+        // Expiry/sign-out clears live ownership and fences its delayed releases.
+        let expiryToken = PlayerSession.LivePartyToken()
+        #expect(
+            session.beginPartyLive(
+                partyId: "p3",
+                client: network.client,
+                token: expiryToken
+            )
+        )
+        session.tearDown()
+        #expect(session.ownership == .none)
+        #expect(!session.isPartyLiveActive)
+        #expect(session.presentation == .hidden)
+        #expect(session.request == nil)
+        #expect(activeOwnerCount(session) == 0)
+        session.endPartyLive(partyId: "p3", client: network.client, token: expiryToken)
+        #expect(session.ownership == .none)
+
+        // A new viewer's session owns only its own lease; old-viewer releases are ignored.
+        let sessionB = PlayerSession(downloads: store)
+        defer { sessionB.tearDown() }
+        let viewerBToken = PlayerSession.LivePartyToken()
+        #expect(
+            sessionB.beginPartyLive(
+                partyId: "p1",
+                client: clientB,
+                token: viewerBToken
+            )
+        )
+        #expect(sessionB.ownership == .partyLive(partyId: "p1"))
+        #expect(activeOwnerCount(sessionB) == 1)
+        sessionB.endPartyLive(partyId: "p1", client: network.client, token: viewerBToken)
+        #expect(sessionB.livePartyId == "p1")
+        sessionB.endPartyLive(partyId: "p1", client: clientB, token: viewerBToken)
+        #expect(sessionB.ownership == .none)
+        #expect(sessionB.presentation == .hidden)
+    }
+
+    @Test("live replacement stops the prior owner before taking over and stale release is fenced")
+    func liveReplacementStopsPriorOwner() async throws {
+        let (store, root) = try await MiniPlayerTestSupport.makeStoredCopies([])
+        defer { try? FileManager.default.removeItem(at: root) }
+        let network = offlineClient()
+        defer { network.session.invalidateAndCancel() }
+        let session = PlayerSession(
+            downloads: store,
+            currentViewer: network.client.cacheNamespace
+        )
+        let first = LivePlaybackOwnerSpy()
+        let second = LivePlaybackOwnerSpy()
+        let firstToken = PlayerSession.LivePartyToken()
+        let secondToken = PlayerSession.LivePartyToken()
+
+        let firstClaim = session.beginPartyLive(
+            partyId: "p1",
+            client: network.client,
+            token: firstToken,
+            stopLocal: { first.stop() },
+            leaveAsync: { first.leave() }
+        )
+        #expect(firstClaim)
+        #expect(session.livePartyId == "p1")
+        #expect(activeOwnerCount(session) == 1)
+        #expect(first.stopCount == 0)
+        #expect(first.leaveCount == 0)
+
+        // A second live token in the same room stops the prior owner
+        // synchronously and suppresses a stale leave for that room.
+        let secondClaim = session.beginPartyLive(
+            partyId: "p1",
+            client: network.client,
+            token: secondToken,
+            stopLocal: { second.stop() },
+            leaveAsync: { second.leave() }
+        )
+        #expect(secondClaim)
+        #expect(first.stopCount == 1)
+        #expect(first.leaveCount == 0)
+        #expect(second.stopCount == 0)
+        #expect(second.leaveCount == 0)
+        #expect(session.livePartyId == "p1")
+        #expect(session.livePartyLease?.token == secondToken.id)
+        #expect(activeOwnerCount(session) == 1)
+
+        // The replaced view's delayed release cannot stop, clear or leave for
+        // the successor.
+        #expect(!session.endPartyLive(partyId: "p1", client: network.client, token: firstToken))
+        #expect(first.stopCount == 1)
+        #expect(first.leaveCount == 0)
+        #expect(second.stopCount == 0)
+        #expect(second.leaveCount == 0)
+        #expect(session.livePartyLease?.token == secondToken.id)
+        #expect(session.livePartyId == "p1")
+
+        #expect(session.endPartyLive(partyId: "p1", client: network.client, token: secondToken))
+        #expect(second.stopCount == 1)
+        #expect(second.leaveCount == 1)
+        #expect(session.ownership == .none)
+        #expect(!session.endPartyLive(partyId: "p1", client: network.client, token: secondToken))
+        #expect(second.stopCount == 1)
+        #expect(second.leaveCount == 1)
+
+        // Switching live rooms stops the old owner locally and schedules one
+        // asynchronous leave for the old room; a late release never duplicates it.
+        let third = LivePlaybackOwnerSpy()
+        let fourth = LivePlaybackOwnerSpy()
+        let thirdToken = PlayerSession.LivePartyToken()
+        let fourthToken = PlayerSession.LivePartyToken()
+        let thirdClaim = session.beginPartyLive(
+            partyId: "p1",
+            client: network.client,
+            token: thirdToken,
+            stopLocal: { third.stop() },
+            leaveAsync: { third.leave() }
+        )
+        #expect(thirdClaim)
+        let fourthClaim = session.beginPartyLive(
+            partyId: "p2",
+            client: network.client,
+            token: fourthToken,
+            stopLocal: { fourth.stop() },
+            leaveAsync: { fourth.leave() }
+        )
+        #expect(fourthClaim)
+        #expect(third.stopCount == 1)
+        #expect(third.leaveCount == 1)
+        #expect(fourth.stopCount == 0)
+        #expect(fourth.leaveCount == 0)
+        #expect(session.livePartyId == "p2")
+        #expect(!session.endPartyLive(partyId: "p1", client: network.client, token: thirdToken))
+        #expect(third.stopCount == 1)
+        #expect(third.leaveCount == 1)
+        #expect(fourth.stopCount == 0)
+        #expect(session.livePartyId == "p2")
+        #expect(session.endPartyLive(partyId: "p2", client: network.client, token: fourthToken))
+        #expect(fourth.stopCount == 1)
+        #expect(fourth.leaveCount == 1)
+    }
+
+    @Test("live claims enforce the current viewer and stale views never leave or stop a successor")
+    func liveClaimsEnforceCurrentViewer() async throws {
+        let (store, root) = try await MiniPlayerTestSupport.makeStoredCopies([])
+        defer { try? FileManager.default.removeItem(at: root) }
+        let network = offlineClient()
+        defer { network.session.invalidateAndCancel() }
+        let clientA = network.client
+        let clientB = MarinerClient(
+            baseURL: clientA.baseURL,
+            token: "viewer-b",
+            session: network.session
+        )
+        let session = PlayerSession(
+            downloads: store,
+            currentViewer: clientA.cacheNamespace
+        )
+        let rejected = LivePlaybackOwnerSpy()
+        let rejectedToken = PlayerSession.LivePartyToken()
+        let rejectedByViewer = session.beginPartyLive(
+            partyId: "p1",
+            client: clientB,
+            token: rejectedToken,
+            stopLocal: { rejected.stop() },
+            leaveAsync: { rejected.leave() }
+        )
+        #expect(!rejectedByViewer)
+        #expect(rejected.stopCount == 0)
+        #expect(rejected.leaveCount == 0)
+        #expect(session.ownership == .none)
+        #expect(session.livePartyId == nil)
+        #expect(
+            !session.endPartyLive(
+                partyId: "p1",
+                client: clientB,
+                token: rejectedToken
+            )
+        )
+        #expect(rejected.leaveCount == 0)
+
+        let current = LivePlaybackOwnerSpy()
+        let token = PlayerSession.LivePartyToken()
+        let currentClaim = session.beginPartyLive(
+            partyId: "p1",
+            client: clientA,
+            token: token,
+            stopLocal: { current.stop() },
+            leaveAsync: { current.leave() }
+        )
+        #expect(currentClaim)
+        #expect(session.livePartyId == "p1")
+
+        // A stale viewer cannot claim, stop or release the current owner.
+        let staleToken = PlayerSession.LivePartyToken()
+        let staleClaim = session.beginPartyLive(
+            partyId: "p1",
+            client: clientB,
+            token: staleToken,
+            stopLocal: { rejected.stop() },
+            leaveAsync: { rejected.leave() }
+        )
+        #expect(!staleClaim)
+        #expect(current.stopCount == 0)
+        #expect(current.leaveCount == 0)
+        #expect(rejected.stopCount == 0)
+        #expect(rejected.leaveCount == 0)
+        #expect(session.livePartyId == "p1")
+        #expect(session.livePartyLease?.token == token.id)
+        #expect(!session.endPartyLive(partyId: "p1", client: clientB, token: staleToken))
+        #expect(current.stopCount == 0)
+        #expect(current.leaveCount == 0)
+        #expect(rejected.leaveCount == 0)
+        #expect(session.livePartyId == "p1")
+        #expect(session.livePartyLease?.token == token.id)
+        #expect(session.endPartyLive(partyId: "p1", client: clientA, token: token))
+        #expect(current.stopCount == 1)
+        #expect(current.leaveCount == 1)
+
+        // Session expiry/sign-out stops the current live owner synchronously;
+        // the later view release is stale and cannot leave twice.
+        let expiring = LivePlaybackOwnerSpy()
+        let expiringToken = PlayerSession.LivePartyToken()
+        let expiringClaim = session.beginPartyLive(
+            partyId: "p1",
+            client: clientA,
+            token: expiringToken,
+            stopLocal: { expiring.stop() },
+            leaveAsync: { expiring.leave() }
+        )
+        #expect(expiringClaim)
+        session.tearDown()
+        #expect(expiring.stopCount == 1)
+        #expect(expiring.leaveCount == 1)
+        #expect(session.ownership == .none)
+        #expect(session.livePartyLease == nil)
+        #expect(!session.endPartyLive(partyId: "p1", client: clientA, token: expiringToken))
+        #expect(expiring.stopCount == 1)
+        #expect(expiring.leaveCount == 1)
+    }
+
+    @Test("immediate solo after live dismissal has no prior audio owner")
+    func immediateSoloAfterLiveDismissal() async throws {
+        let payload = try MiniPlayerTestSupport.silenceData()
+        let (store, root) = try await MiniPlayerTestSupport.makeStoredCopies([
+            (itemId: "m-offline", downloadID: "d1", title: "Local Film", payload: payload),
+        ])
+        defer { try? FileManager.default.removeItem(at: root) }
+        let network = offlineClient()
+        defer { network.session.invalidateAndCancel() }
+        let session = PlayerSession(
+            downloads: store,
+            currentViewer: network.client.cacheNamespace
+        )
+        let liveModel = PartyLivePlayerModel(
+            partyId: "p1",
+            client: network.client,
+            enginePlayer: MiniPlayerFakePlayer(),
+            serviceOverride: MiniPlayerFakeService(),
+            systemIntegration: nil
+        )
+        await liveModel.engine.prepareForLoad(itemId: "m1")
+        #expect(!liveModel.engine.isTornDown)
+        let leave = LiveOwnerLeaveCounter()
+        let token = PlayerSession.LivePartyToken()
+        let claimed = session.beginPartyLive(
+            partyId: "p1",
+            client: network.client,
+            token: token,
+            stopLocal: { liveModel.tearDown() },
+            leaveAsync: { leave.increment() }
+        )
+        #expect(claimed)
+        let released = session.endPartyLive(
+            partyId: "p1",
+            client: network.client,
+            token: token
+        )
+        #expect(released)
+        // The prior live owner is torn down synchronously before the lease
+        // clears, and its network leave is scheduled asynchronously once.
+        #expect(liveModel.engine.isTornDown)
+        #expect(leave.value == 1)
+        #expect(session.ownership == .none)
+        #expect(session.livePartyLease == nil)
+        #expect(activeOwnerCount(session) == 0)
+
+        session.play(itemId: "m-offline", client: network.client, downloadID: "d1")
+        #expect(session.ownership == .solo)
+        #expect(session.presentation == .full)
+        #expect(activeOwnerCount(session) == 1)
+        #expect(liveModel.engine.isTornDown)
+        #expect(leave.value == 1)
+        #expect(!session.endPartyLive(partyId: "p1", client: network.client, token: token))
+        #expect(session.ownership == .solo)
+        #expect(session.presentation == .full)
+        let loaded = await MiniPlayerTestSupport.waitUntil {
+            session.model.item?.id == "m-offline"
+                && session.model.isOfflinePlayback
+                && session.model.engine.sourceKind == .offline
+        }
+        #expect(loaded)
+        #expect(!session.model.engine.isTornDown)
+        #expect(liveModel.engine.isTornDown)
+        session.tearDown()
+    }
+
+    @Test("cancelled or replaced live tasks cannot reclaim or stop a newer token")
+    func staleLiveTasksCannotReplaceNewerToken() async throws {
+        let (store, root) = try await MiniPlayerTestSupport.makeStoredCopies([])
+        defer { try? FileManager.default.removeItem(at: root) }
+        let network = offlineClient()
+        defer { network.session.invalidateAndCancel() }
+        let session = PlayerSession(
+            downloads: store,
+            currentViewer: network.client.cacheNamespace
+        )
+        let first = LivePlaybackOwnerSpy()
+        let second = LivePlaybackOwnerSpy()
+        let stale = LivePlaybackOwnerSpy()
+        let firstToken = PlayerSession.LivePartyToken()
+        let secondToken = PlayerSession.LivePartyToken()
+        let firstClaim = session.beginPartyLive(
+            partyId: "p1",
+            client: network.client,
+            token: firstToken,
+            stopLocal: { first.stop() },
+            leaveAsync: { first.leave() }
+        )
+        #expect(firstClaim)
+        let secondClaim = session.beginPartyLive(
+            partyId: "p1",
+            client: network.client,
+            token: secondToken,
+            stopLocal: { second.stop() },
+            leaveAsync: { second.leave() }
+        )
+        #expect(secondClaim)
+        #expect(first.stopCount == 1)
+        #expect(first.leaveCount == 0)
+        #expect(session.livePartyLease?.token == secondToken.id)
+
+        // A delayed task carrying the replaced token cannot reclaim the shell
+        // or stop the newer owner.
+        let replayOldToken = session.beginPartyLive(
+            partyId: "p1",
+            client: network.client,
+            token: firstToken,
+            stopLocal: { stale.stop() },
+            leaveAsync: { stale.leave() }
+        )
+        #expect(!replayOldToken)
+        #expect(stale.stopCount == 0)
+        #expect(stale.leaveCount == 0)
+        #expect(second.stopCount == 0)
+        #expect(second.leaveCount == 0)
+        #expect(session.livePartyLease?.token == secondToken.id)
+        #expect(session.livePartyId == "p1")
+        #expect(activeOwnerCount(session) == 1)
+
+        // A cancelled lifecycle task must not mutate ownership at all.
+        let cancelledToken = PlayerSession.LivePartyToken()
+        let cancelledClaim = await Task { @MainActor in
+            withUnsafeCurrentTask { $0?.cancel() }
+            return session.beginPartyLive(
+                partyId: "p1",
+                client: network.client,
+                token: cancelledToken,
+                stopLocal: { stale.stop() },
+                leaveAsync: { stale.leave() }
+            )
+        }.value
+        #expect(!cancelledClaim)
+        #expect(stale.stopCount == 0)
+        #expect(stale.leaveCount == 0)
+        #expect(second.stopCount == 0)
+        #expect(second.leaveCount == 0)
+        #expect(session.livePartyLease?.token == secondToken.id)
+        #expect(session.livePartyId == "p1")
+        #expect(activeOwnerCount(session) == 1)
+
+        #expect(session.endPartyLive(partyId: "p1", client: network.client, token: secondToken))
+        #expect(second.stopCount == 1)
+        #expect(second.leaveCount == 1)
+        #expect(session.ownership == .none)
+        #expect(firstToken.isRetired)
+        #expect(secondToken.isRetired)
+        #expect(!cancelledToken.isRetired)
+
+        // A fresh live presentation joins the same room again with a new
+        // lifecycle token while the retired token stays fenced.
+        let fresh = LivePlaybackOwnerSpy()
+        let freshToken = PlayerSession.LivePartyToken()
+        let freshClaim = session.beginPartyLive(
+            partyId: "p1",
+            client: network.client,
+            token: freshToken,
+            stopLocal: { fresh.stop() },
+            leaveAsync: { fresh.leave() }
+        )
+        #expect(freshClaim)
+        #expect(session.livePartyId == "p1")
+        #expect(session.livePartyLease?.token == freshToken.id)
+        #expect(activeOwnerCount(session) == 1)
+        let replayRetired = session.beginPartyLive(
+            partyId: "p1",
+            client: network.client,
+            token: secondToken,
+            stopLocal: { stale.stop() },
+            leaveAsync: { stale.leave() }
+        )
+        #expect(!replayRetired)
+        #expect(fresh.stopCount == 0)
+        #expect(fresh.leaveCount == 0)
+        #expect(stale.stopCount == 0)
+        #expect(stale.leaveCount == 0)
+        #expect(session.livePartyLease?.token == freshToken.id)
+        #expect(session.endPartyLive(partyId: "p1", client: network.client, token: freshToken))
+        #expect(fresh.stopCount == 1)
+        #expect(fresh.leaveCount == 1)
+        #expect(freshToken.isRetired)
+        #expect(session.ownership == .none)
+    }
+
+    @Test("stale solo client namespaces are rejected before touching a bound session")
+    func staleSoloClientNamespaceRejected() async throws {
+        let payload = try MiniPlayerTestSupport.silenceData()
+        let (store, root) = try await MiniPlayerTestSupport.makeStoredCopies([
+            (itemId: "m-active", downloadID: "d1", title: "Active Film", payload: payload),
+            (itemId: "m-stale", downloadID: "d2", title: "Stale Film", payload: payload),
+        ])
+        defer { try? FileManager.default.removeItem(at: root) }
+        let network = offlineClient()
+        defer { network.session.invalidateAndCancel() }
+        let clientA = network.client
+        let clientB = MarinerClient(
+            baseURL: clientA.baseURL,
+            token: "viewer-b",
+            session: network.session
+        )
+        let session = PlayerSession(
+            downloads: store,
+            currentViewer: clientA.cacheNamespace
+        )
+        let initialModel = session.model
+        session.play(itemId: "m-stale", client: clientB, downloadID: "d2")
+        #expect(session.ownership == .none)
+        #expect(session.presentation == .hidden)
+        #expect(session.request == nil)
+        #expect(session.model === initialModel)
+        #expect(!initialModel.engine.isTornDown)
+        #expect(activeOwnerCount(session) == 0)
+
+        session.play(itemId: "m-active", client: clientA, downloadID: "d1")
+        let loaded = await MiniPlayerTestSupport.waitUntil {
+            session.model.item?.id == "m-active"
+                && session.model.isOfflinePlayback
+                && session.model.engine.sourceKind == .offline
+        }
+        #expect(loaded)
+        let activeModel = session.model
+        let activeRequest = session.request
+        #expect(activeRequest == PlayerSession.Request(itemId: "m-active", downloadID: "d1"))
+
+        // A stale solo request leaves the active current-viewer session
+        // completely untouched: no replacement, teardown or request change.
+        session.play(itemId: "m-stale", client: clientB, downloadID: "d2")
+        #expect(session.ownership == .solo)
+        #expect(session.presentation == .full)
+        #expect(session.request == activeRequest)
+        #expect(session.model === activeModel)
+        #expect(!activeModel.engine.isTornDown)
+        #expect(activeModel.item?.id == "m-active")
+        #expect(activeModel.engine.sourceKind == .offline)
+        #expect(activeOwnerCount(session) == 1)
+        session.close()
+        #expect(session.ownership == .none)
+    }
+}
+
+@MainActor
+private final class LivePlaybackOwnerSpy {
+    private(set) var stopCount = 0
+    private(set) var leaveCount = 0
+
+    func stop() {
+        stopCount += 1
+    }
+
+    func leave() {
+        leaveCount += 1
+    }
+}
+
+@MainActor
+private final class LiveOwnerLeaveCounter {
+    private(set) var value = 0
+
+    func increment() {
+        value += 1
+    }
+}
+
+private extension PlayerSession {
+    @MainActor
+    @discardableResult
+    func beginPartyLive(
+        partyId: String,
+        client: MarinerClient,
+        token: LivePartyToken
+    ) -> Bool {
+        beginPartyLive(
+            partyId: partyId,
+            client: client,
+            token: token,
+            stopLocal: {},
+            leaveAsync: {}
+        )
+    }
+}
+
+private final class ShellPlaybackProbeGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var opened = false
+    private var entered = 0
+    private var finished = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    func wait() async {
+        let shouldReturn: Bool = lock.withLock {
+            entered += 1
+            return opened
+        }
+        guard !shouldReturn else { return }
+        await withCheckedContinuation { continuation in
+            let resumeNow: Bool = lock.withLock {
+                if opened { return true }
+                waiters.append(continuation)
+                return false
+            }
+            if resumeNow {
+                continuation.resume()
+            }
+        }
+    }
+
+    func open() {
+        let resuming: [CheckedContinuation<Void, Never>] = lock.withLock {
+            opened = true
+            let current = waiters
+            waiters.removeAll()
+            return current
+        }
+        for continuation in resuming {
+            continuation.resume()
+        }
+    }
+
+    func markFinished() {
+        lock.withLock { finished = true }
+    }
+
+    var enteredCount: Int {
+        lock.withLock { entered }
+    }
+
+    var hasFinished: Bool {
+        lock.withLock { finished }
     }
 }
 

@@ -104,6 +104,12 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Joining a live watch party stops solo playback, including the mini-player.
+  Leaving the party stops local playback without waiting for the server.
+- Download options on iPhone and iPad explain when a copy is ready on the
+  server and how to save it to the device. Large-text layouts give each
+  stage its own row.
+
 - Replaying a finished adaptive stream now starts at the beginning instead
   of returning to the earlier resume point.
 

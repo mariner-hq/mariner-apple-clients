@@ -1465,6 +1465,33 @@ struct DownloadRepairRegressionTests {
         #expect(store.items.first?.status == "cancelled")
     }
 
+    @Test("copy acknowledgement gives the next available action in each locale")
+    func copyAcknowledgement() throws {
+        for locale in AppLocale.allCases {
+            let strings = AppStrings.forLocale(locale)
+            let labels = strings.downloads
+            for (status, title, guidance) in [
+                ("queued", labels.serverQueued, labels.saveWhenReady),
+                ("waiting", labels.waitingForPlayback, labels.saveWhenReady),
+                ("preparing", labels.serverPreparing, labels.saveWhenReady),
+                ("ready", labels.serverReady, labels.saveReadyCopy),
+                ("failed", labels.serverFailed, labels.retryPreparation),
+                ("cancelled", labels.serverCancelled, labels.retryPreparation),
+            ] {
+                let phase = try #require(DownloadServerPhase(status: status))
+                #expect(phase.statusText(strings: strings) == title)
+                #expect(phase.manualSaveGuidance(strings: strings) == guidance)
+                #expect(guidance.contains(labels.title))
+                #expect(!guidance.contains(labels.savedOnDevice))
+            }
+            #expect(labels.saveWhenReady.contains(labels.saveToDevice))
+            #expect(labels.saveReadyCopy.contains(labels.saveToDevice))
+            #expect(labels.retryPreparation.contains(labels.retry))
+            #expect(!labels.retryPreparation.contains(labels.saveToDevice))
+        }
+        #expect(DownloadServerPhase(status: "unrecognized") == nil)
+    }
+
     @Test("row state and options selection separate server and device stages")
     func rowStateAndSelection() throws {
         let preparing = try decodeItem(status: "preparing", percent: 50)

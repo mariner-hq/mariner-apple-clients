@@ -646,4 +646,30 @@ struct PartyLiveHeartbeatGuardTests {
         #expect(player.playCalls == playCallsBeforeInterruption + 1)
         #expect(player.seekCalls.last == 12)
     }
+
+    @Test("live teardown stops locally before one asynchronous leave request")
+    func localTeardownBeforeSingleLeave() async throws {
+        let (stub, _, model, log) = try await makeModel(
+            initialPlaying: true,
+            initialPosition: 10
+        )
+        defer {
+            model.tearDown()
+            stub.invalidate()
+        }
+        #expect(!model.engine.isTornDown)
+        #expect(!model.leftParty)
+
+        let leave = try #require(model.beginLeaveAndTearDown())
+        #expect(model.engine.isTornDown)
+        #expect(model.leftParty)
+        #expect(model.beginLeaveAndTearDown() == nil)
+        #expect(model.beginLeaveAfterTearDown() == nil)
+
+        await leave.value
+        let leaveRequests = log.requests.filter {
+            $0.method == "POST" && $0.path == "/api/v1/parties/p1/leave"
+        }
+        #expect(leaveRequests.count == 1)
+    }
 }

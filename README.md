@@ -39,8 +39,14 @@ a softer shade than the text you enter.
 
 In watch parties, resuming after a local interruption catches you up with
 the room without pausing playback for everyone else.
+Opening the lobby keeps solo playback available. Joining live playback
+stops the solo player, and leaving the party does not restart it.
 
 ### On iPhone
+
+On iPhone and iPad, **Prepare copy** asks the server to prepare a playable
+version. Once it is ready, open **Downloads** and choose **Save to device**.
+You can also save an original file or export it through the share sheet.
 
 - Browse movies, shows, collections and favourites.
 - Stream with adaptive quality, subtitles, chapters, seek previews, compact leading volume controls, auto-hiding chrome and a single Port Light loading state. Minimize to an in-app mini-player above the tab bar and keep browsing without restarting playback.

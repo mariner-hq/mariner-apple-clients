@@ -43,12 +43,17 @@ struct MacLibraryShell: View {
     init(
         session: SessionStore.Session,
         partyRoute: MacPartyRoute? = nil,
-        viewerEventConfiguration: MacViewerEventConfiguration = MacViewerEventConfiguration()
+        viewerEventConfiguration: MacViewerEventConfiguration = MacViewerEventConfiguration(),
+        onWillPresentLive: (@MainActor () -> Void)? = nil
     ) {
         self.session = session
         self.viewerEventConfiguration = viewerEventConfiguration
         _partyDiscovery = State(initialValue: PartyDiscoveryStore(client: session.client))
-        _partyRoute = State(initialValue: partyRoute ?? MacPartyRoute())
+        let resolvedPartyRoute = partyRoute ?? MacPartyRoute()
+        if let onWillPresentLive {
+            resolvedPartyRoute.onWillPresentLive = onWillPresentLive
+        }
+        _partyRoute = State(initialValue: resolvedPartyRoute)
     }
 
     /// One viewer stream per foreground session: stopped while backgrounded,

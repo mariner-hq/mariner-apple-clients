@@ -17,11 +17,16 @@ struct DownloadOptionsView: View {
     @State private var optionsStore = DownloadOptionsStore()
     @State private var selection = DownloadOptionsSelection()
     @State private var showMoreOptions = false
-    @State private var createdDownload: DownloadItem?
+    @State private var requestedCopy: DownloadItem?
     @State private var showDownloads = false
-    @State private var didStartOriginal = false
+    @State private var didStartDownload = false
 
     private var originalID: String { DownloadItem.originalID(for: itemId) }
+
+    private var currentCopy: DownloadItem? {
+        guard let requestedCopy else { return nil }
+        return store.items.first { $0.id == requestedCopy.id && $0.mediaItemId == itemId }
+    }
 
     private var resolvedTitle: String? {
         title.trimmedNonEmpty ?? optionsStore.itemTitle?.trimmedNonEmpty
@@ -37,8 +42,9 @@ struct DownloadOptionsView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: layout.density.rowSpacing + 4) {
-                    if let createdDownload {
-                        copyAcknowledgement(createdDownload)
+                    // A list refresh can omit the job just returned by the server.
+                    if let copy = currentCopy ?? requestedCopy {
+                        copyAcknowledgement(copy)
                     } else {
                         optionsContent
                     }
@@ -52,12 +58,14 @@ struct DownloadOptionsView: View {
             .navigationDestination(isPresented: $showDownloads) {
                 DownloadsView(client: client)
             }
+            .onChange(of: showDownloads) { _, showing in
+                // Returning after a deletion must not revive the initial receipt.
+                if !showing { requestedCopy = currentCopy }
+            }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button(
-                        createdDownload == nil && !didStartOriginal
-                            ? strings.downloads.cancel
-                            : strings.common.close
+                        didStartDownload ? strings.common.close : strings.downloads.cancel
                     ) {
                         dismiss()
                     }
@@ -86,7 +94,7 @@ struct DownloadOptionsView: View {
         }
         .onDisappear {
             optionsStore.discardOriginal()
-            if createdDownload != nil || didStartOriginal {
+            if didStartDownload {
                 Task { await store.refreshIfActive(client: client) }
             }
         }
@@ -174,8 +182,8 @@ struct DownloadOptionsView: View {
             modeCard(
                 mode: .copy,
                 title: strings.downloads.downloadCopy,
-                icon: "arrow.down.circle.fill",
-                detail: strings.downloads.copyNote,
+                icon: "server.rack",
+                detail: strings.downloads.saveWhenReady,
                 note: nil,
                 recommended: recommended == .copy,
                 available: !options.tiers.isEmpty,
@@ -298,11 +306,6 @@ struct DownloadOptionsView: View {
         let choices = DownloadSubtitleChoice.choices(from: optionsStore.tracks)
         let effectiveCodec = options.codecs.first { $0.videoCodec == selection.videoCodec }
             ?? options.codecs.first
-        let recommended = DownloadOptionsSelection.recommendedMode(
-            options: options,
-            technicalInfo: optionsStore.technicalInfo
-        )
-
         if options.tiers.isEmpty {
             Text(strings.downloads.noOptions)
                 .font(MarinerTypography.subheadline)
@@ -427,8 +430,8 @@ struct DownloadOptionsView: View {
                     ProgressView()
                         .tint(MarinerPalette.onPrimary)
                         .accessibilityHidden(true)
-                } else if recommended == .copy {
-                    Image(systemName: "arrow.down.circle.fill")
+                } else {
+                    Image(systemName: "gearshape.2.fill")
                         .accessibilityHidden(true)
                 }
                 Text(store.isStartingDownload ? strings.downloads.starting : strings.downloads.start)
@@ -444,28 +447,38 @@ struct DownloadOptionsView: View {
     }
 
     private func copyAcknowledgement(_ download: DownloadItem) -> some View {
-        VStack(alignment: .leading, spacing: MarinerSpacing.md) {
+        let phase = DownloadServerPhase(status: download.status)
+        let details = [download.tierName.trimmedNonEmpty?.uppercased(), download.formatLabel.trimmedNonEmpty]
+            .compactMap { $0 }.joined(separator: " · ")
+        return VStack(alignment: .leading, spacing: MarinerSpacing.md) {
             HStack(alignment: .top, spacing: MarinerSpacing.md) {
-                Image(systemName: "checkmark.circle.fill")
+                Image(systemName: phase?.preparationSymbol ?? "server.rack")
                     .font(MarinerTypography.iconTitle2)
-                    .foregroundStyle(MarinerPalette.accent)
+                    .foregroundStyle(phase?.preparationTint ?? MarinerPalette.textMuted)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(copyAcknowledgementTitle(download))
+                    Text(phase?.statusText(strings: strings) ?? strings.downloads.serverStageLabel)
                         .font(MarinerTypography.heading)
                         .foregroundStyle(MarinerPalette.textFoam)
                         .fixedSize(horizontal: false, vertical: true)
-                    Text(title)
+                    Text(resolvedTitle ?? download.title)
                         .font(MarinerTypography.subheadline)
                         .foregroundStyle(MarinerPalette.textMuted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            Text(copyAcknowledgementDetail(download))
-                .font(MarinerTypography.footnote)
-                .foregroundStyle(MarinerPalette.textMuted)
-                .fixedSize(horizontal: false, vertical: true)
-            Text(strings.downloads.findInDownloads)
+            if !details.isEmpty {
+                Text(details)
+                    .font(MarinerTypography.footnote)
+                    .foregroundStyle(MarinerPalette.textMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let progress = download.progress?.fraction, phase == .preparing || phase == .queued {
+                ProgressView(value: progress)
+                    .tint(MarinerPalette.accent)
+                    .accessibilityLabel(strings.downloads.serverProgressLabel)
+            }
+            Text(copyGuidance(download, phase: phase))
                 .font(MarinerTypography.footnote)
                 .foregroundStyle(MarinerPalette.textFoam)
                 .fixedSize(horizontal: false, vertical: true)
@@ -474,11 +487,6 @@ struct DownloadOptionsView: View {
             }
             .buttonStyle(PrimaryButtonStyle())
             .accessibilityLabel(strings.downloads.viewDownloads)
-            Button(strings.common.close) {
-                dismiss()
-            }
-            .buttonStyle(SecondaryButtonStyle())
-            .frame(minHeight: 44)
         }
         .padding(layout.density.cardPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -492,33 +500,18 @@ struct DownloadOptionsView: View {
         )
     }
 
-    private func copyAcknowledgementTitle(_ download: DownloadItem) -> String {
-        switch download.status {
-        case "queued": strings.downloads.complete
-        case "preparing": strings.downloads.serverPreparing
-        case "waiting": strings.downloads.waitingForPlayback
-        case "ready": strings.downloads.serverReady
-        case "failed": strings.downloads.serverFailed
-        case "cancelled": strings.downloads.serverCancelled
-        default: strings.downloadStatus(download.status)
+    private func copyGuidance(_ download: DownloadItem, phase: DownloadServerPhase?) -> String {
+        guard let phase else { return strings.downloads.findInDownloads }
+        if phase == .ready {
+            if store.isSaved(download) { return strings.downloads.savedOnDevice }
+            switch store.localTransfers[download.id]?.phase {
+            case .saving: return strings.downloads.savingToDevice
+            case .failed: return strings.downloads.transferFailed
+            case .cancelled: return strings.downloads.saveCancelled
+            case nil: break
+            }
         }
-    }
-
-    private func copyAcknowledgementDetail(_ download: DownloadItem) -> String {
-        var parts: [String] = []
-        let tier = download.tierName.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !tier.isEmpty { parts.append(tier.uppercased()) }
-        if !download.formatLabel.isEmpty { parts.append(download.formatLabel) }
-        switch download.status {
-        case "queued": parts.append(strings.downloads.serverQueued)
-        case "waiting": parts.append(strings.downloads.waitingForPlayback)
-        case "preparing": parts.append(strings.downloads.serverPreparing)
-        case "ready": parts.append(strings.downloads.serverReady)
-        case "failed": parts.append(strings.downloads.serverFailed)
-        case "cancelled": parts.append(strings.downloads.serverCancelled)
-        default: parts.append(strings.downloadStatus(download.status))
-        }
-        return parts.joined(separator: " · ")
+        return phase.manualSaveGuidance(strings: strings)
     }
 
     private func labeledPicker<Content: View>(
@@ -567,7 +560,7 @@ struct DownloadOptionsView: View {
             original: original,
             client: client
         ) {
-            didStartOriginal = true
+            didStartDownload = true
             _ = item
         }
     }
@@ -602,7 +595,8 @@ struct DownloadOptionsView: View {
                 client: client
             )
             if let created {
-                createdDownload = created
+                requestedCopy = created
+                didStartDownload = true
             }
         }
     }

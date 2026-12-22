@@ -134,6 +134,9 @@ reviewed, not machine-enforced.
   `NetworkFeatureStoreTests.swift`, `NetworkSessionStoreTests.swift` and
   `StubSessionTests.swift`.
 - Suites today:
+  - `PlayerSessionLifecycleTests` and `MacPartyPolicyTests` check solo-to-live
+    playback handoff, stale work and cleanup. The iOS tests also exercise
+    same-room replacement and stale viewer tokens.
   - `PlaybackHLSReplayTests` and `PlaybackHLSRestartFencingTests` cover
     content-zero replay, subtitle and quality preservation, delayed reader
     cleanup, replacement and cancellation, including same-title restarts.
@@ -434,7 +437,7 @@ Collection Delete Confirmation, Collections After Delete, Smart Playlist
 Editor, Smart Playlists Populated, Smart Playlist Detail, Smart Playlist List,
 Smart Playlists Empty, Downloads Manager, Downloads Refresh Error, Downloads
 Local Saving, Downloads Save Cancelled, Downloads Manager Saved, Downloads
-Arabic RTL Large Text, Downloads Offline Playback, Download Delete
+Arabic RTL Large Text, Downloads Arabic RTL Actions, Downloads Offline Playback, Download Delete
 Confirmation, Downloads Manager Updated, Download Options Original
 Recommended, Download Options Original Unsupported, Downloads Original
 Unsupported, Original Export Share Sheet, Download Options Copy Recommended,
