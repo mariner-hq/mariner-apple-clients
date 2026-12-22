@@ -67,7 +67,11 @@ Decisions behind this layout are recorded in `.agents/decisions/` (read the
   `.marinerDestinations(client:)` registration per tab stack.
 - **Shared store mechanics.** `StoreLoadState`, `StoreOutcome`,
   `StoreOperation` and `StorePagination` standardize loading/mutation/error
-  channels and ordered dedupe across stores. Collections and smart playlists
+  channels and ordered dedupe across stores. Incremental listings retain a
+  `StoreMembership` index for each visible list instead of scanning previous
+  pages on every append. Replacing or clearing the list resets its index.
+  Offsets count server rows, including duplicates and filtered entries.
+  Collections and smart playlists
   retain writes completed during the current listing request and replay them
   in order over its response. A replacement read starts a fresh list of
   pending edits. Overlapping reads and writes track the authorization revision

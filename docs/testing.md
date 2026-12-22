@@ -122,6 +122,8 @@ reviewed, not machine-enforced.
   `NetworkFeatureStoreTests.swift`, `NetworkSessionStoreTests.swift` and
   `StubSessionTests.swift`.
 - Suites today:
+  - `PaginationMembershipTests` checks ordered page overlap, consumed offsets,
+    replacement and reset, and stale or cancelled results across listing stores.
   - Download stall tests advance a per-transfer monotonic clock at controlled
     delivery points. They cover first-byte and mid-transfer stalls, progress
     past the original deadline, cancellation and retry. Ordinary transfers

@@ -24,6 +24,7 @@ public final class FavoritesStore {
     private let pageSize: Int
     private let defaultSort: BrowseSort
     private var pagination = StorePagination()
+    @ObservationIgnored private var itemMembership = StoreMembership()
 
     public var sort: BrowseSort { sorts.first ?? .addedDesc }
 
@@ -72,6 +73,7 @@ public final class FavoritesStore {
             )
         }
         if loadState.finishRequest(id), let page = outcome?.applyPrimary(to: &loadState) {
+            itemMembership.replace(with: page.items) { $0.id }
             items = page.items
             total = page.total
             hasLoaded = true
@@ -126,6 +128,7 @@ public final class FavoritesStore {
     }
 
     private func resetListing() {
+        itemMembership.reset()
         items = []
         total = 0
         hasLoaded = false
@@ -146,7 +149,7 @@ public final class FavoritesStore {
             )
         }
         if loadState.finishRequest(id), let page = outcome?.applyLoadMore(to: &loadState) {
-            StorePagination.appendUnique(page.items, to: &items) { $0.id }
+            itemMembership.appendUnique(page.items, to: &items) { $0.id }
             pagination.advance(count: page.items.count, total: page.total)
             total = page.items.isEmpty ? items.count : page.total
         }

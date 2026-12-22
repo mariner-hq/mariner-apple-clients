@@ -20,6 +20,7 @@ public final class PeopleStore {
 
     private let pageSize: Int
     private var pagination = StorePagination()
+    @ObservationIgnored private var peopleMembership = StoreMembership()
 
     public init(
         sort: PersonSortOption = .credits,
@@ -79,6 +80,7 @@ public final class PeopleStore {
               let page = outcome?.applyPrimary(to: &loadState) else { return }
         var unique: [Person] = []
         StorePagination.appendUnique(page.people, to: &unique) { $0.id }
+        peopleMembership.replace(with: unique) { $0.id }
         people = unique
         total = page.total
         hasLoaded = true
@@ -116,6 +118,7 @@ public final class PeopleStore {
     }
 
     private func resetListing() {
+        peopleMembership.reset()
         people = []
         total = 0
         hasLoaded = false
@@ -138,7 +141,7 @@ public final class PeopleStore {
               sort == requestedSort,
               roles == requestedRoles,
               let page = outcome?.applyLoadMore(to: &loadState) else { return }
-        StorePagination.appendUnique(page.people, to: &people) { $0.id }
+        peopleMembership.appendUnique(page.people, to: &people) { $0.id }
         pagination.advance(count: page.people.count, total: page.total)
         total = page.people.isEmpty ? people.count : page.total
     }

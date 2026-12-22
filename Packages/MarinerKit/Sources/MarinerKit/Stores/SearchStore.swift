@@ -172,6 +172,8 @@ public final class SearchStore {
     private var activeQuery = ""
     private var activeScope: SearchScope = .all
     private var pagination = StorePagination()
+    @ObservationIgnored private var itemMembership = StoreMembership()
+    @ObservationIgnored private var peopleMembership = StoreMembership()
 
     public init() {}
 
@@ -186,6 +188,8 @@ public final class SearchStore {
         activeScope = .all
         results = nil
         pagination = StorePagination()
+        itemMembership.reset()
+        peopleMembership.reset()
         loadState = StoreLoadState()
     }
 
@@ -221,6 +225,8 @@ public final class SearchStore {
         if activeQuery != trimmed || activeScope != scope {
             results = nil
             pagination = StorePagination()
+            itemMembership.reset()
+            peopleMembership.reset()
         }
         activeQuery = trimmed
         activeScope = scope
@@ -228,7 +234,13 @@ public final class SearchStore {
             try await client.search(query: trimmed, type: scope.serverType, offset: 0, limit: 20)
         }
         if loadState.finishRequest(id), let response = outcome?.applyPrimary(to: &loadState) {
-            results = normalized(response, items: visibleItems(response.items, scope: scope))
+            let normalizedResponse = normalized(
+                response,
+                items: visibleItems(response.items, scope: scope)
+            )
+            itemMembership.replace(with: normalizedResponse.items) { $0.id }
+            peopleMembership.replace(with: normalizedResponse.people) { $0.id }
+            results = normalizedResponse
             pagination.replace(count: response.items.count, total: response.total)
         }
     }
@@ -254,9 +266,9 @@ public final class SearchStore {
             pagination.advance(count: page.items.count, total: page.total)
             var appended = results.items
             let visible = visibleItems(page.items, scope: scope)
-            StorePagination.appendUnique(visible, to: &appended) { $0.id }
+            itemMembership.appendUnique(visible, to: &appended) { $0.id }
             var people = results.people
-            StorePagination.appendUnique(page.people, to: &people) { $0.id }
+            peopleMembership.appendUnique(page.people, to: &people) { $0.id }
             self.results = SearchResponse(
                 items: appended,
                 people: people,

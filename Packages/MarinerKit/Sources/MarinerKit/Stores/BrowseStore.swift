@@ -31,6 +31,7 @@ public final class BrowseStore {
 
     private let pageSize: Int
     private var pagination = StorePagination()
+    @ObservationIgnored private var itemMembership = StoreMembership()
 
     /// Primary sort compatibility view; the full ordered list is `sorts`.
     public var sort: BrowseSort { sorts.first ?? .titleAsc }
@@ -106,6 +107,7 @@ public final class BrowseStore {
             )
         }
         if loadState.finishRequest(id), let page = outcome?.applyPrimary(to: &loadState) {
+            itemMembership.replace(with: page.items) { $0.id }
             items = page.items
             total = page.total
             nextCursor = page.items.isEmpty ? nil : page.nextCursor?.trimmedNonEmpty
@@ -162,6 +164,7 @@ public final class BrowseStore {
     }
 
     private func resetListing() {
+        itemMembership.reset()
         items = []
         total = 0
         nextCursor = nil
@@ -182,7 +185,7 @@ public final class BrowseStore {
         )
         let outcome = await StoreOperation.cancellable { try await client.browse(request) }
         if loadState.finishRequest(id), let page = outcome?.applyLoadMore(to: &loadState) {
-            StorePagination.appendUnique(page.items, to: &items) { $0.id }
+            itemMembership.appendUnique(page.items, to: &items) { $0.id }
             total = page.total
             if request.cursor == nil {
                 pagination.advance(count: page.items.count, total: total)

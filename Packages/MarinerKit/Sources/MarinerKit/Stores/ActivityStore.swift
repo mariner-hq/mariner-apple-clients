@@ -27,6 +27,7 @@ public final class ActivityStore {
     private let perPage: Int
     private var page = 0
     private var pagination = StorePagination()
+    @ObservationIgnored private var entryMembership = StoreMembership()
     @ObservationIgnored private var boundary: NewestBoundary?
     @ObservationIgnored private var loadWaiters: [UUID: CheckedContinuation<Void, Never>] = [:]
 
@@ -87,6 +88,7 @@ public final class ActivityStore {
                 updateBoundary(with: response.items)
                 var unique: [ActivityEntry] = []
                 StorePagination.appendUnique(response.items, to: &unique) { $0.id }
+                entryMembership.replace(with: unique) { $0.id }
                 page = 0
                 entries = unique
                 total = response.total
@@ -106,7 +108,7 @@ public final class ActivityStore {
         if loadState.finishRequest(id), let response = outcome?.applyLoadMore(to: &loadState) {
             updateBoundary(with: response.items)
             page = nextPage
-            StorePagination.appendUnique(response.items, to: &entries) { $0.id }
+            entryMembership.appendUnique(response.items, to: &entries) { $0.id }
             pagination.advance(count: response.items.count, total: response.total)
             total = response.total
         }

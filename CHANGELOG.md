@@ -104,6 +104,9 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Loading more results in large libraries no longer rebuilds the entire
+  list of previously seen IDs for each new page.
+
 - Episode artwork now leads to details without a misleading play icon.
   Episode titles wrap at accessibility text sizes on iPhone and iPad.
 

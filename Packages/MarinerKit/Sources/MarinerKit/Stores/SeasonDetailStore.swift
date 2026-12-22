@@ -20,6 +20,7 @@ public final class SeasonDetailStore {
     private let pageSize: Int
     private var loadedId: String?
     private var pagination = StorePagination()
+    @ObservationIgnored private var episodeMembership = StoreMembership()
 
     public init(pageSize: Int = 20) {
         self.pageSize = pageSize
@@ -50,6 +51,7 @@ public final class SeasonDetailStore {
         guard let requestId = loadState.startRequest() else { return }
         if isNewSeason {
             loadedId = seasonId
+            episodeMembership.reset()
             episodes = []
             total = 0
             episodesError = nil
@@ -131,7 +133,7 @@ public final class SeasonDetailStore {
             )
         }
         if loadState.finishRequest(id), let page = outcome?.applyLoadMore(to: &loadState) {
-            StorePagination.appendUnique(page.items, to: &episodes) { $0.id }
+            episodeMembership.appendUnique(page.items, to: &episodes) { $0.id }
             pagination.advance(count: page.items.count, total: page.total)
             total = page.items.isEmpty ? episodes.count : page.total
             hasLoadedEpisodes = true
@@ -146,6 +148,7 @@ public final class SeasonDetailStore {
         switch outcome {
         case let .success(page):
             loadState.recordSuccess(since: authRevision)
+            episodeMembership.replace(with: page.items) { $0.id }
             episodes = page.items
             total = page.total
             hasLoadedEpisodes = true
