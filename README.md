@@ -25,6 +25,9 @@ Connect to your own Mariner server, browse your collection, pick up where you le
 
 ## What works today
 
+On iPhone, iPad and Mac, if Home cannot load, you can retry or open Downloads
+when the current account has a playable offline copy.
+
 ### On iPhone
 
 - Browse movies, shows, collections and favourites.

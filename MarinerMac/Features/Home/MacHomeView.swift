@@ -12,6 +12,8 @@ struct MacHomeView: View {
     let isVisible: Bool
     let fullNavigation: Bool
     let onOpen: (MacMediaTarget) -> Void
+    let navigationSet: MarinerNavSet?
+    let onOpenDownloads: (() -> Void)?
     @Environment(PartyDiscoveryStore.self) private var partyDiscovery: PartyDiscoveryStore?
     @Environment(\.marinerLayout) private var layout
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -23,13 +25,21 @@ struct MacHomeView: View {
         session: SessionStore.Session,
         isVisible: Bool = true,
         fullNavigation: Bool = false,
-        onOpen: @escaping (MacMediaTarget) -> Void
+        onOpen: @escaping (MacMediaTarget) -> Void,
+        navigationSet: MarinerNavSet? = nil,
+        onOpenDownloads: (() -> Void)? = nil
     ) {
         self.store = store
         self.session = session
         self.isVisible = isVisible
         self.fullNavigation = fullNavigation
         self.onOpen = onOpen
+        self.navigationSet = navigationSet
+        self.onOpenDownloads = onOpenDownloads
+    }
+
+    private var resolvedNavigationSet: MarinerNavSet {
+        navigationSet ?? (fullNavigation ? .full : .simple)
     }
 
     private var pollsPartyDiscovery: Bool {
@@ -80,12 +90,15 @@ struct MacHomeView: View {
             case .idle, .loading:
                 MacHomeSkeletonView(metrics: metrics)
             case let .failed(message):
-                MacHomeMessageStateView(
+                MacHomeErrorStateView(
                     title: strings.home.couldNotLoad,
                     message: message,
                     client: session.client,
-                    actionTitle: strings.common.tryAgain,
-                    action: retry
+                    navigationSet: resolvedNavigationSet,
+                    homeAuthExpired: store.authExpired,
+                    isVisible: isVisible,
+                    retry: retry,
+                    onOpenDownloads: onOpenDownloads
                 )
             case let .loaded(feed):
                 loadedContent(

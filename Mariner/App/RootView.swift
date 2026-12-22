@@ -253,7 +253,10 @@ struct MainTabView: View {
                                     PartyIndicatorView(client: session.client)
                                     ShellMenuView()
                                 }
-                                if !downloads.localFiles.isEmpty {
+                                if OfflineDownloadsNavigationPolicy.allowsDownloads(
+                                    for: navSet,
+                                    hasLocalCopies: !downloads.localFiles.isEmpty
+                                ) {
                                     ToolbarItem(placement: .topBarTrailing) {
                                         NavigationLink(value: AppRoute.downloads) {
                                             Label(strings.more.downloads, systemImage: "arrow.down.circle")

@@ -102,6 +102,9 @@ reviewed, not machine-enforced.
   `NetworkFeatureStoreTests.swift`, `NetworkSessionStoreTests.swift` and
   `StubSessionTests.swift`.
 - Suites today:
+  - `OfflinePlaybackAvailabilityTests` covers delayed restore, invalid files,
+    cancellation and viewer changes. The iOS and Mac Home fallback tests check
+    that saved playback stays available during a stalled or failed refresh.
   - `ServerAddressTests` -- scheme defaulting, path prefix, query/fragment trimming, rejection.
   - `ModelDecodingTests` -- real-shaped auth + home fixtures, legacy TV seasons and 0.4.3 `episode_count` summary decoding, old and additive library language decoding, `LibraryEntry` discrimination, progress invariants.
   - Client network suites -- login request/body/device-cookie extraction, bearer + device headers, base-path resolution, credential scope/redirects, 401 (session vs login credentials), 429 Retry-After, localized TLS trust guidance without HTTP fallback, external image credential isolation, GET retry policy.

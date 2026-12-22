@@ -419,7 +419,9 @@ struct MacLibraryShell: View {
                     && navigation.path.isEmpty
                     && livePartyId == nil,
                 fullNavigation: partyEnabled,
-                onOpen: { target in open(target) }
+                navigationSet: navSet,
+                onOpen: { target in open(target) },
+                onOpenDownloads: homeDownloadsNavigationAction
             )
         case .libraries:
             MacLibrariesView(
@@ -656,6 +658,12 @@ struct MacLibraryShell: View {
             downloadRequest = nil
             selectDestination(.downloads, revealRoot: true)
         }
+    }
+
+    private var homeDownloadsNavigationAction: (() -> Void)? {
+        guard sessionStore.isCurrent(session.client),
+              allowedDestinations.contains(.downloads) else { return nil }
+        return { selectDestination(.downloads, revealRoot: true) }
     }
 
     private func presentDownloadOptions(for item: MediaItem) {

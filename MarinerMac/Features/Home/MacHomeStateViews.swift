@@ -166,6 +166,20 @@ struct MacHomeSkeletonView: View {
     }
 }
 
+enum MacHomeDownloadsRoutePolicy {
+    static func showsRoute(
+        navigationSet: MarinerNavSet,
+        isCurrentViewer: Bool,
+        hasValidatedLocalCopies: Bool
+    ) -> Bool {
+        guard isCurrentViewer, hasValidatedLocalCopies else { return false }
+        return MacLibraryNavigationPolicy.allowedDestinations(
+            for: navigationSet,
+            hasLocalDownloads: true
+        ).contains(.downloads)
+    }
+}
+
 /// Shared empty and error state with the Port Light placeholder, a heading,
 /// a plain-language message and an optional single retry action.
 struct MacHomeMessageStateView: View {
@@ -174,6 +188,9 @@ struct MacHomeMessageStateView: View {
     let client: MarinerClient
     var actionTitle: String?
     var action: (() -> Void)?
+    var secondaryActionTitle: String? = nil
+    var secondaryActionSymbol: String? = nil
+    var secondaryAction: (() -> Void)? = nil
     @Environment(\.marinerLayout) private var layout
 
     var body: some View {
@@ -209,11 +226,93 @@ struct MacHomeMessageStateView: View {
                 }
                 .padding(.top, MarinerSpacing.xs)
             }
+            if let secondaryActionTitle, let secondaryAction {
+                MacHomeFocusableButton(
+                    accessibilityLabel: secondaryActionTitle,
+                    action: secondaryAction
+                ) {
+                    MacHomeButtonLabel(
+                        title: secondaryActionTitle,
+                        symbol: secondaryActionSymbol,
+                        primary: false
+                    )
+                }
+                .accessibilityIdentifier("home.downloads.route")
+            }
         }
         .frame(maxWidth: 440)
         .frame(maxWidth: .infinity)
         .padding(.vertical, layout.density.sectionSpacing)
     }
+}
+
+struct MacHomeErrorStateView: View {
+    @MarinerStrings private var strings
+    let title: String
+    let message: String
+    let client: MarinerClient
+    let navigationSet: MarinerNavSet
+    let homeAuthExpired: Bool
+    let isVisible: Bool
+    let retry: () -> Void
+    let onOpenDownloads: (() -> Void)?
+    @Environment(DownloadsStore.self) private var downloads: DownloadsStore?
+    @Environment(SessionStore.self) private var sessionStore: SessionStore?
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var offlineDownloads = OfflinePlaybackAvailability()
+
+    private var isCurrentViewer: Bool {
+        sessionStore?.isCurrent(client) == true && !homeAuthExpired
+            && downloads.map { !$0.isInvalidated && !$0.authExpired } == true
+    }
+
+    private var localCopiesTrigger: MacHomeOfflineDownloadsTrigger {
+        let snapshot = downloads?.localCopiesSnapshot ?? .empty
+        let currentViewer = isCurrentViewer
+        return MacHomeOfflineDownloadsTrigger(
+            namespace: client.cacheNamespace,
+            snapshotGeneration: snapshot.generation,
+            currentViewer: currentViewer,
+            requested: isVisible && scenePhase == .active && currentViewer
+        )
+    }
+
+    private var showsDownloadsAction: Bool {
+        onOpenDownloads != nil && MacHomeDownloadsRoutePolicy.showsRoute(
+            navigationSet: navigationSet,
+            isCurrentViewer: isCurrentViewer,
+            hasValidatedLocalCopies: offlineDownloads.hasValidatedPlayableCopies
+        )
+    }
+
+    var body: some View {
+        MacHomeMessageStateView(
+            title: title,
+            message: message,
+            client: client,
+            actionTitle: strings.common.tryAgain,
+            action: retry,
+            secondaryActionTitle: showsDownloadsAction ? strings.downloads.title : nil,
+            secondaryActionSymbol: showsDownloadsAction ? "arrow.down.circle" : nil,
+            secondaryAction: showsDownloadsAction ? onOpenDownloads : nil
+        )
+        .task(id: localCopiesTrigger) {
+            guard localCopiesTrigger.requested else {
+                offlineDownloads.reset()
+                return
+            }
+            await offlineDownloads.refresh(downloads: downloads) {
+                isCurrentViewer
+            }
+        }
+    }
+}
+
+private struct MacHomeOfflineDownloadsTrigger: Equatable {
+    let namespace: UUID
+    let snapshotGeneration: UInt64
+    let currentViewer: Bool
+    let requested: Bool
 }
 
 struct MacHomeRefreshErrorView: View {

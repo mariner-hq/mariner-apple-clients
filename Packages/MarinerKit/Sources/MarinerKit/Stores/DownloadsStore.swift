@@ -15,6 +15,7 @@ public final class DownloadsStore {
     public private(set) var busyIds: Set<String> = []
     public private(set) var isStartingDownload = false
     public private(set) var localFiles: [String: URL] = [:]
+    public private(set) var localCopiesSnapshot = OfflineLocalCopiesSnapshot.empty
     public private(set) var isInvalidated = false
     public let directory: URL
 
@@ -509,6 +510,22 @@ public final class DownloadsStore {
         let preferred = Dictionary(saved.lazy.map { ($0.item.mediaItemId, $0) }, uniquingKeysWith: { first, _ in first })
         preferredDownloadIDs = preferred.mapValues { $0.item.id }
         localFiles = preferred.mapValues(\.url)
+        let localCopies = saved.map {
+            OfflineLocalCopy(
+                downloadID: $0.item.id,
+                mediaItemID: $0.item.mediaItemId,
+                url: $0.url,
+                generation: $0.generation
+            )
+        }.sorted { $0.downloadID < $1.downloadID }
+        if localCopiesSnapshot.isInvalidated != isInvalidated
+            || localCopiesSnapshot.copies != localCopies {
+            localCopiesSnapshot = OfflineLocalCopiesSnapshot(
+                generation: localCopiesSnapshot.generation &+ 1,
+                isInvalidated: isInvalidated,
+                copies: localCopies
+            )
+        }
     }
 
     private func report(_ error: Error, fallback: String = AppLanguage.strings.downloads.downloadsFailed) {

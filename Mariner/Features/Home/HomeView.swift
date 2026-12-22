@@ -11,12 +11,34 @@ enum HomeFeedRefreshScope {
     }
 }
 
+enum HomeOfflineDownloadsRoutePolicy {
+    static func showsRoute(
+        navigation: MarinerNavSet,
+        isCurrentViewer: Bool,
+        hasValidatedLocalCopies: Bool
+    ) -> Bool {
+        guard isCurrentViewer, hasValidatedLocalCopies else { return false }
+        return OfflineDownloadsNavigationPolicy.allowsDownloads(
+            for: navigation,
+            hasLocalCopies: hasValidatedLocalCopies
+        )
+    }
+}
+
+private struct HomeOfflineDownloadsTrigger: Equatable {
+    let namespace: UUID
+    let snapshotGeneration: UInt64
+    let currentViewer: Bool
+    let requested: Bool
+}
+
 struct HomeView: View {
     @MarinerStrings private var strings
     let store: HomeStore
     let client: MarinerClient
     let displayName: String
     @Environment(SessionStore.self) private var session
+    @Environment(DownloadsStore.self) private var downloads: DownloadsStore?
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.viewerNavigation) private var navigation
     @Environment(\.marinerLayout) private var layout
@@ -24,6 +46,7 @@ struct HomeView: View {
     @State private var partyStore = PartiesStore()
     @State private var isVisible = false
     @State private var partyDestination: HomePartyDestination?
+    @State private var offlineDownloads = OfflinePlaybackAvailability()
     @AppStorage("mariner.selectedTab") private var selectedTab = 0
 
     private var partyRefreshEligible: Bool {
@@ -43,6 +66,32 @@ struct HomeView: View {
             showsSpotlight: layout.hero.showsSpotlight,
             authExpired: partyDiscovery.authExpired,
             sheetPresented: partyDestination != nil
+        )
+    }
+
+    private var isHomeFailed: Bool { if case .failed = store.state { true } else { false } }
+
+    private var isCurrentViewer: Bool {
+        session.isCurrent(client) && !store.authExpired
+            && downloads.map { !$0.isInvalidated && !$0.authExpired } == true
+    }
+
+    private var offlineDownloadsTrigger: HomeOfflineDownloadsTrigger {
+        let snapshot = downloads?.localCopiesSnapshot ?? .empty
+        let currentViewer = isCurrentViewer
+        return HomeOfflineDownloadsTrigger(
+            namespace: client.cacheNamespace,
+            snapshotGeneration: snapshot.generation,
+            currentViewer: currentViewer,
+            requested: isHomeFailed && isVisible && scenePhase == .active && currentViewer
+        )
+    }
+
+    private var showsDownloadsRoute: Bool {
+        HomeOfflineDownloadsRoutePolicy.showsRoute(
+            navigation: navigation,
+            isCurrentViewer: isCurrentViewer,
+            hasValidatedLocalCopies: offlineDownloads.hasValidatedPlayableCopies
         )
     }
 
@@ -69,6 +118,15 @@ struct HomeView: View {
             }
             .task {
                 await store.load(client: client)
+            }
+            .task(id: offlineDownloadsTrigger) {
+                guard offlineDownloadsTrigger.requested else {
+                    offlineDownloads.reset()
+                    return
+                }
+                await offlineDownloads.refresh(downloads: downloads) {
+                    isCurrentViewer
+                }
             }
             .onReceive(NotificationCenter.default.publisher(for: .homeFeedDidChange)) { notification in
                 guard session.isCurrent(client),
@@ -103,14 +161,26 @@ struct HomeView: View {
         case .idle, .loading:
             HomeLoadingView()
         case let .failed(message):
-            MarinerMessageView(
-                title: strings.home.couldNotLoad,
-                message: message,
-                actionTitle: strings.common.tryAgain,
-                action: {
-                    Task { await store.refresh(client: client) }
+            VStack(spacing: MarinerSpacing.sm) {
+                MarinerMessageView(
+                    title: strings.home.couldNotLoad,
+                    message: message,
+                    actionTitle: strings.common.tryAgain,
+                    action: {
+                        Task { await store.refresh(client: client) }
+                    }
+                )
+                if showsDownloadsRoute {
+                    NavigationLink(value: AppRoute.downloads) {
+                        Label(strings.downloads.title, systemImage: "arrow.down.circle")
+                            .frame(minHeight: 44)
+                    }
+                    .buttonStyle(SecondaryButtonStyle())
+                    .accessibilityLabel(strings.downloads.title)
+                    .accessibilityIdentifier("home.downloads.route")
+                    .padding(.bottom, 32)
                 }
-            )
+            }
             .padding(.top, 48)
         case let .loaded(feed):
             VStack(alignment: .leading, spacing: layout.density.sectionSpacing) {

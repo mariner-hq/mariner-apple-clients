@@ -264,7 +264,9 @@ struct MacLibraryHomeDestination: View {
     let session: SessionStore.Session
     let isVisible: Bool
     let fullNavigation: Bool
+    let navigationSet: MarinerNavSet
     let onOpen: (MacMediaTarget) -> Void
+    let onOpenDownloads: (() -> Void)?
 
     var body: some View {
         MacHomeView(
@@ -272,7 +274,9 @@ struct MacLibraryHomeDestination: View {
             session: session,
             isVisible: isVisible,
             fullNavigation: fullNavigation,
-            onOpen: onOpen
+            onOpen: onOpen,
+            navigationSet: navigationSet,
+            onOpenDownloads: onOpenDownloads
         )
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(MarinerPalette.background)

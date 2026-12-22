@@ -1,0 +1,557 @@
+import CryptoKit
+import Foundation
+@testable import MarinerKit
+import SwiftUI
+import Testing
+import UIKit
+@testable import Mariner
+
+// MARK: - Local network stub
+
+private struct HomeTestStubResponse: Sendable {
+    let status: Int
+    let headers: [String: String]
+    let body: Data
+
+    init(
+        status: Int = 200,
+        headers: [String: String] = ["Content-Type": "application/json"],
+        json: String
+    ) {
+        self.status = status
+        self.headers = headers
+        body = Data(json.utf8)
+    }
+}
+
+private typealias HomeTestStubHandler = @Sendable (URLRequest) throws -> HomeTestStubResponse
+
+private final class HomeTestStubRegistry: @unchecked Sendable {
+    private let lock = NSLock()
+    private var handlers: [String: HomeTestStubHandler] = [:]
+
+    func register(_ handler: @escaping HomeTestStubHandler, for token: String) {
+        lock.withLock { handlers[token] = handler }
+    }
+
+    func handler(for token: String?) -> HomeTestStubHandler? {
+        guard let token else { return nil }
+        return lock.withLock { handlers[token] }
+    }
+
+    func unregister(_ token: String) {
+        lock.withLock { handlers[token] = nil }
+    }
+}
+
+private final class HomeTestStubURLProtocol: URLProtocol {
+    static let tokenHeader = "X-Mariner-Home-Test-Stub"
+    private static let registry = HomeTestStubRegistry()
+
+    static func register(_ handler: @escaping HomeTestStubHandler, for token: String) {
+        registry.register(handler, for: token)
+    }
+
+    static func unregister(_ token: String) {
+        registry.unregister(token)
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        guard let token = request.value(forHTTPHeaderField: Self.tokenHeader),
+              let handler = Self.registry.handler(for: token)
+        else {
+            client?.urlProtocol(self, didFailWithError: URLError(.unsupportedURL))
+            return
+        }
+        do {
+            let stub = try handler(request)
+            guard let url = request.url,
+                  let response = HTTPURLResponse(
+                      url: url,
+                      statusCode: stub.status,
+                      httpVersion: "HTTP/1.1",
+                      headerFields: stub.headers
+                  )
+            else {
+                client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
+                return
+            }
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            if !stub.body.isEmpty {
+                client?.urlProtocol(self, didLoad: stub.body)
+            }
+            client?.urlProtocolDidFinishLoading(self)
+        } catch {
+            client?.urlProtocol(self, didFailWithError: error)
+        }
+    }
+
+    override func stopLoading() {}
+}
+
+private final class HomeTestStubBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var handler: HomeTestStubHandler
+
+    init(_ handler: @escaping HomeTestStubHandler) {
+        self.handler = handler
+    }
+
+    func set(_ handler: @escaping HomeTestStubHandler) {
+        lock.withLock { self.handler = handler }
+    }
+
+    func call(_ request: URLRequest) throws -> HomeTestStubResponse {
+        let current = lock.withLock { handler }
+        return try current(request)
+    }
+}
+
+private final class HomeTestStubSession: @unchecked Sendable {
+    let session: URLSession
+    private let token: String
+    private let box: HomeTestStubBox
+
+    init(handler: @escaping HomeTestStubHandler) {
+        let token = UUID().uuidString
+        self.token = token
+        let box = HomeTestStubBox(handler)
+        self.box = box
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [HomeTestStubURLProtocol.self]
+        configuration.urlCache = nil
+        configuration.httpCookieStorage = nil
+        configuration.httpShouldSetCookies = false
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        configuration.httpAdditionalHeaders = [HomeTestStubURLProtocol.tokenHeader: token]
+        session = URLSession(configuration: configuration)
+        HomeTestStubURLProtocol.register({ try box.call($0) }, for: token)
+    }
+
+    func setHandler(_ handler: @escaping HomeTestStubHandler) {
+        box.set(handler)
+    }
+
+    func invalidate() async {
+        HomeTestStubURLProtocol.unregister(token)
+        for _ in 0..<40 {
+            let tasks = await session.allTasks
+            if tasks.isEmpty { break }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        session.invalidateAndCancel()
+    }
+}
+
+private final class HomeTestBlockingGate: @unchecked Sendable {
+    private let semaphore = DispatchSemaphore(value: 0)
+    private let lock = NSLock()
+    private var released = false
+
+    func wait() {
+        semaphore.wait()
+    }
+
+    func release() {
+        lock.lock()
+        if released {
+            lock.unlock()
+            return
+        }
+        released = true
+        lock.unlock()
+        semaphore.signal()
+    }
+}
+
+private final class HomeTestCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+
+    func increment() {
+        lock.withLock { count += 1 }
+    }
+
+    var value: Int {
+        lock.withLock { count }
+    }
+}
+
+// MARK: - Fixtures
+
+private let homeTestBaseURL = URL(string: "http://mariner.home.test:7797")!
+private let homeTestEmptyJSON = """
+{"libraries":[],"featured":[],"continue_watching":[],"up_next":[],"favorites":[],"recently_added":[]}
+"""
+
+private func homeTestDigest(_ value: String) -> String {
+    SHA256.hash(data: Data(value.utf8)).map { String(format: "%02x", $0) }.joined()
+}
+
+@discardableResult
+private func seedHomeStoredCopy(
+    root: URL,
+    itemID: String = "local-film",
+    downloadID: String = "d1",
+    title: String = "Offline Film",
+    userID: String = "u1",
+    container: String = "wav",
+    data: Data
+) throws -> URL {
+    let folder = root.appendingPathComponent(itemID, isDirectory: true)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let decoder = JSONDecoder()
+    decoder.keyDecodingStrategy = .convertFromSnakeCase
+    let item = try decoder.decode(DownloadItem.self, from: Data("""
+    {"id":"\(downloadID)","user_id":"\(userID)","media_item_id":"\(itemID)",\
+    "title":"\(title)","status":"ready","tier_name":"720p","container":"\(container)",\
+    "video_codec":"h264","audio_codec":"aac","estimated_bytes":\(data.count),\
+    "file_size":\(data.count),"created_at":1700000000}
+    """.utf8))
+    let diskName = "copy_\(homeTestDigest(downloadID))"
+    let mediaURL = folder.appendingPathComponent("\(diskName).\(item.fileExtension)")
+    try data.write(to: mediaURL)
+    struct DiskRecord: Codable {
+        let item: DownloadItem
+        let bytes: Int
+    }
+    try JSONEncoder().encode(DiskRecord(item: item, bytes: data.count))
+        .write(to: folder.appendingPathComponent("\(diskName).json"))
+    return mediaURL
+}
+
+@MainActor
+private final class HomeTestSessionFixture {
+    let store: SessionStore
+    let session: SessionStore.Session
+    let downloads: DownloadsStore
+    let player: PlayerSession
+    private let root: URL
+    private let suiteName: String
+    private let defaults: UserDefaults
+
+    init(
+        stub: HomeTestStubSession,
+        userID: String = "u1",
+        kind: String = "standard"
+    ) throws {
+        let persistence = InMemorySessionPersistence(
+            initial: PersistedSession(
+                serverURL: homeTestBaseURL,
+                token: "home-token",
+                deviceToken: "home-device",
+                user: User(
+                    id: userID,
+                    username: "ada",
+                    isAdmin: false,
+                    profile: UserProfile(
+                        id: "profile-\(userID)",
+                        displayName: "Ada",
+                        kind: kind
+                    )
+                )
+            )
+        )
+        root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("mariner-home-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        suiteName = "com.marinerhq.mariner.tests.home.\(UUID().uuidString)"
+        guard let defaults = UserDefaults(suiteName: suiteName) else {
+            throw HomeTestFixtureError.defaults
+        }
+        self.defaults = defaults
+        defaults.removePersistentDomain(forName: suiteName)
+        let offline = SessionDownloads(root: root, defaults: defaults)
+        let store = SessionStore(
+            persistence: persistence,
+            session: stub.session,
+            userAgent: "MarinerTests/1.0",
+            offline: offline
+        )
+        guard let session = store.currentSession, let downloads = store.downloads else {
+            throw HomeTestFixtureError.session
+        }
+        self.store = store
+        self.session = session
+        self.downloads = downloads
+        player = PlayerSession(downloads: downloads)
+    }
+
+    func tearDown() {
+        player.tearDown()
+        downloads.invalidate()
+        defaults.removePersistentDomain(forName: suiteName)
+        try? FileManager.default.removeItem(at: root)
+    }
+}
+
+private enum HomeTestFixtureError: Error {
+    case defaults
+    case session
+}
+
+@MainActor
+private func homeTestWaitUntil(
+    timeout: Duration = .seconds(5),
+    _ condition: @MainActor () -> Bool
+) async throws {
+    let clock = ContinuousClock()
+    let deadline = clock.now.advanced(by: timeout)
+    while clock.now < deadline {
+        if condition() { return }
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    if condition() { return }
+    throw HomeTestTimeout()
+}
+
+private struct HomeTestTimeout: Error, CustomStringConvertible {
+    var description: String { "Timed out waiting for Home offline downloads state" }
+}
+
+// MARK: - Route policy
+
+@Suite("Home offline downloads route")
+@MainActor
+struct HomeOfflineDownloadsRouteTests {
+    @Test("route policy requires the current viewer and validated local copies")
+    func routePolicy() {
+        for navigation in MarinerNavSet.allCases {
+            #expect(
+                HomeOfflineDownloadsRoutePolicy.showsRoute(
+                    navigation: navigation,
+                    isCurrentViewer: true,
+                    hasValidatedLocalCopies: true
+                )
+            )
+            #expect(
+                !HomeOfflineDownloadsRoutePolicy.showsRoute(
+                    navigation: navigation,
+                    isCurrentViewer: false,
+                    hasValidatedLocalCopies: true
+                )
+            )
+            #expect(
+                !HomeOfflineDownloadsRoutePolicy.showsRoute(
+                    navigation: navigation,
+                    isCurrentViewer: true,
+                    hasValidatedLocalCopies: false
+                )
+            )
+        }
+    }
+}
+
+// MARK: - Hosted Home state
+
+@Suite("Home offline downloads hosted Home", .serialized, .timeLimit(.minutes(1)))
+@MainActor
+struct HomeOfflineDownloadsHostedTests {
+    private let size = CGSize(width: 390, height: 844)
+    private let strings = AppStrings.forLocale(.en)
+
+    private func makeHost(
+        fixture: HomeTestSessionFixture,
+        home: HomeStore,
+        navigation: MarinerNavSet = .full
+    ) -> HostedRenderHost<AnyView> {
+        let root = AnyView(
+            HostedRenderHarness.prepared(
+                HomeView(
+                    store: home,
+                    client: fixture.session.client,
+                    displayName: "Ada"
+                )
+                .environment(fixture.store)
+                .environment(fixture.downloads)
+                .environment(fixture.player)
+                .environment(PartyDiscoveryStore(client: fixture.session.client))
+                .environment(\.scenePhase, .active)
+                .environment(\.viewerNavigation, navigation),
+                locale: .en
+            )
+            .frame(width: size.width, height: size.height)
+        )
+        return HostedRenderHost(root: root, size: size)
+    }
+
+    private func failedSnapshot(
+        fixture: HomeTestSessionFixture,
+        home: HomeStore,
+        seed: Data
+    ) async throws -> RenderSnapshot {
+        try seedHomeStoredCopy(root: fixture.downloads.directory, data: seed)
+        let host = makeHost(fixture: fixture, home: home)
+        defer { host.tearDown() }
+        try await homeTestWaitUntil {
+            guard case .failed = home.state else { return false }
+            return fixture.downloads.localCopiesSnapshot.generation > 0
+        }
+        try await Task.sleep(for: .milliseconds(500))
+        try await host.settle(milliseconds: 120)
+        return try host.snapshot()
+    }
+
+    private func differingPixels(_ first: RenderSnapshot, _ second: RenderSnapshot) -> Int {
+        let a = first.rgbaPixels()
+        let b = second.rgbaPixels()
+        guard first.pixelWidth == second.pixelWidth, first.pixelHeight == second.pixelHeight,
+              a.count == b.count else { return Int.max }
+        var count = 0
+        for offset in stride(from: 0, to: a.count, by: 4) {
+            if abs(Int(a[offset]) - Int(b[offset])) > 8
+                || abs(Int(a[offset + 1]) - Int(b[offset + 1])) > 8
+                || abs(Int(a[offset + 2]) - Int(b[offset + 2])) > 8 {
+                count += 1
+            }
+        }
+        return count
+    }
+
+    @Test("offline cold failure renders Retry and the local route only for a valid copy")
+    func coldFailureAndLocalRoute() async throws {
+        let audio = try MiniPlayerTestSupport.silenceData(seconds: 0.2)
+
+        let validStub = HomeTestStubSession { _ in throw URLError(.notConnectedToInternet) }
+        defer { await validStub.invalidate() }
+        let validFixture = try HomeTestSessionFixture(stub: validStub)
+        defer { validFixture.tearDown() }
+        let valid = try await failedSnapshot(
+            fixture: validFixture,
+            home: HomeStore(),
+            seed: audio
+        )
+
+        let corruptStub = HomeTestStubSession { _ in throw URLError(.notConnectedToInternet) }
+        defer { await corruptStub.invalidate() }
+        let corruptFixture = try HomeTestSessionFixture(stub: corruptStub)
+        defer { corruptFixture.tearDown() }
+        let corrupt = try await failedSnapshot(
+            fixture: corruptFixture,
+            home: HomeStore(),
+            seed: Data(repeating: 0x43, count: 1024)
+        )
+
+        #expect(valid.hasVisibleContent)
+        #expect(corrupt.hasVisibleContent)
+        #expect(valid.pixelSize == size)
+        #expect(corrupt.pixelSize == size)
+        #expect(valid.sha256 != corrupt.sha256)
+        #expect(differingPixels(valid, corrupt) > 100)
+        #expect(validFixture.downloads.localPlaybackCopy(for: "local-film", downloadID: "d1") != nil)
+        #expect(corruptFixture.downloads.localPlaybackCopy(for: "local-film", downloadID: "d1") != nil)
+    }
+
+    @Test("saved offline Play stays available while Downloads load is blocked and after failure")
+    func savedPlayWhileDownloadsLoadBlocked() async throws {
+        let gate = HomeTestBlockingGate()
+        let downloadsRequests = HomeTestCounter()
+        let stub = HomeTestStubSession { request in
+            if request.url?.path == "/api/v1/downloads" {
+                downloadsRequests.increment()
+                gate.wait()
+            }
+            throw URLError(.notConnectedToInternet)
+        }
+        defer { await stub.invalidate() }
+        defer { gate.release() }
+        let fixture = try HomeTestSessionFixture(stub: stub)
+        defer { fixture.tearDown() }
+        let audio = try MiniPlayerTestSupport.silenceData(seconds: 0.2)
+        try seedHomeStoredCopy(root: fixture.downloads.directory, data: audio)
+
+        let loadTask = Task { await fixture.downloads.load(client: fixture.session.client) }
+        try await homeTestWaitUntil {
+            downloadsRequests.value == 1 && fixture.downloads.isLoading
+        }
+        #expect(fixture.downloads.localPlaybackCopy(for: "local-film", downloadID: "d1") != nil)
+        fixture.player.play(itemId: "local-film", client: fixture.session.client, downloadID: "d1")
+        #expect(fixture.player.request == PlayerSession.Request(itemId: "local-film", downloadID: "d1"))
+        try await homeTestWaitUntil {
+            fixture.player.model.item?.id == "local-film" && fixture.player.model.isOfflinePlayback
+        }
+
+        gate.release()
+        await loadTask.value
+        try await homeTestWaitUntil {
+            !fixture.downloads.isLoading && fixture.downloads.errorMessage != nil
+        }
+        fixture.player.close()
+        try await homeTestWaitUntil { fixture.player.request == nil }
+        #expect(fixture.downloads.localPlaybackCopy(for: "local-film", downloadID: "d1") != nil)
+        fixture.player.play(itemId: "local-film", client: fixture.session.client, downloadID: "d1")
+        #expect(fixture.player.request == PlayerSession.Request(itemId: "local-film", downloadID: "d1"))
+        try await homeTestWaitUntil {
+            fixture.player.model.item?.id == "local-film" && fixture.player.model.isOfflinePlayback
+        }
+    }
+
+    @Test("viewer expiry removes the validated local route")
+    func viewerChangeHidesRoute() async throws {
+        let stub = HomeTestStubSession { _ in throw URLError(.notConnectedToInternet) }
+        defer { await stub.invalidate() }
+        let fixture = try HomeTestSessionFixture(stub: stub)
+        defer { fixture.tearDown() }
+        let audio = try MiniPlayerTestSupport.silenceData(seconds: 0.2)
+        try seedHomeStoredCopy(root: fixture.downloads.directory, data: audio)
+        let home = HomeStore()
+        let host = makeHost(fixture: fixture, home: home)
+        defer { host.tearDown() }
+        try await homeTestWaitUntil {
+            guard case .failed = home.state else { return false }
+            return fixture.downloads.localCopiesSnapshot.generation > 0
+        }
+        try await Task.sleep(for: .milliseconds(500))
+        try await host.settle(milliseconds: 120)
+        let beforeExpiry = try host.snapshot()
+        fixture.store.handleUnauthorized(for: fixture.session.client)
+        try await homeTestWaitUntil {
+            fixture.downloads.isInvalidated && !fixture.store.isCurrent(fixture.session.client)
+        }
+        try await host.settle(milliseconds: 180)
+        let afterExpiry = try host.snapshot()
+        #expect(beforeExpiry.sha256 != afterExpiry.sha256)
+        #expect(differingPixels(beforeExpiry, afterExpiry) > 100)
+    }
+
+    @Test("online retry recovers the feed and removes the failed-state route")
+    func onlineRecovery() async throws {
+        let stub = HomeTestStubSession { _ in throw URLError(.notConnectedToInternet) }
+        defer { await stub.invalidate() }
+        let fixture = try HomeTestSessionFixture(stub: stub)
+        defer { fixture.tearDown() }
+        let audio = try MiniPlayerTestSupport.silenceData(seconds: 0.2)
+        try seedHomeStoredCopy(root: fixture.downloads.directory, data: audio)
+        let home = HomeStore()
+        let host = makeHost(fixture: fixture, home: home)
+        defer { host.tearDown() }
+        try await homeTestWaitUntil {
+            guard case .failed = home.state else { return false }
+            return fixture.downloads.localCopiesSnapshot.generation > 0
+        }
+        try await Task.sleep(for: .milliseconds(500))
+        try await host.settle(milliseconds: 120)
+        let failed = try host.snapshot()
+
+        stub.setHandler { request in
+            if request.url?.path == "/api/v1/home" {
+                return HomeTestStubResponse(json: homeTestEmptyJSON)
+            }
+            return HomeTestStubResponse(status: 404, json: "{}")
+        }
+        await home.refresh(client: fixture.session.client)
+        guard case .loaded = home.state else {
+            Issue.record("Expected Home retry to load the feed")
+            return
+        }
+        try await host.settle(milliseconds: 180)
+        let recovered = try host.snapshot()
+        #expect(recovered.hasVisibleContent)
+        #expect(failed.sha256 != recovered.sha256)
+        #expect(differingPixels(failed, recovered) > 100)
+    }
+}

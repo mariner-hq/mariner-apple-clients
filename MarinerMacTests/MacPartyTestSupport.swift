@@ -1001,6 +1001,18 @@ final class MacPartyHost<Content: View> {
         return AXUIElementPerformAction(element, kAXPressAction as CFString) == .success
     }
 
+    func press(identifier: String) -> Bool {
+        guard let window = applicationWindow(),
+              let element = macPartyAXFindIdentifier(window, identifier: identifier)
+        else { return false }
+        return AXUIElementPerformAction(element, kAXPressAction as CFString) == .success
+    }
+
+    func exists(identifier: String) -> Bool {
+        guard let window = applicationWindow() else { return false }
+        return macPartyAXFindIdentifier(window, identifier: identifier) != nil
+    }
+
     func isEnabled(label: String) -> Bool? {
         guard let window = applicationWindow(),
               let element = macPartyAXFind(window, label: label),

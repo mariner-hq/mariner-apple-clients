@@ -96,6 +96,9 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- When Home fails to load, iPhone, iPad and Mac viewers with playable local
+  copies can open Downloads directly or retry Home.
+
 - API errors and failed Mac download preparations show localized guidance
   instead of server diagnostics. Throttling and service outages now have
   distinct messages.

@@ -102,7 +102,12 @@ Decisions behind this layout are recorded in `.agents/decisions/` (read the
   probe again at launch and reports the active mode, including any HLS fallback.
 - **Server state lives in a store.** `HomeStore` (in `MarinerKit/Stores`) owns
   the single `GET /api/v1/home` request; Home and Libraries read from it,
-  avoiding per-card network fan-out. The Libraries overview reads the
+  avoiding per-card network fan-out. If Home fails, `OfflinePlaybackAvailability`
+  checks the account's `OfflineLocalCopiesSnapshot` using `OfflineMediaProbe`
+  off the main actor. Results are scoped to copy generations and discarded
+  when the viewer or snapshot changes. Home keeps Retry and offers Downloads
+  only for a playable copy allowed by the viewer's navigation policy.
+  The Libraries overview reads the
   video-filtered feed (music libraries and entries stay excluded), links each
   cover to its library page and exposes top-bar Movies and TV section entries.
   `LibrarySection` derives the all-library browse query (`all` scope plus a
