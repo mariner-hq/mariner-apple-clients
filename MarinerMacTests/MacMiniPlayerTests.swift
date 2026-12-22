@@ -11,12 +11,69 @@ import Testing
 
 // MARK: - Fixtures
 
-private let macMiniScreenLocked: Bool = {
+private func macMiniScreenIsLocked() -> Bool {
     guard let session = CGSessionCopyCurrentDictionary() as? [String: Any] else {
         return false
     }
     return (session["CGSSessionScreenIsLocked"] as? Bool) ?? false
-}()
+}
+
+private enum MacMiniEvidenceAvailability: Equatable {
+    case available
+    case screenLocked
+    case accessibilityUnavailable
+}
+
+private enum MacMiniEvidencePolicy {
+    static func availability(
+        screenLocked: Bool,
+        accessibilityWindowPresent: Bool,
+        snapshot: MacPartyAXSnapshot
+    ) -> MacMiniEvidenceAvailability {
+        if screenLocked { return .screenLocked }
+        guard accessibilityWindowPresent, !snapshot.strings.isEmpty else {
+            return .accessibilityUnavailable
+        }
+        return .available
+    }
+
+    static func failureMessage(
+        for availability: MacMiniEvidenceAvailability,
+        description: String
+    ) -> String? {
+        switch availability {
+        case .available:
+            return nil
+        case .screenLocked:
+            return screenLockedMessage(description)
+        case .accessibilityUnavailable:
+            return accessibilityUnavailableMessage(description)
+        }
+    }
+
+    static func screenLockedMessage(_ description: String) -> String {
+        """
+        Required accessibility evidence unavailable for \(description): the macOS screen is locked. \
+        Unlock the console session and rerun the hosted MarinerMac tests. \
+        Bitmap captures alone do not cover controls, accessibility semantics or interactions.
+        """
+    }
+
+    static func accessibilityUnavailableMessage(_ description: String) -> String {
+        """
+        Required accessibility evidence unavailable for \(description): the hosted window exposes no accessibility tree. \
+        Rerun in an unlocked interactive macOS session. \
+        Bitmap captures alone do not cover controls, accessibility semantics or interactions.
+        """
+    }
+}
+
+private struct MacMiniRequiredEvidenceError: Error, CustomStringConvertible, LocalizedError {
+    let message: String
+
+    var description: String { message }
+    var errorDescription: String? { message }
+}
 
 @MainActor
 private func macMiniWaitForAX(
@@ -24,12 +81,30 @@ private func macMiniWaitForAX(
     _ description: String,
     timeout: Duration = .seconds(5),
     _ condition: @escaping @MainActor (MacPartyAXSnapshot) -> Bool
-) async throws -> Bool {
-    guard !macMiniScreenLocked else { return false }
-    try await macPartyWait(description, timeout: timeout) {
-        condition(host.accessibilitySnapshot())
+) async throws {
+    if macMiniScreenIsLocked() {
+        throw MacMiniRequiredEvidenceError(
+            message: MacMiniEvidencePolicy.screenLockedMessage(description)
+        )
     }
-    return true
+    do {
+        try await macPartyWait(description, timeout: timeout) {
+            condition(host.accessibilitySnapshot())
+        }
+    } catch {
+        let availability = MacMiniEvidencePolicy.availability(
+            screenLocked: macMiniScreenIsLocked(),
+            accessibilityWindowPresent: host.hasAccessibilityWindow,
+            snapshot: host.accessibilitySnapshot()
+        )
+        if let message = MacMiniEvidencePolicy.failureMessage(
+            for: availability,
+            description: description
+        ) {
+            throw MacMiniRequiredEvidenceError(message: message)
+        }
+        throw error
+    }
 }
 
 private func macMiniAssertBitmap(
@@ -375,6 +450,65 @@ struct MacMiniPlayerTests {
         #expect(MacMiniPlayerLayout.animation(reduceMotion: true, allowsMotion: true) == nil)
         #expect(MacMiniPlayerLayout.animation(reduceMotion: false, allowsMotion: false) == nil)
         #expect(MacMiniPlayerLayout.animation(reduceMotion: false, allowsMotion: true) != nil)
+    }
+
+    @Test("locked screens and missing accessibility windows produce actionable required-evidence failures")
+    func accessibilityUnavailablePolicy() {
+        let emptySnapshot = MacPartyAXSnapshot(strings: [])
+        let populatedSnapshot = MacPartyAXSnapshot(strings: ["Arrival"])
+
+        let locked = MacMiniEvidencePolicy.availability(
+            screenLocked: true,
+            accessibilityWindowPresent: true,
+            snapshot: populatedSnapshot
+        )
+        #expect(locked == .screenLocked)
+        let lockedMessage = MacMiniEvidencePolicy.failureMessage(
+            for: locked,
+            description: "mini-player controls"
+        )
+        #expect(lockedMessage?.contains("mini-player controls") == true)
+        #expect(lockedMessage?.contains("screen is locked") == true)
+        #expect(lockedMessage?.contains("Unlock the console session") == true)
+        #expect(lockedMessage?.contains("Bitmap captures alone") == true)
+        #expect(
+            MacMiniRequiredEvidenceError(message: lockedMessage ?? "").description
+                == lockedMessage
+        )
+
+        let missingWindow = MacMiniEvidencePolicy.availability(
+            screenLocked: false,
+            accessibilityWindowPresent: false,
+            snapshot: populatedSnapshot
+        )
+        #expect(missingWindow == .accessibilityUnavailable)
+        let emptySnapshotState = MacMiniEvidencePolicy.availability(
+            screenLocked: false,
+            accessibilityWindowPresent: true,
+            snapshot: emptySnapshot
+        )
+        #expect(emptySnapshotState == .accessibilityUnavailable)
+        let unavailableMessage = MacMiniEvidencePolicy.failureMessage(
+            for: missingWindow,
+            description: "Arabic mini-player"
+        )
+        #expect(unavailableMessage?.contains("Arabic mini-player") == true)
+        #expect(unavailableMessage?.contains("no accessibility tree") == true)
+        #expect(unavailableMessage?.contains("unlocked interactive macOS session") == true)
+        #expect(unavailableMessage?.contains("Bitmap captures alone") == true)
+
+        let available = MacMiniEvidencePolicy.availability(
+            screenLocked: false,
+            accessibilityWindowPresent: true,
+            snapshot: populatedSnapshot
+        )
+        #expect(available == .available)
+        #expect(
+            MacMiniEvidencePolicy.failureMessage(
+                for: available,
+                description: "mini-player controls"
+            ) == nil
+        )
     }
 
     @Test("one offline playback session survives minimize and expand without restarting and keeps PiP coherent")
@@ -816,7 +950,7 @@ struct MacMiniPlayerTests {
         )
         defer { host.tearDown() }
         let strings = AppStrings.forLocale(.en)
-        let hasAX = try await macMiniWaitForAX(host, "mini-player ready controls visible") { snapshot in
+        try await macMiniWaitForAX(host, "mini-player ready controls visible") { snapshot in
             snapshot.contains("Arrival")
                 && snapshot.contains("2016")
                 && snapshot.contains("0:30")
@@ -826,7 +960,6 @@ struct MacMiniPlayerTests {
         try await host.settle()
         let bitmap = try host.bitmap()
         macMiniAssertBitmap(bitmap, width: 760, height: 150)
-        guard hasAX else { return }
 
         let snapshot = host.accessibilitySnapshot()
         #expect(snapshot.strings.filter { $0 == strings.player.playbackProgress }.count == 1)
@@ -922,7 +1055,7 @@ struct MacMiniPlayerTests {
         defer { host.tearDown() }
         let strings = AppStrings.forLocale(.ar)
         let context = macMiniItem.contextLabel(locale: Locale(identifier: AppLocale.ar.rawValue))
-        let hasAX = try await macMiniWaitForAX(host, "Arabic mini-player visible") { snapshot in
+        try await macMiniWaitForAX(host, "Arabic mini-player visible") { snapshot in
             snapshot.contains("Arrival")
                 && (context.map { snapshot.contains($0) } ?? true)
                 && snapshot.strings.contains(strings.player.playbackProgress)
@@ -930,7 +1063,6 @@ struct MacMiniPlayerTests {
         try await host.settle()
         let bitmap = try host.bitmap()
         macMiniAssertBitmap(bitmap, width: 760, height: 260)
-        guard hasAX else { return }
 
         let snapshot = host.accessibilitySnapshot()
         #expect(snapshot.contains(strings.player.goBack10))
@@ -986,7 +1118,7 @@ struct MacMiniPlayerTests {
         )
         defer { host.tearDown() }
         let strings = AppStrings.forLocale(.en)
-        let hasAX = try await macMiniWaitForAX(host, "narrow mini-player hides optional skips") { snapshot in
+        try await macMiniWaitForAX(host, "narrow mini-player hides optional skips") { snapshot in
             snapshot.contains("Arrival")
                 && snapshot.contains(strings.common.pause)
                 && !snapshot.contains(strings.player.goBack10)
@@ -995,7 +1127,6 @@ struct MacMiniPlayerTests {
         try await host.settle()
         let bitmap = try host.bitmap()
         macMiniAssertBitmap(bitmap, width: 340, height: 180)
-        guard hasAX else { return }
         let snapshot = host.accessibilitySnapshot()
         #expect(snapshot.contains(strings.player.expandPlayer))
         #expect(snapshot.contains(strings.player.closePlayer))
@@ -1030,7 +1161,7 @@ struct MacMiniPlayerTests {
         )
         defer { loadingHost.tearDown() }
         let strings = AppStrings.forLocale(.en)
-        let loadingAX = try await macMiniWaitForAX(loadingHost, "loading mini-player visible") { snapshot in
+        try await macMiniWaitForAX(loadingHost, "loading mini-player visible") { snapshot in
             snapshot.contains("Arrival")
                 && snapshot.contains(strings.player.preparingAccessibility)
                 && snapshot.contains(strings.player.expandPlayer)
@@ -1039,30 +1170,24 @@ struct MacMiniPlayerTests {
         try await loadingHost.settle()
         let loadingBitmap = try loadingHost.bitmap()
         macMiniAssertBitmap(loadingBitmap, width: 760, height: 150)
-        if loadingAX {
-            #expect(loadingHost.isEnabled(label: strings.player.goBack10) == false)
-            #expect(!loadingHost.accessibilitySnapshot().contains(strings.player.enterFullScreen))
-        }
+        #expect(loadingHost.isEnabled(label: strings.player.goBack10) == false)
+        #expect(!loadingHost.accessibilitySnapshot().contains(strings.player.enterFullScreen))
 
         await model.loadOffline(
             item: macMiniItem,
             localURL: URL(fileURLWithPath: "/dev/null")
         )
         await model.engine.handle(.itemStatus(.failed, message: "decode failed"))
-        if loadingAX {
-            try await macPartyWait("failed mini-player visible") {
-                let snapshot = loadingHost.accessibilitySnapshot()
-                return snapshot.contains("decode failed")
-                    && snapshot.contains(strings.player.couldNotPlay)
-                    && snapshot.contains(strings.player.expandPlayer)
-                    && snapshot.contains(strings.player.closePlayer)
-            }
-        } else {
-            try await loadingHost.settle()
-            let failureBitmap = try loadingHost.bitmap()
-            macMiniAssertBitmap(failureBitmap, width: 760, height: 150)
-            #expect(failureBitmap.png != loadingBitmap.png)
+        try await macMiniWaitForAX(loadingHost, "failed mini-player visible") { snapshot in
+            snapshot.contains("decode failed")
+                && snapshot.contains(strings.player.couldNotPlay)
+                && snapshot.contains(strings.player.expandPlayer)
+                && snapshot.contains(strings.player.closePlayer)
         }
+        try await loadingHost.settle()
+        let failureBitmap = try loadingHost.bitmap()
+        macMiniAssertBitmap(failureBitmap, width: 760, height: 150)
+        #expect(failureBitmap.png != loadingBitmap.png)
     }
 
     @Test("mini-player renders localized, responsive and stateful variants distinctly")
@@ -1155,7 +1280,7 @@ struct MacMiniPlayerTests {
             host.tearDown()
         }
         let strings = AppStrings.forLocale(.en)
-        let fullAX = try await macMiniWaitForAX(host, "full player overlay visible") { snapshot in
+        try await macMiniWaitForAX(host, "full player overlay visible") { snapshot in
             snapshot.contains("Arrival")
                 && snapshot.contains(strings.player.minimizePlayer)
                 && snapshot.contains(strings.player.mute)
@@ -1172,20 +1297,15 @@ struct MacMiniPlayerTests {
         let installsBefore = prepared.player.installed.count
         #expect(installsBefore == 1)
         let clearsBefore = prepared.player.clearCalls
-        if fullAX {
-            let fullSnapshot = host.accessibilitySnapshot()
-            #expect(fullSnapshot.contains(strings.player.enterFullScreen))
-            #expect(fullSnapshot.contains(strings.player.goBack10))
-            #expect(!fullSnapshot.contains(strings.player.expandPlayer))
-            #expect(host.press(label: strings.player.minimizePlayer))
-            try await macPartyWait("minimized mini-player and shell visible") {
-                route.isMinimized
-                    && host.accessibilitySnapshot().contains(strings.player.expandPlayer)
-                    && host.accessibilitySnapshot().contains(strings.player.closePlayer)
-            }
-        } else {
-            route.minimize()
-            try await host.settle()
+        let fullSnapshot = host.accessibilitySnapshot()
+        #expect(fullSnapshot.contains(strings.player.enterFullScreen))
+        #expect(fullSnapshot.contains(strings.player.goBack10))
+        #expect(!fullSnapshot.contains(strings.player.expandPlayer))
+        #expect(host.press(label: strings.player.minimizePlayer))
+        try await macPartyWait("minimized mini-player and shell visible") {
+            route.isMinimized
+                && host.accessibilitySnapshot().contains(strings.player.expandPlayer)
+                && host.accessibilitySnapshot().contains(strings.player.closePlayer)
         }
         try await host.settle()
         #expect(route.isMinimized)
@@ -1201,53 +1321,47 @@ struct MacMiniPlayerTests {
         #expect(miniBitmap.png != fullBitmap.png)
         try await macPartyWait("shell home loaded while minimized") {
             host.accessibilitySnapshot().contains(strings.welcome("Ada"))
-                || macMiniScreenLocked
         }
-        if fullAX {
-            let miniSnapshot = host.accessibilitySnapshot()
-            #expect(miniSnapshot.contains("Arrival"))
-            #expect(miniSnapshot.contains("2016"))
-            #expect(miniSnapshot.contains("0:30"))
-            #expect(miniSnapshot.contains("10:00"))
-            #expect(miniSnapshot.contains(strings.player.expandPlayer))
-            #expect(miniSnapshot.contains(strings.common.pause))
-            #expect(!miniSnapshot.contains(strings.player.enterFullScreen))
-            #expect(!miniSnapshot.contains(strings.player.exitFullScreen))
-            #expect(!miniSnapshot.contains(strings.player.minimizePlayer))
-            #expect(!miniSnapshot.contains(strings.player.mute))
-            #expect(miniSnapshot.contains(strings.welcome("Ada")))
-            #expect(miniSnapshot.contains(strings.tabs.home))
-            #expect(miniSnapshot.contains(strings.libraries.title))
+        let miniSnapshot = host.accessibilitySnapshot()
+        #expect(miniSnapshot.contains("Arrival"))
+        #expect(miniSnapshot.contains("2016"))
+        #expect(miniSnapshot.contains("0:30"))
+        #expect(miniSnapshot.contains("10:00"))
+        #expect(miniSnapshot.contains(strings.player.expandPlayer))
+        #expect(miniSnapshot.contains(strings.common.pause))
+        #expect(!miniSnapshot.contains(strings.player.enterFullScreen))
+        #expect(!miniSnapshot.contains(strings.player.exitFullScreen))
+        #expect(!miniSnapshot.contains(strings.player.minimizePlayer))
+        #expect(!miniSnapshot.contains(strings.player.mute))
+        #expect(miniSnapshot.contains(strings.welcome("Ada")))
+        #expect(miniSnapshot.contains(strings.tabs.home))
+        #expect(miniSnapshot.contains(strings.libraries.title))
 
-            #expect(host.press(label: strings.libraries.title))
-            try await macPartyWait("sidebar navigation works with mini-player visible") {
-                let snapshot = host.accessibilitySnapshot()
-                return snapshot.contains(strings.libraries.title)
-                    && snapshot.contains(strings.player.expandPlayer)
-                    && !snapshot.contains(strings.welcome("Ada"))
-            }
-            try await host.settle()
-            let bar = try #require(host.frame(identifier: MacMiniPlayerLayout.barIdentifier))
-            let window = try #require(host.windowAXFrame())
-            #expect(bar.maxY <= window.maxY + 1)
-            #expect(bar.minY > window.minY)
-            if let homeFrame = host.frame(label: strings.tabs.home) {
-                #expect(homeFrame.maxY <= bar.minY + 1)
-            }
-            #expect(host.press(label: strings.tabs.home))
-            try await macPartyWait("Home destination returns while mini-player persists") {
-                let snapshot = host.accessibilitySnapshot()
-                return snapshot.contains(strings.welcome("Ada"))
-                    && snapshot.contains(strings.player.expandPlayer)
-            }
-            #expect(host.press(label: strings.player.expandPlayer))
-            try await macPartyWait("full overlay returns") {
-                route.isFullPresentation
-                    && host.accessibilitySnapshot().contains(strings.player.minimizePlayer)
-            }
-        } else {
-            route.expand()
-            try await host.settle()
+        #expect(host.press(label: strings.libraries.title))
+        try await macPartyWait("sidebar navigation works with mini-player visible") {
+            let snapshot = host.accessibilitySnapshot()
+            return snapshot.contains(strings.libraries.title)
+                && snapshot.contains(strings.player.expandPlayer)
+                && !snapshot.contains(strings.welcome("Ada"))
+        }
+        try await host.settle()
+        let bar = try #require(host.frame(identifier: MacMiniPlayerLayout.barIdentifier))
+        let window = try #require(host.windowAXFrame())
+        #expect(bar.maxY <= window.maxY + 1)
+        #expect(bar.minY > window.minY)
+        if let homeFrame = host.frame(label: strings.tabs.home) {
+            #expect(homeFrame.maxY <= bar.minY + 1)
+        }
+        #expect(host.press(label: strings.tabs.home))
+        try await macPartyWait("Home destination returns while mini-player persists") {
+            let snapshot = host.accessibilitySnapshot()
+            return snapshot.contains(strings.welcome("Ada"))
+                && snapshot.contains(strings.player.expandPlayer)
+        }
+        #expect(host.press(label: strings.player.expandPlayer))
+        try await macPartyWait("full overlay returns") {
+            route.isFullPresentation
+                && host.accessibilitySnapshot().contains(strings.player.minimizePlayer)
         }
         try await host.settle()
         #expect(route.isFullPresentation)
@@ -1259,24 +1373,18 @@ struct MacMiniPlayerTests {
         #expect(prepared.player.installed.count == installsBefore)
         let expandedBitmap = try host.bitmap()
         macMiniAssertBitmap(expandedBitmap, width: 1280, height: 820, minimumColors: 8)
-        if fullAX {
-            let expandedSnapshot = host.accessibilitySnapshot()
-            #expect(expandedSnapshot.contains(strings.player.enterFullScreen))
-            #expect(expandedSnapshot.contains(strings.player.minimizePlayer))
-            #expect(!expandedSnapshot.contains(strings.player.expandPlayer))
-            #expect(!expandedSnapshot.contains(strings.welcome("Ada")))
-            #expect(host.press(label: strings.player.closePlayer))
-        } else {
-            route.dismiss()
-        }
+        let expandedSnapshot = host.accessibilitySnapshot()
+        #expect(expandedSnapshot.contains(strings.player.enterFullScreen))
+        #expect(expandedSnapshot.contains(strings.player.minimizePlayer))
+        #expect(!expandedSnapshot.contains(strings.player.expandPlayer))
+        #expect(!expandedSnapshot.contains(strings.welcome("Ada")))
+        #expect(host.press(label: strings.player.closePlayer))
         try await macPartyWait("full close ends session and reveals shell") {
             route.presentation == nil && prepared.model.engine.isTornDown
         }
         try await host.settle()
-        if fullAX {
-            #expect(host.accessibilitySnapshot().contains(strings.welcome("Ada")))
-            #expect(!host.accessibilitySnapshot().contains(strings.player.expandPlayer))
-        }
+        #expect(host.accessibilitySnapshot().contains(strings.welcome("Ada")))
+        #expect(!host.accessibilitySnapshot().contains(strings.player.expandPlayer))
     }
 
     @Test("mini-player close ends playback, hides the bar and keeps the shell usable")
@@ -1306,7 +1414,7 @@ struct MacMiniPlayerTests {
             host.tearDown()
         }
         let strings = AppStrings.forLocale(.en)
-        let hasAX = try await macMiniWaitForAX(host, "minimized root ready") {
+        try await macMiniWaitForAX(host, "minimized root ready") {
             $0.contains(strings.player.closePlayer) && $0.contains(strings.welcome("Ada"))
         }
         try await macPartyWait("mini root loaded home and theme") {
@@ -1315,15 +1423,11 @@ struct MacMiniPlayerTests {
         try await host.settle()
         let minimizedBitmap = try host.bitmap()
         macMiniAssertBitmap(minimizedBitmap, width: 760, height: 520, minimumColors: 8)
-        if hasAX {
-            let closeFrame = try #require(host.frame(label: strings.player.closePlayer))
-            let pauseFrame = try #require(host.frame(label: strings.common.pause))
-            #expect(closeFrame.width >= 44 && closeFrame.height >= 44)
-            #expect(pauseFrame.width >= 44 && pauseFrame.height >= 44)
-            #expect(host.press(label: strings.player.closePlayer))
-        } else {
-            route.dismiss()
-        }
+        let closeFrame = try #require(host.frame(label: strings.player.closePlayer))
+        let pauseFrame = try #require(host.frame(label: strings.common.pause))
+        #expect(closeFrame.width >= 44 && closeFrame.height >= 44)
+        #expect(pauseFrame.width >= 44 && pauseFrame.height >= 44)
+        #expect(host.press(label: strings.player.closePlayer))
         try await macPartyWait("mini close ends session and hides bar") {
             route.presentation == nil && prepared.model.engine.isTornDown
         }
@@ -1331,10 +1435,8 @@ struct MacMiniPlayerTests {
         let shellBitmap = try host.bitmap()
         macMiniAssertBitmap(shellBitmap, width: 760, height: 520, minimumColors: 8)
         #expect(shellBitmap.png != minimizedBitmap.png)
-        if hasAX {
-            #expect(!host.accessibilitySnapshot().contains(strings.player.expandPlayer))
-            #expect(host.accessibilitySnapshot().contains(strings.welcome("Ada")))
-        }
+        #expect(!host.accessibilitySnapshot().contains(strings.player.expandPlayer))
+        #expect(host.accessibilitySnapshot().contains(strings.welcome("Ada")))
     }
 
     @Test("auth expiry and sign-out while minimized tear down the session and hide the mini-player")
@@ -1365,7 +1467,7 @@ struct MacMiniPlayerTests {
                 Task { await fixture.stub.invalidate() }
             }
             let strings = AppStrings.forLocale(.en)
-            let readyAX = try await macMiniWaitForAX(host, "\(mode) minimized root ready") {
+            try await macMiniWaitForAX(host, "\(mode) minimized root ready") {
                 $0.contains(strings.player.expandPlayer) && $0.contains(strings.welcome("Ada"))
             }
             try await macPartyWait("\(mode) root data loaded") {
@@ -1388,11 +1490,9 @@ struct MacMiniPlayerTests {
             let after = try host.bitmap()
             macMiniAssertBitmap(after, width: 760, height: 520, minimumColors: 8)
             #expect(after.png != before.png)
-            if readyAX {
-                try await macPartyWait("\(mode) returns to sign-in") {
-                    !host.accessibilitySnapshot().contains(strings.player.expandPlayer)
-                        && host.accessibilitySnapshot().contains(strings.login.connect)
-                }
+            try await macPartyWait("\(mode) returns to sign-in") {
+                !host.accessibilitySnapshot().contains(strings.player.expandPlayer)
+                    && host.accessibilitySnapshot().contains(strings.login.connect)
             }
         }
     }
@@ -1424,7 +1524,7 @@ struct MacMiniPlayerTests {
             host.tearDown()
         }
         let strings = AppStrings.forLocale(.en)
-        let hasAX = try await macMiniWaitForAX(host, "termination fixture ready") {
+        try await macMiniWaitForAX(host, "termination fixture ready") {
             $0.contains(strings.player.expandPlayer)
         }
         try await macPartyWait("termination root data loaded") {
@@ -1442,11 +1542,9 @@ struct MacMiniPlayerTests {
         try await host.settle()
         macMiniAssertBitmap(try host.bitmap(), width: 760, height: 520, minimumColors: 8)
         #expect(fixture.store.currentSession != nil)
-        if hasAX {
-            try await macPartyWait("shell remains after termination cleanup") {
-                !host.accessibilitySnapshot().contains(strings.player.expandPlayer)
-                    && host.accessibilitySnapshot().contains(strings.welcome("Ada"))
-            }
+        try await macPartyWait("shell remains after termination cleanup") {
+            !host.accessibilitySnapshot().contains(strings.player.expandPlayer)
+                && host.accessibilitySnapshot().contains(strings.welcome("Ada"))
         }
     }
 
@@ -1500,7 +1598,7 @@ struct MacMiniPlayerTests {
             host.tearDown()
         }
         let strings = AppStrings.forLocale(.en)
-        let hasAX = try await macMiniWaitForAX(host, "online minimized root ready") {
+        try await macMiniWaitForAX(host, "online minimized root ready") {
             $0.contains(strings.player.expandPlayer) && $0.contains("Arrival")
         }
         try await macPartyWait("next-up root data loaded") {
@@ -1508,6 +1606,7 @@ struct MacMiniPlayerTests {
         }
         try await host.settle()
         let before = try host.bitmap()
+        macMiniAssertBitmap(before, width: 760, height: 520, minimumColors: 8)
         model.playbackEnded()
         try await macPartyWait("next-up offer created while minimized") {
             model.nextOffer != nil
@@ -1520,17 +1619,13 @@ struct MacMiniPlayerTests {
         #expect(!model.engine.isTornDown)
         let after = try host.bitmap()
         macMiniAssertBitmap(after, width: 760, height: 520, minimumColors: 8)
-        if hasAX {
-            let snapshot = host.accessibilitySnapshot()
-            #expect(snapshot.contains("Arrival"))
-            #expect(snapshot.contains(strings.player.expandPlayer))
-            #expect(snapshot.contains(strings.player.closePlayer))
-            #expect(!snapshot.contains(strings.player.nextUp.uppercased()))
-            #expect(!snapshot.contains(strings.player.playNext))
-            #expect(!snapshot.contains(strings.player.minimizePlayer))
-        } else {
-            #expect(before.png == after.png)
-        }
+        let snapshot = host.accessibilitySnapshot()
+        #expect(snapshot.contains("Arrival"))
+        #expect(snapshot.contains(strings.player.expandPlayer))
+        #expect(snapshot.contains(strings.player.closePlayer))
+        #expect(!snapshot.contains(strings.player.nextUp.uppercased()))
+        #expect(!snapshot.contains(strings.player.playNext))
+        #expect(!snapshot.contains(strings.player.minimizePlayer))
     }
 
     @Test("launching another play while minimized replaces the root session cleanly")
@@ -1566,7 +1661,7 @@ struct MacMiniPlayerTests {
             host.tearDown()
         }
         let strings = AppStrings.forLocale(.en)
-        _ = try await macMiniWaitForAX(host, "first minimized session ready") {
+        try await macMiniWaitForAX(host, "first minimized session ready") {
             $0.contains(strings.player.expandPlayer)
         }
         try await macPartyWait("replacement root data loaded") {
@@ -1584,11 +1679,9 @@ struct MacMiniPlayerTests {
         let after = try host.bitmap()
         macMiniAssertBitmap(after, width: 760, height: 520, minimumColors: 8)
         #expect(before.png != after.png)
-        if !macMiniScreenLocked {
-            try await macPartyWait("replacement full overlay visible") {
-                host.accessibilitySnapshot().contains(strings.player.minimizePlayer)
-                    && host.accessibilitySnapshot().contains("Play Bundle")
-            }
+        try await macMiniWaitForAX(host, "replacement full overlay visible") { snapshot in
+            snapshot.contains(strings.player.minimizePlayer)
+                && snapshot.contains("Play Bundle")
         }
         route.reset()
         #expect(route.presentation == nil)

@@ -981,6 +981,10 @@ final class MacPartyHost<Content: View> {
         return nil
     }
 
+    var hasAccessibilityWindow: Bool {
+        applicationWindow() != nil
+    }
+
     func accessibilitySnapshot() -> MacPartyAXSnapshot {
         guard let window = applicationWindow() else {
             return MacPartyAXSnapshot(strings: [])

@@ -7,6 +7,33 @@ derived="$ROOT/.build/DerivedDataMacTests"
 log="$LOGS/macos-test-xcodebuild.log"
 mkdir -p "$LOGS"
 
+# Hosted accessibility assertions and interactions require an unlocked macOS
+# GUI session. Fail fast instead of silently omitting accessibility evidence.
+session_state="$(
+  xcrun swift -e 'import CoreGraphics
+import Foundation
+let session = CGSessionCopyCurrentDictionary() as? [String: Any]
+if session == nil {
+    print("unknown")
+} else if (session?["CGSSessionScreenIsLocked"] as? Bool) == true {
+    print("locked")
+} else {
+    print("unlocked")
+}' 2>/dev/null || true
+)"
+case "$session_state" in
+  locked)
+    echo "ERROR: macos-test requires an unlocked macOS GUI session for hosted accessibility evidence." >&2
+    echo "ERROR: The screen is locked; unlock it and rerun. Bitmap captures alone do not prove controls or interactions." >&2
+    exit 1
+    ;;
+  unlocked)
+    ;;
+  *)
+    echo "WARNING: unable to read macOS GUI session lock state; hosted tests still require accessibility evidence." >&2
+    ;;
+esac
+
 if ! xcodebuild \
   -project Mariner.xcodeproj \
   -scheme MarinerMac \
