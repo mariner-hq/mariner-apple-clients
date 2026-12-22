@@ -1,5 +1,29 @@
 import Foundation
 
+/// Internal per-transfer monotonic timing used by the stall watchdog. The
+/// continuous default preserves real deadlines, tolerance and cancellation;
+/// tests inject a synchronized clock without affecting production behavior.
+struct DownloadTransferTiming: Sendable {
+    typealias Sleep = @Sendable (ContinuousClock.Instant, Duration) async throws -> Void
+    let now: @Sendable () -> ContinuousClock.Instant
+    let sleep: Sleep
+
+    static let continuous = DownloadTransferTiming(
+        now: { ContinuousClock.now },
+        sleep: { deadline, tolerance in
+            try await Task.sleep(until: deadline, tolerance: tolerance, clock: .continuous)
+        }
+    )
+
+    init(
+        now: @escaping @Sendable () -> ContinuousClock.Instant,
+        sleep: @escaping Sleep
+    ) {
+        self.now = now
+        self.sleep = sleep
+    }
+}
+
 /// Streams one authenticated download response directly to a caller-owned
 /// staging file. Bytes are written as chunks arrive without buffering the
 /// body, progress is coalesced, an inactivity watchdog cancels stalled
@@ -13,6 +37,7 @@ enum MarinerDownloadTransfer {
         scope: ServerScope?,
         expectedBytes: Int64?,
         policy: DownloadTransferPolicy,
+        timing: DownloadTransferTiming = .continuous,
         progress: (@Sendable (Int64, Int64?) -> Void)?
     ) async throws -> Int64 {
         let config = configuration.copy() as? URLSessionConfiguration ?? configuration
@@ -29,6 +54,7 @@ enum MarinerDownloadTransfer {
             expectedBytes: expectedBytes,
             stallTimeout: policy.stallTimeout,
             progressInterval: policy.progressInterval,
+            timing: timing,
             progress: progress,
             scope: scope
         )
@@ -54,6 +80,7 @@ private final class MarinerDownloadTransferDelegate: NSObject, URLSessionDataDel
     private let expectedBytes: Int64?
     private let stallTimeout: Duration
     private let progressInterval: Duration
+    private let timing: DownloadTransferTiming
     private let progress: (@Sendable (Int64, Int64?) -> Void)?
     private let redirectPolicy: MarinerRedirectPolicy
     private let lock = NSLock()
@@ -71,7 +98,7 @@ private final class MarinerDownloadTransferDelegate: NSObject, URLSessionDataDel
     private var expected: Int64?
     private var pendingFailure: Error?
     private var errorBody = Data()
-    private var lastProgressAt = ContinuousClock.now
+    private var lastProgressAt: ContinuousClock.Instant
     private var lastEmitAt: ContinuousClock.Instant?
     private var watchdog: Task<Void, Never>?
 
@@ -80,6 +107,7 @@ private final class MarinerDownloadTransferDelegate: NSObject, URLSessionDataDel
         expectedBytes: Int64?,
         stallTimeout: Duration,
         progressInterval: Duration,
+        timing: DownloadTransferTiming,
         progress: (@Sendable (Int64, Int64?) -> Void)?,
         scope: ServerScope?
     ) {
@@ -87,7 +115,9 @@ private final class MarinerDownloadTransferDelegate: NSObject, URLSessionDataDel
         self.expectedBytes = expectedBytes
         self.stallTimeout = stallTimeout
         self.progressInterval = progressInterval
+        self.timing = timing
         self.progress = progress
+        lastProgressAt = timing.now()
         redirectPolicy = MarinerRedirectPolicy(scope: scope)
         super.init()
     }
@@ -105,7 +135,7 @@ private final class MarinerDownloadTransferDelegate: NSObject, URLSessionDataDel
             cancelNow = true
         } else {
             started = true
-            lastProgressAt = ContinuousClock.now
+            lastProgressAt = timing.now()
             watchdog = Task { [weak self] in
                 await self?.watchForStall()
             }
@@ -141,12 +171,12 @@ private final class MarinerDownloadTransferDelegate: NSObject, URLSessionDataDel
             let snapshot = lock.withLock { (finished: finished, progressAt: lastProgressAt) }
             if snapshot.finished { return }
             let deadline = snapshot.progressAt.advanced(by: stallTimeout)
-            let now = ContinuousClock.now
+            let now = timing.now()
             if now >= deadline {
                 let stalled: Bool = lock.withLock {
                     guard !finished, pendingFailure == nil else { return false }
                     let current = lastProgressAt.advanced(by: stallTimeout)
-                    guard ContinuousClock.now >= current else { return false }
+                    guard timing.now() >= current else { return false }
                     pendingFailure = DownloadTransferError.stalled
                     return true
                 }
@@ -158,7 +188,7 @@ private final class MarinerDownloadTransferDelegate: NSObject, URLSessionDataDel
                 continue
             }
             do {
-                try await Task.sleep(until: deadline, tolerance: .milliseconds(10), clock: .continuous)
+                try await timing.sleep(deadline, .milliseconds(10))
             } catch {
                 return
             }
@@ -276,8 +306,8 @@ private final class MarinerDownloadTransferDelegate: NSObject, URLSessionDataDel
             }
             try handle.write(contentsOf: data)
             received = next
-            lastProgressAt = ContinuousClock.now
-            let now = ContinuousClock.now
+            let now = timing.now()
+            lastProgressAt = now
             let complete = expected.map { next >= $0 } ?? false
             let due = lastEmitAt.map { now - $0 >= progressInterval } ?? true
             if due || complete {

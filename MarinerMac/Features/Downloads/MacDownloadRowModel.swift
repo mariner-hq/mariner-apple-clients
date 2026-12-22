@@ -1,61 +1,61 @@
 import Foundation
 import MarinerKit
 
-/// Device-side availability of one download row. Kept separate from the
-/// server preparation status so a prepared server copy is never shown as
-/// already saved on this Mac.
-enum MacDownloadDeviceAvailability: String, Equatable, Sendable {
-    case saved
-    case saving
-    case readyToSave
-    case unavailable
-}
-
-/// Pure row policy for the macOS downloads manager. Views render the state
-/// and send intents to the shared account-scoped DownloadsStore.
+/// Pure row adapter for the macOS downloads manager. Shared `DownloadRowState`
+/// owns server/device phases, playability validation and action policy; this
+/// adapter only binds the Mac handler presence and view-friendly derived flags.
+/// Views render the state and send intents to the shared account-scoped store.
 struct MacDownloadRowModel: Equatable, Sendable {
     let download: DownloadItem
-    let device: MacDownloadDeviceAvailability
-    let isSaved: Bool
-    let isSaving: Bool
+    let state: DownloadRowState
+    let hasPlayHandler: Bool
     let isBusy: Bool
-    let canPlayOffline: Bool
-    let canSaveLocally: Bool
-    let canCancel: Bool
-    let canRetry: Bool
-    let canDelete: Bool
-    let showsServerProgress: Bool
-    let showsSaveProgress: Bool
 
     init(
         download: DownloadItem,
         isSaved: Bool,
-        isSaving: Bool,
-        isBusy: Bool,
+        isBusy: Bool = false,
         hasLocalFile: Bool = true,
-        canPlayOfflineHandler: Bool = true
+        localTransfer: DownloadLocalTransfer? = nil,
+        playbackValidation: DownloadPlaybackValidation = .notChecked,
+        hasPlayHandler: Bool = true
     ) {
         self.download = download
-        self.isSaved = isSaved
-        self.isSaving = isSaving
         self.isBusy = isBusy
-        if isSaved {
-            device = .saved
-        } else if isSaving {
-            device = .saving
-        } else if download.isReady {
-            device = .readyToSave
-        } else {
-            device = .unavailable
-        }
-        canPlayOffline = isSaved && hasLocalFile && canPlayOfflineHandler
-        canSaveLocally = download.isReady && !isSaved && !isSaving
-        canCancel = download.isActive
-        canRetry = download.isFailed
-        canDelete = true
-        showsServerProgress = download.isActive && !download.isAwaitingPlayback
-        showsSaveProgress = isSaving
+        self.hasPlayHandler = hasPlayHandler
+        state = DownloadRowState(
+            download: download,
+            isSaved: isSaved,
+            hasLocalFile: hasLocalFile,
+            isBusy: isBusy,
+            localTransfer: localTransfer,
+            playbackValidation: playbackValidation
+        )
     }
+
+    var device: DownloadDevicePhase { state.device }
+    var playbackValidation: DownloadPlaybackValidation { state.playbackValidation }
+    var isSaved: Bool {
+        if case .saved = state.device { return true }
+        return false
+    }
+    var isSaving: Bool {
+        if case .saving = state.device { return true }
+        return false
+    }
+    var canPlayOffline: Bool { state.canPlayOffline && hasPlayHandler }
+    var canSaveLocally: Bool { state.canSaveToDevice }
+    var canCancel: Bool { state.canCancelServerPreparation }
+    var canRetry: Bool { state.canRetryServerPreparation }
+    var canCancelLocalTransfer: Bool { state.canCancelLocalTransfer }
+    var canRetryLocalTransfer: Bool { state.canRetryLocalTransfer }
+    var canRetryPlaybackValidation: Bool { state.canRetryPlaybackValidation }
+    var canDelete: Bool { state.canDelete }
+    var showsPlaybackGuidance: Bool { state.showsPlaybackGuidance }
+    var showsServerProgress: Bool {
+        download.isActive && !download.isAwaitingPlayback
+    }
+    var showsSaveProgress: Bool { isSaving }
 }
 
 /// Pure formatting and status derivations shared by the downloads view and
@@ -118,15 +118,24 @@ enum MacDownloadsPresentation {
     }
 
     static func symbol(for model: MacDownloadRowModel) -> String {
-        if model.device == .saved {
-            return "checkmark.circle.fill"
-        }
-        switch model.download.status {
-        case "ready": return "arrow.down.circle.fill"
-        case "failed": return "exclamationmark.triangle.fill"
-        case "cancelled": return "xmark.circle.fill"
-        case "waiting": return "clock.fill"
-        default: return "arrow.down.circle"
+        switch model.state.device {
+        case .saved:
+            switch model.playbackValidation {
+            case .unsupported, .failed: return "exclamationmark.triangle.fill"
+            case .checking: return "hourglass"
+            case .notChecked, .playable: return "checkmark.circle.fill"
+            }
+        case .saving: return "arrow.down.circle.fill"
+        case .failed: return "exclamationmark.triangle.fill"
+        case .cancelled: return "xmark.circle.fill"
+        case .notOnDevice:
+            switch model.download.status {
+            case "ready": return "arrow.down.circle.fill"
+            case "failed": return "exclamationmark.triangle.fill"
+            case "cancelled": return "xmark.circle.fill"
+            case "waiting": return "clock.fill"
+            default: return "arrow.down.circle"
+            }
         }
     }
 

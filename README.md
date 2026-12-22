@@ -28,6 +28,12 @@ Connect to your own Mariner server, browse your collection, pick up where you le
 On iPhone, iPad and Mac, if Home cannot load, you can retry or open Downloads
 when the current account has a playable offline copy.
 
+Play prefers a playable copy saved on this device and otherwise streams
+from the server. Play offline uses only the selected copy.
+
+In a season list, select an episode's artwork or title to open its details.
+Use the separate Play button to start watching.
+
 On iPhone and iPad, sign-in hints follow the selected theme and appear in
 a softer shade than the text you enter.
 

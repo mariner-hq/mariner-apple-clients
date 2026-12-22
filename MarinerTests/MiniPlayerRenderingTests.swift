@@ -296,6 +296,8 @@ struct MiniPlayerRenderingTests {
             (itemId: "route-m1", downloadID: "d1", title: "Route Film", payload: payload),
         ])
         defer { try? FileManager.default.removeItem(at: root) }
+        let saved = try #require(store.items.first)
+        await store.validatePlaybackIfNeeded(for: saved)
         let session = PlayerSession(downloads: store)
         defer { session.tearDown() }
         let recorder = RoutePathRecorder()

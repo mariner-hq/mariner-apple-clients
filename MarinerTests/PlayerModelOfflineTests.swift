@@ -2,8 +2,8 @@ import AVFoundation
 import CryptoKit
 import Foundation
 import MediaPlayer
-import MarinerKit
 import Testing
+@testable import MarinerKit
 @testable import Mariner
 
 @Suite("Player model offline playback isolation")
@@ -217,8 +217,9 @@ struct PlayerModelOfflineTests {
         }
         try JSONEncoder().encode(DiskRecord(item: download, bytes: 5))
             .write(to: folder.appendingPathComponent("\(diskName).json"))
-        let store = DownloadsStore(directory: root)
+        let store = DownloadsStore(directory: root, userID: "u1", playbackProbe: { _ in true })
         await store.restoreLocalCopies()
+        await store.validatePlaybackIfNeeded(for: "movie", downloadID: "d1")
         let copy = try #require(store.localPlaybackCopy(for: "movie", downloadID: "d1"))
         return (store, copy, root)
     }
@@ -433,4 +434,621 @@ private final class UnexpectedPlaybackRequest: URLProtocol {
     }
 
     override func stopLoading() {}
+}
+
+private final class OfflineEligibilityCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = 0
+
+    func increment() -> Int {
+        lock.withLock {
+            value += 1
+            return value
+        }
+    }
+
+    var count: Int { lock.withLock { value } }
+}
+
+private final class OfflineEligibilityFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = false
+
+    func set() { lock.withLock { value = true } }
+    var isSet: Bool { lock.withLock { value } }
+}
+
+private final class OfflineEligibilityGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var opened = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    func open() {
+        let resuming: [CheckedContinuation<Void, Never>] = lock.withLock {
+            opened = true
+            let current = waiters
+            waiters.removeAll()
+            return current
+        }
+        for continuation in resuming {
+            continuation.resume()
+        }
+    }
+
+    func wait() async {
+        await withCheckedContinuation { continuation in
+            let resumeNow: Bool = lock.withLock {
+                if opened { return true }
+                waiters.append(continuation)
+                return false
+            }
+            if resumeNow {
+                continuation.resume()
+            }
+        }
+    }
+}
+
+private final class OfflineEligibilityNetworkCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = 0
+
+    func reset() {
+        lock.withLock { value = 0 }
+    }
+
+    func increment() {
+        lock.withLock { value += 1 }
+    }
+
+    var count: Int {
+        lock.withLock { value }
+    }
+}
+
+private final class OfflineEligibilityNetworkURLProtocol: URLProtocol {
+    private static let counter = OfflineEligibilityNetworkCounter()
+
+    static func reset() {
+        counter.reset()
+    }
+
+    static var requestCount: Int {
+        counter.count
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        Self.counter.increment()
+        guard let url = request.url,
+              let response = HTTPURLResponse(
+                  url: url,
+                  statusCode: 404,
+                  httpVersion: "HTTP/1.1",
+                  headerFields: ["Content-Type": "application/json"]
+              )
+        else {
+            client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
+            return
+        }
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(#"{"code":"not_found","message":"no"}"#.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
+}
+
+private struct OfflineEligibilityDiskRecord: Codable {
+    let item: DownloadItem
+    let bytes: Int
+}
+
+@discardableResult
+private func seedOfflineEligibilityCopy(
+    root: URL,
+    itemID: String = "movie",
+    downloadID: String,
+    title: String,
+    createdAt: Int,
+    data: Data = Data("rendition-bytes".utf8)
+) throws -> URL {
+    let folder = root.appendingPathComponent(itemID, isDirectory: true)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let decoder = JSONDecoder()
+    decoder.keyDecodingStrategy = .convertFromSnakeCase
+    let item = try decoder.decode(DownloadItem.self, from: Data("""
+    {"id":"\(downloadID)","user_id":"u1","media_item_id":"\(itemID)",\
+    "title":"\(title)","status":"ready","tier_name":"720p","container":"mp4",\
+    "video_codec":"h264","audio_codec":"aac","estimated_bytes":\(data.count),\
+    "file_size":\(data.count),"created_at":\(createdAt)}
+    """.utf8))
+    let diskName = "copy_\(OfflineDownloads.digest(downloadID))"
+    let mediaURL = folder.appendingPathComponent("\(diskName).\(item.fileExtension)")
+    try data.write(to: mediaURL)
+    try JSONEncoder()
+        .encode(OfflineEligibilityDiskRecord(item: item, bytes: data.count))
+        .write(to: folder.appendingPathComponent("\(diskName).json"))
+    return mediaURL
+}
+
+private func offlineEligibilityURLMatches(_ url: URL, downloadID: String) -> Bool {
+    url.lastPathComponent.contains("copy_\(OfflineDownloads.digest(downloadID))")
+}
+
+private func offlineEligibilityRoot() -> URL {
+    let root = FileManager.default.temporaryDirectory
+        .appendingPathComponent("mariner-offline-eligibility-\(UUID().uuidString)", isDirectory: true)
+    try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    return root
+}
+
+@MainActor
+private final class OfflineEligibilitySessionHarness {
+    private final class Storage {
+        var players: [MiniPlayerFakePlayer] = []
+        var services: [MiniPlayerFakeService] = []
+    }
+
+    private let storage: Storage
+    let session: PlayerSession
+    var players: [MiniPlayerFakePlayer] { storage.players }
+    var services: [MiniPlayerFakeService] { storage.services }
+
+    init(downloads: DownloadsStore) {
+        let storage = Storage()
+        self.storage = storage
+        session = PlayerSession(downloads: downloads, makeModel: {
+            let player = MiniPlayerFakePlayer()
+            let service = MiniPlayerFakeService()
+            storage.players.append(player)
+            storage.services.append(service)
+            return PlayerModel(
+                player: player,
+                serviceOverride: service,
+                systemIntegration: nil,
+                avPlayer: AVPlayer()
+            )
+        })
+    }
+}
+
+@MainActor
+private func offlineEligibilityClient() -> (client: MarinerClient, session: URLSession) {
+    OfflineEligibilityNetworkURLProtocol.reset()
+    let configuration = URLSessionConfiguration.ephemeral
+    configuration.protocolClasses = [OfflineEligibilityNetworkURLProtocol.self]
+    configuration.httpCookieStorage = nil
+    configuration.httpShouldSetCookies = false
+    let session = URLSession(configuration: configuration)
+    let client = MarinerClient(
+        baseURL: URL(string: "https://mariner.test")!,
+        token: "viewer",
+        session: session
+    )
+    return (client, session)
+}
+
+@Suite("Offline playback session eligibility", .serialized, .timeLimit(.minutes(1)))
+@MainActor
+struct OfflinePlaybackSessionEligibilityTests {
+    @Test("ordinary Play validates a cold valid copy on demand with zero network")
+    func ordinaryPlayColdValidCopy() async throws {
+        let root = offlineEligibilityRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        try seedOfflineEligibilityCopy(
+            root: root,
+            downloadID: "d-valid",
+            title: "Cold Copy",
+            createdAt: 100
+        )
+        let calls = OfflineEligibilityCounter()
+        let store = DownloadsStore(
+            directory: root,
+            userID: "u1",
+            automaticallySavesReadyCopies: false,
+            playbackProbe: { _ in
+                _ = calls.increment()
+                return true
+            }
+        )
+        await store.restoreLocalCopies()
+        #expect(store.playableLocalCopy(for: "movie") == nil)
+        #expect(calls.count == 0)
+        let rawURL = try #require(store.localURL(for: "movie", downloadID: "d-valid"))
+
+        let (client, urlSession) = offlineEligibilityClient()
+        defer { urlSession.invalidateAndCancel() }
+        let harness = OfflineEligibilitySessionHarness(downloads: store)
+        defer { harness.session.tearDown() }
+        harness.session.play(itemId: "movie", client: client)
+        #expect(harness.session.request == PlayerSession.Request(itemId: "movie", downloadID: nil))
+        let loaded = await MiniPlayerTestSupport.waitUntil {
+            harness.session.model.item?.title == "Cold Copy"
+                && harness.session.model.engine.sourceKind == .offline
+        }
+        #expect(loaded)
+        #expect(calls.count == 1)
+        #expect(OfflineEligibilityNetworkURLProtocol.requestCount == 0)
+        let player = try #require(harness.players.last)
+        #expect(player.installed.last?.url == rawURL)
+        #expect(harness.session.model.isOfflinePlayback)
+
+        let repeatHarness = OfflineEligibilitySessionHarness(downloads: store)
+        defer { repeatHarness.session.tearDown() }
+        repeatHarness.session.play(itemId: "movie", client: client)
+        let repeated = await MiniPlayerTestSupport.waitUntil {
+            repeatHarness.session.model.item?.title == "Cold Copy"
+                && repeatHarness.session.model.engine.sourceKind == .offline
+        }
+        #expect(repeated)
+        #expect(calls.count == 1)
+        #expect(OfflineEligibilityNetworkURLProtocol.requestCount == 0)
+    }
+
+    @Test("ordinary Play validates cold mixed renditions and preserves the playable copy resume")
+    func ordinaryPlayColdMixedRenditions() async throws {
+        let root = offlineEligibilityRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        try seedOfflineEligibilityCopy(
+            root: root,
+            downloadID: "d-old",
+            title: "Old Copy",
+            createdAt: 100
+        )
+        try seedOfflineEligibilityCopy(
+            root: root,
+            downloadID: "d-new",
+            title: "New Copy",
+            createdAt: 200
+        )
+        let calls = OfflineEligibilityCounter()
+        let store = DownloadsStore(
+            directory: root,
+            userID: "u1",
+            automaticallySavesReadyCopies: false,
+            playbackProbe: { url in
+                _ = calls.increment()
+                return offlineEligibilityURLMatches(url, downloadID: "d-old")
+            }
+        )
+        await store.restoreLocalCopies()
+        let rawOld = try #require(store.localPlaybackCopy(for: "movie", downloadID: "d-old"))
+        #expect(await store.saveLocalResume(for: rawOld, position: 40, duration: 100))
+        #expect(calls.count == 0)
+        #expect(store.playableLocalCopy(for: "movie") == nil)
+
+        let (client, urlSession) = offlineEligibilityClient()
+        defer { urlSession.invalidateAndCancel() }
+        let harness = OfflineEligibilitySessionHarness(downloads: store)
+        defer { harness.session.tearDown() }
+        harness.session.play(itemId: "movie", client: client)
+        let loaded = await MiniPlayerTestSupport.waitUntil {
+            harness.session.model.item?.title == "Old Copy"
+                && harness.session.model.isOfflinePlayback
+        }
+        #expect(loaded)
+        #expect(calls.count == 2)
+        #expect(OfflineEligibilityNetworkURLProtocol.requestCount == 0)
+        #expect(harness.session.model.resumePromptPosition == 40)
+        let player = try #require(harness.players.last)
+        #expect(player.installed.isEmpty)
+        await harness.session.model.resumeFromPrompt()
+        #expect(player.installed.last?.url == rawOld.url)
+        #expect(harness.session.model.engine.sourceKind == .offline)
+        #expect(OfflineEligibilityNetworkURLProtocol.requestCount == 0)
+    }
+
+    @Test("ordinary Play falls back online only after all cold copies validate unsupported")
+    func ordinaryPlayAllUnsupportedFallsBackOnline() async throws {
+        let root = offlineEligibilityRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        try seedOfflineEligibilityCopy(
+            root: root,
+            downloadID: "d-new",
+            title: "Unsupported New",
+            createdAt: 200
+        )
+        try seedOfflineEligibilityCopy(
+            root: root,
+            downloadID: "d-old",
+            title: "Unsupported Old",
+            createdAt: 100
+        )
+        let calls = OfflineEligibilityCounter()
+        let store = DownloadsStore(
+            directory: root,
+            userID: "u1",
+            automaticallySavesReadyCopies: false,
+            playbackProbe: { _ in
+                _ = calls.increment()
+                return false
+            }
+        )
+        await store.restoreLocalCopies()
+        #expect(store.playableLocalCopy(for: "movie") == nil)
+        #expect(calls.count == 0)
+
+        let (client, urlSession) = offlineEligibilityClient()
+        defer { urlSession.invalidateAndCancel() }
+        let harness = OfflineEligibilitySessionHarness(downloads: store)
+        defer { harness.session.tearDown() }
+        harness.session.play(itemId: "movie", client: client)
+        let online = await MiniPlayerTestSupport.waitUntil {
+            OfflineEligibilityNetworkURLProtocol.requestCount > 0
+        }
+        #expect(online)
+        #expect(calls.count == 2)
+        #expect(store.playableLocalCopy(for: "movie") == nil)
+        #expect(!harness.session.model.isOfflinePlayback)
+        #expect(harness.players.allSatisfy { $0.installed.isEmpty })
+    }
+
+    @Test("ordinary Play delayed validation is superseded by close or account change")
+    func ordinaryPlayDelayedValidationSuperseded() async throws {
+        let closeRoot = offlineEligibilityRoot()
+        defer { try? FileManager.default.removeItem(at: closeRoot) }
+        try seedOfflineEligibilityCopy(
+            root: closeRoot,
+            downloadID: "d-close",
+            title: "Closing Copy",
+            createdAt: 100
+        )
+        let closeGate = OfflineEligibilityGate()
+        let closeCalls = OfflineEligibilityCounter()
+        let closeStore = DownloadsStore(
+            directory: closeRoot,
+            userID: "u1",
+            automaticallySavesReadyCopies: false,
+            playbackProbe: { _ in
+                _ = closeCalls.increment()
+                await closeGate.wait()
+                return true
+            }
+        )
+        await closeStore.restoreLocalCopies()
+        let closeSaved = try #require(closeStore.items.first)
+        let (client, urlSession) = offlineEligibilityClient()
+        defer { urlSession.invalidateAndCancel() }
+        let closeHarness = OfflineEligibilitySessionHarness(downloads: closeStore)
+        defer { closeHarness.session.tearDown() }
+        closeHarness.session.play(itemId: "movie", client: client)
+        let closeChecking = await MiniPlayerTestSupport.waitUntil {
+            closeCalls.count == 1
+                && closeStore.playbackValidationState(for: closeSaved) == .checking
+        }
+        #expect(closeChecking)
+        let closingModel = closeHarness.session.model
+        closeHarness.session.close()
+        #expect(closeHarness.session.presentation == .hidden)
+        #expect(closeHarness.session.request == nil)
+        #expect(closingModel.engine.isTornDown)
+        closeGate.open()
+        let closeValidated = await MiniPlayerTestSupport.waitUntil {
+            closeStore.playbackValidationState(for: closeSaved) == .playable
+        }
+        #expect(closeValidated)
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(closeHarness.session.model !== closingModel)
+        #expect(closeHarness.session.model.item == nil)
+        #expect(!closeHarness.session.model.isOfflinePlayback)
+        #expect(closeHarness.players.allSatisfy { $0.installed.isEmpty })
+        #expect(OfflineEligibilityNetworkURLProtocol.requestCount == 0)
+        closeHarness.session.tearDown()
+
+        OfflineEligibilityNetworkURLProtocol.reset()
+        let accountRoot = offlineEligibilityRoot()
+        defer { try? FileManager.default.removeItem(at: accountRoot) }
+        try seedOfflineEligibilityCopy(
+            root: accountRoot,
+            downloadID: "d-account",
+            title: "Account Copy",
+            createdAt: 100
+        )
+        let accountGate = OfflineEligibilityGate()
+        let accountCalls = OfflineEligibilityCounter()
+        let accountProbeFinished = OfflineEligibilityFlag()
+        let accountStore = DownloadsStore(
+            directory: accountRoot,
+            userID: "u1",
+            automaticallySavesReadyCopies: false,
+            playbackProbe: { _ in
+                _ = accountCalls.increment()
+                await accountGate.wait()
+                accountProbeFinished.set()
+                return true
+            }
+        )
+        await accountStore.restoreLocalCopies()
+        let accountSaved = try #require(accountStore.items.first)
+        let accountHarness = OfflineEligibilitySessionHarness(downloads: accountStore)
+        defer { accountHarness.session.tearDown() }
+        accountHarness.session.play(itemId: "movie", client: client)
+        let accountChecking = await MiniPlayerTestSupport.waitUntil {
+            accountCalls.count == 1
+                && accountStore.playbackValidationState(for: accountSaved) == .checking
+        }
+        #expect(accountChecking)
+        let accountModel = accountHarness.session.model
+        accountStore.invalidate()
+        accountHarness.session.tearDown()
+        #expect(accountHarness.session.presentation == .hidden)
+        #expect(accountHarness.session.request == nil)
+        #expect(accountModel.engine.isTornDown)
+        accountGate.open()
+        let probeFinished = await MiniPlayerTestSupport.waitUntil {
+            accountProbeFinished.isSet
+        }
+        #expect(probeFinished)
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(accountHarness.session.model !== accountModel)
+        #expect(accountHarness.session.model.item == nil)
+        #expect(!accountHarness.session.model.isOfflinePlayback)
+        #expect(accountHarness.players.allSatisfy { $0.installed.isEmpty })
+        #expect(OfflineEligibilityNetworkURLProtocol.requestCount == 0)
+        #expect(accountStore.playableLocalCopy(for: "movie") == nil)
+    }
+
+    @Test("ordinary Play delayed validation is superseded by a replacement request")
+    func ordinaryPlayDelayedValidationSupersededByReplacement() async throws {
+        let root = offlineEligibilityRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        try seedOfflineEligibilityCopy(
+            root: root,
+            downloadID: "d-slow",
+            title: "Slow Copy",
+            createdAt: 100
+        )
+        let gate = OfflineEligibilityGate()
+        let calls = OfflineEligibilityCounter()
+        let store = DownloadsStore(
+            directory: root,
+            userID: "u1",
+            automaticallySavesReadyCopies: false,
+            playbackProbe: { _ in
+                _ = calls.increment()
+                await gate.wait()
+                return true
+            }
+        )
+        await store.restoreLocalCopies()
+        let saved = try #require(store.items.first)
+        let (client, urlSession) = offlineEligibilityClient()
+        defer { urlSession.invalidateAndCancel() }
+        let harness = OfflineEligibilitySessionHarness(downloads: store)
+        defer { harness.session.tearDown() }
+        harness.session.play(itemId: "movie", client: client)
+        let checking = await MiniPlayerTestSupport.waitUntil {
+            calls.count == 1 && store.playbackValidationState(for: saved) == .checking
+        }
+        #expect(checking)
+        let oldModel = harness.session.model
+        harness.session.play(itemId: "other", client: client, downloadID: "missing")
+        #expect(harness.session.request == PlayerSession.Request(itemId: "other", downloadID: "missing"))
+        #expect(oldModel.engine.isTornDown)
+        gate.open()
+        let unavailable = await MiniPlayerTestSupport.waitUntil {
+            if case .unavailable = harness.session.model.phase { return true }
+            return false
+        }
+        #expect(unavailable)
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(harness.session.model !== oldModel)
+        #expect(harness.session.model.item == nil)
+        #expect(harness.players.allSatisfy { $0.installed.isEmpty })
+        #expect(OfflineEligibilityNetworkURLProtocol.requestCount == 0)
+    }
+
+    @Test("explicit offline Play validates the exact copy and fails safely without online fallback")
+    func explicitOfflineValidatesExactCopy() async throws {
+        let root = offlineEligibilityRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        try seedOfflineEligibilityCopy(
+            root: root,
+            downloadID: "d-good",
+            title: "Exact Copy",
+            createdAt: 100
+        )
+        try seedOfflineEligibilityCopy(
+            root: root,
+            downloadID: "d-bad",
+            title: "Unsupported Copy",
+            createdAt: 200
+        )
+        let calls = OfflineEligibilityCounter()
+        let store = DownloadsStore(
+            directory: root,
+            userID: "u1",
+            automaticallySavesReadyCopies: false,
+            playbackProbe: { url in
+                _ = calls.increment()
+                return offlineEligibilityURLMatches(url, downloadID: "d-good")
+            }
+        )
+        await store.restoreLocalCopies()
+        let (client, urlSession) = offlineEligibilityClient()
+        defer { urlSession.invalidateAndCancel() }
+        let goodHarness = OfflineEligibilitySessionHarness(downloads: store)
+        defer { goodHarness.session.tearDown() }
+        goodHarness.session.play(itemId: "movie", client: client, downloadID: "d-good")
+        let loaded = await MiniPlayerTestSupport.waitUntil {
+            goodHarness.session.model.item?.title == "Exact Copy"
+                && goodHarness.session.model.engine.sourceKind == .offline
+        }
+        #expect(loaded)
+        #expect(calls.count == 1)
+        #expect(OfflineEligibilityNetworkURLProtocol.requestCount == 0)
+        #expect(goodHarness.players.last?.installed.last?.url == store.localURL(for: "movie", downloadID: "d-good"))
+        goodHarness.session.close()
+
+        let badHarness = OfflineEligibilitySessionHarness(downloads: store)
+        defer { badHarness.session.tearDown() }
+        badHarness.session.play(itemId: "movie", client: client, downloadID: "d-bad")
+        let unavailable = await MiniPlayerTestSupport.waitUntil {
+            if case .unavailable = badHarness.session.model.phase { return true }
+            return false
+        }
+        #expect(unavailable)
+        #expect(badHarness.session.model.isOfflinePlayback)
+        #expect(badHarness.session.model.phase == .unavailable(
+            AppLanguage.strings.player.offlineCopyUnavailable
+        ))
+        #expect(badHarness.players.allSatisfy { $0.installed.isEmpty })
+        #expect(OfflineEligibilityNetworkURLProtocol.requestCount == 0)
+        #expect(calls.count == 2)
+    }
+
+    @Test("cancelling an explicit offline request ignores stale validation completion")
+    func explicitOfflineCancellationIgnoresStaleCompletion() async throws {
+        let root = offlineEligibilityRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        try seedOfflineEligibilityCopy(
+            root: root,
+            downloadID: "d1",
+            title: "Pending Copy",
+            createdAt: 100
+        )
+        let gate = OfflineEligibilityGate()
+        let calls = OfflineEligibilityCounter()
+        let store = DownloadsStore(
+            directory: root,
+            userID: "u1",
+            automaticallySavesReadyCopies: false,
+            playbackProbe: { _ in
+                _ = calls.increment()
+                await gate.wait()
+                return true
+            }
+        )
+        await store.restoreLocalCopies()
+        let saved = try #require(store.items.first)
+        let (client, urlSession) = offlineEligibilityClient()
+        defer { urlSession.invalidateAndCancel() }
+        let harness = OfflineEligibilitySessionHarness(downloads: store)
+        defer { harness.session.tearDown() }
+        harness.session.play(itemId: "movie", client: client, downloadID: "d1")
+        let checking = await MiniPlayerTestSupport.waitUntil {
+            calls.count == 1 && store.playbackValidationState(for: saved) == .checking
+        }
+        #expect(checking)
+        let oldModel = harness.session.model
+        harness.session.close()
+        #expect(harness.session.presentation == .hidden)
+        #expect(harness.session.request == nil)
+        #expect(oldModel.engine.isTornDown)
+        gate.open()
+        let validated = await MiniPlayerTestSupport.waitUntil {
+            store.playbackValidationState(for: saved) == .playable
+        }
+        #expect(validated)
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(harness.session.model !== oldModel)
+        #expect(harness.session.model.item == nil)
+        #expect(!harness.session.model.isOfflinePlayback)
+        #expect(harness.players.allSatisfy { $0.installed.isEmpty })
+        #expect(OfflineEligibilityNetworkURLProtocol.requestCount == 0)
+    }
 }

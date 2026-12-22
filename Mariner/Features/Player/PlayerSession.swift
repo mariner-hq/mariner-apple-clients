@@ -74,10 +74,11 @@ final class PlayerSession {
         }
         let next = Request(itemId: itemId, downloadID: downloadID)
         let nextModel = makeModel()
+        let account = client.cacheNamespace
         request = next
         presentation = .full
         model = nextModel
-        accountNamespace = client.cacheNamespace
+        accountNamespace = account
         if replacing {
             finish(
                 previousModel,
@@ -95,6 +96,7 @@ final class PlayerSession {
             await self.load(
                 next,
                 client: client,
+                account: account,
                 model: nextModel,
                 revision: revision,
                 progressBarrier: barrier
@@ -222,13 +224,23 @@ final class PlayerSession {
     private func load(
         _ request: Request,
         client: MarinerClient,
+        account: UUID,
         model: PlayerModel,
         revision: Int,
         progressBarrier: Task<Void, Never>?
     ) async {
         await downloads.restoreLocalCopies()
-        guard !Task.isCancelled, isCurrent(revision), !downloads.isInvalidated else { return }
+        guard !Task.isCancelled, isCurrent(revision, account: account),
+              !downloads.isInvalidated else { return }
         if let downloadID = request.downloadID {
+            // Explicit offline requests stay offline and validate the exact
+            // saved rendition through the shared store probe before loading.
+            await downloads.validatePlaybackIfNeeded(
+                for: request.itemId,
+                downloadID: downloadID
+            )
+            guard !Task.isCancelled, isCurrent(revision, account: account),
+                  !downloads.isInvalidated, !model.engine.isTornDown else { return }
             let localURL = downloads.localURL(for: request.itemId, downloadID: downloadID)
             await model.loadOffline(
                 itemId: request.itemId,
@@ -236,9 +248,12 @@ final class PlayerSession {
                 localURL: localURL,
                 downloads: downloads
             )
-        } else if let localURL = downloads.localURL(for: request.itemId, downloadID: nil),
-                  let copy = downloads.localPlaybackCopy(for: request.itemId, downloadID: nil),
-                  copy.url == localURL {
+            return
+        }
+        await downloads.validatePlaybackIfNeeded(for: request.itemId)
+        guard !Task.isCancelled, isCurrent(revision, account: account),
+              !downloads.isInvalidated, !model.engine.isTornDown else { return }
+        if let copy = downloads.playableLocalCopy(for: request.itemId) {
             let offlineItem = MediaItem(
                 id: request.itemId,
                 libraryId: "downloads",
@@ -247,19 +262,21 @@ final class PlayerSession {
             )
             await model.loadOffline(
                 item: offlineItem,
-                localURL: localURL,
+                localURL: copy.url,
                 copy: copy,
                 savedState: copy.resume,
                 resumeStore: downloads
             )
         } else {
             await progressBarrier?.value
-            guard !Task.isCancelled, isCurrent(revision), !downloads.isInvalidated else { return }
+            guard !Task.isCancelled, isCurrent(revision, account: account),
+                  !downloads.isInvalidated, !model.engine.isTornDown else { return }
             await model.load(itemId: request.itemId, client: client)
         }
     }
 
-    private func isCurrent(_ revision: Int) -> Bool {
-        revision == generation && request != nil && presentation != .hidden
+    private func isCurrent(_ revision: Int, account: UUID) -> Bool {
+        revision == generation && accountNamespace == account
+            && request != nil && presentation != .hidden
     }
 }

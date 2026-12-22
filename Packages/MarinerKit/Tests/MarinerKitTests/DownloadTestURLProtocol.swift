@@ -49,9 +49,11 @@ final class DownloadTestURLProtocol: URLProtocol, @unchecked Sendable {
         var beforeResponse: DownloadTestGate? = nil
         var gateBeforeChunk: Int? = nil
         var gate: DownloadTestGate? = nil
+        var chunkGates: [Int: DownloadTestGate] = [:]
         var stallAfterChunks: Int? = nil
         var error: Error? = nil
         var onStop: (@Sendable () -> Void)? = nil
+        var onResponseDelivered: (@Sendable () -> Void)? = nil
 
         init(
             status: Int = 200,
@@ -63,9 +65,11 @@ final class DownloadTestURLProtocol: URLProtocol, @unchecked Sendable {
             beforeResponse: DownloadTestGate? = nil,
             gateBeforeChunk: Int? = nil,
             gate: DownloadTestGate? = nil,
+            chunkGates: [Int: DownloadTestGate] = [:],
             stallAfterChunks: Int? = nil,
             error: Error? = nil,
-            onStop: (@Sendable () -> Void)? = nil
+            onStop: (@Sendable () -> Void)? = nil,
+            onResponseDelivered: (@Sendable () -> Void)? = nil
         ) {
             self.status = status
             self.headers = headers
@@ -76,9 +80,11 @@ final class DownloadTestURLProtocol: URLProtocol, @unchecked Sendable {
             self.beforeResponse = beforeResponse
             self.gateBeforeChunk = gateBeforeChunk
             self.gate = gate
+            self.chunkGates = chunkGates
             self.stallAfterChunks = stallAfterChunks
             self.error = error
             self.onStop = onStop
+            self.onResponseDelivered = onResponseDelivered
         }
     }
 
@@ -194,6 +200,7 @@ final class DownloadTestURLProtocol: URLProtocol, @unchecked Sendable {
             headerFields: headers
         ) else { return }
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        resolved.onResponseDelivered?()
     }
 
     fileprivate func deliverChunk(_ chunk: Data) {
@@ -271,9 +278,13 @@ private final class DeliveryDriver: @unchecked Sendable {
             liveOwner.deliverResponse(currentPlan, bodyCount: count)
         }
         for (index, chunk) in currentChunks.enumerated() {
+            if let chunkGate = currentPlan.chunkGates[index] {
+                await chunkGate.wait()
+            }
             if currentPlan.gateBeforeChunk == index, let gate = currentPlan.gate {
                 await gate.wait()
             }
+            guard !Task.isCancelled else { return }
             if currentPlan.stallAfterChunks == index {
                 do { try await Task.sleep(for: .seconds(60)) } catch { return }
                 return

@@ -122,6 +122,16 @@ reviewed, not machine-enforced.
   `NetworkFeatureStoreTests.swift`, `NetworkSessionStoreTests.swift` and
   `StubSessionTests.swift`.
 - Suites today:
+  - Download stall tests advance a per-transfer monotonic clock at controlled
+    delivery points. They cover first-byte and mid-transfer stalls, progress
+    past the original deadline, cancellation and retry. Ordinary transfers
+    retain the system continuous clock.
+  - Episode row tests check artwork and large title wrapping on iOS, plus
+    separate Details and Play actions and compact and wide layouts on Mac.
+  - `OfflinePlaybackEligibilityTests` checks validation across multiple
+    renditions, cancellation and invalidation. The iOS and Mac offline player
+    tests cover cold local playback without network access, streaming fallback
+    and stale probes after closing or changing accounts.
   - `PartyHeartbeatGuardTests` checks completion, declined interruptions,
     local resume, replay and replacement sessions. `PartyLiveHeartbeatGuardTests`
     and `MacPartyLiveModelTests` exercise the platform bindings. Real audio

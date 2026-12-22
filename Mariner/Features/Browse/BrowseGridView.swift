@@ -131,6 +131,17 @@ struct BrowseGridView<Header: View>: View {
         (store.filter.genres + ["|"] + store.filter.people).joined(separator: ",")
     }
 
+    private var offlineValidationKey: String? {
+        guard let downloads else { return nil }
+        let tokens = store.items.compactMap { entry -> String? in
+            guard let item = entry.mediaItem, item.missingSince != nil,
+                  let token = downloads.localCopyToken(for: item.id)
+            else { return nil }
+            return "\(item.id)|\(token)"
+        }.sorted()
+        return tokens.isEmpty ? nil : tokens.joined(separator: ";")
+    }
+
     // Collection management adds a fourth toolbar action. Keep the name out
     // of the crowded navigation bar so it can wrap even at accessibility sizes.
     private var usesContentTitle: Bool {
@@ -198,6 +209,10 @@ struct BrowseGridView<Header: View>: View {
                 await chipLookup.loadGenres(client: client)
             }
             await chipLookup.loadPersonNames(ids: store.filter.people, client: client)
+        }
+        .task(id: offlineValidationKey) {
+            guard offlineValidationKey != nil else { return }
+            await validateMissingLocalCopies()
         }
         .sheet(isPresented: $showFilters) {
             BrowseFilterSheet(filter: store.filter, section: section, client: client) { newFilter in
@@ -270,8 +285,22 @@ struct BrowseGridView<Header: View>: View {
     }
 
     private func localDownloadID(for entry: LibraryEntry) -> String? {
-        guard let item = entry.mediaItem else { return nil }
-        return downloads?.localDownloadID(for: item.id)
+        guard let item = entry.mediaItem, item.missingSince != nil else { return nil }
+        return downloads?.playableLocalDownloadID(for: item.id)
+    }
+
+    private func validateMissingLocalCopies() async {
+        guard let downloads else { return }
+        let ids = Set(store.items.compactMap { entry -> String? in
+            guard let item = entry.mediaItem, item.missingSince != nil,
+                  downloads.localCopyToken(for: item.id) != nil
+            else { return nil }
+            return item.id
+        }).sorted()
+        for id in ids {
+            guard !Task.isCancelled else { return }
+            await downloads.validatePlaybackIfNeeded(for: id)
+        }
     }
 
     @ViewBuilder

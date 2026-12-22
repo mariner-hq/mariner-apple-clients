@@ -776,6 +776,44 @@ struct HostedPartyRenderingTests {
 @Suite("Hosted detail and home rendering")
 @MainActor
 struct HostedDetailRenderingTests {
+    @Test("Episode detail art does not advertise Play and accessibility titles grow past two lines")
+    func episodeDetailArtAndTitle() throws {
+        func row(_ title: String, missing: Bool = false) -> some View {
+            EpisodeRowView(
+                item: MediaItem(
+                    id: "first", libraryId: "shows", title: title,
+                    positionSeconds: 30, durationSeconds: 90, episodeNumber: 1,
+                    missingSince: missing ? 1 : nil
+                ),
+                client: HostedFixtures.client
+            )
+        }
+
+        for width: CGFloat in [240, 640] {
+            let present = try #require(RenderHarness.render(row("First Light"), width: width, height: 110))
+            let missing = try #require(RenderHarness.render(row("First Light", missing: true), width: width, height: 110))
+            #expect(present.hasVisibleContent)
+            // The detail thumbnail and progress are independent of playback eligibility.
+            let artwork = CGRect(x: 0, y: 0, width: 120, height: 110)
+            let first = try #require(present.image.cgImage?.cropping(to: artwork))
+            let second = try #require(missing.image.cgImage?.cropping(to: artwork))
+            #expect(UIImage(cgImage: first).pngData() == UIImage(cgImage: second).pngData())
+        }
+
+        for locale in [AppLocale.en, .ar] {
+            let words = locale == .ar ? "ضوء الفجر فوق الميناء" : "First light over the harbor"
+            func height(_ repeats: Int) -> CGFloat {
+                let title = Array(repeating: words, count: repeats).joined(separator: " ")
+                return RenderHarness.fittedHeight(
+                    RenderHarness.localized(row(title), locale: locale)
+                        .dynamicTypeSize(.accessibility3),
+                    width: 288
+                )
+            }
+            #expect(height(4) > height(2))
+        }
+    }
+
     private func castCrew(expanded: Bool) -> some View {
         CastCrewSectionView(
             cast: HostedFixtures.cast(count: 10),

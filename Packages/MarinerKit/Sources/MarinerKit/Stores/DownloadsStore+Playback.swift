@@ -1,7 +1,40 @@
 import Foundation
 import Observation
 
+/// Item-scoped summary of the current saved copies and their playability
+/// verdicts. Raw saved-copy lookup stays available for management and export;
+/// playback and eligibility use this validated view instead.
+public struct OfflineLocalPlaybackSummary: Sendable, Equatable {
+    public let playableDownloadID: String?
+    public let validation: DownloadPlaybackValidation
+    public let isOriginalCopy: Bool
+    public let hasSavedCopies: Bool
+
+    public init(
+        playableDownloadID: String?,
+        validation: DownloadPlaybackValidation,
+        isOriginalCopy: Bool,
+        hasSavedCopies: Bool
+    ) {
+        self.playableDownloadID = playableDownloadID
+        self.validation = validation
+        self.isOriginalCopy = isOriginalCopy
+        self.hasSavedCopies = hasSavedCopies
+    }
+}
+
 extension DownloadsStore {
+    static func savedCopyOrder(_ lhs: OfflineCopy, _ rhs: OfflineCopy) -> Bool {
+        if lhs.item.createdAt == rhs.item.createdAt {
+            return lhs.item.id < rhs.item.id
+        }
+        return lhs.item.createdAt > rhs.item.createdAt
+    }
+
+    func orderedCopies(for itemID: String) -> [OfflineCopy] {
+        orderedCopiesByItem[itemID] ?? []
+    }
+
     /// Stable identity for one published copy generation. Views use it to run
     /// on-demand playability checks when a copy first appears or is replaced.
     public func localCopyToken(for download: DownloadItem) -> String? {
@@ -9,6 +42,17 @@ extension DownloadsStore {
               copy.item.mediaItemId == download.mediaItemId
         else { return nil }
         return copy.generation.uuidString
+    }
+
+    /// Stable token for all saved copies of one item. A copy appearing,
+    /// disappearing or being replaced changes the token so a view task runs
+    /// once per new copy set instead of on every validation state change.
+    public func localCopyToken(for itemID: String) -> String? {
+        let matching = orderedCopiesByItem[itemID] ?? []
+        guard !matching.isEmpty else { return nil }
+        return matching
+            .map { "\($0.item.id):\($0.generation.uuidString)" }
+            .joined(separator: "|")
     }
 
     /// Published playability for the exact current copy generation. A stale
@@ -42,11 +86,133 @@ extension DownloadsStore {
     /// Returns a current validated local copy for an action, or nil when the
     /// bytes have not been proven playable for this exact generation.
     public func playableLocalCopy(for download: DownloadItem) -> OfflinePlaybackCopy? {
-        guard playbackValidationState(for: download) == .playable,
-              let copy = copies[download.id],
+        guard let copy = copies[download.id],
               copy.item.mediaItemId == download.mediaItemId
         else { return nil }
-        let snapshot = makePlaybackCopy(copy)
+        return validatedPlayableCopy(copy)
+    }
+
+    /// Resolves the newest validated playable local rendition for an item.
+    /// Raw saved copies, unsupported files and unchecked bytes never qualify.
+    /// An explicit download id targets only that exact copy.
+    public func playableLocalCopy(
+        for itemID: String,
+        downloadID: String? = nil
+    ) -> OfflinePlaybackCopy? {
+        if let downloadID {
+            guard let copy = copies[downloadID],
+                  copy.item.mediaItemId == itemID
+            else { return nil }
+            return validatedPlayableCopy(copy)
+        }
+        for copy in orderedCopies(for: itemID) {
+            if let playable = validatedPlayableCopy(copy) {
+                return playable
+            }
+        }
+        return nil
+    }
+
+    public func playableLocalDownloadID(
+        for itemID: String,
+        downloadID: String? = nil
+    ) -> String? {
+        playableLocalCopy(for: itemID, downloadID: downloadID)?.downloadID
+    }
+
+    /// Generation-fenced validated lookup for an already captured playback
+    /// capability. Returns nil after deletion, replacement or a lost verdict.
+    public func currentPlayableLocalCopy(
+        matching copy: OfflinePlaybackCopy
+    ) -> OfflinePlaybackCopy? {
+        guard let current = copies[copy.downloadID],
+              current.generation == copy.generation,
+              current.item.mediaItemId == copy.itemID
+        else { return nil }
+        guard let playable = validatedPlayableCopy(current),
+              playable.url == copy.url
+        else { return nil }
+        return playable
+    }
+
+    /// Aggregate validated state used by detail screens for honest checking,
+    /// unsupported and failed guidance. A playable rendition always wins.
+    public func playbackSummary(for itemID: String) -> OfflineLocalPlaybackSummary? {
+        let ordered = orderedCopies(for: itemID)
+        guard !ordered.isEmpty else { return nil }
+        var firstUnavailable: (DownloadPlaybackValidation, Bool)?
+        for copy in ordered {
+            let state = playbackValidationState(for: copy.item)
+            if state == .playable, validatedPlayableCopy(copy) != nil {
+                return OfflineLocalPlaybackSummary(
+                    playableDownloadID: copy.item.id,
+                    validation: .playable,
+                    isOriginalCopy: copy.item.isOriginalLocalCopy,
+                    hasSavedCopies: true
+                )
+            }
+            if firstUnavailable == nil,
+               state == .checking || state == .unsupported || state == .failed {
+                firstUnavailable = (state, copy.item.isOriginalLocalCopy)
+            }
+        }
+        return OfflineLocalPlaybackSummary(
+            playableDownloadID: nil,
+            validation: firstUnavailable?.0 ?? .notChecked,
+            isOriginalCopy: firstUnavailable?.1 ?? false,
+            hasSavedCopies: true
+        )
+    }
+
+    public func itemActionEligibility(
+        for item: MediaItem,
+        libraryType: String? = nil
+    ) -> ItemActionEligibility {
+        ItemActionEligibility(
+            item: item,
+            libraryType: libraryType,
+            hasLocalCopy: playableLocalDownloadID(for: item.id) != nil
+        )
+    }
+
+    public func cardActionEligibility(
+        for item: MediaItem,
+        libraryType: String? = nil
+    ) -> MediaCardActionEligibility {
+        let hasLocalCopy = item.missingSince != nil
+            && playableLocalDownloadID(for: item.id) != nil
+        return item.cardActionEligibility(
+            libraryType: libraryType,
+            hasLocalCopy: hasLocalCopy
+        )
+    }
+
+    public func cardActionEligibility(
+        for entry: LibraryEntry,
+        libraryType: String? = nil
+    ) -> MediaCardActionEligibility {
+        switch entry {
+        case let .movie(item), let .music(item):
+            return cardActionEligibility(for: item, libraryType: libraryType)
+        case .tv:
+            return entry.cardActionEligibility(
+                libraryType: libraryType,
+                hasLocalCopy: false
+            )
+        }
+    }
+
+    private func validatedPlayableCopy(_ copy: OfflineCopy) -> OfflinePlaybackCopy? {
+        // Read the published map before the generation guard so Observation
+        // tracks verdict updates even before a publication exists.
+        let published = playbackValidationStates[copy.item.id]
+        guard published == .playable,
+              playbackValidationFences[copy.item.id] == copy.generation,
+              let currentCopy = copies[copy.item.id],
+              currentCopy.generation == copy.generation,
+              currentCopy.item.mediaItemId == copy.item.mediaItemId
+        else { return nil }
+        let snapshot = makePlaybackCopy(currentCopy)
         guard let current = currentLocalCopy(matching: snapshot),
               current.url == snapshot.url
         else { return nil }
@@ -58,6 +224,67 @@ extension DownloadsStore {
     /// probes start at launch or restore.
     public func validatePlaybackIfNeeded(for download: DownloadItem) async {
         await validatePlayback(for: download, force: false)
+    }
+
+    /// Validates saved copies for one item on demand using the same coalesced
+    /// generation-scoped probes. With an explicit download id only that exact
+    /// copy is checked; without one, copies are checked newest first and stop
+    /// at the first playable rendition. Cancellation and copy-set changes stop
+    /// further probes without publishing stale results.
+    public func validatePlaybackIfNeeded(
+        for itemID: String,
+        downloadID: String? = nil
+    ) async {
+        guard !isInvalidated, !Task.isCancelled else { return }
+        if let downloadID {
+            guard let copy = copies[downloadID],
+                  copy.item.mediaItemId == itemID
+            else { return }
+            let generation = copy.generation
+            if currentPlaybackValidationState(
+                downloadID: downloadID,
+                generation: generation
+            ) == .playable {
+                return
+            }
+            await validatePlayback(for: copy.item, force: false)
+            guard !isInvalidated, !Task.isCancelled,
+                  let current = copies[downloadID],
+                  current.generation == generation,
+                  current.item.mediaItemId == itemID
+            else { return }
+            return
+        }
+        if playableLocalCopy(for: itemID) != nil { return }
+        let ordered = orderedCopies(for: itemID)
+        guard !ordered.isEmpty else { return }
+        let token = localCopyToken(for: itemID)
+        guard token != nil else { return }
+        for entry in ordered {
+            guard !isInvalidated, !Task.isCancelled,
+                  localCopyToken(for: itemID) == token
+            else { return }
+            guard let current = copies[entry.item.id],
+                  current.generation == entry.generation,
+                  current.item.mediaItemId == itemID
+            else { return }
+            if currentPlaybackValidationState(
+                downloadID: current.item.id,
+                generation: current.generation
+            ) == .playable {
+                return
+            }
+            await validatePlayback(for: current.item, force: false)
+            guard !isInvalidated, !Task.isCancelled,
+                  localCopyToken(for: itemID) == token
+            else { return }
+            if currentPlaybackValidationState(
+                downloadID: current.item.id,
+                generation: current.generation
+            ) == .playable {
+                return
+            }
+        }
     }
 
     /// Explicit retry after a transient probe failure.
@@ -75,7 +302,7 @@ extension DownloadsStore {
             if existing.snapshot.generation == snapshot.generation,
                existing.snapshot.itemID == snapshot.itemID,
                existing.snapshot.url == snapshot.url {
-                _ = try? await existing.task.value
+                await existing.completion.value
                 return
             }
             existing.task.cancel()
@@ -96,27 +323,27 @@ extension DownloadsStore {
             try Task.checkCancellation()
             return try await probe(url)
         }
+        let completion = Task { @MainActor [weak self] in
+            let result: Result<Bool, Error>
+            do {
+                result = .success(try await task.value)
+            } catch {
+                result = .failure(error)
+            }
+            self?.finishPlaybackProbe(
+                downloadID: download.id,
+                attemptID: attemptID,
+                snapshot: snapshot,
+                result: result
+            )
+        }
         playbackProbes[download.id] = PlaybackProbeAttempt(
             id: attemptID,
             snapshot: snapshot,
-            task: task
+            task: task,
+            completion: completion
         )
-        do {
-            let playable = try await task.value
-            finishPlaybackProbe(
-                downloadID: download.id,
-                attemptID: attemptID,
-                snapshot: snapshot,
-                result: .success(playable)
-            )
-        } catch {
-            finishPlaybackProbe(
-                downloadID: download.id,
-                attemptID: attemptID,
-                snapshot: snapshot,
-                result: .failure(error)
-            )
-        }
+        await completion.value
     }
 
     private func currentPlaybackValidationState(

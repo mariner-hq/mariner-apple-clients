@@ -7,6 +7,7 @@ import MarinerKit
 import MediaPlayer
 import SwiftUI
 import Testing
+@testable import MarinerKit
 @testable import MarinerMac
 
 // MARK: - Fixtures
@@ -523,7 +524,7 @@ struct MacMiniPlayerTests {
             title: "Arrival Copy",
             data: Data("offline-copy".utf8)
         )
-        let downloads = DownloadsStore(directory: root)
+        let downloads = DownloadsStore(directory: root, userID: "u1", playbackProbe: { _ in true })
         await downloads.restoreLocalCopies()
         let copy = try #require(downloads.localPlaybackCopy(for: "movie", downloadID: "d1"))
 

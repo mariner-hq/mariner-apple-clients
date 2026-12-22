@@ -45,6 +45,153 @@ private final class ProgressRecorder: @unchecked Sendable {
     var all: [Sample] { lock.withLock { samples } }
 }
 
+private final class DownloadTestClock: @unchecked Sendable {
+    private struct Waiter {
+        let deadline: ContinuousClock.Instant
+        let continuation: CheckedContinuation<Void, Error>
+    }
+
+    private enum StartDecision {
+        case resume
+        case cancel
+        case wait
+    }
+
+    private let lock = NSLock()
+    private let origin: ContinuousClock.Instant
+    private var offset: Duration = .zero
+    private var waiters: [UUID: Waiter] = [:]
+    private var sleepObservers: [CheckedContinuation<Void, Never>] = []
+    private var emptyObservers: [CheckedContinuation<Void, Never>] = []
+    private var deadlines: [ContinuousClock.Instant] = []
+
+    init() {
+        origin = ContinuousClock.now
+    }
+
+    var timing: DownloadTransferTiming {
+        let clock = self
+        return DownloadTransferTiming(
+            now: { clock.now() },
+            sleep: { deadline, tolerance in
+                try await clock.sleep(until: deadline, tolerance: tolerance)
+            }
+        )
+    }
+
+    func now() -> ContinuousClock.Instant {
+        lock.withLock { currentLocked() }
+    }
+
+    var sleepDeadlines: [ContinuousClock.Instant] {
+        lock.withLock { deadlines }
+    }
+
+    private func currentLocked() -> ContinuousClock.Instant {
+        origin.advanced(by: offset)
+    }
+
+    private func takeSleepObserversLocked() -> [CheckedContinuation<Void, Never>] {
+        let observers = sleepObservers
+        sleepObservers.removeAll()
+        return observers
+    }
+
+    private func takeEmptyObserversLocked() -> [CheckedContinuation<Void, Never>] {
+        guard waiters.isEmpty else { return [] }
+        let observers = emptyObservers
+        emptyObservers.removeAll()
+        return observers
+    }
+
+    func advance(by duration: Duration) {
+        let outcome: (due: [CheckedContinuation<Void, Error>], empty: [CheckedContinuation<Void, Never>])
+        outcome = lock.withLock {
+            offset += duration
+            let now = currentLocked()
+            let dueIDs = waiters.compactMap { $0.value.deadline <= now ? $0.key : nil }
+            let due = dueIDs.compactMap { waiters.removeValue(forKey: $0)?.continuation }
+            return (due, takeEmptyObserversLocked())
+        }
+        for continuation in outcome.due {
+            continuation.resume()
+        }
+        for continuation in outcome.empty {
+            continuation.resume()
+        }
+    }
+
+    func waitForSleep() async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            let resumeNow: Bool = lock.withLock {
+                if !waiters.isEmpty { return true }
+                sleepObservers.append(continuation)
+                return false
+            }
+            if resumeNow {
+                continuation.resume()
+            }
+        }
+    }
+
+    func waitForNoSleepers() async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            let resumeNow: Bool = lock.withLock {
+                if waiters.isEmpty { return true }
+                emptyObservers.append(continuation)
+                return false
+            }
+            if resumeNow {
+                continuation.resume()
+            }
+        }
+    }
+
+    func sleep(
+        until deadline: ContinuousClock.Instant,
+        tolerance: Duration
+    ) async throws {
+        let id = UUID()
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                let outcome: (decision: StartDecision, observers: [CheckedContinuation<Void, Never>])
+                outcome = lock.withLock {
+                    if Task.isCancelled {
+                        return (.cancel, [])
+                    }
+                    if deadline <= currentLocked() {
+                        return (.resume, [])
+                    }
+                    waiters[id] = Waiter(deadline: deadline, continuation: continuation)
+                    deadlines.append(deadline)
+                    return (.wait, takeSleepObserversLocked())
+                }
+                for observer in outcome.observers {
+                    observer.resume()
+                }
+                switch outcome.decision {
+                case .resume:
+                    continuation.resume()
+                case .cancel:
+                    continuation.resume(throwing: CancellationError())
+                case .wait:
+                    break
+                }
+            }
+        } onCancel: {
+            let outcome: (waiter: Waiter?, empty: [CheckedContinuation<Void, Never>])
+            outcome = lock.withLock {
+                let removed = waiters.removeValue(forKey: id)
+                return (removed, takeEmptyObserversLocked())
+            }
+            for observer in outcome.empty {
+                observer.resume()
+            }
+            outcome.waiter?.continuation.resume(throwing: CancellationError())
+        }
+    }
+}
+
 private struct SyntheticMedia {
     let bytes: Data
     let folder: URL
@@ -459,18 +606,28 @@ struct DownloadRepairRegressionTests {
         }
         defer { testSession.invalidate() }
         let client = MarinerClient(baseURL: baseURL, token: "t", session: testSession.session)
+        let clock = DownloadTestClock()
         let store = DownloadsStore(
             directory: root,
             userID: "u1",
             automaticallySavesReadyCopies: false,
             transferPolicy: DownloadTransferPolicy(
                 stallTimeout: .milliseconds(150),
-                progressInterval: .milliseconds(10)
-            )
+                progressInterval: .zero
+            ),
+            transferTiming: clock.timing
         )
         await store.load(client: client)
         let item = try #require(store.items.first)
-        await store.save(item, client: client)
+        let stalledSave = Task { @MainActor in
+            await store.save(item, client: client)
+        }
+        try await waitUntil(timeout: .seconds(10), "first chunk delivery") {
+            store.localTransfers["d1"]?.receivedBytes == 4
+        }
+        await clock.waitForSleep()
+        clock.advance(by: .milliseconds(151))
+        await stalledSave.value
         let stalled = try #require(store.localTransfers["d1"])
         #expect(stalled.phase == .failed)
         #expect(stalled.message == DownloadTransferError.stalled.localizedDescription)
@@ -495,6 +652,7 @@ struct DownloadRepairRegressionTests {
         #expect(store.isSaved(item))
         #expect(store.localTransfers["d1"] == nil)
         #expect(store.errorMessage == nil)
+        await clock.waitForNoSleepers()
         let url = try #require(store.localURL(for: "m1", downloadID: "d1"))
         #expect(try Data(contentsOf: url) == body)
     }
@@ -505,6 +663,7 @@ struct DownloadRepairRegressionTests {
         let body = Data(repeating: 0x91, count: 16)
         let phase = ValueBox(0)
         let stopped = AckBox()
+        let responseDelivered = AckBox()
         let testSession = DownloadTestSession { request in
             if request.url?.path == "/api/v1/downloads" {
                 let ready = Self.downloadJSON(status: "ready", fileSize: body.count)
@@ -519,7 +678,8 @@ struct DownloadRepairRegressionTests {
                         headers: ["Content-Type": "video/mp4", "Content-Length": String(body.count)],
                         body: body,
                         stallAfterChunks: 0,
-                        onStop: { stopped.mark() }
+                        onStop: { stopped.mark() },
+                        onResponseDelivered: { responseDelivered.mark() }
                     )
                 }
                 return .init(body: body)
@@ -528,18 +688,28 @@ struct DownloadRepairRegressionTests {
         }
         defer { testSession.invalidate() }
         let client = MarinerClient(baseURL: baseURL, token: "t", session: testSession.session)
+        let clock = DownloadTestClock()
         let store = DownloadsStore(
             directory: root,
             userID: "u1",
             automaticallySavesReadyCopies: false,
             transferPolicy: DownloadTransferPolicy(
                 stallTimeout: .milliseconds(120),
-                progressInterval: .milliseconds(10)
-            )
+                progressInterval: .zero
+            ),
+            transferTiming: clock.timing
         )
         await store.load(client: client)
         let item = try #require(store.items.first)
-        await store.save(item, client: client)
+        let stalledSave = Task { @MainActor in
+            await store.save(item, client: client)
+        }
+        try await waitUntil(timeout: .seconds(10), "stalled response delivery") {
+            responseDelivered.isMarked
+        }
+        await clock.waitForSleep()
+        clock.advance(by: .milliseconds(121))
+        await stalledSave.value
         let stalled = try #require(store.localTransfers["d1"])
         #expect(stalled.phase == .failed)
         #expect(stalled.receivedBytes == 0)
@@ -552,6 +722,7 @@ struct DownloadRepairRegressionTests {
         phase.set(1)
         await store.save(item, client: client)
         #expect(store.isSaved(item))
+        await clock.waitForNoSleepers()
         let url = try #require(store.localURL(for: "m1", downloadID: "d1"))
         #expect(try Data(contentsOf: url) == body)
     }
@@ -562,6 +733,7 @@ struct DownloadRepairRegressionTests {
         let existing = Data("existing-copy".utf8)
         let retryBody = Data(repeating: 0x52, count: 16)
         let phase = ValueBox(0)
+        let stalledResponseDelivered = AckBox()
         let d1 = Self.downloadJSON(
             id: "d1",
             media: "m1",
@@ -590,7 +762,8 @@ struct DownloadRepairRegressionTests {
                     return .init(
                         headers: ["Content-Type": "video/mp4", "Content-Length": String(retryBody.count)],
                         body: retryBody,
-                        stallAfterChunks: 0
+                        stallAfterChunks: 0,
+                        onResponseDelivered: { stalledResponseDelivered.mark() }
                     )
                 }
                 return .init(body: retryBody)
@@ -600,6 +773,7 @@ struct DownloadRepairRegressionTests {
         }
         defer { testSession.invalidate() }
         let client = MarinerClient(baseURL: baseURL, token: "t", session: testSession.session)
+        let clock = DownloadTestClock()
         let store = DownloadsStore(
             directory: root,
             userID: "u1",
@@ -607,7 +781,8 @@ struct DownloadRepairRegressionTests {
             transferPolicy: DownloadTransferPolicy(
                 stallTimeout: .milliseconds(120),
                 progressInterval: .milliseconds(10)
-            )
+            ),
+            transferTiming: clock.timing
         )
         await store.load(client: client)
         let firstItem = try #require(store.items.first { $0.id == "d1" })
@@ -617,9 +792,20 @@ struct DownloadRepairRegressionTests {
         let originalURL = try #require(store.localURL(for: "m1", downloadID: "d1"))
         #expect(try Data(contentsOf: originalURL) == existing)
 
-        await store.save(secondItem, client: client)
+        await clock.waitForNoSleepers()
+        let stalledReplacement = Task { @MainActor in
+            await store.save(secondItem, client: client)
+        }
+        try await waitUntil(timeout: .seconds(10), "stalled replacement response") {
+            stalledResponseDelivered.isMarked
+        }
+        await clock.waitForSleep()
+        clock.advance(by: .milliseconds(121))
+        await stalledReplacement.value
         #expect(!store.isSaved(secondItem))
-        #expect(store.localTransfers["d2"]?.phase == .failed)
+        let failedTransfer = try #require(store.localTransfers["d2"])
+        #expect(failedTransfer.phase == .failed)
+        #expect(failedTransfer.message == DownloadTransferError.stalled.localizedDescription)
         #expect(store.isSaved(firstItem))
         #expect(store.localURL(for: "m1", downloadID: "d1") == originalURL)
         #expect(try Data(contentsOf: originalURL) == existing)
@@ -633,7 +819,8 @@ struct DownloadRepairRegressionTests {
             transferPolicy: DownloadTransferPolicy(
                 stallTimeout: .milliseconds(120),
                 progressInterval: .milliseconds(10)
-            )
+            ),
+            transferTiming: clock.timing
         )
         await relaunched.restoreLocalCopies()
         #expect(relaunched.items.map(\.id) == ["d1"])
@@ -646,6 +833,7 @@ struct DownloadRepairRegressionTests {
         #expect(relaunched.isSaved(secondItem))
         #expect(relaunched.isSaved(firstItem))
         #expect(try Data(contentsOf: originalURL) == existing)
+        await clock.waitForNoSleepers()
         let secondURL = try #require(
             relaunched.localURL(for: "m2", downloadID: "d2")
         )
@@ -699,6 +887,11 @@ struct DownloadRepairRegressionTests {
     func slowProgressIsNotStalled() async throws {
         defer { try? FileManager.default.removeItem(at: root) }
         let body = Data(repeating: 0x7E, count: 40)
+        let gates = (0..<4).map { _ in DownloadTestGate() }
+        defer { for gate in gates { gate.open() } }
+        let chunkGates = Dictionary(
+            uniqueKeysWithValues: gates.enumerated().map { ($0.offset + 1, $0.element) }
+        )
         let testSession = DownloadTestSession { request in
             if request.url?.path == "/api/v1/downloads" {
                 let ready = Self.downloadJSON(status: "ready", fileSize: body.count)
@@ -712,29 +905,100 @@ struct DownloadRepairRegressionTests {
                     headers: ["Content-Type": "video/mp4", "Content-Length": String(body.count)],
                     body: body,
                     chunkSize: 8,
-                    chunkDelay: .milliseconds(80)
+                    chunkGates: chunkGates
                 )
             }
             return .init(status: 404, headers: ["Content-Type": "application/json"], body: Data("{}".utf8))
         }
         defer { testSession.invalidate() }
         let client = MarinerClient(baseURL: baseURL, token: "t", session: testSession.session)
+        let clock = DownloadTestClock()
         let store = DownloadsStore(
             directory: root,
             userID: "u1",
             automaticallySavesReadyCopies: false,
             transferPolicy: DownloadTransferPolicy(
                 stallTimeout: .milliseconds(300),
-                progressInterval: .milliseconds(10)
-            )
+                progressInterval: .zero
+            ),
+            transferTiming: clock.timing
         )
         await store.load(client: client)
         let item = try #require(store.items.first)
-        await store.save(item, client: client)
+        let saveTask = Task { @MainActor in
+            await store.save(item, client: client)
+        }
+        try await waitUntil(timeout: .seconds(10), "chunk 0 delivery") {
+            store.localTransfers["d1"]?.receivedBytes == 8
+        }
+        await clock.waitForSleep()
+        clock.advance(by: .milliseconds(120))
+        gates[0].open()
+        try await waitUntil(timeout: .seconds(10), "chunk 1 delivery") {
+            store.localTransfers["d1"]?.receivedBytes == 16
+        }
+        clock.advance(by: .milliseconds(120))
+        gates[1].open()
+        try await waitUntil(timeout: .seconds(10), "chunk 2 delivery") {
+            store.localTransfers["d1"]?.receivedBytes == 24
+        }
+        clock.advance(by: .milliseconds(120))
+        await clock.waitForSleep()
+        let firstDeadline = try #require(clock.sleepDeadlines.first)
+        let lastDeadline = try #require(clock.sleepDeadlines.last)
+        #expect(clock.sleepDeadlines.count >= 2)
+        #expect(lastDeadline > firstDeadline)
+        gates[2].open()
+        try await waitUntil(timeout: .seconds(10), "chunk 3 delivery") {
+            store.localTransfers["d1"]?.receivedBytes == 32
+        }
+        gates[3].open()
+        await saveTask.value
         #expect(store.isSaved(item))
         #expect(store.localTransfers["d1"] == nil)
+        await clock.waitForNoSleepers()
         let url = try #require(store.localURL(for: "m1", downloadID: "d1"))
         #expect(try Data(contentsOf: url) == body)
+    }
+
+    @Test("transfer clock handles cancellation and advance-registration races without leaking waiters")
+    func transferClockRaces() async throws {
+        let clock = DownloadTestClock()
+        let origin = clock.now()
+        clock.advance(by: .milliseconds(20))
+        try await clock.sleep(until: origin.advanced(by: .milliseconds(10)), tolerance: .zero)
+        let deadline = clock.now().advanced(by: .milliseconds(50))
+        let sleeper = Task {
+            try await clock.sleep(until: deadline, tolerance: .zero)
+        }
+        await clock.waitForSleep()
+        clock.advance(by: .milliseconds(50))
+        try await sleeper.value
+        await clock.waitForNoSleepers()
+
+        let cancelledDeadline = clock.now().advanced(by: .seconds(10))
+        let cancelled = Task {
+            try await clock.sleep(until: cancelledDeadline, tolerance: .zero)
+        }
+        await clock.waitForSleep()
+        cancelled.cancel()
+        await #expect(throws: CancellationError.self) {
+            try await cancelled.value
+        }
+        await clock.waitForNoSleepers()
+
+        for _ in 0..<50 {
+            let nextDeadline = clock.now().advanced(by: .milliseconds(5))
+            let race = Task {
+                try? await clock.sleep(until: nextDeadline, tolerance: .zero)
+            }
+            let advancer = Task {
+                clock.advance(by: .milliseconds(5))
+            }
+            await race.value
+            await advancer.value
+            await clock.waitForNoSleepers()
+        }
     }
 
     @Test("cancelling a local save keeps the server row and partial cleanup safe")

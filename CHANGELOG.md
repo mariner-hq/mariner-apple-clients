@@ -104,6 +104,12 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Episode artwork now leads to details without a misleading play icon.
+  Episode titles wrap at accessibility text sizes on iPhone and iPad.
+
+- On iPhone, iPad and Mac, an unsupported saved original no longer takes
+  precedence over a playable copy or prevents ordinary Play from streaming.
+
 - Watch-party updates no longer restart finished playback or override a
   local pause when the system declines to resume after an interruption.
 

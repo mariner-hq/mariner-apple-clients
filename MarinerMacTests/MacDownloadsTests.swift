@@ -1,7 +1,7 @@
 import Foundation
-import MarinerKit
 import SwiftUI
 import Testing
+@testable import MarinerKit
 @testable import MarinerMac
 
 // MARK: - Fixtures and isolated transport
@@ -431,11 +431,10 @@ struct MacDownloadsPresentationTests {
         let saved = MacDownloadRowModel(
             download: ready,
             isSaved: true,
-            isSaving: false,
             isBusy: false
         )
         #expect(saved.device == .saved)
-        #expect(saved.canPlayOffline)
+        #expect(!saved.canPlayOffline)
         #expect(!saved.canSaveLocally)
         #expect(!saved.canCancel)
         #expect(!saved.canRetry)
@@ -443,20 +442,48 @@ struct MacDownloadsPresentationTests {
         #expect(!saved.showsServerProgress)
         #expect(!saved.showsSaveProgress)
 
+        let playable = MacDownloadRowModel(
+            download: ready,
+            isSaved: true,
+            isBusy: false,
+            playbackValidation: .playable
+        )
+        #expect(playable.device == .saved)
+        #expect(playable.canPlayOffline)
+
         let withoutHandler = MacDownloadRowModel(
             download: ready,
             isSaved: true,
-            isSaving: false,
             isBusy: false,
-            canPlayOfflineHandler: false
+            playbackValidation: .playable,
+            hasPlayHandler: false
         )
         #expect(withoutHandler.device == .saved)
         #expect(!withoutHandler.canPlayOffline)
 
+        let unsupported = MacDownloadRowModel(
+            download: ready,
+            isSaved: true,
+            isBusy: false,
+            playbackValidation: .unsupported
+        )
+        #expect(unsupported.device == .saved)
+        #expect(!unsupported.canPlayOffline)
+        #expect(unsupported.showsPlaybackGuidance)
+        #expect(MacDownloadsPresentation.symbol(for: unsupported) == "exclamationmark.triangle.fill")
+
+        let failedPlayback = MacDownloadRowModel(
+            download: ready,
+            isSaved: true,
+            isBusy: false,
+            playbackValidation: .failed
+        )
+        #expect(!failedPlayback.canPlayOffline)
+        #expect(failedPlayback.canRetryPlaybackValidation)
+
         let missingFile = MacDownloadRowModel(
             download: ready,
             isSaved: true,
-            isSaving: false,
             isBusy: false,
             hasLocalFile: false
         )
@@ -465,24 +492,43 @@ struct MacDownloadsPresentationTests {
         let serverReady = MacDownloadRowModel(
             download: ready,
             isSaved: false,
-            isSaving: false,
             isBusy: false
         )
-        #expect(serverReady.device == .readyToSave)
+        #expect(serverReady.device == .notOnDevice)
         #expect(serverReady.canSaveLocally)
         #expect(!serverReady.canPlayOffline)
         #expect(serverReady.canDelete)
 
+        let savingTransfer = DownloadLocalTransfer(
+            phase: .saving,
+            receivedBytes: 25,
+            expectedBytes: 100
+        )
         let saving = MacDownloadRowModel(
             download: ready,
             isSaved: false,
-            isSaving: true,
-            isBusy: false
+            isBusy: false,
+            localTransfer: savingTransfer
         )
-        #expect(saving.device == .saving)
+        #expect(saving.device == .saving(savingTransfer))
         #expect(saving.showsSaveProgress)
         #expect(!saving.showsServerProgress)
         #expect(!saving.canSaveLocally)
+        #expect(saving.canCancelLocalTransfer)
+
+        let cancelledTransfer = DownloadLocalTransfer(
+            phase: .cancelled,
+            receivedBytes: 25,
+            expectedBytes: 100
+        )
+        let cancelledSave = MacDownloadRowModel(
+            download: ready,
+            isSaved: false,
+            isBusy: false,
+            localTransfer: cancelledTransfer
+        )
+        #expect(cancelledSave.canRetryLocalTransfer)
+        #expect(!cancelledSave.canCancelLocalTransfer)
 
         let preparing = try macDownloadsItem(
             id: "d2",
@@ -492,10 +538,9 @@ struct MacDownloadsPresentationTests {
         let active = MacDownloadRowModel(
             download: preparing,
             isSaved: false,
-            isSaving: false,
             isBusy: false
         )
-        #expect(active.device == .unavailable)
+        #expect(active.device == .notOnDevice)
         #expect(active.canCancel)
         #expect(!active.canRetry)
         #expect(active.showsServerProgress)
@@ -513,7 +558,6 @@ struct MacDownloadsPresentationTests {
         let waitingModel = MacDownloadRowModel(
             download: waiting,
             isSaved: false,
-            isSaving: false,
             isBusy: false
         )
         #expect(waitingModel.canCancel)
@@ -524,7 +568,6 @@ struct MacDownloadsPresentationTests {
         let failedModel = MacDownloadRowModel(
             download: failed,
             isSaved: false,
-            isSaving: false,
             isBusy: false
         )
         #expect(failedModel.canRetry)
@@ -537,12 +580,11 @@ struct MacDownloadsPresentationTests {
         let cancelledModel = MacDownloadRowModel(
             download: cancelled,
             isSaved: false,
-            isSaving: false,
             isBusy: true
         )
-        #expect(cancelledModel.canRetry)
+        #expect(!cancelledModel.canRetry)
         #expect(cancelledModel.isBusy)
-        #expect(cancelledModel.canDelete)
+        #expect(!cancelledModel.canDelete)
         #expect(MacDownloadsPresentation.progressFraction(cancelled) == nil)
     }
 
@@ -923,7 +965,11 @@ struct MacDownloadsStoreIntegrationTests {
         )
         let temp = macDownloadsTemporaryDirectory()
         defer { try? FileManager.default.removeItem(at: temp) }
-        let store = DownloadsStore(directory: temp)
+        let store = DownloadsStore(
+            directory: temp,
+            userID: "u1",
+            playbackProbe: { _ in true }
+        )
         await store.load(client: client)
 
         let item = try #require(store.items.first)
@@ -932,15 +978,19 @@ struct MacDownloadsStoreIntegrationTests {
         let pending = MacDownloadRowModel(
             download: item,
             isSaved: store.isSaved(item),
-            isSaving: store.downloadingIds.contains(item.id),
             isBusy: store.busyIds.contains(item.id),
             hasLocalFile: store.localURL(
                 for: item.mediaItemId,
                 downloadID: item.id
-            ) != nil
+            ) != nil,
+            localTransfer: store.localTransfers[item.id],
+            playbackValidation: store.playbackValidationState(for: item)
         )
-        #expect(pending.device == .readyToSave)
+        if case .failed = pending.device {} else {
+            Issue.record("Expected the failed local transfer to stay visible on the row")
+        }
         #expect(pending.canSaveLocally)
+        #expect(pending.canRetryLocalTransfer)
 
         allowFile.set(true)
         await store.save(item, client: client)
@@ -949,15 +999,30 @@ struct MacDownloadsStoreIntegrationTests {
         let localURL = try #require(store.localURL(for: "m-save", downloadID: "d-save"))
         #expect(try Data(contentsOf: localURL) == bytes)
         #expect(store.localFiles["m-save"] == localURL)
-        let saved = MacDownloadRowModel(
+        let unchecked = MacDownloadRowModel(
             download: item,
             isSaved: store.isSaved(item),
-            isSaving: store.downloadingIds.contains(item.id),
             isBusy: store.busyIds.contains(item.id),
             hasLocalFile: store.localURL(
                 for: item.mediaItemId,
                 downloadID: item.id
-            ) != nil
+            ) != nil,
+            localTransfer: store.localTransfers[item.id],
+            playbackValidation: store.playbackValidationState(for: item)
+        )
+        #expect(unchecked.device == .saved)
+        #expect(!unchecked.canPlayOffline)
+        await store.validatePlaybackIfNeeded(for: item)
+        let saved = MacDownloadRowModel(
+            download: item,
+            isSaved: store.isSaved(item),
+            isBusy: store.busyIds.contains(item.id),
+            hasLocalFile: store.localURL(
+                for: item.mediaItemId,
+                downloadID: item.id
+            ) != nil,
+            localTransfer: store.localTransfers[item.id],
+            playbackValidation: store.playbackValidationState(for: item)
         )
         #expect(saved.device == .saved)
         #expect(saved.canPlayOffline)
@@ -1319,7 +1384,11 @@ struct MacDownloadsStoreIntegrationTests {
         )
         let temp = macDownloadsTemporaryDirectory()
         defer { try? FileManager.default.removeItem(at: temp) }
-        let store = DownloadsStore(directory: temp)
+        let store = DownloadsStore(
+            directory: temp,
+            userID: "u1",
+            playbackProbe: { _ in true }
+        )
         await store.load(client: client)
 
         let item = try macDownloadsItem(
@@ -1333,6 +1402,17 @@ struct MacDownloadsStoreIntegrationTests {
         let handler: @MainActor @Sendable (String, String) -> Void = { itemID, downloadID in
             calls.update { $0.append((itemID, downloadID)) }
         }
+        #expect(!MacDownloadPlayback.canPlay(
+            download: item,
+            downloads: store,
+            handler: handler
+        ))
+        #expect(!MacDownloadPlayback.play(
+            download: item,
+            downloads: store,
+            handler: handler
+        ))
+        await store.validatePlaybackIfNeeded(for: item)
         #expect(MacDownloadPlayback.canPlay(
             download: item,
             downloads: store,
@@ -1408,7 +1488,11 @@ struct MacDownloadsStoreIntegrationTests {
         )
         let temp = macDownloadsTemporaryDirectory()
         defer { try? FileManager.default.removeItem(at: temp) }
-        let store = DownloadsStore(directory: temp)
+        let store = DownloadsStore(
+            directory: temp,
+            userID: "u1",
+            playbackProbe: { _ in true }
+        )
         await store.load(client: client)
 
         let item = try #require(store.items.first)
@@ -1423,6 +1507,7 @@ struct MacDownloadsStoreIntegrationTests {
         let handler: @MainActor @Sendable (String, String) -> Void = { itemID, downloadID in
             calls.update { $0.append((itemID, downloadID)) }
         }
+        await store.validatePlaybackIfNeeded(for: item)
         #expect(MacDownloadPlayback.canPlay(download: item, downloads: store, handler: handler))
         #expect(MacDownloadPlayback.play(download: item, downloads: store, handler: handler))
         #expect(calls.get().first?.0 == "m-hdr-ready")

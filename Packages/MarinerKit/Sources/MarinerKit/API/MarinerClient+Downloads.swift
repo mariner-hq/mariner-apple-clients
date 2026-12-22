@@ -37,6 +37,7 @@ extension MarinerClient {
         to destination: URL,
         expectedBytes: Int? = nil,
         policy: DownloadTransferPolicy = .standard,
+        timing: DownloadTransferTiming = .continuous,
         progress: (@Sendable (Int64, Int64?) -> Void)? = nil
     ) async throws {
         try await streamDownloadEndpoint(
@@ -44,6 +45,7 @@ extension MarinerClient {
             to: destination,
             expectedBytes: expectedBytes,
             policy: policy,
+            timing: timing,
             progress: progress
         )
     }
@@ -55,6 +57,7 @@ extension MarinerClient {
         to destination: URL,
         expectedBytes: Int? = nil,
         policy: DownloadTransferPolicy = .standard,
+        timing: DownloadTransferTiming = .continuous,
         progress: (@Sendable (Int64, Int64?) -> Void)? = nil
     ) async throws {
         try await streamDownloadEndpoint(
@@ -62,6 +65,7 @@ extension MarinerClient {
             to: destination,
             expectedBytes: expectedBytes,
             policy: policy,
+            timing: timing,
             progress: progress
         )
     }
@@ -190,6 +194,7 @@ extension MarinerClient {
         to destination: URL,
         expectedBytes: Int?,
         policy: DownloadTransferPolicy,
+        timing: DownloadTransferTiming = .continuous,
         progress: (@Sendable (Int64, Int64?) -> Void)?
     ) async throws {
         try Task.checkCancellation()
@@ -203,6 +208,7 @@ extension MarinerClient {
             scope: scope,
             expectedBytes: expected,
             policy: policy,
+            timing: timing,
             progress: progress
         )
         OfflineDownloads.secureFile(destination)

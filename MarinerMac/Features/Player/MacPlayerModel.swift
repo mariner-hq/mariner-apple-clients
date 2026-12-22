@@ -315,7 +315,7 @@ final class MacPlayerModel {
         if let context = offlineContext {
             resumePromptPosition = nil
             if let copy = context.copy, let store = context.store {
-                guard let current = store.currentLocalCopy(matching: copy) else {
+                guard let current = store.currentPlayableLocalCopy(matching: copy) else {
                     showOfflineUnavailable()
                     return
                 }
@@ -362,7 +362,7 @@ final class MacPlayerModel {
         guard !engine.isTornDown, unavailableMessage == nil else { return }
         if let context = offlineContext {
             if let copy = context.copy, let store = context.store {
-                guard let current = store.currentLocalCopy(matching: copy) else {
+                guard let current = store.currentPlayableLocalCopy(matching: copy) else {
                     showOfflineUnavailable()
                     return
                 }
@@ -408,23 +408,18 @@ final class MacPlayerModel {
     /// Explicit download playback never falls back to the network when its
     /// saved copy is missing; it surfaces localized unavailability instead.
     @discardableResult
-    func loadOffline(
-        itemId: String,
-        downloadID: String,
-        downloads: DownloadsStore?
-    ) async -> Bool {
-        guard let downloads, !downloads.isInvalidated,
-              let copy = downloads.localPlaybackCopy(for: itemId, downloadID: downloadID)
+    func loadOffline(itemId: String, downloadID: String, downloads: DownloadsStore?)
+        async -> Bool {
+        guard !Task.isCancelled, !engine.isTornDown else { return false }
+        await downloads?.validatePlaybackIfNeeded(for: itemId, downloadID: downloadID)
+        guard !Task.isCancelled, !engine.isTornDown,
+              let downloads, !downloads.isInvalidated,
+              let copy = downloads.playableLocalCopy(for: itemId, downloadID: downloadID)
         else {
-            showOfflineUnavailable()
+            if !Task.isCancelled, !engine.isTornDown { showOfflineUnavailable() }
             return false
         }
-        let offlineItem = MediaItem(
-            id: itemId,
-            libraryId: "downloads",
-            title: copy.title,
-            favorited: false
-        )
+        let offlineItem = MediaItem(id: itemId, libraryId: "downloads", title: copy.title, favorited: false)
         await loadOffline(
             item: offlineItem,
             localURL: copy.url,
@@ -454,7 +449,7 @@ final class MacPlayerModel {
         applyVolume()
         let resolvedCopy: OfflinePlaybackCopy?
         if let copy, let resumeStore {
-            guard let current = resumeStore.currentLocalCopy(matching: copy) else {
+            guard let current = resumeStore.currentPlayableLocalCopy(matching: copy) else {
                 showOfflineUnavailable()
                 return
             }

@@ -48,8 +48,10 @@ struct MacDownloadsRenderingTests {
             isDeleting: false,
             onPlay: {},
             onSave: {},
+            onCancelSave: {},
             onCancel: {},
             onRetry: {},
+            onCheckAgain: {},
             onDelete: {}
         )
         .environment(\.locale, Locale(identifier: locale.rawValue))
@@ -73,8 +75,8 @@ struct MacDownloadsRenderingTests {
         let model = MacDownloadRowModel(
             download: item,
             isSaved: true,
-            isSaving: false,
-            isBusy: false
+            isBusy: false,
+            playbackValidation: .playable
         )
         let standard = try render(
             model: model,
@@ -117,7 +119,6 @@ struct MacDownloadsRenderingTests {
         let model = MacDownloadRowModel(
             download: item,
             isSaved: false,
-            isSaving: false,
             isBusy: false
         )
         let image = try render(
@@ -128,6 +129,100 @@ struct MacDownloadsRenderingTests {
         )
         #expect(image.width == 560)
         #expect(image.height > 100)
+    }
+
+    @Test("playback validation and device transfer states render in all locales")
+    func playbackValidationAndTransferStates() throws {
+        let item = try macDownloadsRenderItem()
+        let states: [MacDownloadRowModel] = [
+            MacDownloadRowModel(
+                download: item,
+                isSaved: true,
+                isBusy: false,
+                playbackValidation: .checking
+            ),
+            MacDownloadRowModel(
+                download: item,
+                isSaved: true,
+                isBusy: false,
+                playbackValidation: .unsupported
+            ),
+            MacDownloadRowModel(
+                download: item,
+                isSaved: true,
+                isBusy: false,
+                playbackValidation: .failed
+            ),
+            MacDownloadRowModel(
+                download: item,
+                isSaved: false,
+                isBusy: false,
+                localTransfer: DownloadLocalTransfer(
+                    phase: .saving,
+                    receivedBytes: 25,
+                    expectedBytes: 100
+                )
+            ),
+            MacDownloadRowModel(
+                download: item,
+                isSaved: false,
+                isBusy: false,
+                localTransfer: DownloadLocalTransfer(
+                    phase: .failed,
+                    receivedBytes: 25,
+                    expectedBytes: 100,
+                    message: AppStrings.forLocale(.en).downloads.transferFailed
+                )
+            ),
+            MacDownloadRowModel(
+                download: item,
+                isSaved: false,
+                isBusy: false,
+                localTransfer: DownloadLocalTransfer(
+                    phase: .cancelled,
+                    receivedBytes: 25,
+                    expectedBytes: 100
+                )
+            ),
+        ]
+        for model in states {
+            let standard = try render(
+                model: model,
+                locale: .en,
+                easyReading: false,
+                size: .large
+            )
+            let rtl = try render(
+                model: model,
+                locale: .ar,
+                easyReading: true,
+                size: .accessibility3
+            )
+            #expect(standard.width == 560)
+            #expect(standard.height > 100)
+            #expect(rtl.width == 560)
+            #expect(rtl.height >= standard.height)
+        }
+        let strings = AppStrings.english
+        #expect(MacDownloadsPresentation.symbol(
+            for: states[0]
+        ) == "hourglass")
+        #expect(MacDownloadsPresentation.symbol(
+            for: states[1]
+        ) == "exclamationmark.triangle.fill")
+        #expect(states[1].showsPlaybackGuidance)
+        #expect(!states[1].canPlayOffline)
+        #expect(states[2].canRetryPlaybackValidation)
+        #expect(states[3].canCancelLocalTransfer)
+        #expect(states[4].canRetryLocalTransfer)
+        #expect(states[5].canRetryLocalTransfer)
+        #expect(!strings.downloads.checkingPlayback.isEmpty)
+        #expect(!strings.downloads.playbackUnsupported.isEmpty)
+        #expect(!strings.downloads.copyUnsupportedGuidance.isEmpty)
+        #expect(!strings.downloads.playbackCheckFailed.isEmpty)
+        #expect(!strings.downloads.retryPlaybackCheck.isEmpty)
+        #expect(!strings.downloads.cancelSave.isEmpty)
+        #expect(!strings.downloads.retrySave.isEmpty)
     }
 
     @Test("failed rows replace raw server diagnostics with localized guidance in every locale")
@@ -158,7 +253,6 @@ struct MacDownloadsRenderingTests {
         let model = MacDownloadRowModel(
             download: item,
             isSaved: false,
-            isSaving: false,
             isBusy: false
         )
         let image = try render(

@@ -1,8 +1,8 @@
 import AVFoundation
 import CryptoKit
 import Foundation
-import MarinerKit
 import Testing
+@testable import MarinerKit
 @testable import Mariner
 
 @MainActor
@@ -59,7 +59,7 @@ enum MiniPlayerTestSupport {
             try JSONEncoder().encode(DiskRecord(item: download, bytes: copy.payload.count))
                 .write(to: folder.appendingPathComponent("\(diskName).json"))
         }
-        let store = DownloadsStore(directory: root)
+        let store = DownloadsStore(directory: root, userID: "u1", playbackProbe: { _ in true })
         await store.restoreLocalCopies()
         return (store, root)
     }

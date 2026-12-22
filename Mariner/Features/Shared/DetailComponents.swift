@@ -604,7 +604,7 @@ private struct CreditCardView: View {
     }
 }
 
-/// A direct playback destination on season pages.
+/// Artwork and metadata for the episode detail link. Play is a separate action.
 struct EpisodeRowView: View {
     @MarinerStrings private var strings
     let item: MediaItem
@@ -622,16 +622,6 @@ struct EpisodeRowView: View {
             ZStack(alignment: .bottom) {
                 RemoteImage(path: item.backdropUrl ?? item.posterUrl, client: client)
                     .aspectRatio(16.0 / 9, contentMode: .fit)
-                    .overlay {
-                        if item.missingSince == nil {
-                            Image(systemName: "play.fill")
-                                .font(MarinerTypography.iconBody)
-                                .foregroundStyle(MarinerPalette.onMedia)
-                                .padding(MarinerSpacing.ten)
-                                .background(MarinerPalette.overlayScrim, in: Circle())
-                                .accessibilityHidden(true)
-                        }
-                    }
                 if let progress = item.progressFraction {
                     ProgressLine(value: progress)
                         .padding(.horizontal, MarinerSpacing.xs)
@@ -651,8 +641,9 @@ struct EpisodeRowView: View {
                     Text(item.displayTitle)
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(MarinerPalette.textFoam)
-                        .lineLimit(2)
+                        .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
                         .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 if let meta = metadataLine {
                     Text(meta)
@@ -667,6 +658,7 @@ struct EpisodeRowView: View {
                         .multilineTextAlignment(.leading)
                 }
             }
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())

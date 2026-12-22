@@ -29,8 +29,8 @@ enum MacDownloadsAuthorization {
 }
 
 /// Explicit local-copy playback through the player-supplied environment
-/// handler. A row can only play the exact validated download id that owns a
-/// local file in the account-scoped store.
+/// handler. A row can only play the exact validated download id whose copy is
+/// proven playable for the current generation in the account-scoped store.
 @MainActor
 enum MacDownloadPlayback {
     static func canPlay(
@@ -40,10 +40,7 @@ enum MacDownloadPlayback {
     ) -> Bool {
         handler != nil
             && downloads.isSaved(download)
-            && downloads.localURL(
-                for: download.mediaItemId,
-                downloadID: download.id
-            ) != nil
+            && downloads.playableLocalCopy(for: download) != nil
     }
 
     @discardableResult
@@ -54,10 +51,7 @@ enum MacDownloadPlayback {
     ) -> Bool {
         guard let handler,
               downloads.isSaved(download),
-              downloads.localURL(
-                  for: download.mediaItemId,
-                  downloadID: download.id
-              ) != nil
+              downloads.playableLocalCopy(for: download) != nil
         else { return false }
         handler(download.mediaItemId, download.id)
         return true

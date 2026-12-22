@@ -35,6 +35,7 @@ public final class DownloadsStore {
         let id: UUID
         let snapshot: OfflinePlaybackCopy
         let task: Task<Bool, Error>
+        let completion: Task<Void, Never>
     }
 
     private let transfer: Transfer
@@ -44,6 +45,7 @@ public final class DownloadsStore {
     private let transferPolicy: DownloadTransferPolicy
     let playbackProbe: PlaybackProbe
     var copies: [String: OfflineCopy] = [:]
+    var orderedCopiesByItem: [String: [OfflineCopy]] = [:]
     var playbackValidationStates: [String: DownloadPlaybackValidation] = [:]
     @ObservationIgnored var playbackValidationFences: [String: UUID] = [:]
     @ObservationIgnored var playbackProbes: [String: PlaybackProbeAttempt] = [:]
@@ -98,6 +100,7 @@ public final class DownloadsStore {
         legacy: URL? = nil,
         automaticallySavesReadyCopies: Bool = true,
         transferPolicy: DownloadTransferPolicy = .standard,
+        transferTiming: DownloadTransferTiming = .continuous,
         transfer: Transfer? = nil,
         playbackProbe: PlaybackProbe? = nil
     ) {
@@ -109,6 +112,7 @@ public final class DownloadsStore {
             try await OfflineMediaProbe.shared.isPlayable(url)
         }
         let policy = transferPolicy
+        let timing = transferTiming
         self.transfer = transfer ?? { client, item, destination, progress in
             let expected = item.fileSize.flatMap { $0 > 0 ? $0 : nil }
             if item.isOriginalLocalCopy {
@@ -117,6 +121,7 @@ public final class DownloadsStore {
                     to: destination,
                     expectedBytes: expected,
                     policy: policy,
+                    timing: timing,
                     progress: progress
                 )
             } else {
@@ -125,6 +130,7 @@ public final class DownloadsStore {
                     to: destination,
                     expectedBytes: expected,
                     policy: policy,
+                    timing: timing,
                     progress: progress
                 )
             }
@@ -523,6 +529,7 @@ public final class DownloadsStore {
         defer { busyIds.remove(download.id) }
         errorMessage = nil
         let wasChecking = playbackValidationStates[download.id] == .checking
+            || playbackProbes[download.id] != nil
         cancelPlaybackProbe(for: download.id)
         if wasChecking {
             playbackValidationStates.removeValue(forKey: download.id)
@@ -750,10 +757,8 @@ public final class DownloadsStore {
 
     private func publish() {
         let ids = Set(remote.map(\.id))
-        let saved = copies.values.sorted {
-            if $0.item.createdAt == $1.item.createdAt { return $0.item.id < $1.item.id }
-            return $0.item.createdAt > $1.item.createdAt
-        }
+        let saved = copies.values.sorted(by: Self.savedCopyOrder)
+        orderedCopiesByItem = Dictionary(grouping: saved, by: { $0.item.mediaItemId })
         let savedItems = saved.map(\.item).filter { !ids.contains($0.id) }
         let savedIDs = Set(savedItems.map(\.id))
         let pending = pendingLocalItems.values

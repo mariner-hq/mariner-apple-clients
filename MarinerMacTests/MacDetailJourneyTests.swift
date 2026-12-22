@@ -1061,6 +1061,52 @@ struct MacDetailJourneyTests {
         #expect(MacDetailActionPolicy.heroArtworkPath(backdrop: nil, poster: nil) == nil)
     }
 
+    @Test("Wide episode rows keep Play within reach and separate from detail navigation")
+    func episodeRowActions() async throws {
+        let client = MarinerClient(baseURL: try #require(URL(string: macDetailBaseURLString)))
+        let recorder = MacDetailRecorder()
+        let episode = MediaItem(id: "first", libraryId: "shows", title: "First Light", episodeNumber: 1)
+        let missing = MediaItem(id: "lost", libraryId: "shows", title: "Lost", episodeNumber: 2, missingSince: 1)
+        let strings = AppStrings.forLocale(.en)
+        let locale = AppLocale.en.foundationLocale
+        let root = NavigationStack {
+            VStack(alignment: .leading) {
+                ForEach([episode, missing]) { item in
+                    MacLibraryEpisodeEntry(
+                        episode: item, client: client, showsRating: true,
+                        macPlay: { recorder.recordPlay($0) }
+                    )
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .navigationDestination(for: MacMediaTarget.self) { target in
+                Text("Details").onAppear { recorder.recordOpen(target) }
+            }
+        }
+        .environment(\.locale, locale)
+        .marinerThemeContext(.marinerDark)
+        let host = MacHostedAXHost(root: root, size: CGSize(width: 1200, height: 600))
+        defer { host.tearDown() }
+        let play = strings.playNamed(episode.displayTitle)
+        let detail = MacDetailActionPolicy.episodeDetailAccessibilityLabel(
+            episode, showsRating: true, strings: strings, locale: locale
+        )
+        try await macHostedAXWait("episode actions available") {
+            host.frame(label: detail) != nil && host.frame(label: play) != nil
+        }
+        let detailFrame = try #require(host.frame(label: detail))
+        let playFrame = try #require(host.frame(label: play))
+        #expect(!detailFrame.intersects(playFrame))
+        #expect(detailFrame.union(playFrame).width <= 721)
+        #expect(host.frame(label: strings.playNamed(missing.displayTitle)) == nil)
+        #expect(host.press(label: play))
+        try await macHostedAXWait("play acted once") { recorder.played == [episode] }
+        #expect(recorder.opened.isEmpty)
+        #expect(host.press(label: detail))
+        try await macHostedAXWait("detail opened") { recorder.opened == [.item(episode.id)] }
+        #expect(recorder.played == [episode])
+    }
+
     @Test("narrow episode rows stack artwork above the text instead of squeezing a column")
     func narrowEpisodeRowStacks() async throws {
         let baseURL = try #require(URL(string: macDetailBaseURLString))
@@ -1091,8 +1137,7 @@ struct MacDetailJourneyTests {
                 MacLibraryEpisodeRow(
                     episode: episode,
                     client: client,
-                    showsRating: true,
-                    showsPlayBadge: false
+                    showsRating: true
                 )
                 .frame(width: width)
                 .padding(.vertical, 20)

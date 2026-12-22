@@ -35,6 +35,10 @@ struct ItemDetailView: View {
         store.state.value == nil
     }
 
+    private var localCopyValidationToken: String? {
+        downloads.localCopyToken(for: itemId)
+    }
+
     var body: some View {
         MarinerStateScrollView(isStandaloneState: isStandaloneState) {
             content
@@ -53,6 +57,10 @@ struct ItemDetailView: View {
         }
         .task(id: itemId) {
             await downloads.restoreLocalCopies()
+        }
+        .task(id: localCopyValidationToken) {
+            guard localCopyValidationToken != nil else { return }
+            await downloads.validatePlaybackIfNeeded(for: itemId)
         }
         .onChange(of: store.authExpired) { _, expired in
             if expired {
@@ -128,6 +136,7 @@ struct ItemDetailView: View {
                 refreshError: store.errorMessage,
                 eligibility: eligibility(for: item),
                 offlineDownloadID: localDownloadID(for: item.id),
+                sourcePlaybackStatus: sourcePlaybackStatus(for: item.id),
                 canHaveSubtitles: canHaveSubtitles(for: item),
                 existingParty: discovery.party(forItem: itemId),
                 showsRating: showsRating,
@@ -173,17 +182,25 @@ struct ItemDetailView: View {
     }
 
     private func localDownloadID(for itemId: String) -> String? {
-        downloads.items.first { download in
-            download.mediaItemId == itemId
-                && downloads.localURL(for: itemId, downloadID: download.id) != nil
-        }?.id
+        downloads.playableLocalDownloadID(for: itemId)
+    }
+
+    private func sourcePlaybackStatus(for itemId: String) -> SourcePlaybackStatus? {
+        guard let summary = downloads.playbackSummary(for: itemId),
+              summary.playableDownloadID == nil
+        else { return nil }
+        switch summary.validation {
+        case .checking: return .checking
+        case .unsupported: return .unsupported(isOriginal: summary.isOriginalCopy)
+        case .failed: return .failed
+        case .notChecked, .playable: return nil
+        }
     }
 
     private func eligibility(for item: MediaItem) -> ItemActionEligibility {
-        ItemActionEligibility(
-            item: item,
-            libraryType: libraryType(for: item),
-            hasLocalCopy: localDownloadID(for: item.id) != nil
+        downloads.itemActionEligibility(
+            for: item,
+            libraryType: libraryType(for: item)
         )
     }
 
@@ -208,6 +225,12 @@ private struct ItemDetailPartyDestination: Identifiable {
     let id: String
 }
 
+private enum SourcePlaybackStatus: Equatable {
+    case checking
+    case unsupported(isOriginal: Bool)
+    case failed
+}
+
 private struct ItemDetailContent: View {
     @MarinerStrings private var strings
     let item: MediaItem
@@ -216,6 +239,7 @@ private struct ItemDetailContent: View {
     let refreshError: String?
     let eligibility: ItemActionEligibility
     let offlineDownloadID: String?
+    let sourcePlaybackStatus: SourcePlaybackStatus?
     let canHaveSubtitles: Bool
     let existingParty: PartySummary?
     let showsRating: Bool
@@ -287,7 +311,10 @@ private struct ItemDetailContent: View {
                                       label: strings.home.continueWatching)
                     }
                     if eligibility.isMissing {
-                        SourceUnavailableStatus(showsDownloadsLink: navigation == .full)
+                        SourceUnavailableStatus(
+                            showsDownloadsLink: navigation == .full,
+                            playbackStatus: sourcePlaybackStatus
+                        )
                     }
                     if eligibility.canPlay {
                         if eligibility.playsOfflineCopyOnly {
@@ -392,6 +419,7 @@ private struct ItemDetailContent: View {
 private struct SourceUnavailableStatus: View {
     @MarinerStrings private var strings
     let showsDownloadsLink: Bool
+    let playbackStatus: SourcePlaybackStatus?
 
     var body: some View {
         VStack(alignment: .leading, spacing: MarinerSpacing.sm) {
@@ -406,6 +434,9 @@ private struct SourceUnavailableStatus: View {
             }
             .accessibilityElement(children: .combine)
             .accessibilityLabel(strings.detail.sourceUnavailable)
+            if let playbackStatus {
+                playbackStatusView(playbackStatus)
+            }
             if showsDownloadsLink {
                 NavigationLink(value: AppRoute.downloads) {
                     Label(strings.downloads.title, systemImage: "arrow.down.circle")
@@ -416,5 +447,52 @@ private struct SourceUnavailableStatus: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder
+    private func playbackStatusView(_ status: SourcePlaybackStatus) -> some View {
+        switch status {
+        case .checking:
+            HStack(alignment: .firstTextBaseline, spacing: MarinerSpacing.xs) {
+                ProgressView()
+                    .controlSize(.small)
+                    .tint(MarinerPalette.accent)
+                    .accessibilityHidden(true)
+                Text(strings.downloads.checkingPlayback)
+                    .font(.footnote)
+                    .foregroundStyle(MarinerPalette.textMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        case let .unsupported(isOriginal):
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .top, spacing: MarinerSpacing.xs) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(MarinerPalette.warning)
+                        .accessibilityHidden(true)
+                    Text(strings.downloads.playbackUnsupported)
+                        .font(.footnote)
+                        .foregroundStyle(MarinerPalette.warning)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Text(
+                    isOriginal
+                        ? strings.downloads.originalUnsupportedGuidance
+                        : strings.downloads.copyUnsupportedGuidance
+                )
+                .font(.caption)
+                .foregroundStyle(MarinerPalette.textMuted)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+        case .failed:
+            HStack(alignment: .top, spacing: MarinerSpacing.xs) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundStyle(MarinerPalette.error)
+                    .accessibilityHidden(true)
+                Text(strings.downloads.playbackCheckFailed)
+                    .font(.footnote)
+                    .foregroundStyle(MarinerPalette.error)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
     }
 }

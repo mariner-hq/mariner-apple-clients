@@ -71,13 +71,14 @@ struct MacLibraryEpisodeEntry: View {
                 MacLibraryEpisodeRow(
                     episode: episode,
                     client: client,
-                    showsRating: showsRating,
-                    showsPlayBadge: canPlay
+                    showsRating: showsRating
                 )
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             playButton
         }
+        .frame(maxWidth: 720, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     @ViewBuilder
@@ -167,7 +168,6 @@ struct MacLibraryEpisodeRow: View {
     let episode: MediaItem
     let client: MarinerClient
     let showsRating: Bool
-    let showsPlayBadge: Bool
     @Environment(\.locale) private var locale
     @Environment(\.marinerLayout) private var layout
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -283,16 +283,6 @@ struct MacLibraryEpisodeRow: View {
                     MacLibraryProgressLine(value: progress)
                         .padding(.horizontal, MarinerSpacing.xs)
                         .padding(.bottom, MarinerSpacing.xs)
-                }
-            }
-            .overlay {
-                if showsPlayBadge {
-                    Image(systemName: "play.fill")
-                        .font(MarinerTypography.iconBody)
-                        .foregroundStyle(MarinerPalette.onMedia)
-                        .padding(MarinerSpacing.ten)
-                        .background(MarinerPalette.overlayScrim, in: Circle())
-                        .accessibilityHidden(true)
                 }
             }
             .frame(maxWidth: fullWidth ? .infinity : 146)

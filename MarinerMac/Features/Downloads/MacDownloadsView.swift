@@ -145,10 +145,11 @@ struct MacDownloadsView: View {
         let model = MacDownloadRowModel(
             download: download,
             isSaved: downloads.isSaved(download),
-            isSaving: downloads.downloadingIds.contains(download.id),
-            isBusy: downloads.busyIds.contains(download.id),
+            isBusy: downloads.busyIds.contains(download.id) || deletingId == download.id,
             hasLocalFile: localFile != nil,
-            canPlayOfflineHandler: playOffline != nil
+            localTransfer: downloads.localTransfers[download.id],
+            playbackValidation: downloads.playbackValidationState(for: download),
+            hasPlayHandler: playOffline != nil
         )
         return MacDownloadRowView(
             model: model,
@@ -161,10 +162,15 @@ struct MacDownloadsView: View {
                 )
             },
             onSave: { saveLocally(download) },
+            onCancelSave: { downloads.cancelSave(download) },
             onCancel: { cancel(download) },
             onRetry: { retry(download) },
+            onCheckAgain: { retryPlaybackCheck(download) },
             onDelete: { pendingDeletion = download }
         )
+        .task(id: downloads.localCopyToken(for: download)) {
+            await downloads.validatePlaybackIfNeeded(for: download)
+        }
     }
 
     private func reload(refresh: Bool) {
@@ -196,6 +202,13 @@ struct MacDownloadsView: View {
         guard sessionStore.isCurrent(session.client) else { return }
         Task {
             await downloads.retry(download, client: session.client)
+        }
+    }
+
+    private func retryPlaybackCheck(_ download: DownloadItem) {
+        guard sessionStore.isCurrent(session.client) else { return }
+        Task {
+            await downloads.retryPlaybackValidation(for: download)
         }
     }
 

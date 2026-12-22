@@ -169,6 +169,7 @@ private struct SeasonDetailContent: View {
                                 .padding(.top, MarinerSpacing.xs)
                         }
                     }
+                    .frame(maxWidth: 720, alignment: .leading)
                 }
             }
 

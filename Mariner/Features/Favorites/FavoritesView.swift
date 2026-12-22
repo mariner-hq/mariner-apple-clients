@@ -48,6 +48,17 @@ struct FavoritesView: View {
         (store.filter.genres + ["|"] + store.filter.people).joined(separator: ",")
     }
 
+    private var offlineValidationKey: String? {
+        guard let downloads else { return nil }
+        let tokens = store.items.compactMap { item -> String? in
+            guard item.missingSince != nil,
+                  let token = downloads.localCopyToken(for: item.id)
+            else { return nil }
+            return "\(item.id)|\(token)"
+        }.sorted()
+        return tokens.isEmpty ? nil : tokens.joined(separator: ";")
+    }
+
     var body: some View {
         MarinerStateScrollView(isStandaloneState: presentation.isStandaloneState) {
             content
@@ -72,6 +83,10 @@ struct FavoritesView: View {
                 await chipLookup.loadGenres(client: client)
             }
             await chipLookup.loadPersonNames(ids: store.filter.people, client: client)
+        }
+        .task(id: offlineValidationKey) {
+            guard offlineValidationKey != nil else { return }
+            await validateMissingLocalCopies()
         }
         .sheet(isPresented: $showFilters) {
             BrowseFilterSheet(filter: store.filter, client: client) { newFilter in
@@ -132,12 +147,23 @@ struct FavoritesView: View {
         loadedLibraries.first(where: { $0.id == item.libraryId })?.type
     }
 
-    private func eligibility(for item: MediaItem) -> MediaCardActionEligibility {
-        let localID = downloads?.localDownloadID(for: item.id)
-        return item.cardActionEligibility(
-            libraryType: libraryType(for: item),
-            hasLocalCopy: localID != nil
-        )
+    private func localDownloadID(for item: MediaItem) -> String? {
+        guard item.missingSince != nil else { return nil }
+        return downloads?.playableLocalDownloadID(for: item.id)
+    }
+
+    private func validateMissingLocalCopies() async {
+        guard let downloads else { return }
+        let ids = Set(store.items.compactMap { item -> String? in
+            guard item.missingSince != nil,
+                  downloads.localCopyToken(for: item.id) != nil
+            else { return nil }
+            return item.id
+        }).sorted()
+        for id in ids {
+            guard !Task.isCancelled else { return }
+            await downloads.validatePlaybackIfNeeded(for: id)
+        }
     }
 
     @ViewBuilder
@@ -209,7 +235,11 @@ struct FavoritesView: View {
             spacing: layout.density.gridSpacing
         ) {
             ForEach(store.items) { item in
-                let actionEligibility = eligibility(for: item)
+                let localID = localDownloadID(for: item)
+                let actionEligibility = item.cardActionEligibility(
+                    libraryType: libraryType(for: item),
+                    hasLocalCopy: localID != nil
+                )
                 ZStack(alignment: .topTrailing) {
                     ArtworkLink(value: AppRoute(item: item)) {
                         PosterCardView(data: item.posterCardData(locale: locale), client: client)
@@ -219,7 +249,7 @@ struct FavoritesView: View {
                         ItemActionMenu(
                             subject: .item(item),
                             eligibility: actionEligibility,
-                            localDownloadID: downloads?.localDownloadID(for: item.id),
+                            localDownloadID: localID,
                             client: client
                         )
                         .padding(4)

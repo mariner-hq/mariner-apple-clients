@@ -764,6 +764,11 @@ Background audio is enabled by `UIBackgroundModes = audio` in `Info.plist`;
 PiP/AirPlay/remote behavior requires physical-device checks.
 
 `SessionStore` owns one `DownloadsStore` per login, shared across windows.
+Both player sessions resolve ordinary Play against the store's per-item
+index after restoration. They check saved renditions on demand, reusing
+generation-scoped verdicts, before falling back to streaming. An explicit
+offline request stays bound to its download ID and never falls back to the
+network. Raw file lookup remains available for management and export.
 Retry and cancel replace the matching download in place so buttons stay in
 server order between polls. New records appear at the top until the next list.
 The store indexes the newest saved rendition by media item ID when publishing

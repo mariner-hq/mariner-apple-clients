@@ -72,11 +72,16 @@ final class MacPlayerSession: Identifiable {
         if let downloads, !downloads.isInvalidated {
             await downloads.restoreLocalCopies()
         }
-        guard !Task.isCancelled, !finished, sessionStore.isCurrent(session.client) else { return }
+        guard isCurrentSession(session, sessionStore: sessionStore) else { return }
         switch request {
         case let .online(item):
+            if let downloads, !downloads.isInvalidated {
+                await downloads.validatePlaybackIfNeeded(for: item.id)
+                guard isCurrentSession(session, sessionStore: sessionStore),
+                      !downloads.isInvalidated else { return }
+            }
             if let downloads, !downloads.isInvalidated,
-               let copy = downloads.localPlaybackCopy(for: item.id, downloadID: nil) {
+               let copy = downloads.playableLocalCopy(for: item.id) {
                 let offlineItem = MediaItem(
                     id: item.id,
                     libraryId: "downloads",
@@ -94,12 +99,28 @@ final class MacPlayerSession: Identifiable {
                 await model.load(itemId: item.id, client: session.client)
             }
         case let .offline(itemId, downloadID):
+            if let downloads, !downloads.isInvalidated {
+                await downloads.validatePlaybackIfNeeded(
+                    for: itemId,
+                    downloadID: downloadID
+                )
+                guard isCurrentSession(session, sessionStore: sessionStore),
+                      !downloads.isInvalidated else { return }
+            }
             _ = await model.loadOffline(
                 itemId: itemId,
                 downloadID: downloadID,
                 downloads: downloads
             )
         }
+    }
+
+    private func isCurrentSession(
+        _ session: SessionStore.Session,
+        sessionStore: SessionStore
+    ) -> Bool {
+        !Task.isCancelled && !finished && sessionStore.isCurrent(session.client)
+            && !model.engine.isTornDown
     }
 
     @discardableResult
