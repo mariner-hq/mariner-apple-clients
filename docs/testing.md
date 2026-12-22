@@ -134,6 +134,9 @@ reviewed, not machine-enforced.
   `NetworkFeatureStoreTests.swift`, `NetworkSessionStoreTests.swift` and
   `StubSessionTests.swift`.
 - Suites today:
+  - `PlaybackHLSReplayTests` and `PlaybackHLSRestartFencingTests` cover
+    content-zero replay, subtitle and quality preservation, delayed reader
+    cleanup, replacement and cancellation, including same-title restarts.
   - `PaginationMembershipTests` checks ordered page overlap, consumed offsets,
     replacement and reset, and stale or cancelled results across listing stores.
   - Download stall tests advance a per-transfer monotonic clock at controlled

@@ -59,6 +59,33 @@ public final class PlaybackEngine {
     @ObservationIgnored var fallbackTask: Task<Void, Never>?
     @ObservationIgnored var directFallbackToken = 0
     @ObservationIgnored var directFallbackUsed = false
+    @ObservationIgnored var hlsRestartTask: Task<Void, Never>?
+    @ObservationIgnored var hlsRestartReleaseTask: Task<Void, Never>?
+    @ObservationIgnored var hlsRestartToken = 0
+
+    /// Identity of the active source plus the restart generation that owns
+    /// it. Operations that suspend must revalidate this lease before mutating
+    /// engine state so a newer source or item load always wins.
+    struct SourceLease: Equatable, Sendable {
+        let itemId: String
+        let generation: Int
+        let restartToken: Int
+    }
+
+    func captureSourceLease() -> SourceLease {
+        SourceLease(
+            itemId: itemId,
+            generation: sourceGeneration,
+            restartToken: hlsRestartToken
+        )
+    }
+
+    func isCurrentLease(_ lease: SourceLease) -> Bool {
+        !tornDown && !Task.isCancelled &&
+            itemId == lease.itemId &&
+            sourceGeneration == lease.generation &&
+            hlsRestartToken == lease.restartToken
+    }
 
     public init(
         player: any PlaybackPlayer,
@@ -147,6 +174,7 @@ public final class PlaybackEngine {
     /// loading state for `itemId`.
     public func prepareForLoad(itemId: String) async {
         guard !Task.isCancelled else { return }
+        _ = cancelHlsRestart()
         if !tornDown, source != nil, position > 0 {
             _ = recordProgress(final: true)
         }
@@ -156,11 +184,35 @@ public final class PlaybackEngine {
     }
 
     public func cleanup(endSession: Bool) async {
+        let pendingRestart = cancelHlsRestart()
         cancelDirectFallback()
         burnSwitchGeneration += 1
         isBurnSwitchInFlight = false
         requestedBurnSubtitleTrackId = nil
-        await detach(endSession: endSession)?.value
+        let release = detach(endSession: endSession)
+        await release?.value
+        await pendingRestart.release?.value
+        if endSession {
+            await pendingRestart.task?.value
+        }
+    }
+
+    /// Cancels any HLS window/replay restart and hands back its in-flight
+    /// tasks so teardown and explicit source changes can wait for reader
+    /// releases they already started. Bumping the token also fences a stale
+    /// restart whose release completes after this call.
+    @discardableResult
+    func cancelHlsRestart() -> (
+        task: Task<Void, Never>?,
+        release: Task<Void, Never>?
+    ) {
+        hlsRestartToken += 1
+        let task = hlsRestartTask
+        let release = hlsRestartReleaseTask
+        task?.cancel()
+        hlsRestartTask = nil
+        hlsRestartReleaseTask = nil
+        return (task, release)
     }
 
     /// Invalidate before any suspension. A previous DELETE or seek can then
@@ -185,16 +237,24 @@ public final class PlaybackEngine {
         tornDown = true
         interrupted = false
         localPlaybackHold = false
+        let pendingRestart = cancelHlsRestart()
         cancelDirectFallback()
         burnSwitchGeneration += 1
         isBurnSwitchInFlight = false
         requestedBurnSubtitleTrackId = nil
         let final = position > 0 ? recordProgress(final: true) : nil
         let release = detach()
-        guard let final else { return release }
+        let tasks: [Task<Void, Never>] = [
+            final,
+            release,
+            pendingRestart.release,
+            pendingRestart.task,
+        ].compactMap { $0 }
+        guard !tasks.isEmpty else { return nil }
         return Task {
-            await final.value
-            await release?.value
+            for task in tasks {
+                await task.value
+            }
         }
     }
 
@@ -394,6 +454,18 @@ public final class PlaybackEngine {
         shouldPlayWhenReady = true
         guard phase == .ready, !interrupted else { return }
         if duration > 0, position >= duration - 0.5 {
+            // The server starts every HLS transcode at the requested anchor
+            // (`-ss start_seconds`) while exposing a player timeline from 0.
+            // Any positive effective windowStart shifts a player-zero seek by
+            // that anchor, so replay from the end mints a fresh content-zero
+            // reader through the restart path. An exact zero anchor keeps the
+            // existing same-session seek path.
+            if source?.kind == .hls, windowStart > 0 {
+                position = 0
+                _ = beginHlsRestart(at: 0)
+                onPresentationChanged?()
+                return
+            }
             player.seekNow(toSeconds: 0)
             position = 0
             onPresentationChanged?()
@@ -595,6 +667,7 @@ public final class PlaybackEngine {
     }
 
     public func endRoom() {
+        _ = cancelHlsRestart()
         cancelDirectFallback()
         didFallBackToHLS = false
         didReachEnd = false

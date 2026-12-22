@@ -52,6 +52,7 @@ extension PlaybackEngine {
             throw MarinerError.invalidServerAddress
         }
         guard !tornDown, !Task.isCancelled, self.itemId == itemId else { return }
+        _ = cancelHlsRestart()
         cancelDirectFallback()
         didFallBackToHLS = false
         directFallbackUsed = false
@@ -90,11 +91,35 @@ extension PlaybackEngine {
         volume: Float?,
         subtitleTrackId: String?
     ) async throws {
+        guard !tornDown, !Task.isCancelled, self.itemId == itemId else { return }
+        let pendingRestart = cancelHlsRestart()
+        let lease = captureSourceLease()
+        await pendingRestart.release?.value
+        guard isCurrentLease(lease) else { return }
+        try await performHlsStart(
+            itemId: itemId,
+            resume: resume,
+            knownDuration: knownDuration,
+            volume: volume,
+            subtitleTrackId: subtitleTrackId,
+            lease: lease
+        )
+    }
+
+    func performHlsStart(
+        itemId: String,
+        resume: Double,
+        knownDuration: Double,
+        volume: Float?,
+        subtitleTrackId: String?,
+        lease: SourceLease
+    ) async throws {
+        guard isCurrentLease(lease) else { return }
         cancelDirectFallback()
         directFallbackUsed = false
         burnSwitchGeneration += 1
         isBurnSwitchInFlight = false
-        try await loadHls(
+        _ = try await loadHls(
             itemId: itemId,
             resume: resume,
             knownDuration: knownDuration,
@@ -103,18 +128,20 @@ extension PlaybackEngine {
         )
     }
 
+    @discardableResult
     func loadHls(
         itemId: String,
         resume: Double,
         knownDuration: Double,
         volume: Float?,
         subtitleTrackId: String?
-    ) async throws {
+    ) async throws -> Int? {
         guard let service else {
             throw MarinerError.invalidServerAddress
         }
-        guard !tornDown, !Task.isCancelled, self.itemId == itemId else { return }
+        guard !tornDown, !Task.isCancelled, self.itemId == itemId else { return nil }
         if let volume { currentVolume = volume }
+        let restartToken = hlsRestartToken
         let generation = beginSource()
         availableQualityCaps = []
         // A shared session may be returned again before the previous reader's
@@ -131,14 +158,18 @@ extension PlaybackEngine {
                 resume: resume,
                 subtitleTrackId: requestedBurn
             )
-            guard isCurrent(generation) else { throw CancellationError() }
+            guard isCurrent(generation), hlsRestartToken == restartToken else {
+                throw CancellationError()
+            }
             updateQualityCaps(for: session)
             currentSessionId = session.sessionId
             duration = max(session.durationSeconds > 0 ? session.durationSeconds : knownDuration, 0)
             position = clampedPosition(resume)
             windowStart = session.startSeconds
             try await service.waitForPlaylist(path: session.masterPlaylistUrl)
-            guard isCurrent(generation) else { throw CancellationError() }
+            guard isCurrent(generation), hlsRestartToken == restartToken else {
+                throw CancellationError()
+            }
             guard let resolved = service.resolvedURL(forPath: session.masterPlaylistUrl) else {
                 throw MarinerError.invalidServerAddress
             }
@@ -154,7 +185,9 @@ extension PlaybackEngine {
                 }
             }
             await reader.release()?.value
-            guard isCurrent(generation) else { return }
+            guard isCurrent(generation), hlsRestartToken == restartToken else {
+                return nil
+            }
             throw error
         }
         requestedBurnSubtitleTrackId = requestedBurn
@@ -169,6 +202,7 @@ extension PlaybackEngine {
             pendingSeekContent: nil,
             pendingSeekThreshold: 0
         )
+        return generation
     }
 
     public func startOffline(
@@ -179,6 +213,7 @@ extension PlaybackEngine {
         saveProgress: (@MainActor (Double, Double) async throws -> Void)? = nil
     ) async {
         guard !tornDown, !Task.isCancelled else { return }
+        _ = cancelHlsRestart()
         cancelDirectFallback()
         didFallBackToHLS = false
         directFallbackUsed = false
@@ -217,6 +252,7 @@ extension PlaybackEngine {
             throw MarinerError.invalidServerAddress
         }
         guard !tornDown, !Task.isCancelled, phase != .ended else { return }
+        _ = cancelHlsRestart()
         cancelDirectFallback()
         didFallBackToHLS = false
         directFallbackUsed = false
@@ -339,7 +375,7 @@ extension PlaybackEngine {
         fallbackTask = Task { [weak self] in
             guard let self else { return }
             do {
-                try await self.loadHls(
+                let installedGeneration = try await self.loadHls(
                     itemId: itemSnapshot,
                     resume: anchor,
                     knownDuration: durationSnapshot,
@@ -347,6 +383,8 @@ extension PlaybackEngine {
                     subtitleTrackId: nil
                 )
                 guard self.isCurrentFallback(token: token, itemId: itemSnapshot),
+                      let installedGeneration,
+                      installedGeneration == self.sourceGeneration,
                       self.source?.kind == .hls
                 else { return }
                 self.onPresentationChanged?()
@@ -366,20 +404,30 @@ extension PlaybackEngine {
     /// back through a failed direct attempt.
     public func retryWithFreshHLS() async throws {
         guard !tornDown, !Task.isCancelled, !itemId.isEmpty else { return }
+        let pendingRestart = cancelHlsRestart()
+        let lease = captureSourceLease()
+        await pendingRestart.release?.value
+        guard isCurrentLease(lease) else { return }
         let anchor = fallbackAnchorPosition()
         let durationSnapshot = max(duration, 0)
         let volumeSnapshot = currentVolume
         cancelDirectFallback()
         burnSwitchGeneration += 1
         isBurnSwitchInFlight = false
-        try await loadHls(
-            itemId: itemId,
+        let installedGeneration = try await loadHls(
+            itemId: lease.itemId,
             resume: anchor,
             knownDuration: durationSnapshot,
             volume: volumeSnapshot,
             subtitleTrackId: nil
         )
-        guard !tornDown, !Task.isCancelled, source?.kind == .hls else { return }
+        guard !tornDown, !Task.isCancelled,
+              itemId == lease.itemId,
+              hlsRestartToken == lease.restartToken,
+              let installedGeneration,
+              installedGeneration == sourceGeneration,
+              source?.kind == .hls
+        else { return }
         onPresentationChanged?()
     }
 

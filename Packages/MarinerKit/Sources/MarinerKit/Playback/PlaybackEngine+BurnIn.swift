@@ -16,6 +16,7 @@ extension PlaybackEngine {
         let target = trackId?.trimmedNonEmpty
         let previous = requestedBurnSubtitleTrackId
         guard isBurnSwitchInFlight || target != previous else { return .applied }
+        let pendingRestart = cancelHlsRestart()
         let snapshot = itemId
         let anchor = burnAnchorPosition()
         let durationSnapshot = duration
@@ -29,13 +30,15 @@ extension PlaybackEngine {
         didReachEnd = false
         transition(.loading)
         let release = detach()
+        let lease = captureSourceLease()
         isBuffering = true
         await release?.value
-        guard isActiveBurnSwitch(token: token, itemId: snapshot) else {
+        await pendingRestart.release?.value
+        guard isActiveBurnSwitch(token: token, lease: lease) else {
             return token == burnSwitchGeneration ? .cancelled : .superseded
         }
         do {
-            try await loadHls(
+            let installedGeneration = try await loadHls(
                 itemId: snapshot,
                 resume: anchor,
                 knownDuration: durationSnapshot,
@@ -43,7 +46,11 @@ extension PlaybackEngine {
                 subtitleTrackId: target
             )
             guard token == burnSwitchGeneration, !Task.isCancelled else { return .superseded }
-            guard !tornDown, itemId == snapshot, source?.kind == .hls,
+            guard !tornDown, itemId == snapshot,
+                  hlsRestartToken == lease.restartToken,
+                  let installedGeneration,
+                  installedGeneration == sourceGeneration,
+                  source?.kind == .hls,
                   requestedBurnSubtitleTrackId == target
             else {
                 if Task.isCancelled { return .cancelled }
@@ -54,12 +61,18 @@ extension PlaybackEngine {
             return token == burnSwitchGeneration && !Task.isCancelled ? .cancelled : .superseded
         } catch {
             guard token == burnSwitchGeneration, !Task.isCancelled, !tornDown,
-                  itemId == snapshot
+                  itemId == snapshot,
+                  hlsRestartToken == lease.restartToken
             else { return .superseded }
             if let mariner = error as? MarinerError, mariner.isUnauthorized {
                 fail(error)
                 return .unauthorized
             }
+            let recoveryLease = SourceLease(
+                itemId: snapshot,
+                generation: sourceGeneration,
+                restartToken: lease.restartToken
+            )
             return await recoverBurnSwitch(
                 previous: previous,
                 anchor: anchor,
@@ -67,36 +80,98 @@ extension PlaybackEngine {
                 volume: volumeSnapshot,
                 itemId: snapshot,
                 token: token,
+                lease: recoveryLease,
                 message: error.localizedDescription
             )
         }
     }
 
-    /// Backward seeks outside the current HLS window keep an active burn
-    /// request on the replacement reader.
-    func restartHls(at contentPosition: Double) async {
-        guard source?.kind == .hls else { return }
+    /// Starts a fresh solo HLS reader anchored at `contentPosition` through
+    /// the existing detach/release/re-mint path. The old reader is detached
+    /// and released before a replacement is minted with a fresh client session
+    /// id; rate, volume, duration, quality selection and an active burn
+    /// request are preserved. Returns the owned restart task so synchronous
+    /// transport callers can fence repeated play, close and replacement.
+    @discardableResult
+    func beginHlsRestart(at contentPosition: Double) -> Task<Void, Never>? {
+        guard source?.kind == .hls else { return nil }
         let activeBurnTrackId = requestedBurnSubtitleTrackId
+        let itemSnapshot = itemId
+        let durationSnapshot = duration
+        let volumeSnapshot = currentVolume
+        hlsRestartTask?.cancel()
+        hlsRestartToken += 1
+        let token = hlsRestartToken
         burnSwitchGeneration += 1
         isBurnSwitchInFlight = false
         let release = detach()
-        let generation = sourceGeneration
+        let lease = SourceLease(
+            itemId: itemSnapshot,
+            generation: sourceGeneration,
+            restartToken: token
+        )
         isBuffering = true
         transition(.loading)
-        await release?.value
-        guard isCurrent(generation) else { return }
-        do {
-            try await startHls(
-                itemId: itemId,
+        hlsRestartReleaseTask = release
+        let task = Task { [weak self] in
+            defer {
+                if let self, token == self.hlsRestartToken {
+                    self.hlsRestartReleaseTask = nil
+                    self.hlsRestartTask = nil
+                }
+            }
+            await release?.value
+            guard let self, !Task.isCancelled, self.isCurrentLease(lease) else { return }
+            await self.completeHlsRestart(
+                itemId: itemSnapshot,
                 resume: contentPosition,
+                duration: durationSnapshot,
+                volume: volumeSnapshot,
+                subtitleTrackId: activeBurnTrackId,
+                lease: lease
+            )
+        }
+        hlsRestartTask = task
+        return task
+    }
+
+    /// Backward seeks outside the current HLS window keep an active burn
+    /// request on the replacement reader.
+    func restartHls(at contentPosition: Double) async {
+        guard let task = beginHlsRestart(at: contentPosition) else { return }
+        await withTaskCancellationHandler {
+            await task.value
+        } onCancel: {
+            task.cancel()
+        }
+    }
+
+    private func completeHlsRestart(
+        itemId: String,
+        resume: Double,
+        duration: Double,
+        volume: Float?,
+        subtitleTrackId: String?,
+        lease: SourceLease
+    ) async {
+        guard isCurrentLease(lease) else { return }
+        do {
+            try await performHlsStart(
+                itemId: itemId,
+                resume: resume,
                 knownDuration: duration,
-                volume: currentVolume,
-                subtitleTrackId: activeBurnTrackId
+                volume: volume,
+                subtitleTrackId: subtitleTrackId,
+                lease: lease
             )
         } catch is CancellationError {
             // The view went away mid-restart.
         } catch {
-            guard !tornDown, !Task.isCancelled else { return }
+            guard !tornDown, !Task.isCancelled,
+                  hlsRestartToken == lease.restartToken,
+                  itemId == lease.itemId,
+                  itemId == self.itemId
+            else { return }
             fail(error)
         }
     }
@@ -108,15 +183,16 @@ extension PlaybackEngine {
         volume: Float?,
         itemId: String,
         token: Int,
+        lease: SourceLease,
         message: String
     ) async -> PlaybackBurnInOutcome {
-        guard token == burnSwitchGeneration, !Task.isCancelled, !tornDown,
-              self.itemId == itemId
-        else { return .superseded }
+        guard token == burnSwitchGeneration, isCurrentLease(lease) else {
+            return .superseded
+        }
         isBuffering = true
         transition(.loading)
         do {
-            try await loadHls(
+            let installedGeneration = try await loadHls(
                 itemId: itemId,
                 resume: anchor,
                 knownDuration: duration,
@@ -124,17 +200,20 @@ extension PlaybackEngine {
                 subtitleTrackId: previous
             )
             guard token == burnSwitchGeneration, !Task.isCancelled, !tornDown,
-                  self.itemId == itemId
-            else { return .superseded }
-            guard source?.kind == .hls, requestedBurnSubtitleTrackId == previous else {
-                return token == burnSwitchGeneration ? .cancelled : .superseded
-            }
+                  self.itemId == itemId,
+                  hlsRestartToken == lease.restartToken,
+                  let installedGeneration,
+                  installedGeneration == sourceGeneration,
+                  source?.kind == .hls,
+                  requestedBurnSubtitleTrackId == previous
+            else { return token == burnSwitchGeneration ? .cancelled : .superseded }
             return .failedRecovered(message: message)
         } catch is CancellationError {
             return token == burnSwitchGeneration && !Task.isCancelled ? .cancelled : .superseded
         } catch {
             guard token == burnSwitchGeneration, !Task.isCancelled, !tornDown,
-                  self.itemId == itemId
+                  self.itemId == itemId,
+                  hlsRestartToken == lease.restartToken
             else { return .superseded }
             if let mariner = error as? MarinerError, mariner.isUnauthorized {
                 fail(error)
@@ -145,8 +224,8 @@ extension PlaybackEngine {
         }
     }
 
-    private func isActiveBurnSwitch(token: Int, itemId: String) -> Bool {
-        token == burnSwitchGeneration && !tornDown && !Task.isCancelled && self.itemId == itemId
+    private func isActiveBurnSwitch(token: Int, lease: SourceLease) -> Bool {
+        token == burnSwitchGeneration && isCurrentLease(lease)
     }
 
     private func burnAnchorPosition() -> Double {

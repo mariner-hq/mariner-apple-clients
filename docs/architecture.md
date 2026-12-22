@@ -712,6 +712,12 @@ room SSE stream with backoff and snapshot resync. The client frames SSE bytes
 at blank lines, discarding malformed or oversized frames (64 KiB per line,
 256 KiB per payload). If the consumer falls behind by more than 64 queued
 events, the stream ends with an error so the room can refresh its snapshot.
+Solo HLS replay at the end of a stream with a positive start offset releases
+the current reader and requests a new one at content time zero. A seek to
+player time zero would return to the old offset. The engine checks item,
+source generation and restart identity after asynchronous work so a delayed
+restart cannot replace a newer source. Zero-offset replay uses a local seek.
+
 `MarinerKit/Playback` owns the shared solo/offline/party engine:
 `PlaybackEngine`, explicit `PlaybackStateMachine`, injectable
 `PlaybackPlayer`/`PlaybackService` boundaries, source/resume planners,
