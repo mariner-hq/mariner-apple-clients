@@ -1,9 +1,9 @@
 import MarinerKit
 import SwiftUI
-import UIKit
 
 /// Download sheet shown from item detail: original passthrough or prepared copy
-/// with quality, subtitle burn-in and codec choices from the server.
+/// with quality, subtitle burn-in and codec choices from the server. Both
+/// choices acknowledge immediately and point to the Downloads manager.
 struct DownloadOptionsView: View {
     @MarinerStrings private var strings
     let itemId: String
@@ -13,43 +13,37 @@ struct DownloadOptionsView: View {
     @Environment(\.locale) private var locale
     @Environment(SessionStore.self) private var session
     @Environment(DownloadsStore.self) private var store
+    @Environment(\.marinerLayout) private var layout
     @State private var optionsStore = DownloadOptionsStore()
-    @State private var selectedMode: DownloadMode = .copy
-    @State private var selectedTier: String?
-    @State private var selectedCodec: String?
-    @State private var selectedSubtitleTrackId: String?
+    @State private var selection = DownloadOptionsSelection()
     @State private var showMoreOptions = false
     @State private var createdDownload: DownloadItem?
     @State private var showDownloads = false
+    @State private var didStartOriginal = false
+
+    private var originalID: String { DownloadItem.originalID(for: itemId) }
+
+    private var resolvedTitle: String? {
+        title.trimmedNonEmpty ?? optionsStore.itemTitle?.trimmedNonEmpty
+    }
+
+    private var copyErrorMessage: String? {
+        guard let error = store.errorMessage else { return nil }
+        let localMessages = Set(store.localTransfers.values.compactMap(\.message))
+        return localMessages.contains(error) ? nil : error
+    }
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    Text(title)
-                        .font(MarinerTypography.bodySemibold)
-                        .foregroundStyle(MarinerPalette.textFoam)
-
+                VStack(alignment: .leading, spacing: layout.density.rowSpacing + 4) {
                     if let createdDownload {
-                        successView(createdDownload)
-                    } else if optionsStore.isLoading && optionsStore.options == nil {
-                        LoadingStateView(label: strings.common.loading)
-                    } else if let errorMessage = optionsStore.errorMessage, optionsStore.options == nil {
-                        MarinerMessageView(
-                            title: strings.downloads.optionsFailed,
-                            message: errorMessage,
-                            actionTitle: strings.common.tryAgain,
-                            action: { Task { await load() } }
-                        )
-                    } else if let options = optionsStore.options {
-                        loadedContent(options)
+                        copyAcknowledgement(createdDownload)
                     } else {
-                        Text(strings.downloads.noOptions)
-                            .font(.subheadline)
-                            .foregroundStyle(MarinerPalette.textMuted)
+                        optionsContent
                     }
                 }
-                .padding(MarinerSpacing.xl)
+                .padding(layout.density.screenMargin)
             }
             .scrollIndicators(.hidden)
             .marinerScreenBackground()
@@ -60,7 +54,11 @@ struct DownloadOptionsView: View {
             }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button(createdDownload == nil ? strings.downloads.cancel : strings.common.close) {
+                    Button(
+                        createdDownload == nil && !didStartOriginal
+                            ? strings.downloads.cancel
+                            : strings.common.close
+                    ) {
                         dismiss()
                     }
                 }
@@ -82,8 +80,16 @@ struct DownloadOptionsView: View {
                 .ignoresSafeArea()
             }
         }
-        .task { await load() }
-        .onDisappear { optionsStore.discardOriginal() }
+        .task {
+            await store.restoreLocalCopies()
+            await load()
+        }
+        .onDisappear {
+            optionsStore.discardOriginal()
+            if createdDownload != nil || didStartOriginal {
+                Task { await store.refreshIfActive(client: client) }
+            }
+        }
         .onChange(of: store.authExpired) { _, expired in
             if expired {
                 session.handleUnauthorized(for: client)
@@ -99,19 +105,46 @@ struct DownloadOptionsView: View {
     }
 
     @ViewBuilder
+    private var optionsContent: some View {
+        if let resolvedTitle {
+            Text(resolvedTitle)
+                .font(MarinerTypography.sectionTitle)
+                .foregroundStyle(MarinerPalette.textFoam)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        if optionsStore.isLoading && optionsStore.options == nil {
+            LoadingStateView(label: strings.common.loading)
+        } else if let errorMessage = optionsStore.errorMessage, optionsStore.options == nil {
+            MarinerMessageView(
+                title: strings.downloads.optionsFailed,
+                message: errorMessage,
+                actionTitle: strings.common.tryAgain,
+                action: { Task { await load() } }
+            )
+        } else if let options = optionsStore.options {
+            loadedContent(options)
+        } else {
+            Text(strings.downloads.noOptions)
+                .font(MarinerTypography.subheadline)
+                .foregroundStyle(MarinerPalette.textMuted)
+        }
+    }
+
+    @ViewBuilder
     private func loadedContent(_ options: DownloadOptions) -> some View {
         Text(strings.downloads.dialogBody)
-            .font(.footnote)
+            .font(MarinerTypography.footnote)
             .foregroundStyle(MarinerPalette.textMuted)
             .fixedSize(horizontal: false, vertical: true)
 
         if options.tiers.isEmpty, options.original == nil {
             Text(strings.downloads.noOptions)
-                .font(.subheadline)
+                .font(MarinerTypography.subheadline)
                 .foregroundStyle(MarinerPalette.textMuted)
         } else {
             modeCards(options)
-            if selectedMode == .original, let original = options.original {
+            if selection.mode == .original, let original = options.original {
                 originalSection(original)
             } else {
                 copySection(options)
@@ -119,14 +152,11 @@ struct DownloadOptionsView: View {
         }
     }
 
-    private func recommendedMode(for options: DownloadOptions) -> DownloadMode {
-        if options.original == nil { return .copy }
-        if options.tiers.isEmpty { return .original }
-        return DownloadMode.recommended(for: optionsStore.technicalInfo)
-    }
-
     private func modeCards(_ options: DownloadOptions) -> some View {
-        let recommended = recommendedMode(for: options)
+        let recommended = DownloadOptionsSelection.recommendedMode(
+            options: options,
+            technicalInfo: optionsStore.technicalInfo
+        )
         let originalDetail = options.original.map {
             "\($0.filename) · \($0.sizeText)"
         } ?? strings.downloads.originalUnknown
@@ -138,7 +168,8 @@ struct DownloadOptionsView: View {
                 detail: originalDetail,
                 note: strings.downloads.originalNote,
                 recommended: recommended == .original,
-                available: options.original != nil
+                available: options.original != nil,
+                options: options
             )
             modeCard(
                 mode: .copy,
@@ -147,7 +178,8 @@ struct DownloadOptionsView: View {
                 detail: strings.downloads.copyNote,
                 note: nil,
                 recommended: recommended == .copy,
-                available: !options.tiers.isEmpty
+                available: !options.tiers.isEmpty,
+                options: options
             )
         }
     }
@@ -159,14 +191,15 @@ struct DownloadOptionsView: View {
         detail: String,
         note: String?,
         recommended: Bool,
-        available: Bool
+        available: Bool,
+        options: DownloadOptions
     ) -> some View {
-        let selected = selectedMode == mode
+        let selected = selection.mode == mode
         return Button {
             guard available else { return }
-            selectedMode = mode
+            selection.selectMode(mode, options: options)
         } label: {
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: MarinerSpacing.xs) {
                 HStack(spacing: MarinerSpacing.sm) {
                     Image(systemName: icon)
                         .foregroundStyle(selected ? MarinerPalette.accent : MarinerPalette.textMuted)
@@ -174,21 +207,27 @@ struct DownloadOptionsView: View {
                     Text(title)
                         .font(MarinerTypography.bodySemibold)
                         .foregroundStyle(MarinerPalette.textFoam)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: MarinerSpacing.sm)
                     if recommended {
                         Text(strings.downloads.recommended)
-                            .font(.caption.weight(.semibold))
+                            .font(MarinerTypography.captionSemibold)
                             .foregroundStyle(MarinerPalette.accent)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
+                    Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                        .foregroundStyle(selected ? MarinerPalette.accent : MarinerPalette.textMuted)
+                        .accessibilityHidden(true)
                 }
                 Text(detail)
-                    .font(.caption)
+                    .font(MarinerTypography.caption)
                     .foregroundStyle(MarinerPalette.textMuted)
                     .multilineTextAlignment(.leading)
-                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
                 if let note {
                     Text(note)
-                        .font(.caption2)
+                        .font(MarinerTypography.caption2)
                         .foregroundStyle(MarinerPalette.textMuted)
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
@@ -198,7 +237,11 @@ struct DownloadOptionsView: View {
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .background(
                 RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
-                    .fill(selected ? MarinerPalette.accent.opacity(0.12) : MarinerPalette.surfaceContainer)
+                    .fill(
+                        selected
+                            ? MarinerPalette.accent.opacity(0.14)
+                            : MarinerPalette.surfaceContainer
+                    )
             )
             .overlay(
                 RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
@@ -222,52 +265,30 @@ struct DownloadOptionsView: View {
 
     @ViewBuilder
     private func originalSection(_ original: DownloadOriginal) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            if optionsStore.isDownloadingOriginal {
-                HStack(spacing: MarinerSpacing.md) {
-                    ProgressView()
-                        .tint(MarinerPalette.accent)
-                    Text(strings.downloads.preparingOriginal)
-                        .font(.footnote)
-                        .foregroundStyle(MarinerPalette.textMuted)
-                    Spacer(minLength: 8)
-                    Button(strings.downloads.cancel) {
-                        optionsStore.discardOriginal()
-                    }
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(MarinerPalette.textFoam)
-                    .frame(minHeight: 44)
-                }
-                .padding(MarinerSpacing.compact)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(
-                    RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
-                        .fill(MarinerPalette.surfaceContainer)
-                )
-            } else {
-                Button {
-                    optionsStore.prepareOriginal(
-                        itemId: itemId,
-                        original: original,
-                        client: client
-                    )
-                } label: {
-                    Label(strings.downloads.saveOriginal, systemImage: "square.and.arrow.up")
-                }
-                .buttonStyle(PrimaryButtonStyle())
-            }
-
-            if let error = optionsStore.originalErrorMessage {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(strings.downloads.originalFailed)
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(MarinerPalette.error)
-                    Text(error)
-                        .font(.caption)
-                        .foregroundStyle(MarinerPalette.error)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .accessibilityElement(children: .combine)
+        let storedItem = store.items.first { $0.id == originalID }
+        let savedURL = storedItem.flatMap { store.currentLocalFileURL(for: $0) }
+        let saved = savedURL == nil ? nil : storedItem
+        let validation = saved.map { store.playbackValidationState(for: $0) } ?? .notChecked
+        DownloadOriginalSectionView(
+            original: original,
+            storedItem: storedItem,
+            savedItem: saved,
+            savedURL: savedURL,
+            transfer: store.localTransfers[originalID],
+            playbackValidation: validation,
+            isStagingExport: optionsStore.isDownloadingOriginal,
+            exportErrorMessage: optionsStore.originalErrorMessage,
+            title: resolvedTitle ?? title,
+            onSave: { startOriginal(original) },
+            onCancelSave: { item in store.cancelSave(item) },
+            onExport: { exportOriginal(original, savedFileURL: savedURL) },
+            onCancelExport: { optionsStore.discardOriginal() },
+            onViewDownloads: { showDownloads = true },
+            onClose: { dismiss() }
+        )
+        .task(id: saved.flatMap { store.localCopyToken(for: $0) }) {
+            if let saved {
+                await store.validatePlaybackIfNeeded(for: saved)
             }
         }
     }
@@ -275,16 +296,20 @@ struct DownloadOptionsView: View {
     @ViewBuilder
     private func copySection(_ options: DownloadOptions) -> some View {
         let choices = DownloadSubtitleChoice.choices(from: optionsStore.tracks)
-        let effectiveCodec = options.codecs.first { $0.videoCodec == selectedCodec } ?? options.codecs.first
-        let recommended = recommendedMode(for: options)
+        let effectiveCodec = options.codecs.first { $0.videoCodec == selection.videoCodec }
+            ?? options.codecs.first
+        let recommended = DownloadOptionsSelection.recommendedMode(
+            options: options,
+            technicalInfo: optionsStore.technicalInfo
+        )
 
         if options.tiers.isEmpty {
             Text(strings.downloads.noOptions)
-                .font(.subheadline)
+                .font(MarinerTypography.subheadline)
                 .foregroundStyle(MarinerPalette.textMuted)
         } else {
             labeledPicker(strings.downloads.quality) {
-                Picker(strings.downloads.quality, selection: $selectedTier) {
+                Picker(strings.downloads.quality, selection: $selection.tier) {
                     ForEach(options.tiers) { tier in
                         Text(strings.downloadTierOption(tier))
                             .tag(Optional(tier.name))
@@ -292,12 +317,13 @@ struct DownloadOptionsView: View {
                 }
                 .pickerStyle(.menu)
                 .tint(MarinerPalette.accent)
+                .accessibilityLabel(strings.downloads.quality)
             }
         }
 
         if !choices.isEmpty {
             labeledPicker(strings.downloads.subtitleTrack) {
-                Picker(strings.downloads.subtitleTrack, selection: $selectedSubtitleTrackId) {
+                Picker(strings.downloads.subtitleTrack, selection: $selection.subtitleTrackId) {
                     Text(strings.downloads.subtitlesNone)
                         .tag(Optional<String>.none)
                     ForEach(choices) { choice in
@@ -307,6 +333,7 @@ struct DownloadOptionsView: View {
                 }
                 .pickerStyle(.menu)
                 .tint(MarinerPalette.accent)
+                .accessibilityLabel(strings.downloads.subtitleTrack)
             }
         } else if optionsStore.isLoadingTracks && optionsStore.tracksErrorMessage == nil {
             HStack(spacing: MarinerSpacing.sm) {
@@ -314,7 +341,7 @@ struct DownloadOptionsView: View {
                     .controlSize(.small)
                     .tint(MarinerPalette.accent)
                 Text(strings.common.loading)
-                    .font(.caption)
+                    .font(MarinerTypography.caption)
                     .foregroundStyle(MarinerPalette.textMuted)
             }
             .frame(minHeight: 32)
@@ -323,10 +350,10 @@ struct DownloadOptionsView: View {
         if let tracksError = optionsStore.tracksErrorMessage {
             VStack(alignment: .leading, spacing: 2) {
                 Text(strings.downloads.tracksFailed)
-                    .font(.footnote.weight(.semibold))
+                    .font(MarinerTypography.footnoteSemibold)
                     .foregroundStyle(MarinerPalette.error)
                 Text(tracksError)
-                    .font(.caption)
+                    .font(MarinerTypography.caption)
                     .foregroundStyle(MarinerPalette.error)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -336,13 +363,13 @@ struct DownloadOptionsView: View {
         if let effectiveCodec {
             if effectiveCodec.hardware {
                 Text(strings.downloads.hardwareNote)
-                    .font(.caption)
+                    .font(MarinerTypography.caption)
                     .foregroundStyle(MarinerPalette.accent)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if !effectiveCodec.isH264 {
                 Label(strings.downloads.codecWarning, systemImage: "exclamationmark.triangle.fill")
-                    .font(.caption)
+                    .font(MarinerTypography.caption)
                     .foregroundStyle(MarinerPalette.warning)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -356,16 +383,18 @@ struct DownloadOptionsView: View {
                     strings.downloads.moreOptions,
                     systemImage: showMoreOptions ? "chevron.up" : "chevron.down"
                 )
-                .font(.footnote.weight(.semibold))
+                .font(MarinerTypography.footnoteSemibold)
                 .foregroundStyle(MarinerPalette.accent)
                 .frame(minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityLabel(strings.downloads.moreOptions)
         }
 
         if showMoreOptions && options.codecs.count > 1 {
             labeledPicker(strings.downloads.codec) {
-                Picker(strings.downloads.codec, selection: $selectedCodec) {
+                Picker(strings.downloads.codec, selection: $selection.videoCodec) {
                     ForEach(options.codecs) { codec in
                         Text(strings.downloadCodecLabel(codec))
                             .tag(Optional(codec.videoCodec))
@@ -373,16 +402,17 @@ struct DownloadOptionsView: View {
                 }
                 .pickerStyle(.menu)
                 .tint(MarinerPalette.accent)
+                .accessibilityLabel(strings.downloads.codec)
             }
         }
 
-        if let error = store.errorMessage {
+        if let error = copyErrorMessage {
             VStack(alignment: .leading, spacing: 2) {
                 Text(strings.downloads.failed)
-                    .font(.footnote.weight(.semibold))
+                    .font(MarinerTypography.footnoteSemibold)
                     .foregroundStyle(MarinerPalette.error)
                 Text(error)
-                    .font(.caption)
+                    .font(MarinerTypography.caption)
                     .foregroundStyle(MarinerPalette.error)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -390,55 +420,67 @@ struct DownloadOptionsView: View {
         }
 
         Button {
-            startCopy()
+            startCopy(options)
         } label: {
             HStack(spacing: MarinerSpacing.sm) {
                 if store.isStartingDownload {
                     ProgressView()
                         .tint(MarinerPalette.onPrimary)
+                        .accessibilityHidden(true)
                 } else if recommended == .copy {
                     Image(systemName: "arrow.down.circle.fill")
                         .accessibilityHidden(true)
                 }
                 Text(store.isStartingDownload ? strings.downloads.starting : strings.downloads.start)
+                    .fixedSize(horizontal: false, vertical: true)
             }
+            .frame(maxWidth: .infinity)
         }
         .buttonStyle(PrimaryButtonStyle())
         .disabled(store.isStartingDownload || options.tiers.isEmpty)
+        .accessibilityLabel(
+            store.isStartingDownload ? strings.downloads.starting : strings.downloads.start
+        )
     }
 
-    private func successView(_ download: DownloadItem) -> some View {
-        VStack(alignment: .leading, spacing: MarinerSpacing.lg) {
-            HStack(spacing: MarinerSpacing.md) {
+    private func copyAcknowledgement(_ download: DownloadItem) -> some View {
+        VStack(alignment: .leading, spacing: MarinerSpacing.md) {
+            HStack(alignment: .top, spacing: MarinerSpacing.md) {
                 Image(systemName: "checkmark.circle.fill")
                     .font(MarinerTypography.iconTitle2)
                     .foregroundStyle(MarinerPalette.accent)
                     .accessibilityHidden(true)
-                Text(strings.downloads.complete)
-                    .font(MarinerTypography.heading)
-                    .foregroundStyle(MarinerPalette.textFoam)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(copyAcknowledgementTitle(download))
+                        .font(MarinerTypography.heading)
+                        .foregroundStyle(MarinerPalette.textFoam)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(title)
+                        .font(MarinerTypography.subheadline)
+                        .foregroundStyle(MarinerPalette.textMuted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
-            Text(title)
-                .font(MarinerTypography.subheadline)
+            Text(copyAcknowledgementDetail(download))
+                .font(MarinerTypography.footnote)
                 .foregroundStyle(MarinerPalette.textMuted)
                 .fixedSize(horizontal: false, vertical: true)
-            Text(strings.downloadStatus(download.status))
-                .font(.caption)
-                .foregroundStyle(MarinerPalette.textMuted)
-
+            Text(strings.downloads.findInDownloads)
+                .font(MarinerTypography.footnote)
+                .foregroundStyle(MarinerPalette.textFoam)
+                .fixedSize(horizontal: false, vertical: true)
             Button(strings.downloads.viewDownloads) {
                 showDownloads = true
             }
             .buttonStyle(PrimaryButtonStyle())
-            .frame(minHeight: 44)
-
+            .accessibilityLabel(strings.downloads.viewDownloads)
             Button(strings.common.close) {
                 dismiss()
             }
             .buttonStyle(SecondaryButtonStyle())
             .frame(minHeight: 44)
         }
-        .padding(MarinerSpacing.lg)
+        .padding(layout.density.cardPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
@@ -450,14 +492,44 @@ struct DownloadOptionsView: View {
         )
     }
 
+    private func copyAcknowledgementTitle(_ download: DownloadItem) -> String {
+        switch download.status {
+        case "queued": strings.downloads.complete
+        case "preparing": strings.downloads.serverPreparing
+        case "waiting": strings.downloads.waitingForPlayback
+        case "ready": strings.downloads.serverReady
+        case "failed": strings.downloads.serverFailed
+        case "cancelled": strings.downloads.serverCancelled
+        default: strings.downloadStatus(download.status)
+        }
+    }
+
+    private func copyAcknowledgementDetail(_ download: DownloadItem) -> String {
+        var parts: [String] = []
+        let tier = download.tierName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !tier.isEmpty { parts.append(tier.uppercased()) }
+        if !download.formatLabel.isEmpty { parts.append(download.formatLabel) }
+        switch download.status {
+        case "queued": parts.append(strings.downloads.serverQueued)
+        case "waiting": parts.append(strings.downloads.waitingForPlayback)
+        case "preparing": parts.append(strings.downloads.serverPreparing)
+        case "ready": parts.append(strings.downloads.serverReady)
+        case "failed": parts.append(strings.downloads.serverFailed)
+        case "cancelled": parts.append(strings.downloads.serverCancelled)
+        default: parts.append(strings.downloadStatus(download.status))
+        }
+        return parts.joined(separator: " · ")
+    }
+
     private func labeledPicker<Content: View>(
         _ label: String,
         @ViewBuilder content: () -> Content
     ) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(label)
-                .font(.caption.weight(.semibold))
+                .font(MarinerTypography.captionSemibold)
                 .foregroundStyle(MarinerPalette.textMuted)
+                .fixedSize(horizontal: false, vertical: true)
             content()
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -474,42 +546,59 @@ struct DownloadOptionsView: View {
     }
 
     private func load() async {
-        await optionsStore.load(itemId: itemId, client: client)
+        await optionsStore.load(
+            itemId: itemId,
+            client: client,
+            includeTitle: title.trimmedNonEmpty == nil
+        )
         guard let loaded = optionsStore.options else { return }
-        if selectedTier == nil || !loaded.tiers.contains(where: { $0.name == selectedTier }) {
-            selectedTier = loaded.tiers.first(where: { $0.name.lowercased() == "720p" })?.name
-                ?? loaded.tiers.first?.name
-        }
-        if selectedCodec == nil || !loaded.codecs.contains(where: { $0.videoCodec == selectedCodec }) {
-            selectedCodec = loaded.codecs.first(where: { $0.videoCodec.lowercased() == "h264" })?.videoCodec
-                ?? loaded.codecs.first?.videoCodec
-        }
-        let choices = DownloadSubtitleChoice.choices(from: optionsStore.tracks)
-        if let selectedSubtitleTrackId, !choices.contains(where: { $0.id == selectedSubtitleTrackId }) {
-            self.selectedSubtitleTrackId = nil
-        }
-        if loaded.original == nil {
-            selectedMode = .copy
-        } else if loaded.tiers.isEmpty {
-            selectedMode = .original
+        selection.normalize(
+            options: loaded,
+            tracks: optionsStore.tracks,
+            technicalInfo: optionsStore.technicalInfo
+        )
+    }
+
+    private func startOriginal(_ original: DownloadOriginal) {
+        guard !store.isInvalidated else { return }
+        if let item = store.startOriginalDownload(
+            itemId: itemId,
+            title: resolvedTitle ?? title,
+            original: original,
+            client: client
+        ) {
+            didStartOriginal = true
+            _ = item
         }
     }
 
-    private func startCopy() {
-        guard !store.isStartingDownload, let options = optionsStore.options, !options.tiers.isEmpty else {
-            return
-        }
-        let tier = options.tiers.first(where: { $0.name == selectedTier })?.name
-            ?? options.tiers.first?.name
-        let codec = options.codecs.first(where: { $0.videoCodec == selectedCodec })?.videoCodec
-            ?? options.codecs.first?.videoCodec
+    private func exportOriginal(
+        _ original: DownloadOriginal,
+        savedFileURL: URL?
+    ) {
+        guard !store.isInvalidated else { return }
+        optionsStore.prepareOriginal(
+            itemId: itemId,
+            original: original,
+            client: client,
+            savedFileURL: savedFileURL
+        )
+    }
+
+    private func startCopy(_ options: DownloadOptions) {
+        guard !store.isStartingDownload,
+              !options.tiers.isEmpty,
+              let tier = selection.requestTier(in: options),
+              let codec = selection.requestCodec(in: options)
+        else { return }
+        let subtitleTrackId = selection.requestSubtitleTrackId(in: optionsStore.tracks)
         Task {
             let created = await store.startDownload(
                 itemId: itemId,
                 title: title,
                 tier: tier,
                 videoCodec: codec,
-                subtitleTrackId: selectedSubtitleTrackId,
+                subtitleTrackId: subtitleTrackId,
                 client: client
             )
             if let created {
@@ -517,35 +606,5 @@ struct DownloadOptionsView: View {
             }
         }
     }
-}
 
-/// Native share/save sheet for the staged original file. The parent removes
-/// the temporary file when the sheet dismisses or the activity completes.
-private struct OriginalFileShareView: UIViewControllerRepresentable {
-    let fileURL: URL
-    let onDismiss: () -> Void
-
-    func makeCoordinator() -> Coordinator {
-        Coordinator(onDismiss: onDismiss)
-    }
-
-    func makeUIViewController(context: Context) -> UIActivityViewController {
-        let controller = UIActivityViewController(activityItems: [fileURL], applicationActivities: nil)
-        controller.completionWithItemsHandler = { _, _, _, _ in
-            context.coordinator.onDismiss()
-        }
-        return controller
-    }
-
-    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {
-        context.coordinator.onDismiss = onDismiss
-    }
-
-    final class Coordinator {
-        var onDismiss: () -> Void
-
-        init(onDismiss: @escaping () -> Void) {
-            self.onDismiss = onDismiss
-        }
-    }
 }

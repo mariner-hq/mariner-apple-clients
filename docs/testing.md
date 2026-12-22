@@ -45,7 +45,7 @@ helper lives in `scripts/verify/lib.sh`.
 | `guards` | `scripts/verify/guards.sh` | ADR front-matter/index/enforcement clean (`adr.py check`) + every declared guard passes (`scripts/adr/run-guards.sh`) |
 | `kit-test` | `scripts/verify/kit-test.sh` | Swift Testing suite in `Packages/MarinerKit/Tests` passes with Xcode's Swift toolchain; full output is kept in the outer log and a zero-test or failed summary fails the gate |
 | `ios-build` | `scripts/verify/ios-build.sh` | `xcodebuild` builds the `Mariner` scheme Debug for `generic/platform=iOS Simulator` with `CODE_SIGNING_ALLOWED=NO`; compiler warnings fail the gate |
-| `ios-test` | `scripts/verify/ios-test.sh` | runs the `MarinerTests` Swift Testing bundle (artwork pipeline and SwiftUI rendering smoke tests) on an available iPhone simulator with warnings as failures; requires `** TEST SUCCEEDED **` and a nonzero passing Swift Testing summary |
+| `ios-test` | `scripts/verify/ios-test.sh` | runs `MarinerTests` on its own disposable iPhone simulator with warnings as failures; requires `** TEST SUCCEEDED **` and a nonzero passing Swift Testing summary |
 | `ui-test` | `scripts/verify/ui-test.sh` | native XCUITest release journeys (session, recovery, rotation, Activity, playback, themes, viewer management, discovery, collections, playlists, downloads, preferences, devices, party lobby and accessibility light/RTL audits) on a disposable iPhone |
 | `coverage` | `scripts/verify/coverage.sh` | runs `swift test --enable-code-coverage` and enforces at least 85% MarinerKit line coverage via `llvm-cov` |
 | `release-build` | `scripts/verify/release-build.sh` | `xcodebuild` compiles the `Mariner` scheme in Release for a generic iOS device with signing disabled; compiler warnings fail the gate |
@@ -168,6 +168,7 @@ reviewed, not machine-enforced.
   - `CollectionsAndActivityTests` -- collection summaries with membership probe and activity feed decoding.
   - `CollectionTargetTests` -- item/show collection targets and snake_case request encoding.
   - `DownloadsTests` -- download records/progress, options tiers/codecs/original, recommendation rules against verified technical summaries, burnable/servable subtitle choice labels, manager waiting/format/size/expiry metadata, safe temporary filenames, authenticated original-file staging with validation and cleanup, dialog store supplemental loading and cancellation, download manager refresh-error preservation and active polling stop, offline folder mapping, account-isolated per-download resume persistence, thresholds, protected atomic replacement, malformed entry ignoring, copy deletion with resume-destination validation and stale delete/resave generation fencing, purge/sign-out rejection and interrupted replacement recovery.
+  - `DownloadPlaybackExportTests` -- shared `OfflineMediaProbe` valid synthetic WAV, unsupported MKV, corrupt, empty, missing, directory and non-local classification, cancellation-before-await and typed error classification; off-main on-demand playability validation with duplicate-probe coalescing, Observation updates, transient retry, invalidation cancellation and delete/resave generation fencing; row state requiring a playable verdict; unsupported original retention with localized export and playable-copy guidance in six locales; valid original relaunch validation; saved-copy export staging with zero extra network requests, temp cleanup and published-file preservation; export cancellation cleanup and local staging validation.
   - `BrowseFilterTests` -- all 13 sort fields and both directions, compound token normalization and request encoding, every filter value type and clause matrix validation, AND/OR groups, server depth/width/list/range limits, persisted JSON decoding and unknown-rule preservation, clause removal, deterministic filter and sort drafts with validation/reset/applied count, six-locale labels, and `PeopleSearchStore` debounce, stale-result fencing and auth mapping.
   - `PartyAndPlaylistTests` -- room SSE event parsing, party detail merging/chat dedupe, saved filter decoding, smart playlist request encoding, and preservation of unknown, nested OR, malformed and duplicate saved rules while absorbing extended provider-score and range clauses.
   - `SmartPlaylistRuleTests` -- full server field/operator/value vocabulary encoding and parsing, recursive AND/OR group compilation with empty-clause dropping, nested group removal by group id, opaque rule and root-clause preservation, multi-key sort editing with unfamiliar tokens, id-resolving localized rule summaries, person id extraction, merged overview sorting, preview request encoding and store fencing, lookup person search/name resolution, and smart playlist detail/collection mutation error preservation.
@@ -205,6 +206,14 @@ Only this gate uses ad hoc simulator signing to exercise Keychain restore
 without a developer team or provisioning profile (ADR-000).
 No existing simulator is erased. Test-only viewer credentials and per-run
 bearer and device tokens never require a Mariner installation.
+
+The harness builds once, verifies Xcode's journey enumeration, then runs each
+journey separately and checks its XCTest output. Between journeys it waits for
+the disposable simulator to finish booting, then removes the app and resets
+the Keychain only on the simulator created for this run.
+First-launch login accepts the actual field placeholder as empty and checks
+the typed address. Sign-out tests cancel, reopen and confirm in English and
+Arabic, including the anchored iPad presentation.
 
 Each UI journey uses isolated loopback fixture accounts with distinct bearer
 and device tokens, event history, home state and Activity feed. Every journey
@@ -286,12 +295,16 @@ The added journey accounts and exact fixture contracts are:
   auto badge/count/list toggle and confirmed delete.
 - `downloader` -- `testDownloadsManagerMetadataAndActions`: waiting,
   preparing, ready expiry, failed and device metadata, first background
-  refresh `422` preserving rows, cancel, retry, delete confirmation and
-  authorized local file staging request.
+  refresh `422` preserving rows, distinct server and device progress chains,
+  cancel, retry, validated offline playback after relaunch, Arabic RTL large
+  text, delete confirmation and authorized local file staging request.
 - `options` -- `testDownloadOptionsRecommendationAndErrors`: original
   recommendation for direct-play Interstellar, copy recommendation for
-  matroska Dune, quality/subtitle/More options codec display, staged
-  original `422` error handling and exact queued download payload.
+  matroska Dune, unsupported original retention with localized guidance and
+  no Play offline action, restored export share sheet open/dismiss without a
+  second source request or deleted saved copy, quality/subtitle/More options
+  codec display, staged original `422` error handling and exact queued
+  download payload.
 - `prefs` -- `testPreferencesRegistryRollbackAndReset`: ordered sections,
   hints, sources, unknown section fallback, autoplay toggle disabling the
   next-up wait slider, committed slider draft, injected `422` forced
@@ -350,10 +363,14 @@ Empty, Collections Overview, Collections Renamed, Add To Collection Error,
 Add To Collection Selected, Collection Detail List, Collection Detail,
 Collection Delete Confirmation, Collections After Delete, Smart Playlist
 Editor, Smart Playlists Populated, Smart Playlist Detail, Smart Playlist List,
-Smart Playlists Empty, Downloads Manager, Downloads Refresh Error, Download
-Delete Confirmation, Downloads Manager Updated, Download Options Original
-Recommended, Download Options Copy Recommended, Original Download Error,
-Download Options Copy Details, Download Queued, Preferences Registry,
+Smart Playlists Empty, Downloads Manager, Downloads Refresh Error, Downloads
+Local Saving, Downloads Save Cancelled, Downloads Manager Saved, Downloads
+Arabic RTL Large Text, Downloads Offline Playback, Download Delete
+Confirmation, Downloads Manager Updated, Download Options Original
+Recommended, Download Options Original Unsupported, Downloads Original
+Unsupported, Original Export Share Sheet, Download Options Copy Recommended,
+Original Download Error, Download Options Copy Details, Download Queued,
+Preferences Registry,
 Preferences Next Up Disabled, Preference Rolled Back, Preferences Reset,
 Account Stats Error, Account Stats Loaded, Avatar Picker, Account Profile
 Updated, PIN Rejected, PIN Unlocked, Devices, Devices Updated, Accessibility

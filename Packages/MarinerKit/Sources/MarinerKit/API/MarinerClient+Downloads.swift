@@ -1,23 +1,90 @@
 import Foundation
 
 extension MarinerClient {
-    /// `GET /api/v1/downloads/{id}/file` -- stream a ready copy to disk.
-    public func downloadFile(downloadId: String, to destination: URL) async throws {
-        let file = try await stageDownload(downloadId: downloadId)
-        defer { Self.removeTemporaryDownloadFile(at: file) }
-        try Task.checkCancellation()
+    /// `GET /api/v1/downloads/{id}/file` -- stream a ready prepared copy to
+    /// disk. The destination is replaced atomically only after the response
+    /// validates; failures leave an existing destination untouched.
+    public func downloadFile(
+        downloadId: String,
+        to destination: URL,
+        expectedBytes: Int? = nil,
+        policy: DownloadTransferPolicy = .standard,
+        progress: (@Sendable (Int64, Int64?) -> Void)? = nil
+    ) async throws {
         let manager = FileManager.default
-        try manager.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let folder = destination.deletingLastPathComponent()
+        try manager.createDirectory(at: folder, withIntermediateDirectories: true)
+        let temporary = folder.appendingPathComponent(".download-\(UUID().uuidString).part")
+        defer { Self.removeTemporaryDownloadFile(at: temporary) }
+        try await streamDownloadEndpoint(
+            endpoint: .downloadFile(downloadId: downloadId),
+            to: temporary,
+            expectedBytes: expectedBytes,
+            policy: policy,
+            progress: progress
+        )
+        try Task.checkCancellation()
         if manager.fileExists(atPath: destination.path) {
-            _ = try manager.replaceItemAt(destination, withItemAt: file)
+            _ = try manager.replaceItemAt(destination, withItemAt: temporary)
         } else {
-            try manager.moveItem(at: file, to: destination)
+            try manager.moveItem(at: temporary, to: destination)
         }
     }
 
-    /// Only the repository can publish a staged response to the account catalogue.
-    func stageDownload(downloadId: String) async throws -> URL {
-        try await stageAuthenticatedFile(endpoint: .downloadFile(downloadId: downloadId))
+    /// Streams a prepared copy into the repository's protected staging file.
+    func streamDownloadItem(
+        downloadId: String,
+        to destination: URL,
+        expectedBytes: Int? = nil,
+        policy: DownloadTransferPolicy = .standard,
+        progress: (@Sendable (Int64, Int64?) -> Void)? = nil
+    ) async throws {
+        try await streamDownloadEndpoint(
+            endpoint: .downloadFile(downloadId: downloadId),
+            to: destination,
+            expectedBytes: expectedBytes,
+            policy: policy,
+            progress: progress
+        )
+    }
+
+    /// Streams the unmodified original file into the repository's protected
+    /// staging file.
+    func streamOriginalItem(
+        itemId: String,
+        to destination: URL,
+        expectedBytes: Int? = nil,
+        policy: DownloadTransferPolicy = .standard,
+        progress: (@Sendable (Int64, Int64?) -> Void)? = nil
+    ) async throws {
+        try await streamDownloadEndpoint(
+            endpoint: .originalDownload(itemId: itemId),
+            to: destination,
+            expectedBytes: expectedBytes,
+            policy: policy,
+            progress: progress
+        )
+    }
+
+    /// Only the repository or a direct caller temp file receives staged
+    /// bytes. The transfer removes its own partial file on every failure.
+    func stageDownload(
+        downloadId: String,
+        policy: DownloadTransferPolicy = .standard
+    ) async throws -> URL {
+        let destination = FileManager.default.temporaryDirectory
+            .appendingPathComponent("MarinerDownload-\(UUID().uuidString)")
+        do {
+            try await streamDownloadItem(
+                downloadId: downloadId,
+                to: destination,
+                policy: policy
+            )
+            return destination
+        } catch {
+            Self.removeTemporaryDownloadFile(at: destination)
+            throw error
+        }
     }
 
     /// Stages the unmodified source file from
@@ -28,86 +95,117 @@ extension MarinerClient {
     func stageOriginalDownload(
         itemId: String,
         filename: String,
-        expectedBytes: Int? = nil
+        expectedBytes: Int? = nil,
+        policy: DownloadTransferPolicy = .standard
     ) async throws -> URL {
-        let tempURL = try await stageAuthenticatedFile(
-            endpoint: .originalDownload(itemId: itemId),
-            expectedBytes: expectedBytes
-        )
-        var moved = false
-        defer {
-            if !moved { Self.removeTemporaryDownloadFile(at: tempURL) }
-        }
+        let manager = FileManager.default
+        var folder: URL?
         do {
-            let destination = try Self.moveStagedOriginal(tempURL, filename: filename)
-            moved = true
-            return destination
+            let staging = try Self.makeOriginalStagingFolder(filename: filename)
+            folder = staging.folder
+            try await streamOriginalItem(
+                itemId: itemId,
+                to: staging.destination,
+                expectedBytes: expectedBytes,
+                policy: policy
+            )
+            try Self.validateOriginalFile(at: staging.destination, expectedBytes: expectedBytes)
+            return staging.destination
         } catch {
-            throw error as? MarinerError ?? MarinerError.invalidResponse
-        }
-    }
-
-    private func stageAuthenticatedFile(
-        endpoint: MarinerEndpoint,
-        expectedBytes: Int? = nil
-    ) async throws -> URL {
-        try Task.checkCancellation()
-        let request = try makeRequest(endpoint: endpoint)
-        let transfer = longLivedSession()
-        defer { transfer.finishTasksAndInvalidate() }
-        let tempURL: URL
-        let response: URLResponse
-        do {
-            (tempURL, response) = try await transfer.download(for: request)
-        } catch {
-            throw Self.transportError(error)
-        }
-        var accepted = false
-        defer { if !accepted { Self.removeTemporaryDownloadFile(at: tempURL) } }
-        try Task.checkCancellation()
-        guard let http = response as? HTTPURLResponse else { throw MarinerError.invalidResponse }
-        guard http.statusCode == 200 else {
-            let handle = try? FileHandle(forReadingFrom: tempURL)
-            defer { try? handle?.close() }
-            let body = try? handle?.read(upToCount: 64 * 1024)
-            throw Self.mapError(data: body ?? Data(), response: http, unauthorizedContext: .session)
-        }
-        let mime = http.mimeType?.lowercased() ?? ""
-        guard mime != "text/html", mime != "application/json" else {
+            if let folder { try? manager.removeItem(at: folder) }
+            if let failure = error as? MarinerError { throw failure }
+            if let failure = error as? DownloadTransferError { throw failure }
+            if error is CancellationError { throw error }
             throw MarinerError.invalidResponse
         }
-        let size = try tempURL.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
-        guard size > 0,
-              http.expectedContentLength < 0 || http.expectedContentLength == Int64(size),
-              expectedBytes.map({ $0 <= 0 || $0 == size }) ?? true
-        else { throw MarinerError.invalidResponse }
-        accepted = true
-        return tempURL
     }
 
-    private static func moveStagedOriginal(_ tempURL: URL, filename: String) throws -> URL {
+    /// Copies an already-saved original into a fresh protected staging folder
+    /// with a sanitized filename for the native share/save sheet. The source
+    /// stays untouched, so dismissing the sheet can only remove the temporary
+    /// copy and never the published offline file.
+    static func stageOriginalExport(
+        from source: URL,
+        filename: String,
+        expectedBytes: Int? = nil
+    ) throws -> URL {
         let manager = FileManager.default
+        guard source.isFileURL else { throw MarinerError.invalidResponse }
+        var folder: URL?
+        do {
+            try Task.checkCancellation()
+            let staging = try Self.makeOriginalStagingFolder(filename: filename)
+            folder = staging.folder
+            let sourceValues = try source.resourceValues(
+                forKeys: [.isRegularFileKey, .fileSizeKey]
+            )
+            guard sourceValues.isRegularFile == true,
+                  let sourceSize = sourceValues.fileSize,
+                  sourceSize > 0,
+                  expectedBytes.map({ $0 <= 0 || $0 == sourceSize }) ?? true
+            else { throw MarinerError.invalidResponse }
+            try manager.copyItem(at: source, to: staging.destination)
+            try Self.validateOriginalFile(
+                at: staging.destination,
+                expectedBytes: expectedBytes
+            )
+            try Task.checkCancellation()
+            return staging.destination
+        } catch {
+            if let folder { try? manager.removeItem(at: folder) }
+            if let failure = error as? MarinerError { throw failure }
+            if error is CancellationError { throw error }
+            throw MarinerError.invalidResponse
+        }
+    }
+
+    private static func makeOriginalStagingFolder(filename: String) throws -> (
+        folder: URL,
+        destination: URL
+    ) {
         let root = originalStagingRoot
         let folder = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        let destination = folder.appendingPathComponent(DownloadFileNaming.safeFilename(filename))
-        let expectedSize = try tempURL.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
-        do {
-            try manager.createDirectory(at: folder, withIntermediateDirectories: true)
-            try manager.moveItem(at: tempURL, to: destination)
-            let values = try destination.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
-            guard values.isRegularFile == true,
-                  values.fileSize == expectedSize,
-                  expectedSize > 0
-            else {
-                try? manager.removeItem(at: folder)
-                throw MarinerError.invalidResponse
-            }
-            OfflineDownloads.secureFile(destination)
-            return destination
-        } catch {
-            try? manager.removeItem(at: folder)
-            throw error is MarinerError ? error : MarinerError.invalidResponse
-        }
+        let destination = folder.appendingPathComponent(
+            DownloadFileNaming.safeFilename(filename)
+        )
+        try OfflineDownloads.prepare(root)
+        try OfflineDownloads.prepare(folder)
+        return (folder, destination)
+    }
+
+    private static func validateOriginalFile(at url: URL, expectedBytes: Int?) throws {
+        let values = try url.resourceValues(
+            forKeys: Set([URLResourceKey.fileSizeKey, URLResourceKey.isRegularFileKey])
+        )
+        guard values.isRegularFile == true,
+              let size = values.fileSize,
+              size > 0,
+              expectedBytes.map({ $0 <= 0 || $0 == size }) ?? true
+        else { throw MarinerError.invalidResponse }
+        try OfflineDownloads.protect(url)
+    }
+
+    private func streamDownloadEndpoint(
+        endpoint: MarinerEndpoint,
+        to destination: URL,
+        expectedBytes: Int?,
+        policy: DownloadTransferPolicy,
+        progress: (@Sendable (Int64, Int64?) -> Void)?
+    ) async throws {
+        try Task.checkCancellation()
+        var request = try makeRequest(endpoint: endpoint)
+        request.setValue("*/*", forHTTPHeaderField: "Accept")
+        let expected = expectedBytes.flatMap { $0 > 0 ? Int64($0) : nil }
+        _ = try await MarinerDownloadTransfer.perform(
+            request: request,
+            destination: destination,
+            configuration: session.configuration,
+            scope: scope,
+            expectedBytes: expected,
+            policy: policy,
+            progress: progress
+        )
+        OfflineDownloads.secureFile(destination)
     }
 
     private static var originalStagingRoot: URL {
@@ -121,10 +219,12 @@ extension MarinerClient {
         let manager = FileManager.default
         let root = originalStagingRoot.standardizedFileURL
         let file = url.standardizedFileURL
-        guard file.deletingLastPathComponent().deletingLastPathComponent().path == root.path else {
+        let folder = file.deletingLastPathComponent()
+        guard folder.deletingLastPathComponent().path == root.path,
+              UUID(uuidString: folder.lastPathComponent) != nil else {
             return
         }
-        try? manager.removeItem(at: file.deletingLastPathComponent())
+        try? manager.removeItem(at: folder)
     }
 
     static func removeTemporaryDownloadFile(at url: URL) {

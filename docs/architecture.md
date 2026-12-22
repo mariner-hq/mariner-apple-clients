@@ -360,13 +360,12 @@ or notarized release. It implements the full native development scope.
   `DownloadsStore` shared by the shell and player. Item detail opens the
   prepared-copy options sheet. HDR/10-bit is opt-in and requires advertised
   support, HDR or high-bit-depth source metadata and an HEVC or AV1 selection.
-  The Downloads destination separates server
-  preparation from device availability and offers save, offline play, cancel,
-  retry and confirmed delete. Local copies use the shared validated offline
-  repository, per-copy resume and sign-out cleanup; a failed local cleanup
-  surfaces a retry action on sign-in. Failed Mac download rows use localized
-  guidance instead of raw preparation diagnostics. iOS-style original-file share/save
-  staging is not part of the Mac surface.
+  The Downloads destination separates server preparation from device
+  availability and offers save, offline play, cancel, retry and confirmed
+  delete. Failed jobs show localized guidance. Local copies use the shared
+  validated offline repository, per-copy resume and sign-out cleanup; a
+  failed local cleanup surfaces a retry action on sign-in. iOS-style
+  original-file share/save staging is not part of the Mac surface.
 - **Watch parties.** Watch parties appear in full navigation only.
   `PartyDiscoveryStore` drives Home and item-detail entry points; the lobby uses
   the shared party store and SSE stream for join, ready, start, leave, presence
@@ -787,13 +786,20 @@ rejects late resume writes so a delayed player callback cannot recreate files.
 Files use backup exclusion and, on iOS, protection until first authentication. Expiry invalidates work; explicit sign-out also purges copies
 and offers retry if removal fails. UI callbacks identify the originating
 client so an earlier login cannot expire the current session. A pending
-Keychain deletion blocks stale restore. The download dialog stages the
-original source through the authenticated, server-scoped transfer session
-into a temporary UUID folder under a sanitized filename, validates size and
-content type, and presents the native share/save sheet before deleting the
-temporary copy; cancellation and failures remove partial files. Prepared-copy
-manager actions poll over REST while active, refresh on foreground and pull,
-preserve populated rows across refresh errors and require delete confirmation.
+Keychain deletion blocks stale restore. The download dialog saves originals
+into the same protected offline catalogue and keeps an explicit Export
+original file action alongside offline save. Export stages a sanitized
+temporary UUID copy under the shared staging root from an existing published
+original when present or through the authenticated, server-scoped streaming
+transfer otherwise, validates regular nonempty length-matched files, and
+presents the native share/save sheet. Dismissal or cancellation removes only
+the staging folder and never the published offline file. Saved copies are
+validated off-main with `OfflineMediaProbe` on demand before Play offline
+appears; validation is fenced by copy generation and cancellation, duplicate
+probes coalesce, transient errors can be retried, and unsupported originals
+remain saved for export with localized guidance. Prepared-copy manager
+actions poll over REST while active, refresh on foreground and pull, preserve
+populated rows across refresh errors and require delete confirmation.
 
 
 ## Localization

@@ -210,18 +210,17 @@ struct OfflineLifecycleTests {
         defer { try? FileManager.default.removeItem(at: root) }
         let item = try ready()
         let other = try ready(media: "m2", id: "d2")
-        let files = ["d1": try staged(), "d2": try staged()]
         let started = AsyncStream.makeStream(of: String.self)
         let resume = AsyncStream.makeStream(of: Void.self)
         let release = Task {
             for await _ in resume.stream { break }
         }
-        let store = DownloadsStore(directory: root, userID: "u1") { _, id in
-            started.continuation.yield(id)
+        let store = DownloadsStore(directory: root, userID: "u1", transfer: { _, item, destination, _ in
+            try Data("video".utf8).write(to: destination)
+            started.continuation.yield(item.id)
             await release.value
             #expect(Task.isCancelled)
-            return try #require(files[id])
-        }
+        })
         let client = MarinerClient(baseURL: try #require(URL(string: "https://example.test")))
         await store.restoreLocalCopies()
         try #require(store.errorMessage == nil)
@@ -244,9 +243,6 @@ struct OfflineLifecycleTests {
         #expect(store.items.isEmpty)
         #expect(store.localFiles.isEmpty)
         #expect(store.errorMessage == nil)
-        for file in files.values {
-            #expect(!FileManager.default.fileExists(atPath: file.path))
-        }
         #expect(!FileManager.default.fileExists(atPath: root.path))
     }
 
@@ -441,11 +437,9 @@ struct OfflineLifecycleTests {
         defer { try? FileManager.default.removeItem(at: root) }
         let old = try ready(media: "m1", id: "d1", title: "Old", bytes: 5, createdAt: 1_700_000_000)
         let new = try ready(media: "m1", id: "d2", title: "New", bytes: 9, createdAt: 1_700_000_100)
-        let store = DownloadsStore(directory: root, userID: "u1") { _, id in
-            let url = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-            try Data((id == "d1" ? "old!!" : "new-video").utf8).write(to: url)
-            return url
-        }
+        let store = DownloadsStore(directory: root, userID: "u1", transfer: { _, item, destination, _ in
+            try Data((item.id == "d1" ? "old!!" : "new-video").utf8).write(to: destination)
+        })
         let client = MarinerClient(baseURL: try #require(URL(string: "https://example.test")))
         await store.restoreLocalCopies()
         await store.save(old, client: client)
@@ -827,11 +821,9 @@ struct OfflineLifecycleTests {
         defer { try? FileManager.default.removeItem(at: root) }
         let old = try ready(media: "m1", id: "d1", title: "Old", bytes: 5, createdAt: 1_700_000_000)
         let new = try ready(media: "m1", id: "d2", title: "New", bytes: 9, createdAt: 1_700_000_100)
-        let store = DownloadsStore(directory: root, userID: "u1") { _, id in
-            let url = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-            try Data((id == "d1" ? "old!!" : "new-video").utf8).write(to: url)
-            return url
-        }
+        let store = DownloadsStore(directory: root, userID: "u1", transfer: { _, item, destination, _ in
+            try Data((item.id == "d1" ? "old!!" : "new-video").utf8).write(to: destination)
+        })
         let client = MarinerClient(baseURL: try #require(URL(string: "https://example.test")))
         await store.restoreLocalCopies()
         await store.save(old, client: client)
@@ -1023,11 +1015,9 @@ struct OfflineLifecycleTests {
         defer { try? FileManager.default.removeItem(at: root) }
         let old = try ready(media: "m1", id: "d1", title: "Old", bytes: 5)
         let client = MarinerClient(baseURL: try #require(URL(string: "https://example.test")))
-        let oldStore = DownloadsStore(directory: root, userID: "u1") { _, _ in
-            let url = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-            try Data("old!!".utf8).write(to: url)
-            return url
-        }
+        let oldStore = DownloadsStore(directory: root, userID: "u1", transfer: { _, _, destination, _ in
+            try Data("old!!".utf8).write(to: destination)
+        })
         await oldStore.restoreLocalCopies()
         await oldStore.save(old, client: client)
         let oldCopy = try #require(oldStore.localPlaybackCopy(for: "m1", downloadID: "d1"))
@@ -1037,11 +1027,9 @@ struct OfflineLifecycleTests {
         #expect(oldStore.localResume(for: oldCopy) == nil)
 
         let resaved = try ready(media: "m1", id: "d1", title: "Resaved", bytes: 9)
-        let newStore = DownloadsStore(directory: root, userID: "u1") { _, _ in
-            let url = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-            try Data("new-video".utf8).write(to: url)
-            return url
-        }
+        let newStore = DownloadsStore(directory: root, userID: "u1", transfer: { _, _, destination, _ in
+            try Data("new-video".utf8).write(to: destination)
+        })
         await newStore.restoreLocalCopies()
         await newStore.save(resaved, client: client)
         let newCopy = try #require(newStore.localPlaybackCopy(for: "m1", downloadID: "d1"))
@@ -1144,20 +1132,18 @@ struct OfflineLifecycleTests {
         let server = try #require(URL(string: "https://example.test"))
         let u1 = DownloadsStore(
             directory: OfflineDownloads.accountPath(serverURL: server, userID: "u1", in: root),
-            userID: "u1"
-        ) { _, _ in
-            let url = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-            try Data("video".utf8).write(to: url)
-            return url
-        }
+            userID: "u1",
+            transfer: { _, _, destination, _ in
+                try Data("video".utf8).write(to: destination)
+            }
+        )
         let u2 = DownloadsStore(
             directory: OfflineDownloads.accountPath(serverURL: server, userID: "u2", in: root),
-            userID: "u2"
-        ) { _, _ in
-            let url = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-            try Data("video".utf8).write(to: url)
-            return url
-        }
+            userID: "u2",
+            transfer: { _, _, destination, _ in
+                try Data("video".utf8).write(to: destination)
+            }
+        )
         let client = MarinerClient(baseURL: server)
         let item1 = try ready(media: "m1", id: "d1", title: "One")
         let decoder = JSONDecoder()
@@ -1482,6 +1468,55 @@ struct DownloadDialogStoreTests {
         #expect(!store.isLoading)
         #expect(!store.isLoadingTracks)
         #expect(DownloadMode.recommended(for: store.technicalInfo) == .copy)
+    }
+
+    @Test("fallback item title loads only when requested and never blocks options")
+    func fallbackTitle() async throws {
+        let log = RequestLog()
+        let stub = StubSession { [optionsJSON, tracksJSON, technicalJSON] request in
+            log.append(request)
+            switch request.url?.path ?? "" {
+            case "/api/v1/items/m1/download/options": return .init(json: optionsJSON)
+            case "/api/v1/items/m1/subtitles": return .init(json: tracksJSON)
+            case "/api/v1/items/m1/technical-info": return .init(json: technicalJSON)
+            case "/api/v1/items/m1":
+                return .init(json: #"{"id":"m1","library_id":"lib","title":"Arrival","favorited":false}"#)
+            default:
+                return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+            }
+        }
+        defer { stub.invalidate() }
+        let client = MarinerClient(baseURL: baseURL, token: "t", session: stub.session)
+        let store = DownloadOptionsStore()
+        await store.load(itemId: "m1", client: client, includeTitle: true)
+        #expect(store.options != nil)
+        #expect(store.itemTitle == "Arrival")
+        #expect(store.errorMessage == nil)
+        let itemRequests = log.requests.filter { $0.url?.path == "/api/v1/items/m1" }.count
+        #expect(itemRequests == 1)
+
+        let passive = DownloadOptionsStore()
+        await passive.load(itemId: "m1", client: client)
+        #expect(passive.itemTitle == nil)
+        let afterPassive = log.requests.filter { $0.url?.path == "/api/v1/items/m1" }.count
+        #expect(afterPassive == 1)
+
+        let missing = StubSession { [optionsJSON, tracksJSON, technicalJSON] request in
+            switch request.url?.path ?? "" {
+            case "/api/v1/items/m1/download/options": return .init(json: optionsJSON)
+            case "/api/v1/items/m1/subtitles": return .init(json: tracksJSON)
+            case "/api/v1/items/m1/technical-info": return .init(json: technicalJSON)
+            default:
+                return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+            }
+        }
+        defer { missing.invalidate() }
+        let missingClient = MarinerClient(baseURL: baseURL, token: "t", session: missing.session)
+        let degraded = DownloadOptionsStore()
+        await degraded.load(itemId: "m1", client: missingClient, includeTitle: true)
+        #expect(degraded.options != nil)
+        #expect(degraded.itemTitle == nil)
+        #expect(degraded.errorMessage == nil)
     }
 
     @Test("supplemental track failure keeps loaded options and surfaces its message")

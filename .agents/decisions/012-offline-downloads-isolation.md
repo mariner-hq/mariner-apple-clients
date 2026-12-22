@@ -62,6 +62,9 @@ enforced_by:
   shell-owned `PlayerSession` so the mini-player keeps one session alive;
   offline copy lookup now lives in `PlayerSession` and the guard accepts
   either player owner while still requiring the session `DownloadsStore`.
+- 2026-12-22 -- Saved copies require off-main playability validation for the
+  current copy generation before offline playback is offered; original export
+  stages a temporary copy and never deletes the published file.
 
 ## Consequences
 

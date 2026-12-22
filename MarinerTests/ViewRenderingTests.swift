@@ -1,4 +1,5 @@
 import CoreText
+import Foundation
 import MarinerKit
 import SwiftUI
 import Testing
@@ -694,5 +695,77 @@ struct ResponsiveAuthRenderingTests {
         #expect(tourSnapshot.pixelSize == size)
         #expect(loginSnapshot.hasVisibleContent)
         #expect(tourSnapshot.hasVisibleContent)
+    }
+}
+
+@Suite("Account sign-out confirmation")
+@MainActor
+struct AccountSignOutConfirmationTests {
+    @Test("sign-out requires an explicit confirmation from the requesting client")
+    func clientFencedConfirmation() throws {
+        let url = try #require(URL(string: "http://mariner.test:7797"))
+        let active = MarinerClient(baseURL: url, token: "active")
+        let replacement = MarinerClient(baseURL: url, token: "replacement")
+        var confirmation = AccountSignOutConfirmation()
+        #expect(!confirmation.isPresented)
+        let unrequestedConfirm = confirmation.confirm(for: active)
+        #expect(!unrequestedConfirm)
+
+        confirmation.request(for: active)
+        #expect(confirmation.isPresented)
+        let replacementConfirm = confirmation.confirm(for: replacement)
+        #expect(!replacementConfirm)
+        #expect(!confirmation.isPresented)
+        let afterMismatchConfirm = confirmation.confirm(for: active)
+        #expect(!afterMismatchConfirm)
+
+        confirmation.request(for: active)
+        confirmation.cancel()
+        #expect(!confirmation.isPresented)
+        let cancelledConfirm = confirmation.confirm(for: active)
+        #expect(!cancelledConfirm)
+
+        confirmation.request(for: active)
+        let confirmed = confirmation.confirm(for: active)
+        #expect(confirmed)
+        #expect(!confirmation.isPresented)
+        let repeatedConfirm = confirmation.confirm(for: active)
+        #expect(!repeatedConfirm)
+    }
+
+    @Test("sign-out copy explains local download removal on this device in six locales")
+    func localizedSignOutCopy() {
+        let english = AppStrings.forLocale(.en)
+        #expect(english.account.signOutConfirmDeviceMessage.contains("device"))
+        #expect(!english.account.signOutConfirmDeviceMessage.contains("Mac"))
+        #expect(english.account.signOutConfirmMessage.contains("Mac"))
+        for locale in AppLocale.allCases {
+            let strings = AppStrings.forLocale(locale)
+            #expect(
+                !strings.account.signOutConfirmTitle
+                    .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                "\(locale.rawValue)"
+            )
+            #expect(
+                !strings.account.signOutConfirmDeviceMessage
+                    .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                "\(locale.rawValue)"
+            )
+            #expect(
+                !strings.account.signOutConfirmAction
+                    .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                "\(locale.rawValue)"
+            )
+            #expect(
+                !strings.collections.cancel
+                    .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                "\(locale.rawValue)"
+            )
+            #expect(
+                strings.account.signOutConfirmDeviceMessage
+                    .localizedCaseInsensitiveContains(strings.downloads.title),
+                "\(locale.rawValue)"
+            )
+        }
     }
 }

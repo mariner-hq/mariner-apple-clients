@@ -13,9 +13,20 @@ final class SessionDownloads {
         self.defaults = defaults
     }
 
+    /// iOS starts device saves only from an explicit tap, so a ready copy on
+    /// the server never triggers an unrequested automatic transfer. macOS
+    /// keeps its existing automatic ready-copy behavior.
+    private static var automaticallySavesReadyCopies: Bool {
+        #if os(iOS)
+        false
+        #else
+        true
+        #endif
+    }
+
     func open(_ session: SessionStore.Session) -> DownloadsStore {
         func makeStore() -> DownloadsStore {
-            DownloadsStore(serverURL: session.serverURL, userID: session.user.id, base: root)
+            DownloadsStore(serverURL: session.serverURL, userID: session.user.id, base: root, automaticallySavesReadyCopies: Self.automaticallySavesReadyCopies)
         }
         let downloads = makeStore()
         guard defaults.string(forKey: key(downloads)) != nil else { return downloads }

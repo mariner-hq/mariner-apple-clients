@@ -11,6 +11,9 @@ public final class DownloadOptionsStore {
     public private(set) var options: DownloadOptions?
     public private(set) var tracks: [SubtitleTrack] = []
     public private(set) var technicalInfo: TechnicalInfo?
+    /// Fallback display title when the presenting view could not supply one.
+    /// Read-only metadata from the item endpoint; absent on older failures.
+    public private(set) var itemTitle: String?
     public private(set) var tracksErrorMessage: String?
     public private(set) var isLoadingTracks = false
     public private(set) var originalFileURL: URL?
@@ -28,12 +31,17 @@ public final class DownloadOptionsStore {
 
     public init() {}
 
-    public func load(itemId: String, client: MarinerClient) async {
+    public func load(
+        itemId: String,
+        client: MarinerClient,
+        includeTitle: Bool = false
+    ) async {
         guard !loadState.isLoading else { return }
         loadState.beginLoad()
         let token = UUID()
         loadToken = token
         tracksErrorMessage = nil
+        itemTitle = nil
         isLoadingTracks = true
         defer {
             if loadToken == token { isLoadingTracks = false }
@@ -48,12 +56,23 @@ public final class DownloadOptionsStore {
         async let technicalOutcome = StoreOperation.cancellable {
             try await client.technicalInfo(itemId: itemId)
         }
+        let titleTask: Task<StoreOutcome<MediaItem>?, Never>? = includeTitle
+            ? Task {
+                await StoreOperation.cancellable {
+                    try await client.item(id: itemId)
+                }
+            }
+            : nil
         let (optionsResult, tracksResult, technicalResult) =
             await (optionsOutcome, tracksOutcome, technicalOutcome)
+        let titleResult = await titleTask?.value
 
         guard loadToken == token else { return }
         loadState.finishLoad()
         isLoadingTracks = false
+        if let titleResult, case let .success(media) = titleResult {
+            itemTitle = media.displayTitle
+        }
 
         if let optionsResult {
             if let value = optionsResult.applyPrimary(to: &loadState) {
@@ -84,11 +103,55 @@ public final class DownloadOptionsStore {
 
     /// Stages the original source file in a protected temporary folder with a
     /// sanitized filename. The view presents the returned URL in the native
-    /// share/save sheet and calls `discardOriginal()` when finished.
+    /// share/save sheet and calls `discardOriginal()` when finished. When the
+    /// caller already has a published offline original, that file is copied
+    /// instead of downloading the source again.
     public func prepareOriginal(
         itemId: String,
         original: DownloadOriginal,
-        client: MarinerClient
+        client: MarinerClient,
+        savedFileURL: URL? = nil
+    ) {
+        let expectedBytes = original.sizeBytes > 0 ? original.sizeBytes : nil
+        beginOriginalStaging { [savedFileURL] in
+            if let savedFileURL {
+                return try await Self.stageSavedCopy(
+                    at: savedFileURL,
+                    filename: original.filename,
+                    expectedBytes: expectedBytes
+                )
+            }
+            return try await Self.stageOriginal(
+                itemId: itemId,
+                original: original,
+                client: client
+            )
+        }
+    }
+
+    /// Stages a temporary export copy of an offline original already on this
+    /// device without any network request. Dismissing the sheet removes only
+    /// this copy.
+    public func prepareExport(
+        from fileURL: URL,
+        filename: String,
+        expectedBytes: Int? = nil
+    ) {
+        beginOriginalStaging {
+            try await Self.stageSavedCopy(
+                at: fileURL,
+                filename: filename,
+                expectedBytes: expectedBytes
+            )
+        }
+    }
+
+    public func clearOriginalError() {
+        originalErrorMessage = nil
+    }
+
+    private func beginOriginalStaging(
+        _ operation: @escaping @Sendable () async throws -> URL
     ) {
         guard !isDownloadingOriginal else { return }
         if let previous = originalFileURL {
@@ -102,11 +165,7 @@ public final class DownloadOptionsStore {
         originalTask?.cancel()
         originalTask = Task { [weak self] in
             do {
-                let url = try await Self.stageOriginal(
-                    itemId: itemId,
-                    original: original,
-                    client: client
-                )
+                let url = try await operation()
                 guard !Task.isCancelled,
                       let self,
                       self.originalToken == token
@@ -126,6 +185,8 @@ public final class DownloadOptionsStore {
                     if failure.isUnauthorized {
                         self.loadState.recordExpiry()
                     }
+                    self.originalErrorMessage = failure.localizedDescription
+                } else if let failure = error as? DownloadTransferError {
                     self.originalErrorMessage = failure.localizedDescription
                 } else {
                     self.originalErrorMessage = AppLanguage.strings.downloads.originalFailed
@@ -157,6 +218,31 @@ public final class DownloadOptionsStore {
             filename: original.filename,
             expectedBytes: original.sizeBytes > 0 ? original.sizeBytes : nil
         )
+    }
+
+    private nonisolated static func stageSavedCopy(
+        at source: URL,
+        filename: String,
+        expectedBytes: Int?
+    ) async throws -> URL {
+        let task = Task.detached(priority: .userInitiated) {
+            try Task.checkCancellation()
+            let url = try MarinerClient.stageOriginalExport(
+                from: source,
+                filename: filename,
+                expectedBytes: expectedBytes
+            )
+            if Task.isCancelled {
+                removeStaged(url)
+                throw CancellationError()
+            }
+            return url
+        }
+        return try await withTaskCancellationHandler {
+            try await task.value
+        } onCancel: {
+            task.cancel()
+        }
     }
 
     private nonisolated static func removeStaged(_ url: URL) {

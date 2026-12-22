@@ -14,6 +14,19 @@ public struct DownloadProgress: Codable, Sendable, Hashable {
         self.rate = rate
         self.total = total
     }
+
+    /// Real server preparation progress when the server reported either a
+    /// bounded percentage or a positive total. Unknown or invalid values stay
+    /// nil so the UI shows an honest indeterminate status instead.
+    public var fraction: Double? {
+        if let percent, percent.isFinite {
+            return min(1, max(0, percent / 100))
+        }
+        if let total, total > 0, done >= 0 {
+            return min(1, max(0, Double(done) / Double(total)))
+        }
+        return nil
+    }
 }
 
 public struct DownloadItem: Codable, Sendable, Hashable, Identifiable {
@@ -43,6 +56,16 @@ public struct DownloadItem: Codable, Sendable, Hashable, Identifiable {
     /// Dynamic range delivered by the server (`sdr`, `sdr_tone_mapped`,
     /// `hdr10`, `hlg`, `sdr10`). Optional for the same compatibility reason.
     public let deliveredMode: String?
+
+    /// Local-only marker for an unmodified original copy the server does not
+    /// track. The marker rides on existing persistence fields (`tier_name`
+    /// and a non-UUID `job_id`) so the server DTO gains no invented property.
+    static let originalTierName = "original"
+    static let originalJobMarker = "local-original"
+
+    public var isOriginalLocalCopy: Bool {
+        tierName == Self.originalTierName && jobId == Self.originalJobMarker
+    }
 
     public var isActive: Bool {
         status == "queued" || status == "waiting" || status == "preparing"
@@ -99,6 +122,69 @@ public struct DownloadItem: Codable, Sendable, Hashable, Identifiable {
     public var readyExpiryDate: Date? {
         guard isReady, let expiresAt else { return nil }
         return Date(timeIntervalSince1970: TimeInterval(expiresAt))
+    }
+
+    /// Stable local download id for the unmodified original of one media
+    /// item. A repeat save replaces the same indexed local record instead of
+    /// creating a duplicate catalogue entry.
+    public static func originalID(for itemId: String) -> String {
+        "original-\(itemId)"
+    }
+
+    /// Builds the local-only catalogue record for a saved original file. The
+    /// caller streams and validates the bytes before repository publication;
+    /// this describes the expected metadata and extension.
+    public static func localOriginal(
+        itemId: String,
+        title: String,
+        original: DownloadOriginal,
+        userID: String,
+        createdAt: Date = Date()
+    ) -> DownloadItem? {
+        guard !itemId.isEmpty else { return nil }
+        let rawContainer = original.container?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "."))
+            .lowercased() ?? ""
+        let filenameExtension = (original.filename as NSString)
+            .pathExtension.lowercased()
+        let container: String
+        if isMediaExtension(rawContainer) {
+            container = rawContainer
+        } else if isMediaExtension(filenameExtension) {
+            container = filenameExtension
+        } else {
+            container = "mp4"
+        }
+        let timestamp = Int(createdAt.timeIntervalSince1970)
+        let size = original.sizeBytes > 0 ? original.sizeBytes : nil
+        let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        return DownloadItem(
+            id: originalID(for: itemId),
+            userId: userID,
+            mediaItemId: itemId,
+            title: trimmedTitle.isEmpty
+                ? (original.filename.trimmedNonEmpty ?? "download")
+                : trimmedTitle,
+            status: "ready",
+            tierName: Self.originalTierName,
+            container: container,
+            videoCodec: original.videoCodec?.trimmedNonEmpty ?? "",
+            audioCodec: original.audioCodec?.trimmedNonEmpty ?? "",
+            estimatedBytes: size ?? 0,
+            createdAt: timestamp,
+            deviceLabel: nil,
+            error: nil,
+            expiresAt: nil,
+            fileSize: size,
+            jobId: Self.originalJobMarker,
+            progress: nil,
+            readyAt: timestamp,
+            subtitleTrackId: nil,
+            waitingReason: nil,
+            hdr: nil,
+            deliveredMode: nil
+        )
     }
 }
 

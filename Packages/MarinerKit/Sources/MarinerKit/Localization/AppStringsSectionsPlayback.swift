@@ -64,6 +64,41 @@ extension AppStrings {
         public let downloadsFailed: String
         public let deleteFailed: String
         public let hdrHint: String
+        public let serverStageLabel: String
+        public let deviceStageLabel: String
+        public let serverQueued: String
+        public let serverPreparing: String
+        public let serverReady: String
+        public let serverFailed: String
+        public let serverCancelled: String
+        public let serverFailedFallback: String
+        public let savedOnDevice: String
+        public let notOnDevice: String
+        public let savingToDevice: String
+        public let saveToDevice: String
+        public let saveCancelled: String
+        public let transferFailed: String
+        public let transferStalled: String
+        public let cancelSave: String
+        public let retrySave: String
+        public let cancelPreparation: String
+        public let serverProgressLabel: String
+        public let localProgressLabel: String
+        public let bytesProgressFormat: String
+        public let bytesReceivedFormat: String
+        public let findInDownloads: String
+        public let originalSaved: String
+        public let savingOriginal: String
+        public let deleteOriginalBody: String
+        public let summaryFormat: String
+        public let exportOriginal: String
+        public let exportOriginalNote: String
+        public let checkingPlayback: String
+        public let playbackUnsupported: String
+        public let originalUnsupportedGuidance: String
+        public let copyUnsupportedGuidance: String
+        public let playbackCheckFailed: String
+        public let retryPlaybackCheck: String
     }
 
     public struct Preferences: Sendable {
@@ -200,6 +235,7 @@ extension AppStrings {
         public let signOut: String
         public let signOutConfirmTitle: String
         public let signOutConfirmMessage: String
+        public let signOutConfirmDeviceMessage: String
         public let signOutConfirmAction: String
         public let versionFormat: String
         public let appearance: String

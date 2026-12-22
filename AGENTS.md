@@ -233,7 +233,7 @@ against `HEAD` (including staged/untracked) and runs the applicable gates;
 - `guards` -- ADR format/index/enforcement checks + all static guards (always runs)
 - `kit-test` -- `Packages/MarinerKit` Swift Testing suite, full output kept in the outer log and a nonzero passing summary required (kit changes)
 - `ios-build` -- iOS simulator build, warnings treated as failures (app/project changes)
-- `ios-test` -- `MarinerTests` on an available iPhone simulator, warnings treated as failures, `** TEST SUCCEEDED **` and a nonzero Swift Testing summary required (app/project changes)
+- `ios-test` -- `MarinerTests` on a fresh disposable iPhone simulator, warnings treated as failures, `** TEST SUCCEEDED **` and a nonzero Swift Testing summary required (app/project changes)
 - `ui-test` -- native UI flows and audits via `bash scripts/verify/ui-test.sh`.
   The playback journey generates its own H.264 test pattern with AVFoundation
   on macOS 26+ (`scripts/verify/PlaybackFixture.swift`).

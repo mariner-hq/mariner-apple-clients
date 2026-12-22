@@ -21,6 +21,7 @@ struct AccountView: View {
     @State private var pin = ""
     @State private var showAvatarPicker = false
     @State private var showTourReplay = false
+    @State private var signOutConfirmation = AccountSignOutConfirmation()
 
     private var user: User { session.user }
 
@@ -93,26 +94,7 @@ struct AccountView: View {
                         store.handleUnauthorized(for: session.client)
                     }
 
-                    Button(role: .destructive) {
-                        store.signOut(for: session.client)
-                    } label: {
-                        HStack(spacing: 8) {
-                            Image(systemName: "rectangle.portrait.and.arrow.right")
-                            Text(strings.account.signOut)
-                        }
-                        .font(MarinerTypography.bodySemibold)
-                        .foregroundStyle(MarinerPalette.error)
-                        .frame(maxWidth: .infinity, minHeight: 50)
-                        .background(
-                            RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
-                                .fill(MarinerPalette.error.opacity(0.1))
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
-                                .stroke(MarinerPalette.error.opacity(0.35), lineWidth: 1)
-                        )
-                    }
-                    .buttonStyle(.plain)
+                    signOutButton
 
                     Text(strings.version(appVersion))
                         .font(.caption)
@@ -166,6 +148,54 @@ struct AccountView: View {
 
     private var appVersion: String {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0"
+    }
+
+    private var signOutButton: some View {
+        Button(role: .destructive) {
+            signOutConfirmation.request(for: session.client)
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "rectangle.portrait.and.arrow.right")
+                Text(strings.account.signOut)
+            }
+            .font(MarinerTypography.bodySemibold)
+            .foregroundStyle(MarinerPalette.error)
+            .frame(maxWidth: .infinity, minHeight: 50)
+            .background(
+                RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
+                    .fill(MarinerPalette.error.opacity(0.1))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
+                    .stroke(MarinerPalette.error.opacity(0.35), lineWidth: 1)
+            )
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(strings.account.signOut)
+        .confirmationDialog(
+            strings.account.signOutConfirmTitle,
+            isPresented: Binding(
+                get: { signOutConfirmation.isPresented },
+                set: { presented in
+                    if !presented {
+                        signOutConfirmation.cancel()
+                    }
+                }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button(strings.account.signOutConfirmAction, role: .destructive) {
+                guard signOutConfirmation.confirm(for: session.client),
+                      store.isCurrent(session.client)
+                else { return }
+                store.signOut(for: session.client)
+            }
+            Button(strings.collections.cancel, role: .cancel) {
+                signOutConfirmation.cancel()
+            }
+        } message: {
+            Text(strings.account.signOutConfirmDeviceMessage)
+        }
     }
 
     private var helpRow: some View {
@@ -488,4 +518,33 @@ struct AccountView: View {
         }
     }
 
+}
+
+/// Explicit sign-out always starts from a confirmation state bound to the
+/// client that requested it, independent of whether local downloads have been
+/// loaded or restored yet.
+struct AccountSignOutConfirmation: Equatable, Sendable {
+    private(set) var isPresented = false
+    private var pendingClientID: UUID?
+
+    mutating func request(for client: MarinerClient) {
+        pendingClientID = client.cacheNamespace
+        isPresented = true
+    }
+
+    mutating func cancel() {
+        isPresented = false
+        pendingClientID = nil
+    }
+
+    /// Returns true once for an explicit confirmation from the requesting
+    /// client; dismissal, cancellation or a replacement client cannot sign out.
+    mutating func confirm(for client: MarinerClient) -> Bool {
+        guard isPresented, pendingClientID == client.cacheNamespace else {
+            cancel()
+            return false
+        }
+        cancel()
+        return true
+    }
 }

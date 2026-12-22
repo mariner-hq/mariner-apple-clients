@@ -7,19 +7,25 @@ derived="$ROOT/.build/DerivedDataTests"
 log="$LOGS/ios-test-xcodebuild.log"
 mkdir -p "$LOGS"
 
-simulator_id="$(xcrun simctl list devices available -j | python3 -c '
+target="$(xcrun simctl list runtimes -j | python3 -c '
 import json, sys
-data = json.load(sys.stdin)
-for runtime, devices in data.get("devices", {}).items():
-    for device in devices:
-        if device.get("isAvailable") and "iPhone" in device.get("name", ""):
-            print(device["udid"])
-            raise SystemExit(0)
-raise SystemExit(1)
+runtimes = sorted(
+    (r for r in json.load(sys.stdin)["runtimes"] if r["isAvailable"] and r["name"].startswith("iOS ")),
+    key=lambda r: tuple(map(int, r["version"].split("."))), reverse=True
+)
+for runtime in runtimes:
+    for device in runtime["supportedDeviceTypes"]:
+        if device["productFamily"] == "iPhone":
+            print(device["identifier"], runtime["identifier"])
+            sys.exit(0)
+sys.exit(1)
 ')" || {
   echo "ERROR: no available iPhone simulator found" >&2
   exit 1
 }
+read -r device_type runtime_id <<< "$target"
+simulator_id="$(xcrun simctl create 'Mariner Unit Tests' "$device_type" "$runtime_id")"
+trap 'xcrun simctl delete "$simulator_id"' EXIT
 
 if ! xcodebuild \
   -project Mariner.xcodeproj \

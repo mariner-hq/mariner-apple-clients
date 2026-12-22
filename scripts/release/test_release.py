@@ -230,7 +230,15 @@ exit "${FIXTURE_STATUS:-0}"
 """)
         self.write_tool("xcrun", """#!/bin/sh
 if [ "$1" = "simctl" ] && [ "$2" = "list" ]; then
-  printf '%s\\n' '{"devices":{"com.apple.CoreSimulator.SimRuntime.iOS-27-3":[{"isAvailable":true,"name":"iPhone 17","udid":"FIXTURE-SIM"}]}}'
+  printf '%s\\n' '{"runtimes":[{"name":"iOS 27.3","version":"27.3","identifier":"runtime","isAvailable":true,"supportedDeviceTypes":[{"productFamily":"iPhone","identifier":"phone"}]}]}'
+  exit 0
+fi
+if [ "$2" = "create" ] && [ "$4" = "phone" ] && [ "$5" = "runtime" ]; then
+  echo FIXTURE-SIM
+  exit 0
+fi
+if [ "$2" = "delete" ] && [ "$3" = "FIXTURE-SIM" ]; then
+  echo deleted >> "$FIXTURE_LOG.cleanup"
   exit 0
 fi
 exit 1
@@ -301,6 +309,8 @@ exit 1
         )) + "\n"
         result = self.run_gate("ios-test.sh", failed)
         self.assertNotEqual(result.returncode, 0)
+        cleanup = Path(self.temp.name) / "fixture.log.cleanup"
+        self.assertEqual(cleanup.read_text().splitlines(), ["deleted"] * 4)
 
 
 if __name__ == "__main__":

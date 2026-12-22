@@ -8,6 +8,14 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- iOS downloads restore explicit original export through the native share
+  sheet alongside offline save, stage export copies from any already-saved
+  original without a second network download, keep unsupported originals
+  saved with localized export and playable-copy guidance, and validate local
+  playability off-main with coalescing, retry and generation/cancellation
+  fencing before offering Play offline. The Downloads manager uses one page
+  title, drops repeated original metadata, and keeps server and device stages
+  distinct.
 - iOS and macOS gained an in-app mini-player for continuous solo playback
   while browsing. A shell-owned session preserves one model, AVPlayer, Now
   Playing integration and PiP controller across full/minimized transitions;
@@ -95,6 +103,9 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   manual or future work.
 
 ### Fixed
+
+- iPhone and iPad now ask before signing out and removing the current account's
+  local downloads. Cancelling preserves both the session and saved copies.
 
 - When Home fails to load, iPhone, iPad and Mac viewers with playable local
   copies can open Downloads directly or retry Home.

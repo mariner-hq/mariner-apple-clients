@@ -114,6 +114,7 @@ actor OfflineRepository {
     private static let recordStagingName = "new-record"
     private static let titleStagingName = "new-title"
     private static let backupPrefix = "backup-"
+    private static let stagingDirectoryName = ".staging"
 
     init(directory: URL, legacy: URL? = nil, userID: String? = nil) {
         self.directory = directory
@@ -123,6 +124,10 @@ actor OfflineRepository {
 
     private var trash: URL {
         directory.deletingLastPathComponent().appendingPathComponent(".purge-" + directory.lastPathComponent)
+    }
+
+    private var stagingDirectory: URL {
+        directory.appendingPathComponent(Self.stagingDirectoryName, isDirectory: true)
     }
 
     private func children(_ url: URL) throws -> [URL] {
@@ -157,6 +162,33 @@ actor OfflineRepository {
 
     func close() { closed = true }
 
+    /// Allocates one protected, backup-excluded staging file inside the
+    /// account root. A download streams into this path before validation and
+    /// atomic catalogue publication through `commit`.
+    func makeStagingFile() throws -> URL {
+        try prepare()
+        try Disk.prepare(stagingDirectory)
+        let file = stagingDirectory.appendingPathComponent(UUID().uuidString + ".part")
+        guard manager.createFile(atPath: file.path, contents: nil) else {
+            throw MarinerError.invalidResponse
+        }
+        do {
+            try Disk.protect(file)
+            return file
+        } catch {
+            try? manager.removeItem(at: file)
+            throw MarinerError.invalidResponse
+        }
+    }
+
+    /// Removes only a partial file owned by the account staging directory,
+    /// even after the repository has been closed or invalidated.
+    func discardStagingFile(_ url: URL) {
+        let folder = url.deletingLastPathComponent().standardizedFileURL
+        guard folder.path == stagingDirectory.standardizedFileURL.path else { return }
+        try? manager.removeItem(at: url)
+    }
+
     func purge() -> Bool {
         closed = true
         generations.removeAll()
@@ -182,6 +214,9 @@ actor OfflineRepository {
     func restore() throws -> [OfflineCopy] {
         try prepare()
         generations.removeAll()
+        if try Disk.exists(stagingDirectory) {
+            try Disk.remove(stagingDirectory)
+        }
         var copies: [OfflineCopy] = []
         for folder in try children(directory) where Disk.isDirectory(folder) {
             try Task.checkCancellation()

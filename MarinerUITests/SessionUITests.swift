@@ -2,6 +2,7 @@ import XCTest
 
 @MainActor
 final class SessionUITests: XCTestCase {
+    private let rejectedRequest = "The server couldn't accept those details. Check them and try again."
     func testViewerSession() throws {
         continueAfterFailure = false
         let env = ProcessInfo.processInfo.environment
@@ -130,6 +131,20 @@ final class SessionUITests: XCTestCase {
         reveal(signOut, in: app, maxSwipes: 10)
         XCTAssertTrue(signOut.isHittable)
         signOut.tap()
+        let arabicConfirmTitle = text(containing: "تسجيل الخروج من هذا الحساب؟", in: app)
+        requireElement(arabicConfirmTitle)
+        requireElement(text(containing: "على هذا الجهاز", in: app))
+        requireElement(text(containing: "حتى إذا لم يتم تحميلها بعد", in: app))
+        requireElement(text(containing: "لن تتأثر مكتبتك على الخادم أو الحسابات الأخرى", in: app))
+        requireConfirmationButton("تسجيل الخروج وإزالة التنزيلات", in: app)
+        cancelConfirmation("إلغاء", in: app)
+        XCTAssertTrue(arabicConfirmTitle.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Restored Viewer"].exists)
+        XCTAssertFalse(app.buttons["اتصال"].exists)
+        reveal(signOut, in: app, maxSwipes: 10)
+        signOut.tap()
+        requireElement(arabicConfirmTitle)
+        tapConfirmation("تسجيل الخروج وإزالة التنزيلات", in: app)
         requireElement(app.buttons["اتصال"])
         app.terminate()
         app.launchArguments = [
@@ -179,7 +194,7 @@ final class SessionUITests: XCTestCase {
         requireElement(dune)
         dune.tap()
         requireElement(app.staticTexts["Could not load this title"])
-        requireElement(app.staticTexts["Title details are temporarily unavailable"])
+        requireElement(app.staticTexts[rejectedRequest])
         capture("Title Error")
         let retry = app.buttons["Try again"]
         requireElement(retry)
@@ -216,7 +231,8 @@ final class SessionUITests: XCTestCase {
         rotate(app, to: .landscapeLeft)
         XCTAssertEqual(fields.server.value as? String, context.address)
         XCTAssertEqual(fields.username.value as? String, "rotator")
-        XCTAssertTrue(fields.password.isHittable)
+        // The keyboard can finish rotating after the window reaches landscape.
+        XCTAssertTrue(fields.password.wait(for: \.isHittable, toEqual: true, timeout: 5))
         XCTAssertTrue(app.keyboards.firstMatch.exists)
         capture("Sign In Landscape")
 
@@ -318,7 +334,7 @@ final class SessionUITests: XCTestCase {
         let loadMore = app.buttons["Load more"]
         reveal(loadMore, in: app, maxSwipes: 30)
         loadMore.tap()
-        requireElement(app.staticTexts["Activity page unavailable"])
+        requireElement(app.staticTexts[rejectedRequest])
         requireElement(app.buttons["Try again"])
         XCTAssertFalse(app.buttons["Load more"].exists)
         requireElement(text(containing: "Library Scan 50", in: app))
@@ -326,7 +342,7 @@ final class SessionUITests: XCTestCase {
 
         app.buttons["Try again"].tap()
         requireElement(text(containing: "Playback Last Beacon", in: app))
-        XCTAssertFalse(app.staticTexts["Activity page unavailable"].exists)
+        XCTAssertFalse(app.staticTexts[rejectedRequest].exists)
         XCTAssertFalse(app.buttons["Try again"].exists)
         XCTAssertFalse(app.buttons["Load more"].exists)
         requireElement(text(containing: "Library Scan 50", in: app))
@@ -750,7 +766,7 @@ final class SessionUITests: XCTestCase {
         let addWeekend = app.buttons["Add Weekend"]
         requireElement(addWeekend)
         addWeekend.tap()
-        requireElement(text(containing: "Could not add this item", in: app))
+        requireElement(text(containing: rejectedRequest, in: app))
         requireElement(app.buttons["Add Weekend"])
         capture("Add To Collection Error")
         app.buttons["Add Weekend"].tap()
@@ -925,40 +941,112 @@ final class SessionUITests: XCTestCase {
         let downloads = app.buttons["Downloads"]
         reveal(downloads, in: app)
         downloads.tap()
-        requireElement(app.buttons["Cancel, Arrival"])
-        requireElement(text(containing: "Downloads refresh unavailable", in: app))
+        requireElement(app.buttons["Cancel preparation, Arrival"])
+        requireElement(text(containing: rejectedRequest, in: app))
         capture("Downloads Refresh Error")
-        XCTAssertTrue(text(containing: "Downloads refresh unavailable", in: app).waitForNonExistence(timeout: 15))
-        requireElement(text(containing: "Preparing", in: app))
+        XCTAssertTrue(text(containing: rejectedRequest, in: app).waitForNonExistence(timeout: 15))
+        requireElement(text(containing: "Preparing on the server", in: app))
         requireElement(text(containing: "720P", in: app))
         requireElement(text(containing: "MP4 · H264", in: app))
         requireElement(text(containing: "Pixel 9", in: app))
         requireElement(text(containing: "Waiting for playback to finish", in: app))
         requireElement(text(containing: "Living Room TV", in: app))
         requireElement(text(containing: "Expires", in: app))
-        requireElement(text(containing: "Transcode failed", in: app))
+        requireElement(text(containing: "The server couldn't prepare this copy.", in: app))
+        XCTAssertFalse(text(containing: "Transcode failed", in: app).exists)
+        requireElement(text(containing: "Ready on the server", in: app))
+        requireElement(text(containing: "Not saved on this device", in: app))
         capture("Downloads Manager")
-        let cancelArrival = app.buttons["Cancel, Arrival"]
-        reveal(cancelArrival, in: app)
+
+        let saveInterstellar = app.buttons["Save to device, Interstellar"]
+        reveal(saveInterstellar, in: app, maxSwipes: 20)
+        saveInterstellar.tap()
+        let cancelSave = app.buttons["Cancel save, Interstellar"]
+        requireElement(cancelSave)
+        XCTAssertTrue(text(containing: "Saving to this device...", in: app).exists)
+        waitUntil(5) { text(containing: " of ", in: app).exists }
+        capture("Downloads Local Saving")
+        cancelSave.tap()
+        requireElement(app.buttons["Retry save, Interstellar"])
+        requireElement(text(containing: "Ready on the server", in: app))
+        requireElement(text(containing: "Saving cancelled", in: app))
+        capture("Downloads Save Cancelled")
+        let retrySave = app.buttons["Retry save, Interstellar"]
+        reveal(retrySave, in: app, maxSwipes: 20)
+        retrySave.tap()
+        let playOffline = app.buttons["Play offline, Interstellar"]
+        waitUntil(20) { playOffline.exists }
+        reveal(playOffline, in: app, maxSwipes: 20)
+        requireElement(playOffline)
+        requireElement(text(containing: "Saved on this device", in: app))
+        capture("Downloads Manager Saved")
+
+        app.terminate()
+        app.launchArguments = [
+            "-AppleLanguages", "(ar)", "-AppleLocale", "ar_SA",
+            "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL",
+        ]
+        app.launch()
+        let arabicMore = tabButtons(app)["المزيد"].firstMatch
+        requireElement(arabicMore)
+        select(arabicMore)
+        let arabicDownloads = app.buttons["التنزيلات"]
+        reveal(arabicDownloads, in: app, maxSwipes: 24)
+        arabicDownloads.tap()
+        let arabicPlay = app.buttons.matching(
+            NSPredicate(format: "label CONTAINS 'Interstellar' AND label CONTAINS %@", "تشغيل")
+        ).firstMatch
+        reveal(arabicPlay, in: app, maxSwipes: 40)
+        requireElement(arabicPlay)
+        capture("Downloads Arabic RTL Large Text")
+        app.terminate()
+        launchEnglish(app)
+        let restoredMore = tabButtons(app)["More"].firstMatch
+        requireElement(restoredMore)
+        select(restoredMore)
+        let restoredDownloads = app.buttons["Downloads"]
+        reveal(restoredDownloads, in: app, maxSwipes: 24)
+        restoredDownloads.tap()
+        let restoredPlay = app.buttons["Play offline, Interstellar"]
+        reveal(restoredPlay, in: app, maxSwipes: 40)
+        restoredPlay.tap()
+        requireElement(app.buttons["Close player"])
+        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 15))
+        capture("Downloads Offline Playback")
+        app.buttons["Close player"].firstMatch.tap()
+
+        app.navigationBars.buttons.firstMatch.tap()
+        let reopenAfterPlayback = app.buttons["Downloads"]
+        reveal(reopenAfterPlayback, in: app, maxSwipes: 20)
+        reopenAfterPlayback.tap()
+        let cancelArrival = app.buttons["Cancel preparation, Arrival"]
+        reveal(cancelArrival, in: app, maxSwipes: 20)
         cancelArrival.tap()
-        requireElement(app.buttons["Retry, Arrival"])
-        requireElement(text(containing: "Cancelled", in: app))
+        let retryArrival = app.buttons["Retry, Arrival"]
+        waitUntil(10) { retryArrival.exists }
+        requireElement(text(containing: "Preparation cancelled", in: app))
+        app.navigationBars.buttons.firstMatch.tap()
+        let reopenDownloads = app.buttons["Downloads"]
+        reveal(reopenDownloads, in: app, maxSwipes: 20)
+        reopenDownloads.tap()
         let retryOppenheimer = app.buttons["Retry, Oppenheimer"]
-        reveal(retryOppenheimer, in: app)
+        reveal(retryOppenheimer, in: app, maxSwipes: 20)
         retryOppenheimer.tap()
-        requireElement(app.buttons["Cancel, Oppenheimer"])
+        let cancelOppenheimer = app.buttons["Cancel preparation, Oppenheimer"]
+        waitUntil(10) { cancelOppenheimer.exists }
         let deleteInterstellar = app.buttons["Delete, Interstellar"]
-        reveal(deleteInterstellar, in: app)
+        reveal(deleteInterstellar, in: app, maxSwipes: 30)
         deleteInterstellar.tap()
         requireElement(text(containing: "Delete Interstellar?", in: app))
-        requireElement(text(containing: "The prepared file is removed from the server.", in: app))
+        requireElement(text(containing: "The prepared copy is removed from the server and this device.", in: app))
         capture("Download Delete Confirmation")
         tapConfirmation("Cancel", in: app)
         requireElement(app.buttons["Delete, Interstellar"])
         app.buttons["Delete, Interstellar"].tap()
         requireElement(text(containing: "Delete Interstellar?", in: app))
         tapConfirmation("Delete", in: app)
-        waitUntil { !app.buttons["Delete, Interstellar"].exists }
+        waitUntil(10) { !app.buttons["Delete, Interstellar"].exists }
+        XCTAssertFalse(app.buttons["Play offline, Interstellar"].exists)
         capture("Downloads Manager Updated")
         signOutAndVerify(app: app, context: context)
     }
@@ -983,8 +1071,43 @@ final class SessionUITests: XCTestCase {
         requireElement(copy)
         XCTAssertTrue(original.label.contains("Recommended"), original.label)
         XCTAssertFalse(copy.label.contains("Recommended"), copy.label)
+        XCTAssertTrue(original.isSelected)
+        requireElement(app.buttons["Save original file"])
+        requireElement(app.buttons["Export original file"])
         capture("Download Options Original Recommended")
-        app.buttons["Cancel"].firstMatch.tap()
+        app.buttons["Save original file"].tap()
+        requireElement(app.staticTexts["Original file saved on this device"])
+        requireElement(text(containing: "This file can't play on this device.", in: app))
+        capture("Download Options Original Unsupported")
+        app.buttons["View downloads"].tap()
+        let exportOriginal = app.buttons["Export original file, Interstellar"]
+        reveal(exportOriginal, in: app, maxSwipes: 20)
+        requireElement(exportOriginal)
+        requireElement(text(containing: "This file can't play on this device.", in: app))
+        requireElement(text(containing: "Export the original file to use another app", in: app))
+        XCTAssertFalse(app.buttons["Play offline, Interstellar"].exists)
+        capture("Downloads Original Unsupported")
+        exportOriginal.tap()
+        let shareClose = app.buttons["Close"].firstMatch
+        requireElement(shareClose)
+        waitUntil(5) { shareClose.isHittable }
+        RunLoop.current.run(until: Date().addingTimeInterval(0.6))
+        capture("Original Export Share Sheet")
+        dismissShareSheet(in: app)
+        waitUntil(10) {
+            exportOriginal.isHittable && app.navigationBars["Downloads"].exists
+        }
+        requireElement(exportOriginal)
+        requireElement(text(containing: "This file can't play on this device.", in: app))
+        let backToOptions = app.navigationBars["Downloads"].buttons.firstMatch
+        requireElement(backToOptions)
+        waitUntil(10) { backToOptions.isHittable }
+        backToOptions.tap()
+        requireElement(app.navigationBars["Download this title"])
+        let closeOptions = app.navigationBars["Download this title"].buttons["Close"]
+        requireElement(closeOptions)
+        waitUntil(10) { closeOptions.isHittable }
+        closeOptions.tap()
         XCTAssertTrue(app.navigationBars["Download this title"].waitForNonExistence(timeout: 5))
         app.navigationBars.buttons.firstMatch.tap()
         let dune = app.buttons.containing(NSPredicate(format: "label CONTAINS 'Dune: Part Two'")).firstMatch
@@ -1001,13 +1124,14 @@ final class SessionUITests: XCTestCase {
         requireElement(originalOption)
         XCTAssertTrue(copyRecommended.label.contains("Recommended"), copyRecommended.label)
         XCTAssertFalse(originalOption.label.contains("Recommended"), originalOption.label)
+        XCTAssertTrue(copyRecommended.isSelected)
         capture("Download Options Copy Recommended")
         originalOption.tap()
         let saveOriginal = app.buttons["Save original file"]
         requireElement(saveOriginal)
         saveOriginal.tap()
         requireElement(app.staticTexts["Couldn't download the original file."])
-        requireElement(text(containing: "Original file is unavailable", in: app))
+        requireElement(text(containing: rejectedRequest, in: app))
         capture("Original Download Error")
         copyRecommended.tap()
         let start = app.buttons["Start download"]
@@ -1023,6 +1147,7 @@ final class SessionUITests: XCTestCase {
         reveal(start, in: app, maxSwipes: 12)
         start.tap()
         requireElement(text(containing: "Download queued", in: app))
+        requireElement(text(containing: "Find it in Downloads.", in: app))
         capture("Download Queued")
         app.buttons["Close"].firstMatch.tap()
         XCTAssertTrue(text(containing: "Download queued", in: app).waitForNonExistence(timeout: 5))
@@ -1070,12 +1195,12 @@ final class SessionUITests: XCTestCase {
         requireElement(preferForced)
         XCTAssertEqual(preferForced.value as? String, "0")
         preferForced.tap()
-        requireElement(text(containing: "Preferences are temporarily unavailable", in: app))
+        requireElement(text(containing: rejectedRequest, in: app))
         waitUntil { (preferForced.value as? String) == "0" }
         capture("Preference Rolled Back")
         preferForced.tap()
         waitUntil { (preferForced.value as? String) == "1" && preferForced.isEnabled }
-        XCTAssertTrue(text(containing: "Preferences are temporarily unavailable", in: app).waitForNonExistence(timeout: 5))
+        XCTAssertTrue(text(containing: rejectedRequest, in: app).waitForNonExistence(timeout: 5))
         let reset = app.buttons["Reset Next-up prompt delay to default"]
         for _ in 0..<20 {
             if reset.exists && reset.isHittable { break }
@@ -1214,7 +1339,22 @@ final class SessionUITests: XCTestCase {
         let currentName = (nameField.value as? String) ?? "Pixel 9"
         nameField.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: currentName.count + 1))
         nameField.typeText("My Phone")
-        alert.buttons["Save"].tap()
+        XCTAssertEqual(nameField.value as? String, "My Phone")
+        let save = alert.buttons["Save"]
+        requireElement(save)
+        var saveFrame = CGRect.zero
+        var saveStableSince = ContinuousClock.now
+        waitUntil {
+            let frame = save.frame
+            if frame != saveFrame || !save.isHittable {
+                saveFrame = frame
+                saveStableSince = .now
+                return false
+            }
+            return saveStableSince.duration(to: .now) >= .milliseconds(800)
+        }
+        save.tap()
+        XCTAssertTrue(alert.waitForNonExistence(timeout: 5))
         requireElement(text(containing: "My Phone", in: app))
         waitUntil { !text(containing: "Pixel 9", in: app).exists }
         let myPhoneMenu = app.buttons["Device actions for My Phone"]
@@ -1357,14 +1497,14 @@ final class SessionUITests: XCTestCase {
         requireElement(field)
         field.tap()
         field.typeText("orbit\n")
-        requireElement(app.staticTexts["Search is temporarily unavailable"])
+        requireElement(app.staticTexts[rejectedRequest])
         let retry = app.buttons["Try again"]
         requireElement(retry)
         XCTAssertFalse(app.buttons.containing(NSPredicate(format: "label CONTAINS 'Far Orbit'")).firstMatch.exists)
         capture("Search Error")
         retry.tap()
         requireElement(app.buttons.containing(NSPredicate(format: "label CONTAINS 'Far Orbit'")).firstMatch)
-        XCTAssertFalse(app.staticTexts["Search is temporarily unavailable"].exists)
+        XCTAssertFalse(app.staticTexts[rejectedRequest].exists)
         capture("Search Recovered")
         signOutAndVerify(app: app, context: context)
     }
@@ -1495,15 +1635,25 @@ final class SessionUITests: XCTestCase {
         let joinLive = app.buttons["Join live"]
         requireElement(joinLive)
         joinLive.tap()
-        requireElement(app.staticTexts["Room is full"])
+        requireElement(app.staticTexts[rejectedRequest])
         capture("Join Live Error")
         joinLive.tap()
-        requireElement(app.buttons["Back to watching"])
-        requireElement(app.buttons["Leave"])
+        // Joining a live room intentionally auto-enters the live player.
+        let pause = app.buttons["Pause"]
+        XCTAssertTrue(pause.waitForExistence(timeout: 30), "Live party playback did not become ready")
+        requireElement(app.buttons["Leave the watch-together session"])
         capture("Party Live Member")
-        requireElement(app.staticTexts["You're no longer in this party"])
-        requireElement(app.buttons.containing(NSPredicate(format: "label CONTAINS 'Join'")).firstMatch)
+        pause.tap()
+        XCTAssertTrue(
+            app.staticTexts["You're no longer in this party"].waitForExistence(timeout: 25),
+            "Live party membership loss did not arrive"
+        )
+        requireElement(app.buttons["Close"])
         capture("Party Membership Lost")
+        app.buttons["Close"].tap()
+        // Close returns to the lobby through the supported player dismissal.
+        requireElement(app.staticTexts["You're no longer in this party"])
+        requireElement(app.buttons["Join"])
         requireElement(app.staticTexts["Party ended"])
         requireElement(app.staticTexts["This room is no longer available."])
         capture("Party Ended")
@@ -1531,11 +1681,27 @@ final class SessionUITests: XCTestCase {
         waitUntil { start.isEnabled }
         capture("Party Everyone Ready")
         start.tap()
-        requireElement(app.buttons["Back to watching"])
+        // Starting the lobby live also auto-enters the live player.
+        let leavePlayer = app.buttons["Leave the watch-together session"]
+        XCTAssertTrue(leavePlayer.waitForExistence(timeout: 30), "Rehearsal live playback did not become ready")
+        requireElement(app.buttons["Pause"])
         capture("Party Started Live")
-        let leave = app.buttons["Leave"]
-        requireElement(leave)
-        leave.tap()
+        leavePlayer.tap()
+        requireElement(text(containing: "Leave the party?", in: app))
+        tapConfirmation("Leave", in: app)
+        // Player dismissal returns to the lobby; leaving removed membership,
+        // so the live lobby exposes Join for supported re-entry.
+        let rejoin = app.buttons["Join"]
+        requireElement(rejoin)
+        rejoin.tap()
+        requireElement(app.navigationBars["Party already started"])
+        let rejoinLive = app.buttons["Join live"]
+        requireElement(rejoinLive)
+        rejoinLive.tap()
+        requireElement(app.buttons["Back to watching"])
+        requireElement(app.buttons["Leave"])
+        capture("Party Lobby Re-entry")
+        app.buttons["Leave"].tap()
         waitUntil { !app.buttons["Leave"].exists }
         signOutAndVerify(app: app, context: context)
     }
@@ -1579,25 +1745,71 @@ final class SessionUITests: XCTestCase {
         try app.performAccessibilityAudit(for: [.sufficientElementDescription, .trait])
     }
 
-    private func tapConfirmation(_ label: String, in app: XCUIApplication) {
+    private func confirmationButton(
+        _ label: String,
+        in app: XCUIApplication,
+        timeout: TimeInterval = 5
+    ) -> XCUIElement? {
         let sheetButton = app.sheets.buttons[label]
-        if sheetButton.waitForExistence(timeout: 2) {
+        if sheetButton.waitForExistence(timeout: timeout), sheetButton.isHittable {
+            return sheetButton
+        }
+        let button = app.buttons[label]
+        if button.waitForExistence(timeout: 1), button.isHittable {
+            return button
+        }
+        return nil
+    }
+
+    private func requireConfirmationButton(
+        _ label: String,
+        in app: XCUIApplication,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        XCTAssertNotNil(
+            confirmationButton(label, in: app),
+            "Missing confirmation button: \(label)",
+            file: file,
+            line: line
+        )
+    }
+
+    private func cancelConfirmation(_ label: String, in app: XCUIApplication) {
+        let sheetButton = app.sheets.buttons[label]
+        if sheetButton.waitForExistence(timeout: 1), sheetButton.isHittable {
             sheetButton.tap()
+            return
+        }
+        let button = app.buttons[label]
+        if button.exists && button.isHittable {
+            button.tap()
+            return
+        }
+        let dismissRegion = app.otherElements["PopoverDismissRegion"]
+        if dismissRegion.waitForExistence(timeout: 3) {
+            XCTAssertTrue(dismissRegion.isHittable)
+            dismissRegion.tap()
+            return
+        }
+        XCTFail("Missing confirmation cancellation: \(label)")
+    }
+
+    private func tapConfirmation(_ label: String, in app: XCUIApplication) {
+        if label == "Cancel" {
+            cancelConfirmation(label, in: app)
+            return
+        }
+        if let button = confirmationButton(label, in: app) {
+            button.tap()
             return
         }
         let buttons = app.buttons
             .matching(NSPredicate(format: "label == %@", label))
             .allElementsBoundByIndex
-        if let button = buttons.first(where: { $0.isHittable }) {
+        if let button = buttons.first(where: { $0.exists && $0.isHittable }) {
             button.tap()
             return
-        }
-        if label == "Cancel" {
-            let dismissRegion = app.otherElements["PopoverDismissRegion"]
-            if dismissRegion.waitForExistence(timeout: 2) {
-                dismissRegion.tap()
-                return
-            }
         }
         XCTFail("Missing confirmation button: \(label)")
     }
@@ -1627,8 +1839,17 @@ final class SessionUITests: XCTestCase {
     }
 
     private func fillServer(_ server: XCUIElement, address: String) {
-        if server.value as? String == address { return }
-        XCTAssertEqual(server.value as? String ?? "", "", "First launch must not prefill a server")
+        let current = server.value as? String ?? ""
+        let placeholder = server.placeholderValue ?? ""
+        if current == address && current != placeholder { return }
+        // An empty UIKit field reports its placeholder as the XCUI value on a
+        // fresh install. Accept only that actual reported placeholder or an
+        // empty value, then type without clearing so a real prefill can never
+        // be silently replaced.
+        XCTAssertTrue(
+            current.isEmpty || (!placeholder.isEmpty && current == placeholder),
+            "Unexpected server prefill: \(current)"
+        )
         server.tap()
         server.typeText(address)
         XCTAssertEqual(server.value as? String, address)
@@ -1657,6 +1878,20 @@ final class SessionUITests: XCTestCase {
         reveal(signOut, in: app, maxSwipes: 10)
         XCTAssertTrue(signOut.isHittable)
         signOut.tap()
+        let confirmTitle = text(containing: "Sign out of this account?", in: app)
+        requireElement(confirmTitle)
+        requireElement(text(containing: "from this device", in: app))
+        requireElement(text(containing: "even if they have not been loaded yet", in: app))
+        requireElement(text(containing: "server library and other accounts are not affected", in: app))
+        requireConfirmationButton("Sign out and remove downloads", in: app)
+        cancelConfirmation("Cancel", in: app)
+        XCTAssertTrue(confirmTitle.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Connect"].exists)
+        reveal(signOut, in: app, maxSwipes: 10)
+        XCTAssertTrue(signOut.isHittable)
+        signOut.tap()
+        requireElement(confirmTitle)
+        tapConfirmation("Sign out and remove downloads", in: app)
         requireElement(app.buttons["Connect"])
         XCTAssertFalse(app.tabBars.firstMatch.exists)
 
@@ -1705,6 +1940,21 @@ final class SessionUITests: XCTestCase {
         XCTAssertTrue(element.exists && element.isHittable, "\(element)")
     }
 
+    private func dismissShareSheet(in app: XCUIApplication) {
+        let close = app.buttons["Close"].firstMatch
+        for _ in 0..<4 {
+            guard close.exists else { return }
+            if close.isHittable {
+                close.tap()
+            } else {
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.91, dy: 0.125)).tap()
+            }
+            if close.waitForNonExistence(timeout: 2) { return }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        }
+        app.swipeDown(velocity: .fast)
+    }
+
     private func tabButtons(_ app: XCUIApplication) -> XCUIElementQuery {
         // iPad exposes its floating tab items outside the phone's tab bar.
         app.tabBars.firstMatch.exists ? app.tabBars.buttons : app.descendants(matching: .any)
@@ -1724,28 +1974,39 @@ final class SessionUITests: XCTestCase {
         }
     }
 
-    private func dismissPasswordPromptIfPresent(in app: XCUIApplication) {
-        let notNow = app.buttons["Not Now"]
-        guard notNow.waitForExistence(timeout: 5) else { return }
+    private func dismissPasswordPromptIfPresent(
+        in app: XCUIApplication,
+        timeout: TimeInterval = 10
+    ) {
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        func promptButton() -> XCUIElement? {
+            let appButton = app.buttons["Not Now"]
+            if appButton.exists { return appButton }
+            let springButton = springboard.buttons["Not Now"]
+            if springButton.exists { return springButton }
+            return nil
+        }
+        let deadline = Date().addingTimeInterval(timeout)
+        var appeared = false
+        while Date() < deadline {
+            if promptButton() != nil {
+                appeared = true
+                break
+            }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+        }
+        guard appeared else { return }
         // A rejected attempt and the successful sign-in can queue more than one
-        // system Save Password sheet; dismiss each instance patiently.
+        // system Save Password sheet, and the sheet can arrive slowly in the
+        // app or SpringBoard process; dismiss each instance patiently.
         for _ in 0..<3 {
-            guard notNow.exists else { return }
+            guard let notNow = promptButton() else { return }
             if notNow.isHittable {
                 notNow.tap()
             } else {
-                let frame = notNow.frame
-                app.coordinate(withNormalizedOffset: .zero)
-                    .withOffset(CGVector(dx: frame.midX, dy: frame.midY))
-                    .tap()
+                notNow.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
             }
-            if notNow.waitForNonExistence(timeout: 4) { return }
-        }
-        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        let springNotNow = springboard.buttons["Not Now"]
-        if springNotNow.waitForExistence(timeout: 2) {
-            springNotNow.tap()
-            _ = springNotNow.waitForNonExistence(timeout: 4)
+            if notNow.waitForNonExistence(timeout: 4) { continue }
         }
     }
 

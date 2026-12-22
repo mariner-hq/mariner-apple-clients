@@ -2572,7 +2572,7 @@
               ],
               [
                 "copyNote",
-                "Prepared in the background, then saved to this device."
+                "Prepared on your server, then saved to this device when you choose Save to device."
               ],
               [
                 "recommended",
@@ -2668,7 +2668,7 @@
               ],
               [
                 "deleteBody",
-                "The prepared file is removed from the server. A copy still being prepared is cancelled."
+                "The prepared copy is removed from the server and this device. A copy still being prepared is cancelled."
               ],
               [
                 "deleting",
@@ -2693,6 +2693,146 @@
               [
                 "hdrHint",
                 "Keep HDR / 10-bit in the prepared copy."
+              ],
+              [
+                "serverStageLabel",
+                "Server preparation"
+              ],
+              [
+                "deviceStageLabel",
+                "This device"
+              ],
+              [
+                "serverQueued",
+                "Queued on the server"
+              ],
+              [
+                "serverPreparing",
+                "Preparing on the server"
+              ],
+              [
+                "serverReady",
+                "Ready on the server"
+              ],
+              [
+                "serverFailed",
+                "Preparation failed on the server"
+              ],
+              [
+                "serverCancelled",
+                "Preparation cancelled"
+              ],
+              [
+                "serverFailedFallback",
+                "The server couldn't prepare this copy."
+              ],
+              [
+                "savedOnDevice",
+                "Saved on this device"
+              ],
+              [
+                "notOnDevice",
+                "Not saved on this device"
+              ],
+              [
+                "savingToDevice",
+                "Saving to this device..."
+              ],
+              [
+                "saveToDevice",
+                "Save to device"
+              ],
+              [
+                "saveCancelled",
+                "Saving cancelled"
+              ],
+              [
+                "transferFailed",
+                "Couldn't save to this device."
+              ],
+              [
+                "transferStalled",
+                "The transfer stalled. Try again."
+              ],
+              [
+                "cancelSave",
+                "Cancel save"
+              ],
+              [
+                "retrySave",
+                "Retry save"
+              ],
+              [
+                "cancelPreparation",
+                "Cancel preparation"
+              ],
+              [
+                "serverProgressLabel",
+                "Server preparation progress"
+              ],
+              [
+                "localProgressLabel",
+                "Saving progress"
+              ],
+              [
+                "bytesProgressFormat",
+                "%@ of %@"
+              ],
+              [
+                "bytesReceivedFormat",
+                "Received %@"
+              ],
+              [
+                "findInDownloads",
+                "Find it in Downloads."
+              ],
+              [
+                "originalSaved",
+                "Original file saved on this device"
+              ],
+              [
+                "savingOriginal",
+                "Saving the original file to this device..."
+              ],
+              [
+                "deleteOriginalBody",
+                "The saved original file is removed from this device."
+              ],
+              [
+                "summaryFormat",
+                "Saved on this device: %d of %d"
+              ],
+              [
+                "exportOriginal",
+                "Export original file"
+              ],
+              [
+                "exportOriginalNote",
+                "Opens the share sheet for a temporary copy. Your offline file stays on this device."
+              ],
+              [
+                "checkingPlayback",
+                "Checking playback..."
+              ],
+              [
+                "playbackUnsupported",
+                "This file can't play on this device."
+              ],
+              [
+                "originalUnsupportedGuidance",
+                "Export the original file to use another app, or download a playable copy instead."
+              ],
+              [
+                "copyUnsupportedGuidance",
+                "Delete it and download a playable copy instead."
+              ],
+              [
+                "playbackCheckFailed",
+                "Couldn't check whether this file plays on this device."
+              ],
+              [
+                "retryPlaybackCheck",
+                "Check again"
               ]
             ]
           }
@@ -3225,6 +3365,10 @@
               [
                 "signOutConfirmMessage",
                 "This removes this account’s app-managed downloads from this Mac, even if they have not been loaded yet. Your server library and other accounts are not affected."
+              ],
+              [
+                "signOutConfirmDeviceMessage",
+                "This removes this account’s app-managed downloads from this device, even if they have not been loaded yet. Your server library and other accounts are not affected."
               ],
               [
                 "signOutConfirmAction",
@@ -6807,7 +6951,7 @@
               ],
               [
                 "copyNote",
-                "Préparée en arrière-plan, puis enregistrée sur cet appareil."
+                "Préparée sur votre serveur, puis enregistrée sur cet appareil quand vous choisissez Enregistrer sur l'appareil."
               ],
               [
                 "recommended",
@@ -6903,7 +7047,7 @@
               ],
               [
                 "deleteBody",
-                "Le fichier préparé est supprimé du serveur. Une copie en cours de préparation est annulée."
+                "La copie préparée est supprimée du serveur et de cet appareil. Une copie en cours de préparation est annulée."
               ],
               [
                 "deleting",
@@ -6928,6 +7072,146 @@
               [
                 "hdrHint",
                 "Conserver le HDR / 10 bits dans la copie préparée."
+              ],
+              [
+                "serverStageLabel",
+                "Préparation serveur"
+              ],
+              [
+                "deviceStageLabel",
+                "Cet appareil"
+              ],
+              [
+                "serverQueued",
+                "En file d'attente sur le serveur"
+              ],
+              [
+                "serverPreparing",
+                "Préparation sur le serveur"
+              ],
+              [
+                "serverReady",
+                "Prêt sur le serveur"
+              ],
+              [
+                "serverFailed",
+                "La préparation a échoué sur le serveur"
+              ],
+              [
+                "serverCancelled",
+                "Préparation annulée"
+              ],
+              [
+                "serverFailedFallback",
+                "Le serveur n'a pas pu préparer cette copie."
+              ],
+              [
+                "savedOnDevice",
+                "Enregistré sur cet appareil"
+              ],
+              [
+                "notOnDevice",
+                "Pas encore enregistré sur cet appareil"
+              ],
+              [
+                "savingToDevice",
+                "Enregistrement sur cet appareil..."
+              ],
+              [
+                "saveToDevice",
+                "Enregistrer sur l'appareil"
+              ],
+              [
+                "saveCancelled",
+                "Enregistrement annulé"
+              ],
+              [
+                "transferFailed",
+                "Impossible d'enregistrer sur cet appareil."
+              ],
+              [
+                "transferStalled",
+                "Le transfert s'est bloqué. Réessayez."
+              ],
+              [
+                "cancelSave",
+                "Annuler l'enregistrement"
+              ],
+              [
+                "retrySave",
+                "Réessayer l'enregistrement"
+              ],
+              [
+                "cancelPreparation",
+                "Annuler la préparation"
+              ],
+              [
+                "serverProgressLabel",
+                "Progression de la préparation serveur"
+              ],
+              [
+                "localProgressLabel",
+                "Progression de l'enregistrement"
+              ],
+              [
+                "bytesProgressFormat",
+                "%@ sur %@"
+              ],
+              [
+                "bytesReceivedFormat",
+                "Reçu : %@"
+              ],
+              [
+                "findInDownloads",
+                "Retrouvez-le dans Téléchargements."
+              ],
+              [
+                "originalSaved",
+                "Fichier original enregistré sur cet appareil"
+              ],
+              [
+                "savingOriginal",
+                "Enregistrement du fichier original sur cet appareil..."
+              ],
+              [
+                "deleteOriginalBody",
+                "Le fichier original enregistré est supprimé de cet appareil."
+              ],
+              [
+                "summaryFormat",
+                "Enregistrés sur cet appareil : %d sur %d"
+              ],
+              [
+                "exportOriginal",
+                "Exporter le fichier original"
+              ],
+              [
+                "exportOriginalNote",
+                "Ouvre le menu de partage pour une copie temporaire. Votre fichier hors ligne reste sur cet appareil."
+              ],
+              [
+                "checkingPlayback",
+                "Vérification de la lecture..."
+              ],
+              [
+                "playbackUnsupported",
+                "Ce fichier ne peut pas être lu sur cet appareil."
+              ],
+              [
+                "originalUnsupportedGuidance",
+                "Exportez le fichier original pour l'utiliser dans une autre app, ou téléchargez plutôt une copie lisible."
+              ],
+              [
+                "copyUnsupportedGuidance",
+                "Supprimez-la et téléchargez plutôt une copie lisible."
+              ],
+              [
+                "playbackCheckFailed",
+                "Impossible de vérifier si ce fichier peut être lu sur cet appareil."
+              ],
+              [
+                "retryPlaybackCheck",
+                "Vérifier à nouveau"
               ]
             ]
           }
@@ -7460,6 +7744,10 @@
               [
                 "signOutConfirmMessage",
                 "Cela supprime les téléchargements gérés par l’application de ce compte sur ce Mac, même s’ils n’ont pas encore été chargés. Votre bibliothèque sur le serveur et les autres comptes ne sont pas affectés."
+              ],
+              [
+                "signOutConfirmDeviceMessage",
+                "Cela supprime les téléchargements gérés par l’application de ce compte sur cet appareil, même s’ils n’ont pas encore été chargés. Votre bibliothèque sur le serveur et les autres comptes ne sont pas affectés."
               ],
               [
                 "signOutConfirmAction",
@@ -11042,7 +11330,7 @@
               ],
               [
                 "copyNote",
-                "Wird im Hintergrund vorbereitet und dann auf diesem Gerät gespeichert."
+                "Auf Ihrem Server vorbereitet und dann auf diesem Gerät gespeichert, wenn Sie Auf Gerät speichern wählen."
               ],
               [
                 "recommended",
@@ -11138,7 +11426,7 @@
               ],
               [
                 "deleteBody",
-                "Die vorbereitete Datei wird vom Server entfernt. Eine noch laufende Vorbereitung wird abgebrochen."
+                "Die vorbereitete Kopie wird vom Server und von diesem Gerät entfernt. Eine noch laufende Vorbereitung wird abgebrochen."
               ],
               [
                 "deleting",
@@ -11163,6 +11451,146 @@
               [
                 "hdrHint",
                 "HDR / 10-Bit in der vorbereiteten Kopie beibehalten."
+              ],
+              [
+                "serverStageLabel",
+                "Servervorbereitung"
+              ],
+              [
+                "deviceStageLabel",
+                "Dieses Gerät"
+              ],
+              [
+                "serverQueued",
+                "Auf dem Server in der Warteschlange"
+              ],
+              [
+                "serverPreparing",
+                "Wird auf dem Server vorbereitet"
+              ],
+              [
+                "serverReady",
+                "Auf dem Server bereit"
+              ],
+              [
+                "serverFailed",
+                "Vorbereitung auf dem Server fehlgeschlagen"
+              ],
+              [
+                "serverCancelled",
+                "Vorbereitung abgebrochen"
+              ],
+              [
+                "serverFailedFallback",
+                "Der Server konnte diese Kopie nicht vorbereiten."
+              ],
+              [
+                "savedOnDevice",
+                "Auf diesem Gerät gespeichert"
+              ],
+              [
+                "notOnDevice",
+                "Noch nicht auf diesem Gerät gespeichert"
+              ],
+              [
+                "savingToDevice",
+                "Wird auf diesem Gerät gespeichert..."
+              ],
+              [
+                "saveToDevice",
+                "Auf Gerät speichern"
+              ],
+              [
+                "saveCancelled",
+                "Speichern abgebrochen"
+              ],
+              [
+                "transferFailed",
+                "Speichern auf diesem Gerät fehlgeschlagen."
+              ],
+              [
+                "transferStalled",
+                "Die Übertragung stockte. Erneut versuchen."
+              ],
+              [
+                "cancelSave",
+                "Speichern abbrechen"
+              ],
+              [
+                "retrySave",
+                "Speichern erneut versuchen"
+              ],
+              [
+                "cancelPreparation",
+                "Vorbereitung abbrechen"
+              ],
+              [
+                "serverProgressLabel",
+                "Fortschritt der Servervorbereitung"
+              ],
+              [
+                "localProgressLabel",
+                "Speicherfortschritt"
+              ],
+              [
+                "bytesProgressFormat",
+                "%@ von %@"
+              ],
+              [
+                "bytesReceivedFormat",
+                "%@ empfangen"
+              ],
+              [
+                "findInDownloads",
+                "Sie finden es unter Downloads."
+              ],
+              [
+                "originalSaved",
+                "Originaldatei auf diesem Gerät gespeichert"
+              ],
+              [
+                "savingOriginal",
+                "Originaldatei wird auf diesem Gerät gespeichert..."
+              ],
+              [
+                "deleteOriginalBody",
+                "Die gespeicherte Originaldatei wird von diesem Gerät entfernt."
+              ],
+              [
+                "summaryFormat",
+                "Auf diesem Gerät gespeichert: %d von %d"
+              ],
+              [
+                "exportOriginal",
+                "Originaldatei exportieren"
+              ],
+              [
+                "exportOriginalNote",
+                "Öffnet das Teilen-Menü für eine temporäre Kopie. Ihre Offline-Datei bleibt auf diesem Gerät."
+              ],
+              [
+                "checkingPlayback",
+                "Wiedergabe wird geprüft..."
+              ],
+              [
+                "playbackUnsupported",
+                "Diese Datei kann auf diesem Gerät nicht abgespielt werden."
+              ],
+              [
+                "originalUnsupportedGuidance",
+                "Exportiere die Originaldatei für eine andere App oder lade stattdessen eine abspielbare Kopie herunter."
+              ],
+              [
+                "copyUnsupportedGuidance",
+                "Lösche sie und lade stattdessen eine abspielbare Kopie herunter."
+              ],
+              [
+                "playbackCheckFailed",
+                "Es konnte nicht geprüft werden, ob diese Datei auf diesem Gerät abgespielt werden kann."
+              ],
+              [
+                "retryPlaybackCheck",
+                "Erneut prüfen"
               ]
             ]
           }
@@ -11695,6 +12123,10 @@
               [
                 "signOutConfirmMessage",
                 "Dadurch werden die von dieser App verwalteten Downloads dieses Kontos auf diesem Mac entfernt, auch wenn sie noch nicht geladen wurden. Deine Bibliothek auf dem Server und andere Konten sind nicht betroffen."
+              ],
+              [
+                "signOutConfirmDeviceMessage",
+                "Dadurch werden die von dieser App verwalteten Downloads dieses Kontos auf diesem Gerät entfernt, auch wenn sie noch nicht geladen wurden. Deine Bibliothek auf dem Server und andere Konten sind nicht betroffen."
               ],
               [
                 "signOutConfirmAction",
@@ -15277,7 +15709,7 @@
               ],
               [
                 "copyNote",
-                "تُجهَّز في الخلفية ثم تُحفظ على هذا الجهاز."
+                "تُحضَّر على خادمك، ثم تُحفظ على هذا الجهاز عند اختيار حفظ على الجهاز."
               ],
               [
                 "recommended",
@@ -15373,7 +15805,7 @@
               ],
               [
                 "deleteBody",
-                "يُحذف الملف المُجهَّز من الخادم. وتُلغى النسخة التي لا تزال قيد التجهيز."
+                "تتم إزالة النسخة المحضّرة من الخادم ومن هذا الجهاز. وتُلغى أي نسخة قيد التحضير."
               ],
               [
                 "deleting",
@@ -15398,6 +15830,146 @@
               [
                 "hdrHint",
                 "أبقِ HDR / 10 بت في النسخة المجهزة."
+              ],
+              [
+                "serverStageLabel",
+                "تحضير الخادم"
+              ],
+              [
+                "deviceStageLabel",
+                "هذا الجهاز"
+              ],
+              [
+                "serverQueued",
+                "في قائمة الانتظار على الخادم"
+              ],
+              [
+                "serverPreparing",
+                "جارٍ التحضير على الخادم"
+              ],
+              [
+                "serverReady",
+                "جاهز على الخادم"
+              ],
+              [
+                "serverFailed",
+                "فشل التحضير على الخادم"
+              ],
+              [
+                "serverCancelled",
+                "أُلغي التحضير"
+              ],
+              [
+                "serverFailedFallback",
+                "تعذّر على الخادم تحضير هذه النسخة."
+              ],
+              [
+                "savedOnDevice",
+                "محفوظ على هذا الجهاز"
+              ],
+              [
+                "notOnDevice",
+                "غير محفوظ على هذا الجهاز بعد"
+              ],
+              [
+                "savingToDevice",
+                "جارٍ الحفظ على هذا الجهاز..."
+              ],
+              [
+                "saveToDevice",
+                "حفظ على الجهاز"
+              ],
+              [
+                "saveCancelled",
+                "أُلغي الحفظ"
+              ],
+              [
+                "transferFailed",
+                "تعذّر الحفظ على هذا الجهاز."
+              ],
+              [
+                "transferStalled",
+                "توقّف النقل. أعد المحاولة."
+              ],
+              [
+                "cancelSave",
+                "إلغاء الحفظ"
+              ],
+              [
+                "retrySave",
+                "إعادة محاولة الحفظ"
+              ],
+              [
+                "cancelPreparation",
+                "إلغاء التحضير"
+              ],
+              [
+                "serverProgressLabel",
+                "تقدّم تحضير الخادم"
+              ],
+              [
+                "localProgressLabel",
+                "تقدّم الحفظ"
+              ],
+              [
+                "bytesProgressFormat",
+                "%@ من %@"
+              ],
+              [
+                "bytesReceivedFormat",
+                "تم استلام %@"
+              ],
+              [
+                "findInDownloads",
+                "اعثر عليه في التنزيلات."
+              ],
+              [
+                "originalSaved",
+                "تم حفظ الملف الأصلي على هذا الجهاز"
+              ],
+              [
+                "savingOriginal",
+                "جارٍ حفظ الملف الأصلي على هذا الجهاز..."
+              ],
+              [
+                "deleteOriginalBody",
+                "تتم إزالة الملف الأصلي المحفوظ من هذا الجهاز."
+              ],
+              [
+                "summaryFormat",
+                "المحفوظ على هذا الجهاز: %d من %d"
+              ],
+              [
+                "exportOriginal",
+                "تصدير الملف الأصلي"
+              ],
+              [
+                "exportOriginalNote",
+                "يفتح قائمة المشاركة لنسخة مؤقتة. يبقى ملفك غير المتصل على هذا الجهاز."
+              ],
+              [
+                "checkingPlayback",
+                "جارٍ التحقق من التشغيل..."
+              ],
+              [
+                "playbackUnsupported",
+                "لا يمكن تشغيل هذا الملف على هذا الجهاز."
+              ],
+              [
+                "originalUnsupportedGuidance",
+                "صدّر الملف الأصلي لاستخدامه في تطبيق آخر، أو نزّل نسخة قابلة للتشغيل بدلاً من ذلك."
+              ],
+              [
+                "copyUnsupportedGuidance",
+                "احذفها ونزّل نسخة قابلة للتشغيل بدلاً من ذلك."
+              ],
+              [
+                "playbackCheckFailed",
+                "تعذر التحقق مما إذا كان هذا الملف يُشغَّل على هذا الجهاز."
+              ],
+              [
+                "retryPlaybackCheck",
+                "التحقق مرة أخرى"
               ]
             ]
           }
@@ -15929,6 +16501,10 @@
               ],
               [
                 "signOutConfirmMessage",
+                "سيؤدي ذلك إلى إزالة التنزيلات التي يديرها التطبيق لهذا الحساب على هذا الجهاز، حتى إذا لم يتم تحميلها بعد. لن تتأثر مكتبتك على الخادم أو الحسابات الأخرى."
+              ],
+              [
+                "signOutConfirmDeviceMessage",
                 "سيؤدي ذلك إلى إزالة التنزيلات التي يديرها التطبيق لهذا الحساب على هذا الجهاز، حتى إذا لم يتم تحميلها بعد. لن تتأثر مكتبتك على الخادم أو الحسابات الأخرى."
               ],
               [
@@ -19512,7 +20088,7 @@
               ],
               [
                 "copyNote",
-                "Se prepara en segundo plano y luego se guarda en este dispositivo."
+                "Se prepara en tu servidor y luego se guarda en este dispositivo cuando eliges Guardar en el dispositivo."
               ],
               [
                 "recommended",
@@ -19608,7 +20184,7 @@
               ],
               [
                 "deleteBody",
-                "El archivo preparado se elimina del servidor. Una copia en preparación se cancela."
+                "La copia preparada se elimina del servidor y de este dispositivo. Una copia en preparación se cancela."
               ],
               [
                 "deleting",
@@ -19633,6 +20209,146 @@
               [
                 "hdrHint",
                 "Conserva HDR / 10 bits en la copia preparada."
+              ],
+              [
+                "serverStageLabel",
+                "Preparación en el servidor"
+              ],
+              [
+                "deviceStageLabel",
+                "Este dispositivo"
+              ],
+              [
+                "serverQueued",
+                "En cola en el servidor"
+              ],
+              [
+                "serverPreparing",
+                "Preparando en el servidor"
+              ],
+              [
+                "serverReady",
+                "Listo en el servidor"
+              ],
+              [
+                "serverFailed",
+                "La preparación falló en el servidor"
+              ],
+              [
+                "serverCancelled",
+                "Preparación cancelada"
+              ],
+              [
+                "serverFailedFallback",
+                "El servidor no pudo preparar esta copia."
+              ],
+              [
+                "savedOnDevice",
+                "Guardado en este dispositivo"
+              ],
+              [
+                "notOnDevice",
+                "Aún no guardado en este dispositivo"
+              ],
+              [
+                "savingToDevice",
+                "Guardando en este dispositivo..."
+              ],
+              [
+                "saveToDevice",
+                "Guardar en el dispositivo"
+              ],
+              [
+                "saveCancelled",
+                "Guardado cancelado"
+              ],
+              [
+                "transferFailed",
+                "No se pudo guardar en este dispositivo."
+              ],
+              [
+                "transferStalled",
+                "La transferencia se detuvo. Inténtalo de nuevo."
+              ],
+              [
+                "cancelSave",
+                "Cancelar guardado"
+              ],
+              [
+                "retrySave",
+                "Reintentar guardado"
+              ],
+              [
+                "cancelPreparation",
+                "Cancelar preparación"
+              ],
+              [
+                "serverProgressLabel",
+                "Progreso de la preparación en el servidor"
+              ],
+              [
+                "localProgressLabel",
+                "Progreso del guardado"
+              ],
+              [
+                "bytesProgressFormat",
+                "%@ de %@"
+              ],
+              [
+                "bytesReceivedFormat",
+                "Recibido: %@"
+              ],
+              [
+                "findInDownloads",
+                "Búscalo en Descargas."
+              ],
+              [
+                "originalSaved",
+                "Archivo original guardado en este dispositivo"
+              ],
+              [
+                "savingOriginal",
+                "Guardando el archivo original en este dispositivo..."
+              ],
+              [
+                "deleteOriginalBody",
+                "El archivo original guardado se elimina de este dispositivo."
+              ],
+              [
+                "summaryFormat",
+                "Guardados en este dispositivo: %d de %d"
+              ],
+              [
+                "exportOriginal",
+                "Exportar archivo original"
+              ],
+              [
+                "exportOriginalNote",
+                "Abre el menú de compartir para una copia temporal. Tu archivo sin conexión permanece en este dispositivo."
+              ],
+              [
+                "checkingPlayback",
+                "Comprobando reproducción..."
+              ],
+              [
+                "playbackUnsupported",
+                "Este archivo no se puede reproducir en este dispositivo."
+              ],
+              [
+                "originalUnsupportedGuidance",
+                "Exporta el archivo original para usarlo en otra app o descarga una copia reproducible."
+              ],
+              [
+                "copyUnsupportedGuidance",
+                "Elimínala y descarga una copia reproducible."
+              ],
+              [
+                "playbackCheckFailed",
+                "No se pudo comprobar si este archivo se reproduce en este dispositivo."
+              ],
+              [
+                "retryPlaybackCheck",
+                "Comprobar de nuevo"
               ]
             ]
           }
@@ -20165,6 +20881,10 @@
               [
                 "signOutConfirmMessage",
                 "Esto elimina las descargas gestionadas por la aplicación de esta cuenta en este Mac, incluso si aún no se han cargado. Tu biblioteca en el servidor y las demás cuentas no se ven afectadas."
+              ],
+              [
+                "signOutConfirmDeviceMessage",
+                "Esto elimina las descargas gestionadas por la aplicación de esta cuenta en este dispositivo, incluso si aún no se han cargado. Tu biblioteca en el servidor y las demás cuentas no se ven afectadas."
               ],
               [
                 "signOutConfirmAction",
@@ -23747,7 +24467,7 @@
               ],
               [
                 "copyNote",
-                "Preparada em segundo plano e depois salva neste dispositivo."
+                "Preparada no seu servidor e depois salva neste dispositivo quando você escolhe Salvar no dispositivo."
               ],
               [
                 "recommended",
@@ -23843,7 +24563,7 @@
               ],
               [
                 "deleteBody",
-                "O arquivo preparado é removido do servidor. Uma cópia em preparação é cancelada."
+                "A cópia preparada é removida do servidor e deste dispositivo. Uma cópia ainda em preparação é cancelada."
               ],
               [
                 "deleting",
@@ -23868,6 +24588,146 @@
               [
                 "hdrHint",
                 "Manter HDR / 10 bits na cópia preparada."
+              ],
+              [
+                "serverStageLabel",
+                "Preparação no servidor"
+              ],
+              [
+                "deviceStageLabel",
+                "Este dispositivo"
+              ],
+              [
+                "serverQueued",
+                "Na fila no servidor"
+              ],
+              [
+                "serverPreparing",
+                "Preparando no servidor"
+              ],
+              [
+                "serverReady",
+                "Pronto no servidor"
+              ],
+              [
+                "serverFailed",
+                "A preparação falhou no servidor"
+              ],
+              [
+                "serverCancelled",
+                "Preparação cancelada"
+              ],
+              [
+                "serverFailedFallback",
+                "O servidor não conseguiu preparar esta cópia."
+              ],
+              [
+                "savedOnDevice",
+                "Salvo neste dispositivo"
+              ],
+              [
+                "notOnDevice",
+                "Ainda não salvo neste dispositivo"
+              ],
+              [
+                "savingToDevice",
+                "Salvando neste dispositivo..."
+              ],
+              [
+                "saveToDevice",
+                "Salvar no dispositivo"
+              ],
+              [
+                "saveCancelled",
+                "Salvamento cancelado"
+              ],
+              [
+                "transferFailed",
+                "Não foi possível salvar neste dispositivo."
+              ],
+              [
+                "transferStalled",
+                "A transferência travou. Tente novamente."
+              ],
+              [
+                "cancelSave",
+                "Cancelar salvamento"
+              ],
+              [
+                "retrySave",
+                "Tentar salvar novamente"
+              ],
+              [
+                "cancelPreparation",
+                "Cancelar preparação"
+              ],
+              [
+                "serverProgressLabel",
+                "Progresso da preparação no servidor"
+              ],
+              [
+                "localProgressLabel",
+                "Progresso do salvamento"
+              ],
+              [
+                "bytesProgressFormat",
+                "%@ de %@"
+              ],
+              [
+                "bytesReceivedFormat",
+                "Recebido: %@"
+              ],
+              [
+                "findInDownloads",
+                "Encontre-o em Downloads."
+              ],
+              [
+                "originalSaved",
+                "Arquivo original salvo neste dispositivo"
+              ],
+              [
+                "savingOriginal",
+                "Salvando o arquivo original neste dispositivo..."
+              ],
+              [
+                "deleteOriginalBody",
+                "O arquivo original salvo é removido deste dispositivo."
+              ],
+              [
+                "summaryFormat",
+                "Salvos neste dispositivo: %d de %d"
+              ],
+              [
+                "exportOriginal",
+                "Exportar arquivo original"
+              ],
+              [
+                "exportOriginalNote",
+                "Abre o menu de compartilhamento para uma cópia temporária. Seu arquivo offline permanece neste dispositivo."
+              ],
+              [
+                "checkingPlayback",
+                "Verificando reprodução..."
+              ],
+              [
+                "playbackUnsupported",
+                "Este arquivo não pode ser reproduzido neste dispositivo."
+              ],
+              [
+                "originalUnsupportedGuidance",
+                "Exporte o arquivo original para usá-lo em outro app ou baixe uma cópia reproduzível."
+              ],
+              [
+                "copyUnsupportedGuidance",
+                "Exclua-o e baixe uma cópia reproduzível."
+              ],
+              [
+                "playbackCheckFailed",
+                "Não foi possível verificar se este arquivo é reproduzido neste dispositivo."
+              ],
+              [
+                "retryPlaybackCheck",
+                "Verificar novamente"
               ]
             ]
           }
@@ -24400,6 +25260,10 @@
               [
                 "signOutConfirmMessage",
                 "Isso remove os downloads gerenciados pelo aplicativo desta conta neste Mac, mesmo que ainda não tenham sido carregados. Sua biblioteca no servidor e as outras contas não são afetadas."
+              ],
+              [
+                "signOutConfirmDeviceMessage",
+                "Isso remove os downloads gerenciados pelo aplicativo desta conta neste dispositivo, mesmo que ainda não tenham sido carregados. Sua biblioteca no servidor e as outras contas não são afetadas."
               ],
               [
                 "signOutConfirmAction",

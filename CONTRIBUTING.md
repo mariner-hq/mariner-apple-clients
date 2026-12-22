@@ -234,7 +234,7 @@ The gates are separate scripts you can run alone:
   gate.
 - `scripts/verify/ios-build.sh` -- iOS simulator build; compiler warnings fail
   the gate.
-- `scripts/verify/ios-test.sh` -- `MarinerTests` on an available iPhone
+- `scripts/verify/ios-test.sh` -- `MarinerTests` on a disposable iPhone
   simulator; compiler warnings fail the gate and `** TEST SUCCEEDED **` plus a
   nonzero passing Swift Testing summary are required.
 - `scripts/verify/ui-test.sh` -- isolated XCUITest journeys, locally generated

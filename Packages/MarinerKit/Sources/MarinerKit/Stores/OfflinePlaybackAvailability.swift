@@ -11,6 +11,15 @@ public struct OfflineLocalCopy: Sendable, Equatable, Hashable {
     public let url: URL
     public let generation: UUID
 
+    init(_ copy: OfflineCopy) {
+        self.init(
+            downloadID: copy.item.id,
+            mediaItemID: copy.item.mediaItemId,
+            url: copy.url,
+            generation: copy.generation
+        )
+    }
+
     public init(
         downloadID: String,
         mediaItemID: String,

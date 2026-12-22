@@ -13,6 +13,25 @@ from pathlib import Path
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs, unquote, urlsplit
 
+PARTY_HLS_SESSIONS = {
+    "matinee": "matinee-party-session",
+    "rehearsal": "rehearsal-party-session",
+}
+
+
+def party_transport(party_id):
+    return dict(
+        playing=True,
+        position_seconds=0.0,
+        paused_by=None,
+        session=dict(
+            session_id=PARTY_HLS_SESSIONS[party_id],
+            session_start_seconds=0.0,
+            tier_names=["720p"],
+            subtitle_track_id=None,
+        ),
+    )
+
 
 def viewer(name, username, theme_id=None, *, is_admin=False, avatar_key=None,
            max_content_rating=None, kind="standard"):
@@ -83,6 +102,9 @@ def preference_response(state):
     return dict(preferences=entries)
 
 
+DOWNLOAD_ORIGINAL_MKV = "not-a-real-matroska-stream"
+
+
 def download_records(user_id):
     now = int(time.time())
     return [
@@ -126,7 +148,7 @@ def party_matinee():
             dict(user_id="u-guest", display_name="Theo", ready=False, connected=False, avatar_key=None),
         ],
         duration_seconds=3600, recent_chat=[],
-        transport=dict(playing=True, position_seconds=0.0, paused_by=None),
+        transport=party_transport("matinee"),
     )
 
 
@@ -480,8 +502,12 @@ def accounts():
         ),
         "downloader": Account(
             "downloader", "downloader123", "Downloads Viewer", "Restored Downloads Viewer",
-            ["login", "restore", "logout"],
-            expected_auth_requests=[("GET", "/api/v1/auth/me", 200)],
+            ["login", "restore", "restore", "restore", "logout"],
+            expected_auth_requests=[
+                ("GET", "/api/v1/auth/me", 200),
+                ("GET", "/api/v1/auth/me", 200),
+                ("GET", "/api/v1/auth/me", 200),
+            ],
             state=dict(download_get_statuses=[], download_actions=[],
                        download_file_requests=[],
                        downloads=download_records("u-downloader")),
@@ -552,7 +578,8 @@ def accounts():
             state=dict(
                 rooms={"matinee": party_matinee(), "rehearsal": party_rehearsal()},
                 matinee_stage="open", join_attempts=0, party_actions=[],
-                matinee_transitions=[], matinee_member_held=0,
+                party_controls=[],
+                matinee_transitions=[],
                 party_detail_statuses={"matinee": [], "rehearsal": []},
                 party_events_requests=0, party_list_requests=0,
             ),
@@ -566,12 +593,14 @@ def playback_assets(only):
         root = Path(folder)
         command = ["xcrun", "swift", "-swift-version", "6", "-warnings-as-errors",
                    "scripts/verify/PlaybackFixture.swift"]
-        if not only or only == "testDirectPlaybackAndRotation":
+        if not only or only in ("testDirectPlaybackAndRotation",
+                                "testDownloadsManagerMetadataAndActions"):
             path = root / "pattern.mp4"
             subprocess.run([*command, str(path)], check=True, timeout=90)
             assets["pattern.mp4"] = ("video/mp4", path.read_bytes())
         if not only or only in ("testAdaptivePlaybackAndRotation",
-                                "testPlaybackSettingsChaptersSpeedAndQuality"):
+                                "testPlaybackSettingsChaptersSpeedAndQuality",
+                                "testPartyLobbyJoinLivePresenceAndEndedStates"):
             subprocess.run([*command, folder, "--hls"], check=True, timeout=90)
             playlist = "application/vnd.apple.mpegurl"
             assets["master.m3u8"] = (playlist, (
@@ -595,6 +624,11 @@ class Fixture(HTTPServer):
         super().__init__(("127.0.0.1", 0), Handler)
         self.accounts = accounts()
         self.assets = playback_assets(os.getenv("MARINER_UI_ONLY_TEST"))
+        self.party_media = {}
+        if pattern := self.assets.get("pattern.mp4"):
+            for record in self.accounts["downloader"].state["downloads"]:
+                if record["id"] == "d3":
+                    record["file_size"] = len(pattern[1])
         self.media_requests = set()
         self.saved_positions = {}
         self.hls_id = str(uuid.uuid4())
@@ -811,7 +845,8 @@ class Fixture(HTTPServer):
                   [("6", 200), ("7", 200)], "download option requests")
             equal(state["subtitles_requests"],
                   [("6", 200), ("7", 200)], "download subtitle requests")
-            equal(state["original_requests"], [("7", 422)], "original download requests")
+            equal(state["original_requests"], [("6", 200), ("7", 422)],
+                  "original download requests")
             equal(state["download_requests"],
                   [("7", "720p", "h264", None)], "download requests")
         elif account.username == "prefs":
@@ -901,18 +936,31 @@ class Fixture(HTTPServer):
             equal(state["party_actions"], [
                 ("join", "matinee", 422),
                 ("join", "matinee", 200),
+                ("leave", "matinee", 204),
                 ("ready", "rehearsal", True, 200),
                 ("start", "rehearsal", 200),
                 ("leave", "rehearsal", 204),
+                ("join", "rehearsal", 200),
+                ("leave", "rehearsal", 204),
             ], "party actions")
+            equal(state.get("party_controls", []), [
+                ("matinee", "pause", 204),
+            ], "party controls")
             statuses = state["party_detail_statuses"]["matinee"]
             if not statuses or statuses[-1] != 404 or any(s != 200 for s in statuses[:-1]):
                 raise RuntimeError(f"Unexpected matinee detail statuses: {statuses}")
             equal(state["matinee_transitions"],
-                  ["member", "member", "lost", "gone"], "matinee transitions")
+                  ["member", "lost", "gone"], "matinee transitions")
             rehearsal = state["party_detail_statuses"]["rehearsal"]
             if not rehearsal or any(status != 200 for status in rehearsal):
                 raise RuntimeError(f"Unexpected rehearsal detail statuses: {rehearsal}")
+            expected_party_hls = {"master.m3u8", "video.m3u8", "init.mp4", "segment_0.m4s"}
+            for party_id in ("matinee", "rehearsal"):
+                observed = self.party_media.get(party_id, set())
+                if not expected_party_hls.issubset(observed):
+                    raise RuntimeError(
+                        f"Missing authenticated party HLS playback for {party_id}: {sorted(observed)}"
+                    )
             at_least(state["party_events_requests"], 1, "party event streams")
             at_least(state["party_list_requests"], 2, "party list reads")
             equal(list(state["rooms"].keys()), ["rehearsal"], "remaining party rooms")
@@ -1321,9 +1369,15 @@ class Handler(BaseHTTPRequestHandler):
                             connected=True, avatar_key=None,
                         ))
                     state["matinee_stage"] = "joined"
-                    state["matinee_member_held"] = 0
                     state["party_actions"].append(("join", party_id, 200))
                     return self.reply(room)
+                viewer_id = f"u-{account.username}"
+                if not any(seat["user_id"] == viewer_id for seat in room["seats"]):
+                    room["seats"].append(dict(
+                        user_id=viewer_id, display_name="Party Viewer", ready=True,
+                        connected=True, avatar_key=None,
+                    ))
+                state["party_actions"].append(("join", party_id, 200))
                 return self.reply(room)
             if action == "ready":
                 body = self.json_body()
@@ -1339,12 +1393,42 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(room)
             if action == "start":
                 room["state"] = "live"
+                if party_id in PARTY_HLS_SESSIONS:
+                    room["transport"] = party_transport(party_id)
                 state["party_actions"].append(("start", party_id, 200))
                 return self.reply(room)
             if action == "leave":
                 state["party_actions"].append(("leave", party_id, 204))
+                viewer_id = f"u-{account.username}"
+                room["seats"] = [seat for seat in room["seats"]
+                                 if seat["user_id"] != viewer_id]
+                if party_id == "matinee" and state.get("matinee_stage") == "lost":
+                    state["matinee_stage"] = "left"
                 return self.reply("", 204)
             return self.send_error(404)
+        party_control = re.fullmatch(r"/api/v1/parties/([^/]+)/control", path)
+        if party_control:
+            account = self.require_account()
+            if account is None:
+                return
+            party_id = party_control[1]
+            state = account.state
+            room = state.get("rooms", {}).get(party_id)
+            if room is None:
+                return self.reply(dict(code="not_found", message="party not found"), 404)
+            body = self.json_body()
+            action = body.get("action")
+            if action not in ("play", "pause", "seek", "set_subtitle"):
+                return self.send_error(400, "Unexpected party control")
+            state.setdefault("party_controls", []).append((party_id, action, 204))
+            if (party_id == "matinee" and action == "pause"
+                    and state.get("matinee_stage") in ("joined", "member")):
+                state["matinee_stage"] = "lost"
+                state.setdefault("matinee_transitions", []).append("lost")
+                viewer_id = f"u-{account.username}"
+                room["seats"] = [seat for seat in room["seats"]
+                                 if seat["user_id"] != viewer_id]
+            return self.reply("", 204)
         self.send_error(404)
 
     def do_PATCH(self):
@@ -1558,7 +1642,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply("", 204)
         return self.send_error(400, "Unexpected reader release")
 
-    def serve_movie(self, name, username):
+    def serve_movie(self, name, username, party_id=None):
         if self.account(requires_device=False) is not self.server.accounts[username]:
             self.server.credential_mismatches.append((username, self.command, urlsplit(self.path).path))
             return self.reply(dict(code="unauthorized", message="authentication required"), 401)
@@ -1584,12 +1668,20 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.server.media_requests.add(name)
         self.server.account_media.setdefault(username, set()).add(name)
+        if party_id is not None:
+            self.server.party_media.setdefault(party_id, set()).add(name)
         self.wfile.write(data[start:end + 1])
 
     def do_GET(self):
         if self.path == "/api/v1/items/6/stream":
             return self.serve_movie("pattern.mp4", "cinema")
         url = urlsplit(self.path)
+        for party_id, session_id in PARTY_HLS_SESSIONS.items():
+            prefix = f"/api/v1/hls/{session_id}/"
+            if url.path.startswith(prefix):
+                return self.serve_movie(
+                    url.path.removeprefix(prefix), "partier", party_id=party_id
+                )
         if url.path.startswith(self.server.hls_path + "/") and self.server.hls_reader:
             return self.serve_movie(url.path.removeprefix(self.server.hls_path + "/"), "adaptive")
         if (url.path.startswith(self.server.settings_hls_path + "/")
@@ -1680,6 +1772,7 @@ class Handler(BaseHTTPRequestHandler):
                 item_id = option_match[1]
                 state.setdefault("options_requests", []).append((item_id, 200))
                 filename = "interstellar.mkv" if item_id == "6" else "dune.mkv"
+                size_bytes = len(DOWNLOAD_ORIGINAL_MKV) if item_id == "6" else 4000000000
                 return self.reply(dict(
                     tiers=[
                         dict(name="720p", width=1280, height=720, video_bitrate_kbps=2500),
@@ -1689,7 +1782,7 @@ class Handler(BaseHTTPRequestHandler):
                         dict(video_codec="h264", container="mp4", label="H.264", hardware=True),
                         dict(video_codec="hevc", container="mp4", label="HEVC", hardware=False),
                     ],
-                    original=dict(filename=filename, size_bytes=4000000000,
+                    original=dict(filename=filename, size_bytes=size_bytes,
                                   content_type="video/x-matroska", audio_codec="dts",
                                   container="mkv", duration_seconds=6960, video_codec="hevc"),
                 ))
@@ -1706,6 +1799,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(dict(probe_state="ok", summary=dict(
                     container="matroska", video_codec="h264", audio_codec="aac",
                     duration_seconds=6960, created_at=1, updated_at=2)))
+            if url.path == "/api/v1/items/6/download/original":
+                state.setdefault("original_requests", []).append(("6", 200))
+                return self.reply(DOWNLOAD_ORIGINAL_MKV, content_type="video/x-matroska")
             if url.path == "/api/v1/items/7/download/original":
                 state.setdefault("original_requests", []).append(("7", 422))
                 return self.reply(
@@ -1905,13 +2001,31 @@ class Handler(BaseHTTPRequestHandler):
             state = account.state
             if "download_file_requests" not in state:
                 return self.send_error(404)
-            state["download_file_requests"].append(download_file[1])
+            download_id = download_file[1]
+            state["download_file_requests"].append(download_id)
             payload = b"fixture-mp4"
+            if account.username == "downloader" and download_id == "d3":
+                asset = self.server.assets.get("pattern.mp4")
+                if asset:
+                    payload = asset[1]
+            first_request = state["download_file_requests"].count(download_id) == 1
+            slow = account.username == "downloader" and download_id == "d3" and first_request
+            chunks = 8 if slow else 1
+            delay = 0.55 if slow else 0
             self.send_response(200)
             self.send_header("Content-Type", "video/mp4")
             self.send_header("Content-Length", str(len(payload)))
             self.end_headers()
-            return self.wfile.write(payload)
+            chunk_size = max(1, (len(payload) + chunks - 1) // chunks)
+            for start in range(0, len(payload), chunk_size):
+                try:
+                    self.wfile.write(payload[start:start + chunk_size])
+                    self.wfile.flush()
+                except (BrokenPipeError, ConnectionResetError):
+                    return
+                if delay and start + chunk_size < len(payload):
+                    time.sleep(delay)
+            return
         if url.path == "/api/v1/me/devices":
             state = account.state
             if "devices" not in state:
@@ -1956,9 +2070,9 @@ class Handler(BaseHTTPRequestHandler):
             if "rooms" not in state or party_id not in state["rooms"]:
                 return self.reply(dict(code="not_found", message="party not found"), 404)
             state["party_events_requests"] = state.get("party_events_requests", 0) + 1
-            # The loopback fixture does not push live room events; lobby state
-            # transitions come from the control responses. An empty finite
-            # stream keeps the reconnect loop deterministic and non-blocking.
+            # Room events are finite; the live player reconnects and resyncs
+            # through the detail endpoint, which drives membership loss from
+            # the deterministic matinee pause-control state.
             return self.reply_sse([])
         party_detail = re.fullmatch(r"/api/v1/parties/([^/]+)", url.path)
         if party_detail:
@@ -1978,20 +2092,18 @@ class Handler(BaseHTTPRequestHandler):
                     state.setdefault("matinee_transitions", []).append("member")
                     statuses["matinee"].append(200)
                     return self.reply(state["rooms"][party_id])
-                if stage == "member":
-                    if state.get("matinee_member_held", 0) == 0:
-                        state["matinee_member_held"] = 1
-                        state.setdefault("matinee_transitions", []).append("member")
-                        statuses["matinee"].append(200)
-                        return self.reply(state["rooms"][party_id])
-                    state["matinee_stage"] = "lost"
-                    state.setdefault("matinee_transitions", []).append("lost")
-                    room = state["rooms"][party_id]
-                    room["seats"] = [seat for seat in room["seats"]
-                                     if seat["user_id"] != f"u-{account.username}"]
+                if stage in ("member", "lost"):
                     statuses["matinee"].append(200)
-                    return self.reply(room)
-                if stage == "lost":
+                    return self.reply(state["rooms"][party_id])
+                if stage == "left":
+                    state["matinee_stage"] = "left_hold"
+                    statuses["matinee"].append(200)
+                    return self.reply(state["rooms"][party_id])
+                if stage == "left_hold":
+                    state["matinee_stage"] = "left_seen"
+                    statuses["matinee"].append(200)
+                    return self.reply(state["rooms"][party_id])
+                if stage == "left_seen":
                     state["matinee_stage"] = "gone"
                     state.setdefault("matinee_transitions", []).append("gone")
                     state["rooms"].pop(party_id, None)
@@ -2035,32 +2147,279 @@ def simctl(*args):
     return subprocess.check_output(["xcrun", "simctl", *args], text=True).strip()
 
 
+def journey_test_names():
+    source = Path(__file__).resolve().parents[2] / "MarinerUITests/SessionUITests.swift"
+    names = re.findall(r"^\s*func (test\w+)\(", source.read_text(encoding="utf-8"), re.M)
+    if not names:
+        raise RuntimeError("No UI journey test methods found")
+    return sorted(names)
+
+
+EXPECTED_JOURNEY_COUNT = 24
+
+
+def extract_enumerated_tests(payload):
+    names = set()
+
+    def collect(value):
+        if isinstance(value, str):
+            for match in re.finditer(r"SessionUITests/(test\w+)", value):
+                names.add(match.group(1))
+            match = re.fullmatch(r"(test\w+)(?:\(\))?", value)
+            if match:
+                names.add(match.group(1))
+        elif isinstance(value, dict):
+            for nested in value.values():
+                collect(nested)
+        elif isinstance(value, list):
+            for nested in value:
+                collect(nested)
+
+    collect(payload)
+    return names
+
+
+def validate_journey_output(journey, returncode, output):
+    if returncode != 0:
+        return f"xcodebuild exited with status {returncode}"
+    escaped = re.escape(f"MarinerUITests.SessionUITests {journey}")
+    test_case = rf"Test Case '-\[{escaped}\]'"
+    if re.search(test_case + r" (?:failed|skipped) \(", output):
+        return "journey reported failed or skipped"
+    if not re.search(test_case + r" passed \(\d+(?:\.\d+)? seconds\)\.", output):
+        return "missing passed test record for requested journey"
+    if not re.search(r"Executed 1 test, with 0 failures \(0 unexpected\) in ", output):
+        return "missing one-test zero-failure execution summary"
+    if re.search(r"Executed 0 tests|Executed \d+ tests?, with .*skipped", output):
+        return "unexpected zero-test or skipped execution summary"
+    if not re.search(r"\*\* TEST (?:EXECUTE )?SUCCEEDED \*\*", output):
+        return "missing TEST SUCCEEDED marker"
+    return None
+
+
+def verify_harness_helpers():
+    passed = (
+        "Test Case '-[MarinerUITests.SessionUITests testExample]' passed (1.234 seconds).\n"
+        "Executed 1 test, with 0 failures (0 unexpected) in 1.234 (1.240) seconds\n"
+        "** TEST SUCCEEDED **\n"
+    )
+    checks = [
+        validate_journey_output("testExample", 0, passed) is None,
+        validate_journey_output("testExample", 65, passed) is not None,
+        validate_journey_output("testExample", 0, "") is not None,
+        validate_journey_output(
+            "testExample", 0, passed.replace("passed (", "skipped (")
+        ) is not None,
+        validate_journey_output(
+            "testExample", 0, passed.replace("passed (", "failed (")
+        ) is not None,
+        validate_journey_output(
+            "testExample", 0, passed.replace("Executed 1 test", "Executed 0 tests")
+        ) is not None,
+        validate_journey_output(
+            "testExample", 0, passed.replace("with 0 failures", "with 1 failures")
+        ) is not None,
+        validate_journey_output(
+            "testExample", 0, passed.replace("** TEST SUCCEEDED **", "** TEST FAILED **")
+        ) is not None,
+        validate_journey_output(
+            "testExample", 0, passed.replace("** TEST SUCCEEDED **", "** TEST EXECUTE SUCCEEDED **")
+        ) is None,
+        validate_journey_output("testOther", 0, passed) is not None,
+        extract_enumerated_tests(
+            {"values": [{"identifier": "MarinerUITests/SessionUITests/testExample"}]}
+        ) == {"testExample"},
+        extract_enumerated_tests({"values": []}) == set(),
+    ]
+    if not all(checks):
+        raise RuntimeError("UI harness behavioral self-checks failed")
+
+
+def enumerate_journeys(base_command, environment):
+    with tempfile.TemporaryDirectory() as directory:
+        output_path = Path(directory) / "enumeration.json"
+        result = subprocess.run(
+            [
+                *base_command,
+                "-enumerate-tests",
+                "-test-enumeration-style",
+                "flat",
+                "-test-enumeration-format",
+                "json",
+                "-test-enumeration-output-path",
+                str(output_path),
+                "test-without-building",
+            ],
+            env=environment,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+        )
+        if result.stdout:
+            print(result.stdout, end="", flush=True)
+        if result.returncode != 0:
+            raise RuntimeError(
+                f"Xcode test enumeration failed with status {result.returncode}"
+            )
+        if not output_path.exists():
+            raise RuntimeError("Xcode test enumeration produced no output file")
+        payload = json.loads(output_path.read_text(encoding="utf-8"))
+        journeys = extract_enumerated_tests(payload)
+        if not journeys:
+            raise RuntimeError("Xcode test enumeration discovered zero journeys")
+        return journeys
+
+
+def reset_disposable_app_state(udid, owned_udid):
+    # Each independent journey starts with an empty app container and a
+    # private, cleared Keychain on this run's disposable simulator. This
+    # preserves exact fixture logout counts and never runs an extra sign-out.
+    if not udid or udid != owned_udid:
+        raise RuntimeError("Refusing to reset a simulator not owned by this run")
+    devices = json.loads(simctl("list", "devices", "-j")).get("devices", {})
+    if not any(device.get("udid") == udid
+               for entries in devices.values() for device in entries):
+        raise RuntimeError("Owned disposable simulator no longer exists")
+    # Xcode can shut down a destination it booted for test-without-building.
+    # Both app-container lookup and Keychain reset require a running device.
+    subprocess.run(
+        ["xcrun", "simctl", "bootstatus", udid, "-b"], check=True, timeout=180
+    )
+    subprocess.run(
+        ["xcrun", "simctl", "terminate", udid, "com.marinerhq.mariner"],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        check=False,
+    )
+    container = subprocess.run(
+        ["xcrun", "simctl", "get_app_container", udid, "com.marinerhq.mariner", "app"],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        check=False,
+    )
+    if container.returncode == 0:
+        uninstall = subprocess.run(
+            ["xcrun", "simctl", "uninstall", udid, "com.marinerhq.mariner"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+        if uninstall.returncode != 0:
+            raise RuntimeError("Uninstall failed for the installed app on the owned disposable simulator")
+    simctl("keychain", udid, "reset")
+
+
 def run():
+    verify_harness_helpers()
+    expected_journeys = journey_test_names()
+    if len(expected_journeys) != EXPECTED_JOURNEY_COUNT:
+        raise RuntimeError(
+            f"Expected {EXPECTED_JOURNEY_COUNT} UI journeys in source, found {len(expected_journeys)}"
+        )
+    only = os.getenv("MARINER_UI_ONLY_TEST")
+    if only and only not in expected_journeys:
+        raise RuntimeError(
+            f"Unknown UI journey selector: {only}; available: {sorted(expected_journeys)}"
+        )
     runtimes = json.loads(simctl("list", "runtimes", "-j"))["runtimes"]
     runtime = max((r for r in runtimes if r["isAvailable"] and r["name"].startswith("iOS ")),
                   key=lambda r: tuple(map(int, r["version"].split("."))))
     model = os.getenv("MARINER_UI_MODEL")
     phone = next(d for d in runtime["supportedDeviceTypes"]
                  if (d["name"] == model if model else d["productFamily"] == "iPhone"))
-    udid = simctl("create", "Mariner UI", phone["identifier"], runtime["identifier"])
+    owned_udid = simctl("create", "Mariner UI", phone["identifier"], runtime["identifier"])
+    run_started = time.monotonic()
     try:
         with Fixture() as server:
             thread = threading.Thread(target=server.serve_forever)
             thread.start()
             try:
-                command = [
+                base_command = [
                     "xcodebuild", "-project", "Mariner.xcodeproj", "-scheme", "MarinerUITests",
-                    "-destination", f"platform=iOS Simulator,id={udid}", "-parallel-testing-enabled", "NO",
+                    "-destination", f"platform=iOS Simulator,id={owned_udid}",
+                    "-parallel-testing-enabled", "NO",
                     "-derivedDataPath", ".build/DerivedDataUI" + ("-" + phone["identifier"] if model else ""),
-                    "CODE_SIGN_IDENTITY=-", "test",
+                    "CODE_SIGN_IDENTITY=-",
                 ]
-                only = os.getenv("MARINER_UI_ONLY_TEST")
+                environment = dict(
+                    os.environ,
+                    TEST_RUNNER_MARINER_FIXTURE_DEVICE=owned_udid,
+                    TEST_RUNNER_MARINER_FIXTURE_PORT=str(server.server_port),
+                )
+                build_started = time.monotonic()
+                subprocess.run(
+                    [*base_command, "build-for-testing"],
+                    check=True,
+                    env=environment,
+                )
+                build_seconds = time.monotonic() - build_started
+                enum_started = time.monotonic()
+                enumerated = enumerate_journeys(base_command, environment)
+                enum_seconds = time.monotonic() - enum_started
+                expected_set = set(expected_journeys)
+                if enumerated != expected_set:
+                    missing = sorted(expected_set - enumerated)
+                    extra = sorted(enumerated - expected_set)
+                    raise RuntimeError(
+                        f"Xcode test enumeration mismatch: missing={missing} extra={extra}"
+                    )
                 if only:
-                    command.insert(command.index("test"),
-                                   f"-only-testing:MarinerUITests/SessionUITests/{only}")
-                subprocess.run(command, check=True, env=dict(
-                    os.environ, TEST_RUNNER_MARINER_FIXTURE_DEVICE=udid,
-                    TEST_RUNNER_MARINER_FIXTURE_PORT=str(server.server_port)))
+                    if only not in enumerated:
+                        raise RuntimeError(
+                            f"Unknown UI journey selector: {only}; available: {sorted(enumerated)}"
+                        )
+                    journeys = [only]
+                else:
+                    journeys = sorted(enumerated)
+                failures = []
+                reset_seconds = 0.0
+                invocation_seconds = 0.0
+                xctest_seconds = 0.0
+                for index, journey in enumerate(journeys):
+                    if index > 0:
+                        reset_started = time.monotonic()
+                        reset_disposable_app_state(owned_udid, owned_udid=owned_udid)
+                        reset_seconds += time.monotonic() - reset_started
+                    print(
+                        f"=== UI journey {journey} ({index + 1}/{len(journeys)}) ===",
+                        flush=True,
+                    )
+                    invocation_started = time.monotonic()
+                    result = subprocess.run(
+                        [
+                            *base_command,
+                            f"-only-testing:MarinerUITests/SessionUITests/{journey}",
+                            "test-without-building",
+                        ],
+                        env=environment,
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.STDOUT,
+                        text=True,
+                    )
+                    invocation_seconds += time.monotonic() - invocation_started
+                    if result.stdout:
+                        print(result.stdout, end="", flush=True)
+                    problem = validate_journey_output(
+                        journey, result.returncode, result.stdout or ""
+                    )
+                    if problem:
+                        failures.append(f"{journey}: {problem}")
+                    else:
+                        duration = re.search(
+                            rf"Test Case '-\[MarinerUITests\.SessionUITests {re.escape(journey)}\]' passed \((\d+(?:\.\d+)?) seconds\)\.",
+                            result.stdout or "",
+                        )
+                        if duration:
+                            xctest_seconds += float(duration.group(1))
+                print(
+                    "UI harness timing: "
+                    f"build={build_seconds:.1f}s enumeration={enum_seconds:.1f}s "
+                    f"resets={reset_seconds:.1f}s invocations={invocation_seconds:.1f}s "
+                    f"xctest={xctest_seconds:.1f}s total={time.monotonic() - run_started:.1f}s",
+                    flush=True,
+                )
+                if failures:
+                    raise RuntimeError("UI journeys failed: " + "; ".join(failures))
             finally:
                 server.shutdown()
                 thread.join()
@@ -2071,7 +2430,7 @@ def run():
             server.verify(only)
     finally:
         subprocess.run(
-            ["xcrun", "simctl", "delete", udid],
+            ["xcrun", "simctl", "delete", owned_udid],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             check=False,

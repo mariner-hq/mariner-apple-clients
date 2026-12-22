@@ -16,14 +16,38 @@ public final class DownloadsStore {
     public private(set) var isStartingDownload = false
     public private(set) var localFiles: [String: URL] = [:]
     public private(set) var localCopiesSnapshot = OfflineLocalCopiesSnapshot.empty
+    /// Device-side save state keyed by download id. Active transfers update
+    /// coalesced byte progress here; failed and cancelled saves stay visible
+    /// for an explicit retry without changing the server row.
+    public private(set) var localTransfers: [String: DownloadLocalTransfer] = [:]
     public private(set) var isInvalidated = false
     public let directory: URL
 
-    typealias Transfer = @Sendable (MarinerClient, String) async throws -> URL
+    typealias Transfer = @Sendable (
+        MarinerClient,
+        DownloadItem,
+        URL,
+        @escaping @Sendable (Int64, Int64?) -> Void
+    ) async throws -> Void
+    typealias PlaybackProbe = @Sendable (URL) async throws -> Bool
+
+    struct PlaybackProbeAttempt {
+        let id: UUID
+        let snapshot: OfflinePlaybackCopy
+        let task: Task<Bool, Error>
+    }
+
     private let transfer: Transfer
     private let repository: OfflineRepository
     private let userID: String?
-    private var copies: [String: OfflineCopy] = [:]
+    private let automaticallySavesReadyCopies: Bool
+    private let transferPolicy: DownloadTransferPolicy
+    let playbackProbe: PlaybackProbe
+    var copies: [String: OfflineCopy] = [:]
+    var playbackValidationStates: [String: DownloadPlaybackValidation] = [:]
+    @ObservationIgnored var playbackValidationFences: [String: UUID] = [:]
+    @ObservationIgnored var playbackProbes: [String: PlaybackProbeAttempt] = [:]
+    private var pendingLocalItems: [String: DownloadItem] = [:]
     private var preferredDownloadIDs: [String: String] = [:]
     private var remote: [DownloadItem] = []
     private var deleted: Set<String> = []
@@ -37,8 +61,11 @@ public final class DownloadsStore {
     @ObservationIgnored private var monitorTask: Task<Void, Never>?
     @ObservationIgnored private var restoration: Task<[OfflineCopy], Error>?
     @ObservationIgnored private var restored = false
+    @ObservationIgnored private var restoreFailure: Error?
     @ObservationIgnored private var cancellations: [UUID: () -> Void] = [:]
     @ObservationIgnored private var transfers: [String: Task<OfflineCopy, Error>] = [:]
+    @ObservationIgnored private var transferAttempts: [String: UUID] = [:]
+    @ObservationIgnored private var lastProgressUpdate: [String: ContinuousClock.Instant] = [:]
     @ObservationIgnored private var purge: Task<Bool, Never>?
     // A rapid re-login must not read an account before its previous purge.
     private static var purges: [URL: (id: UUID, work: Task<Bool, Never>)] = [:]
@@ -51,19 +78,57 @@ public final class DownloadsStore {
         self.init(serverURL: serverURL, userID: userID, base: OfflineDownloads.root)
     }
 
-    convenience init(serverURL: URL, userID: String, base: URL) {
+    convenience init(
+        serverURL: URL,
+        userID: String,
+        base: URL,
+        automaticallySavesReadyCopies: Bool = true
+    ) {
         self.init(
             directory: OfflineDownloads.accountPath(serverURL: serverURL, userID: userID, in: base),
             userID: userID,
-            legacy: OfflineDownloads.legacyPath(serverURL: serverURL, userID: userID, in: base)
+            legacy: OfflineDownloads.legacyPath(serverURL: serverURL, userID: userID, in: base),
+            automaticallySavesReadyCopies: automaticallySavesReadyCopies
         )
     }
 
-    init(directory: URL, userID: String?, legacy: URL? = nil,
-         transfer: @escaping Transfer = { try await $0.stageDownload(downloadId: $1) }) {
+    init(
+        directory: URL,
+        userID: String?,
+        legacy: URL? = nil,
+        automaticallySavesReadyCopies: Bool = true,
+        transferPolicy: DownloadTransferPolicy = .standard,
+        transfer: Transfer? = nil,
+        playbackProbe: PlaybackProbe? = nil
+    ) {
         self.directory = directory
         self.userID = userID
-        self.transfer = transfer
+        self.automaticallySavesReadyCopies = automaticallySavesReadyCopies
+        self.transferPolicy = transferPolicy
+        self.playbackProbe = playbackProbe ?? { url in
+            try await OfflineMediaProbe.shared.isPlayable(url)
+        }
+        let policy = transferPolicy
+        self.transfer = transfer ?? { client, item, destination, progress in
+            let expected = item.fileSize.flatMap { $0 > 0 ? $0 : nil }
+            if item.isOriginalLocalCopy {
+                try await client.streamOriginalItem(
+                    itemId: item.mediaItemId,
+                    to: destination,
+                    expectedBytes: expected,
+                    policy: policy,
+                    progress: progress
+                )
+            } else {
+                try await client.streamDownloadItem(
+                    downloadId: item.id,
+                    to: destination,
+                    expectedBytes: expected,
+                    policy: policy,
+                    progress: progress
+                )
+            }
+        }
         repository = OfflineRepository(directory: directory, legacy: legacy, userID: userID)
     }
 
@@ -76,9 +141,14 @@ public final class DownloadsStore {
             while !Task.isCancelled {
                 do { try await Task.sleep(for: interval) } catch { return }
                 guard let self, !Task.isCancelled, !self.isInvalidated else { return }
-                if self.hasActiveDownloads { await self.refresh(client: client) }
+                if self.hasActiveDownloads { await self.poll(client: client) }
             }
         }
+    }
+
+    private func poll(client: MarinerClient) async {
+        guard !isInvalidated, !isLoading, !isRefreshing else { return }
+        await synchronize(client, refreshing: true)
     }
 
     public func stopMonitoring() {
@@ -96,7 +166,15 @@ public final class DownloadsStore {
         cancellations.removeAll()
         for task in transfers.values { task.cancel() }
         transfers.removeAll()
+        transferAttempts.removeAll()
+        lastProgressUpdate.removeAll()
+        for probe in playbackProbes.values { probe.task.cancel() }
+        playbackProbes.removeAll()
+        playbackValidationStates.removeAll()
+        playbackValidationFences.removeAll()
         downloadingIds.removeAll()
+        localTransfers.removeAll()
+        pendingLocalItems.removeAll()
         busyIds.removeAll()
         isStartingDownload = false
         remote.removeAll()
@@ -107,6 +185,7 @@ public final class DownloadsStore {
         isRefreshing = false
         errorMessage = nil
         authExpired = false
+        restoreFailure = nil
         resumeSyncWaiters()
         Task { [repository] in await repository.close() }
     }
@@ -143,13 +222,22 @@ public final class DownloadsStore {
             let saved = try await task.value
             guard !isInvalidated, !restored else { return }
             restored = true
+            restoreFailure = nil
             for copy in saved { copies[copy.item.id] = copy }
             publish()
-        } catch { report(error, fallback: AppLanguage.strings.downloads.downloadsFailed) }
+        } catch {
+            restoreFailure = error
+            report(error, fallback: AppLanguage.strings.downloads.downloadsFailed)
+        }
         restoration = nil
     }
 
-    private func localCopy(for itemId: String, downloadID: String?) -> OfflineCopy? {
+    private func ensureRestored() async throws {
+        if !restored { await restoreLocalCopies() }
+        guard restored else { throw restoreFailure ?? MarinerError.invalidResponse }
+    }
+
+    func localCopy(for itemId: String, downloadID: String?) -> OfflineCopy? {
         guard let id = downloadID ?? preferredDownloadIDs[itemId],
               let copy = copies[id], copy.item.mediaItemId == itemId else { return nil }
         return copy
@@ -167,33 +255,6 @@ public final class DownloadsStore {
     /// so offline resume stays scoped to that exact rendition.
     public func localDownloadID(for itemId: String, downloadID: String? = nil) -> String? {
         localCopy(for: itemId, downloadID: downloadID)?.item.id
-    }
-
-    public func localPlaybackCopy(
-        for itemId: String,
-        downloadID: String? = nil
-    ) -> OfflinePlaybackCopy? {
-        guard let copy = localCopy(for: itemId, downloadID: downloadID) else { return nil }
-        return makePlaybackCopy(copy)
-    }
-
-    public func currentLocalCopy(matching copy: OfflinePlaybackCopy) -> OfflinePlaybackCopy? {
-        guard let current = copies[copy.downloadID],
-              current.generation == copy.generation,
-              current.item.mediaItemId == copy.itemID
-        else { return nil }
-        return makePlaybackCopy(current)
-    }
-
-    public func localResume(for downloadID: String, itemID: String? = nil) -> PlaybackState? {
-        guard let copy = copies[downloadID],
-              itemID == nil || copy.item.mediaItemId == itemID
-        else { return nil }
-        return playbackState(for: copy)
-    }
-
-    public func localResume(for copy: OfflinePlaybackCopy) -> PlaybackState? {
-        currentLocalCopy(matching: copy)?.resume
     }
 
     /// Saves one copy rendition's resume position locally without any network
@@ -267,6 +328,13 @@ public final class DownloadsStore {
     }
 
     public func refresh(client: MarinerClient) async {
+        guard !isInvalidated else { return }
+        if isLoading || isRefreshing {
+            pendingEventRefresh = true
+            await waitForSyncIdle()
+        }
+        guard !isInvalidated, !Task.isCancelled else { return }
+        pendingEventRefresh = false
         await synchronize(client, refreshing: true)
     }
 
@@ -326,9 +394,11 @@ public final class DownloadsStore {
             var seen = Set<String>()
             remote = records.filter { accepts($0) && seen.insert($0.id).inserted }
             publish()
-            for item in remote where item.isReady && !isSaved(item) {
-                guard !isInvalidated, !Task.isCancelled else { return }
-                await save(item, client: client)
+            if automaticallySavesReadyCopies {
+                for item in remote where item.isReady && !isSaved(item) {
+                    guard !isInvalidated, !Task.isCancelled else { return }
+                    await save(item, client: client)
+                }
             }
         } catch { report(error, fallback: AppLanguage.strings.downloads.downloadsFailed) }
     }
@@ -347,6 +417,49 @@ public final class DownloadsStore {
         }
     }
 
+    /// Starts an unmodified original download owned by the account store. The
+    /// returned local record is published immediately so the options sheet and
+    /// downloads manager both show device progress without waiting for bytes.
+    @discardableResult
+    public func startOriginalDownload(
+        itemId: String,
+        title: String,
+        original: DownloadOriginal,
+        client: MarinerClient
+    ) -> DownloadItem? {
+        guard !isInvalidated,
+              let item = DownloadItem.localOriginal(
+                  itemId: itemId,
+                  title: title,
+                  original: original,
+                  userID: userID ?? ""
+              )
+        else { return nil }
+        guard !busyIds.contains(item.id) else { return pendingLocalItems[item.id] }
+        if let existing = copies[item.id], existing.item.mediaItemId == itemId {
+            pendingLocalItems.removeValue(forKey: item.id)
+            localTransfers.removeValue(forKey: item.id)
+            publish()
+            return existing.item
+        }
+        deleted.remove(item.id)
+        guard accepts(item) else { return nil }
+        if transfers[item.id] != nil {
+            return pendingLocalItems[item.id] ?? item
+        }
+        pendingLocalItems[item.id] = item
+        publish()
+        guard let handle = beginSave(item, client: client) else {
+            pendingLocalItems.removeValue(forKey: item.id)
+            publish()
+            return nil
+        }
+        Task { [weak self] in
+            _ = await self?.finishSave(item, attempt: handle.attempt, task: handle.task)
+        }
+        return item
+    }
+
     public func cancel(_ download: DownloadItem, client: MarinerClient) async {
         guard !isInvalidated, busyIds.insert(download.id).inserted else { return }
         defer { busyIds.remove(download.id) }
@@ -361,6 +474,14 @@ public final class DownloadsStore {
         await update(client: client, fallback: AppLanguage.strings.downloads.actionFailed) {
             try await client.retryDownload(id: download.id)
         }
+    }
+
+    /// Cancels only the device-side save. The prepared server copy stays
+    /// available so the viewer can retry the local save or delete the server
+    /// job separately.
+    public func cancelSave(_ download: DownloadItem) {
+        guard !isInvalidated, let task = transfers[download.id] else { return }
+        task.cancel()
     }
 
     @discardableResult
@@ -383,15 +504,30 @@ public final class DownloadsStore {
                 remote.insert(item, at: 0)
             }
             publish()
-            if item.isReady { await save(item, client: client) }
+            if item.isReady && automaticallySavesReadyCopies {
+                saveInBackground(item, client: client)
+            }
             return isInvalidated ? nil : item
         } catch { report(error, fallback: fallback); return nil }
+    }
+
+    private func saveInBackground(_ item: DownloadItem, client: MarinerClient) {
+        guard let handle = beginSave(item, client: client) else { return }
+        Task { [weak self] in
+            _ = await self?.finishSave(item, attempt: handle.attempt, task: handle.task)
+        }
     }
 
     public func delete(_ download: DownloadItem, client: MarinerClient) async {
         guard !isInvalidated, busyIds.insert(download.id).inserted else { return }
         defer { busyIds.remove(download.id) }
         errorMessage = nil
+        let wasChecking = playbackValidationStates[download.id] == .checking
+        cancelPlaybackProbe(for: download.id)
+        if wasChecking {
+            playbackValidationStates.removeValue(forKey: download.id)
+            playbackValidationFences.removeValue(forKey: download.id)
+        }
         do {
             if remote.contains(where: { $0.id == download.id }) {
                 try await request { try await client.deleteDownload(id: download.id) }
@@ -400,6 +536,9 @@ public final class DownloadsStore {
             revision += 1
             deleted.insert(download.id)
             remote.removeAll { $0.id == download.id }
+            pendingLocalItems.removeValue(forKey: download.id)
+            localTransfers.removeValue(forKey: download.id)
+            lastProgressUpdate.removeValue(forKey: download.id)
             let active = transfers[download.id]
             active?.cancel()
             let completed = try? await active?.value
@@ -413,9 +552,22 @@ public final class DownloadsStore {
                 try await repository.delete(target)
             }
             guard !isInvalidated else { return }
+            clearPlaybackValidation(for: download.id)
             copies[download.id] = nil
+            transferAttempts.removeValue(forKey: download.id)
+            downloadingIds.remove(download.id)
+            transfers.removeValue(forKey: download.id)
             publish()
-        } catch { report(error, fallback: AppLanguage.strings.downloads.deleteFailed) }
+        } catch {
+            report(error, fallback: AppLanguage.strings.downloads.deleteFailed)
+            if wasChecking,
+               let latest = items.first(where: { $0.id == download.id }),
+               isSaved(latest) {
+                Task { [weak self] in
+                    await self?.validatePlaybackIfNeeded(for: latest)
+                }
+            }
+        }
     }
 
     public func localFileName(for download: DownloadItem) -> String {
@@ -423,30 +575,146 @@ public final class DownloadsStore {
     }
 
     public func save(_ item: DownloadItem, client: MarinerClient) async {
-        guard !isInvalidated, restored, accepts(item), item.isReady, !isSaved(item),
-              transfers[item.id] == nil else { return }
+        guard let handle = beginSave(item, client: client) else { return }
+        _ = await finishSave(item, attempt: handle.attempt, task: handle.task)
+    }
+
+    private func beginSave(
+        _ item: DownloadItem,
+        client: MarinerClient
+    ) -> (attempt: UUID, task: Task<OfflineCopy, Error>)? {
+        guard !isInvalidated, accepts(item), item.isReady, !isSaved(item),
+              transfers[item.id] == nil else { return nil }
         errorMessage = nil
-        let task = Task { [transfer, repository] in
-            try Task.checkCancellation()
-            let file = try await transfer(client, item.id)
-            return try await repository.commit(file, item: item)
-        }
-        transfers[item.id] = task
+        let attempt = UUID()
+        transferAttempts[item.id] = attempt
         downloadingIds.insert(item.id)
-        defer {
-            transfers[item.id] = nil
-            downloadingIds.remove(item.id)
-        }
-        do {
-            let copy = try await task.value
-            guard !isInvalidated, accepts(item) else { return }
-            copies[item.id] = copy
-            publish()
-        } catch {
-            if !deleted.contains(item.id) {
-                report(error, fallback: AppLanguage.strings.downloads.actionFailed)
+        let expected = item.fileSize.flatMap { $0 > 0 ? Int64($0) : nil }
+        localTransfers[item.id] = DownloadLocalTransfer(
+            phase: .saving,
+            receivedBytes: 0,
+            expectedBytes: expected,
+            message: nil
+        )
+        lastProgressUpdate.removeValue(forKey: item.id)
+        let transfer = self.transfer
+        let repository = self.repository
+        let task = Task<OfflineCopy, Error> { [weak self] in
+            try Task.checkCancellation()
+            if let self {
+                try await self.ensureRestored()
+            } else {
+                throw CancellationError()
+            }
+            try Task.checkCancellation()
+            let staging = try await repository.makeStagingFile()
+            do {
+                try Task.checkCancellation()
+                let progress: @Sendable (Int64, Int64?) -> Void = { [weak self] received, expected in
+                    Task { @MainActor [weak self] in
+                        self?.receiveProgress(
+                            id: item.id,
+                            attempt: attempt,
+                            received: received,
+                            expected: expected
+                        )
+                    }
+                }
+                try await transfer(client, item, staging, progress)
+                try Task.checkCancellation()
+                let copy = try await repository.commit(staging, item: item)
+                return copy
+            } catch {
+                await repository.discardStagingFile(staging)
+                throw error
             }
         }
+        transfers[item.id] = task
+        return (attempt, task)
+    }
+
+    private func finishSave(
+        _ item: DownloadItem,
+        attempt: UUID,
+        task: Task<OfflineCopy, Error>
+    ) async -> OfflineCopy? {
+        do {
+            let copy = try await task.value
+            clearTransfer(item.id, attempt: attempt)
+            guard !isInvalidated, accepts(item) else { return nil }
+            clearPlaybackValidation(for: item.id)
+            copies[item.id] = copy
+            pendingLocalItems.removeValue(forKey: item.id)
+            localTransfers.removeValue(forKey: item.id)
+            publish()
+            return copy
+        } catch {
+            clearTransfer(item.id, attempt: attempt)
+            guard !isInvalidated, !deleted.contains(item.id), accepts(item) else { return nil }
+            let expected = localTransfers[item.id]?.expectedBytes
+                ?? item.fileSize.flatMap { $0 > 0 ? Int64($0) : nil }
+            let received = localTransfers[item.id]?.receivedBytes ?? 0
+            if error is CancellationError || (error as? URLError)?.code == .cancelled {
+                localTransfers[item.id] = DownloadLocalTransfer(
+                    phase: .cancelled,
+                    receivedBytes: received,
+                    expectedBytes: expected,
+                    message: AppLanguage.strings.downloads.saveCancelled
+                )
+                return nil
+            }
+            if let failure = error as? MarinerError, failure == .unauthorized {
+                authExpired = true
+            }
+            let message = Self.localizedMessage(
+                for: error,
+                fallback: AppLanguage.strings.downloads.transferFailed
+            )
+            localTransfers[item.id] = DownloadLocalTransfer(
+                phase: .failed,
+                receivedBytes: received,
+                expectedBytes: expected,
+                message: message
+            )
+            errorMessage = message
+            return nil
+        }
+    }
+
+    private func clearTransfer(_ id: String, attempt: UUID) {
+        guard transferAttempts[id] == attempt else { return }
+        transferAttempts.removeValue(forKey: id)
+        transfers.removeValue(forKey: id)
+        downloadingIds.remove(id)
+        lastProgressUpdate.removeValue(forKey: id)
+    }
+
+    private func receiveProgress(
+        id: String,
+        attempt: UUID,
+        received: Int64,
+        expected: Int64?
+    ) {
+        guard !isInvalidated,
+              transferAttempts[id] == attempt,
+              let current = localTransfers[id],
+              current.phase == .saving,
+              received >= current.receivedBytes
+        else { return }
+        let effectiveExpected = expected.flatMap { $0 > 0 ? $0 : nil } ?? current.expectedBytes
+        let complete = effectiveExpected.map { received >= $0 } ?? false
+        let now = ContinuousClock.now
+        if !complete, let last = lastProgressUpdate[id],
+           now - last < transferPolicy.progressInterval {
+            return
+        }
+        lastProgressUpdate[id] = now
+        localTransfers[id] = DownloadLocalTransfer(
+            phase: .saving,
+            receivedBytes: received,
+            expectedBytes: effectiveExpected,
+            message: nil
+        )
     }
 
     private func request<Value: Sendable>(_ action: @escaping @Sendable () async throws -> Value) async throws -> Value {
@@ -480,44 +748,25 @@ public final class DownloadsStore {
         return [completed, existing]
     }
 
-    private func makePlaybackCopy(_ copy: OfflineCopy) -> OfflinePlaybackCopy {
-        OfflinePlaybackCopy(
-            itemID: copy.item.mediaItemId,
-            downloadID: copy.item.id,
-            url: copy.url,
-            title: copy.item.title,
-            resume: playbackState(for: copy),
-            generation: copy.generation
-        )
-    }
-
-    private func playbackState(for copy: OfflineCopy) -> PlaybackState? {
-        guard let resume = copy.resume,
-              resume.isValid,
-              resume.mediaItemId == copy.item.mediaItemId,
-              resume.downloadId == copy.item.id
-        else { return nil }
-        return resume.playbackState
-    }
-
     private func publish() {
         let ids = Set(remote.map(\.id))
         let saved = copies.values.sorted {
             if $0.item.createdAt == $1.item.createdAt { return $0.item.id < $1.item.id }
             return $0.item.createdAt > $1.item.createdAt
         }
-        items = remote + saved.map(\.item).filter { !ids.contains($0.id) }
+        let savedItems = saved.map(\.item).filter { !ids.contains($0.id) }
+        let savedIDs = Set(savedItems.map(\.id))
+        let pending = pendingLocalItems.values
+            .filter { !ids.contains($0.id) && !savedIDs.contains($0.id) }
+            .sorted {
+                if $0.createdAt == $1.createdAt { return $0.id < $1.id }
+                return $0.createdAt > $1.createdAt
+            }
+        items = remote + savedItems + pending
         let preferred = Dictionary(saved.lazy.map { ($0.item.mediaItemId, $0) }, uniquingKeysWith: { first, _ in first })
         preferredDownloadIDs = preferred.mapValues { $0.item.id }
         localFiles = preferred.mapValues(\.url)
-        let localCopies = saved.map {
-            OfflineLocalCopy(
-                downloadID: $0.item.id,
-                mediaItemID: $0.item.mediaItemId,
-                url: $0.url,
-                generation: $0.generation
-            )
-        }.sorted { $0.downloadID < $1.downloadID }
+        let localCopies = saved.map(OfflineLocalCopy.init).sorted { $0.downloadID < $1.downloadID }
         if localCopiesSnapshot.isInvalidated != isInvalidated
             || localCopiesSnapshot.copies != localCopies {
             localCopiesSnapshot = OfflineLocalCopiesSnapshot(
@@ -528,13 +777,17 @@ public final class DownloadsStore {
         }
     }
 
+    private static func localizedMessage(for error: Error, fallback: String) -> String {
+        if let failure = error as? MarinerError { return failure.localizedDescription }
+        if let failure = error as? DownloadTransferError { return failure.localizedDescription }
+        return fallback
+    }
+
     private func report(_ error: Error, fallback: String = AppLanguage.strings.downloads.downloadsFailed) {
         guard !isInvalidated, !Task.isCancelled, !(error is CancellationError) else { return }
-        if let failure = error as? MarinerError {
-            if failure == .unauthorized { authExpired = true }
-            errorMessage = failure.localizedDescription
-        } else {
-            errorMessage = fallback
+        if let failure = error as? MarinerError, failure == .unauthorized {
+            authExpired = true
         }
+        errorMessage = Self.localizedMessage(for: error, fallback: fallback)
     }
 }

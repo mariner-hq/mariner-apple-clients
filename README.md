@@ -33,7 +33,8 @@ when the current account has a playable offline copy.
 - Browse movies, shows, collections and favourites.
 - Stream with adaptive quality, subtitles, chapters, seek previews, compact leading volume controls, auto-hiding chrome and a single Port Light loading state. Minimize to an in-app mini-player above the tab bar and keep browsing without restarting playback.
 - Continue watching with Picture in Picture and AirPlay.
-- Download movies and episodes for offline playback.
+- Download movies and episodes as prepared copies or original files for offline use, with real progress, cancel, retry, saved-copy export through the native share sheet, and offline play after on-device playability validation.
+- Sign-out asks before removing this account's app-managed downloads from the device. Cancelling keeps the session and copies intact.
 - Join watch parties with synchronised playback, chat, reactions, local volume and mute, captions, chapters, skip markers, seek previews and iPad keyboard shortcuts.
 - Personalise your experience with themes, language preferences and accessibility settings.
 
