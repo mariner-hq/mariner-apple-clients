@@ -380,7 +380,7 @@ struct SearchStoreTests {
         await store.loadMore(scope: .all, client: mariner)
         #expect(store.results?.items.map(\.id) == ["m1"])
         #expect(store.results?.suggestion == "blue light")
-        #expect(store.loadMoreError == "page down")
+        #expect(store.loadMoreError == AppLanguage.strings.errors.serviceUnavailable)
         #expect(store.errorMessage == nil)
         #expect(store.hasMore)
 

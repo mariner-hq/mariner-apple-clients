@@ -186,7 +186,7 @@ struct BrowseFilterNodeBrowseStoreTests {
         #expect(store.filterNode == userNode)
         #expect(store.items.isEmpty)
         #expect(!store.hasLoaded)
-        #expect(store.errorMessage == "bad filter")
+        #expect(store.errorMessage == AppLanguage.strings.errors.requestRejected)
         #expect(!store.authExpired)
         let failedBody = try body(of: try #require(log.requests.last))
         let failedFilter = try #require(failedBody["filter"] as? [String: Any])
@@ -211,7 +211,7 @@ struct BrowseFilterNodeBrowseStoreTests {
         }
         await store.load(client: mariner)
         #expect(store.items.map(\.id) == ["m1"])
-        #expect(store.errorMessage == "refresh failed")
+        #expect(store.errorMessage == AppLanguage.strings.errors.serviceUnavailable)
         #expect(store.filterNode == userNode)
 
         stub.setHandler { request in
@@ -220,7 +220,7 @@ struct BrowseFilterNodeBrowseStoreTests {
         }
         await store.loadMore(client: mariner)
         #expect(store.items.map(\.id) == ["m1"])
-        #expect(store.loadMoreError == "page failed")
+        #expect(store.loadMoreError == AppLanguage.strings.errors.requestRejected)
         #expect(store.hasMore)
         #expect(store.filterNode == userNode)
         let moreBody = try body(of: try #require(log.requests.last))
@@ -367,7 +367,7 @@ struct BrowseFilterNodeFavoritesStoreTests {
         #expect(store.filterNode == userNode)
         #expect(store.items.isEmpty)
         #expect(!store.hasLoaded)
-        #expect(store.errorMessage == "filter down")
+        #expect(store.errorMessage == AppLanguage.strings.errors.serviceUnavailable)
         #expect(!store.authExpired)
         let failedBody = try body(of: try #require(log.requests.last))
         #expect((failedBody["filter"] as? [String: Any])?["conjunction"] as? String == "or")
@@ -391,7 +391,7 @@ struct BrowseFilterNodeFavoritesStoreTests {
         await store.load(client: mariner)
         #expect(store.filterNode == userNode)
         #expect(store.items.map(\.id) == ["f1"])
-        #expect(store.errorMessage == "refresh failed")
+        #expect(store.errorMessage == AppLanguage.strings.errors.serviceUnavailable)
         #expect(!store.authExpired)
 
         stub.setHandler { request in
@@ -401,7 +401,7 @@ struct BrowseFilterNodeFavoritesStoreTests {
         await store.loadMore(client: mariner)
         #expect(store.filterNode == userNode)
         #expect(store.items.map(\.id) == ["f1"])
-        #expect(store.loadMoreError == "page failed")
+        #expect(store.loadMoreError == AppLanguage.strings.errors.requestRejected)
         #expect(store.hasMore)
         let pageBody = try body(of: try #require(log.requests.last))
         #expect((pageBody["filter"] as? [String: Any])?["conjunction"] as? String == "or")

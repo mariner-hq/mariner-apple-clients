@@ -497,7 +497,7 @@ struct MacDetailRelatedTitlesTests {
         try await macHostedAXWait("related failure shown inline") {
             let snapshot = host.accessibilitySnapshot()
             return snapshot.contains(strings.detail.related)
-                && snapshot.contains("Related failed")
+                && snapshot.contains(strings.errors.serverFailure)
                 && snapshot.contains(strings.common.tryAgain)
                 && log.count(path: "/api/v1/browse", method: "POST") == 1
         }
@@ -509,7 +509,7 @@ struct MacDetailRelatedTitlesTests {
         try await macHostedAXWait("related titles recovered after retry") {
             let snapshot = host.accessibilitySnapshot()
             return snapshot.contains("After Retry")
-                && !snapshot.contains("Related failed")
+                && !snapshot.contains(strings.errors.serverFailure)
                 && !snapshot.contains(strings.common.tryAgain)
                 && log.count(path: "/api/v1/browse", method: "POST") == 2
         }

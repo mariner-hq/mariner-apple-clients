@@ -860,7 +860,7 @@ struct MacSessionLifecycleTests {
             store: model.session,
             client: active.client
         )
-        #expect(failed == .failed("Theme not allowed"))
+        #expect(failed == .failed(AppStrings.english.errors.requestRejected))
         #expect(model.session.currentSession != nil)
         #expect(persistence.load() != nil)
         #expect(model.session.currentSession?.user.profile.themeId == nil)
@@ -956,7 +956,7 @@ struct MacSessionLifecycleTests {
             store: model.session,
             client: active.client
         )
-        #expect(failed == .failed("Language locked"))
+        #expect(failed == .failed(AppStrings.english.errors.requestRejected))
         #expect(language.current.locale == .en)
         #expect(model.session.currentSession != nil)
     }

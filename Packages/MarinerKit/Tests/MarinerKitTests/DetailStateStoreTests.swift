@@ -103,8 +103,8 @@ struct DetailStateStoreTests {
             Issue.record("Expected initial item failure")
             return
         }
-        #expect(message == "item busy")
-        #expect(store.errorMessage == "item busy")
+        #expect(message == AppLanguage.strings.errors.serviceUnavailable)
+        #expect(store.errorMessage == AppLanguage.strings.errors.serviceUnavailable)
         #expect(store.technicalInfoError == nil)
         #expect(!store.authExpired && !store.isLoading)
 
@@ -124,7 +124,7 @@ struct DetailStateStoreTests {
         #expect(store.isFavorite)
         #expect(store.errorMessage == nil)
         #expect(store.technicalInfo == nil)
-        #expect(store.technicalInfoError == "probe busy")
+        #expect(store.technicalInfoError == AppLanguage.strings.errors.serviceUnavailable)
         #expect(!store.authExpired && !store.isLoading)
 
         let beforeRetry = log.requests.count
@@ -200,7 +200,7 @@ struct DetailStateStoreTests {
         #expect(store.state.value?.title == "Cached")
         #expect(store.technicalInfo?.probeState == "ok")
         #expect(store.isFavorite)
-        #expect(store.errorMessage == "item busy")
+        #expect(store.errorMessage == AppLanguage.strings.errors.serviceUnavailable)
         #expect(!store.authExpired && !store.isLoading)
 
         stub.setHandler { _ in .init(status: 401, json: unauthorizedJSON) }
@@ -378,8 +378,8 @@ struct DetailStateStoreTests {
             Issue.record("Expected primary item failure")
             return
         }
-        #expect(message == "item invalid")
-        #expect(store.errorMessage == "item invalid")
+        #expect(message == AppLanguage.strings.errors.requestRejected)
+        #expect(store.errorMessage == AppLanguage.strings.errors.requestRejected)
         #expect(store.authExpired)
         #expect(!store.isLoading)
     }
@@ -538,11 +538,11 @@ struct DetailStateStoreTests {
         await toggle.value
         #expect(!store.isFavorite)
         #expect(!store.isUpdatingFavorite)
-        #expect(store.favoriteError == "favorite rejected")
+        #expect(store.favoriteError == AppLanguage.strings.errors.requestRejected)
 
         await store.load(itemId: "m1", client: mariner, force: true)
         #expect(!store.isFavorite)
-        #expect(store.favoriteError == "favorite rejected")
+        #expect(store.favoriteError == AppLanguage.strings.errors.requestRejected)
         #expect(store.errorMessage == nil)
         #expect(!store.authExpired)
     }
@@ -559,8 +559,8 @@ struct DetailStateStoreTests {
             Issue.record("Expected initial show failure")
             return
         }
-        #expect(message == "item busy")
-        #expect(store.errorMessage == "item busy")
+        #expect(message == AppLanguage.strings.errors.serviceUnavailable)
+        #expect(store.errorMessage == AppLanguage.strings.errors.serviceUnavailable)
         #expect(!store.authExpired && !store.isLoading)
 
         stub.setHandler { _ in .init(json: showJSON("s1", title: "Harbor Lights")) }
@@ -572,7 +572,7 @@ struct DetailStateStoreTests {
         stub.setHandler { _ in .init(status: 503, json: unavailableJSON) }
         await store.load(showId: "s1", client: mariner, force: true)
         #expect(store.state.value?.show.displayTitle == "Harbor Lights")
-        #expect(store.errorMessage == "item busy")
+        #expect(store.errorMessage == AppLanguage.strings.errors.serviceUnavailable)
         #expect(!store.authExpired && !store.isLoading)
 
         stub.setHandler { _ in .init(status: 401, json: unauthorizedJSON) }
@@ -657,7 +657,7 @@ struct DetailStateStoreTests {
         }
         #expect(detail.season.id == "sea1")
         #expect(store.episodes.isEmpty)
-        #expect(store.episodesError == "episodes busy")
+        #expect(store.episodesError == AppLanguage.strings.errors.requestRejected)
         #expect(store.errorMessage == nil)
         #expect(store.loadMoreError == nil)
         #expect(!store.authExpired && !store.isLoading)
@@ -712,7 +712,7 @@ struct DetailStateStoreTests {
         await store.load(seasonId: "sea1", client: mariner, force: true)
         #expect(store.state.value?.season.name == "Season One")
         #expect(store.episodes.map(\.id) == ["e1", "e2"])
-        #expect(store.errorMessage == "season busy")
+        #expect(store.errorMessage == AppLanguage.strings.errors.serviceUnavailable)
         #expect(store.episodesError == nil)
         #expect(!store.authExpired && !store.isLoading)
 
@@ -761,7 +761,7 @@ struct DetailStateStoreTests {
         #expect(store.state.value?.season.id == "sea1")
         #expect(store.episodes.map(\.id) == ["e1", "e2"])
         #expect(store.hasMore)
-        #expect(store.episodesError == "episodes busy")
+        #expect(store.episodesError == AppLanguage.strings.errors.serviceUnavailable)
         #expect(store.errorMessage == nil)
         #expect(!store.authExpired && !store.isLoading)
 
@@ -807,7 +807,7 @@ struct DetailStateStoreTests {
         await store.loadMore(client: mariner)
         #expect(store.episodes.map(\.id) == ["e1", "e2"])
         #expect(store.hasMore)
-        #expect(store.loadMoreError == "page busy")
+        #expect(store.loadMoreError == AppLanguage.strings.errors.serviceUnavailable)
         #expect(store.errorMessage == nil)
         #expect(!store.isLoadingMore && !store.isLoading)
 
@@ -1042,7 +1042,7 @@ struct DetailStateStoreTests {
         await store.load(seasonId: "sea1", client: mariner)
         #expect(store.state.value?.season.id == "sea1")
         #expect(store.episodes.isEmpty)
-        #expect(store.episodesError == "episodes busy")
+        #expect(store.episodesError == AppLanguage.strings.errors.requestRejected)
         #expect(store.errorMessage == nil)
 
         stub.setHandler { request in
@@ -1055,8 +1055,8 @@ struct DetailStateStoreTests {
         await store.load(seasonId: "sea1", client: mariner, force: true)
         #expect(store.state.value?.season.id == "sea1")
         #expect(store.episodes.isEmpty)
-        #expect(store.episodesError == "episodes busy")
-        #expect(store.errorMessage == "season busy")
+        #expect(store.episodesError == AppLanguage.strings.errors.requestRejected)
+        #expect(store.errorMessage == AppLanguage.strings.errors.requestRejected)
         #expect(!store.isLoading && !store.authExpired)
     }
 
@@ -1082,7 +1082,7 @@ struct DetailStateStoreTests {
         #expect(store.episodes.map(\.id) == ["e1", "e2"])
         #expect(store.hasMore)
         await store.loadMore(client: mariner)
-        #expect(store.loadMoreError == "page busy")
+        #expect(store.loadMoreError == AppLanguage.strings.errors.requestRejected)
 
         stub.setHandler { request in
             let path = request.url?.path ?? ""
@@ -1094,8 +1094,8 @@ struct DetailStateStoreTests {
         await store.load(seasonId: "sea1", client: mariner, force: true)
         #expect(store.state.value?.season.id == "sea1")
         #expect(store.episodes.map(\.id) == ["e1", "e2"])
-        #expect(store.loadMoreError == "page busy")
-        #expect(store.errorMessage == "season busy")
+        #expect(store.loadMoreError == AppLanguage.strings.errors.requestRejected)
+        #expect(store.errorMessage == AppLanguage.strings.errors.requestRejected)
         #expect(!store.isLoading && !store.authExpired)
     }
 
@@ -1119,7 +1119,7 @@ struct DetailStateStoreTests {
         let store = SeasonDetailStore()
         let mariner = client(stub)
         await store.load(seasonId: "sea1", client: mariner)
-        #expect(store.episodesError == "episodes busy")
+        #expect(store.episodesError == AppLanguage.strings.errors.requestRejected)
         #expect(store.episodes.isEmpty)
 
         let retry = Task { await store.retryEpisodes(client: mariner) }
@@ -1128,7 +1128,7 @@ struct DetailStateStoreTests {
         barrier.release()
         await retry.value
         #expect(store.episodes.isEmpty)
-        #expect(store.episodesError == "episodes busy")
+        #expect(store.episodesError == AppLanguage.strings.errors.requestRejected)
         #expect(!store.isLoading)
     }
 
@@ -1481,6 +1481,6 @@ struct DetailStateStoreTests {
         #expect(store.state.value?.season.id == "sea1")
         #expect(store.episodeCount == nil)
         #expect(store.firstPlayableEpisode == nil)
-        #expect(store.episodesError == "episodes busy")
+        #expect(store.episodesError == AppLanguage.strings.errors.requestRejected)
     }
 }

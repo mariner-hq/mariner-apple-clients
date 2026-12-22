@@ -1428,7 +1428,7 @@ struct OriginalDownloadTransferTests {
         await #expect(throws: MarinerError.server(
             status: 404,
             code: "not_found",
-            message: "Item or source file not found"
+            message: AppLanguage.strings.errors.notFound
         )) {
             _ = try await client.stageOriginalDownload(itemId: "missing", filename: "a.mp4")
         }
@@ -1501,7 +1501,7 @@ struct DownloadDialogStoreTests {
         await store.load(itemId: "m1", client: client)
         #expect(store.options != nil)
         #expect(store.tracks.isEmpty)
-        #expect(store.tracksErrorMessage == "tracks unavailable")
+        #expect(store.tracksErrorMessage == AppLanguage.strings.errors.serverFailure)
         #expect(store.errorMessage == nil)
         #expect(!store.authExpired)
     }
@@ -1535,7 +1535,7 @@ struct DownloadDialogStoreTests {
         let store = DownloadOptionsStore()
         await store.load(itemId: "m1", client: client)
         #expect(store.options == nil)
-        #expect(store.errorMessage == "Item not found")
+        #expect(store.errorMessage == AppLanguage.strings.errors.notFound)
         #expect(!store.isLoading)
     }
 
@@ -1602,7 +1602,7 @@ struct DownloadDialogStoreTests {
             try await Task.sleep(for: .milliseconds(10))
         }
         #expect(store.originalFileURL == nil)
-        #expect(store.originalErrorMessage == "Item or source file not found")
+        #expect(store.originalErrorMessage == AppLanguage.strings.errors.notFound)
         #expect(!store.isDownloadingOriginal)
     }
 }
@@ -1641,7 +1641,7 @@ struct DownloadsManagerBehaviorTests {
 
         await store.refresh(client: client)
         #expect(store.items.map(\.id) == ["d1"])
-        #expect(store.errorMessage == "gone")
+        #expect(store.errorMessage == AppLanguage.strings.errors.notFound)
         #expect(!store.isLoading)
         #expect(!store.isRefreshing)
     }

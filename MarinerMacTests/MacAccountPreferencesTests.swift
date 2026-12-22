@@ -172,12 +172,12 @@ struct MacAccountPreferencesTests {
 
         barrier.release()
         let rolledBack = await held.value
-        #expect(rolledBack == .failed("autoplay rejected"))
+        #expect(rolledBack == .failed(AppStrings.english.errors.requestRejected))
         let restored = try #require(store.visiblePreferences.first { $0.key == "playback.autoplay_next" })
         #expect(restored.boolValue == true)
         #expect(restored.source == "default")
         #expect(!store.isDisabled(wait))
-        #expect(store.rowError(for: "playback.autoplay_next") == "autoplay rejected")
+        #expect(store.rowError(for: "playback.autoplay_next") == AppStrings.english.errors.requestRejected)
         #expect(rig.store.currentSession?.id == active.id)
         #expect(rig.persistence.load() != nil)
         #expect(rig.settings.store != nil)
@@ -290,8 +290,8 @@ struct MacAccountPreferencesTests {
             sessionStore: rig.store,
             client: active.client
         )
-        #expect(failed == .failed("Language locked"))
-        #expect(store.rowError(for: "interface.language") == "Language locked")
+        #expect(failed == .failed(AppStrings.forLocale(.ar).errors.requestRejected))
+        #expect(store.rowError(for: "interface.language") == AppStrings.forLocale(.ar).errors.requestRejected)
         let rolledBackRow = try #require(store.visiblePreferences.first { $0.key == "interface.language" })
         #expect(rolledBackRow.stringValue == "ar")
         #expect(rolledBackRow.source == "profile")
@@ -554,7 +554,7 @@ struct MacAccountPreferencesTests {
         let active = try #require(rig.active)
         await rig.settings.loadIfNeeded(sessionStore: rig.store, client: active.client)
         #expect(rig.settings.hasRequestedLoad)
-        #expect(rig.settings.store?.errorMessage == "load failed")
+        #expect(rig.settings.store?.errorMessage == AppStrings.english.errors.requestRejected)
         #expect(rig.settings.store?.preferences.isEmpty == true)
 
         let retry = Task {

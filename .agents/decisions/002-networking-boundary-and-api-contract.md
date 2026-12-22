@@ -8,6 +8,7 @@ enforced_by:
   - scripts/adr/guards/adr-002.sh
   - Packages/MarinerKit/Tests/MarinerKitTests/NetworkClientTests.swift
   - Packages/MarinerKit/Tests/MarinerKitTests/LegacyResponseTransportTests.swift
+  - Packages/MarinerKit/Tests/MarinerKitTests/APIErrorPresentationTests.swift
 ---
 
 # ADR-002: Networking boundary and API contract
@@ -29,12 +30,17 @@ enforced_by:
    `X-Mariner-Device`. Neither header is attached to absolute URLs on any
    host other than the configured server.
 4. **Errors are typed and honest.** Transport, decoding and HTTP failures map
-   to `MarinerError`; message text is plain language. A 401 on login surfaces
-   the server's invalid-credentials message (`MarinerError.server`), while a
-   session rejection is `.unauthorized` (session expiry). For ambiguous
-   password-change 401s, validate the bearer with `me()` before attributing
-   the error to the password. Never replay the password request. No raw
-   status codes or debug strings reach the UI.
+   to `MarinerError`; message text is plain language. Untrusted HTTP error
+   bodies map through `MarinerServerErrorPresentation` to localized status and
+   safe-code guidance, never raw paths, URLs, long or bidi text. A 429 maps to
+   `.rateLimited` and a 503 to `.unavailable`, preserving `Retry-After` and
+   retry policy. Only explicit login, password and PIN endpoints with a
+   confirmed 401 may keep a validated short plain localized server message
+   (`MarinerError.server`), while a session rejection is `.unauthorized`
+   (session expiry). For ambiguous password-change 401s,
+   validate the bearer with `me()` before attributing the error to the
+   password. Never replay the password request. No raw status codes, server
+   job diagnostics or debug strings reach the UI.
 5. **Server addresses are validated.** User input flows through
    `ServerAddress.normalize` (missing scheme defaults to `http://`, trailing
    slashes and query/fragment trimmed, reverse-proxy path prefix preserved).
@@ -77,3 +83,5 @@ enforced_by:
   or PID probes, map `.alwaysMapped` off the main actor, and serialize spilled
   decode work only (not model memory retained by callers). Success requires
   unlink; failure cleanup is best effort with locked orphan recovery.
+- 2026-12-22 -- localized HTTP and download errors, distinct 429/503 guidance
+  and bounded credential rejection messages (rule 4).

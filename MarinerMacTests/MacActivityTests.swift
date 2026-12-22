@@ -570,7 +570,7 @@ struct MacActivityJourneyTests {
         #expect(host.press(label: strings.common.loadMore))
         try await macActivityWait("page one failure keeps rows and shows retry") {
             let snapshot = host.accessibilitySnapshot()
-            return snapshot.contains("Activity page unavailable")
+            return snapshot.contains(strings.errors.requestRejected)
                 && snapshot.contains("Library Scan 50")
                 && snapshot.contains(strings.common.tryAgain)
                 && !snapshot.contains(strings.common.loadMore)
@@ -592,7 +592,7 @@ struct MacActivityJourneyTests {
         try await macActivityWait("page one retry appends last entry") {
             let snapshot = host.accessibilitySnapshot()
             return snapshot.contains("Playback Last Beacon")
-                && !snapshot.contains("Activity page unavailable")
+                && !snapshot.contains(strings.errors.requestRejected)
                 && !snapshot.contains(strings.common.tryAgain)
                 && !snapshot.contains(strings.common.loadMore)
         }
@@ -632,7 +632,7 @@ struct MacActivityJourneyTests {
         #expect(host.press(label: "MacActivityRefresh"))
         try await macActivityWait("refresh failure preserves rows and unread state") {
             let snapshot = host.accessibilitySnapshot()
-            return snapshot.contains("Activity refresh unavailable")
+            return snapshot.contains(strings.errors.requestRejected)
                 && snapshot.contains("Library Scan 50")
                 && snapshot.contains(strings.activityUnreadCount(1))
                 && snapshot.contains(strings.common.tryAgain)
@@ -652,7 +652,7 @@ struct MacActivityJourneyTests {
         #expect(host.press(label: strings.common.tryAgain))
         try await macActivityWait("refresh retry clears error and keeps unread") {
             let snapshot = host.accessibilitySnapshot()
-            return !snapshot.contains("Activity refresh unavailable")
+            return !snapshot.contains(strings.errors.requestRejected)
                 && snapshot.contains("Library Scan 50")
                 && snapshot.contains(strings.activityUnreadCount(1))
         }
@@ -711,12 +711,12 @@ struct MacActivityJourneyTests {
         #expect(host.press(label: strings.common.loadMore))
         try await macActivityWait("pagination failure keeps rows") {
             let snapshot = host.accessibilitySnapshot()
-            return snapshot.contains("Activity page unavailable")
+            return snapshot.contains(strings.errors.requestRejected)
                 && snapshot.contains("Library Scan 50")
                 && snapshot.contains(strings.common.tryAgain)
         }
         #expect(store.entries.count == 50)
-        #expect(store.errorMessage == "Activity page unavailable")
+        #expect(store.errorMessage == strings.errors.requestRejected)
     }
 
     @Test("activity 401 routes session expiry and retired sessions never fetch")

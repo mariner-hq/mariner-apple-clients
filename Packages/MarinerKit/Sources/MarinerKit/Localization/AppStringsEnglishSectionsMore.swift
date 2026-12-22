@@ -3,22 +3,6 @@
 import Foundation
 
 extension AppStrings {
-    static let englishSmartPlaylists = SmartPlaylists(
-        title: "Smart playlists",
-        emptyTitle: "No smart playlists yet",
-        emptyMessage: "Create a smart playlist to collect titles automatically from your library.",
-        couldNotLoad: "Could not load smart playlists",
-        new: "New smart playlist",
-        edit: "Edit smart playlist",
-        namePlaceholder: "Playlist name",
-        save: "Save",
-        cancel: "Cancel",
-        delete: "Delete",
-        deleteConfirm: "Delete this smart playlist?",
-        defaultSort: "Default order",
-        couldNotSave: "Could not save smart playlist"
-    )
-
     static let englishParty = Party(
         title: "Watch parties",
         start: "Watch together",
@@ -463,7 +447,17 @@ extension AppStrings {
         cancelled: "The request was cancelled.",
         requestFailedFormat: "Request failed with status %d.",
         sessionNotSaved: "Signed in, but this device could not remember your session.",
-        keychainSaveFormat: "Could not save your session securely (Keychain error %d)."
+        keychainSaveFormat: "Could not save your session securely (Keychain error %d).",
+        serviceUnavailable: "The server is temporarily unavailable. Try again in a moment.",
+        requestRejected: "The server couldn't accept those details. Check them and try again.",
+        forbidden: "This account doesn't have permission to do that.",
+        notFound: "That item is no longer available.",
+        conflict: "That conflicts with the current state on the server. Refresh and try again.",
+        quotaExceeded: "This account's download or storage limit has been reached.",
+        insufficientStorage: "The server doesn't have enough free storage right now.",
+        serverFailure: "The server ran into a problem. Try again.",
+        transportFailed: "Could not complete the request. Try again.",
+        downloadPreparationFailed: "The server couldn't prepare this download. Try again."
     )
 
     static let englishActivityEvents = ActivityEvents(

@@ -472,11 +472,7 @@ struct BoundedResponseTransportTests {
             mutationStub,
             retryPolicy: RetryPolicy(maxAttempts: 3, baseDelayMilliseconds: 0)
         )
-        await #expect(throws: MarinerError.server(
-            status: 503,
-            code: nil,
-            message: AppLanguage.strings.requestFailed(status: 503)
-        )) {
+        await #expect(throws: MarinerError.unavailable(retryAfterSeconds: nil)) {
             try await mutationClient.logout()
         }
         #expect(mutationLog.requests.count == 1)
@@ -502,9 +498,9 @@ struct BoundedResponseTransportTests {
             #expect(error == .server(
                 status: 500,
                 code: nil,
-                message: AppLanguage.strings.requestFailed(status: 500)
+                message: AppLanguage.strings.errors.serverFailure
             ))
-            #expect(error.errorDescription == AppLanguage.strings.requestFailed(status: 500))
+            #expect(error.errorDescription == AppLanguage.strings.errors.serverFailure)
         }
         #expect(log.requests.count == 2)
     }

@@ -207,9 +207,12 @@ Decisions behind this layout are recorded in `.agents/decisions/` (read the
   requests, attaches `Authorization: Bearer` and `X-Mariner-Device` only to
   the configured scheme, host, port and base path. Separate client extensions
   own requests, responses, execution, downloads and session configuration.
-  Cancellation stays typed. The client maps failures to `MarinerError` with plain-language
-  messages, and decodes with `convertFromSnakeCase`. Login 401 surfaces the
-  server's invalid-credentials message. A password-change or PIN override 401 can also mean
+  Cancellation stays typed. The client decodes with `convertFromSnakeCase`.
+  `MarinerServerErrorPresentation` maps HTTP failures to localized guidance
+  using status and recognized codes. Throttling (429) and unavailability
+  (503) remain distinct and preserve `Retry-After`. Only a 401 for login,
+  password change or PIN override may display a short, validated server
+  credential message. A password-change or PIN override 401 can also mean
   session expiry, so the same client checks `GET /api/v1/auth/me` without
   resending passwords or PINs. Success preserves the credential rejection; a second
   401 indicates expiry. Other validation errors propagate without signing out.
@@ -356,7 +359,8 @@ or notarized release. It implements the full native development scope.
   preparation from device availability and offers save, offline play, cancel,
   retry and confirmed delete. Local copies use the shared validated offline
   repository, per-copy resume and sign-out cleanup; a failed local cleanup
-  surfaces a retry action on sign-in. iOS-style original-file share/save
+  surfaces a retry action on sign-in. Failed Mac download rows use localized
+  guidance instead of raw preparation diagnostics. iOS-style original-file share/save
   staging is not part of the Mac surface.
 - **Watch parties.** Watch parties appear in full navigation only.
   `PartyDiscoveryStore` drives Home and item-detail entry points; the lobby uses

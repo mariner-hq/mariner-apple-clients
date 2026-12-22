@@ -18,8 +18,8 @@ public enum MarinerError: Error, Sendable, Equatable, LocalizedError {
     case invalidResponse
     case unauthorized
     case rateLimited(retryAfterSeconds: Int?)
-    /// The server temporarily refused the request, for example because the
-    /// global or per-account event stream subscriber cap was reached.
+    /// The server is temporarily unavailable (for example maintenance,
+    /// capacity, a dependency, or the event stream subscriber cap).
     case unavailable(retryAfterSeconds: Int?)
     case server(status: Int, code: String?, message: String)
     case transport(String)
@@ -27,7 +27,8 @@ public enum MarinerError: Error, Sendable, Equatable, LocalizedError {
     case decoding(String)
 
     public var errorDescription: String? {
-        let errors = AppLanguage.strings.errors
+        let catalogue = AppLanguage.strings
+        let errors = catalogue.errors
         switch self {
         case .invalidServerAddress:
             return errors.invalidServerAddress
@@ -38,9 +39,17 @@ public enum MarinerError: Error, Sendable, Equatable, LocalizedError {
         case .rateLimited:
             return errors.rateLimited
         case .unavailable:
-            return errors.rateLimited
-        case let .server(_, _, message):
-            return message
+            return errors.serviceUnavailable
+        case let .server(status, code, message):
+            if let message = message.trimmedNonEmpty { return message }
+            if status == 401 {
+                return errors.invalidCredentialsFallback
+            }
+            return MarinerServerErrorPresentation.guidanceMessage(
+                status: status,
+                code: code,
+                strings: catalogue
+            )
         case let .transport(message):
             return message
         case .encoding:

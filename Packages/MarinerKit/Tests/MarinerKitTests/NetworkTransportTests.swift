@@ -94,7 +94,7 @@ struct NetworkTransportTests {
             baseURL: base, session: stub.session,
             retryPolicy: RetryPolicy(maxAttempts: .max, baseDelayMilliseconds: .min)
         )
-        await #expect(throws: MarinerError.server(status: 503, code: "busy", message: "Busy")) {
+        await #expect(throws: MarinerError.unavailable(retryAfterSeconds: nil)) {
             try await client.home()
         }
         #expect(log.requests.count == 8)

@@ -94,6 +94,19 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   VoiceOver/visual review, and distribution signing/notarization remain
   manual or future work.
 
+### Fixed
+
+- API errors and failed Mac download preparations show localized guidance
+  instead of server diagnostics. Throttling and service outages now have
+  distinct messages.
+- Closing the iOS player dismisses it immediately. Home refreshes after the
+  final online progress update finishes, and reopening the same episode waits
+  for that update before reading the resume position.
+- Large legacy listings use protected temporary storage during loading and
+  preserve embedded seasons, with a client limit of 128 MiB per listing.
+- Sign-in shows the effective HTTP address, including local hosts. TLS errors
+  explain how to check the connection and certificate without suggesting a downgrade.
+
 ## [1.0.0] - 2026-12-19
 
 ### Added
@@ -194,17 +207,6 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
-- Closing the iOS player dismisses it immediately. Home refreshes after the
-  final online progress update finishes, and reopening the same episode waits
-  for that update before reading the resume position.
-
-- Legacy Home, Browse, Search and smart playlist listing responses preserve
-  embedded seasons for public and store callers while keeping common bodies in
-  memory, spilling larger successful legacy bodies to exact UUID protected
-  temporary files under a provisional 128 MiB delivered-byte client ceiling
-  (not a server maximum), serializing spilled decode work without bounding
-  caller-retained model memory, failing closed on success unlink failures and
-  recovering unlocked orphans through locked sweeps.
 - OpenAPI pin and DTO fixtures now track server 0.4.3 summary card listings,
   compatible with both legacy TV season trees and `episode_count` summaries,
   and localize canonical genre keys across all six app locales with
@@ -224,8 +226,6 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   catalogue scans for card lookups while preserving explicit download IDs.
 - Rejected login now surfaces the server's invalid-credentials message instead
   of the session-expiry notice.
-- Sign-in shows the effective HTTP address, including local hosts. TLS errors
-  explain how to check the connection and certificate without suggesting a downgrade.
 - Smart playlist group removal drops the nested group identified by its group
   id, and numeric rule editors keep one field identity while typing so values
   do not lose focus between keystrokes.

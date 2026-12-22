@@ -19,6 +19,13 @@ struct MacDownloadRowView: View {
 
     private var download: DownloadItem { model.download }
 
+    /// Server job diagnostics are untrusted preparation text. A failed server
+    /// copy gets typed localized guidance instead of echoing that raw text.
+    static func failureGuidance(for download: DownloadItem, strings: AppStrings) -> String? {
+        guard download.status == "failed" else { return nil }
+        return strings.errors.downloadPreparationFailed
+    }
+
     private var tint: Color {
         switch MacDownloadsPresentation.statusTint(for: download) {
         case .accent: MarinerPalette.accent
@@ -74,8 +81,8 @@ struct MacDownloadRowView: View {
                             .multilineTextAlignment(.leading)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    if let error = download.error?.trimmedNonEmpty {
-                        Text(error)
+                    if let failureGuidance = Self.failureGuidance(for: download, strings: strings) {
+                        Text(failureGuidance)
                             .font(MarinerTypography.caption)
                             .foregroundStyle(MarinerPalette.error)
                             .multilineTextAlignment(.leading)

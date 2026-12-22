@@ -240,8 +240,8 @@ struct ClientTests {
         }
     }
 
-    @Test("surfaces the server error message")
-    func serverError() async {
+    @Test("a claimed invalid_credentials code does not surface server text")
+    func claimedInvalidCredentialsCode() async {
         let stub = StubSession { _ in
             .init(status: 422, json: #"{"code":"invalid_credentials","message":"invalid username or password"}"#)
         }
@@ -252,10 +252,49 @@ struct ClientTests {
             _ = try await client.login(username: "a", password: "b")
             Issue.record("expected server error")
         } catch let error as MarinerError {
-            #expect(error == .server(status: 422, code: "invalid_credentials", message: "invalid username or password"))
-            #expect(error.errorDescription == "invalid username or password")
+            #expect(error == .server(
+                status: 422,
+                code: "invalid_credentials",
+                message: AppLanguage.strings.errors.requestRejected
+            ))
+            #expect(error.errorDescription == AppLanguage.strings.errors.requestRejected)
         } catch {
             Issue.record("unexpected error \(error)")
+        }
+    }
+
+    @Test("Home failures never display server text for a claimed invalid_credentials code")
+    func homeClaimedInvalidCredentialsCode() async {
+        let errors = AppLanguage.strings.errors
+        let cases: [(Int, String)] = [(404, errors.notFound), (500, errors.serverFailure)]
+        for (status, expected) in cases {
+            let stub = StubSession { _ in
+                .init(
+                    status: status,
+                    json: #"{"code":"invalid_credentials","message":"invalid username or password"}"#
+                )
+            }
+            defer { stub.invalidate() }
+            let client = MarinerClient(
+                baseURL: baseURL,
+                token: "t",
+                session: stub.session,
+                retryPolicy: .none
+            )
+            do {
+                _ = try await client.home()
+                Issue.record("expected server error for status \(status)")
+            } catch let error as MarinerError {
+                #expect(error == .server(
+                    status: status,
+                    code: "invalid_credentials",
+                    message: expected
+                ))
+                #expect(error.errorDescription == expected)
+                #expect(error.errorDescription != "invalid username or password")
+            } catch {
+                Issue.record("unexpected error \(error)")
+            }
         }
     }
 

@@ -10,6 +10,7 @@ private func macDownloadsRenderItem(
     mediaItemId: String = "m1",
     title: String = "Arrival",
     status: String = "ready",
+    error: String? = nil,
     expiresAt: Int? = 1_800_000_000
 ) throws -> DownloadItem {
     var object: [String: Any] = [
@@ -25,6 +26,7 @@ private func macDownloadsRenderItem(
         "estimated_bytes": 1_000_000,
         "created_at": 1_700_000_000,
     ]
+    if let error { object["error"] = error }
     if let expiresAt { object["expires_at"] = expiresAt }
     let data = try JSONSerialization.data(withJSONObject: object)
     let decoder = JSONDecoder()
@@ -126,5 +128,60 @@ struct MacDownloadsRenderingTests {
         )
         #expect(image.width == 560)
         #expect(image.height > 100)
+    }
+
+    @Test("failed rows replace raw server diagnostics with localized guidance in every locale")
+    func failedRowFailureGuidance() throws {
+        let rawDiagnostics = [
+            "/var/lib/mariner/jobs/42/secret.log",
+            "https://user:secret@example.test/job?token=abc",
+            String(repeating: "ffmpeg failed at secret path ", count: 200),
+            "failed\u{202E}gnp.exe\u{202C}",
+            "\u{2066}spoofed\u{2069}",
+            "<html>internal error secret</html>",
+            "line one\nline two",
+        ]
+        for raw in rawDiagnostics {
+            let item = try macDownloadsRenderItem(status: "failed", error: raw)
+            for locale in AppLocale.allCases {
+                let strings = AppStrings.forLocale(locale)
+                let guidance = MacDownloadRowView.failureGuidance(for: item, strings: strings)
+                #expect(guidance == strings.errors.downloadPreparationFailed)
+                #expect(guidance != raw)
+                #expect(guidance?.contains("secret") == false)
+                #expect(guidance?.contains("\u{202E}") == false)
+                #expect(guidance?.contains("\u{2066}") == false)
+            }
+        }
+
+        let item = try macDownloadsRenderItem(status: "failed", error: "/var/lib/mariner/secret")
+        let model = MacDownloadRowModel(
+            download: item,
+            isSaved: false,
+            isSaving: false,
+            isBusy: false
+        )
+        let image = try render(
+            model: model,
+            locale: .ar,
+            easyReading: true,
+            size: .accessibility3
+        )
+        #expect(image.width == 560)
+        #expect(image.height > 100)
+    }
+
+    @Test("failure guidance applies only to failed server rows")
+    func failureGuidanceStatusSemantics() throws {
+        let strings = AppStrings.english
+        for status in ["queued", "waiting", "preparing", "ready", "cancelled"] {
+            let item = try macDownloadsRenderItem(status: status, error: "/var/lib/mariner/secret")
+            #expect(MacDownloadRowView.failureGuidance(for: item, strings: strings) == nil)
+        }
+        let failedWithoutError = try macDownloadsRenderItem(status: "failed")
+        #expect(
+            MacDownloadRowView.failureGuidance(for: failedWithoutError, strings: strings)
+                == strings.errors.downloadPreparationFailed
+        )
     }
 }

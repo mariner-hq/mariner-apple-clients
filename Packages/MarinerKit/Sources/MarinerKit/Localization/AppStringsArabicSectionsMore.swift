@@ -3,22 +3,6 @@
 import Foundation
 
 extension AppStrings {
-    static let arabicSmartPlaylists = SmartPlaylists(
-        title: "القوائم الذكية",
-        emptyTitle: "لا توجد قوائم ذكية بعد",
-        emptyMessage: "أنشئ قائمة تشغيل ذكية لتجميع العناوين تلقائيًا من مكتبتك.",
-        couldNotLoad: "تعذّر تحميل القوائم الذكية",
-        new: "قائمة ذكية جديدة",
-        edit: "تعديل القائمة الذكية",
-        namePlaceholder: "اسم القائمة",
-        save: "حفظ",
-        cancel: "إلغاء",
-        delete: "حذف",
-        deleteConfirm: "حذف هذه القائمة الذكية؟",
-        defaultSort: "الترتيب الافتراضي",
-        couldNotSave: "تعذّر حفظ القائمة الذكية"
-    )
-
     static let arabicParty = Party(
         title: "جلسات المشاهدة",
         start: "المشاهدة معاً",
@@ -463,7 +447,17 @@ extension AppStrings {
         cancelled: "تم إلغاء الطلب.",
         requestFailedFormat: "فشل الطلب (الحالة %d).",
         sessionNotSaved: "تم تسجيل الدخول، لكن هذا الجهاز لم يتمكن من تذكر جلستك.",
-        keychainSaveFormat: "تعذّر حفظ جلستك بأمان (خطأ Keychain %d)."
+        keychainSaveFormat: "تعذّر حفظ جلستك بأمان (خطأ Keychain %d).",
+        serviceUnavailable: "الخادم غير متاح مؤقتاً. حاول مجدداً بعد لحظة.",
+        requestRejected: "تعذّر على الخادم قبول هذه التفاصيل. تحقق منها وحاول مجدداً.",
+        forbidden: "هذا الحساب لا يملك إذناً للقيام بذلك.",
+        notFound: "هذا العنصر لم يعد متاحاً.",
+        conflict: "يتعارض ذلك مع الحالة الحالية على الخادم. حدّث وحاول مجدداً.",
+        quotaExceeded: "تم بلوغ حد التنزيل أو التخزين لهذا الحساب.",
+        insufficientStorage: "لا يملك الخادم مساحة تخزين حرة كافية حالياً.",
+        serverFailure: "حدثت مشكلة في الخادم. حاول مجدداً.",
+        transportFailed: "تعذّر إكمال الطلب. حاول مجدداً.",
+        downloadPreparationFailed: "تعذّر على الخادم تحضير هذا التنزيل. حاول مجدداً."
     )
 
     static let arabicActivityEvents = ActivityEvents(

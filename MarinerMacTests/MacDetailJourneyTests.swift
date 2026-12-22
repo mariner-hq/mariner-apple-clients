@@ -191,7 +191,7 @@ struct MacDetailJourneyTests {
         #expect(host.press(label: strings.common.addFavorite))
         try await macHostedAXWait("favorite failure rolled back") {
             let snapshot = host.accessibilitySnapshot()
-            return snapshot.contains("Favorite failed")
+            return snapshot.contains(strings.errors.requestRejected)
                 && snapshot.contains(strings.common.addFavorite)
                 && snapshot.contains(strings.common.removeFavorite) == false
         }
@@ -222,7 +222,7 @@ struct MacDetailJourneyTests {
         try await macHostedAXWait("favorite add succeeded") {
             let snapshot = host.accessibilitySnapshot()
             return snapshot.contains(strings.common.removeFavorite)
-                && !snapshot.contains("Favorite failed")
+                && !snapshot.contains(strings.errors.requestRejected)
         }
         #expect(log.requests(path: "/api/v1/favorites/m1").map(\.method) == ["PUT", "PUT"])
         try await macHostedAXWait("favorite add announced Home refresh") {
@@ -1014,7 +1014,7 @@ struct MacDetailJourneyTests {
         try await macHostedAXWait("technical info failure surfaced in Details") {
             let snapshot = host.accessibilitySnapshot()
             return snapshot.contains("Arrival")
-                && snapshot.contains("Probe unavailable")
+                && snapshot.contains(strings.errors.requestRejected)
                 && snapshot.contains(strings.common.tryAgain)
         }
         try await host.settle()
@@ -1035,7 +1035,7 @@ struct MacDetailJourneyTests {
         try await macHostedAXWait("technical info retry shows playback mode in hero") {
             let snapshot = host.accessibilitySnapshot()
             return snapshot.contains(modeLabel)
-                && snapshot.contains("Probe unavailable") == false
+                && snapshot.contains(strings.errors.requestRejected) == false
         }
         try await host.settle()
         let recovered = host.accessibilitySnapshot()

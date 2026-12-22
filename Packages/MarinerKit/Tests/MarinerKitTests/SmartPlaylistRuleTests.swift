@@ -644,7 +644,7 @@ struct SmartPlaylistStoreTests {
             .init(status: 422, json: #"{"code":"invalid","message":"bad rules"}"#)
         }
         await store.load(rules: nil, sorts: [], client: mariner)
-        #expect(store.total == nil && store.errorMessage == "bad rules")
+        #expect(store.total == nil && store.errorMessage == AppLanguage.strings.errors.requestRejected)
 
         stub.setHandler { _ in .init(status: 401, json: unauthorizedJSON) }
         await store.load(rules: nil, sorts: [], client: mariner)
@@ -714,7 +714,7 @@ struct SmartPlaylistStoreTests {
             .init(status: 422, json: #"{"code":"invalid","message":"bad genres"}"#)
         }
         await genresStore.loadGenres(client: client(stub))
-        #expect(genresStore.genresError == "bad genres")
+        #expect(genresStore.genresError == AppLanguage.strings.errors.requestRejected)
 
         stub.setHandler { _ in .init(json: #"[{"id":"g1","name":"Drama","item_count":1}]"#) }
         await genresStore.loadGenres(client: client(stub))
@@ -759,11 +759,11 @@ struct CollectionDetailStateTests {
         #expect(store.items.map(\.id) == ["m1"])
         #expect(store.playlist?.name == "Recent")
         #expect(store.total == 2 && store.hasMore)
-        #expect(store.loadError == "busy" && store.loadMoreError == nil)
+        #expect(store.loadError == AppLanguage.strings.errors.serviceUnavailable && store.loadMoreError == nil)
 
         await store.loadMore(client: mariner)
         #expect(store.items.map(\.id) == ["m1"])
-        #expect(store.loadMoreError == "busy")
+        #expect(store.loadMoreError == AppLanguage.strings.errors.serviceUnavailable)
         #expect(!store.isLoadingMore)
 
         stub.setHandler { request in
@@ -798,8 +798,8 @@ struct CollectionDetailStateTests {
 
         let toggled = await store.toggle(target: .item("m1"), collection: collection, client: mariner)
         #expect(!toggled)
-        #expect(store.mutationError == "toggle rejected")
-        #expect(store.errorMessage == "toggle rejected")
+        #expect(store.mutationError == AppLanguage.strings.errors.requestRejected)
+        #expect(store.errorMessage == AppLanguage.strings.errors.requestRejected)
         #expect(store.collections.map(\.id) == ["c1"])
         #expect(!store.isMutating && store.authExpired == false)
 
@@ -809,8 +809,8 @@ struct CollectionDetailStateTests {
         let emptyStore = CollectionsStore()
         let duplicate = await emptyStore.create(name: "Duplicate", client: mariner)
         #expect(duplicate == nil)
-        #expect(emptyStore.mutationError == "name taken")
-        #expect(emptyStore.errorMessage == "name taken")
+        #expect(emptyStore.mutationError == AppLanguage.strings.errors.requestRejected)
+        #expect(emptyStore.errorMessage == AppLanguage.strings.errors.requestRejected)
         #expect(emptyStore.collections.isEmpty)
 
         stub.setHandler { _ in .init(status: 201, json: #"{"id":"c2","name":"Fresh","item_count":0}"#) }
@@ -829,8 +829,8 @@ struct CollectionDetailStateTests {
         }
         let failedAdd = await store.createAndAdd(name: "Broken", target: .item("m9"), client: mariner)
         #expect(failedAdd == nil)
-        #expect(store.mutationError == "add rejected")
-        #expect(store.errorMessage == "add rejected")
+        #expect(store.mutationError == AppLanguage.strings.errors.requestRejected)
+        #expect(store.errorMessage == AppLanguage.strings.errors.requestRejected)
         #expect(store.collections.contains { $0.id == "c3" })
 
         stub.setHandler { _ in .init(status: 401, json: unauthorizedJSON) }

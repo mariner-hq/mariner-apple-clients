@@ -439,7 +439,7 @@ struct PartyDiscoveryStoreTests {
         }
         await store.refresh(client: mariner)
         #expect(!store.isAvailable)
-        #expect(store.errorMessage == "temporarily unavailable")
+        #expect(store.errorMessage == AppLanguage.strings.errors.serviceUnavailable)
         #expect(!store.authExpired)
         #expect(store.activeRoom == nil)
         #expect(store.party(forItem: "m1") == nil)

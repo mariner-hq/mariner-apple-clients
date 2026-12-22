@@ -104,7 +104,8 @@ reviewed, not machine-enforced.
 - Suites today:
   - `ServerAddressTests` -- scheme defaulting, path prefix, query/fragment trimming, rejection.
   - `ModelDecodingTests` -- real-shaped auth + home fixtures, legacy TV seasons and 0.4.3 `episode_count` summary decoding, old and additive library language decoding, `LibraryEntry` discrimination, progress invariants.
-  - Client network suites -- login request/body/device-cookie extraction, bearer + device headers, base-path resolution, credential scope/redirects, 401 (session vs login credentials), 429 Retry-After, 422 server message, localized TLS trust guidance without HTTP fallback, external image credential isolation, GET retry policy.
+  - Client network suites -- login request/body/device-cookie extraction, bearer + device headers, base-path resolution, credential scope/redirects, 401 (session vs login credentials), 429 Retry-After, localized TLS trust guidance without HTTP fallback, external image credential isolation, GET retry policy.
+  - `APIErrorPresentationTests` checks localized guidance across six locales, distinct 429 and 503 outcomes, credential-only exceptions, malformed bodies, sensitive diagnostics, bidi controls and excessive combining marks.
   - Session/network store suites -- sign-in/persist/sign-out, invalid address rejection, restore, validation refresh, expiry clearing, offline retention including resume removal and retired write rejection, store load/outcome behavior.
   - `MarinerPaletteTests` -- hex parity of every baseline token with `themes/mariner-dark.json` and locked theme-independent media subtitle tokens (white/yellow text, opaque/translucent backings, contrast bounds).
   - `BrowseAndDetailModelTests` -- browse pages, TV entry summaries, item/show/season detail decoding, browse request encoding, formatting helpers.
@@ -418,6 +419,12 @@ Mac**, then press Run.
 `macos-build` verifies compiler warnings are absent, the built `MarinerMac.app`
 is a valid ad hoc signature with no team identifier and carries
 `com.apple.security.app-sandbox` plus `com.apple.security.network.client`.
+Local `macos-test` builds use a checkout-specific directory under
+`~/Library/Developer/Xcode/DerivedData` so launching the test host does not
+require access to a checkout on the Desktop. The gate prints the path; test
+results are under `Logs/Test` there. GitHub Actions retains the in-tree
+`.build/DerivedDataMacTests` location for artifact collection.
+
 Run `macos-test` in an unlocked GUI session. A reported screen lock fails
 preflight. The hosted mini-player tests require an accessible window and
 working controls; bitmap captures alone cannot satisfy interaction checks.
@@ -426,7 +433,6 @@ in the result bundle. The selector includes the method parentheses.
 
 ```sh
 xcodebuild -project Mariner.xcodeproj -scheme MarinerMac -destination 'platform=macOS' \
-  -derivedDataPath .build/DerivedDataMacTests \
   '-only-testing:MarinerMacTests/MacMiniPlayerTests/hostedMiniPlayerControls()' \
   -test-iterations 20 test
 ```
@@ -457,7 +463,8 @@ Testing with warnings treated as failures. Hosted coverage includes:
   smart playlists, genres/people/person credits/Activity, downloads manager
   and offline restore/recovery, party discovery/lobby/live model/chat,
   account profile/avatar/stats/PIN/password/devices/sign-out, registry
-  Preferences, and onboarding first-run/replay. Hosted detail tests exercise
+  Preferences, and onboarding first-run/replay. `MacDownloadsViewTests` checks
+  localized preparation failures in all six locales. Hosted detail tests exercise
   subtitle management, related-title navigation and expiry. Artwork tests
   scroll nested rails and grids, check offscreen image release, and send
   pointer events through artwork to the card. Tests include localized and

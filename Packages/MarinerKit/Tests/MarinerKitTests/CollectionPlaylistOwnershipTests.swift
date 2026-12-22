@@ -328,7 +328,7 @@ struct CollectionPlaylistOwnershipTests {
         }
         await store.load(client: mariner)
         #expect(store.collections.map(\.id) == ["c1"])
-        #expect(store.errorMessage == "load failed" && !store.authExpired)
+        #expect(store.errorMessage == AppLanguage.strings.errors.requestRejected && !store.authExpired)
 
         stub.setHandler { _ in .init(status: 401, json: unauthorizedJSON) }
         await store.load(client: mariner)
@@ -348,7 +348,7 @@ struct CollectionPlaylistOwnershipTests {
             return .init(status: 404, json: missingCollectionJSON)
         }
         let failed = await store.create(name: "New", client: mariner)
-        #expect(failed == nil && store.errorMessage == "create rejected" && !store.authExpired)
+        #expect(failed == nil && store.errorMessage == AppLanguage.strings.errors.requestRejected && !store.authExpired)
 
         stub.setHandler { request in
             if request.httpMethod == "POST" {
@@ -634,7 +634,7 @@ struct CollectionPlaylistOwnershipTests {
         }
         await store.load(client: mariner)
         #expect(store.playlists.map(\.id) == ["sp1"])
-        #expect(store.errorMessage == "load failed" && !store.authExpired)
+        #expect(store.errorMessage == AppLanguage.strings.errors.requestRejected && !store.authExpired)
 
         stub.setHandler { _ in .init(status: 401, json: unauthorizedJSON) }
         await store.load(client: mariner)
@@ -660,7 +660,7 @@ struct CollectionPlaylistOwnershipTests {
             sorts: nil,
             client: mariner
         )
-        #expect(failed == nil && store.mutationError == "save rejected")
+        #expect(failed == nil && store.mutationError == AppLanguage.strings.errors.requestRejected)
         #expect(!store.authExpired && store.playlists.map(\.id) == ["sp1", "sp2"])
 
         stub.setHandler { _ in .init(status: 401, json: unauthorizedJSON) }

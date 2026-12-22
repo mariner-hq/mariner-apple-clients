@@ -122,7 +122,7 @@ struct AccountViewerParityModelTests {
         stub.setHandler { _ in .init(status: 422, json: viewerInvalidBody("stats failed")) }
         await store.loadStats(client: mariner)
         #expect(!store.isLoadingStats)
-        #expect(store.statsError == "stats failed")
+        #expect(store.statsError == AppLanguage.strings.errors.requestRejected)
         #expect(store.stats?.totalPlays == 3)
 
         stub.setHandler { _ in .init(json: parityStatsJSON(completed: 0, plays: 0, watched: 0)) }
@@ -405,9 +405,9 @@ struct PreferencesRegistryParityTests {
         #expect(store.savingKeys.isEmpty)
         #expect(store.visiblePreferences[0].boolValue == true)
         #expect(store.visiblePreferences[0].source == "default")
-        #expect(store.rowError(for: "playback.autoplay_next") == "autoplay rejected")
+        #expect(store.rowError(for: "playback.autoplay_next") == AppLanguage.strings.errors.requestRejected)
         #expect(store.hasRowErrors)
-        #expect(store.errorMessage == "autoplay rejected")
+        #expect(store.errorMessage == AppLanguage.strings.errors.requestRejected)
         #expect(!store.isDisabled(wait))
 
         stub.setHandler { request in
@@ -432,7 +432,7 @@ struct PreferencesRegistryParityTests {
             .init(status: 422, json: viewerInvalidBody("reset rejected"))
         }
         await store.reset(wait, client: mariner)
-        #expect(store.rowError(for: "playback.next_up_wait") == "reset rejected")
+        #expect(store.rowError(for: "playback.next_up_wait") == AppLanguage.strings.errors.requestRejected)
         #expect(store.visiblePreferences[1].intValue == 10)
         #expect(store.savingKeys.isEmpty)
     }
@@ -538,8 +538,8 @@ struct PreferencesRegistryParityTests {
         #expect(store.preferences[0].source == "profile")
         #expect(store.visiblePreferences[0].intValue == 20)
         #expect(store.visiblePreferences[0].source == "profile")
-        #expect(store.rowError(for: "playback.default_volume") == "volume rejected")
-        #expect(store.errorMessage == "volume rejected")
+        #expect(store.rowError(for: "playback.default_volume") == AppLanguage.strings.errors.requestRejected)
+        #expect(store.errorMessage == AppLanguage.strings.errors.requestRejected)
         #expect(store.savingKeys.isEmpty && !store.authExpired)
     }
 

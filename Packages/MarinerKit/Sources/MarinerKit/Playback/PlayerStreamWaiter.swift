@@ -18,11 +18,16 @@ public enum PlayerStreamWaiter {
                 return
             } catch let error as MarinerError {
                 try Task.checkCancellation()
-                if case let .server(status, _, _) = error, status == 404 || status == 503 {
+                switch error {
+                case let .server(status, _, _) where status == 404:
                     try await Task.sleep(until: min(deadline, .now + .milliseconds(250)), clock: .continuous)
                     continue
+                case .unavailable:
+                    try await Task.sleep(until: min(deadline, .now + .milliseconds(250)), clock: .continuous)
+                    continue
+                default:
+                    throw error
                 }
-                throw error
             }
         }
         try Task.checkCancellation()

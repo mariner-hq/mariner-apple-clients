@@ -265,7 +265,7 @@ struct ViewerEventCoordinatorTests {
 
         #expect(harness.count("/api/v1/downloads") == 2)
         #expect(harness.downloads.items.map(\.id) == ["d1"])
-        #expect(harness.downloads.errorMessage == "downloads unavailable")
+        #expect(harness.downloads.errorMessage == AppLanguage.strings.errors.requestRejected)
         await harness.stop()
     }
 

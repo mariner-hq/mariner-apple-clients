@@ -305,7 +305,7 @@ struct MacPartyLobbyTests {
         try await host.settle()
         let snapshot = host.accessibilitySnapshot()
         #expect(snapshot.contains(strings.party.couldNotLoad))
-        #expect(snapshot.contains("Party unavailable"))
+        #expect(snapshot.contains(strings.errors.requestRejected))
         #expect(!snapshot.contains("Arrival"))
     }
 
@@ -465,7 +465,7 @@ struct MacPartyLobbyTests {
         #expect(host.press(label: strings.party.joinLive))
         try await macPartyWait("failed live join stays in confirmation with error") {
             log.count(path: "/api/v1/parties/p2/join", method: "POST") == 1
-                && host.accessibilitySnapshot().contains("Room is full")
+                && host.accessibilitySnapshot().contains(strings.errors.requestRejected)
                 && host.accessibilitySnapshot().contains(strings.party.joinLiveTitle)
         }
         try await host.settle()

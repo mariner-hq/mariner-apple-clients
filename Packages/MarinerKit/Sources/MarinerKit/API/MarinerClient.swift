@@ -419,10 +419,14 @@ public struct MarinerClient: Sendable {
         do {
             return try await send(request, as: TrickplayManifest.self).value
         } catch let error as MarinerError {
-            if case let .server(status, _, _) = error, status == 404 || status == 503 {
+            switch error {
+            case let .server(status, _, _) where status == 404:
                 return nil
+            case .unavailable:
+                return nil
+            default:
+                throw error
             }
-            throw error
         }
     }
 

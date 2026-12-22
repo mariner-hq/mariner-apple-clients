@@ -3,22 +3,6 @@
 import Foundation
 
 extension AppStrings {
-    static let germanSmartPlaylists = SmartPlaylists(
-        title: "Intelligente Playlists",
-        emptyTitle: "Noch keine intelligenten Playlists",
-        emptyMessage: "Erstelle eine intelligente Playlist, um Titel automatisch aus deiner Mediathek zu sammeln.",
-        couldNotLoad: "Intelligente Playlists konnten nicht geladen werden",
-        new: "Neue intelligente Playlist",
-        edit: "Intelligente Playlist bearbeiten",
-        namePlaceholder: "Playlist-Name",
-        save: "Speichern",
-        cancel: "Abbrechen",
-        delete: "Löschen",
-        deleteConfirm: "Diese intelligente Playlist löschen?",
-        defaultSort: "Standardreihenfolge",
-        couldNotSave: "Intelligente Playlist konnte nicht gespeichert werden"
-    )
-
     static let germanParty = Party(
         title: "Watch-Partys",
         start: "Zusammen schauen",
@@ -463,7 +447,17 @@ extension AppStrings {
         cancelled: "Die Anfrage wurde abgebrochen.",
         requestFailedFormat: "Anfrage fehlgeschlagen (Status %d).",
         sessionNotSaved: "Angemeldet, aber dieses Gerät konnte deine Sitzung nicht speichern.",
-        keychainSaveFormat: "Deine Sitzung konnte nicht sicher gespeichert werden (Keychain-Fehler %d)."
+        keychainSaveFormat: "Deine Sitzung konnte nicht sicher gespeichert werden (Keychain-Fehler %d).",
+        serviceUnavailable: "Der Server ist vorübergehend nicht verfügbar. Versuche es gleich noch einmal.",
+        requestRejected: "Der Server konnte diese Angaben nicht annehmen. Prüfe sie und versuche es erneut.",
+        forbidden: "Dieses Konto hat keine Berechtigung für diese Aktion.",
+        notFound: "Dieser Eintrag ist nicht mehr verfügbar.",
+        conflict: "Das widerspricht dem aktuellen Stand auf dem Server. Aktualisiere und versuche es erneut.",
+        quotaExceeded: "Das Download- oder Speicherlimit dieses Kontos ist erreicht.",
+        insufficientStorage: "Der Server hat gerade nicht genügend freien Speicher.",
+        serverFailure: "Auf dem Server ist ein Problem aufgetreten. Versuche es erneut.",
+        transportFailed: "Die Anfrage konnte nicht abgeschlossen werden. Versuche es erneut.",
+        downloadPreparationFailed: "Der Server konnte diesen Download nicht vorbereiten. Versuche es erneut."
     )
 
     static let germanActivityEvents = ActivityEvents(

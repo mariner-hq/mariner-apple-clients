@@ -1042,7 +1042,7 @@ struct MacPartyLiveModelTests {
             Issue.record("Expected failed phase after 503")
             return
         }
-        #expect(message.contains("Party unavailable"))
+        #expect(message == AppStrings.english.errors.requestRejected)
         #expect(!model.authExpired)
 
         stub.setHandler { request in

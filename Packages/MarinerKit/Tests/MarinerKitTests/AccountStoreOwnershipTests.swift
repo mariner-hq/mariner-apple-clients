@@ -287,7 +287,7 @@ struct AccountStoreOwnershipTests {
         let mariner = try viewerTestClient(stub)
         let store = AccountStore()
         #expect(await store.unlockRestrictedContent(pin: "1234", client: mariner) == false)
-        #expect(store.pinError == "profile validation failed")
+        #expect(store.pinError == AppLanguage.strings.errors.requestRejected)
         #expect(store.pinError != AppStrings.english.account.pinError)
         #expect(!store.authExpired)
 
@@ -306,7 +306,7 @@ struct AccountStoreOwnershipTests {
             }
         }
         #expect(await store.unlockRestrictedContent(pin: "1234", client: mariner) == false)
-        #expect(store.pinError == "auth/me forbidden")
+        #expect(store.pinError == AppLanguage.strings.errors.forbidden)
         #expect(!store.authExpired)
         #expect(log.requests.compactMap { $0.url?.path } == [
             "/api/v1/auth/pin-override",
@@ -336,7 +336,7 @@ struct AccountStoreOwnershipTests {
         let mariner = try viewerTestClient(stub)
         let store = AccountStore()
         #expect(await store.unlockRestrictedContent(pin: "1234", client: mariner) == false)
-        #expect(store.pinError == restrictionMessage)
+        #expect(store.pinError == AppLanguage.strings.errors.requestRejected)
         #expect(store.pinError != AppStrings.english.account.pinError)
         #expect(!store.authExpired)
 

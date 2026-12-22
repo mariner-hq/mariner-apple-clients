@@ -551,4 +551,20 @@ extension AppStrings {
         stepOfFormat: "%d von %d",
         saveError: "Dein Fortschritt konnte nicht gespeichert werden. Versuche es erneut."
     )
+
+    static let germanSmartPlaylists = SmartPlaylists(
+        title: "Intelligente Playlists",
+        emptyTitle: "Noch keine intelligenten Playlists",
+        emptyMessage: "Erstelle eine intelligente Playlist, um Titel automatisch aus deiner Mediathek zu sammeln.",
+        couldNotLoad: "Intelligente Playlists konnten nicht geladen werden",
+        new: "Neue intelligente Playlist",
+        edit: "Intelligente Playlist bearbeiten",
+        namePlaceholder: "Playlist-Name",
+        save: "Speichern",
+        cancel: "Abbrechen",
+        delete: "Löschen",
+        deleteConfirm: "Diese intelligente Playlist löschen?",
+        defaultSort: "Standardreihenfolge",
+        couldNotSave: "Intelligente Playlist konnte nicht gespeichert werden"
+    )
 }

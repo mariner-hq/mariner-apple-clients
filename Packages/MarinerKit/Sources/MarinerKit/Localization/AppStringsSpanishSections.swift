@@ -551,4 +551,20 @@ extension AppStrings {
         stepOfFormat: "%d de %d",
         saveError: "No se pudo guardar tu progreso; inténtalo de nuevo."
     )
+
+    static let spanishSmartPlaylists = SmartPlaylists(
+        title: "Listas inteligentes",
+        emptyTitle: "Aún no hay listas inteligentes",
+        emptyMessage: "Crea una lista inteligente para reunir títulos automáticamente de tu biblioteca.",
+        couldNotLoad: "No se pudieron cargar las listas inteligentes",
+        new: "Nueva lista inteligente",
+        edit: "Editar lista inteligente",
+        namePlaceholder: "Nombre de la lista",
+        save: "Guardar",
+        cancel: "Cancelar",
+        delete: "Eliminar",
+        deleteConfirm: "¿Eliminar esta lista inteligente?",
+        defaultSort: "Orden predeterminado",
+        couldNotSave: "No se pudo guardar la lista inteligente"
+    )
 }

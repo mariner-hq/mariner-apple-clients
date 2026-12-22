@@ -120,7 +120,7 @@ struct DevicesStoreOwnershipTests {
         }
         #expect(await store.rename(id: "d1", name: "Renamed", client: mariner) == false)
         #expect(store.devices.map(\.displayName) == ["TV"])
-        #expect(store.errorMessage == "refresh failed" && !store.authExpired && !store.isLoading)
+        #expect(store.errorMessage == AppLanguage.strings.errors.requestRejected && !store.authExpired && !store.isLoading)
     }
 
     @Test("a mutation refresh supersedes a stale in-flight listing")
@@ -278,7 +278,7 @@ struct DevicesStoreOwnershipTests {
         }
         await store.load(client: mariner)
         #expect(store.devices.map(\.displayName) == ["TV"])
-        #expect(store.errorMessage == "load failed" && !store.authExpired && !store.isLoading)
+        #expect(store.errorMessage == AppLanguage.strings.errors.requestRejected && !store.authExpired && !store.isLoading)
 
         stub.setHandler { _ in .init(status: 401, json: viewerUnauthorizedJSON) }
         await store.load(client: mariner)
@@ -294,7 +294,7 @@ struct DevicesStoreOwnershipTests {
         }
         #expect(await store.rename(id: "d1", name: "New", client: mariner) == false)
         #expect(store.devices.map(\.displayName) == ["TV"])
-        #expect(store.errorMessage == "rename rejected" && !store.authExpired)
+        #expect(store.errorMessage == AppLanguage.strings.errors.requestRejected && !store.authExpired)
 
         stub.setHandler { _ in .init(status: 401, json: viewerUnauthorizedJSON) }
         #expect(await store.revoke(id: "d1", client: mariner) == false)

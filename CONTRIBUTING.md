@@ -248,7 +248,8 @@ The gates are separate scripts you can run alone:
   signature and sandbox entitlement checks; compiler warnings fail the gate.
 - `scripts/verify/macos-test.sh` -- hosted `MarinerMacTests` Swift Testing
   suite on macOS covering packaged resources, models and stores, rendering and
-  hosted journeys; compiler warnings fail the gate and `** TEST SUCCEEDED **`
+  hosted journeys. Local build products use Xcode DerivedData outside the
+  checkout. Compiler warnings fail the gate and `** TEST SUCCEEDED **`
   plus a nonzero passing Swift Testing summary are required. Manual and
   hardware validation for the v1-RC candidate is listed in `docs/testing.md`.
 - `scripts/verify/project-drift.sh` -- regenerates `Mariner.xcodeproj` from

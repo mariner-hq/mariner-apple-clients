@@ -3949,6 +3949,46 @@
               [
                 "keychainSaveFormat",
                 "Could not save your session securely (Keychain error %d)."
+              ],
+              [
+                "serviceUnavailable",
+                "The server is temporarily unavailable. Try again in a moment."
+              ],
+              [
+                "requestRejected",
+                "The server couldn't accept those details. Check them and try again."
+              ],
+              [
+                "forbidden",
+                "This account doesn't have permission to do that."
+              ],
+              [
+                "notFound",
+                "That item is no longer available."
+              ],
+              [
+                "conflict",
+                "That conflicts with the current state on the server. Refresh and try again."
+              ],
+              [
+                "quotaExceeded",
+                "This account's download or storage limit has been reached."
+              ],
+              [
+                "insufficientStorage",
+                "The server doesn't have enough free storage right now."
+              ],
+              [
+                "serverFailure",
+                "The server ran into a problem. Try again."
+              ],
+              [
+                "transportFailed",
+                "Could not complete the request. Try again."
+              ],
+              [
+                "downloadPreparationFailed",
+                "The server couldn't prepare this download. Try again."
               ]
             ]
           }
@@ -8144,6 +8184,46 @@
               [
                 "keychainSaveFormat",
                 "Impossible d’enregistrer votre session en toute sécurité (erreur Keychain %d)."
+              ],
+              [
+                "serviceUnavailable",
+                "Le serveur est temporairement indisponible. Réessayez dans un instant."
+              ],
+              [
+                "requestRejected",
+                "Le serveur n'a pas pu accepter ces informations. Vérifiez-les et réessayez."
+              ],
+              [
+                "forbidden",
+                "Ce compte n'a pas l'autorisation d'effectuer cette action."
+              ],
+              [
+                "notFound",
+                "Cet élément n'est plus disponible."
+              ],
+              [
+                "conflict",
+                "Cela est en conflit avec l'état actuel du serveur. Actualisez et réessayez."
+              ],
+              [
+                "quotaExceeded",
+                "La limite de téléchargement ou de stockage de ce compte est atteinte."
+              ],
+              [
+                "insufficientStorage",
+                "Le serveur n'a pas assez d'espace libre pour le moment."
+              ],
+              [
+                "serverFailure",
+                "Le serveur a rencontré un problème. Réessayez."
+              ],
+              [
+                "transportFailed",
+                "Impossible de terminer la requête. Réessayez."
+              ],
+              [
+                "downloadPreparationFailed",
+                "Le serveur n'a pas pu préparer ce téléchargement. Réessayez."
               ]
             ]
           }
@@ -12339,6 +12419,46 @@
               [
                 "keychainSaveFormat",
                 "Deine Sitzung konnte nicht sicher gespeichert werden (Keychain-Fehler %d)."
+              ],
+              [
+                "serviceUnavailable",
+                "Der Server ist vorübergehend nicht verfügbar. Versuche es gleich noch einmal."
+              ],
+              [
+                "requestRejected",
+                "Der Server konnte diese Angaben nicht annehmen. Prüfe sie und versuche es erneut."
+              ],
+              [
+                "forbidden",
+                "Dieses Konto hat keine Berechtigung für diese Aktion."
+              ],
+              [
+                "notFound",
+                "Dieser Eintrag ist nicht mehr verfügbar."
+              ],
+              [
+                "conflict",
+                "Das widerspricht dem aktuellen Stand auf dem Server. Aktualisiere und versuche es erneut."
+              ],
+              [
+                "quotaExceeded",
+                "Das Download- oder Speicherlimit dieses Kontos ist erreicht."
+              ],
+              [
+                "insufficientStorage",
+                "Der Server hat gerade nicht genügend freien Speicher."
+              ],
+              [
+                "serverFailure",
+                "Auf dem Server ist ein Problem aufgetreten. Versuche es erneut."
+              ],
+              [
+                "transportFailed",
+                "Die Anfrage konnte nicht abgeschlossen werden. Versuche es erneut."
+              ],
+              [
+                "downloadPreparationFailed",
+                "Der Server konnte diesen Download nicht vorbereiten. Versuche es erneut."
               ]
             ]
           }
@@ -16534,6 +16654,46 @@
               [
                 "keychainSaveFormat",
                 "تعذّر حفظ جلستك بأمان (خطأ Keychain %d)."
+              ],
+              [
+                "serviceUnavailable",
+                "الخادم غير متاح مؤقتاً. حاول مجدداً بعد لحظة."
+              ],
+              [
+                "requestRejected",
+                "تعذّر على الخادم قبول هذه التفاصيل. تحقق منها وحاول مجدداً."
+              ],
+              [
+                "forbidden",
+                "هذا الحساب لا يملك إذناً للقيام بذلك."
+              ],
+              [
+                "notFound",
+                "هذا العنصر لم يعد متاحاً."
+              ],
+              [
+                "conflict",
+                "يتعارض ذلك مع الحالة الحالية على الخادم. حدّث وحاول مجدداً."
+              ],
+              [
+                "quotaExceeded",
+                "تم بلوغ حد التنزيل أو التخزين لهذا الحساب."
+              ],
+              [
+                "insufficientStorage",
+                "لا يملك الخادم مساحة تخزين حرة كافية حالياً."
+              ],
+              [
+                "serverFailure",
+                "حدثت مشكلة في الخادم. حاول مجدداً."
+              ],
+              [
+                "transportFailed",
+                "تعذّر إكمال الطلب. حاول مجدداً."
+              ],
+              [
+                "downloadPreparationFailed",
+                "تعذّر على الخادم تحضير هذا التنزيل. حاول مجدداً."
               ]
             ]
           }
@@ -20729,6 +20889,46 @@
               [
                 "keychainSaveFormat",
                 "No se pudo guardar tu sesión de forma segura (error de Keychain %d)."
+              ],
+              [
+                "serviceUnavailable",
+                "El servidor no está disponible temporalmente. Inténtalo de nuevo en un momento."
+              ],
+              [
+                "requestRejected",
+                "El servidor no pudo aceptar esos datos. Revísalos e inténtalo de nuevo."
+              ],
+              [
+                "forbidden",
+                "Esta cuenta no tiene permiso para hacer eso."
+              ],
+              [
+                "notFound",
+                "Ese elemento ya no está disponible."
+              ],
+              [
+                "conflict",
+                "Eso entra en conflicto con el estado actual del servidor. Actualiza e inténtalo de nuevo."
+              ],
+              [
+                "quotaExceeded",
+                "Se alcanzó el límite de descargas o almacenamiento de esta cuenta."
+              ],
+              [
+                "insufficientStorage",
+                "El servidor no tiene suficiente espacio libre en este momento."
+              ],
+              [
+                "serverFailure",
+                "El servidor tuvo un problema. Inténtalo de nuevo."
+              ],
+              [
+                "transportFailed",
+                "No se pudo completar la solicitud. Inténtalo de nuevo."
+              ],
+              [
+                "downloadPreparationFailed",
+                "El servidor no pudo preparar esta descarga. Inténtalo de nuevo."
               ]
             ]
           }
@@ -24924,6 +25124,46 @@
               [
                 "keychainSaveFormat",
                 "Não foi possível salvar sua sessão com segurança (erro do Keychain %d)."
+              ],
+              [
+                "serviceUnavailable",
+                "O servidor está temporariamente indisponível. Tente novamente em instantes."
+              ],
+              [
+                "requestRejected",
+                "O servidor não conseguiu aceitar esses dados. Verifique-os e tente novamente."
+              ],
+              [
+                "forbidden",
+                "Esta conta não tem permissão para fazer isso."
+              ],
+              [
+                "notFound",
+                "Esse item não está mais disponível."
+              ],
+              [
+                "conflict",
+                "Isso entra em conflito com o estado atual do servidor. Atualize e tente novamente."
+              ],
+              [
+                "quotaExceeded",
+                "O limite de downloads ou armazenamento desta conta foi atingido."
+              ],
+              [
+                "insufficientStorage",
+                "O servidor não tem espaço livre suficiente no momento."
+              ],
+              [
+                "serverFailure",
+                "O servidor encontrou um problema. Tente novamente."
+              ],
+              [
+                "transportFailed",
+                "Não foi possível concluir a solicitação. Tente novamente."
+              ],
+              [
+                "downloadPreparationFailed",
+                "O servidor não conseguiu preparar este download. Tente novamente."
               ]
             ]
           }

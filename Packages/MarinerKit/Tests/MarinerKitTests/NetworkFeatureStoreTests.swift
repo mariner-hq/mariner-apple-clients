@@ -66,7 +66,7 @@ struct FeatureStoreTests {
         await store.loadDetail(id: "p1", client: client(stub))
         #expect(store.endedReason == nil)
         #expect(store.detail == nil)
-        #expect(store.errorMessage == "Access denied")
+        #expect(store.errorMessage == AppLanguage.strings.errors.forbidden)
         #expect(!store.isLoading && !store.authExpired)
     }
 
@@ -81,7 +81,7 @@ struct FeatureStoreTests {
         await store.loadDetail(id: "p1", client: client(stub))
         #expect(store.endedReason == nil)
         #expect(store.detail == nil)
-        #expect(store.errorMessage == "temporarily unavailable")
+        #expect(store.errorMessage == AppLanguage.strings.errors.serviceUnavailable)
 
         stub.setHandler { _ in .init(json: lobby) }
         await store.loadDetail(id: "p1", client: client(stub))
@@ -155,7 +155,7 @@ struct FeatureStoreTests {
         await store.loadMore(client: client(stub))
         #expect(store.entries.map(\.id) == ["a1"])
         #expect(store.hasMore)
-        #expect(store.loadMoreError == "pagination failed")
+        #expect(store.loadMoreError == AppLanguage.strings.errors.requestRejected)
         #expect(!store.isLoadingMore && !store.isLoading)
 
         stub.setHandler { request in
@@ -183,7 +183,7 @@ struct FeatureStoreTests {
         await store.load(client: client(stub))
         #expect(!store.hasLoaded)
         #expect(store.entries.isEmpty)
-        #expect(store.errorMessage == "server busy")
+        #expect(store.errorMessage == AppLanguage.strings.errors.serviceUnavailable)
         #expect(store.loadMoreError == nil)
 
         stub.setHandler { _ in .init(json: #"{"items":[],"total":0}"#) }
@@ -422,7 +422,7 @@ struct FeatureStoreTests {
         await store.refresh(client: client(stub))
         #expect(store.entries.map(\.id) == ["n1"])
         #expect(store.unreadCount == 1)
-        #expect(store.errorMessage == "busy")
+        #expect(store.errorMessage == AppLanguage.strings.errors.serviceUnavailable)
     }
 
     @Test("ActivityStore keeps stable IDs across overlapping pages")
@@ -551,11 +551,11 @@ struct FeatureStoreTests {
             .init(status: 422, json: #"{"code":"invalid","message":"Room is full"}"#)
         }
         await store.join(id: "p1", client: client(stub))
-        #expect(store.actionError == "Room is full")
+        #expect(store.actionError == AppLanguage.strings.errors.requestRejected)
 
         stub.setHandler { _ in .init(json: lobby) }
         await store.refreshDetail(id: "p1", client: client(stub))
-        #expect(store.actionError == "Room is full")
+        #expect(store.actionError == AppLanguage.strings.errors.requestRejected)
     }
 
     @Test("PartiesStore marks an initially missing room ended")
@@ -690,7 +690,7 @@ struct FeatureStoreTests {
             client: client(stub)
         )
         #expect(!tooShort)
-        #expect(store.passwordError == "new password too short")
+        #expect(store.passwordError == AppLanguage.strings.errors.requestRejected)
         #expect(!store.authExpired)
 
         stub.setHandler { _ in

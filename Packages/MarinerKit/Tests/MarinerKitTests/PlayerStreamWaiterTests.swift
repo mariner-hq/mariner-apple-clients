@@ -82,6 +82,29 @@ struct PlayerStreamWaiterTests {
         #expect(log.requests.count == 1)
     }
 
+    @Test("An unavailable 503 with Retry-After retries before returning the playlist")
+    func unavailableRetriesBeforeSuccess() async throws {
+        defer { stub.invalidate() }
+        let log = RequestLog()
+        stub.setHandler { request in
+            log.append(request)
+            if log.requests.count == 1 {
+                return .init(
+                    status: 503,
+                    headers: ["Retry-After": "5"],
+                    json: #"{"code":"service_unavailable","message":"/var/lib/mariner/secret"}"#
+                )
+            }
+            return .init(body: Data("#EXTM3U".utf8))
+        }
+        try await PlayerStreamWaiter.waitForPlaylist(
+            path: path,
+            client: client,
+            deadline: .now + .seconds(2)
+        )
+        #expect(log.requests.count == 2)
+    }
+
     @Test("Cancellation stops preparation before entry or during a pending response", arguments: [true, false])
     func cancellation(inFlight: Bool) async {
         defer { stub.invalidate() }

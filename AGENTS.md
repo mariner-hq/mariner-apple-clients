@@ -87,6 +87,7 @@ Commands:
 - Build release device target: `bash scripts/verify/release-build.sh`
 - Build macOS development app: `bash scripts/verify/macos-build.sh` (Debug, ad hoc signed, App Sandbox + network client)
 - Test macOS hosted suite: `bash scripts/verify/macos-test.sh` (Swift Testing hosted by MarinerMac.app)
+  uses a checkout-specific directory under Xcode DerivedData locally.
 - Run macOS app: `open .build/DerivedDataMac/Build/Products/Debug/MarinerMac.app`
 - Regenerate project: `xcodegen generate` (after changing `project.yml`)
 - ADR check: `python3 scripts/adr/adr.py check`

@@ -429,7 +429,7 @@ struct RelatedTitlesStoreTests {
         await store.load(source, client: mariner)
         #expect(store.items.isEmpty)
         #expect(!store.hasLoaded)
-        #expect(store.errorMessage == "related busy")
+        #expect(store.errorMessage == AppLanguage.strings.errors.serviceUnavailable)
         #expect(!store.isLoading && !store.authExpired)
         #expect(store.matches(source, client: mariner))
 

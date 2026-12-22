@@ -122,7 +122,7 @@ struct StoreRequestOwnershipTests {
             return
         }
         #expect(cached.favorites.first?.id == "cached")
-        #expect(store.refreshError == "refresh failed")
+        #expect(store.refreshError == AppLanguage.strings.errors.requestRejected)
         #expect(!store.authExpired)
 
         stub.setHandler { _ in .init(json: feed("fresh")) }
@@ -146,7 +146,7 @@ struct StoreRequestOwnershipTests {
             .init(status: 422, json: #"{"code":"invalid","message":"refresh failed"}"#)
         }
         await store.refresh(client: client)
-        #expect(store.refreshError == "refresh failed")
+        #expect(store.refreshError == AppLanguage.strings.errors.requestRejected)
 
         let retryBarrier = ResponseBarrier()
         stub.setHandler { _ in retryBarrier.hold(.init(json: feed("retrying"))) }
@@ -358,12 +358,12 @@ struct StoreRequestOwnershipTests {
         #expect(store.sort == .addedDesc)
         #expect(store.items.isEmpty && store.total == 0)
         #expect(!store.hasLoaded && !store.hasMore)
-        #expect(store.errorMessage == "sort failed")
+        #expect(store.errorMessage == AppLanguage.strings.errors.requestRejected)
         #expect(!store.authExpired && !store.isLoading && !store.isLoadingMore)
         old.release()
         await stale.value
         #expect(store.items.isEmpty && !store.hasMore)
-        #expect(store.errorMessage == "sort failed")
+        #expect(store.errorMessage == AppLanguage.strings.errors.requestRejected)
         #expect(!store.authExpired && !store.isLoading && !store.isLoadingMore)
     }
 
@@ -387,7 +387,7 @@ struct StoreRequestOwnershipTests {
         await stale.value
         #expect(store.items.map(\.id) == ["cached"])
         #expect(store.total == 3 && store.hasLoaded && store.hasMore)
-        #expect(store.errorMessage == "refresh failed")
+        #expect(store.errorMessage == AppLanguage.strings.errors.requestRejected)
         #expect(store.loadMoreError == nil)
         #expect(!store.authExpired && !store.isLoading && !store.isLoadingMore)
     }
@@ -577,7 +577,7 @@ struct StoreRequestOwnershipTests {
             Issue.record("Expected the newer failure to stay failed")
             return
         }
-        #expect(message == "new failure")
+        #expect(message == AppLanguage.strings.errors.requestRejected)
         #expect(!store.authExpired)
         #expect(store.refreshError == nil)
     }
@@ -606,7 +606,7 @@ struct StoreRequestOwnershipTests {
         }
         #expect(response.favorites.first?.id == "cached")
         #expect(!store.authExpired)
-        #expect(store.refreshError == "refresh failed")
+        #expect(store.refreshError == AppLanguage.strings.errors.requestRejected)
     }
 
     @Test("a failed filter replacement cannot page into the previous listing")
@@ -624,7 +624,7 @@ struct StoreRequestOwnershipTests {
         await store.setFilter(BrowseFilter(watched: true), client: client)
         old.release()
         await page.value
-        #expect(store.errorMessage == "bad filter")
+        #expect(store.errorMessage == AppLanguage.strings.errors.requestRejected)
         #expect(!store.isLoadingMore && !store.hasMore)
         #expect(store.items.isEmpty && store.nextCursor == nil)
     }

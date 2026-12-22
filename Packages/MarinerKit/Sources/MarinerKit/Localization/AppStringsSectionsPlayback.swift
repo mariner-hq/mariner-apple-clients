@@ -383,6 +383,16 @@ extension AppStrings {
         public let requestFailedFormat: String
         public let sessionNotSaved: String
         public let keychainSaveFormat: String
+        public let serviceUnavailable: String
+        public let requestRejected: String
+        public let forbidden: String
+        public let notFound: String
+        public let conflict: String
+        public let quotaExceeded: String
+        public let insufficientStorage: String
+        public let serverFailure: String
+        public let transportFailed: String
+        public let downloadPreparationFailed: String
     }
 
     public struct ActivityEvents: Sendable {

@@ -352,7 +352,7 @@ struct CompoundBrowseRequestTests {
         #expect(store.filter.titleContains == "Dune")
         #expect(store.items.isEmpty)
         #expect(!store.hasLoaded)
-        #expect(store.errorMessage == "bad filter")
+        #expect(store.errorMessage == AppLanguage.strings.errors.requestRejected)
         #expect(!store.authExpired)
     }
 }

@@ -529,7 +529,7 @@ struct PreferencesStoreOwnershipTests {
         }
         await store.load(client: mariner)
         #expect(store.preferences[0].intValue == 10)
-        #expect(store.errorMessage == "load failed" && !store.authExpired)
+        #expect(store.errorMessage == AppLanguage.strings.errors.requestRejected && !store.authExpired)
 
         stub.setHandler { _ in .init(status: 401, json: viewerUnauthorizedJSON) }
         await store.load(client: mariner)
@@ -545,7 +545,7 @@ struct PreferencesStoreOwnershipTests {
         }
         await store.set(pref, value: .number(20), client: mariner)
         #expect(store.preferences[0].intValue == 10)
-        #expect(store.errorMessage == "set rejected" && !store.authExpired)
+        #expect(store.errorMessage == AppLanguage.strings.errors.requestRejected && !store.authExpired)
         #expect(store.savingKeys.isEmpty)
 
         stub.setHandler { _ in
@@ -553,7 +553,7 @@ struct PreferencesStoreOwnershipTests {
         }
         await store.reset(pref, client: mariner)
         #expect(store.preferences[0].intValue == 10)
-        #expect(store.errorMessage == "reset rejected" && !store.authExpired)
+        #expect(store.errorMessage == AppLanguage.strings.errors.requestRejected && !store.authExpired)
         #expect(store.savingKeys.isEmpty)
 
         stub.setHandler { _ in .init(status: 401, json: viewerUnauthorizedJSON) }
@@ -573,7 +573,7 @@ struct PreferencesStoreOwnershipTests {
         }
         await store.reset(pref, client: mariner)
         #expect(store.preferences[0].intValue == 10)
-        #expect(store.errorMessage == "refresh failed" && !store.authExpired)
+        #expect(store.errorMessage == AppLanguage.strings.errors.requestRejected && !store.authExpired)
         #expect(store.savingKeys.isEmpty)
 
         stub.setHandler { request in

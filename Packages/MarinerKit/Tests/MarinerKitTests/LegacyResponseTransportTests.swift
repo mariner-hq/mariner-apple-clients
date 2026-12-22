@@ -634,11 +634,7 @@ struct LegacyResponseTransportTests {
             _ = try await retryClient.home()
             Issue.record("expected server failure")
         } catch let error as MarinerError {
-            #expect(error == .server(
-                status: 503,
-                code: nil,
-                message: AppLanguage.strings.requestFailed(status: 503)
-            ))
+            #expect(error == .unavailable(retryAfterSeconds: nil))
         }
         #expect(log.requests.count == 2)
         #expect(!FileManager.default.fileExists(atPath: retryDirectory.path))

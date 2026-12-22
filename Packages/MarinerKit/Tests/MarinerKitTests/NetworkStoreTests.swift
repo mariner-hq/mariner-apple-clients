@@ -123,7 +123,7 @@ struct StoreTests {
 
         await store.toggleFavorite(client: client(stub))
         #expect(!store.isFavorite)
-        #expect(store.favoriteError == "server exploded")
+        #expect(store.favoriteError == AppLanguage.strings.errors.serverFailure)
         #expect(!store.isUpdatingFavorite)
 
         store.clearFavoriteError()

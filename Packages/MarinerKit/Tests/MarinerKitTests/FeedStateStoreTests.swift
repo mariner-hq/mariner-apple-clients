@@ -61,7 +61,7 @@ struct FeedStateStoreTests {
         await store.load(client: mariner)
         #expect(store.hasLoaded)
         #expect(store.items.map(\.id) == ["m1"])
-        #expect(store.errorMessage == "server busy")
+        #expect(store.errorMessage == AppLanguage.strings.errors.serviceUnavailable)
         #expect(store.loadMoreError == nil)
 
         stub.setHandler { _ in .init(json: page1) }
@@ -76,7 +76,7 @@ struct FeedStateStoreTests {
         await store.loadMore(client: mariner)
         #expect(store.items.map(\.id) == ["m1"])
         #expect(store.errorMessage == nil)
-        #expect(store.loadMoreError == "page failed")
+        #expect(store.loadMoreError == AppLanguage.strings.errors.requestRejected)
         #expect(store.hasMore && !store.isLoadingMore)
 
         stub.setHandler { _ in .init(json: page2) }
@@ -92,7 +92,7 @@ struct FeedStateStoreTests {
         #expect(store.filter.watched == true)
         #expect(!store.hasLoaded)
         #expect(store.items.isEmpty)
-        #expect(store.errorMessage == "filter down")
+        #expect(store.errorMessage == AppLanguage.strings.errors.serviceUnavailable)
     }
 
     @Test("FavoritesStore separates empty from failure and keeps loaded pages")
@@ -111,7 +111,7 @@ struct FeedStateStoreTests {
         await emptyStore.load(client: mariner)
         #expect(!emptyStore.hasLoaded)
         #expect(emptyStore.items.isEmpty)
-        #expect(emptyStore.errorMessage == "server busy")
+        #expect(emptyStore.errorMessage == AppLanguage.strings.errors.serviceUnavailable)
 
         stub.setHandler { _ in .init(json: empty) }
         await emptyStore.load(client: mariner)
@@ -131,7 +131,7 @@ struct FeedStateStoreTests {
         }
         await store.loadMore(client: mariner)
         #expect(store.items.map(\.id) == ["m1"])
-        #expect(store.loadMoreError == "page failed")
+        #expect(store.loadMoreError == AppLanguage.strings.errors.requestRejected)
         #expect(store.hasMore)
 
         stub.setHandler { _ in .init(json: page2) }
@@ -148,14 +148,14 @@ struct FeedStateStoreTests {
         await store.load(client: mariner)
         #expect(store.hasLoaded)
         #expect(store.items.map(\.id) == ["m1"])
-        #expect(store.errorMessage == "refresh failed")
+        #expect(store.errorMessage == AppLanguage.strings.errors.serviceUnavailable)
         #expect(store.loadMoreError == nil)
 
         await store.setSort(.titleAsc, client: mariner)
         #expect(store.sort == .titleAsc)
         #expect(!store.hasLoaded)
         #expect(store.items.isEmpty)
-        #expect(store.errorMessage == "refresh failed")
+        #expect(store.errorMessage == AppLanguage.strings.errors.serviceUnavailable)
     }
 
     @Test("PeopleStore keeps people visible and retries pagination failures")
@@ -173,7 +173,7 @@ struct FeedStateStoreTests {
         await store.load(client: mariner)
         #expect(!store.hasLoaded)
         #expect(store.people.isEmpty)
-        #expect(store.errorMessage == "server busy")
+        #expect(store.errorMessage == AppLanguage.strings.errors.serviceUnavailable)
 
         stub.setHandler { _ in .init(json: page1) }
         await store.load(client: mariner)
@@ -187,7 +187,7 @@ struct FeedStateStoreTests {
         }
         await store.loadMore(client: mariner)
         #expect(store.people.map(\.id) == ["p1"])
-        #expect(store.loadMoreError == "page failed")
+        #expect(store.loadMoreError == AppLanguage.strings.errors.requestRejected)
         #expect(store.hasMore)
 
         stub.setHandler { _ in .init(json: page2) }
@@ -202,13 +202,13 @@ struct FeedStateStoreTests {
         await store.load(client: mariner)
         #expect(store.hasLoaded)
         #expect(store.people.map(\.id) == ["p1", "p2"])
-        #expect(store.errorMessage == "refresh failed")
+        #expect(store.errorMessage == AppLanguage.strings.errors.serviceUnavailable)
 
         await store.setRole(.actor, client: mariner)
         #expect(store.role == .actor)
         #expect(!store.hasLoaded)
         #expect(store.people.isEmpty)
-        #expect(store.errorMessage == "refresh failed")
+        #expect(store.errorMessage == AppLanguage.strings.errors.serviceUnavailable)
     }
 
     @Test("GenresStore recovers from failure and flags unauthorized refresh")
@@ -226,7 +226,7 @@ struct FeedStateStoreTests {
         await store.load(client: mariner)
         #expect(!store.hasLoaded)
         #expect(store.genres.isEmpty)
-        #expect(store.errorMessage == "server busy")
+        #expect(store.errorMessage == AppLanguage.strings.errors.serviceUnavailable)
 
         stub.setHandler { _ in .init(json: dramas) }
         await store.load(client: mariner)
@@ -240,7 +240,7 @@ struct FeedStateStoreTests {
         await store.load(client: mariner)
         #expect(store.hasLoaded)
         #expect(store.genres.map(\.id) == ["g1"])
-        #expect(store.errorMessage == "refresh failed")
+        #expect(store.errorMessage == AppLanguage.strings.errors.serviceUnavailable)
 
         stub.setHandler { _ in
             .init(status: 401, json: #"{"code":"unauthorized","message":"expired"}"#)
@@ -272,7 +272,7 @@ struct FeedStateStoreTests {
 
         await store.load(personId: "p1", client: mariner)
         #expect(store.person == nil)
-        #expect(store.errorMessage == "server busy")
+        #expect(store.errorMessage == AppLanguage.strings.errors.serviceUnavailable)
         #expect(!store.authExpired)
 
         stub.setHandler { _ in .init(json: ada) }
@@ -285,7 +285,7 @@ struct FeedStateStoreTests {
         }
         await store.load(personId: "p1", client: mariner)
         #expect(store.person?.name == "Ada")
-        #expect(store.errorMessage == "refresh failed")
+        #expect(store.errorMessage == AppLanguage.strings.errors.serviceUnavailable)
 
         stub.setHandler { _ in
             .init(status: 401, json: #"{"code":"unauthorized","message":"expired"}"#)
@@ -324,7 +324,7 @@ struct FeedStateStoreTests {
         barrier.release()
         await replacement.value
         #expect(store.person == nil)
-        #expect(store.errorMessage == "replacement failed")
+        #expect(store.errorMessage == AppLanguage.strings.errors.serviceUnavailable)
         #expect(!store.isLoading && !store.authExpired)
     }
 
@@ -346,11 +346,11 @@ struct FeedStateStoreTests {
         }
         await store.load(personId: "p2", client: mariner)
         #expect(store.person == nil)
-        #expect(store.errorMessage == "new failure")
+        #expect(store.errorMessage == AppLanguage.strings.errors.serviceUnavailable)
         oldSuccess.release()
         await oldLoad.value
         #expect(store.person == nil)
-        #expect(store.errorMessage == "new failure")
+        #expect(store.errorMessage == AppLanguage.strings.errors.serviceUnavailable)
 
         let oldFailure = ResponseBarrier()
         stub.setHandler { _ in
@@ -391,7 +391,7 @@ struct FeedStateStoreTests {
         }
         await store.search(query: "film", type: nil, client: mariner)
         #expect(store.results?.items.map(\.id) == ["m1"])
-        #expect(store.errorMessage == "search down")
+        #expect(store.errorMessage == AppLanguage.strings.errors.serviceUnavailable)
         #expect(store.loadMoreError == nil)
 
         stub.setHandler { _ in .init(json: page1) }
@@ -405,7 +405,7 @@ struct FeedStateStoreTests {
         await store.loadMore(type: nil, client: mariner)
         #expect(store.results?.items.map(\.id) == ["m1"])
         #expect(store.errorMessage == nil)
-        #expect(store.loadMoreError == "page failed")
+        #expect(store.loadMoreError == AppLanguage.strings.errors.requestRejected)
         #expect(store.hasMore)
 
         stub.setHandler { _ in .init(json: page2) }
@@ -421,7 +421,7 @@ struct FeedStateStoreTests {
         #expect(store.matches(query: "other", type: "movie"))
         #expect(!store.matches(query: "film", type: nil))
         #expect(store.results == nil)
-        #expect(store.errorMessage == "search down")
+        #expect(store.errorMessage == AppLanguage.strings.errors.serviceUnavailable)
 
         store.clear()
         #expect(store.results == nil)

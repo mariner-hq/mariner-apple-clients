@@ -395,7 +395,7 @@ struct MacCollectionCRUDNetworkTests {
         #expect(renameBody["name"] as? String == "Journey")
 
         await store.rename(created, name: "Bad", client: session.client)
-        #expect(store.mutationError == "Name is invalid")
+        #expect(store.mutationError == AppStrings.english.errors.requestRejected)
         #expect(store.collections.first { $0.id == "c2" }?.name == "Journey")
 
         let notContained = CollectionSummary(

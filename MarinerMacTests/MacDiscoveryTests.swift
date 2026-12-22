@@ -1102,7 +1102,7 @@ struct MacDiscoveryJourneyTests {
         #expect(host.press(label: strings.common.loadMore))
         try await macDiscoveryWait("load more failure keeps loaded row and shows retry") {
             let snapshot = host.accessibilitySnapshot()
-            return snapshot.contains("Genre page unavailable")
+            return snapshot.contains(strings.errors.requestRejected)
                 && snapshot.contains("Dune: Part Two, 2024")
                 && snapshot.contains(strings.common.tryAgain)
                 && !snapshot.contains(strings.common.loadMore)
@@ -1122,7 +1122,7 @@ struct MacDiscoveryJourneyTests {
         try await macDiscoveryWait("retry appends page two and clears error") {
             let snapshot = host.accessibilitySnapshot()
             return snapshot.contains("Harbor Lights, TV · 2020 · 1 episode")
-                && !snapshot.contains("Genre page unavailable")
+                && !snapshot.contains(strings.errors.requestRejected)
                 && !snapshot.contains(strings.common.loadMore)
         }
         let browseRequests = log.requests(path: "/api/v1/browse", method: "POST")
@@ -1317,7 +1317,7 @@ struct MacDiscoveryJourneyTests {
         try await macDiscoveryWait("route-name fallback keeps credits usable") {
             let snapshot = host.accessibilitySnapshot()
             return snapshot.contains("Ada Actor")
-                && snapshot.contains("Person unavailable")
+                && snapshot.contains(strings.errors.requestRejected)
                 && snapshot.contains("Dune: Part Two, 2024")
                 && snapshot.contains(strings.common.tryAgain)
         }
@@ -1337,7 +1337,7 @@ struct MacDiscoveryJourneyTests {
         try await macDiscoveryWait("person retry restores credit count") {
             let snapshot = host.accessibilitySnapshot()
             return snapshot.contains("5 credits")
-                && !snapshot.contains("Person unavailable")
+                && !snapshot.contains(strings.errors.requestRejected)
                 && snapshot.contains("Dune: Part Two, 2024")
         }
     }

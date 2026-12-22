@@ -439,7 +439,7 @@ struct MacPartyDiscoveryTests {
         try await host.settle()
         #expect(host.press(label: strings.party.start))
         try await macPartyWait("create failure shown inline") {
-            host.accessibilitySnapshot().contains("Room is full")
+            host.accessibilitySnapshot().contains(strings.errors.requestRejected)
         }
         try await host.settle()
         #expect(recorder.opened.isEmpty)
@@ -454,7 +454,7 @@ struct MacPartyDiscoveryTests {
             recorder.opened == ["p-new"] && discovery.summaries.contains { $0.id == "p-new" }
         }
         #expect(log.count(path: "/api/v1/parties", method: "POST") == 2)
-        #expect(!host.accessibilitySnapshot().contains("Room is full"))
+        #expect(!host.accessibilitySnapshot().contains(strings.errors.requestRejected))
     }
 
     @Test("ineligible or non-full-navigation detail hides Watch together and skips discovery")

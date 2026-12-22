@@ -183,6 +183,12 @@ struct FeatureClientTests {
             if path == "/api/v1/items/m3/trickplay" {
                 return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
             }
+            if path == "/api/v1/items/m4/trickplay" {
+                return .init(
+                    status: 503,
+                    json: #"{"code":"service_unavailable","message":"trickplay not configured"}"#
+                )
+            }
             return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
         }
         defer { stub.invalidate() }
@@ -201,6 +207,8 @@ struct FeatureClientTests {
         #expect(manifest?.frame(at: 0)?.x == 0)
         let missing = try await client.trickplayManifest(itemId: "m3")
         #expect(missing == nil)
+        let unavailable = try await client.trickplayManifest(itemId: "m4")
+        #expect(unavailable == nil)
 
         let next = try await client.nextUp(itemId: "m1")
         #expect(next?.displayTitle == "Next Episode")
@@ -425,7 +433,11 @@ struct FeatureClientTests {
             try await client.changePassword(currentPassword: "old", newPassword: "short")
             Issue.record("expected short password to throw")
         } catch let error as MarinerError {
-            #expect(error == .server(status: 422, code: "unprocessable_entity", message: "new password too short"))
+            #expect(error == .server(
+                status: 422,
+                code: "unprocessable_entity",
+                message: AppLanguage.strings.errors.requestRejected
+            ))
         }
 
         stub.setHandler { request in
@@ -532,7 +544,7 @@ struct FeatureClientTests {
         await #expect(throws: MarinerError.server(
             status: 422,
             code: "unprocessable_entity",
-            message: "profile validation failed"
+            message: AppLanguage.strings.errors.requestRejected
         )) {
             try await client.overridePin("9999")
         }
@@ -607,7 +619,11 @@ struct FeatureClientTests {
             try await client.overridePin("1234")
             Issue.record("expected unconfigured PIN to throw")
         } catch let error as MarinerError {
-            #expect(error == .server(status: 422, code: "unprocessable_entity", message: message))
+            #expect(error == .server(
+                status: 422,
+                code: "unprocessable_entity",
+                message: AppLanguage.strings.errors.requestRejected
+            ))
         }
 
         stub.setHandler { request in

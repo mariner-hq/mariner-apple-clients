@@ -566,8 +566,8 @@ struct MacAccountProfileAndSecurityTests {
             store: rig.store,
             client: active.client
         )
-        #expect(failed == .failed("Name not allowed"))
-        #expect(account.profileError == "Name not allowed")
+        #expect(failed == .failed(AppStrings.english.errors.requestRejected))
+        #expect(account.profileError == AppStrings.english.errors.requestRejected)
         #expect(rig.store.currentSession?.user.profile.displayName == "Nour Again")
         #expect(rig.persistence.load()?.user.profile.displayName == "Nour Again")
         #expect(rig.store.notice == nil)
@@ -684,8 +684,8 @@ struct MacAccountProfileAndSecurityTests {
             store: rig.store,
             client: active.client
         )
-        #expect(short == .failed("new password too short"))
-        #expect(account.passwordError == "new password too short")
+        #expect(short == .failed(AppStrings.english.errors.requestRejected))
+        #expect(account.passwordError == AppStrings.english.errors.requestRejected)
         #expect(account.passwordNotice == nil)
         #expect(rig.store.currentSession != nil)
         #expect(log.count(path: "/api/v1/auth/me") == 1)
@@ -869,8 +869,8 @@ struct MacAccountProfileAndSecurityTests {
             store: rig.store,
             client: active.client
         )
-        #expect(failed == .failed("stats failed"))
-        #expect(account.statsError == "stats failed")
+        #expect(failed == .failed(AppStrings.english.errors.requestRejected))
+        #expect(account.statsError == AppStrings.english.errors.requestRejected)
         #expect(account.stats?.totalPlays == 3)
         #expect(rig.store.currentSession?.id == active.id)
 
@@ -891,9 +891,9 @@ struct MacAccountProfileAndSecurityTests {
             store: rig.store,
             client: active.client
         )
-        #expect(refreshFailed == .failed("refresh failed"))
+        #expect(refreshFailed == .failed(AppStrings.english.errors.requestRejected))
         #expect(account.stats?.totalPlays == 7)
-        #expect(account.statsError == "refresh failed")
+        #expect(account.statsError == AppStrings.english.errors.requestRejected)
         #expect(rig.store.currentSession?.id == active.id)
 
         let stale = MarinerClient(baseURL: try macAccountBaseURL(), token: "stale-token")
@@ -1176,8 +1176,8 @@ struct MacAccountDeviceTests {
             store: rig.store,
             client: active.client
         )
-        #expect(failed == .failed("rename rejected"))
-        #expect(devices.errorMessage == "rename rejected")
+        #expect(failed == .failed(AppStrings.english.errors.requestRejected))
+        #expect(devices.errorMessage == AppStrings.english.errors.requestRejected)
         #expect(devices.devices.map(\.displayName) == ["Living Room"])
         #expect(rig.store.currentSession?.id == active.id)
 

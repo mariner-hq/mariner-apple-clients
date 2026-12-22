@@ -3,7 +3,12 @@ set -euo pipefail
 . "$(dirname "$0")/lib.sh"
 ensure_xcode
 
-derived="$ROOT/.build/DerivedDataMacTests"
+# Keep the ad hoc host outside protected checkout folders. A Desktop access
+# prompt can block XCTest before it connects. CI collects the in-tree bundle.
+derived="$HOME/Library/Developer/Xcode/DerivedData/MarinerMacTests-$(printf '%s' "$ROOT" | shasum -a 256 | cut -c1-16)"
+if [ "${GITHUB_ACTIONS:-}" = true ]; then
+  derived="$ROOT/.build/DerivedDataMacTests"
+fi
 log="$LOGS/macos-test-xcodebuild.log"
 mkdir -p "$LOGS"
 
@@ -34,6 +39,7 @@ case "$session_state" in
     ;;
 esac
 
+echo "Hosted test DerivedData: $derived"
 if ! xcodebuild \
   -project Mariner.xcodeproj \
   -scheme MarinerMac \

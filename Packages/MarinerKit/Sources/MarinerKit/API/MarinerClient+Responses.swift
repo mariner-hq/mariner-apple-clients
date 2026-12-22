@@ -29,25 +29,40 @@ extension MarinerClient {
             case .session:
                 return .unauthorized
             case .credentials:
-                // Best-effort error body decode; non-JSON bodies use the fallback text.
-                let body = try? JSONDecoder().decode(APIErrorBody.self, from: data)
-                return .server(
+                let body = decodeErrorBody(data)
+                let code = MarinerServerErrorPresentation.safeCode(body?.code)
+                let message = MarinerServerErrorPresentation.credentialRejectionMessage(
                     status: status,
-                    code: body?.code,
-                    message: body?.message.trimmedNonEmpty
-                        ?? AppLanguage.strings.errors.invalidCredentialsFallback
+                    serverMessage: body?.message,
+                    strings: AppLanguage.strings
                 )
+                return .server(status: status, code: code, message: message)
             }
         }
         if status == 429 {
-            let retryAfter = response.value(forHTTPHeaderField: "Retry-After").flatMap(Int.init)
-            return .rateLimited(retryAfterSeconds: retryAfter)
+            return .rateLimited(retryAfterSeconds: retryAfterSeconds(from: response))
         }
-        // Best-effort error body decode; non-JSON bodies use the status fallback.
-        let body = try? JSONDecoder().decode(APIErrorBody.self, from: data)
-        let message = body?.message.trimmedNonEmpty
-            ?? AppLanguage.strings.requestFailed(status: status)
-        return .server(status: status, code: body?.code, message: message)
+        if status == 503 {
+            return .unavailable(retryAfterSeconds: retryAfterSeconds(from: response))
+        }
+        let body = decodeErrorBody(data)
+        let code = MarinerServerErrorPresentation.safeCode(body?.code)
+        let message = MarinerServerErrorPresentation.guidanceMessage(
+            status: status,
+            code: code,
+            strings: AppLanguage.strings
+        )
+        return .server(status: status, code: code, message: message)
+    }
+
+    private static func decodeErrorBody(_ data: Data) -> APIErrorBody? {
+        try? JSONDecoder().decode(APIErrorBody.self, from: data)
+    }
+
+    private static func retryAfterSeconds(from response: HTTPURLResponse) -> Int? {
+        response.value(forHTTPHeaderField: "Retry-After")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .flatMap(Int.init)
     }
 
     static func transportError(_ error: Error) -> Error {
@@ -78,7 +93,7 @@ extension MarinerClient {
              .appTransportSecurityRequiresSecureConnection:
             return errors.tlsHint
         default:
-            return error.localizedDescription
+            return errors.transportFailed
         }
     }
 

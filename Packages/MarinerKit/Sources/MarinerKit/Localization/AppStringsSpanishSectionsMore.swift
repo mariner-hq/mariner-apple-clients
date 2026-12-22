@@ -3,22 +3,6 @@
 import Foundation
 
 extension AppStrings {
-    static let spanishSmartPlaylists = SmartPlaylists(
-        title: "Listas inteligentes",
-        emptyTitle: "Aún no hay listas inteligentes",
-        emptyMessage: "Crea una lista inteligente para reunir títulos automáticamente de tu biblioteca.",
-        couldNotLoad: "No se pudieron cargar las listas inteligentes",
-        new: "Nueva lista inteligente",
-        edit: "Editar lista inteligente",
-        namePlaceholder: "Nombre de la lista",
-        save: "Guardar",
-        cancel: "Cancelar",
-        delete: "Eliminar",
-        deleteConfirm: "¿Eliminar esta lista inteligente?",
-        defaultSort: "Orden predeterminado",
-        couldNotSave: "No se pudo guardar la lista inteligente"
-    )
-
     static let spanishParty = Party(
         title: "Fiestas de visionado",
         start: "Ver juntos",
@@ -463,7 +447,17 @@ extension AppStrings {
         cancelled: "Se canceló la solicitud.",
         requestFailedFormat: "La solicitud falló (estado %d).",
         sessionNotSaved: "Sesión iniciada, pero este dispositivo no pudo recordar tu sesión.",
-        keychainSaveFormat: "No se pudo guardar tu sesión de forma segura (error de Keychain %d)."
+        keychainSaveFormat: "No se pudo guardar tu sesión de forma segura (error de Keychain %d).",
+        serviceUnavailable: "El servidor no está disponible temporalmente. Inténtalo de nuevo en un momento.",
+        requestRejected: "El servidor no pudo aceptar esos datos. Revísalos e inténtalo de nuevo.",
+        forbidden: "Esta cuenta no tiene permiso para hacer eso.",
+        notFound: "Ese elemento ya no está disponible.",
+        conflict: "Eso entra en conflicto con el estado actual del servidor. Actualiza e inténtalo de nuevo.",
+        quotaExceeded: "Se alcanzó el límite de descargas o almacenamiento de esta cuenta.",
+        insufficientStorage: "El servidor no tiene suficiente espacio libre en este momento.",
+        serverFailure: "El servidor tuvo un problema. Inténtalo de nuevo.",
+        transportFailed: "No se pudo completar la solicitud. Inténtalo de nuevo.",
+        downloadPreparationFailed: "El servidor no pudo preparar esta descarga. Inténtalo de nuevo."
     )
 
     static let spanishActivityEvents = ActivityEvents(

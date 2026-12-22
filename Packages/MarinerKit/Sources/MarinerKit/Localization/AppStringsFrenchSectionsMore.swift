@@ -3,22 +3,6 @@
 import Foundation
 
 extension AppStrings {
-    static let frenchSmartPlaylists = SmartPlaylists(
-        title: "Listes intelligentes",
-        emptyTitle: "Aucune liste intelligente",
-        emptyMessage: "Créez une liste intelligente pour regrouper automatiquement des titres de votre bibliothèque.",
-        couldNotLoad: "Impossible de charger les listes intelligentes",
-        new: "Nouvelle liste intelligente",
-        edit: "Modifier la liste intelligente",
-        namePlaceholder: "Nom de la liste",
-        save: "Enregistrer",
-        cancel: "Annuler",
-        delete: "Supprimer",
-        deleteConfirm: "Supprimer cette liste intelligente ?",
-        defaultSort: "Ordre par défaut",
-        couldNotSave: "Impossible d’enregistrer la liste intelligente"
-    )
-
     static let frenchParty = Party(
         title: "Soirées cinéma",
         start: "Regarder ensemble",
@@ -463,7 +447,17 @@ extension AppStrings {
         cancelled: "La requête a été annulée.",
         requestFailedFormat: "Échec de la requête (statut %d).",
         sessionNotSaved: "Connexion réussie, mais cet appareil n’a pas pu mémoriser votre session.",
-        keychainSaveFormat: "Impossible d’enregistrer votre session en toute sécurité (erreur Keychain %d)."
+        keychainSaveFormat: "Impossible d’enregistrer votre session en toute sécurité (erreur Keychain %d).",
+        serviceUnavailable: "Le serveur est temporairement indisponible. Réessayez dans un instant.",
+        requestRejected: "Le serveur n'a pas pu accepter ces informations. Vérifiez-les et réessayez.",
+        forbidden: "Ce compte n'a pas l'autorisation d'effectuer cette action.",
+        notFound: "Cet élément n'est plus disponible.",
+        conflict: "Cela est en conflit avec l'état actuel du serveur. Actualisez et réessayez.",
+        quotaExceeded: "La limite de téléchargement ou de stockage de ce compte est atteinte.",
+        insufficientStorage: "Le serveur n'a pas assez d'espace libre pour le moment.",
+        serverFailure: "Le serveur a rencontré un problème. Réessayez.",
+        transportFailed: "Impossible de terminer la requête. Réessayez.",
+        downloadPreparationFailed: "Le serveur n'a pas pu préparer ce téléchargement. Réessayez."
     )
 
     static let frenchActivityEvents = ActivityEvents(
