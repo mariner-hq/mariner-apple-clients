@@ -367,6 +367,10 @@ or notarized release. It implements the full native development scope.
   failed local cleanup surfaces a retry action on sign-in. iOS-style
   original-file share/save staging is not part of the Mac surface.
 - **Watch parties.** Watch parties appear in full navigation only.
+  The shared transport planner distinguishes the room clock from local
+  completion and interruption state. Periodic updates cannot advance past
+  the media duration or override a local hold. Local Resume seeks to the
+  room position without a room command; replay requests a shared seek.
   `PartyDiscoveryStore` drives Home and item-detail entry points; the lobby uses
   the shared party store and SSE stream for join, ready, start, leave, presence
   and lost-membership or ended states. Live playback runs the shared HLS

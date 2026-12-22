@@ -104,6 +104,9 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Watch-party updates no longer restart finished playback or override a
+  local pause when the system declines to resume after an interruption.
+
 - Improved the contrast of server, username and password hints on iPhone and iPad.
 
 - iPhone and iPad now ask before signing out and removing the current account's

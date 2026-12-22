@@ -326,6 +326,23 @@ private final class MacPartyControlledWaitService: PlaybackService {
     ) async throws {}
 }
 
+private func macPartyDecodedTransport(
+    playing: Bool,
+    positionSeconds: Double,
+    sessionId: String = "s1",
+    startSeconds: Double = 0
+) throws -> PartyTransport {
+    let object = macPartyTransportObject(
+        playing: playing,
+        positionSeconds: positionSeconds,
+        session: macPartySessionObject(id: sessionId, startSeconds: startSeconds)
+    )
+    let data = try JSONSerialization.data(withJSONObject: object)
+    let decoder = JSONDecoder()
+    decoder.keyDecodingStrategy = .convertFromSnakeCase
+    return try decoder.decode(PartyTransport.self, from: data)
+}
+
 @Suite("Mac party live playback model", .serialized, .timeLimit(.minutes(2)))
 @MainActor
 struct MacPartyLiveModelTests {
@@ -2198,5 +2215,165 @@ struct MacPartyLiveModelTests {
         let bitmap = try host.bitmap()
         #expect(bitmap.pixelWidth >= 1000)
         #expect(bitmap.distinctColors >= 6)
+    }
+
+    @Test("completion heartbeat stays clamped and replay seeks through the room without pausing")
+    func completionHeartbeatGuard() async throws {
+        let log = MacPartyRequestLog()
+        let detail = try macPartyLiveDetailJSON(
+            transport: macPartyTransportObject(
+                playing: true,
+                positionSeconds: 0,
+                session: macPartySessionObject(id: "s1", startSeconds: 0)
+            )
+        )
+        let stub = MacPartyStubSession { request in
+            log.append(request)
+            let path = request.url?.path ?? ""
+            let method = request.httpMethod ?? "GET"
+            switch (method, path) {
+            case ("GET", "/api/v1/parties/p1"):
+                return .init(json: detail)
+            case ("GET", "/api/v1/items/m1/subtitles"):
+                return .init(json: "[]")
+            case ("GET", "/api/v1/items/m1/markers"):
+                return .init(json: macPartyLiveExtrasMarkersJSON)
+            case ("GET", "/api/v1/items/m1/trickplay"):
+                return .init(json: macPartyLiveExtrasTrickplayJSON)
+            case ("GET", "/api/v1/parties/p1/events"):
+                return .init(text: "")
+            case ("POST", "/api/v1/parties/p1/control"):
+                return .init(status: 204)
+            default:
+                return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+            }
+        }
+        defer { await stub.invalidate() }
+        let client = try macPartyClient(stub: stub)
+        let player = MacPartyFakePlayer()
+        let model = MacPartyLivePlayerModel(
+            partyId: "p1",
+            client: client,
+            player: player,
+            serviceOverride: MacPartyFakeService(),
+            systemIntegration: nil
+        )
+        defer { model.tearDown() }
+
+        await model.load(viewerId: "u1")
+        await model.engine.handle(.itemStatus(.readyToPlay, message: nil))
+        await model.engine.handle(.timeControl(.playing))
+        await model.engine.handle(.timeMoved(599.5))
+        await model.engine.handle(.reachedEnd)
+        #expect(model.position == 600)
+        #expect(model.engine.hasReachedEnd)
+        #expect(!model.isPlaying)
+        #expect(!model.isSynced)
+        let playCallsAtEnd = player.playCalls
+        let seekCountAtEnd = player.seekCalls.count
+        player.currentTimeSeconds = 600
+
+        model.sync(try macPartyDecodedTransport(playing: true, positionSeconds: 603))
+        #expect(model.position <= model.duration)
+        #expect(model.position == 600)
+        #expect(!model.isPlaying)
+        #expect(model.engine.hasReachedEnd)
+        #expect(!model.isSynced)
+        #expect(player.playCalls == playCallsAtEnd)
+        #expect(player.seekCalls.count == seekCountAtEnd)
+        #expect(log.count(path: "/api/v1/parties/p1/control", method: "POST") == 0)
+
+        await model.togglePlayback()
+        let controls = log.requests(path: "/api/v1/parties/p1/control", method: "POST")
+        #expect(controls.count == 1)
+        #expect(controls.last?.jsonObject?["action"] as? String == "seek")
+        #expect((controls.last?.jsonObject?["position"] as? NSNumber)?.doubleValue == 0)
+        #expect(controls.allSatisfy { $0.jsonObject?["action"] as? String != "pause" })
+
+        model.sync(try macPartyDecodedTransport(playing: true, positionSeconds: 0))
+        try await macPartyWait("replay seek lands") { player.seekCalls.last == 0 }
+        #expect(model.position == 0)
+        #expect(!model.engine.hasReachedEnd)
+        #expect(model.isPlaying)
+        #expect(player.playCalls == playCallsAtEnd + 1)
+        #expect(player.seekCalls.last == 0)
+        #expect(model.isSynced)
+    }
+
+    @Test("declined interruption heartbeat stays paused and local resume plays without posting room pause")
+    func declinedInterruptionModelGuard() async throws {
+        let log = MacPartyRequestLog()
+        let detail = try macPartyLiveDetailJSON(
+            transport: macPartyTransportObject(
+                playing: true,
+                positionSeconds: 10,
+                session: macPartySessionObject(id: "s1", startSeconds: 0)
+            )
+        )
+        let stub = MacPartyStubSession { request in
+            log.append(request)
+            let path = request.url?.path ?? ""
+            let method = request.httpMethod ?? "GET"
+            switch (method, path) {
+            case ("GET", "/api/v1/parties/p1"):
+                return .init(json: detail)
+            case ("GET", "/api/v1/items/m1/subtitles"):
+                return .init(json: "[]")
+            case ("GET", "/api/v1/items/m1/markers"):
+                return .init(json: macPartyLiveExtrasMarkersJSON)
+            case ("GET", "/api/v1/items/m1/trickplay"):
+                return .init(json: macPartyLiveExtrasTrickplayJSON)
+            case ("GET", "/api/v1/parties/p1/events"):
+                return .init(text: "")
+            case ("POST", "/api/v1/parties/p1/control"):
+                return .init(status: 204)
+            default:
+                return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+            }
+        }
+        defer { await stub.invalidate() }
+        let client = try macPartyClient(stub: stub)
+        let player = MacPartyFakePlayer()
+        let model = MacPartyLivePlayerModel(
+            partyId: "p1",
+            client: client,
+            player: player,
+            serviceOverride: MacPartyFakeService(),
+            systemIntegration: nil
+        )
+        defer { model.tearDown() }
+
+        await model.load(viewerId: "u1")
+        await model.engine.handle(.itemStatus(.readyToPlay, message: nil))
+        await model.engine.handle(.timeControl(.playing))
+        await model.engine.handle(.timeMoved(10))
+        #expect(model.isSynced)
+        let playCallsBeforeInterruption = player.playCalls
+        let seekCountBeforeInterruption = player.seekCalls.count
+
+        model.engine.beginInterruption()
+        await model.engine.handle(.timeControl(.paused))
+        model.engine.endInterruption(shouldResume: false)
+        #expect(model.engine.hasLocalPlaybackHold)
+        #expect(!model.isPlaying)
+        #expect(!model.isSynced)
+
+        model.sync(try macPartyDecodedTransport(playing: true, positionSeconds: 12))
+        #expect(model.position == 12)
+        #expect(!model.isPlaying)
+        #expect(model.engine.hasLocalPlaybackHold)
+        #expect(!model.isSynced)
+        #expect(player.playCalls == playCallsBeforeInterruption)
+        #expect(player.seekCalls.count == seekCountBeforeInterruption)
+        #expect(log.count(path: "/api/v1/parties/p1/control", method: "POST") == 0)
+
+        await model.togglePlayback()
+        #expect(log.count(path: "/api/v1/parties/p1/control", method: "POST") == 0)
+        #expect(!model.engine.hasLocalPlaybackHold)
+        #expect(model.isPlaying)
+        #expect(model.isSynced)
+        #expect(model.position == 12)
+        #expect(player.playCalls == playCallsBeforeInterruption + 1)
+        #expect(player.seekCalls.last == 12)
     }
 }

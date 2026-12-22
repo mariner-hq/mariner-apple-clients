@@ -59,7 +59,13 @@ final class PartyLivePlayerModel {
     var isSendingChat: Bool { pendingChatCount > 0 }
     var connectedSeats: [PartySeat] { detail?.connectedSeats ?? [] }
     var watchingCount: Int { detail?.watchingCount ?? 0 }
-    var isSynced: Bool { detail?.isSynced ?? false }
+    var isSynced: Bool {
+        detail?.isLive == true
+            && PartyTransportSyncPlanner.isSynced(
+                transport: detail?.transport,
+                localState: engine.partyLocalPlaybackState
+            )
+    }
     var sharedBurnTrackId: String? { detail?.sharedSubtitleTrackId }
     var effectiveSharedBurnTrackId: String? {
         switch burnTracker.pending {
@@ -132,9 +138,15 @@ final class PartyLivePlayerModel {
     @ObservationIgnored var hasSeenRoomSharedBurn = false
     @ObservationIgnored var previousRoomSharedBurnTrackId: String?
     @ObservationIgnored var volumeTouched = false
-    @ObservationIgnored private let systemIntegration = PlayerSystemIntegration()
+    @ObservationIgnored private let systemIntegration: PlayerSystemIntegration?
 
-    init(partyId: String, client: MarinerClient) {
+    init(
+        partyId: String,
+        client: MarinerClient,
+        enginePlayer: (any PlaybackPlayer)? = nil,
+        serviceOverride: (any PlaybackService)? = nil,
+        systemIntegration: PlayerSystemIntegration? = PlayerSystemIntegration()
+    ) {
         self.partyId = partyId
         self.client = client
         let roomId = partyId
@@ -143,11 +155,12 @@ final class PartyLivePlayerModel {
         })
         let player = AVPlaybackPlayer(includesFailureDetails: false)
         let engine = PlaybackEngine(
-            player: player,
-            service: ClientPlaybackService(client: client),
+            player: enginePlayer ?? player,
+            service: serviceOverride ?? ClientPlaybackService(client: client),
             recordsProgress: false
         )
         playbackPlayer = player
+        self.systemIntegration = systemIntegration
         self.engine = engine
         subtitleSession.onUnauthorized = { [weak self] in
             self?.engine.markAuthExpired()
@@ -199,7 +212,7 @@ final class PartyLivePlayerModel {
         guard !Task.isCancelled, !leftParty else { return }
         stopStream()
         resetInteractionState()
-        systemIntegration.stop()
+        systemIntegration?.stop()
         let generation = generation
         await engine.prepareForLoad(itemId: "")
         guard isCurrent(generation) else { return }
@@ -238,7 +251,31 @@ final class PartyLivePlayerModel {
     // MARK: - Transport
 
     func togglePlayback() async {
-        await sendControl(detail?.transport?.playing == true ? .pause : .play)
+        let intent = PartyTransportControlPlanner.toggleIntent(
+            transport: detail?.transport,
+            localState: engine.partyLocalPlaybackState
+        )
+        await performControlIntent(intent)
+    }
+
+    func play() async {
+        let intent = PartyTransportControlPlanner.playIntent(
+            transport: detail?.transport,
+            localState: engine.partyLocalPlaybackState
+        )
+        await performControlIntent(intent)
+    }
+
+    private func performControlIntent(_ intent: PartyTransportControlIntent) async {
+        await PartyTransportControlExecutor.apply(
+            intent,
+            engine: engine,
+            authoritativeSeconds: engine.position,
+            send: { [weak self] action in
+                guard let self else { return false }
+                return await self.sendControl(action)
+            }
+        )
     }
 
     func skip(by seconds: Double) async {
@@ -297,7 +334,7 @@ final class PartyLivePlayerModel {
     func tearDown() {
         stopStream()
         _ = engine.tearDown()
-        systemIntegration.stop()
+        systemIntegration?.stop()
     }
 
     // MARK: - Session attachment
@@ -418,14 +455,14 @@ final class PartyLivePlayerModel {
         stopStream()
         engine.endRoom()
         engine.fail(message: strings.party.notAMember)
-        systemIntegration.stop()
+        systemIntegration?.stop()
     }
 
     private func handleRoomRemoved(streamID: UUID) {
         guard self.streamID == streamID else { return }
         stopStream()
         engine.endRoom()
-        systemIntegration.stop()
+        systemIntegration?.stop()
     }
 
     private func applyResync(_ fresh: PartyDetail, streamID: UUID) {
@@ -507,11 +544,11 @@ final class PartyLivePlayerModel {
             if reason == "stream_failed" {
                 engine.fail(message: strings.party.streamFailed)
             }
-            systemIntegration.stop()
+            systemIntegration?.stop()
         }
     }
 
-    private func sync(_ transport: PartyTransport) {
+    func sync(_ transport: PartyTransport) {
         seekTask?.cancel()
         let directive = PartyTransportSyncPlanner.directive(
             transport: transport,
@@ -520,7 +557,8 @@ final class PartyLivePlayerModel {
             playerSeconds: engine.hasPlayerItem ? engine.playerSeconds : nil,
             isReady: engine.phase == .ready,
             hasItem: engine.hasPlayerItem,
-            isPlaying: engine.isPlaying
+            isPlaying: engine.isPlaying,
+            localState: engine.partyLocalPlaybackState
         )
         switch directive {
         case .ignore:
@@ -617,10 +655,10 @@ final class PartyLivePlayerModel {
     }
 
     private func configureSystemIntegration() {
-        systemIntegration.start(
+        systemIntegration?.start(
             player: avPlayer,
             engine: engine,
-            onPlay: { [weak self] in _ = await self?.sendControl(.play) },
+            onPlay: { [weak self] in await self?.play() },
             onPause: { [weak self] in _ = await self?.sendControl(.pause) },
             onToggle: { [weak self] in await self?.togglePlayback() },
             onSeek: { [weak self] target in await self?.seek(to: target) }
@@ -628,7 +666,7 @@ final class PartyLivePlayerModel {
     }
 
     private func updateNowPlaying() {
-        systemIntegration.updateNowPlaying(
+        systemIntegration?.updateNowPlaying(
             title: detail?.itemTitle,
             subtitle: strings.party.live,
             position: position,

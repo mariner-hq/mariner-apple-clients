@@ -25,4 +25,20 @@ struct PlaybackTimebaseTests {
         #expect(timebase.needsResync(playerSeconds: 10, authoritativeSeconds: 135))
         #expect(!timebase.needsResync(playerSeconds: 10, authoritativeSeconds: 132, tolerance: 3))
     }
+
+    @Test("clamps content and player positions to the media range")
+    func clamping() {
+        let timebase = PlaybackTimebase(windowStart: 60, contentDuration: 600)
+        #expect(timebase.clampedContentSeconds(603) == 600)
+        #expect(timebase.clampedContentSeconds(-5) == 0)
+        #expect(timebase.clampedContentSeconds(.nan) == 0)
+        #expect(timebase.playerTime(forContentSeconds: 603) == 540)
+        #expect(timebase.playerTime(forContentSeconds: 20) == 0)
+        #expect(timebase.isAtCompletion(600))
+        #expect(timebase.isAtCompletion(599.5))
+        #expect(!timebase.isAtCompletion(599.4))
+        let unknown = PlaybackTimebase(windowStart: 0, contentDuration: 0)
+        #expect(unknown.isAtCompletion(600))
+        #expect(unknown.clampedContentSeconds(603) == 603)
+    }
 }

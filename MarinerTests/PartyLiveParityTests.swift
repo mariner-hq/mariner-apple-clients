@@ -296,3 +296,354 @@ struct ViewerParityCopyTests {
         #expect(cardsEnglish.sha256 != cardsArabic.sha256)
     }
 }
+
+private struct PartyHeartbeatStubResponse: Sendable {
+    let status: Int
+    let headers: [String: String]
+    let body: Data
+
+    init(
+        status: Int = 200,
+        headers: [String: String] = ["Content-Type": "application/json"],
+        json: String = "{}"
+    ) {
+        self.status = status
+        self.headers = headers
+        self.body = Data(json.utf8)
+    }
+
+    init(status: Int, text: String) {
+        self.status = status
+        self.headers = ["Content-Type": "text/event-stream"]
+        self.body = Data(text.utf8)
+    }
+}
+
+private final class PartyHeartbeatStubRegistry: @unchecked Sendable {
+    typealias Handler = @Sendable (URLRequest) throws -> PartyHeartbeatStubResponse
+
+    private let lock = NSLock()
+    private var handlers: [String: Handler] = [:]
+
+    func register(_ handler: @escaping Handler, for token: String) {
+        lock.withLock { handlers[token] = handler }
+    }
+
+    func handler(for token: String?) -> Handler? {
+        guard let token else { return nil }
+        return lock.withLock { handlers[token] }
+    }
+
+    func unregister(_ token: String) {
+        lock.withLock { handlers[token] = nil }
+    }
+}
+
+private final class PartyHeartbeatStubURLProtocol: URLProtocol {
+    static let tokenHeader = "X-Mariner-Party-Heartbeat-Stub"
+    fileprivate static let registry = PartyHeartbeatStubRegistry()
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        guard let token = request.value(forHTTPHeaderField: Self.tokenHeader),
+              let handler = Self.registry.handler(for: token)
+        else {
+            client?.urlProtocol(self, didFailWithError: URLError(.unsupportedURL))
+            return
+        }
+        do {
+            let stub = try handler(request)
+            guard let url = request.url,
+                  let response = HTTPURLResponse(
+                      url: url,
+                      statusCode: stub.status,
+                      httpVersion: "HTTP/1.1",
+                      headerFields: stub.headers
+                  )
+            else {
+                client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
+                return
+            }
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            if !stub.body.isEmpty {
+                client?.urlProtocol(self, didLoad: stub.body)
+            }
+            client?.urlProtocolDidFinishLoading(self)
+        } catch {
+            client?.urlProtocol(self, didFailWithError: error)
+        }
+    }
+
+    override func stopLoading() {}
+}
+
+private final class PartyHeartbeatHandlerBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var handler: PartyHeartbeatStubRegistry.Handler
+
+    init(_ handler: @escaping PartyHeartbeatStubRegistry.Handler) {
+        self.handler = handler
+    }
+
+    func call(_ request: URLRequest) throws -> PartyHeartbeatStubResponse {
+        let current = lock.withLock { handler }
+        return try current(request)
+    }
+}
+
+private final class PartyHeartbeatStubSession: @unchecked Sendable {
+    let session: URLSession
+    private let token: String
+    private let box: PartyHeartbeatHandlerBox
+
+    init(handler: @escaping PartyHeartbeatStubRegistry.Handler) {
+        let token = UUID().uuidString
+        self.token = token
+        let box = PartyHeartbeatHandlerBox(handler)
+        self.box = box
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [PartyHeartbeatStubURLProtocol.self]
+        configuration.urlCache = nil
+        configuration.httpCookieStorage = nil
+        configuration.httpShouldSetCookies = false
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        configuration.httpAdditionalHeaders = [
+            PartyHeartbeatStubURLProtocol.tokenHeader: token,
+        ]
+        session = URLSession(configuration: configuration)
+        PartyHeartbeatStubURLProtocol.registry.register({ try box.call($0) }, for: token)
+    }
+
+    func invalidate() {
+        PartyHeartbeatStubURLProtocol.registry.unregister(token)
+        session.invalidateAndCancel()
+    }
+
+    deinit {
+        PartyHeartbeatStubURLProtocol.registry.unregister(token)
+    }
+}
+
+private struct PartyHeartbeatRecordedRequest: Sendable {
+    let method: String
+    let path: String
+    let body: Data
+
+    init(_ request: URLRequest) {
+        method = request.httpMethod ?? "GET"
+        path = request.url?.path ?? ""
+        if let body = request.httpBody {
+            self.body = body
+            return
+        }
+        guard let stream = request.httpBodyStream else {
+            body = Data()
+            return
+        }
+        stream.open()
+        defer { stream.close() }
+        var data = Data()
+        var buffer = [UInt8](repeating: 0, count: 4096)
+        while stream.hasBytesAvailable {
+            let read = stream.read(&buffer, maxLength: buffer.count)
+            if read <= 0 { break }
+            data.append(buffer, count: read)
+        }
+        body = data
+    }
+
+    var jsonObject: [String: Any]? {
+        try? JSONSerialization.jsonObject(with: body) as? [String: Any]
+    }
+}
+
+private final class PartyHeartbeatRequestLog: @unchecked Sendable {
+    private let lock = NSLock()
+    private var storage: [PartyHeartbeatRecordedRequest] = []
+
+    var requests: [PartyHeartbeatRecordedRequest] {
+        lock.withLock { storage }
+    }
+
+    func append(_ request: URLRequest) {
+        let recorded = PartyHeartbeatRecordedRequest(request)
+        lock.withLock { storage.append(recorded) }
+    }
+
+    func controls() -> [PartyHeartbeatRecordedRequest] {
+        requests.filter {
+            $0.method == "POST" && $0.path == "/api/v1/parties/p1/control"
+        }
+    }
+}
+
+private func partyHeartbeatDetailJSON(playing: Bool, positionSeconds: Double) -> String {
+    #"{"id":"p1","item_id":"m1","item_title":"Arrival","poster_url":"/poster.jpg","state":"live","created_by":{"user_id":"u1","display_name":"Ada","avatar_key":null},"seats":[{"user_id":"u1","display_name":"Ada","ready":true,"connected":true,"avatar_key":null}],"duration_seconds":600,"recent_chat":[],"transport":{"playing":\#(playing),"position_seconds":\#(positionSeconds),"paused_by":null,"session":{"session_id":"s1","session_start_seconds":0,"tier_names":["720p"],"subtitle_track_id":null}}}"#
+}
+
+private func partyHeartbeatDecodedTransport(
+    playing: Bool,
+    positionSeconds: Double
+) throws -> PartyTransport {
+    let json = #"{"playing":\#(playing),"position_seconds":\#(positionSeconds),"paused_by":null,"session":{"session_id":"s1","session_start_seconds":0,"tier_names":["720p"],"subtitle_track_id":null}}"#
+    let decoder = JSONDecoder()
+    decoder.keyDecodingStrategy = .convertFromSnakeCase
+    return try decoder.decode(PartyTransport.self, from: Data(json.utf8))
+}
+
+@Suite("iOS party live heartbeat guards")
+@MainActor
+struct PartyLiveHeartbeatGuardTests {
+    private func makeModel(
+        initialPlaying: Bool,
+        initialPosition: Double
+    ) async throws -> (
+        stub: PartyHeartbeatStubSession,
+        player: MiniPlayerFakePlayer,
+        model: PartyLivePlayerModel,
+        log: PartyHeartbeatRequestLog
+    ) {
+        let log = PartyHeartbeatRequestLog()
+        let detail = partyHeartbeatDetailJSON(
+            playing: initialPlaying,
+            positionSeconds: initialPosition
+        )
+        let stub = PartyHeartbeatStubSession { request in
+            log.append(request)
+            let method = request.httpMethod ?? "GET"
+            let path = request.url?.path ?? ""
+            switch (method, path) {
+            case ("GET", "/api/v1/parties/p1"):
+                return PartyHeartbeatStubResponse(json: detail)
+            case ("GET", "/api/v1/items/m1/subtitles"):
+                return PartyHeartbeatStubResponse(json: "[]")
+            case ("GET", "/api/v1/parties/p1/events"):
+                return PartyHeartbeatStubResponse(status: 200, text: "")
+            case ("POST", "/api/v1/parties/p1/control"):
+                return PartyHeartbeatStubResponse(status: 204, json: "")
+            default:
+                return PartyHeartbeatStubResponse(
+                    status: 404,
+                    json: #"{"code":"not_found","message":"missing"}"#
+                )
+            }
+        }
+        let baseURL = try #require(URL(string: "http://mariner.test:7797"))
+        let client = MarinerClient(
+            baseURL: baseURL,
+            token: "party-token",
+            deviceToken: "party-device",
+            session: stub.session
+        )
+        let player = MiniPlayerFakePlayer()
+        let service = MiniPlayerFakeService()
+        let model = PartyLivePlayerModel(
+            partyId: "p1",
+            client: client,
+            enginePlayer: player,
+            serviceOverride: service,
+            systemIntegration: nil
+        )
+        await model.load(viewerId: "u1")
+        return (stub, player, model, log)
+    }
+
+    @Test("iOS completion heartbeat stays clamped and replay seeks through the room without pausing")
+    func completionHeartbeatGuard() async throws {
+        let (stub, player, model, log) = try await makeModel(
+            initialPlaying: true,
+            initialPosition: 0
+        )
+        defer {
+            model.tearDown()
+            stub.invalidate()
+        }
+
+        await model.engine.handle(.itemStatus(.readyToPlay, message: nil))
+        await model.engine.handle(.timeControl(.playing))
+        await model.engine.handle(.timeMoved(599.5))
+        await model.engine.handle(.reachedEnd)
+        #expect(model.position == 600)
+        #expect(model.engine.hasReachedEnd)
+        #expect(!model.isPlaying)
+        #expect(!model.isSynced)
+        let playCallsAtEnd = player.playCalls
+        let seekCountAtEnd = player.seekCalls.count
+        player.currentTimeSeconds = 600
+
+        model.sync(try partyHeartbeatDecodedTransport(playing: true, positionSeconds: 603))
+        #expect(model.position <= model.duration)
+        #expect(model.position == 600)
+        #expect(!model.isPlaying)
+        #expect(model.engine.hasReachedEnd)
+        #expect(!model.isSynced)
+        #expect(player.playCalls == playCallsAtEnd)
+        #expect(player.seekCalls.count == seekCountAtEnd)
+        #expect(log.controls().isEmpty)
+
+        await model.togglePlayback()
+        let controls = log.controls()
+        #expect(controls.count == 1)
+        #expect(controls.last?.jsonObject?["action"] as? String == "seek")
+        #expect((controls.last?.jsonObject?["position"] as? NSNumber)?.doubleValue == 0)
+        #expect(controls.allSatisfy { $0.jsonObject?["action"] as? String != "pause" })
+
+        model.sync(try partyHeartbeatDecodedTransport(playing: true, positionSeconds: 0))
+        #expect(await MiniPlayerTestSupport.waitUntil(timeout: .seconds(1)) {
+            player.seekCalls.last == 0
+        })
+        #expect(model.position == 0)
+        #expect(!model.engine.hasReachedEnd)
+        #expect(model.isPlaying)
+        #expect(player.playCalls == playCallsAtEnd + 1)
+        #expect(player.seekCalls.last == 0)
+        #expect(model.isSynced)
+    }
+
+    @Test("iOS declined interruption heartbeat stays paused and Resume plays locally without room pause")
+    func declinedInterruptionModelGuard() async throws {
+        let (stub, player, model, log) = try await makeModel(
+            initialPlaying: true,
+            initialPosition: 10
+        )
+        defer {
+            model.tearDown()
+            stub.invalidate()
+        }
+
+        await model.engine.handle(.itemStatus(.readyToPlay, message: nil))
+        await model.engine.handle(.timeControl(.playing))
+        await model.engine.handle(.timeMoved(10))
+        #expect(model.isSynced)
+        let playCallsBeforeInterruption = player.playCalls
+        let seekCountBeforeInterruption = player.seekCalls.count
+
+        model.engine.beginInterruption()
+        await model.engine.handle(.timeControl(.paused))
+        model.engine.endInterruption(shouldResume: false)
+        #expect(model.engine.hasLocalPlaybackHold)
+        #expect(!model.isPlaying)
+        #expect(!model.isSynced)
+
+        model.sync(try partyHeartbeatDecodedTransport(playing: true, positionSeconds: 12))
+        #expect(model.position == 12)
+        #expect(!model.isPlaying)
+        #expect(model.engine.hasLocalPlaybackHold)
+        #expect(!model.isSynced)
+        #expect(player.playCalls == playCallsBeforeInterruption)
+        #expect(player.seekCalls.count == seekCountBeforeInterruption)
+        #expect(log.controls().isEmpty)
+
+        await model.togglePlayback()
+        #expect(log.controls().isEmpty)
+        #expect(!model.engine.hasLocalPlaybackHold)
+        #expect(model.isPlaying)
+        #expect(model.isSynced)
+        #expect(model.position == 12)
+        #expect(player.playCalls == playCallsBeforeInterruption + 1)
+        #expect(player.seekCalls.last == 12)
+    }
+}

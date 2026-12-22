@@ -46,7 +46,9 @@ final class MacPartyLivePlayerModel {
     var isSendingChat: Bool { pendingChatCount > 0 }
     var connectedSeats: [PartySeat] { detail?.connectedSeats ?? [] }
     var watchingCount: Int { detail?.watchingCount ?? 0 }
-    var isSynced: Bool { detail?.isSynced ?? false }
+    var isSynced: Bool {
+        detail?.isLive == true && PartyTransportSyncPlanner.isSynced(transport: detail?.transport, localState: engine.partyLocalPlaybackState)
+    }
     var sharedBurnTrackId: String? { detail?.sharedSubtitleTrackId }
     var effectiveSharedBurnTrackId: String? {
         switch burnTracker.pending {
@@ -233,7 +235,20 @@ final class MacPartyLivePlayerModel {
     }
 
     func togglePlayback() async {
-        await sendControl(detail?.transport?.playing == true ? .pause : .play)
+        await run(PartyTransportControlPlanner.toggleIntent(transport: detail?.transport, localState: engine.partyLocalPlaybackState))
+    }
+
+    func play() async {
+        await run(PartyTransportControlPlanner.playIntent(transport: detail?.transport, localState: engine.partyLocalPlaybackState))
+    }
+
+    private func run(_ intent: PartyTransportControlIntent) async {
+        await PartyTransportControlExecutor.apply(
+            intent, engine: engine, authoritativeSeconds: engine.position
+        ) { [weak self] action in
+            guard let self else { return false }
+            return await self.sendControl(action)
+        }
     }
 
     func skip(by seconds: Double) async {
@@ -650,7 +665,7 @@ final class MacPartyLivePlayerModel {
         chatTimerTasks[id] = task
     }
 
-    private func sync(_ transport: PartyTransport) {
+    func sync(_ transport: PartyTransport) {
         seekTask?.cancel()
         let directive = PartyTransportSyncPlanner.directive(
             transport: transport,
@@ -659,7 +674,8 @@ final class MacPartyLivePlayerModel {
             playerSeconds: engine.hasPlayerItem ? engine.playerSeconds : nil,
             isReady: engine.phase == .ready,
             hasItem: engine.hasPlayerItem,
-            isPlaying: engine.isPlaying
+            isPlaying: engine.isPlaying,
+            localState: engine.partyLocalPlaybackState
         )
         switch directive {
         case .ignore:
@@ -761,7 +777,7 @@ final class MacPartyLivePlayerModel {
 
     private func configureSystemIntegration() {
         systemIntegration?.start(
-            onPlay: { [weak self] in _ = await self?.sendControl(.play) },
+            onPlay: { [weak self] in await self?.play() },
             onPause: { [weak self] in _ = await self?.sendControl(.pause) },
             onToggle: { [weak self] in await self?.togglePlayback() },
             onSeek: { [weak self] target in await self?.seek(to: target) }

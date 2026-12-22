@@ -122,6 +122,10 @@ reviewed, not machine-enforced.
   `NetworkFeatureStoreTests.swift`, `NetworkSessionStoreTests.swift` and
   `StubSessionTests.swift`.
 - Suites today:
+  - `PartyHeartbeatGuardTests` checks completion, declined interruptions,
+    local resume, replay and replacement sessions. `PartyLiveHeartbeatGuardTests`
+    and `MacPartyLiveModelTests` exercise the platform bindings. Real audio
+    interruptions and two-device replay still require hardware checks.
   - `loginHintContrast` measures each rendered native sign-in prompt against
     its field background (minimum 4.5:1) and checks that entered text stands
     out. Cases include dark, light and custom Arabic RTL with Easy Reading

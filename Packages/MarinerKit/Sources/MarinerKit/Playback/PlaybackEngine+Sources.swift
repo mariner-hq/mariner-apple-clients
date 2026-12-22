@@ -7,6 +7,7 @@ extension PlaybackEngine {
     private func beginSource() -> Int {
         _ = detach()
         didReachEnd = false
+        localPlaybackHold = false
         isBuffering = true
         transition(.loading)
         return sourceGeneration
@@ -227,8 +228,8 @@ extension PlaybackEngine {
         currentSessionId = session.sessionId
         windowStart = session.sessionStartSeconds
         self.duration = max(duration, 0)
-        position = max(transport.positionSeconds, 0)
-        pendingSeekContentSeconds = transport.positionSeconds
+        position = clampedPosition(transport.positionSeconds)
+        pendingSeekContentSeconds = position
         pendingSeekThreshold = 0.25
         shouldPlayWhenReady = transport.playing
         let path = "/api/v1/hls/\(session.sessionId)/master.m3u8"

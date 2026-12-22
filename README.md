@@ -31,6 +31,9 @@ when the current account has a playable offline copy.
 On iPhone and iPad, sign-in hints follow the selected theme and appear in
 a softer shade than the text you enter.
 
+In watch parties, resuming after a local interruption catches you up with
+the room without pausing playback for everyone else.
+
 ### On iPhone
 
 - Browse movies, shows, collections and favourites.

@@ -42,8 +42,9 @@ public final class PlaybackEngine {
     @ObservationIgnored var source: PlaybackSource?
     @ObservationIgnored var reader: PlaybackHLSReader?
     @ObservationIgnored var sourceGeneration = 0
-    @ObservationIgnored private var interrupted = false
-    @ObservationIgnored var didReachEnd = false
+    private var interrupted = false
+    var didReachEnd = false
+    var localPlaybackHold = false
     @ObservationIgnored private var initialSeekInFlight = false
     @ObservationIgnored var itemId = ""
     @ObservationIgnored var pendingSeekContentSeconds: Double = 0
@@ -84,6 +85,21 @@ public final class PlaybackEngine {
 
     public var sourceKind: PlaybackSourceKind? { source?.kind }
     public var isTornDown: Bool { tornDown }
+    /// True once local playback reached the end and stays stopped there
+    /// until an explicit replay/seek, a new session, or teardown.
+    public var hasReachedEnd: Bool { didReachEnd }
+    /// True while an audio interruption is active.
+    public var isInterrupted: Bool { interrupted }
+    /// True after a declined interruption until user resume, server pause,
+    /// an authoritative seek or a new session clears the local-only hold.
+    public var hasLocalPlaybackHold: Bool { localPlaybackHold }
+    public var partyLocalPlaybackState: PartyLocalPlaybackState {
+        PartyLocalPlaybackState(
+            hasReachedEnd: didReachEnd,
+            isInterrupted: interrupted,
+            hasLocalPlaybackHold: localPlaybackHold
+        )
+    }
     /// Only solo on-demand sources backed by a player with native rate control
     /// expose speed choices; party playback stays at normal speed to keep room
     /// transport sync intact and conformers without rate support stay at 1x.
@@ -168,6 +184,7 @@ public final class PlaybackEngine {
         guard !tornDown else { return nil }
         tornDown = true
         interrupted = false
+        localPlaybackHold = false
         cancelDirectFallback()
         burnSwitchGeneration += 1
         isBurnSwitchInFlight = false
@@ -194,6 +211,7 @@ public final class PlaybackEngine {
         tornDown = false
         interrupted = false
         didReachEnd = false
+        localPlaybackHold = false
         progressRecorder.reset()
         self.itemId = itemId
         source = nil
@@ -372,6 +390,7 @@ public final class PlaybackEngine {
     public func play() {
         guard !tornDown, phase == .ready || phase == .loading else { return }
         didReachEnd = false
+        localPlaybackHold = false
         shouldPlayWhenReady = true
         guard phase == .ready, !interrupted else { return }
         if duration > 0, position >= duration - 0.5 {
@@ -430,19 +449,56 @@ public final class PlaybackEngine {
         interrupted = false
         guard shouldResume else {
             shouldPlayWhenReady = false
+            localPlaybackHold = true
+            onPresentationChanged?()
             return
         }
+        guard !localPlaybackHold else { return }
         if shouldPlayWhenReady, phase == .ready, player.hasItem {
             player.play()
         }
     }
 
+    /// Explicit user resume for a locally suspended party session. Clears the
+    /// local hold, aligns the player with the authoritative content position
+    /// and starts playback locally without posting any room control.
+    @discardableResult
+    public func resumeLocalPlayback(authoritativeSeconds: Double) async -> Bool {
+        guard !tornDown, !didReachEnd, phase == .ready || phase == .loading,
+              interrupted || localPlaybackHold else { return false }
+        shouldPlayWhenReady = true
+        if interrupted {
+            localPlaybackHold = false
+            onPresentationChanged?()
+            return true
+        }
+        let target = clampedPosition(authoritativeSeconds)
+        if phase == .loading {
+            localPlaybackHold = false
+            position = target
+            pendingSeekContentSeconds = target
+            onPresentationChanged?()
+            return true
+        }
+        guard player.hasItem else { return false }
+        let mediaTarget = timebase.playerTime(forContentSeconds: target)
+        await player.seek(toSeconds: mediaTarget)
+        guard !tornDown, phase == .ready, !interrupted, !didReachEnd,
+              localPlaybackHold, shouldPlayWhenReady else { return false }
+        localPlaybackHold = false
+        position = target
+        player.play()
+        isPlaying = true
+        onPresentationChanged?()
+        return true
+    }
+
     public func setLocalPlayback(_ play: Bool) {
         guard !tornDown, phase == .ready || phase == .loading else { return }
+        if play, interrupted || localPlaybackHold || didReachEnd { return }
         shouldPlayWhenReady = play
         guard !interrupted, phase == .ready else { return }
         if play {
-            didReachEnd = false
             player.play()
             isPlaying = true
         } else {
@@ -454,19 +510,28 @@ public final class PlaybackEngine {
 
     public func setAuthoritativePosition(_ seconds: Double, playing: Bool? = nil) {
         guard !tornDown, phase != .ended, seconds.isFinite else { return }
-        position = max(0, seconds)
+        let clamped = clampedPosition(seconds)
+        position = clamped
+        if didReachEnd, !timebase.isAtCompletion(clamped) {
+            didReachEnd = false
+        }
         if phase == .loading {
             pendingSeekContentSeconds = position
         }
         if let playing {
-            shouldPlayWhenReady = playing
+            if !playing {
+                shouldPlayWhenReady = false
+                localPlaybackHold = false
+            } else if !didReachEnd, !interrupted, !localPlaybackHold {
+                shouldPlayWhenReady = true
+            }
         }
         onPresentationChanged?()
     }
 
     public func seekPlayer(toPlayerSeconds seconds: Double) async {
         guard !tornDown, !Task.isCancelled, player.hasItem, seconds.isFinite else { return }
-        await player.seek(toSeconds: seconds)
+        await player.seek(toSeconds: clampedPlayerSeconds(seconds))
     }
 
     public func seek(toContentSeconds target: Double) async {
@@ -532,6 +597,8 @@ public final class PlaybackEngine {
     public func endRoom() {
         cancelDirectFallback()
         didFallBackToHLS = false
+        didReachEnd = false
+        localPlaybackHold = false
         burnSwitchGeneration += 1
         isBurnSwitchInFlight = false
         requestedBurnSubtitleTrackId = nil
@@ -576,9 +643,13 @@ public final class PlaybackEngine {
     // MARK: - Helpers
 
     func clampedPosition(_ target: Double) -> Double {
+        timebase.clampedContentSeconds(target)
+    }
+
+    func clampedPlayerSeconds(_ target: Double) -> Double {
         let nonnegative = max(0, target.isFinite ? target : 0)
         guard duration > 0 else { return nonnegative }
-        return min(nonnegative, duration)
+        return min(nonnegative, max(0, duration - windowStart))
     }
 
     func transition(_ event: PlaybackPhaseEvent) {
