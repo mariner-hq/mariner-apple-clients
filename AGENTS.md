@@ -240,7 +240,7 @@ against `HEAD` (including staged/untracked) and runs the applicable gates;
   The playback journey generates its own H.264 test pattern with AVFoundation
   on macOS 26+ (`scripts/verify/PlaybackFixture.swift`).
   XCTest is reserved for XCUIApplication automation in `MarinerUITests/` (ADR-004).
-- `coverage` -- MarinerKit line coverage floor via `llvm-cov` (kit changes)
+- `coverage` -- MarinerKit line coverage floor (at least 90% lines) via `llvm-cov`; no source exclusions or denominator changes (kit changes)
 - `release-build` -- Release generic iOS device build with warnings treated as failures (app/project changes)
 - `macos-build` -- macOS Debug app build, ad hoc local signing and sandbox
   entitlement verification, warnings treated as failures (macOS/project changes)

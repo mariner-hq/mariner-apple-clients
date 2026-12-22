@@ -88,8 +88,13 @@ require_file_script() {
   [ -x "$1" ] || fail "$1 must be executable"
 }
 require_file_script scripts/verify/coverage.sh
+require_file scripts/verify/test_coverage_harness.py
 grep -q 'coverage' scripts/verify.sh || fail "verify.sh must wire the coverage gate"
-grep -q 'MARINER_MIN_LINE_COVERAGE:-85' scripts/verify/coverage.sh || fail "coverage gate must enforce the 85% minimum"
+grep -q 'MARINER_MIN_LINE_COVERAGE:-90' scripts/verify/coverage.sh || fail "coverage gate must enforce the 90% minimum"
+grep -Fq '90 <= Decimal(sys.argv[1]) <= 100' scripts/verify/coverage.sh || fail "coverage floor cannot be lowered below 90%"
+grep -Fq 'covered_lines * Decimal(100) < minimum * total_lines' scripts/verify/coverage.sh || fail "coverage gate must compare raw line counts against the threshold"
+grep -Fq -- "-ignore-filename-regex='Tests/|\.build/'" scripts/verify/coverage.sh || fail "coverage denominator must stay unchanged"
+grep -Fq 'test_coverage_harness.py' scripts/verify/guards.sh || fail "guards must run coverage gate regression tests"
 require_file_script scripts/verify/macos-build.sh
 require_file_script scripts/verify/macos-test.sh
 grep -q 'macos-build' scripts/verify.sh || fail "verify.sh must wire the macos-build gate"

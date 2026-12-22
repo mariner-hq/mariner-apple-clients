@@ -4,3 +4,4 @@ set -euo pipefail
 python3 scripts/adr/adr.py check
 bash scripts/adr/run-guards.sh
 python3 -B scripts/verify/test_ui_harness.py
+python3 -B scripts/verify/test_coverage_harness.py

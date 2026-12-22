@@ -244,7 +244,8 @@ The gates are separate scripts you can run alone:
   Leave selectors unset for CI and full verification. See `docs/testing.md`
   for local artwork and iPad runs.
 - `scripts/verify/coverage.sh` -- MarinerKit line coverage via `llvm-cov`; the
-  gate fails below the configured floor.
+  gate fails below the 90% floor with no source exclusions or denominator
+  changes, and `MARINER_MIN_LINE_COVERAGE` may only raise the floor.
 - `scripts/verify/release-build.sh` -- Release generic iOS device build;
   compiler warnings fail the gate.
 - `scripts/verify/macos-build.sh` -- macOS 15 Debug build, ad hoc local

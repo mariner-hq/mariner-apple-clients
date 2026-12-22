@@ -40,24 +40,40 @@ enforced_by:
    `ios-test` (simulator Swift Testing), `ui-test` and `release-build` are required for
    app changes; see ADR-008 and `scripts/verify.sh`.
 7. **Measured coverage floor.** MarinerKit line coverage must stay at or above
-   85% as measured by `scripts/verify/coverage.sh` using `swift test
+   90% as measured by `scripts/verify/coverage.sh` using `swift test
    --enable-code-coverage` and `llvm-cov`; the gate fails below the floor.
+   The comparison uses raw TOTAL line and missed-line counts, never the
+   rounded percentage; missing or duplicate TOTAL rows, zero or invalid
+   denominators and malformed evidence fail closed.
+   `MARINER_MIN_LINE_COVERAGE` may only raise the floor between 90 and 100.
+   No source exclusions or denominator changes are allowed.
 
 ## Enforcement
 
 - `scripts/adr/guards/adr-004.sh` -- checks the test target exists, tests use
-  Swift Testing, no skipped/disabled markers, and each source module area has
-  test coverage.
+  Swift Testing, no skipped/disabled markers, each source module area has
+  test coverage, the 90% floor and denominator stay enforced, and the coverage
+  gate regression tests are wired into `guards`.
 - `scripts/verify/kit-test.sh` -- runs the kit suite with Xcode's Swift toolchain.
 - `scripts/verify/ios-test.sh` -- runs `MarinerTests` on an available iPhone simulator with warnings as failures.
 - `scripts/verify/ui-test.sh` -- runs the isolated XCUITest session and checks the fixture lifecycle.
-- `scripts/verify/coverage.sh` -- runs the kit suite with code coverage and enforces the 85% line coverage minimum.
+- `scripts/verify/coverage.sh` -- runs the kit suite with code coverage and enforces the 90% line coverage minimum.
+- `scripts/verify/test_coverage_harness.py` -- run by `scripts/verify/guards.sh`;
+  proves the coverage gate rejects below-90 and rounded-boundary raw counts,
+  invalid zero or out-of-range denominators, missing, duplicate or malformed
+  TOTAL evidence, failed tools, and overrides that try to lower the floor.
 
 ## Amendments
 
 - 2026-12-22 -- the skip-marker guard allows the player transport call
   `.skip(by:)` while still rejecting disabled, skipped, focused or only test
   markers.
+- 2026-12-22 -- raised the MarinerKit line coverage floor from 85% to 90% with
+  no source exclusions or denominator changes and added deterministic coverage
+  gate regression tests.
+- 2026-12-22 -- the coverage gate compares raw TOTAL line and missed counts
+  against the exact threshold and rejects invalid counts, missing or duplicate
+  TOTAL rows and malformed evidence.
 
 ## Consequences
 
