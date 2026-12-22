@@ -239,7 +239,10 @@ The gates are separate scripts you can run alone:
   nonzero passing Swift Testing summary are required.
 - `scripts/verify/ui-test.sh` -- isolated XCUITest journeys, locally generated
   AVFoundation playback media (macOS 26+), populated screen captures
-  and accessibility audits. See `docs/testing.md` for local artwork and iPad runs.
+  and accessibility audits. To run related journeys together locally, use
+  `MARINER_UI_TESTS=testSignInRotationPreservesInputAndKeyboard,testSearchFailureAndRetry bash scripts/verify/ui-test.sh`.
+  Leave selectors unset for CI and full verification. See `docs/testing.md`
+  for local artwork and iPad runs.
 - `scripts/verify/coverage.sh` -- MarinerKit line coverage via `llvm-cov`; the
   gate fails below the configured floor.
 - `scripts/verify/release-build.sh` -- Release generic iOS device build;

@@ -235,6 +235,8 @@ against `HEAD` (including staged/untracked) and runs the applicable gates;
 - `ios-build` -- iOS simulator build, warnings treated as failures (app/project changes)
 - `ios-test` -- `MarinerTests` on a fresh disposable iPhone simulator, warnings treated as failures, `** TEST SUCCEEDED **` and a nonzero Swift Testing summary required (app/project changes)
 - `ui-test` -- native UI flows and audits via `bash scripts/verify/ui-test.sh`.
+  For focused local checks, set `MARINER_UI_TESTS` to comma-separated journey
+  names for that command only. Leave selectors unset for CI and `--all`.
   The playback journey generates its own H.264 test pattern with AVFoundation
   on macOS 26+ (`scripts/verify/PlaybackFixture.swift`).
   XCTest is reserved for XCUIApplication automation in `MarinerUITests/` (ADR-004).

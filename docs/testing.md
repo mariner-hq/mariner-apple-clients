@@ -24,13 +24,33 @@ Scopes are detected from changed paths (staged + unstaged + untracked):
 |---|---|
 | `.agents/**`, `docs/**`, `AGENTS.md`, `CONTRIBUTING.md`, `README.md`, `scripts/**` | `guards` (always) |
 | `Packages/MarinerKit/**` | `guards`, `kit-test`, `coverage` |
-| `Mariner/**`, `MarinerUITests/**`, `scripts/verify/ui-test.sh`, `scripts/verify/ui_fixture.py`, `scripts/verify/PlaybackFixture.swift` | `guards`, `ios-build`, `ios-test`, `ui-test`, `release-build` |
+| `Mariner/**`, `MarinerTests/**`, `MarinerUITests/**`, `scripts/verify/ui-test.sh`, `scripts/verify/ui_fixture.py`, `scripts/verify/PlaybackFixture.swift` | `guards`, `ios-build`, `ios-test`, `ui-test`, `release-build` |
 | `MarinerMac/**`, `MarinerMacTests/**`, `scripts/verify/macos-build.sh`, `scripts/verify/macos-test.sh` | `guards`, `macos-build`, `macos-test` |
 | `project.yml`, `Mariner.xcodeproj/**` | both app gate sets plus `project-drift` |
 
 `--scope=kit|app|mac|docs|all` forces a scope (`app` covers both the iOS and
 macOS targets; `mac` covers only the macOS target). `--only=` / `--skip=`
 override selection by gate name. Logs land in `.build/verify-logs/` (gitignored).
+
+Local UI journey selection is validated before any simulator or process starts:
+`MARINER_UI_ONLY_TEST=<exact method>` remains the single-journey selector, and
+`MARINER_UI_TESTS=<method>,<method>` selects a comma-separated group in order.
+Empty selectors or entries, unknown names, duplicates, and using both variables
+are rejected. Every selection still builds once and requires the exact live
+Xcode enumeration of all 24 journeys; each selected journey runs once with
+exact output validation, only the selected journeys' fixture accounts and
+postconditions are accepted, unselected accounts are rejected, and playback
+assets are generated only for selected journeys that need them. `--all`,
+`--scope=all`, and CI (`MARINER_UI_REQUIRE_ALL=1`, `CI`, or `GITHUB_ACTIONS`)
+reject narrowing selectors instead of silently running a subset. Each journey
+invocation is bounded by `MARINER_UI_JOURNEY_TIMEOUT` seconds (default 240),
+prints periodic progress, terminates only its owned process group on timeout,
+records the timeout as a failure without retrying, and deletes only the
+disposable simulator created for the run. `scripts/verify/test_ui_harness.py`
+holds deterministic regression tests for selector errors, zero execution,
+scope detection, timeout cleanup, full-run guarding, and grouped fixture
+postconditions; the `guards` gate runs them.
+
 `kit-test` streams the full Swift Testing output into its outer log so
 diagnostics and counts remain in `.build/verify-logs/kit-test.log`; `kit-test`,
 `ios-test` and `macos-test` require a completed nonzero Swift Testing summary
@@ -42,7 +62,7 @@ helper lives in `scripts/verify/lib.sh`.
 
 | Gate | Script | What it proves |
 |---|---|---|
-| `guards` | `scripts/verify/guards.sh` | ADR front-matter/index/enforcement clean (`adr.py check`) + every declared guard passes (`scripts/adr/run-guards.sh`) |
+| `guards` | `scripts/verify/guards.sh` | ADR front-matter/index/enforcement clean (`adr.py check`), every declared guard passes (`scripts/adr/run-guards.sh`), and deterministic UI harness regression tests pass (`scripts/verify/test_ui_harness.py`) |
 | `kit-test` | `scripts/verify/kit-test.sh` | Swift Testing suite in `Packages/MarinerKit/Tests` passes with Xcode's Swift toolchain; full output is kept in the outer log and a zero-test or failed summary fails the gate |
 | `ios-build` | `scripts/verify/ios-build.sh` | `xcodebuild` builds the `Mariner` scheme Debug for `generic/platform=iOS Simulator` with `CODE_SIGNING_ALLOWED=NO`; compiler warnings fail the gate |
 | `ios-test` | `scripts/verify/ios-test.sh` | runs `MarinerTests` on its own disposable iPhone simulator with warnings as failures; requires `** TEST SUCCEEDED **` and a nonzero passing Swift Testing summary |
@@ -212,9 +232,13 @@ No existing simulator is erased. Test-only viewer credentials and per-run
 bearer and device tokens never require a Mariner installation.
 
 The harness builds once, verifies Xcode's journey enumeration, then runs each
-journey separately and checks its XCTest output. Between journeys it waits for
-the disposable simulator to finish booting, then removes the app and resets
-the Keychain only on the simulator created for this run.
+selected journey separately with a bounded per-journey timeout and streams
+progress plus timeout diagnostics. A timed-out child is terminated with its
+owned process group, not retried, and recorded as a failure; between journeys
+the harness waits for the disposable simulator to finish booting, then removes
+the app and resets the Keychain only on the simulator created for this run.
+The owned simulator is deleted in `finally`.
+
 First-launch login accepts the actual field placeholder as empty and checks
 the typed address. Sign-out tests cancel, reopen and confirm in English and
 Arabic, including the anchored iPad presentation.
@@ -225,13 +249,17 @@ can run alone or in any order; each signs in through the real form, relaunches
 to prove restoration, signs out through Account and relaunches to prove the
 signed-out state and preserved server address. Run one journey with
 `MARINER_UI_ONLY_TEST=testActivityPaginationFailureAndRetry bash scripts/verify/ui-test.sh`
-(replace the suffix with any `SessionUITests` method name). Single-test
-selection verifies only the accounts exercised by that journey, including
-journeys that switch or compare accounts. The fixture independently verifies
-the ordered authentication events, injected failure and retry requests,
-Activity page requests, device-credential mismatches, exact password-change
-and follow-up session probe requests, and theme boot, catalog and selection
-requests for each exercised account.
+(replace the suffix with any exact `SessionUITests` method name), or run a
+local two-journey group with
+`MARINER_UI_TESTS=testSignInRotationPreservesInputAndKeyboard,testSearchFailureAndRetry bash scripts/verify/ui-test.sh`.
+Single and grouped selection verify only the accounts exercised by the
+selected journeys, including journeys that switch or compare accounts, and
+reject any touched unselected account. Full `--all` and CI reject these
+selectors so release evidence always covers all 24 journeys. The fixture
+independently verifies the ordered authentication events, injected failure and
+retry requests, Activity page requests, device-credential mismatches, exact
+password-change and follow-up session probe requests, and theme boot, catalog
+and selection requests for each exercised account.
 
 `testViewerSession` enters a loopback address in the real login form, checks
 rejected credentials and successful sign-in, relaunches, opens Libraries and
@@ -347,9 +375,12 @@ The added journey accounts and exact fixture contracts are:
 Every new journey signs in through the form, restores its isolated account
 by relaunch where applicable, signs out through Account and relaunches to
 check the signed-out state and preserved server address. `verify()` validates
-every exercised account in `--all` full runs, including exact session
-lifetimes, auth/theme/activity requests, credential isolation and each new
-account's server-side mutation, read and failure contracts.
+exactly the accounts owned by the selected journeys (all 26 in `--all` full
+runs), including exact session lifetimes, auth/theme/activity requests,
+credential isolation and each selected account's server-side mutation, read
+and failure contracts; it rejects missing selected accounts and any touched
+unselected account. Playback assets and grouped postconditions are evaluated
+for the selected journey set, not a single global mode.
 
 The journeys save named XCTest screenshot attachments: Sign in, Home, Movie,
 Libraries, More, Search, Show, Season, Account, Arabic Home, Sign In Error,

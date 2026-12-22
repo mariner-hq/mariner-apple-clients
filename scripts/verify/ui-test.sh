@@ -4,8 +4,16 @@ set -euo pipefail
 ensure_xcode
 
 log="$LOGS/ui-test-xcodebuild.log"
-if ! python3 scripts/verify/ui_fixture.py >"$log" 2>&1; then
-  tail -80 "$log" >&2
+status=0
+if [ -t 1 ]; then
+  python3 scripts/verify/ui_fixture.py 2>&1 | tee "$log" || status=$?
+else
+  python3 scripts/verify/ui_fixture.py >"$log" 2>&1 || status=$?
+fi
+if [ "$status" -ne 0 ]; then
+  if [ ! -t 1 ]; then
+    tail -80 "$log" >&2
+  fi
   echo "ERROR: ui-test failed (log: $log)" >&2
   exit 1
 fi
@@ -14,4 +22,4 @@ if [ -n "$warnings" ]; then
   echo "$warnings" >&2
   exit 1
 fi
-echo "OK - viewer session, RTL navigation and accessibility audits passed"
+echo "OK - UI journeys passed"

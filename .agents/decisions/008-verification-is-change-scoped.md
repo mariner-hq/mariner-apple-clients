@@ -22,10 +22,10 @@ enforced_by:
    `ios-test`, `ui-test`, `release-build`, `macos-build`, `macos-test`,
    `project-drift`.
 3. **Scopes.** Changes under `Packages/MarinerKit/` require `kit-test` and `coverage`;
-   changes under `Mariner/`, `MarinerUITests/` or to the UI harness require
-   `ios-build`, `ios-test`, `ui-test` and `release-build`; changes under
-   `MarinerMac/`, `MarinerMacTests/` or to the macOS gate scripts require
-   `macos-build` and `macos-test`; changes to `project.yml` or
+   changes under `Mariner/`, `MarinerTests/`, `MarinerUITests/` or to the UI
+   harness require `ios-build`, `ios-test`, `ui-test` and `release-build`;
+   changes under `MarinerMac/`, `MarinerMacTests/` or to the macOS gate scripts
+   require `macos-build` and `macos-test`; changes to `project.yml` or
    `Mariner.xcodeproj/` require both app sets plus `project-drift`;
    docs/infra-only changes still run `guards`. Guards always run.
 4. **A task is not done until applicable gates pass.** Never mark work complete
@@ -51,3 +51,6 @@ enforced_by:
 
 - 2026-12-21 -- add `macos-build` and `macos-test` for the macOS 15 development
   target, scoped to `MarinerMac/` and `MarinerMacTests/` changes and `--all`.
+- 2026-12-22 -- `MarinerTests/` changes select the iOS app gates; local UI
+  journey groups are validated, `--all` and CI reject journey narrowing, and
+  `scripts/verify/guards.sh` runs harness regression tests.

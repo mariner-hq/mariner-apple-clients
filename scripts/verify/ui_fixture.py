@@ -1,10 +1,14 @@
 """Run MarinerUITests with a disposable iPhone and a loopback-only Mariner fixture."""
 import copy
 import json
+import math
 import os
+import queue
 import re
 import secrets
+import signal
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -16,6 +20,45 @@ from urllib.parse import parse_qs, unquote, urlsplit
 PARTY_HLS_SESSIONS = {
     "matinee": "matinee-party-session",
     "rehearsal": "rehearsal-party-session",
+}
+
+DIRECT_PLAYBACK_JOURNEYS = frozenset({
+    "testDirectPlaybackAndRotation",
+    "testDownloadsManagerMetadataAndActions",
+})
+HLS_PLAYBACK_JOURNEYS = frozenset({
+    "testAdaptivePlaybackAndRotation",
+    "testPlaybackSettingsChaptersSpeedAndQuality",
+    "testPartyLobbyJoinLivePresenceAndEndedStates",
+})
+
+# This map is intentionally explicit: a focused selection must exercise the
+# exact fixture accounts owned by the selected journeys and no others.
+JOURNEY_ACCOUNTS = {
+    "testActivityPaginationFailureAndRetry": ("activity",),
+    "testAccountPinRejectionAndUnlock": ("guardian",),
+    "testAccountProfileAvatarAndStats": ("accounting",),
+    "testAccessibilityLightRTLCapturesAndAudits": ("a11y",),
+    "testAdaptivePlaybackAndRotation": ("adaptive",),
+    "testCollectionsOverviewCRUDAndPicker": ("curator",),
+    "testDevicesRenameMergeAndRevoke": ("devices",),
+    "testDirectPlaybackAndRotation": ("cinema",),
+    "testDownloadOptionsRecommendationAndErrors": ("options",),
+    "testDownloadsManagerMetadataAndActions": ("downloader",),
+    "testErrorRecovery": ("recovery",),
+    "testFavoritesGenresAndPeopleDirectory": ("discovery",),
+    "testPartyLobbyJoinLivePresenceAndEndedStates": ("partier",),
+    "testPasswordChangeRejectionRetainsSession": ("password",),
+    "testPersonDetailCreditsToolbarAndFilteredEmpty": ("credits",),
+    "testPlaybackSettingsChaptersSpeedAndQuality": ("settings",),
+    "testPopulatedRotationPreservesNavigation": ("navigator",),
+    "testPreferencesRegistryRollbackAndReset": ("prefs",),
+    "testRestoreExpiryAllowsAnotherAccount": ("expiring", "successor"),
+    "testSearchFailureAndRetry": ("searcher",),
+    "testSignInRotationPreservesInputAndKeyboard": ("rotator",),
+    "testSmartPlaylistEditorAndDetail": ("playlist",),
+    "testThemeEngineDisabledAndLightOverride": ("unthemed", "themer"),
+    "testViewerSession": ("viewer",),
 }
 
 
@@ -356,6 +399,7 @@ class Account:
         self.theme_requests = []
         self.expected_theme_requests = expected_theme_requests
         self.state = state if state is not None else {}
+        self.touched = False
         self.is_admin = is_admin
         self.avatar_key = avatar_key
         self.max_content_rating = max_content_rating
@@ -587,20 +631,28 @@ def accounts():
     }
 
 
-def playback_assets(only):
+def playback_asset_requirements(selected_journeys=None):
+    if selected_journeys is None:
+        return True, True
+    selected = set(selected_journeys)
+    return (
+        bool(selected & DIRECT_PLAYBACK_JOURNEYS),
+        bool(selected & HLS_PLAYBACK_JOURNEYS),
+    )
+
+
+def playback_assets(selected_journeys=None):
+    needs_direct, needs_hls = playback_asset_requirements(selected_journeys)
     assets = {}
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder)
         command = ["xcrun", "swift", "-swift-version", "6", "-warnings-as-errors",
                    "scripts/verify/PlaybackFixture.swift"]
-        if not only or only in ("testDirectPlaybackAndRotation",
-                                "testDownloadsManagerMetadataAndActions"):
+        if needs_direct:
             path = root / "pattern.mp4"
             subprocess.run([*command, str(path)], check=True, timeout=90)
             assets["pattern.mp4"] = ("video/mp4", path.read_bytes())
-        if not only or only in ("testAdaptivePlaybackAndRotation",
-                                "testPlaybackSettingsChaptersSpeedAndQuality",
-                                "testPartyLobbyJoinLivePresenceAndEndedStates"):
+        if needs_hls:
             subprocess.run([*command, folder, "--hls"], check=True, timeout=90)
             playlist = "application/vnd.apple.mpegurl"
             assets["master.m3u8"] = (playlist, (
@@ -620,10 +672,10 @@ def playback_assets(only):
 
 
 class Fixture(HTTPServer):
-    def __init__(self):
+    def __init__(self, selected_journeys=None):
         super().__init__(("127.0.0.1", 0), Handler)
         self.accounts = accounts()
-        self.assets = playback_assets(os.getenv("MARINER_UI_ONLY_TEST"))
+        self.assets = playback_assets(selected_journeys)
         self.party_media = {}
         if pattern := self.assets.get("pattern.mp4"):
             for record in self.accounts["downloader"].state["downloads"]:
@@ -675,24 +727,52 @@ class Fixture(HTTPServer):
                            poster_url="/api/v1/images/1", backdrop_url="/api/v1/images/3",
                            overview="The crew leaves Earth for the outer relay.")
 
-    def verify(self, only):
+    def verify(self, selected_journeys):
+        selected = set(selected_journeys)
+        if not selected:
+            raise RuntimeError("No UI journeys selected for fixture verification")
+        unknown = sorted(selected - set(JOURNEY_ACCOUNTS))
+        if unknown:
+            raise RuntimeError(f"Unknown UI journeys in fixture verification: {unknown}")
+        expected_usernames = {
+            username
+            for journey in selected
+            for username in JOURNEY_ACCOUNTS[journey]
+        }
+        missing_accounts = sorted(expected_usernames - set(self.accounts))
+        if missing_accounts:
+            raise RuntimeError(f"Missing fixture accounts for selected journeys: {missing_accounts}")
+        unselected_touched = sorted(
+            account.username for account in self.accounts.values()
+            if account.touched and account.username not in expected_usernames
+        )
+        if unselected_touched:
+            raise RuntimeError(
+                f"Unselected fixture accounts were touched: {unselected_touched}"
+            )
         exercised = [account for account in self.accounts.values()
                      if account.events or account.activity_requests
                      or account.auth_requests or account.theme_requests]
-        if not exercised:
-            raise RuntimeError("No fixture account was exercised")
-        if not only and len(exercised) != len(self.accounts):
-            raise RuntimeError("Not every fixture account completed its journey")
-        for username in ("cinema", "adaptive"):
-            if self.accounts[username] in exercised and self.saved_positions.get(username, 0) < 9:
-                raise RuntimeError(f"Expected a saved forward seek for {username}")
-        if self.accounts["cinema"] in exercised and "pattern.mp4" not in self.media_requests:
-            raise RuntimeError("Expected authenticated direct playback")
-        if self.accounts["adaptive"] in exercised:
+        exercised_usernames = {account.username for account in exercised}
+        if exercised_usernames != expected_usernames:
+            missing = sorted(expected_usernames - exercised_usernames)
+            extra = sorted(exercised_usernames - expected_usernames)
+            raise RuntimeError(
+                "Selected journeys did not exercise the expected fixture accounts: "
+                f"missing={missing} extra={extra}"
+            )
+        if "cinema" in expected_usernames:
+            if self.saved_positions.get("cinema", 0) < 9:
+                raise RuntimeError("Expected a saved forward seek for cinema")
+            if "pattern.mp4" not in self.media_requests:
+                raise RuntimeError("Expected authenticated direct playback")
+        if "adaptive" in expected_usernames:
+            if self.saved_positions.get("adaptive", 0) < 9:
+                raise RuntimeError("Expected a saved forward seek for adaptive")
             expected = {"master.m3u8", "video.m3u8", "init.mp4", "segment_0.m4s"}
             if not self.hls_released or not expected.issubset(self.media_requests):
                 raise RuntimeError("Missing authenticated HLS resources or reader release")
-        if self.accounts["settings"] in exercised:
+        if "settings" in expected_usernames:
             if self.saved_positions.get("settings", 0) < 9:
                 raise RuntimeError("Expected a saved forward seek for settings")
             expected = {"master.m3u8", "video.m3u8", "init.mp4", "segment_0.m4s"}
@@ -703,7 +783,8 @@ class Fixture(HTTPServer):
             raise RuntimeError(
                 f"Credential isolation violations: {self.credential_mismatches}"
             )
-        for account in exercised:
+        for username in sorted(expected_usernames):
+            account = self.accounts[username]
             if account.events != account.expected_events:
                 raise RuntimeError(
                     f"Unexpected session lifecycle for {account.username}: {account.events}"
@@ -1023,6 +1104,7 @@ class Handler(BaseHTTPRequestHandler):
         )
         if account is None:
             return None
+        account.touched = True
         device = self.headers.get("X-Mariner-Device")
         if (requires_device or device is not None) and device != account.device:
             self.server.credential_mismatches.append((account.username, self.command, urlsplit(self.path).path))
@@ -1155,6 +1237,8 @@ class Handler(BaseHTTPRequestHandler):
             body = self.json_body()
             username = body.get("username")
             account = self.server.accounts.get(username)
+            if account is not None:
+                account.touched = True
             if account is None or body.get("password") != account.password:
                 if account is not None:
                     account.events.append("rejected")
@@ -2179,11 +2263,116 @@ def extract_enumerated_tests(payload):
     return names
 
 
+SINGLE_JOURNEY_ENV = "MARINER_UI_ONLY_TEST"
+GROUP_JOURNEYS_ENV = "MARINER_UI_TESTS"
+FULL_RUN_ENV = "MARINER_UI_REQUIRE_ALL"
+JOURNEY_TIMEOUT_ENV = "MARINER_UI_JOURNEY_TIMEOUT"
+DEFAULT_JOURNEY_TIMEOUT = 240.0
+JOURNEY_PROGRESS_INTERVAL = 30.0
+TERMINATE_GRACE_SECONDS = 5.0
+
+
+class Selection:
+    def __init__(self, journeys, full):
+        self.journeys = list(journeys)
+        self.full = full
+
+
+class CommandResult:
+    def __init__(self, returncode, output, timed_out, elapsed, problem=None):
+        self.returncode = returncode
+        self.output = output
+        self.timed_out = timed_out
+        self.elapsed = elapsed
+        self.problem = problem
+
+
+def full_run_required(environment):
+    if environment.get(FULL_RUN_ENV, "").strip() == "1":
+        return True
+    ci = environment.get("CI", "").strip().lower()
+    github_actions = environment.get("GITHUB_ACTIONS", "").strip().lower()
+    return ci in ("1", "true", "yes") or github_actions in ("1", "true")
+
+
+def resolve_selection(known_journeys, environment):
+    known = set(known_journeys)
+    if not known:
+        raise RuntimeError("No UI journeys are available for selection")
+    only_present = SINGLE_JOURNEY_ENV in environment
+    group_present = GROUP_JOURNEYS_ENV in environment
+    if only_present and group_present:
+        raise RuntimeError(
+            "Conflicting UI journey selectors: set only one of "
+            f"{SINGLE_JOURNEY_ENV} or {GROUP_JOURNEYS_ENV}"
+        )
+    if not only_present and not group_present:
+        return Selection(sorted(known), True)
+    if full_run_required(environment):
+        raise RuntimeError(
+            "Full verification must run every UI journey; unset "
+            f"{SINGLE_JOURNEY_ENV} and {GROUP_JOURNEYS_ENV}"
+        )
+    if only_present:
+        journey = environment.get(SINGLE_JOURNEY_ENV, "").strip()
+        if not journey:
+            raise RuntimeError(f"Empty UI journey selector: {SINGLE_JOURNEY_ENV}")
+        if journey not in known:
+            raise RuntimeError(
+                f"Unknown UI journey selector: {journey}; available: {sorted(known)}"
+            )
+        return Selection([journey], False)
+    raw = environment.get(GROUP_JOURNEYS_ENV, "")
+    if not raw or not raw.strip():
+        raise RuntimeError(
+            f"Empty UI journey group selector: {GROUP_JOURNEYS_ENV} must list "
+            "comma-separated journey names"
+        )
+    parts = [part.strip() for part in raw.split(",")]
+    if any(not part for part in parts):
+        raise RuntimeError(
+            f"Empty UI journey selector entry in {GROUP_JOURNEYS_ENV}: {raw!r}"
+        )
+    duplicates = sorted({part for part in parts if parts.count(part) > 1})
+    if duplicates:
+        raise RuntimeError(f"Duplicate UI journey selectors: {duplicates}")
+    unknown = [part for part in parts if part not in known]
+    if unknown:
+        raise RuntimeError(
+            f"Unknown UI journey selectors: {unknown}; available: {sorted(known)}"
+        )
+    return Selection(parts, False)
+
+
+def parse_journey_timeout(environment):
+    raw = environment.get(JOURNEY_TIMEOUT_ENV)
+    if raw is None:
+        return DEFAULT_JOURNEY_TIMEOUT
+    try:
+        timeout = float(raw.strip())
+    except (TypeError, ValueError):
+        raise RuntimeError(
+            f"Invalid {JOURNEY_TIMEOUT_ENV}: expected positive seconds, got {raw!r}"
+        )
+    if not math.isfinite(timeout) or timeout <= 0:
+        raise RuntimeError(
+            f"Invalid {JOURNEY_TIMEOUT_ENV}: expected positive seconds, got {raw!r}"
+        )
+    return timeout
+
+
 def validate_journey_output(journey, returncode, output):
     if returncode != 0:
         return f"xcodebuild exited with status {returncode}"
     escaped = re.escape(f"MarinerUITests.SessionUITests {journey}")
     test_case = rf"Test Case '-\[{escaped}\]'"
+    records = re.findall(
+        r"Test Case '-\[MarinerUITests\.SessionUITests (test\w+)\]' "
+        r"(?:passed|failed|skipped) \(",
+        output,
+    )
+    if records != [journey]:
+        return "journey output did not report exactly the requested test"
     if re.search(test_case + r" (?:failed|skipped) \(", output):
         return "journey reported failed or skipped"
     if not re.search(test_case + r" passed \(\d+(?:\.\d+)? seconds\)\.", output):
@@ -2195,6 +2384,157 @@ def validate_journey_output(journey, returncode, output):
     if not re.search(r"\*\* TEST (?:EXECUTE )?SUCCEEDED \*\*", output):
         return "missing TEST SUCCEEDED marker"
     return None
+
+
+def terminate_owned_process_group(process, grace):
+    if process.poll() is not None:
+        return
+    pgid = process.pid
+    try:
+        os.killpg(pgid, signal.SIGTERM)
+    except ProcessLookupError:
+        pass
+    deadline = time.monotonic() + grace
+    while time.monotonic() < deadline:
+        process.poll()
+        try:
+            os.killpg(pgid, 0)
+        except ProcessLookupError:
+            break
+        time.sleep(0.05)
+    else:
+        try:
+            os.killpg(pgid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    if process.poll() is None:
+        try:
+            process.wait(timeout=grace)
+        except subprocess.TimeoutExpired:
+            try:
+                os.killpg(pgid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            try:
+                process.wait(timeout=grace)
+            except subprocess.TimeoutExpired:
+                pass
+
+
+def run_bounded_command(command, *, env, label, timeout, progress_interval,
+                        terminate_grace=TERMINATE_GRACE_SECONDS, output_stream=None):
+    if output_stream is None:
+        output_stream = sys.stdout
+
+    def emit(text):
+        print(text, end="", file=output_stream, flush=True)
+
+    process = subprocess.Popen(
+        command,
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        bufsize=1,
+        start_new_session=True,
+    )
+    lines = queue.Queue()
+
+    def read_output():
+        try:
+            for line in process.stdout:
+                lines.put(line)
+        finally:
+            lines.put(None)
+
+    reader = threading.Thread(target=read_output, daemon=True)
+    reader.start()
+    started = time.monotonic()
+    deadline = started + timeout
+    next_progress = started + progress_interval
+    parts = []
+    timed_out = False
+    while True:
+        now = time.monotonic()
+        if process.poll() is not None:
+            drain_deadline = time.monotonic() + 1.0
+            while time.monotonic() < drain_deadline:
+                try:
+                    item = lines.get(timeout=0.05)
+                except queue.Empty:
+                    if not reader.is_alive():
+                        break
+                    continue
+                if item is None:
+                    break
+                parts.append(item)
+                emit(item)
+            break
+        if now >= deadline:
+            timed_out = True
+            break
+        if now >= next_progress:
+            emit(
+                f"--- {label} still running: {now - started:.1f}s elapsed "
+                f"(timeout {timeout:g}s) ---\n"
+            )
+            next_progress = now + progress_interval
+        wait = min(0.05, max(0.0, deadline - now), max(0.0, next_progress - now))
+        try:
+            item = lines.get(timeout=wait)
+        except queue.Empty:
+            continue
+        if item is None:
+            continue
+        parts.append(item)
+        emit(item)
+    if not timed_out:
+        try:
+            process.wait(timeout=1.0)
+        except subprocess.TimeoutExpired:
+            pass
+    if timed_out:
+        terminate_owned_process_group(process, terminate_grace)
+        reader.join(timeout=1.0)
+        while True:
+            try:
+                item = lines.get_nowait()
+            except queue.Empty:
+                break
+            if item is None:
+                break
+            parts.append(item)
+            emit(item)
+        try:
+            process.stdout.close()
+        except OSError:
+            pass
+        elapsed = time.monotonic() - started
+        problem = f"{label} timed out after {timeout:g}s"
+        emit(f"ERROR: {problem}; terminated owned process group\n")
+        return CommandResult(process.returncode, "".join(parts), True, elapsed, problem)
+    try:
+        process.stdout.close()
+    except OSError:
+        pass
+    elapsed = time.monotonic() - started
+    return CommandResult(process.returncode, "".join(parts), False, elapsed, None)
+
+
+def require_owned_simulator(udid, owned_udid):
+    if not udid or udid != owned_udid:
+        raise RuntimeError("Refusing to touch a simulator not owned by this run")
+    return udid
+
+
+def delete_owned_simulator(udid, owned_udid):
+    require_owned_simulator(udid, owned_udid)
+    subprocess.run(
+        ["xcrun", "simctl", "delete", udid],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        check=False,
+    )
 
 
 def verify_harness_helpers():
@@ -2274,8 +2614,7 @@ def reset_disposable_app_state(udid, owned_udid):
     # Each independent journey starts with an empty app container and a
     # private, cleared Keychain on this run's disposable simulator. This
     # preserves exact fixture logout counts and never runs an extra sign-out.
-    if not udid or udid != owned_udid:
-        raise RuntimeError("Refusing to reset a simulator not owned by this run")
+    require_owned_simulator(udid, owned_udid)
     devices = json.loads(simctl("list", "devices", "-j")).get("devices", {})
     if not any(device.get("udid") == udid
                for entries in devices.values() for device in entries):
@@ -2316,11 +2655,14 @@ def run():
         raise RuntimeError(
             f"Expected {EXPECTED_JOURNEY_COUNT} UI journeys in source, found {len(expected_journeys)}"
         )
-    only = os.getenv("MARINER_UI_ONLY_TEST")
-    if only and only not in expected_journeys:
+    if set(JOURNEY_ACCOUNTS) != set(expected_journeys):
         raise RuntimeError(
-            f"Unknown UI journey selector: {only}; available: {sorted(expected_journeys)}"
+            "UI journey account map does not match SessionUITests: "
+            f"missing={sorted(set(expected_journeys) - set(JOURNEY_ACCOUNTS))} "
+            f"extra={sorted(set(JOURNEY_ACCOUNTS) - set(expected_journeys))}"
         )
+    selection = resolve_selection(expected_journeys, os.environ)
+    timeout = parse_journey_timeout(os.environ)
     runtimes = json.loads(simctl("list", "runtimes", "-j"))["runtimes"]
     runtime = max((r for r in runtimes if r["isAvailable"] and r["name"].startswith("iOS ")),
                   key=lambda r: tuple(map(int, r["version"].split("."))))
@@ -2330,7 +2672,7 @@ def run():
     owned_udid = simctl("create", "Mariner UI", phone["identifier"], runtime["identifier"])
     run_started = time.monotonic()
     try:
-        with Fixture() as server:
+        with Fixture(selection.journeys) as server:
             thread = threading.Thread(target=server.serve_forever)
             thread.start()
             try:
@@ -2363,14 +2705,20 @@ def run():
                     raise RuntimeError(
                         f"Xcode test enumeration mismatch: missing={missing} extra={extra}"
                     )
-                if only:
-                    if only not in enumerated:
-                        raise RuntimeError(
-                            f"Unknown UI journey selector: {only}; available: {sorted(enumerated)}"
-                        )
-                    journeys = [only]
-                else:
+                if selection.full:
                     journeys = sorted(enumerated)
+                else:
+                    missing_selected = [
+                        journey for journey in selection.journeys
+                        if journey not in enumerated
+                    ]
+                    if missing_selected:
+                        raise RuntimeError(
+                            "Selected UI journeys were not enumerated: "
+                            f"{missing_selected}; available: {sorted(enumerated)}"
+                        )
+                    journeys = list(selection.journeys)
+                executed = []
                 failures = []
                 reset_seconds = 0.0
                 invocation_seconds = 0.0
@@ -2384,33 +2732,40 @@ def run():
                         f"=== UI journey {journey} ({index + 1}/{len(journeys)}) ===",
                         flush=True,
                     )
-                    invocation_started = time.monotonic()
-                    result = subprocess.run(
+                    result = run_bounded_command(
                         [
                             *base_command,
                             f"-only-testing:MarinerUITests/SessionUITests/{journey}",
                             "test-without-building",
                         ],
                         env=environment,
-                        stdout=subprocess.PIPE,
-                        stderr=subprocess.STDOUT,
-                        text=True,
+                        label=f"UI journey {journey}",
+                        timeout=timeout,
+                        progress_interval=JOURNEY_PROGRESS_INTERVAL,
                     )
-                    invocation_seconds += time.monotonic() - invocation_started
-                    if result.stdout:
-                        print(result.stdout, end="", flush=True)
+                    invocation_seconds += result.elapsed
+                    if result.timed_out:
+                        failures.append(f"{journey}: {result.problem}")
+                        continue
+                    output = result.output or ""
                     problem = validate_journey_output(
-                        journey, result.returncode, result.stdout or ""
+                        journey, result.returncode, output
                     )
                     if problem:
                         failures.append(f"{journey}: {problem}")
                     else:
+                        executed.append(journey)
                         duration = re.search(
                             rf"Test Case '-\[MarinerUITests\.SessionUITests {re.escape(journey)}\]' passed \((\d+(?:\.\d+)?) seconds\)\.",
-                            result.stdout or "",
+                            output,
                         )
                         if duration:
                             xctest_seconds += float(duration.group(1))
+                if not failures and executed != journeys:
+                    failures.append(
+                        "executed journeys mismatch: "
+                        f"expected {journeys}, observed {executed}"
+                    )
                 print(
                     "UI harness timing: "
                     f"build={build_seconds:.1f}s enumeration={enum_seconds:.1f}s "
@@ -2427,14 +2782,9 @@ def run():
                     account.username: account.events
                     for account in server.accounts.values() if account.events
                 })
-            server.verify(only)
+            server.verify(journeys)
     finally:
-        subprocess.run(
-            ["xcrun", "simctl", "delete", owned_udid],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            check=False,
-        )
+        delete_owned_simulator(owned_udid, owned_udid=owned_udid)
 
 
 if __name__ == "__main__":

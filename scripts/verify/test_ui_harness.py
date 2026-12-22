@@ -1,0 +1,745 @@
+"""Cheap deterministic regression tests for the UI verification harness."""
+
+import contextlib
+import io
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[2]
+VERIFY = ROOT / "scripts/verify"
+sys.path.insert(0, str(VERIFY))
+
+import ui_fixture
+
+
+JOURNEYS = ui_fixture.journey_test_names()
+
+
+def passed_output(journey):
+    return (
+        f"Test Case '-[MarinerUITests.SessionUITests {journey}]' passed (1.234 seconds).\n"
+        "Executed 1 test, with 0 failures (0 unexpected) in 1.234 (1.240) seconds\n"
+        "** TEST SUCCEEDED **\n"
+    )
+
+
+def clean_environment(**values):
+    env = dict(os.environ)
+    for key in (
+        "CI",
+        "GITHUB_ACTIONS",
+        "MARINER_UI_ONLY_TEST",
+        "MARINER_UI_TESTS",
+        "MARINER_UI_REQUIRE_ALL",
+        "MARINER_UI_JOURNEY_TIMEOUT",
+    ):
+        env.pop(key, None)
+    env.update(values)
+    return env
+
+
+class SelectionTests(unittest.TestCase):
+    def test_default_single_and_group_selection(self):
+        default = ui_fixture.resolve_selection(JOURNEYS, {})
+        self.assertEqual(default.journeys, JOURNEYS)
+        self.assertTrue(default.full)
+
+        first = JOURNEYS[0]
+        single = ui_fixture.resolve_selection(
+            JOURNEYS, {"MARINER_UI_ONLY_TEST": first}
+        )
+        self.assertEqual(single.journeys, [first])
+        self.assertFalse(single.full)
+
+        group = [JOURNEYS[1], JOURNEYS[2]]
+        selected = ui_fixture.resolve_selection(
+            JOURNEYS,
+            {"MARINER_UI_TESTS": f" {group[0]} , {group[1]} "},
+        )
+        self.assertEqual(selected.journeys, group)
+        self.assertFalse(selected.full)
+        self.assertEqual(
+            ui_fixture.resolve_selection(
+                JOURNEYS, {"MARINER_UI_TESTS": first}
+            ).journeys,
+            [first],
+        )
+
+    def test_rejects_empty_unknown_duplicate_and_conflicting_selectors(self):
+        first, second = JOURNEYS[0], JOURNEYS[1]
+        invalid = [
+            {"MARINER_UI_ONLY_TEST": ""},
+            {"MARINER_UI_ONLY_TEST": "   "},
+            {"MARINER_UI_TESTS": ""},
+            {"MARINER_UI_TESTS": " , "},
+            {"MARINER_UI_TESTS": f"{first},"},
+            {"MARINER_UI_TESTS": f",{first}"},
+            {"MARINER_UI_TESTS": f"{first},,{second}"},
+            {"MARINER_UI_ONLY_TEST": "testNotAJourney"},
+            {"MARINER_UI_TESTS": f"{first},testNotAJourney"},
+            {"MARINER_UI_TESTS": f"{first},{first}"},
+            {"MARINER_UI_ONLY_TEST": first, "MARINER_UI_TESTS": second},
+            {"MARINER_UI_ONLY_TEST": "", "MARINER_UI_TESTS": ""},
+        ]
+        for env in invalid:
+            with self.subTest(env=env), self.assertRaises(RuntimeError):
+                ui_fixture.resolve_selection(JOURNEYS, env)
+
+    def test_full_run_guard_rejects_selectors(self):
+        first, second = JOURNEYS[0], JOURNEYS[1]
+        guarded = [
+            {"MARINER_UI_REQUIRE_ALL": "1", "MARINER_UI_ONLY_TEST": first},
+            {
+                "MARINER_UI_REQUIRE_ALL": "1",
+                "MARINER_UI_TESTS": f"{first},{second}",
+            },
+            {"CI": "true", "MARINER_UI_ONLY_TEST": first},
+            {"GITHUB_ACTIONS": "true", "MARINER_UI_TESTS": first},
+        ]
+        for env in guarded:
+            with self.subTest(env=env), self.assertRaisesRegex(RuntimeError, "Full"):
+                ui_fixture.resolve_selection(JOURNEYS, env)
+        for env in ({"MARINER_UI_REQUIRE_ALL": "1"}, {"CI": "true"}):
+            with self.subTest(env=env):
+                selection = ui_fixture.resolve_selection(JOURNEYS, env)
+                self.assertTrue(selection.full)
+                self.assertEqual(selection.journeys, JOURNEYS)
+
+    def test_timeout_setting_validation(self):
+        self.assertEqual(ui_fixture.parse_journey_timeout({}), 240.0)
+        self.assertEqual(
+            ui_fixture.parse_journey_timeout({"MARINER_UI_JOURNEY_TIMEOUT": "12.5"}),
+            12.5,
+        )
+        for raw in ("", "0", "-1", "nan", "inf", "not-a-number"):
+            with self.subTest(raw=raw), self.assertRaises(RuntimeError):
+                ui_fixture.parse_journey_timeout(
+                    {"MARINER_UI_JOURNEY_TIMEOUT": raw}
+                )
+
+    def test_invalid_input_never_touches_simulator_or_subprocess(self):
+        first, second = JOURNEYS[0], JOURNEYS[1]
+        cases = [
+            {"MARINER_UI_ONLY_TEST": "testMissing"},
+            {"MARINER_UI_ONLY_TEST": ""},
+            {"MARINER_UI_TESTS": ""},
+            {"MARINER_UI_TESTS": f"{first},{first}"},
+            {"MARINER_UI_ONLY_TEST": first, "MARINER_UI_TESTS": second},
+            {"MARINER_UI_REQUIRE_ALL": "1", "MARINER_UI_ONLY_TEST": first},
+            {"CI": "true", "MARINER_UI_ONLY_TEST": first},
+            {"MARINER_UI_TESTS": first, "MARINER_UI_JOURNEY_TIMEOUT": "0"},
+        ]
+        for env in cases:
+            with self.subTest(env=env), patch.dict(
+                os.environ, env, clear=True
+            ), patch.object(
+                ui_fixture,
+                "simctl",
+                side_effect=AssertionError("simctl must not run"),
+            ) as simctl, patch.object(
+                ui_fixture.subprocess,
+                "run",
+                side_effect=AssertionError("subprocess must not run"),
+            ) as run, patch.object(
+                ui_fixture.subprocess,
+                "Popen",
+                side_effect=AssertionError("process must not start"),
+            ) as popen, contextlib.redirect_stdout(io.StringIO()):
+                with self.assertRaises(RuntimeError):
+                    ui_fixture.run()
+                simctl.assert_not_called()
+                run.assert_not_called()
+                popen.assert_not_called()
+
+
+class JourneyOutputTests(unittest.TestCase):
+    def test_accepts_only_exact_single_passed_journey(self):
+        output = passed_output("testExample")
+        self.assertIsNone(
+            ui_fixture.validate_journey_output("testExample", 0, output)
+        )
+        self.assertIsNone(
+            ui_fixture.validate_journey_output(
+                "testExample",
+                0,
+                output.replace(
+                    "** TEST SUCCEEDED **", "** TEST EXECUTE SUCCEEDED **"
+                ),
+            )
+        )
+        self.assertEqual(
+            ui_fixture.extract_enumerated_tests(
+                {"values": [{"identifier": "MarinerUITests/SessionUITests/testExample"}]}
+            ),
+            {"testExample"},
+        )
+        self.assertEqual(ui_fixture.extract_enumerated_tests({"values": []}), set())
+
+    def test_rejects_no_execution_wrong_journey_extra_records_and_failures(self):
+        output = passed_output("testExample")
+        rejected = [
+            (0, ""),
+            (65, output),
+            (0, output.replace("passed (", "skipped (")),
+            (0, output.replace("passed (", "failed (")),
+            (0, output.replace("Executed 1 test", "Executed 0 tests")),
+            (0, output.replace("with 0 failures", "with 1 failures")),
+            (0, output.replace("** TEST SUCCEEDED **", "** TEST FAILED **")),
+            (0, output + passed_output("testOther")),
+            (0, output + output),
+        ]
+        for returncode, text in rejected:
+            with self.subTest(returncode=returncode, text=text):
+                self.assertIsNotNone(
+                    ui_fixture.validate_journey_output(
+                        "testExample", returncode, text
+                    )
+                )
+        self.assertIsNotNone(
+            ui_fixture.validate_journey_output("testOther", 0, output)
+        )
+
+
+class ScopeDetectionTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.repo = Path(self.temp.name) / "root"
+        verify = self.repo / "scripts/verify"
+        verify.mkdir(parents=True)
+        shutil.copy2(ROOT / "scripts/verify.sh", self.repo / "scripts/verify.sh")
+        shutil.copy2(VERIFY / "lib.sh", verify / "lib.sh")
+        subprocess.run(["git", "init", "-q"], cwd=self.repo, check=True)
+        subprocess.run(
+            ["git", "add", "scripts"], cwd=self.repo, check=True
+        )
+        subprocess.run(
+            [
+                "git",
+                "-c",
+                "user.name=Harness Test",
+                "-c",
+                "user.email=harness@example.com",
+                "-c",
+                "commit.gpgsign=false",
+                "commit",
+                "-qm",
+                "fixture",
+            ],
+            cwd=self.repo,
+            check=True,
+        )
+
+    def gates_for(self, relative_path):
+        target = self.repo / relative_path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text("fixture\n", encoding="utf-8")
+        try:
+            result = subprocess.run(
+                ["bash", "scripts/verify.sh", "--base=HEAD", "--list"],
+                cwd=self.repo,
+                env=clean_environment(),
+                capture_output=True,
+                text=True,
+            )
+        finally:
+            target.unlink()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        line = next(
+            entry
+            for entry in result.stdout.splitlines()
+            if entry.startswith("Gates:")
+        )
+        return line.split(":", 1)[1].split()
+
+    def test_mariner_tests_alone_triggers_ios_gates(self):
+        gates = self.gates_for("MarinerTests/ViewRenderingTests.swift")
+        self.assertEqual(
+            gates,
+            ["guards", "ios-build", "ios-test", "ui-test", "release-build"],
+        )
+
+    def test_other_scopes_keep_their_existing_gate_sets(self):
+        self.assertEqual(
+            self.gates_for("MarinerMacTests/MacResourceTests.swift"),
+            ["guards", "macos-build", "macos-test"],
+        )
+        self.assertEqual(self.gates_for("README.md"), ["guards"])
+        self.assertEqual(
+            self.gates_for("Packages/MarinerKit/Sources/Example.swift"),
+            ["guards", "kit-test", "coverage"],
+        )
+
+
+def wait_until_not_alive(pid, timeout=2.0):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        except PermissionError:
+            return False
+        state = subprocess.run(
+            ["ps", "-o", "stat=", "-p", str(pid)],
+            capture_output=True,
+            text=True,
+        )
+        status = state.stdout.strip()
+        if not status or status.startswith("Z"):
+            return True
+        time.sleep(0.05)
+    return False
+
+
+class TimeoutCleanupTests(unittest.TestCase):
+    def test_hung_journey_reports_progress_and_kills_only_owned_process_group(self):
+        with tempfile.TemporaryDirectory() as temp:
+            pidfile = Path(temp) / "pids"
+            script = (
+                'echo $$ > "$PIDFILE"; '
+                'sleep 30 & echo $! >> "$PIDFILE"; '
+                "sleep 30"
+            )
+            stream = io.StringIO()
+            unrelated = subprocess.Popen(
+                ["sleep", "30"], start_new_session=True
+            )
+            self.addCleanup(
+                lambda: (
+                    unrelated.poll() is None
+                    and unrelated.kill(),
+                    unrelated.wait(timeout=5),
+                )
+            )
+            result = ui_fixture.run_bounded_command(
+                ["bash", "-c", script],
+                env=dict(os.environ, PIDFILE=str(pidfile)),
+                label="test journey",
+                timeout=0.5,
+                progress_interval=0.1,
+                terminate_grace=0.2,
+                output_stream=stream,
+            )
+            self.assertTrue(result.timed_out)
+            self.assertIn("timed out after", result.problem)
+            rendered = stream.getvalue()
+            self.assertIn("test journey still running", rendered)
+            self.assertIn("ERROR: test journey timed out after", rendered)
+            self.assertLess(result.elapsed, 3.0)
+            pids = [
+                int(line)
+                for line in pidfile.read_text(encoding="utf-8").splitlines()
+                if line.strip()
+            ]
+            self.assertEqual(len(pids), 2)
+            for pid in pids:
+                self.assertTrue(
+                    wait_until_not_alive(pid), f"owned process {pid} survived timeout"
+                )
+            self.assertIsNone(unrelated.poll())
+
+    def test_ignored_term_is_escalated_for_owned_process_group(self):
+        with tempfile.TemporaryDirectory() as temp:
+            pidfile = Path(temp) / "pid"
+            stream = io.StringIO()
+            result = ui_fixture.run_bounded_command(
+                [
+                    "bash",
+                    "-c",
+                    'echo $$ > "$PIDFILE"; trap "" TERM; sleep 30',
+                ],
+                env=dict(os.environ, PIDFILE=str(pidfile)),
+                label="stubborn journey",
+                timeout=0.3,
+                progress_interval=0.1,
+                terminate_grace=0.15,
+                output_stream=stream,
+            )
+            self.assertTrue(result.timed_out)
+            self.assertLess(result.elapsed, 3.0)
+            pid = int(pidfile.read_text(encoding="utf-8").strip())
+            self.assertTrue(wait_until_not_alive(pid))
+
+    def test_owned_simulator_guard_and_delete_only_owned(self):
+        with patch.object(ui_fixture.subprocess, "run") as run, patch.object(
+            ui_fixture, "simctl"
+        ) as simctl:
+            with self.assertRaisesRegex(RuntimeError, "owned"):
+                ui_fixture.reset_disposable_app_state(
+                    "foreign", owned_udid="owned"
+                )
+            with self.assertRaisesRegex(RuntimeError, "owned"):
+                ui_fixture.delete_owned_simulator(
+                    "foreign", owned_udid="owned"
+                )
+            run.assert_not_called()
+            simctl.assert_not_called()
+        with patch.object(ui_fixture.subprocess, "run") as run:
+            ui_fixture.delete_owned_simulator("OWNED-SIM", owned_udid="OWNED-SIM")
+        run.assert_called_once()
+        self.assertEqual(
+            run.call_args.args[0], ["xcrun", "simctl", "delete", "OWNED-SIM"]
+        )
+
+    def test_timeout_failure_cleans_owned_simulator_without_retry(self):
+        selected = [
+            "testSignInRotationPreservesInputAndKeyboard",
+            "testPopulatedRotationPreservesNavigation",
+        ]
+        created = []
+
+        class FakeFixture:
+            def __init__(self, selected_journeys):
+                self.selected = list(selected_journeys)
+                self.server_port = 43210
+                self.accounts = ui_fixture.accounts()
+                self.verified = None
+                created.append(self)
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def serve_forever(self):
+                return None
+
+            def shutdown(self):
+                return None
+
+            def verify(self, journeys):
+                self.verified = list(journeys)
+
+        simctl_calls = []
+        subprocess_calls = []
+        invocations = []
+
+        def fake_simctl(*args):
+            simctl_calls.append(args)
+            if args[:2] == ("list", "runtimes"):
+                return json.dumps(
+                    {
+                        "runtimes": [
+                            {
+                                "name": "iOS 27.3",
+                                "version": "27.3",
+                                "identifier": "runtime-id",
+                                "isAvailable": True,
+                                "supportedDeviceTypes": [
+                                    {
+                                        "productFamily": "iPhone",
+                                        "identifier": "phone-id",
+                                    }
+                                ],
+                            }
+                        ]
+                    }
+                )
+            if args[:1] == ("create",):
+                return "OWNED-SIM"
+            raise AssertionError(f"unexpected simctl call: {args}")
+
+        def fake_run(command, **kwargs):
+            subprocess_calls.append(list(command))
+            return subprocess.CompletedProcess(command, 0)
+
+        def fake_bounded(command, **kwargs):
+            invocations.append((list(command), kwargs["label"]))
+            label = kwargs["label"]
+            return ui_fixture.CommandResult(
+                1,
+                "",
+                True,
+                0.01,
+                f"{label} timed out after {kwargs['timeout']:g}s",
+            )
+
+        with patch.dict(
+            os.environ,
+            {"MARINER_UI_TESTS": ",".join(selected)},
+            clear=True,
+        ), patch.object(ui_fixture, "Fixture", FakeFixture), patch.object(
+            ui_fixture, "simctl", side_effect=fake_simctl
+        ), patch.object(
+            ui_fixture,
+            "enumerate_journeys",
+            return_value=set(JOURNEYS),
+        ), patch.object(
+            ui_fixture, "reset_disposable_app_state"
+        ) as reset, patch.object(
+            ui_fixture.subprocess, "run", side_effect=fake_run
+        ), patch.object(
+            ui_fixture, "run_bounded_command", side_effect=fake_bounded
+        ), contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaisesRegex(RuntimeError, "UI journeys failed"):
+                ui_fixture.run()
+            reset.assert_called_once_with("OWNED-SIM", owned_udid="OWNED-SIM")
+
+        self.assertEqual(len(created), 1)
+        self.assertEqual(created[0].selected, selected)
+        self.assertIsNone(created[0].verified)
+        self.assertEqual(
+            [label for _, label in invocations],
+            [f"UI journey {journey}" for journey in selected],
+        )
+        for journey, (command, _) in zip(selected, invocations):
+            self.assertEqual(
+                command.count(
+                    f"-only-testing:MarinerUITests/SessionUITests/{journey}"
+                ),
+                1,
+            )
+        self.assertIn(
+            ["xcrun", "simctl", "delete", "OWNED-SIM"], subprocess_calls
+        )
+        self.assertNotIn(
+            ["xcrun", "simctl", "delete", "foreign"], subprocess_calls
+        )
+        self.assertFalse(
+            any("delete" in call for call in simctl_calls if len(call) > 1)
+        )
+
+
+class GroupedPostconditionsTests(unittest.TestCase):
+    def make_fixture(self):
+        fixture = object.__new__(ui_fixture.Fixture)
+        fixture.accounts = ui_fixture.accounts()
+        fixture.saved_positions = {}
+        fixture.media_requests = set()
+        fixture.hls_released = False
+        fixture.account_media = {}
+        fixture.settings_hls_released = False
+        fixture.credential_mismatches = []
+        fixture.party_media = {}
+        return fixture
+
+    def complete(self, fixture, usernames):
+        for username in usernames:
+            account = fixture.accounts[username]
+            account.events = list(account.expected_events)
+            if account.expected_auth_requests is not None:
+                account.auth_requests = list(account.expected_auth_requests)
+            account.touched = True
+
+    def test_journey_account_map_is_complete(self):
+        self.assertEqual(set(ui_fixture.JOURNEY_ACCOUNTS), set(JOURNEYS))
+        self.assertEqual(
+            {
+                username
+                for usernames in ui_fixture.JOURNEY_ACCOUNTS.values()
+                for username in usernames
+            },
+            set(ui_fixture.accounts()),
+        )
+
+    def test_grouped_assets_are_unioned_for_selected_journeys(self):
+        self.assertEqual(
+            ui_fixture.playback_asset_requirements(
+                ["testSignInRotationPreservesInputAndKeyboard"]
+            ),
+            (False, False),
+        )
+        self.assertEqual(
+            ui_fixture.playback_asset_requirements(
+                ["testDownloadsManagerMetadataAndActions"]
+            ),
+            (True, False),
+        )
+        self.assertEqual(
+            ui_fixture.playback_asset_requirements(
+                ["testAdaptivePlaybackAndRotation"]
+            ),
+            (False, True),
+        )
+        self.assertEqual(
+            ui_fixture.playback_asset_requirements(
+                [
+                    "testDownloadsManagerMetadataAndActions",
+                    "testAdaptivePlaybackAndRotation",
+                ]
+            ),
+            (True, True),
+        )
+        self.assertEqual(ui_fixture.playback_asset_requirements(JOURNEYS), (True, True))
+
+    def test_group_requires_exact_accounts_and_rejects_unselected_accounts(self):
+        selected = [
+            "testSignInRotationPreservesInputAndKeyboard",
+            "testPopulatedRotationPreservesNavigation",
+        ]
+        fixture = self.make_fixture()
+        self.complete(fixture, ("rotator", "navigator"))
+        fixture.verify(selected)
+
+        missing = self.make_fixture()
+        self.complete(missing, ("rotator",))
+        with self.assertRaisesRegex(RuntimeError, "expected fixture accounts"):
+            missing.verify(selected)
+
+        wrong = self.make_fixture()
+        self.complete(wrong, ("rotator", "navigator"))
+        wrong.accounts["rotator"].events = ["login"]
+        with self.assertRaisesRegex(RuntimeError, "Unexpected session lifecycle"):
+            wrong.verify(selected)
+
+        unselected = self.make_fixture()
+        self.complete(unselected, ("rotator", "navigator"))
+        unselected.accounts["viewer"].touched = True
+        with self.assertRaisesRegex(RuntimeError, "Unselected fixture accounts"):
+            unselected.verify(selected)
+
+    def test_grouped_playback_and_feature_postconditions_cover_every_selected(self):
+        playback = [
+            "testDirectPlaybackAndRotation",
+            "testAdaptivePlaybackAndRotation",
+        ]
+        fixture = self.make_fixture()
+        self.complete(fixture, ("cinema", "adaptive"))
+        fixture.accounts["cinema"].failed_item_requests = 1
+        fixture.saved_positions = {"cinema": 9.0, "adaptive": 9.0}
+        fixture.media_requests = {
+            "pattern.mp4",
+            "master.m3u8",
+            "video.m3u8",
+            "init.mp4",
+            "segment_0.m4s",
+        }
+        fixture.hls_released = True
+        fixture.verify(playback)
+
+        no_direct = self.make_fixture()
+        self.complete(no_direct, ("cinema", "adaptive"))
+        no_direct.accounts["cinema"].failed_item_requests = 1
+        no_direct.saved_positions = {"cinema": 9.0, "adaptive": 9.0}
+        no_direct.media_requests = {
+            "master.m3u8",
+            "video.m3u8",
+            "init.mp4",
+            "segment_0.m4s",
+        }
+        no_direct.hls_released = True
+        with self.assertRaisesRegex(RuntimeError, "direct playback"):
+            no_direct.verify(playback)
+
+        no_release = self.make_fixture()
+        self.complete(no_release, ("cinema", "adaptive"))
+        no_release.accounts["cinema"].failed_item_requests = 1
+        no_release.saved_positions = {"cinema": 9.0, "adaptive": 9.0}
+        no_release.media_requests = {
+            "pattern.mp4",
+            "master.m3u8",
+            "video.m3u8",
+            "init.mp4",
+            "segment_0.m4s",
+        }
+        with self.assertRaisesRegex(RuntimeError, "HLS resources"):
+            no_release.verify(playback)
+
+        downloads = [
+            "testDownloadsManagerMetadataAndActions",
+            "testDownloadOptionsRecommendationAndErrors",
+        ]
+        download_fixture = self.make_fixture()
+        self.complete(download_fixture, ("downloader", "options"))
+        download_fixture.accounts["downloader"].state.update(
+            download_get_statuses=[200, 422, 422, 200],
+            download_actions=[
+                ("cancel", "d1", 200),
+                ("retry", "d4", 200),
+                ("delete", "d3", 204),
+            ],
+            download_file_requests=["d3"],
+        )
+        download_fixture.accounts["options"].state.update(
+            options_requests=[("6", 200), ("7", 200)],
+            subtitles_requests=[("6", 200), ("7", 200)],
+            original_requests=[("6", 200), ("7", 422)],
+            download_requests=[("7", "720p", "h264", None)],
+        )
+        download_fixture.verify(downloads)
+
+        broken_options = self.make_fixture()
+        self.complete(broken_options, ("downloader", "options"))
+        broken_options.accounts["downloader"].state.update(
+            download_get_statuses=[200, 422, 422, 200],
+            download_actions=[
+                ("cancel", "d1", 200),
+                ("retry", "d4", 200),
+                ("delete", "d3", 204),
+            ],
+            download_file_requests=["d3"],
+        )
+        broken_options.accounts["options"].state.update(
+            options_requests=[("6", 200), ("7", 200)],
+            subtitles_requests=[("6", 200), ("7", 200)],
+            original_requests=[("6", 200)],
+            download_requests=[("7", "720p", "h264", None)],
+        )
+        with self.assertRaisesRegex(RuntimeError, "original download requests"):
+            broken_options.verify(downloads)
+
+
+class FullRunGuardTests(unittest.TestCase):
+    def run_verify(self, arguments, **environment):
+        return subprocess.run(
+            ["bash", "scripts/verify.sh", *arguments],
+            cwd=ROOT,
+            env=clean_environment(**environment),
+            capture_output=True,
+            text=True,
+        )
+
+    def test_full_verification_lists_every_gate(self):
+        result = self.run_verify(["--all", "--list"])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(
+            "Gates: guards kit-test coverage ios-build ios-test ui-test "
+            "release-build macos-build macos-test project-drift",
+            result.stdout,
+        )
+
+    def test_full_verification_rejects_journey_narrowing(self):
+        first, second = JOURNEYS[0], JOURNEYS[1]
+        cases = [
+            {"MARINER_UI_ONLY_TEST": first},
+            {"MARINER_UI_ONLY_TEST": ""},
+            {"MARINER_UI_TESTS": f"{first},{second}"},
+            {"MARINER_UI_TESTS": ""},
+        ]
+        for flags in (["--all", "--list"], ["--scope=all", "--list"]):
+            for env in cases:
+                with self.subTest(flags=flags, env=env):
+                    result = self.run_verify(flags, **env)
+                    self.assertEqual(result.returncode, 2)
+                    self.assertIn("cannot be narrowed", result.stderr)
+                    self.assertNotIn("Gates:", result.stdout)
+
+    def test_scoped_ui_gate_still_allows_local_selection(self):
+        result = self.run_verify(
+            ["--only=ui-test", "--list"],
+            MARINER_UI_TESTS=f"{JOURNEYS[0]},{JOURNEYS[1]}",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Gates: ui-test", result.stdout)
+
+    def test_release_workflow_uses_full_gate_without_narrowing(self):
+        workflow = (ROOT / ".github/workflows/verify.yml").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("bash scripts/verify.sh --all", workflow)
+        self.assertNotIn("MARINER_UI_ONLY_TEST", workflow)
+        self.assertNotIn("MARINER_UI_TESTS", workflow)
+
+
+if __name__ == "__main__":
+    unittest.main()

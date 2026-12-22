@@ -19,5 +19,8 @@ grep -q -- '--only=' scripts/verify.sh || fail "verify.sh must support --only="
 grep -q -- '--list' scripts/verify.sh || fail "verify.sh must support --list"
 grep -q 'HAS_MAC' scripts/verify.sh || fail "verify.sh must scope macOS gates"
 grep -q 'HAS_MAC' scripts/verify/lib.sh || fail "verify scope detection must cover macOS changes"
+grep -q 'MarinerTests' scripts/verify/lib.sh || fail "verify scope detection must cover MarinerTests"
+require_file scripts/verify/test_ui_harness.py
+grep -q 'test_ui_harness.py' scripts/verify/guards.sh || fail "guards gate must run UI harness regression tests"
 
 ok "change-scoped verification harness intact"

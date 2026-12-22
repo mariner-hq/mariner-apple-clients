@@ -107,6 +107,16 @@ if [ "$SCOPE" = "docs" ]; then
   HAS_KIT=0; HAS_APP=0; HAS_MAC=0; HAS_PROJECT=0
 fi
 
+# --all and --scope=all are release gates: never let a local journey selector
+# silently narrow the UI gate. Explicit --only/--skip flags remain explicit.
+if [ "$FULL" = "1" ]; then
+  if [ "${MARINER_UI_ONLY_TEST+x}" = "x" ] || [ "${MARINER_UI_TESTS+x}" = "x" ]; then
+    echo "ERROR: full verification cannot be narrowed by MARINER_UI_ONLY_TEST or MARINER_UI_TESTS" >&2
+    exit 2
+  fi
+  export MARINER_UI_REQUIRE_ALL=1
+fi
+
 gates=()
 add_gate() { gates+=("$1"); }
 

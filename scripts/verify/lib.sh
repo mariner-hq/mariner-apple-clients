@@ -85,7 +85,7 @@ detect_scopes() {
         HAS_APP=1
         HAS_MAC=1
         ;;
-      Mariner/*|MarinerUITests/*|scripts/verify/ui-test.sh|scripts/verify/ui_fixture.py|scripts/verify/PlaybackFixture.swift)
+      Mariner/*|MarinerTests/*|MarinerUITests/*|scripts/verify/ui-test.sh|scripts/verify/ui_fixture.py|scripts/verify/PlaybackFixture.swift)
         HAS_APP=1
         ;;
       MarinerMac/*|MarinerMacTests/*|scripts/verify/macos-build.sh|scripts/verify/macos-test.sh)
