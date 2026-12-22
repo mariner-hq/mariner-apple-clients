@@ -93,7 +93,7 @@ public final class AVPlaybackPlayer: PlaybackPlayer {
 
     public var eventHandler: (@MainActor (PlaybackPlayerEvent) -> Void)?
     private let bridge = PlayerObservationBridge()
-    private let player = AVPlayer()
+    private let player: AVPlayer
     private var preferredRate: Double = 1
     private var audioLoadGeneration = 0
     private var audioItem: AVPlayerItem?
@@ -106,11 +106,20 @@ public final class AVPlaybackPlayer: PlaybackPlayer {
 
     private let includesFailureDetails: Bool
 
-    public init() { includesFailureDetails = true }
+    public init() {
+        self.player = AVPlayer()
+        self.includesFailureDetails = true
+    }
 
     /// AVFoundation diagnostics can contain file paths and private media URLs.
     /// Viewer-facing engines provide their own localized fallback for nil.
     public init(includesFailureDetails: Bool) {
+        self.player = AVPlayer()
+        self.includesFailureDetails = includesFailureDetails
+    }
+
+    init(player: AVPlayer, includesFailureDetails: Bool) {
+        self.player = player
         self.includesFailureDetails = includesFailureDetails
     }
 
@@ -242,9 +251,15 @@ public final class AVPlaybackPlayer: PlaybackPlayer {
         guard PlaybackSpeed.isValid(rate) else { return }
         preferredRate = rate
         player.defaultRate = Float(rate)
-        if player.rate != 0 {
-            player.rate = Float(rate)
+        // Keep the existing zero-rate guard so a lagging status cannot start a
+        // paused player. If the rate is transiently nonzero while already
+        // paused, clear it instead of applying the new rate.
+        guard player.rate != 0 else { return }
+        if player.timeControlStatus == .paused {
+            player.rate = 0
+            return
         }
+        player.rate = Float(rate)
     }
 
     public func applyPlaybackQualityPreference(_ cap: PlaybackQualityCap?) {

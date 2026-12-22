@@ -265,6 +265,7 @@ struct AVPlaybackPlayerTests {
 
         player.avPlayer.pause()
         #expect(await stream.first { @Sendable in $0 == .timeControl(.paused) } != nil)
+        #expect(player.avPlayer.timeControlStatus == .paused)
         player.setPlaybackRate(1.25)
         #expect(player.avPlayer.defaultRate == 1.25)
         #expect(player.avPlayer.rate == 0)
@@ -283,8 +284,10 @@ struct AVPlaybackPlayerTests {
 
         player.pause()
         #expect(await stream.first { @Sendable in $0 == .timeControl(.paused) } != nil)
+        #expect(player.avPlayer.timeControlStatus == .paused)
         player.setPlaybackRate(1.5)
         #expect(player.avPlayer.rate == 0)
+        #expect(player.avPlayer.timeControlStatus == .paused)
         player.install(url: url, headers: [:])
         try #require(await stream.first { @Sendable event in
             if case .itemStatus(let status, _) = event { return status == .readyToPlay }
@@ -295,6 +298,58 @@ struct AVPlaybackPlayerTests {
         player.play()
         #expect(await stream.first { @Sendable in $0 == .timeControl(.playing) } != nil)
         #expect(abs(player.avPlayer.rate - 1.5) < 0.01)
+    }
+
+    @Test("Rate changes preserve paused, lagging zero-rate and active playback intent")
+    func rateApplicationIntent() {
+        let pausedPlayer = StateAVPlayer(status: .paused, rate: 0.75)
+        let paused = AVPlaybackPlayer(player: pausedPlayer, includesFailureDetails: false)
+        paused.setPlaybackRate(1.5)
+        #expect(paused.playbackRate == 1.5)
+        #expect(pausedPlayer.defaultRate == 1.5)
+        #expect(pausedPlayer.rate == 0)
+        #expect(pausedPlayer.timeControlStatus == .paused)
+
+        let waitingPlayer = StateAVPlayer(
+            status: .waitingToPlayAtSpecifiedRate,
+            rate: 0.75
+        )
+        let waiting = AVPlaybackPlayer(player: waitingPlayer, includesFailureDetails: false)
+        waiting.setPlaybackRate(1.5)
+        #expect(waiting.playbackRate == 1.5)
+        #expect(waitingPlayer.defaultRate == 1.5)
+        #expect(waitingPlayer.rate == 1.5)
+        #expect(waitingPlayer.timeControlStatus == .waitingToPlayAtSpecifiedRate)
+
+        let playingPlayer = StateAVPlayer(status: .playing, rate: 0.75)
+        let playing = AVPlaybackPlayer(player: playingPlayer, includesFailureDetails: false)
+        playing.setPlaybackRate(1.25)
+        #expect(playing.playbackRate == 1.25)
+        #expect(playingPlayer.defaultRate == 1.25)
+        #expect(playingPlayer.rate == 1.25)
+        #expect(playingPlayer.timeControlStatus == .playing)
+
+        let laggingPlayer = StateAVPlayer(status: .playing, rate: 0)
+        let lagging = AVPlaybackPlayer(player: laggingPlayer, includesFailureDetails: false)
+        lagging.setPlaybackRate(1.5)
+        #expect(lagging.playbackRate == 1.5)
+        #expect(laggingPlayer.defaultRate == 1.5)
+        #expect(laggingPlayer.rate == 0)
+        #expect(laggingPlayer.timeControlStatus == .playing)
+
+        let waitingZeroPlayer = StateAVPlayer(
+            status: .waitingToPlayAtSpecifiedRate,
+            rate: 0
+        )
+        let waitingZero = AVPlaybackPlayer(
+            player: waitingZeroPlayer,
+            includesFailureDetails: false
+        )
+        waitingZero.setPlaybackRate(1.25)
+        #expect(waitingZero.playbackRate == 1.25)
+        #expect(waitingZeroPlayer.defaultRate == 1.25)
+        #expect(waitingZeroPlayer.rate == 0)
+        #expect(waitingZeroPlayer.timeControlStatus == .waitingToPlayAtSpecifiedRate)
     }
 
     @Test("Native quality preferences apply to the current item and never leak to a new item")
@@ -564,5 +619,29 @@ struct AVPlaybackPlayerTests {
         bridge = nil
         #expect(retained == nil)
         withExtendedLifetime((first, second, item)) {}
+    }
+}
+
+private final class StateAVPlayer: AVPlayer {
+    private let state: AVPlayer.TimeControlStatus
+    private let storedRate: Mutex<Float>
+    private let storedDefaultRate = Mutex<Float>(1)
+
+    init(status: AVPlayer.TimeControlStatus, rate: Float) {
+        self.state = status
+        self.storedRate = Mutex(rate)
+        super.init()
+    }
+
+    override var timeControlStatus: AVPlayer.TimeControlStatus { state }
+
+    override var rate: Float {
+        get { storedRate.withLock { $0 } }
+        set { storedRate.withLock { $0 = newValue } }
+    }
+
+    override var defaultRate: Float {
+        get { storedDefaultRate.withLock { $0 } }
+        set { storedDefaultRate.withLock { $0 = newValue } }
     }
 }
