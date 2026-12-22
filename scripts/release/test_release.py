@@ -2,13 +2,21 @@
 
 import contextlib
 import io
+import os
 from pathlib import Path
 import plistlib
+import re
+import shutil
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
 import release
+
+
+ROOT = Path(__file__).resolve().parents[2]
+WORKFLOW = ROOT / ".github/workflows/verify.yml"
 
 
 class ReleaseTests(unittest.TestCase):
@@ -77,6 +85,222 @@ class ReleaseTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Wrong bundle ID"):
             release.main(["export", "--team", "0123456789", str(self.root)])
         self.run_tool.assert_not_called()
+
+
+def copy_verify_scripts(root, names):
+    verify = root / "scripts/verify"
+    verify.mkdir(parents=True)
+    for name in names:
+        shutil.copy2(ROOT / "scripts/verify" / name, verify / name)
+    return verify
+
+
+def run_summary_helper(contents):
+    with tempfile.TemporaryDirectory() as temp:
+        root = Path(temp) / "root"
+        lib = copy_verify_scripts(root, ("lib.sh",)) / "lib.sh"
+        log = Path(temp) / "gate.log"
+        log.write_text(contents)
+        return subprocess.run(
+            [
+                "bash", "-c",
+                '. "$1"; require_swift_testing_summary "$2" "fixture"',
+                "_", str(lib), str(log),
+            ],
+            cwd=root,
+            capture_output=True,
+            text=True,
+        )
+
+
+class WorkflowTests(unittest.TestCase):
+    def setUp(self):
+        self.workflow = WORKFLOW.read_text()
+
+    def test_hosted_full_gates_with_read_only_permissions(self):
+        self.assertIn("runs-on: xcode-27", self.workflow)
+        self.assertNotIn("self-hosted", self.workflow)
+        self.assertNotIn("pull_request_target", self.workflow)
+        self.assertIn("permissions:\n  contents: read\n", self.workflow)
+        self.assertNotIn("contents: write", self.workflow)
+        self.assertIn("persist-credentials: false", self.workflow)
+        for command in (
+            "bash scripts/verify.sh --all",
+            "python3 -B scripts/release/test_release.py",
+            "python3 scripts/release/release.py unsigned",
+        ):
+            self.assertIn(command, self.workflow)
+
+    def test_pinned_toolchain_and_actions(self):
+        self.assertIn(
+            "DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer",
+            self.workflow,
+        )
+        self.assertIn(
+            "test \"$(xcodebuild -version)\" = $'Xcode 27.3\\nBuild version 27C47'",
+            self.workflow,
+        )
+        self.assertIn(
+            "https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip",
+            self.workflow,
+        )
+        self.assertIn(
+            "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  xcodegen.zip",
+            self.workflow,
+        )
+        self.assertIn(
+            "test \"$(xcodegen/bin/xcodegen --version)\" = 'Version: 2.49.1'",
+            self.workflow,
+        )
+        for action in ("actions/checkout", "actions/upload-artifact"):
+            match = re.search(
+                r"uses: " + re.escape(action) + r"@([0-9a-f]{40})(?:\s|$)",
+                self.workflow,
+            )
+            self.assertIsNotNone(match, action)
+
+    def test_job_timeout_keeps_full_gates_reachable(self):
+        match = re.search(r"^\s+timeout-minutes:\s+(\d+)\s*$", self.workflow, re.MULTILINE)
+        self.assertIsNotNone(match)
+        self.assertGreaterEqual(int(match.group(1)), 90)
+
+
+class SwiftTestingSummaryTests(unittest.TestCase):
+    def test_accepts_singular_and_plural_summaries(self):
+        for line in (
+            "Test run with 1 test in 1 suite passed after 0.001 seconds.",
+            "Test run with 80 tests in 14 suites passed after 66.969 seconds.",
+        ):
+            with self.subTest(line=line):
+                result = run_summary_helper("diagnostic output\n" + line + "\n")
+                self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_rejects_zero_failed_and_missing_summaries(self):
+        for contents in (
+            "Test run with 0 tests in 0 suites passed after 0.001 seconds.\n",
+            "Test run with 0 tests in 0 suites failed after 0.001 seconds.\n",
+            "Test run with 3 tests in 1 suite failed after 0.014 seconds.\n",
+            "** TEST SUCCEEDED **\n",
+        ):
+            with self.subTest(contents=contents):
+                result = run_summary_helper(contents)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertTrue(result.stderr.strip())
+
+    def test_rejects_missing_log(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / "root"
+            lib = copy_verify_scripts(root, ("lib.sh",)) / "lib.sh"
+            path = Path(temp) / "missing.log"
+            result = subprocess.run(
+                [
+                    "bash", "-c",
+                    '. "$1"; require_swift_testing_summary "$2" "fixture"',
+                    "_", str(lib), str(path),
+                ],
+                cwd=root,
+                capture_output=True,
+                text=True,
+            )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertTrue(result.stderr.strip())
+
+
+class GateBehaviorTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name) / "root"
+        self.verify = copy_verify_scripts(
+            self.root, ("lib.sh", "kit-test.sh", "ios-test.sh")
+        )
+        self.bin = Path(self.temp.name) / "bin"
+        self.bin.mkdir()
+        self.write_tool("xcodebuild", """#!/bin/sh
+if [ "${1:-}" = "-version" ]; then
+  printf 'Xcode 27.3\\nBuild version 27C47\\n'
+  exit 0
+fi
+cat "$FIXTURE_LOG"
+exit "${FIXTURE_STATUS:-0}"
+""")
+        self.write_tool("swift", """#!/bin/sh
+cat "$FIXTURE_LOG"
+exit "${FIXTURE_STATUS:-0}"
+""")
+        self.write_tool("xcrun", """#!/bin/sh
+if [ "$1" = "simctl" ] && [ "$2" = "list" ]; then
+  printf '%s\\n' '{"devices":{"com.apple.CoreSimulator.SimRuntime.iOS-27-3":[{"isAvailable":true,"name":"iPhone 17","udid":"FIXTURE-SIM"}]}}'
+  exit 0
+fi
+exit 1
+""")
+
+    def write_tool(self, name, body):
+        path = self.bin / name
+        path.write_text(body)
+        path.chmod(0o755)
+
+    def run_gate(self, script, fixture, status=0):
+        fixture_log = Path(self.temp.name) / "fixture.log"
+        fixture_log.write_text(fixture)
+        env = dict(os.environ)
+        env["PATH"] = f"{self.bin}:{env.get('PATH', '')}"
+        env["FIXTURE_LOG"] = str(fixture_log)
+        env["FIXTURE_STATUS"] = str(status)
+        return subprocess.run(
+            ["bash", str(self.verify / script)],
+            cwd=self.root,
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+
+    def test_required_shell_tools_available(self):
+        for tool in ("bash", "grep", "tee", "mktemp", "python3"):
+            self.assertIsNotNone(shutil.which(tool), tool)
+
+    def test_kit_test_preserves_output_and_rejects_empty_runs(self):
+        passed = "Test run with 3 tests in 1 suite passed after 0.010 seconds."
+        result = self.run_gate("kit-test.sh", passed + "\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(passed, result.stdout)
+
+        zero = "Test run with 0 tests in 0 suites passed after 0.010 seconds."
+        result = self.run_gate("kit-test.sh", zero + "\n")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(zero, result.stdout)
+
+        failed = "Test run with 1 test in 1 suite failed after 0.010 seconds."
+        result = self.run_gate("kit-test.sh", failed + "\n", status=1)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(failed, result.stdout)
+
+    def test_ios_test_requires_test_succeeded_and_nonzero_summary(self):
+        passed = "\n".join((
+            "Test run with 1 test in 1 suite passed after 0.010 seconds.",
+            "** TEST SUCCEEDED **",
+        )) + "\n"
+        result = self.run_gate("ios-test.sh", passed)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+        missing_marker = "Test run with 1 test in 1 suite passed after 0.010 seconds.\n"
+        result = self.run_gate("ios-test.sh", missing_marker)
+        self.assertNotEqual(result.returncode, 0)
+
+        zero = "\n".join((
+            "Test run with 0 tests in 0 suites passed after 0.010 seconds.",
+            "** TEST SUCCEEDED **",
+        )) + "\n"
+        result = self.run_gate("ios-test.sh", zero)
+        self.assertNotEqual(result.returncode, 0)
+
+        failed = "\n".join((
+            "Test run with 1 test in 1 suite failed after 0.010 seconds.",
+            "** TEST SUCCEEDED **",
+        )) + "\n"
+        result = self.run_gate("ios-test.sh", failed)
+        self.assertNotEqual(result.returncode, 0)
 
 
 if __name__ == "__main__":

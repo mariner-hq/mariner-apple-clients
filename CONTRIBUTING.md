@@ -229,18 +229,28 @@ The gates are separate scripts you can run alone:
 
 - `scripts/verify/guards.sh` -- ADR format/index/enforcement checks plus all
   static guards (always runs).
-- `scripts/verify/kit-test.sh` -- Swift Testing suite for `MarinerKit`.
+- `scripts/verify/kit-test.sh` -- Swift Testing suite for `MarinerKit`; full
+  output is kept in the outer log and a zero-test or failed summary fails the
+  gate.
 - `scripts/verify/ios-build.sh` -- iOS simulator build; compiler warnings fail
   the gate.
+- `scripts/verify/ios-test.sh` -- `MarinerTests` on an available iPhone
+  simulator; compiler warnings fail the gate and `** TEST SUCCEEDED **` plus a
+  nonzero passing Swift Testing summary are required.
 - `scripts/verify/ui-test.sh` -- isolated XCUITest journeys, locally generated
   AVFoundation playback media (macOS 26+), populated screen captures
   and accessibility audits. See `docs/testing.md` for local artwork and iPad runs.
+- `scripts/verify/coverage.sh` -- MarinerKit line coverage via `llvm-cov`; the
+  gate fails below the configured floor.
+- `scripts/verify/release-build.sh` -- Release generic iOS device build;
+  compiler warnings fail the gate.
 - `scripts/verify/macos-build.sh` -- macOS 15 Debug build, ad hoc local
   signature and sandbox entitlement checks; compiler warnings fail the gate.
 - `scripts/verify/macos-test.sh` -- hosted `MarinerMacTests` Swift Testing
   suite on macOS covering packaged resources, models and stores, rendering and
-  hosted journeys; compiler warnings fail the gate. Manual and hardware
-  validation for the v1-RC candidate is listed in `docs/testing.md`.
+  hosted journeys; compiler warnings fail the gate and `** TEST SUCCEEDED **`
+  plus a nonzero passing Swift Testing summary are required. Manual and
+  hardware validation for the v1-RC candidate is listed in `docs/testing.md`.
 - `scripts/verify/project-drift.sh` -- regenerates `Mariner.xcodeproj` from
   `project.yml` and fails on drift.
 

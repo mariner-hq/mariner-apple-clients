@@ -45,4 +45,6 @@ grep -q '\*\* TEST SUCCEEDED \*\*' "$log" || {
   echo "ERROR: ios-test did not report TEST SUCCEEDED" >&2
   exit 1
 }
+
+require_swift_testing_summary "$log" "ios-test"
 echo "OK - iOS app tests passed with no warnings"

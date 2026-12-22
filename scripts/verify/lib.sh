@@ -37,6 +37,24 @@ require_file() {
   }
 }
 
+# Require a captured Swift Testing log to contain a completed nonzero run
+# summary, for example "Test run with 1 test in 1 suite passed after ..." or
+# "Test run with 80 tests in 14 suites passed after ...". Zero-test summaries
+# and failed runs are rejected. Callers keep their tool-specific success checks
+# (for example xcodebuild's ** TEST SUCCEEDED ** marker) as well.
+require_swift_testing_summary() {
+  local log="$1" gate="${2:-test gate}"
+  if [ ! -f "$log" ]; then
+    echo "ERROR: $gate log not found: $log" >&2
+    return 1
+  fi
+  if ! grep -Eq 'Test run with [1-9][0-9]* tests? in [1-9][0-9]* suites? passed' "$log"; then
+    tail -100 "$log" >&2
+    echo "ERROR: $gate did not run any passing Swift Testing tests" >&2
+    return 1
+  fi
+}
+
 changed_paths() {
   local base="${1:-HEAD}"
   {

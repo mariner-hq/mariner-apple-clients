@@ -2,4 +2,17 @@
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
 ensure_xcode
-swift test --package-path Packages/MarinerKit
+
+# Stream the full Swift Testing output to the gate's stdout so verify.sh keeps
+# diagnostics and counts in the outer log, while a temporary copy backs the
+# nonzero-summary check without storing a duplicate persistent log.
+output="$(mktemp "${TMPDIR:-/tmp}/mariner-kit-test.XXXXXX")"
+trap 'rm -f "$output"' EXIT
+
+if ! swift test --package-path Packages/MarinerKit 2>&1 | tee "$output"; then
+  echo "ERROR: kit-test failed; Swift test output is above" >&2
+  exit 1
+fi
+
+require_swift_testing_summary "$output" "kit-test"
+echo "OK - MarinerKit Swift Testing suite passed"

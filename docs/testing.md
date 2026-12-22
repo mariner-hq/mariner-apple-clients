@@ -31,20 +31,26 @@ Scopes are detected from changed paths (staged + unstaged + untracked):
 `--scope=kit|app|mac|docs|all` forces a scope (`app` covers both the iOS and
 macOS targets; `mac` covers only the macOS target). `--only=` / `--skip=`
 override selection by gate name. Logs land in `.build/verify-logs/` (gitignored).
+`kit-test` streams the full Swift Testing output into its outer log so
+diagnostics and counts remain in `.build/verify-logs/kit-test.log`; `kit-test`,
+`ios-test` and `macos-test` require a completed nonzero Swift Testing summary
+(`Test run with [1-9]... passed`), and the hosted `xcodebuild` gates also
+require `** TEST SUCCEEDED **`. The shared `require_swift_testing_summary`
+helper lives in `scripts/verify/lib.sh`.
 
 ## Gates
 
 | Gate | Script | What it proves |
 |---|---|---|
 | `guards` | `scripts/verify/guards.sh` | ADR front-matter/index/enforcement clean (`adr.py check`) + every declared guard passes (`scripts/adr/run-guards.sh`) |
-| `kit-test` | `scripts/verify/kit-test.sh` | Swift Testing suite in `Packages/MarinerKit/Tests` passes with Xcode's Swift toolchain |
+| `kit-test` | `scripts/verify/kit-test.sh` | Swift Testing suite in `Packages/MarinerKit/Tests` passes with Xcode's Swift toolchain; full output is kept in the outer log and a zero-test or failed summary fails the gate |
 | `ios-build` | `scripts/verify/ios-build.sh` | `xcodebuild` builds the `Mariner` scheme Debug for `generic/platform=iOS Simulator` with `CODE_SIGNING_ALLOWED=NO`; compiler warnings fail the gate |
-| `ios-test` | `scripts/verify/ios-test.sh` | runs the `MarinerTests` Swift Testing bundle (artwork pipeline and SwiftUI rendering smoke tests) on an available iPhone simulator with warnings as failures |
+| `ios-test` | `scripts/verify/ios-test.sh` | runs the `MarinerTests` Swift Testing bundle (artwork pipeline and SwiftUI rendering smoke tests) on an available iPhone simulator with warnings as failures; requires `** TEST SUCCEEDED **` and a nonzero passing Swift Testing summary |
 | `ui-test` | `scripts/verify/ui-test.sh` | native XCUITest release journeys (session, recovery, rotation, Activity, playback, themes, viewer management, discovery, collections, playlists, downloads, preferences, devices, party lobby and accessibility light/RTL audits) on a disposable iPhone |
 | `coverage` | `scripts/verify/coverage.sh` | runs `swift test --enable-code-coverage` and enforces at least 85% MarinerKit line coverage via `llvm-cov` |
 | `release-build` | `scripts/verify/release-build.sh` | `xcodebuild` compiles the `Mariner` scheme in Release for a generic iOS device with signing disabled; compiler warnings fail the gate |
 | `macos-build` | `scripts/verify/macos-build.sh` | `xcodebuild` builds the `MarinerMac` scheme Debug for macOS with ad hoc local signing; verifies the `.app` signature is ad hoc with no team, App Sandbox and network client entitlement; compiler warnings fail the gate |
-| `macos-test` | `scripts/verify/macos-test.sh` | runs hosted `MarinerMacTests` Swift Testing on macOS with ad hoc host signing, covering packaged resources, models and stores, rendering and hosted journeys; compiler warnings fail the gate |
+| `macos-test` | `scripts/verify/macos-test.sh` | runs hosted `MarinerMacTests` Swift Testing on macOS with ad hoc host signing, covering packaged resources, models and stores, rendering and hosted journeys; requires `** TEST SUCCEEDED **` and a nonzero passing Swift Testing summary; compiler warnings fail the gate |
 | `project-drift` | `scripts/verify/project-drift.sh` | `xcodegen generate` from `project.yml` reproduces the committed `Mariner.xcodeproj` byte-for-byte |
 
 The verify scripts auto-select `/Applications/Xcode.app/Contents/Developer`

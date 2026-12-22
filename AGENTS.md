@@ -230,17 +230,21 @@ against `HEAD` (including staged/untracked) and runs the applicable gates;
 `scripts/verify/`:
 
 - `guards` -- ADR format/index/enforcement checks + all static guards (always runs)
-- `kit-test` -- `Packages/MarinerKit` Swift Testing suite (kit changes)
+- `kit-test` -- `Packages/MarinerKit` Swift Testing suite, full output kept in the outer log and a nonzero passing summary required (kit changes)
 - `ios-build` -- iOS simulator build, warnings treated as failures (app/project changes)
+- `ios-test` -- `MarinerTests` on an available iPhone simulator, warnings treated as failures, `** TEST SUCCEEDED **` and a nonzero Swift Testing summary required (app/project changes)
 - `ui-test` -- native UI flows and audits via `bash scripts/verify/ui-test.sh`.
   The playback journey generates its own H.264 test pattern with AVFoundation
   on macOS 26+ (`scripts/verify/PlaybackFixture.swift`).
   XCTest is reserved for XCUIApplication automation in `MarinerUITests/` (ADR-004).
+- `coverage` -- MarinerKit line coverage floor via `llvm-cov` (kit changes)
+- `release-build` -- Release generic iOS device build with warnings treated as failures (app/project changes)
 - `macos-build` -- macOS Debug app build, ad hoc local signing and sandbox
   entitlement verification, warnings treated as failures (macOS/project changes)
 - `macos-test` -- hosted `MarinerMacTests` Swift Testing suite on macOS
   (resources, models/stores, rendering and hosted journeys), warnings treated
-  as failures (macOS/project changes); remaining manual/hardware checks are in
+  as failures, `** TEST SUCCEEDED **` and a nonzero Swift Testing summary
+  required (macOS/project changes); remaining manual/hardware checks are in
   `docs/testing.md`
 - `project-drift` -- regenerates `Mariner.xcodeproj` from `project.yml` and diffs (project changes; `--all`)
 - `--only=a,b`, `--skip=a,b`, `--list`, `--scope=kit|app|mac|docs|all`, `--base=<ref>`
