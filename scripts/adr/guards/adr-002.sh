@@ -28,7 +28,7 @@ grep -q '"Authorization"' "$requests" || fail "MarinerClient must send Authoriza
 grep -q '"X-Mariner-Device"' "$requests" || fail "MarinerClient must send the device token header"
 grep -q 'shouldAuthenticate(url)' "$requests" || fail "MarinerClient must scope credentials to the server host"
 grep -q 'case credentials' "$responses" || fail "MarinerClient must distinguish login 401 from session expiry"
-grep -q 'secureConnectionFailed' "$responses" || fail "MarinerClient must explain TLS/HTTP scheme mismatch"
+grep -q 'secureConnectionFailed' "$responses" || fail "MarinerClient must handle TLS failures explicitly"
 for area in Execution Sessions; do
   grep -q 'MarinerRedirectPolicy(scope: scope)' "$API_DIR/MarinerClient+$area.swift" \
     || fail "$area must use the scoped redirect policy"

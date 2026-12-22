@@ -16,6 +16,16 @@ struct TransportSecurityTests {
         ServerAddress.remember("[::1]:7797/proxy/?x=y#frag", in: defaults)
         #expect(defaults.string(forKey: key) == "http://[::1]:7797/proxy")
         #expect(!ServerAddress.isCleartextRemote("[::1]:7797"))
+        ServerAddress.remember("printer.local:7797/mount/?x=y#frag", in: defaults)
+        #expect(ServerAddress.restoreLastAddress(in: defaults) == "http://printer.local:7797/mount")
+        #expect(defaults.string(forKey: key) == "http://printer.local:7797/mount")
+        defaults.set("https://media.example.com:8443/mount/", forKey: key)
+        #expect(ServerAddress.restoreLastAddress(in: defaults) == "https://media.example.com:8443/mount")
+        defaults.set("http://media.example.com:7797/mount/", forKey: key)
+        #expect(ServerAddress.restoreLastAddress(in: defaults) == "http://media.example.com:7797/mount")
+        ServerAddress.remember("[2001:db8::1]:7797/proxy/", in: defaults)
+        #expect(defaults.string(forKey: key) == "http://[2001:db8::1]:7797/proxy")
+        ServerAddress.remember("[::1]:7797/proxy/?x=y#frag", in: defaults)
         for invalid in ["https://user@server.test", "user:pass@server.test", "ftp://server.test",
                         "http://server.test:99999", "http://server.test/%2e%2e", "https://host%2fevil"] {
             #expect(ServerAddress.normalize(invalid) == nil)

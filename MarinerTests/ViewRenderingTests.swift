@@ -65,6 +65,70 @@ struct ViewRenderingTests {
         }
     }
 
+    @Test("login identifies effective HTTP including inferred local hosts across locales, RTL, Dynamic Type and Easy Reading")
+    func loginEffectiveHTTPIndicator() throws {
+        let session = SessionStore(persistence: InMemorySessionPersistence())
+        let inferred = "printer.local:7797/mount/prefix/"
+        let secure = "https://printer.local:7797/mount/prefix/"
+        for locale in AppLocale.allCases {
+            let warning = try #require(
+                RenderHarness.renderLocalized(
+                    LoginContent(initialServerAddress: inferred)
+                        .environment(session)
+                        .background(MarinerPalette.background),
+                    locale: locale,
+                    width: 320,
+                    height: 700
+                ),
+                "\(locale.rawValue) HTTP warning"
+            )
+            let secureSnapshot = try #require(
+                RenderHarness.renderLocalized(
+                    LoginContent(initialServerAddress: secure)
+                        .environment(session)
+                        .background(MarinerPalette.background),
+                    locale: locale,
+                    width: 320,
+                    height: 700
+                ),
+                "\(locale.rawValue) HTTPS"
+            )
+            #expect(warning.hasVisibleContent, "\(locale.rawValue)")
+            #expect(warning.sha256 != secureSnapshot.sha256, "\(locale.rawValue) warning")
+        }
+
+        let longAddress = "self-hosted-media-server-with-a-long-name.local:7797/very/long/mount/prefix/"
+        func fittedHeight(_ address: String) -> CGFloat {
+            RenderHarness.fittedHeight(
+                LoginContent(initialServerAddress: address)
+                    .environment(session)
+                    .modifier(EasyReadingModifier(enabled: true))
+                    .dynamicTypeSize(.accessibility5)
+                    .environment(\.marinerViewportSize, CGSize(width: 320, height: 1200)),
+                width: 320
+            )
+        }
+        #expect(fittedHeight(longAddress) > fittedHeight("https://" + longAddress))
+
+        for locale in [AppLocale.en, .ar] {
+            let snapshot = try #require(
+                RenderHarness.renderLocalized(
+                    LoginContent(initialServerAddress: longAddress)
+                        .environment(session)
+                        .modifier(EasyReadingModifier(enabled: true))
+                        .dynamicTypeSize(.accessibility5)
+                        .background(MarinerPalette.background),
+                    locale: locale,
+                    width: 320,
+                    height: 900
+                ),
+                "\(locale.rawValue) long HTTP warning"
+            )
+            #expect(snapshot.pixelSize == CGSize(width: 320, height: 900))
+            #expect(snapshot.hasVisibleContent, "\(locale.rawValue)")
+        }
+    }
+
     @Test("shared empty state renders with an action")
     func messageStateRenders() {
         let renderer = ImageRenderer(

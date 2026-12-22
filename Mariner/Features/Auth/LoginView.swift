@@ -25,12 +25,18 @@ struct LoginContent: View {
     }
 
     @Environment(SessionStore.self) private var session
-    @State private var serverAddress = ServerAddress.restoreLastAddress() ?? ""
+    @State private var serverAddress: String
     @State private var username = ""
     @State private var password = ""
     @State private var isSubmitting = false
     @State private var errorMessage: String?
     @FocusState private var focusedField: Field?
+
+    init(initialServerAddress: String? = nil) {
+        _serverAddress = State(
+            initialValue: initialServerAddress ?? ServerAddress.restoreLastAddress() ?? ""
+        )
+    }
 
     private var displayedError: String? {
         errorMessage ?? session.notice
@@ -117,22 +123,8 @@ struct LoginContent: View {
                     .onChange(of: serverAddress) { _, _ in errorMessage = nil }
             }
 
-            if ServerAddress.isCleartextRemote(serverAddress) {
-                HStack(alignment: .top, spacing: 8) {
-                    Image(systemName: "lock.slash")
-                        .foregroundStyle(MarinerPalette.warning)
-                        .accessibilityHidden(true)
-                    Text(strings.login.cleartextWarning)
-                        .font(.caption)
-                        .foregroundStyle(MarinerPalette.warning)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .padding(MarinerSpacing.ten)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(
-                    RoundedRectangle(cornerRadius: MarinerRadius.chip, style: .continuous)
-                        .fill(MarinerPalette.warning.opacity(0.1))
-                )
+            if let httpAddress = ServerAddress.effectiveHTTPAddress(serverAddress) {
+                HTTPWarningBanner(address: httpAddress, strings: strings)
             }
 
             MarinerField(label: strings.login.username, symbol: "person") {
@@ -207,6 +199,38 @@ struct LoginContent: View {
             }
             isSubmitting = false
         }
+    }
+}
+
+private struct HTTPWarningBanner: View {
+    let address: String
+    let strings: AppStrings
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: "lock.slash")
+                .foregroundStyle(MarinerPalette.warning)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(strings.login.cleartextWarning)
+                    .font(.caption)
+                    .foregroundStyle(MarinerPalette.warning)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(address)
+                    .font(.caption.monospaced())
+                    .foregroundStyle(MarinerPalette.warning)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(MarinerSpacing.ten)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: MarinerRadius.chip, style: .continuous)
+                .fill(MarinerPalette.warning.opacity(0.1))
+        )
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("login.httpWarning")
     }
 }
 

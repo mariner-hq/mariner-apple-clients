@@ -32,7 +32,8 @@ enforced_by:
    Signing, export and TestFlight upload require separate local commands.
 5. **ATS exception is documented, not accidental.** `NSAllowsArbitraryLoads`
    remains allowed for self-hosted HTTP servers (ADR-002 rule 6) and the login
-   screen warns for non-local cleartext HTTP addresses.
+   screen shows the normalized address and warns before credentials are sent
+   over HTTP, including inferred HTTP, loopback and `.local` hosts.
 
 ## Enforcement
 

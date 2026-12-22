@@ -40,7 +40,8 @@ enforced_by:
    slashes and query/fragment trimmed, reverse-proxy path prefix preserved).
 6. **Self-hosted HTTP is supported.** ATS allows arbitrary loads because LAN
    servers commonly run plain HTTP; the local network usage string explains
-   why. If the server answers without TLS, the error message suggests `http://`.
+   why. TLS failures must give localized connection and trust guidance without
+   suggesting plaintext or retrying over HTTP.
 
 ## Enforcement
 

@@ -491,18 +491,75 @@ struct MacLoginFormTests {
         #expect(AppStrings.english.login.passwordPlaceholder == "Your password")
     }
 
-    @Test("Cleartext warning follows the shared ServerAddress policy")
+    @Test("HTTP indicator follows effective scheme including inferred local hosts")
     func cleartextWarning() {
         var form = MacLoginForm(restoredAddress: "http://media.example.com")
         #expect(form.showsCleartextWarning)
+        #expect(form.effectiveHTTPAddress == "http://media.example.com")
         form.serverAddress = "http://localhost:7797"
-        #expect(!form.showsCleartextWarning)
+        #expect(form.showsCleartextWarning)
+        #expect(form.effectiveHTTPAddress == "http://localhost:7797")
         form.serverAddress = "http://printer.local"
-        #expect(!form.showsCleartextWarning)
+        #expect(form.showsCleartextWarning)
+        form.serverAddress = "printer.local:7797/mount/"
+        #expect(form.showsCleartextWarning)
+        #expect(form.effectiveHTTPAddress == "http://printer.local:7797/mount")
+        form.serverAddress = "192.168.1.20:7797"
+        #expect(form.showsCleartextWarning)
+        form.serverAddress = "[2001:db8::1]:7797/proxy/"
+        #expect(form.showsCleartextWarning)
+        #expect(form.effectiveHTTPAddress == "http://[2001:db8::1]:7797/proxy")
         form.serverAddress = "https://media.example.com"
         #expect(!form.showsCleartextWarning)
+        #expect(form.effectiveHTTPAddress == nil)
         form.serverAddress = "ftp://media.example.com"
         #expect(!form.showsCleartextWarning)
+        form.serverAddress = "https://printer.local"
+        #expect(!form.showsCleartextWarning)
+        form.serverAddress = ""
+        #expect(!form.showsCleartextWarning)
+    }
+
+    @Test("Restoring a saved HTTP or inferred local host shows the effective HTTP address")
+    func restoredHTTPIndicator() {
+        let http = MacLoginForm(restoredAddress: "http://media.example.com:7797/mount")
+        #expect(http.showsCleartextWarning)
+        #expect(http.effectiveHTTPAddress == "http://media.example.com:7797/mount")
+        let inferred = MacLoginForm(restoredAddress: "printer.local")
+        #expect(inferred.showsCleartextWarning)
+        #expect(inferred.effectiveHTTPAddress == "http://printer.local")
+        let secure = MacLoginForm(restoredAddress: "https://media.example.com")
+        #expect(!secure.showsCleartextWarning)
+        #expect(secure.effectiveHTTPAddress == nil)
+    }
+}
+
+@MainActor
+@Suite("Mac login HTTP indicator rendering")
+struct MacLoginHTTPIndicatorRenderingTests {
+    @Test("Mac HTTP warning renders inferred local addresses across locales, RTL, Dynamic Type and Easy Reading")
+    func warningRendering() throws {
+        let address = "http://self-hosted-media-server-with-a-long-name.local:7797/very/long/mount/prefix"
+        for locale in AppLocale.allCases {
+            let image = try macPartyRender(
+                MacLoginHTTPWarning(address: address, strings: AppStrings.forLocale(locale)),
+                width: 360,
+                locale: locale,
+                easyReading: true,
+                typeSize: .accessibility3
+            )
+            #expect(image.width == 360, "\(locale.rawValue)")
+            #expect(image.height > 0, "\(locale.rawValue)")
+        }
+        let short = try macPartyRender(
+            MacLoginHTTPWarning(address: "http://a.local", strings: .english),
+            width: 360
+        )
+        let long = try macPartyRender(
+            MacLoginHTTPWarning(address: address, strings: .english),
+            width: 360
+        )
+        #expect(long.height > short.height)
     }
 }
 

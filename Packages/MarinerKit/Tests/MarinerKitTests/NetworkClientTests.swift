@@ -191,23 +191,52 @@ struct ClientTests {
         }
     }
 
-    @Test("TLS mismatch against an HTTP server explains the http:// hint")
-    func tlsMismatchMessage() async {
-        let stub = StubSession { _ in throw URLError(.secureConnectionFailed) }
-        defer { stub.invalidate() }
-
-        let client = MarinerClient(baseURL: URL(string: "https://mariner.test:7797")!, session: stub.session)
-        reject: do {
-            _ = try await client.home()
-            Issue.record("expected transport error")
-        } catch let error as MarinerError {
-            guard case let .transport(message) = error else {
-                Issue.record("expected transport error, got \(error)")
-                break reject
+    @Test("TLS failures use neutral guidance and never retry over an insecure scheme")
+    func tlsFailureGuidanceAndNoDowngrade() async throws {
+        let tlsCodes: [URLError.Code] = [
+            .secureConnectionFailed,
+            .serverCertificateHasBadDate,
+            .serverCertificateUntrusted,
+            .serverCertificateHasUnknownRoot,
+            .serverCertificateNotYetValid,
+            .clientCertificateRejected,
+            .clientCertificateRequired,
+            .appTransportSecurityRequiresSecureConnection,
+        ]
+        let secureBase = try #require(URL(string: "https://mariner.test:7797/mount"))
+        for code in tlsCodes {
+            let log = RequestLog()
+            let stub = StubSession { request in
+                log.append(request)
+                throw URLError(code)
             }
-            #expect(message.contains("http://"))
-        } catch {
-            Issue.record("unexpected error \(error)")
+            defer { stub.invalidate() }
+            let client = MarinerClient(
+                baseURL: secureBase,
+                token: "token",
+                session: stub.session,
+                retryPolicy: RetryPolicy(maxAttempts: 3, baseDelayMilliseconds: 0)
+            )
+            do {
+                _ = try await client.home()
+                Issue.record("expected transport error for \(code)")
+            } catch let error as MarinerError {
+                guard case let .transport(message) = error else {
+                    Issue.record("expected transport error for \(code), got \(error)")
+                    continue
+                }
+                #expect(message == AppLanguage.strings.errors.tlsHint)
+                #expect(!message.lowercased().contains("http"))
+                #expect(!message.lowercased().contains("plaintext"))
+            } catch {
+                Issue.record("unexpected error for \(code): \(error)")
+            }
+            #expect(log.requests.count == 1, "TLS failure must not retry for \(code)")
+            #expect(
+                log.requests.allSatisfy {
+                    $0.url?.scheme == "https" && $0.url?.path == "/mount/api/v1/home"
+                }
+            )
         }
     }
 

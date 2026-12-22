@@ -14,10 +14,14 @@ struct MacLoginView: View {
     @Environment(\.marinerLayout) private var layout
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var form = MacLoginForm()
+    @State private var form: MacLoginForm
     @State private var isSubmitting = false
     @State private var errorMessage: String?
     @FocusState private var focusedField: Field?
+
+    init(form: MacLoginForm = MacLoginForm()) {
+        _form = State(initialValue: form)
+    }
 
     private var displayedError: String? {
         errorMessage ?? session.notice
@@ -120,8 +124,8 @@ struct MacLoginView: View {
                     .onChange(of: form.serverAddress) { _, _ in errorMessage = nil }
             }
 
-            if form.showsCleartextWarning {
-                cleartextWarning
+            if form.showsCleartextWarning, let address = form.effectiveHTTPAddress {
+                cleartextWarning(address: address)
             }
 
             loginField(
@@ -249,23 +253,8 @@ struct MacLoginView: View {
         .accessibilityElement(children: .combine)
     }
 
-    private var cleartextWarning: some View {
-        HStack(alignment: .top, spacing: MarinerSpacing.sm) {
-            Image(systemName: "lock.slash")
-                .foregroundStyle(MarinerPalette.warning)
-                .accessibilityHidden(true)
-            Text(strings.login.cleartextWarning)
-                .font(MarinerTypography.caption)
-                .foregroundStyle(MarinerPalette.warning)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(MarinerSpacing.ten)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: MarinerRadius.chip, style: .continuous)
-                .fill(MarinerPalette.warning.opacity(0.1))
-        )
-        .accessibilityElement(children: .combine)
+    private func cleartextWarning(address: String) -> some View {
+        MacLoginHTTPWarning(address: address, strings: strings)
     }
 
     private var privacyNote: some View {
@@ -300,6 +289,38 @@ struct MacLoginView: View {
                 errorMessage = error.localizedDescription
             }
         }
+    }
+}
+
+struct MacLoginHTTPWarning: View {
+    let address: String
+    let strings: AppStrings
+
+    var body: some View {
+        HStack(alignment: .top, spacing: MarinerSpacing.sm) {
+            Image(systemName: "lock.slash")
+                .foregroundStyle(MarinerPalette.warning)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(strings.login.cleartextWarning)
+                    .font(MarinerTypography.caption)
+                    .foregroundStyle(MarinerPalette.warning)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(address)
+                    .font(MarinerTypography.caption.monospaced())
+                    .foregroundStyle(MarinerPalette.warning)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(MarinerSpacing.ten)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: MarinerRadius.chip, style: .continuous)
+                .fill(MarinerPalette.warning.opacity(0.1))
+        )
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("login.httpWarning")
     }
 }
 

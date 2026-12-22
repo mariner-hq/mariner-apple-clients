@@ -68,7 +68,14 @@ extension MarinerClient {
             return errors.transportTimeout
         case .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed:
             return errors.transportConnect
-        case .secureConnectionFailed:
+        case .secureConnectionFailed,
+             .serverCertificateHasBadDate,
+             .serverCertificateUntrusted,
+             .serverCertificateHasUnknownRoot,
+             .serverCertificateNotYetValid,
+             .clientCertificateRejected,
+             .clientCertificateRequired,
+             .appTransportSecurityRequiresSecureConnection:
             return errors.tlsHint
         default:
             return error.localizedDescription

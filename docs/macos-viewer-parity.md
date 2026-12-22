@@ -137,7 +137,7 @@ repository.
 | Active party indicator popover | `features/party/components/PartyNavIndicator.tsx` in `ShellTopBar` | Parties sidebar destination (full navigation only) + Home Together card; no toolbar popover; live party disabled outside full navigation (`allowsLiveParty`) | Partial / Substituted (G12) |
 | Profile menu: Open profile, About, Help tour, Easy Reading, Sign out | `ShellTopBar.tsx` | Account footer/destination, Help menu tour replay (`MacAppCommands` replacing `.help`), View menu Easy Reading toggle (`MacAppCommands`), Account Easy Reading toggle and confirmed sign-out; About missing | Partial / Substituted (G10) |
 | Help tour replay without changing completion preference | `WelcomeTour.tsx` `TourReplay`; `use-welcome-tour.ts` | `MacOnboardingModel.presentReplay`, `MacWelcomeTourView`; same five steps, RTL arrows, Escape, retryable first-run save | Supported |
-| Login and session validation | `LoginPage.tsx`, `AuthGuard.tsx` | `MacLoginView.swift`, `SessionStore`; server address memory and cleartext warning | Supported / Substituted |
+| Login and session validation | `LoginPage.tsx`, `AuthGuard.tsx` | `MacLoginView.swift`, `SessionStore`; saved server address, all HTTP connections identified and TLS trust failures explained | Supported / Substituted |
 | First-run admin registration | `RegisterPage.tsx`, `useRegistrationOpen` | None; no register endpoint in `MarinerEndpoint` | Missing (G13) |
 | Public About / attribution | `AboutPage.tsx` | None in MarinerMac; iOS `Mariner/Features/Meta/AboutView.swift` exists | Missing (G10) |
 | Roadmap / Donate | `RoadmapPage.tsx`, `DonatePage.tsx` | None; iOS views exist | Missing (low priority) |

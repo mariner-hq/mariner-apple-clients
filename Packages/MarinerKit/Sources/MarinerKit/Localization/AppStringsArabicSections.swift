@@ -54,7 +54,7 @@ extension AppStrings {
         selfHostedNote: "مارينر مستضاف ذاتياً. سجّل الدخول بحساب خادمك؛ لا تغادر كلمة المرور هذا الجهاز إلا للمصادقة.",
         signInHint: "يسجّل الدخول إلى خادم مارينر",
         enterCredentials: "أدخل اسم المستخدم وكلمة المرور.",
-        cleartextWarning: "يستخدم هذا الخادم HTTP غير مشفّر. على شبكة غير موثوقة، فضّل HTTPS."
+        cleartextWarning: "يتصل هذا الجهاز عبر HTTP غير مشفّر. تُرسل بيانات الدخول دون تشفير."
     )
 
     static let arabicHome = Home(

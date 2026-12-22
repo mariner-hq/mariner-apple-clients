@@ -58,6 +58,22 @@ public enum ServerAddress {
         defaults.set(clean.absoluteString, forKey: addressKey)
     }
 
+    /// The normalized effective address when it will use plain HTTP, including
+    /// schemes inferred for hosts entered without one. Returns nil for HTTPS,
+    /// incomplete input and unsupported addresses.
+    public static func effectiveHTTPAddress(_ input: String) -> String? {
+        guard let url = normalize(input), url.scheme?.lowercased() == "http" else {
+            return nil
+        }
+        return url.absoluteString
+    }
+
+    /// True when the entered address resolves to plain HTTP, including inferred
+    /// defaults for loopback, LAN and `.local` hosts.
+    public static func usesHTTP(_ input: String) -> Bool {
+        effectiveHTTPAddress(input) != nil
+    }
+
     /// True for a plain-HTTP address that is not loopback or `.local`; callers
     /// show a warning before sending credentials over an untrusted network.
     public static func isCleartextRemote(_ input: String) -> Bool {

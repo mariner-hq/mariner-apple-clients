@@ -143,6 +143,20 @@ struct LocaleTests {
         }
     }
 
+    @Test("TLS guidance is neutral connection and trust guidance in every locale")
+    func tlsGuidanceNeutralLocalized() {
+        for locale in AppLocale.allCases {
+            let strings = AppStrings.forLocale(locale)
+            let guidance = strings.errors.tlsHint.trimmingCharacters(in: .whitespacesAndNewlines)
+            #expect(!guidance.isEmpty, "\(locale.rawValue)")
+            #expect(!guidance.lowercased().contains("http"), "\(locale.rawValue)")
+            #expect(!guidance.lowercased().contains("://"), "\(locale.rawValue)")
+            let warning = strings.login.cleartextWarning.trimmingCharacters(in: .whitespacesAndNewlines)
+            #expect(!warning.isEmpty, "\(locale.rawValue)")
+            #expect(warning.lowercased().contains("http"), "\(locale.rawValue)")
+        }
+    }
+
     @Test("parses the locale boot script and rejects malformed scripts")
     func bootScript() throws {
         let script = #"window.__MARINER_LOCALE__={"serverDefault":"de","acceptLanguage":"fr-CA,fr;q=0.9","profileLanguage":"es"};"#

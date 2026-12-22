@@ -54,7 +54,7 @@ extension AppStrings {
         selfHostedNote: "Mariner es autoalojado. Inicia sesión con la cuenta de tu servidor; tu contraseña solo sale de este dispositivo para autenticarte.",
         signInHint: "Inicia sesión en tu servidor Mariner",
         enterCredentials: "Introduce tu usuario y tu contraseña.",
-        cleartextWarning: "Este servidor usa HTTP sin cifrar. En una red no confiable, prefiere HTTPS."
+        cleartextWarning: "Conecta mediante HTTP sin cifrar. Las credenciales se envían sin cifrado."
     )
 
     static let spanishHome = Home(

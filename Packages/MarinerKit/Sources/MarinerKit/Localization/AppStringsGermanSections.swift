@@ -54,7 +54,7 @@ extension AppStrings {
         selfHostedNote: "Mariner ist selbst gehostet. Melde dich mit dem Konto auf deinem Server an; dein Passwort verlässt dieses Gerät nur zur Anmeldung.",
         signInHint: "Meldet sich bei deinem Mariner-Server an",
         enterCredentials: "Gib deinen Benutzernamen und dein Passwort ein.",
-        cleartextWarning: "Dieser Server verwendet unverschlüsseltes HTTP. In einem nicht vertrauenswürdigen Netzwerk bevorzuge HTTPS."
+        cleartextWarning: "Verbindung über unverschlüsseltes HTTP. Anmeldedaten werden ohne Verschlüsselung gesendet."
     )
 
     static let germanHome = Home(

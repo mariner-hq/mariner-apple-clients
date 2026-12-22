@@ -213,7 +213,10 @@ Decisions behind this layout are recorded in `.agents/decisions/` (read the
   session expiry, so the same client checks `GET /api/v1/auth/me` without
   resending passwords or PINs. Success preserves the credential rejection; a second
   401 indicates expiry. Other validation errors propagate without signing out.
-  A TLS failure against a plain-HTTP server suggests `http://`. The app target
+  TLS failures prompt the viewer to check the address and certificate trust.
+  Neither app retries over HTTP. Before sign-in, both apps show the normalized
+  HTTP address and warn about unencrypted credentials, including when a
+  missing scheme implies HTTP on a local network. The app target
   injects its bundle `CFBundleShortVersionString` through
   `MarinerClient.userAgent(version:)` when creating `SessionStore`, so request
   headers follow app releases while the shared package default stays `0.1`.

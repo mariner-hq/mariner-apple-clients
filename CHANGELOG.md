@@ -220,8 +220,8 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   catalogue scans for card lookups while preserving explicit download IDs.
 - Rejected login now surfaces the server's invalid-credentials message instead
   of the session-expiry notice.
-- TLS handshake failure against a plain-HTTP server explains the `http://`
-  hint.
+- Sign-in shows the effective HTTP address, including local hosts. TLS errors
+  explain how to check the connection and certificate without suggesting a downgrade.
 - Smart playlist group removal drops the nested group identified by its group
   id, and numeric rule editors keep one field identity while typing so values
   do not lose focus between keystrokes.

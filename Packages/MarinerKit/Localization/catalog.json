@@ -200,7 +200,7 @@
               ],
               [
                 "cleartextWarning",
-                "This server uses unencrypted HTTP. On an untrusted network, prefer HTTPS."
+                "Connects over unencrypted HTTP. Credentials are sent without encryption."
               ]
             ]
           }
@@ -3932,7 +3932,7 @@
               ],
               [
                 "tlsHint",
-                "The server answered without TLS. If it runs on local HTTP, use http:// instead of https://."
+                "Could not establish a secure connection. Check the server address, certificate and trust settings, or contact your server administrator."
               ],
               [
                 "cancelled",
@@ -4395,7 +4395,7 @@
               ],
               [
                 "cleartextWarning",
-                "Ce serveur utilise HTTP non chiffré. Sur un réseau non fiable, préférez HTTPS."
+                "Connexion via HTTP non chiffré. Les identifiants sont envoyés sans chiffrement."
               ]
             ]
           }
@@ -8127,7 +8127,7 @@
               ],
               [
                 "tlsHint",
-                "Le serveur a répondu sans TLS. S'il fonctionne en HTTP local, utilisez http:// au lieu de https://."
+                "Impossible d'établir une connexion sécurisée. Vérifiez l'adresse du serveur, le certificat et les paramètres de confiance, ou contactez l'administrateur du serveur."
               ],
               [
                 "cancelled",
@@ -8590,7 +8590,7 @@
               ],
               [
                 "cleartextWarning",
-                "Dieser Server verwendet unverschlüsseltes HTTP. In einem nicht vertrauenswürdigen Netzwerk bevorzuge HTTPS."
+                "Verbindung über unverschlüsseltes HTTP. Anmeldedaten werden ohne Verschlüsselung gesendet."
               ]
             ]
           }
@@ -12322,7 +12322,7 @@
               ],
               [
                 "tlsHint",
-                "Der Server hat ohne TLS geantwortet. Läuft er über lokales HTTP, verwende http:// statt https://."
+                "Sichere Verbindung konnte nicht hergestellt werden. Prüfe Serveradresse, Zertifikat und Vertrauenseinstellungen oder kontaktiere den Serveradministrator."
               ],
               [
                 "cancelled",
@@ -12785,7 +12785,7 @@
               ],
               [
                 "cleartextWarning",
-                "يستخدم هذا الخادم HTTP غير مشفّر. على شبكة غير موثوقة، فضّل HTTPS."
+                "يتصل هذا الجهاز عبر HTTP غير مشفّر. تُرسل بيانات الدخول دون تشفير."
               ]
             ]
           }
@@ -16517,7 +16517,7 @@
               ],
               [
                 "tlsHint",
-                "ردّ الخادم دون TLS. إذا كان يعمل عبر HTTP محلي فاستخدم http:// بدلاً من https://."
+                "تعذّر إنشاء اتصال آمن. تحقّق من عنوان الخادم والشهادة وإعدادات الثقة، أو تواصل مع مسؤول الخادم."
               ],
               [
                 "cancelled",
@@ -16980,7 +16980,7 @@
               ],
               [
                 "cleartextWarning",
-                "Este servidor usa HTTP sin cifrar. En una red no confiable, prefiere HTTPS."
+                "Conecta mediante HTTP sin cifrar. Las credenciales se envían sin cifrado."
               ]
             ]
           }
@@ -20712,7 +20712,7 @@
               ],
               [
                 "tlsHint",
-                "El servidor respondió sin TLS. Si funciona con HTTP local, usa http:// en lugar de https://."
+                "No se pudo establecer una conexión segura. Comprueba la dirección del servidor, el certificado y la configuración de confianza, o contacta con el administrador del servidor."
               ],
               [
                 "cancelled",
@@ -21175,7 +21175,7 @@
               ],
               [
                 "cleartextWarning",
-                "Este servidor usa HTTP sem criptografia. Em uma rede não confiável, prefira HTTPS."
+                "Conecta via HTTP sem criptografia. As credenciais são enviadas sem criptografia."
               ]
             ]
           }
@@ -24907,7 +24907,7 @@
               ],
               [
                 "tlsHint",
-                "O servidor respondeu sem TLS. Se ele usa HTTP local, use http:// em vez de https://."
+                "Não foi possível estabelecer uma conexão segura. Verifique o endereço do servidor, o certificado e as configurações de confiança, ou contate o administrador do servidor."
               ],
               [
                 "cancelled",

@@ -29,7 +29,11 @@ struct MacLoginForm: Equatable, Sendable {
             && !password.isEmpty
     }
 
+    var effectiveHTTPAddress: String? {
+        ServerAddress.effectiveHTTPAddress(serverAddress)
+    }
+
     var showsCleartextWarning: Bool {
-        ServerAddress.isCleartextRemote(serverAddress)
+        effectiveHTTPAddress != nil
     }
 }

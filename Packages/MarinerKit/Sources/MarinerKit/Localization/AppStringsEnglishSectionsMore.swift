@@ -459,7 +459,7 @@ extension AppStrings {
         transportOffline: "Could not reach the server. Check your connection and try again.",
         transportTimeout: "The server took too long to respond.",
         transportConnect: "Could not connect to the server. Check the address and that Mariner is running.",
-        tlsHint: "The server answered without TLS. If it runs on local HTTP, use http:// instead of https://.",
+        tlsHint: "Could not establish a secure connection. Check the server address, certificate and trust settings, or contact your server administrator.",
         cancelled: "The request was cancelled.",
         requestFailedFormat: "Request failed with status %d.",
         sessionNotSaved: "Signed in, but this device could not remember your session.",

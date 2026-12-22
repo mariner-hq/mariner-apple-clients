@@ -44,4 +44,43 @@ struct ServerAddressTests {
         #expect(ServerAddress.isCleartextRemote("http://media.example.com:7797"))
         #expect(!ServerAddress.isCleartextRemote("not a url"))
     }
+
+    @Test("preserves supported hosts, schemes, ports and mount prefixes")
+    func preservesSupportedAddresses() throws {
+        let cases: [(input: String, expected: String)] = [
+            ("http://media.example.com:7797/mount/", "http://media.example.com:7797/mount"),
+            ("https://media.example.com:8443/mount/", "https://media.example.com:8443/mount"),
+            ("media.example.com:443/mount/", "http://media.example.com:443/mount"),
+            ("192.168.1.20:7797", "http://192.168.1.20:7797"),
+            ("printer.local", "http://printer.local"),
+            ("printer.local:7797/proxy/", "http://printer.local:7797/proxy"),
+            ("localhost:7797/mount/", "http://localhost:7797/mount"),
+            ("127.0.0.1:7797/mount", "http://127.0.0.1:7797/mount"),
+            ("http://[2001:db8::1]:7797/proxy/", "http://[2001:db8::1]:7797/proxy"),
+            ("[2001:db8::1]:7797/proxy/", "http://[2001:db8::1]:7797/proxy"),
+            ("https://[2001:db8::1]:8443/proxy/", "https://[2001:db8::1]:8443/proxy"),
+            ("HTTPS://media.example.com/mount/", "https://media.example.com/mount"),
+        ]
+        for entry in cases {
+            let url = try #require(ServerAddress.normalize(entry.input), "\(entry.input)")
+            #expect(url.absoluteString == entry.expected, "\(entry.input)")
+            #expect(url.scheme == (entry.expected.hasPrefix("https") ? "https" : "http"), "\(entry.input)")
+        }
+    }
+
+    @Test("identifies effective HTTP including inferred local and loopback hosts before credentials")
+    func effectiveHTTPAddress() throws {
+        #expect(ServerAddress.effectiveHTTPAddress("printer.local") == "http://printer.local")
+        #expect(ServerAddress.effectiveHTTPAddress("printer.local:7797/proxy/") == "http://printer.local:7797/proxy")
+        #expect(ServerAddress.effectiveHTTPAddress("http://localhost:7797/mount/") == "http://localhost:7797/mount")
+        #expect(ServerAddress.effectiveHTTPAddress("192.168.1.20:7797") == "http://192.168.1.20:7797")
+        #expect(ServerAddress.effectiveHTTPAddress("[2001:db8::1]:7797/proxy") == "http://[2001:db8::1]:7797/proxy")
+        #expect(ServerAddress.usesHTTP("printer.local"))
+        #expect(ServerAddress.usesHTTP("http://media.example.com:7797"))
+        #expect(!ServerAddress.usesHTTP("https://media.example.com:8443/mount"))
+        #expect(ServerAddress.effectiveHTTPAddress("https://media.example.com") == nil)
+        #expect(ServerAddress.effectiveHTTPAddress("ftp://media.example.com") == nil)
+        #expect(ServerAddress.effectiveHTTPAddress("") == nil)
+        #expect(ServerAddress.effectiveHTTPAddress("http://") == nil)
+    }
 }
