@@ -104,6 +104,9 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Download progress no longer reports the final byte count twice. For known
+  file sizes, the last update waits for the saved file's size to be checked.
+
 - Loading more results in large libraries no longer rebuilds the entire
   list of previously seen IDs for each new page.
 

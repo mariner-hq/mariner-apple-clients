@@ -100,6 +100,7 @@ private final class MarinerDownloadTransferDelegate: NSObject, URLSessionDataDel
     private var errorBody = Data()
     private var lastProgressAt: ContinuousClock.Instant
     private var lastEmitAt: ContinuousClock.Instant?
+    private var lastEmittedBytes: Int64 = 0
     private var watchdog: Task<Void, Never>?
 
     init(
@@ -310,8 +311,10 @@ private final class MarinerDownloadTransferDelegate: NSObject, URLSessionDataDel
             lastProgressAt = now
             let complete = expected.map { next >= $0 } ?? false
             let due = lastEmitAt.map { now - $0 >= progressInterval } ?? true
-            if due || complete {
+            // Report a known total only after the completed file passes validation.
+            if due && !complete {
                 lastEmitAt = now
+                lastEmittedBytes = received
                 emitted = (received, expected)
             }
         } catch {
@@ -341,6 +344,7 @@ private final class MarinerDownloadTransferDelegate: NSObject, URLSessionDataDel
         let expected = self.expected
         let headerExpected = self.headerExpected
         let finalReceived = received
+        let needsFinalProgress = finalReceived != lastEmittedBytes
         let errorData = errorBody
         let watchdog = self.watchdog
         self.watchdog = nil
@@ -370,7 +374,7 @@ private final class MarinerDownloadTransferDelegate: NSObject, URLSessionDataDel
         } else {
             let values = try? destination.resourceValues(forKeys: [.fileSizeKey])
             if let size = values?.fileSize, Int64(size) == finalReceived {
-                progress?(finalReceived, expected)
+                if needsFinalProgress { progress?(finalReceived, expected) }
                 failure = nil
             } else {
                 failure = MarinerError.invalidResponse

@@ -499,6 +499,8 @@ struct DownloadRepairRegressionTests {
         defer { try? FileManager.default.removeItem(at: folder) }
         let body = Data(repeating: 0x5A, count: 32)
         let progress = ProgressRecorder()
+        let firstProgress = DownloadTestGate()
+        defer { firstProgress.open() }
         let testSession = DownloadTestSession { request in
             guard request.url?.path == "/api/v1/downloads/d1/file" else {
                 return .init(status: 404, headers: ["Content-Type": "application/json"], body: Data("{}".utf8))
@@ -507,7 +509,8 @@ struct DownloadRepairRegressionTests {
                 headers: ["Content-Type": "video/mp4"],
                 body: body,
                 chunkSize: 4,
-                chunkDelay: .milliseconds(15)
+                gateBeforeChunk: 1,
+                gate: firstProgress
             )
         }
         defer { testSession.invalidate() }
@@ -519,11 +522,12 @@ struct DownloadRepairRegressionTests {
             expectedBytes: nil,
             policy: DownloadTransferPolicy(
                 stallTimeout: .seconds(2),
-                progressInterval: .milliseconds(20)
+                progressInterval: .zero
             )
         ) { received, expected in
             #expect(expected == nil)
             progress.record(received: received, expected: expected)
+            firstProgress.open()
         }
         #expect(try Data(contentsOf: destination) == body)
         let samples = progress.all
@@ -531,6 +535,7 @@ struct DownloadRepairRegressionTests {
         #expect(samples.allSatisfy { $0.expected == nil })
         #expect(samples.count >= 2)
         #expect(samples.count <= 8)
+        #expect(samples.filter { $0.received == Int64(body.count) }.count == 1)
     }
 
     @Test("fast chunk delivery coalesces progress to bounded updates")
@@ -539,6 +544,8 @@ struct DownloadRepairRegressionTests {
         defer { try? FileManager.default.removeItem(at: folder) }
         let body = Data(repeating: 0x42, count: 64)
         let progress = ProgressRecorder()
+        let firstProgress = DownloadTestGate()
+        defer { firstProgress.open() }
         let testSession = DownloadTestSession { request in
             guard request.url?.path == "/api/v1/downloads/d1/file" else {
                 return .init(status: 404, headers: ["Content-Type": "application/json"], body: Data("{}".utf8))
@@ -546,7 +553,9 @@ struct DownloadRepairRegressionTests {
             return .init(
                 headers: ["Content-Type": "video/mp4", "Content-Length": String(body.count)],
                 body: body,
-                chunkSize: 1
+                chunkSize: 1,
+                gateBeforeChunk: 1,
+                gate: firstProgress
             )
         }
         defer { testSession.invalidate() }
@@ -562,11 +571,12 @@ struct DownloadRepairRegressionTests {
             )
         ) { received, expected in
             progress.record(received: received, expected: expected)
+            firstProgress.open()
         }
         #expect(try Data(contentsOf: destination) == body)
         let samples = progress.all
         #expect(samples.last?.received == Int64(body.count))
-        #expect(samples.count <= 2)
+        #expect(samples.map(\.received) == [1, Int64(body.count)])
         #expect(samples.allSatisfy { $0.expected == Int64(body.count) })
     }
 
