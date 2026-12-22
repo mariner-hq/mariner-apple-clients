@@ -248,13 +248,34 @@ public struct VttCue: Sendable, Equatable {
 /// blocks, cue ids and inline tags are skipped; timings and plain text matter.
 public enum WebVTT {
     public static func parse(_ text: String) -> [VttCue] {
+        parseInternal(text) {}
+    }
+
+    /// Parses WebVTT on the bounded background worker, propagating cancellation.
+    public static func parseOffMain(_ text: String) async throws -> [VttCue] {
+        try await SubtitleTextWorker.shared.parseWebVTT(text)
+    }
+
+    static func parseCancellable(_ text: String) throws -> [VttCue] {
+        try parseInternal(text) {
+            try Task.checkCancellation()
+        }
+    }
+
+    private static func parseInternal(
+        _ text: String,
+        cancellation: () throws -> Void
+    ) rethrows -> [VttCue] {
+        try cancellation()
         let normalized = text
             .replacingOccurrences(of: "\r\n", with: "\n")
             .replacingOccurrences(of: "\r", with: "\n")
+        try cancellation()
         let lines = normalized.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
         var cues: [VttCue] = []
         var index = 0
         while index < lines.count {
+            try cancellation()
             let line = lines[index]
             guard let arrow = line.range(of: "-->") else {
                 index += 1
@@ -269,6 +290,7 @@ public enum WebVTT {
             var payload: [String] = []
             var next = index + 1
             while next < lines.count {
+                try cancellation()
                 let candidate = lines[next]
                 if candidate.trimmingCharacters(in: .whitespaces).isEmpty || candidate.contains("-->") {
                     break
@@ -277,11 +299,13 @@ public enum WebVTT {
                 next += 1
             }
             let cleaned = cleanCueText(payload.joined(separator: "\n"))
+            try cancellation()
             if !cleaned.isEmpty {
                 cues.append(VttCue(start: start, end: end, text: cleaned))
             }
             index = next
         }
+        try cancellation()
         return cues
     }
 
@@ -323,5 +347,35 @@ public enum WebVTT {
             .replacingOccurrences(of: "&gt;", with: ">")
             .replacingOccurrences(of: "&nbsp;", with: " ")
             .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}
+
+/// Serial off-main worker for CPU-heavy subtitle text parsing and preview
+/// formatting. One actor bounds concurrent document processing while keeping
+/// MainActor free of splits, regex cleanup and joins.
+actor SubtitleTextWorker {
+    static let shared = SubtitleTextWorker()
+
+    func parseWebVTT(_ text: String) throws -> [VttCue] {
+        try WebVTT.parseCancellable(text)
+    }
+
+    func previewText(_ vtt: String) throws -> String {
+        try SubtitlePreviewText.readableCancellable(vtt)
+    }
+}
+
+protocol SubtitleTextProcessing: Sendable {
+    func parseWebVTT(_ text: String) async throws -> [VttCue]
+    func previewText(_ vtt: String) async throws -> String
+}
+
+struct LiveSubtitleTextProcessing: SubtitleTextProcessing {
+    func parseWebVTT(_ text: String) async throws -> [VttCue] {
+        try await WebVTT.parseOffMain(text)
+    }
+
+    func previewText(_ vtt: String) async throws -> String {
+        try await SubtitlePreviewText.readableOffMain(vtt)
     }
 }

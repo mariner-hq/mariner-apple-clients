@@ -167,4 +167,80 @@ struct PlayerExtrasModelsTests {
         )
         #expect(fallback.label == "VTT")
     }
+
+    @Test("off-main parsing and preview formatting match synchronous output across overlaps, markup, RTL and timing")
+    func offMainWebVTTMatchesSynchronousOutput() async throws {
+        let vtt = "WEBVTT\r\n\r\nNOTE comment\r\n\r\n"
+            + "00:00:01.000 --> 00:00:04.000 align:center\r\n"
+            + "<b>Hello</b> &amp; welcome\r\n\r\n"
+            + "00:00:02,500 --> 00:00:03,500\rSecond line<br>next &lt;tag&gt;\r\r"
+            + "01:02:03.500 --> 01:02:05.000\r\n"
+            + "مرحباً بالعالم\r\nשלום&nbsp;עולם\r\n\r\n"
+            + "00:00:03.000 --> 00:00:04.500\r\n<i>Overlap</i>\r\n\r\n"
+            + "malformed --> line\r\n\r\n"
+        let expected = [
+            VttCue(start: 1, end: 4, text: "Hello & welcome"),
+            VttCue(start: 2.5, end: 3.5, text: "Second linenext <tag>"),
+            VttCue(start: 3723.5, end: 3725, text: "مرحباً بالعالم\nשלום עולם"),
+            VttCue(start: 3, end: 4.5, text: "Overlap"),
+        ]
+        let synchronous = WebVTT.parse(vtt)
+        #expect(synchronous == expected)
+        let asynchronous = try await WebVTT.parseOffMain(vtt)
+        #expect(asynchronous == synchronous)
+
+        #expect(WebVTT.activeText(in: asynchronous, at: 1.5) == "Hello & welcome")
+        #expect(
+            WebVTT.activeText(in: asynchronous, at: 2.75)
+                == "Hello & welcome\nSecond linenext <tag>"
+        )
+        #expect(
+            WebVTT.activeText(in: asynchronous, at: 3.25)
+                == "Hello & welcome\nSecond linenext <tag>\nOverlap"
+        )
+        #expect(WebVTT.activeText(in: asynchronous, at: 4.25) == "Overlap")
+        #expect(WebVTT.activeText(in: asynchronous, at: 4.5) == nil)
+        #expect(
+            WebVTT.activeText(in: asynchronous, at: 3724)
+                == "مرحباً بالعالم\nשלום עולם"
+        )
+
+        let expectedPreview = """
+        00:01 --> 00:04
+        Hello & welcome
+
+        00:02 --> 00:03
+        Second linenext <tag>
+
+        01:02:03 --> 01:02:05
+        مرحباً بالعالم
+        שלום עולם
+
+        00:03 --> 00:04
+        Overlap
+        """
+        #expect(SubtitlePreviewText.readable(vtt) == expectedPreview)
+        let asynchronousPreview = try await SubtitlePreviewText.readableOffMain(vtt)
+        #expect(asynchronousPreview == expectedPreview)
+        let plain = "  plain RTL مرحبا  "
+        #expect(SubtitlePreviewText.readable(plain) == "plain RTL مرحبا")
+        let asynchronousPlain = try await SubtitlePreviewText.readableOffMain(plain)
+        #expect(asynchronousPlain == "plain RTL مرحبا")
+    }
+
+    @Test("off-main parsing and preview construction honor pre-cancelled tasks")
+    @MainActor
+    func offMainWebVTTCancellation() async {
+        let vtt = "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nHello"
+        let parseTask = Task { try await WebVTT.parseOffMain(vtt) }
+        parseTask.cancel()
+        await #expect(throws: CancellationError.self) {
+            _ = try await parseTask.value
+        }
+        let previewTask = Task { try await SubtitlePreviewText.readableOffMain(vtt) }
+        previewTask.cancel()
+        await #expect(throws: CancellationError.self) {
+            _ = try await previewTask.value
+        }
+    }
 }

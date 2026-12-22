@@ -92,8 +92,15 @@ public final class SubtitleManagerStore {
     @ObservationIgnored private var previewToken: UUID?
     @ObservationIgnored private var downloadTokens: [String: UUID] = [:]
     @ObservationIgnored private var deleteTokens: [String: UUID] = [:]
+    @ObservationIgnored private let textProcessor: any SubtitleTextProcessing
 
-    public init() {}
+    public init() {
+        textProcessor = LiveSubtitleTextProcessing()
+    }
+
+    init(textProcessor: any SubtitleTextProcessing) {
+        self.textProcessor = textProcessor
+    }
 
     /// Loads the item's discoverable subtitle tracks. Calling with a new item
     /// or account namespace resets the store and rejects all older responses.
@@ -206,15 +213,53 @@ public final class SubtitleManagerStore {
         let outcome = await runSubtitleRequest {
             try await client.previewSubtitle(itemId: itemId, candidate: candidate)
         }
-        guard previewToken == token,
-              sessionNamespace == namespace,
-              boundItemId == itemId,
-              itemGeneration == generation else { return false }
-        previewToken = nil
-        isPreviewing = false
+        guard isCurrentPreview(
+            token: token,
+            namespace: namespace,
+            itemId: itemId,
+            generation: generation
+        ) else { return false }
         switch outcome {
         case let .success(vtt):
-            let readable = SubtitlePreviewText.readable(vtt)
+            if Task.isCancelled {
+                finishPreviewLoading(token: token)
+                return false
+            }
+            let readable: String
+            do {
+                readable = try await textProcessor.previewText(vtt)
+            } catch is CancellationError {
+                guard isCurrentPreview(
+                    token: token,
+                    namespace: namespace,
+                    itemId: itemId,
+                    generation: generation
+                ) else { return false }
+                finishPreviewLoading(token: token)
+                return false
+            } catch {
+                guard isCurrentPreview(
+                    token: token,
+                    namespace: namespace,
+                    itemId: itemId,
+                    generation: generation
+                ) else { return false }
+                finishPreviewLoading(token: token)
+                previewText = nil
+                previewFailure = .failed
+                return false
+            }
+            if Task.isCancelled {
+                finishPreviewLoading(token: token)
+                return false
+            }
+            guard isCurrentPreview(
+                token: token,
+                namespace: namespace,
+                itemId: itemId,
+                generation: generation
+            ) else { return false }
+            finishPreviewLoading(token: token)
             if readable.isEmpty {
                 previewText = nil
                 previewFailure = .failed
@@ -225,13 +270,16 @@ public final class SubtitleManagerStore {
             previewFailure = nil
             return true
         case .unauthorized:
+            finishPreviewLoading(token: token)
             recordExpiry()
             return false
         case .failure:
+            finishPreviewLoading(token: token)
             previewText = nil
             previewFailure = .failed
             return false
         case .cancelled:
+            finishPreviewLoading(token: token)
             return false
         }
     }
@@ -341,6 +389,24 @@ public final class SubtitleManagerStore {
             return nil
         }
         return boundItemId
+    }
+
+    private func isCurrentPreview(
+        token: UUID,
+        namespace: UUID,
+        itemId: String,
+        generation: Int
+    ) -> Bool {
+        previewToken == token
+            && sessionNamespace == namespace
+            && boundItemId == itemId
+            && itemGeneration == generation
+    }
+
+    private func finishPreviewLoading(token: UUID) {
+        guard previewToken == token else { return }
+        previewToken = nil
+        isPreviewing = false
     }
 
     private func notifyTracksChanged(itemId: String) {

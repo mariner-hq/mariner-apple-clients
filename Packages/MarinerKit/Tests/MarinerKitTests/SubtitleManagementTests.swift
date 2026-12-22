@@ -686,6 +686,254 @@ struct SubtitleManagementStoreTests {
         await stale.value
         #expect(store.tracks.map(\.id) == ["new"])
     }
+
+    @Test("stale preview text processing cannot clear newer loading or publish old text")
+    func previewStaleProcessingKeepsNewerLoading() async {
+        let stub = StubSession { request in
+            if request.url?.path == "/api/v1/items/subtitle-store-item/subtitles" {
+                return .init(json: "[]")
+            }
+            let file = subtitleRequestJSON(request)["provider_file_id"] as? String ?? ""
+            return .init(
+                status: 200,
+                headers: ["Content-Type": "text/vtt"],
+                body: Data("WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n\(file)".utf8)
+            )
+        }
+        defer { stub.invalidate() }
+        let mariner = client(stub)
+        let processor = DeferredSubtitleTextProcessor()
+        let slowGate = PlaybackSuspension()
+        let fastGate = PlaybackSuspension()
+        processor.previewGates = [slowGate, fastGate]
+        let store = SubtitleManagerStore(textProcessor: processor)
+        await store.loadTracks(itemId: "subtitle-store-item", client: mariner)
+        let slow = candidate(fileId: "Slow")
+        let fast = candidate(fileId: "Fast")
+
+        let slowTask = Task { await store.preview(slow, client: mariner) }
+        await slowGate.waitUntilSuspended()
+        #expect(store.isPreviewing)
+        #expect(store.previewCandidate?.id == slow.id)
+        #expect(store.previewText == nil)
+        #expect(store.previewFailure == nil)
+
+        let fastTask = Task { await store.preview(fast, client: mariner) }
+        await fastGate.waitUntilSuspended()
+        #expect(store.isPreviewing)
+        #expect(store.previewCandidate?.id == fast.id)
+        #expect(store.previewText == nil)
+
+        slowGate.resume()
+        #expect(await slowTask.value == false)
+        #expect(store.isPreviewing)
+        #expect(store.previewCandidate?.id == fast.id)
+        #expect(store.previewText == nil)
+        #expect(store.previewFailure == nil)
+
+        fastGate.resume()
+        #expect(await fastTask.value == true)
+        #expect(!store.isPreviewing)
+        #expect(store.previewCandidate?.id == fast.id)
+        #expect(store.previewText?.contains("Fast") == true)
+        #expect(store.previewText?.contains("Slow") == false)
+        #expect(store.previewFailure == nil)
+        #expect(processor.previewCalls.count == 2)
+    }
+
+    @Test("stale preview completion cannot clear a newer preview failure")
+    func previewStaleProcessingKeepsNewerFailure() async {
+        let phase = LockedValue(0)
+        let stub = StubSession { request in
+            if request.url?.path == "/api/v1/items/subtitle-store-item/subtitles" {
+                return .init(json: "[]")
+            }
+            if phase.get() == 0 {
+                return .init(
+                    status: 200,
+                    headers: ["Content-Type": "text/vtt"],
+                    body: Data("WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nSlow".utf8)
+                )
+            }
+            return .init(status: 500, json: #"{"code":"internal_error","message":"boom"}"#)
+        }
+        defer { stub.invalidate() }
+        let mariner = client(stub)
+        let processor = DeferredSubtitleTextProcessor()
+        let slowGate = PlaybackSuspension()
+        processor.previewGates = [slowGate]
+        let store = SubtitleManagerStore(textProcessor: processor)
+        await store.loadTracks(itemId: "subtitle-store-item", client: mariner)
+        let slow = candidate(fileId: "Slow")
+        let fast = candidate(fileId: "Fast")
+        let slowTask = Task { await store.preview(slow, client: mariner) }
+        await slowGate.waitUntilSuspended()
+
+        phase.set(1)
+        let failed = await store.preview(fast, client: mariner)
+        #expect(failed == false)
+        #expect(!store.isPreviewing)
+        #expect(store.previewCandidate?.id == fast.id)
+        #expect(store.previewText == nil)
+        #expect(store.previewFailure == .failed)
+
+        slowGate.resume()
+        #expect(await slowTask.value == false)
+        #expect(!store.isPreviewing)
+        #expect(store.previewCandidate?.id == fast.id)
+        #expect(store.previewText == nil)
+        #expect(store.previewFailure == .failed)
+    }
+
+    @Test("clearing or replacing the bound account prevents old preview processing from publishing")
+    func previewStaleProcessingAfterReset() async {
+        let stub = StubSession { request in
+            if (request.url?.path ?? "").hasSuffix("/subtitles") {
+                return .init(json: "[]")
+            }
+            return .init(
+                status: 200,
+                headers: ["Content-Type": "text/vtt"],
+                body: Data("WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nLate".utf8)
+            )
+        }
+        let stubB = StubSession { request in
+            if (request.url?.path ?? "").hasSuffix("/subtitles") {
+                return .init(json: "[]")
+            }
+            return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+        }
+        defer {
+            stub.invalidate()
+            stubB.invalidate()
+        }
+        let mariner = client(stub)
+        let marinerB = client(stubB)
+        let processor = DeferredSubtitleTextProcessor()
+        let clearGate = PlaybackSuspension()
+        let accountGate = PlaybackSuspension()
+        processor.previewGates = [clearGate, accountGate]
+        let store = SubtitleManagerStore(textProcessor: processor)
+        await store.loadTracks(itemId: "subtitle-store-item", client: mariner)
+        let slow = candidate(fileId: "Slow")
+
+        let slowTask = Task { await store.preview(slow, client: mariner) }
+        await clearGate.waitUntilSuspended()
+        store.clearPreview()
+        #expect(!store.isPreviewing)
+        #expect(store.previewCandidate == nil)
+        #expect(store.previewText == nil)
+        #expect(store.previewFailure == nil)
+        clearGate.resume()
+        #expect(await slowTask.value == false)
+        #expect(!store.isPreviewing)
+        #expect(store.previewCandidate == nil)
+        #expect(store.previewText == nil)
+        #expect(store.previewFailure == nil)
+
+        let accountTask = Task { await store.preview(slow, client: mariner) }
+        await accountGate.waitUntilSuspended()
+        await store.loadTracks(itemId: "subtitle-store-item", client: marinerB)
+        #expect(!store.isPreviewing)
+        #expect(store.previewCandidate == nil)
+        #expect(store.previewText == nil)
+        accountGate.resume()
+        #expect(await accountTask.value == false)
+        #expect(!store.isPreviewing)
+        #expect(store.previewCandidate == nil)
+        #expect(store.previewText == nil)
+        #expect(store.previewFailure == nil)
+    }
+
+    @Test("cancelled preview processing clears loading or preserves newer loading")
+    func previewCancellationDuringProcessing() async {
+        let stub = StubSession { request in
+            if (request.url?.path ?? "").hasSuffix("/subtitles") {
+                return .init(json: "[]")
+            }
+            let file = subtitleRequestJSON(request)["provider_file_id"] as? String ?? ""
+            return .init(
+                status: 200,
+                headers: ["Content-Type": "text/vtt"],
+                body: Data("WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n\(file)".utf8)
+            )
+        }
+        defer { stub.invalidate() }
+        let mariner = client(stub)
+        let processor = DeferredSubtitleTextProcessor()
+        let gate = PlaybackSuspension()
+        processor.previewGates = [gate]
+        let store = SubtitleManagerStore(textProcessor: processor)
+        await store.loadTracks(itemId: "subtitle-store-item", client: mariner)
+        let late = candidate(fileId: "Late")
+        let task = Task { await store.preview(late, client: mariner) }
+        await gate.waitUntilSuspended()
+        task.cancel()
+        gate.resume()
+        #expect(await task.value == false)
+        #expect(!store.isPreviewing)
+        #expect(store.previewCandidate?.id == late.id)
+        #expect(store.previewText == nil)
+        #expect(store.previewFailure == nil)
+
+        let processor2 = DeferredSubtitleTextProcessor()
+        let oldGate = PlaybackSuspension()
+        let newGate = PlaybackSuspension()
+        processor2.previewGates = [oldGate, newGate]
+        let store2 = SubtitleManagerStore(textProcessor: processor2)
+        await store2.loadTracks(itemId: "subtitle-store-item", client: mariner)
+        let oldCandidate = candidate(fileId: "Old")
+        let newCandidate = candidate(fileId: "New")
+        let oldTask = Task { await store2.preview(oldCandidate, client: mariner) }
+        await oldGate.waitUntilSuspended()
+        let newTask = Task { await store2.preview(newCandidate, client: mariner) }
+        await newGate.waitUntilSuspended()
+        oldTask.cancel()
+        oldGate.resume()
+        #expect(await oldTask.value == false)
+        #expect(store2.isPreviewing)
+        #expect(store2.previewCandidate?.id == newCandidate.id)
+        #expect(store2.previewText == nil)
+        #expect(store2.previewFailure == nil)
+
+        newGate.resume()
+        #expect(await newTask.value == true)
+        #expect(!store2.isPreviewing)
+        #expect(store2.previewText?.contains("New") == true)
+        #expect(store2.previewFailure == nil)
+    }
+
+    @Test("preview text construction failure clears loading and can be retried")
+    func previewProcessingFailure() async {
+        let stub = StubSession { request in
+            if (request.url?.path ?? "").hasSuffix("/subtitles") {
+                return .init(json: "[]")
+            }
+            return .init(
+                status: 200,
+                headers: ["Content-Type": "text/vtt"],
+                body: Data("WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nRecovered".utf8)
+            )
+        }
+        defer { stub.invalidate() }
+        let mariner = client(stub)
+        let processor = DeferredSubtitleTextProcessor()
+        processor.previewError = MarinerError.invalidResponse
+        let store = SubtitleManagerStore(textProcessor: processor)
+        await store.loadTracks(itemId: "subtitle-store-item", client: mariner)
+        let recovered = candidate(fileId: "Recovered")
+        #expect(await store.preview(recovered, client: mariner) == false)
+        #expect(!store.isPreviewing)
+        #expect(store.previewCandidate?.id == recovered.id)
+        #expect(store.previewText == nil)
+        #expect(store.previewFailure == .failed)
+
+        processor.previewError = nil
+        #expect(await store.preview(recovered, client: mariner))
+        #expect(!store.isPreviewing)
+        #expect(store.previewText?.contains("Recovered") == true)
+        #expect(store.previewFailure == nil)
+    }
 }
 
 @MainActor

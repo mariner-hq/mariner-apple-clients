@@ -65,8 +65,15 @@ public final class PlayerSubtitleSession {
     @ObservationIgnored private var automaticPreference = SubtitleSelectionPreference()
     @ObservationIgnored private var trackSource: (any SubtitleFetching)?
     @ObservationIgnored private var trackRefreshObserver: NSObjectProtocol?
+    @ObservationIgnored private let textProcessor: any SubtitleTextProcessing
 
-    public init() {}
+    public init() {
+        textProcessor = LiveSubtitleTextProcessing()
+    }
+
+    init(textProcessor: any SubtitleTextProcessing) {
+        self.textProcessor = textProcessor
+    }
 
     isolated deinit {
         if let trackRefreshObserver {
@@ -475,7 +482,10 @@ public final class PlayerSubtitleSession {
         }
         cueLoadState = .loading
         defer {
-            if selectionToken == selectionGeneration, cueLoadState == .loading {
+            if selectionToken == selectionGeneration,
+               discoveryToken == discoveryGeneration,
+               current(itemID: itemId, itemToken: itemToken),
+               cueLoadState == .loading {
                 cueLoadState = .failed
             }
         }
@@ -488,7 +498,15 @@ public final class PlayerSubtitleSession {
                   selectionToken == selectionGeneration,
                   resolvedTextTrack?.id == track.id
             else { return .superseded }
-            cues = WebVTT.parse(vtt)
+            let parsed = try await textProcessor.parseWebVTT(vtt)
+            guard current(itemID: itemId, itemToken: itemToken), !Task.isCancelled else {
+                return .staleItem
+            }
+            guard discoveryToken == discoveryGeneration,
+                  selectionToken == selectionGeneration,
+                  resolvedTextTrack?.id == track.id
+            else { return .superseded }
+            cues = parsed
             cueLoadState = .loaded
             refreshActiveText()
             return .loaded

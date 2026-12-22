@@ -202,12 +202,38 @@ public enum SubtitleLanguage {
 public enum SubtitlePreviewText {
     public static func readable(_ vtt: String) -> String {
         let cues = WebVTT.parse(vtt)
+        return formatted(vtt: vtt, cues: cues) {}
+    }
+
+    /// Builds preview text on the bounded background worker, propagating cancellation.
+    public static func readableOffMain(_ vtt: String) async throws -> String {
+        try await SubtitleTextWorker.shared.previewText(vtt)
+    }
+
+    static func readableCancellable(_ vtt: String) throws -> String {
+        let cues = try WebVTT.parseCancellable(vtt)
+        return try formatted(vtt: vtt, cues: cues) {
+            try Task.checkCancellation()
+        }
+    }
+
+    private static func formatted(
+        vtt: String,
+        cues: [VttCue],
+        cancellation: () throws -> Void
+    ) rethrows -> String {
+        try cancellation()
         guard !cues.isEmpty else {
             return vtt.trimmingCharacters(in: .whitespacesAndNewlines)
         }
-        return cues.map { cue in
-            "\(timecode(cue.start)) --> \(timecode(cue.end))\n\(cue.text)"
-        }.joined(separator: "\n\n")
+        var lines: [String] = []
+        lines.reserveCapacity(cues.count)
+        for cue in cues {
+            try cancellation()
+            lines.append("\(timecode(cue.start)) --> \(timecode(cue.end))\n\(cue.text)")
+        }
+        try cancellation()
+        return lines.joined(separator: "\n\n")
     }
 
     private static func timecode(_ seconds: Double) -> String {

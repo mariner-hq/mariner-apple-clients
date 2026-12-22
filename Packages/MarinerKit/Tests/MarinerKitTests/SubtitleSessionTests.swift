@@ -76,6 +76,47 @@ private func vtt(_ cues: [(start: String, end: String, text: String)]) -> String
     return lines.joined(separator: "\n")
 }
 
+@MainActor
+final class DeferredSubtitleTextProcessor: SubtitleTextProcessing {
+    var parseGates: [PlaybackSuspension?] = []
+    var previewGates: [PlaybackSuspension?] = []
+    var parseError: Error?
+    var previewError: Error?
+    var honorsCancellation = true
+    private(set) var parseCalls: [String] = []
+    private(set) var previewCalls: [String] = []
+    private var parseGateIndex = 0
+    private var previewGateIndex = 0
+
+    func parseWebVTT(_ text: String) async throws -> [VttCue] {
+        parseCalls.append(text)
+        if parseGateIndex < parseGates.count {
+            let gate = parseGates[parseGateIndex]
+            parseGateIndex += 1
+            if let gate { await gate.suspend() }
+        }
+        if honorsCancellation {
+            try Task.checkCancellation()
+        }
+        if let parseError { throw parseError }
+        return WebVTT.parse(text)
+    }
+
+    func previewText(_ vtt: String) async throws -> String {
+        previewCalls.append(vtt)
+        if previewGateIndex < previewGates.count {
+            let gate = previewGates[previewGateIndex]
+            previewGateIndex += 1
+            if let gate { await gate.suspend() }
+        }
+        if honorsCancellation {
+            try Task.checkCancellation()
+        }
+        if let previewError { throw previewError }
+        return SubtitlePreviewText.readable(vtt)
+    }
+}
+
 @Suite("Subtitle selection")
 struct SubtitleSelectionTests {
     @Test("off returns no automatic track while a forced track still shows when off")
@@ -1572,5 +1613,301 @@ struct PlayerSubtitleSessionTests {
         #expect(session.cueLoadState == .loaded)
         session.updatePosition(2)
         #expect(session.activeSubtitleText == "Deutsch")
+    }
+
+    @Test("stale parse completion cannot clear a newer selection loading state")
+    func staleParseKeepsNewerLoading() async {
+        let source = FakeSubtitleSource()
+        let a = subtitleTrack(id: "a", language: "en")
+        let b = subtitleTrack(id: "b", language: "fr")
+        source.subtitlesResult = .success([a, b])
+        source.vttByTrack["a"] = vtt([("00:01.000", "00:03.000", "Old A")])
+        source.vttByTrack["b"] = vtt([("00:01.000", "00:03.000", "New B")])
+        let processor = DeferredSubtitleTextProcessor()
+        let oldGate = PlaybackSuspension()
+        let newGate = PlaybackSuspension()
+        processor.parseGates = [oldGate, newGate]
+        let session = PlayerSubtitleSession(textProcessor: processor)
+        session.reset(itemID: "m1")
+        #expect(await session.loadTracks(
+            itemId: "m1",
+            using: source,
+            preference: SubtitleSelectionPreference(mode: .off)
+        ) == .loaded)
+
+        let oldTask = Task { await session.selectSubtitle("a", using: source) }
+        await oldGate.waitUntilSuspended()
+        #expect(session.selectedSubtitleId == "a")
+        #expect(session.cueLoadState == .loading)
+        #expect(session.activeSubtitleText == nil)
+
+        let newTask = Task { await session.selectSubtitle("b", using: source) }
+        await newGate.waitUntilSuspended()
+        #expect(session.selectedSubtitleId == "b")
+        #expect(session.cueLoadState == .loading)
+        #expect(session.activeSubtitleText == nil)
+
+        oldGate.resume()
+        #expect(await oldTask.value == .stale)
+        #expect(session.selectedSubtitleId == "b")
+        #expect(session.cueLoadState == .loading)
+        #expect(session.activeSubtitleText == nil)
+        session.updatePosition(2)
+        #expect(session.activeSubtitleText == nil)
+
+        newGate.resume()
+        #expect(await newTask.value == .loaded)
+        #expect(session.cueLoadState == .loaded)
+        session.updatePosition(2)
+        #expect(session.activeSubtitleText == "New B")
+        #expect(processor.parseCalls.count == 2)
+    }
+
+    @Test("stale parse completion cannot clear a newer cue failure or replacement item")
+    func staleParseKeepsNewerFailureAndItem() async {
+        let source = FakeSubtitleSource()
+        let a = subtitleTrack(id: "a", language: "en")
+        let b = subtitleTrack(id: "b", language: "fr")
+        let c = subtitleTrack(id: "c", language: "de", isDefault: true)
+        source.subtitlesResult = .success([a, b])
+        source.vttByTrack["a"] = vtt([("00:01.000", "00:03.000", "Old A")])
+        source.vttErrors["b"] = MarinerError.invalidResponse
+        let processor = DeferredSubtitleTextProcessor()
+        let oldGate = PlaybackSuspension()
+        processor.parseGates = [oldGate]
+        let session = PlayerSubtitleSession(textProcessor: processor)
+        session.reset(itemID: "m1")
+        #expect(await session.loadTracks(
+            itemId: "m1",
+            using: source,
+            preference: SubtitleSelectionPreference(mode: .off)
+        ) == .loaded)
+
+        let oldTask = Task { await session.selectSubtitle("a", using: source) }
+        await oldGate.waitUntilSuspended()
+        let failed = await session.selectSubtitle("b", using: source)
+        #expect(failed == .failed)
+        #expect(session.selectedSubtitleId == "b")
+        #expect(session.cueLoadState == .failed)
+        #expect(session.activeSubtitleText == nil)
+
+        oldGate.resume()
+        #expect(await oldTask.value == .stale)
+        #expect(session.selectedSubtitleId == "b")
+        #expect(session.cueLoadState == .failed)
+        #expect(session.activeSubtitleText == nil)
+
+        let secondGate = PlaybackSuspension()
+        processor.parseGates.append(secondGate)
+        source.vttErrors["b"] = nil
+        source.vttByTrack["b"] = vtt([("00:01.000", "00:03.000", "New B")])
+        let oldItemTask = Task { await session.selectSubtitle("b", using: source) }
+        await secondGate.waitUntilSuspended()
+        source.subtitlesResult = .success([c])
+        source.vttByTrack["c"] = vtt([("00:01.000", "00:03.000", "Item C")])
+        session.reset(itemID: "m2")
+        #expect(await session.loadTracks(
+            itemId: "m2",
+            using: source,
+            preference: SubtitleSelectionPreference()
+        ) == .loaded)
+        session.updatePosition(2)
+        #expect(session.activeSubtitleText == "Item C")
+
+        secondGate.resume()
+        #expect(await oldItemTask.value == .stale)
+        #expect(session.tracks.map(\.id) == ["c"])
+        #expect(session.selectedSubtitleId == "c")
+        #expect(session.cueLoadState == .loaded)
+        session.updatePosition(2)
+        #expect(session.activeSubtitleText == "Item C")
+    }
+
+    @Test("Off during parse ignores the old track and keeps forced fallback loading coherent")
+    func offDuringParseKeepsForcedLoading() async {
+        let source = FakeSubtitleSource()
+        let defaultTrack = subtitleTrack(id: "default", language: "en", isDefault: true)
+        let forced = subtitleTrack(id: "forced", language: "fr", forced: true)
+        let a = subtitleTrack(id: "a", language: "de")
+        source.subtitlesResult = .success([defaultTrack, forced, a])
+        source.vttByTrack["default"] = vtt([("00:01.000", "00:03.000", "Default")])
+        source.vttByTrack["forced"] = vtt([("00:01.000", "00:03.000", "Forced")])
+        source.vttByTrack["a"] = vtt([("00:01.000", "00:03.000", "Old A")])
+        let processor = DeferredSubtitleTextProcessor()
+        let oldGate = PlaybackSuspension()
+        let forcedGate = PlaybackSuspension()
+        processor.parseGates = [nil, oldGate, forcedGate]
+        let session = PlayerSubtitleSession(textProcessor: processor)
+        session.reset(itemID: "m1")
+        #expect(await session.loadTracks(
+            itemId: "m1",
+            using: source,
+            preference: SubtitleSelectionPreference(mode: .off)
+        ) == .loaded)
+        #expect(session.effectiveSubtitleTrack?.id == "forced")
+        #expect(session.cueLoadState == .loaded)
+
+        let oldTask = Task { await session.selectSubtitle("a", using: source) }
+        await oldGate.waitUntilSuspended()
+        #expect(session.selectedSubtitleId == "a")
+        #expect(session.cueLoadState == .loading)
+        #expect(session.activeSubtitleText == nil)
+
+        let offTask = Task { await session.selectSubtitle(nil, using: source) }
+        await forcedGate.waitUntilSuspended()
+        #expect(session.selectedSubtitleId == nil)
+        #expect(session.effectiveSubtitleTrack?.id == "forced")
+        #expect(session.cueLoadState == .loading)
+        #expect(session.activeSubtitleText == nil)
+
+        oldGate.resume()
+        #expect(await oldTask.value == .stale)
+        #expect(session.selectedSubtitleId == nil)
+        #expect(session.effectiveSubtitleTrack?.id == "forced")
+        #expect(session.cueLoadState == .loading)
+        #expect(session.activeSubtitleText == nil)
+
+        forcedGate.resume()
+        #expect(await offTask.value == .loaded)
+        #expect(session.cueLoadState == .loaded)
+        #expect(session.showsForcedTrackWhileOff)
+        session.updatePosition(2)
+        #expect(session.activeSubtitleText == "Forced")
+    }
+
+    @Test("Off without a forced track stays idle when an old parse completes")
+    func offDuringParseLeavesIdle() async {
+        let source = FakeSubtitleSource()
+        let a = subtitleTrack(id: "a", language: "en")
+        source.subtitlesResult = .success([a])
+        source.vttByTrack["a"] = vtt([("00:01.000", "00:03.000", "Old A")])
+        let processor = DeferredSubtitleTextProcessor()
+        let oldGate = PlaybackSuspension()
+        processor.parseGates = [oldGate]
+        let session = PlayerSubtitleSession(textProcessor: processor)
+        session.reset(itemID: "m1")
+        #expect(await session.loadTracks(
+            itemId: "m1",
+            using: source,
+            preference: SubtitleSelectionPreference(mode: .off)
+        ) == .loaded)
+        let oldTask = Task { await session.selectSubtitle("a", using: source) }
+        await oldGate.waitUntilSuspended()
+        #expect(await session.selectSubtitle(nil, using: source) == .loaded)
+        #expect(session.cueLoadState == .idle)
+
+        oldGate.resume()
+        #expect(await oldTask.value == .stale)
+        #expect(session.selectedSubtitleId == nil)
+        #expect(session.effectiveSubtitleTrack == nil)
+        #expect(session.cueLoadState == .idle)
+        #expect(session.activeSubtitleText == nil)
+        session.updatePosition(2)
+        #expect(session.activeSubtitleText == nil)
+    }
+
+    @Test("cancelling a blocked parse fails the cue load retryably without publishing cues")
+    func cancelledParseRetryable() async {
+        let source = FakeSubtitleSource()
+        let a = subtitleTrack(id: "a", language: "en")
+        source.subtitlesResult = .success([a])
+        source.vttByTrack["a"] = vtt([("00:01.000", "00:03.000", "Retried")])
+        let processor = DeferredSubtitleTextProcessor()
+        let gate = PlaybackSuspension()
+        processor.parseGates = [gate]
+        let session = PlayerSubtitleSession(textProcessor: processor)
+        session.reset(itemID: "m1")
+        #expect(await session.loadTracks(
+            itemId: "m1",
+            using: source,
+            preference: SubtitleSelectionPreference(mode: .off)
+        ) == .loaded)
+        let task = Task { await session.selectSubtitle("a", using: source) }
+        await gate.waitUntilSuspended()
+        task.cancel()
+        gate.resume()
+        #expect(await task.value == .stale)
+        #expect(session.selectedSubtitleId == "a")
+        #expect(session.cueLoadState == .failed)
+        #expect(session.activeSubtitleText == nil)
+
+        #expect(await session.retry(
+            using: source,
+            preference: SubtitleSelectionPreference()
+        ) == .loaded)
+        #expect(session.cueLoadState == .loaded)
+        session.updatePosition(2)
+        #expect(session.activeSubtitleText == "Retried")
+    }
+
+    @Test("track removal during parse keeps newer tracks and idle cue state")
+    func trackRemovalDuringParseKeepsNewerTracks() async {
+        let source = FakeSubtitleSource()
+        let a = subtitleTrack(id: "a", language: "en")
+        let b = subtitleTrack(id: "b", language: "fr")
+        source.subtitlesResult = .success([a, b])
+        source.vttByTrack["a"] = vtt([("00:01.000", "00:03.000", "Old A")])
+        source.vttByTrack["b"] = vtt([("00:01.000", "00:03.000", "New B")])
+        let processor = DeferredSubtitleTextProcessor()
+        let oldGate = PlaybackSuspension()
+        processor.parseGates = [oldGate]
+        let session = PlayerSubtitleSession(textProcessor: processor)
+        session.reset(itemID: "m1")
+        #expect(await session.loadTracks(
+            itemId: "m1",
+            using: source,
+            preference: SubtitleSelectionPreference(mode: .off)
+        ) == .loaded)
+        let oldTask = Task { await session.selectSubtitle("a", using: source) }
+        await oldGate.waitUntilSuspended()
+
+        source.subtitlesResult = .success([b])
+        #expect(await session.refreshTracks() == .loaded)
+        #expect(session.tracks.map(\.id) == ["b"])
+        #expect(session.selectedSubtitleId == nil)
+        #expect(session.cueLoadState == .idle)
+
+        oldGate.resume()
+        #expect(await oldTask.value == .stale)
+        #expect(session.tracks.map(\.id) == ["b"])
+        #expect(session.selectedSubtitleId == nil)
+        #expect(session.cueLoadState == .idle)
+        #expect(session.activeSubtitleText == nil)
+    }
+
+    @Test("cancelled stale parse keeps a newer selection loading")
+    func cancelledParseKeepsNewerLoading() async {
+        let source = FakeSubtitleSource()
+        let a = subtitleTrack(id: "a", language: "en")
+        let b = subtitleTrack(id: "b", language: "fr")
+        source.subtitlesResult = .success([a, b])
+        source.vttByTrack["a"] = vtt([("00:01.000", "00:03.000", "Old A")])
+        source.vttByTrack["b"] = vtt([("00:01.000", "00:03.000", "New B")])
+        let processor = DeferredSubtitleTextProcessor()
+        let oldGate = PlaybackSuspension()
+        let newGate = PlaybackSuspension()
+        processor.parseGates = [oldGate, newGate]
+        let session = PlayerSubtitleSession(textProcessor: processor)
+        session.reset(itemID: "m1")
+        #expect(await session.loadTracks(
+            itemId: "m1",
+            using: source,
+            preference: SubtitleSelectionPreference(mode: .off)
+        ) == .loaded)
+        let oldTask = Task { await session.selectSubtitle("a", using: source) }
+        await oldGate.waitUntilSuspended()
+        let newTask = Task { await session.selectSubtitle("b", using: source) }
+        await newGate.waitUntilSuspended()
+        oldTask.cancel()
+        oldGate.resume()
+        #expect(await oldTask.value == .stale)
+        #expect(session.selectedSubtitleId == "b")
+        #expect(session.cueLoadState == .loading)
+        #expect(session.activeSubtitleText == nil)
+
+        newGate.resume()
+        #expect(await newTask.value == .loaded)
+        session.updatePosition(2)
+        #expect(session.activeSubtitleText == "New B")
     }
 }
