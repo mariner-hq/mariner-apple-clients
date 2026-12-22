@@ -102,6 +102,10 @@ reviewed, not machine-enforced.
   `NetworkFeatureStoreTests.swift`, `NetworkSessionStoreTests.swift` and
   `StubSessionTests.swift`.
 - Suites today:
+  - `loginHintContrast` measures each rendered native sign-in prompt against
+    its field background (minimum 4.5:1) and checks that entered text stands
+    out. Cases include dark, light and custom Arabic RTL with Easy Reading
+    and increased contrast.
   - `OfflinePlaybackAvailabilityTests` covers delayed restore, invalid files,
     cancellation and viewer changes. The iOS and Mac Home fallback tests check
     that saved playback stays available during a stalled or failed refresh.

@@ -110,7 +110,11 @@ struct LoginContent: View {
             }
 
             MarinerField(label: strings.login.server, symbol: "server.rack") {
-                TextField(strings.login.serverPlaceholder, text: $serverAddress)
+                TextField(
+                    strings.login.serverPlaceholder,
+                    text: $serverAddress,
+                    prompt: hint(strings.login.serverPlaceholder)
+                )
                     .accessibilityLabel(strings.login.server)
                     .accessibilityIdentifier("login.server")
                     .textInputAutocapitalization(.never)
@@ -128,7 +132,11 @@ struct LoginContent: View {
             }
 
             MarinerField(label: strings.login.username, symbol: "person") {
-                TextField(strings.login.usernamePlaceholder, text: $username)
+                TextField(
+                    strings.login.usernamePlaceholder,
+                    text: $username,
+                    prompt: hint(strings.login.usernamePlaceholder)
+                )
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .textContentType(.username)
@@ -139,7 +147,11 @@ struct LoginContent: View {
             }
 
             MarinerField(label: strings.login.password, symbol: "lock") {
-                SecureField(strings.login.passwordPlaceholder, text: $password)
+                SecureField(
+                    strings.login.passwordPlaceholder,
+                    text: $password,
+                    prompt: hint(strings.login.passwordPlaceholder)
+                )
                     .textContentType(.password)
                     .submitLabel(.go)
                     .focused($focusedField, equals: .password)
@@ -167,6 +179,10 @@ struct LoginContent: View {
 
             if !layout.isHorizontal { privacyNote }
         }
+    }
+
+    private func hint(_ text: String) -> Text {
+        Text(verbatim: text).foregroundStyle(MarinerPalette.textMuted)
     }
 
     private var privacyNote: some View {

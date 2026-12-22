@@ -104,6 +104,8 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Improved the contrast of server, username and password hints on iPhone and iPad.
+
 - iPhone and iPad now ask before signing out and removing the current account's
   local downloads. Cancelling preserves both the session and saved copies.
 

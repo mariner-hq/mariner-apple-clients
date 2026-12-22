@@ -3,11 +3,97 @@ import Foundation
 import MarinerKit
 import SwiftUI
 import Testing
+import UIKit
 @testable import Mariner
 
 @Suite("View rendering smoke")
 @MainActor
 struct ViewRenderingTests {
+    @Test("Native login hints retain their placeholders and readable glyphs on the rendered field")
+    func loginHintContrast() async throws {
+        let light = ThemeSnapshot(
+            id: "light", name: "Light", colorScheme: "light",
+            layout: ThemeLayout(), capabilities: ThemeCapabilities(), tokens: [:]
+        )
+        let custom = ThemeSnapshot(
+            id: "ocean", name: "Ocean", colorScheme: "dark",
+            layout: ThemeLayout(), capabilities: ThemeCapabilities(),
+            tokens: ["surface-container": "#233548", "text-muted": "#a5bbd1"]
+        )
+        for (theme, locale) in [(ThemeSnapshot.marinerDark, AppLocale.en), (light, .en), (custom, .ar)] {
+            let hints = try await loginContrast(theme: theme, locale: locale, entered: false)
+            let entered = try await loginContrast(theme: theme, locale: locale, entered: true)
+            #expect(entered > hints, "\(theme.id): entered address should stand out from the example")
+        }
+    }
+
+    private func loginContrast(theme: ThemeSnapshot, locale: AppLocale, entered: Bool) async throws -> Double {
+        let size = CGSize(width: UIDevice.current.userInterfaceIdiom == .pad ? 834 : 390, height: 1000)
+        let login = AppStrings.forLocale(locale).login
+        let host = HostedRenderHost(
+            root: LoginContent(initialServerAddress: entered ? login.serverPlaceholder : "")
+                .environment(SessionStore(persistence: InMemorySessionPersistence()))
+                .environment(\.marinerViewportSize, size)
+                .marinerThemeContext(theme)
+                .environment(\.colorScheme, theme.colorScheme == "light" ? .light : .dark)
+                .environment(\.locale, locale.foundationLocale)
+                .environment(\.layoutDirection, locale == .ar ? .rightToLeft : .leftToRight)
+                .modifier(EasyReadingModifier(enabled: locale == .ar)),
+            size: size
+        )
+        defer { host.tearDown() }
+        host.window.traitOverrides.accessibilityContrast = locale == .ar ? .high : .normal
+        try await host.settle()
+        let scale = host.window.traitCollection.displayScale
+        let snapshot = try host.snapshot(scale: scale)
+        Attachment.record(snapshot.pngData, named: "\(theme.id)-\(entered ? "entered" : "hints").png")
+        func fields(in view: UIView) -> [UITextField] {
+            if let field = view as? UITextField { return [field] }
+            return view.subviews.flatMap { fields(in: $0) }
+        }
+        let inputs = fields(in: host.controller.view)
+        #expect(inputs.count == 3)
+        var ratios: [String: Double] = [:]
+        for hint in [login.serverPlaceholder, login.usernamePlaceholder, login.passwordPlaceholder] {
+            let field = try #require(inputs.first { $0.placeholder == hint })
+            #expect(field.isSecureTextEntry == (hint == login.passwordPlaceholder))
+            let rect = field.convert(field.bounds, to: host.window)
+                .applying(CGAffineTransform(scaleX: scale, y: scale))
+            let ratio = try hintContrast(snapshot, in: rect)
+            ratios[hint] = ratio
+            #expect(ratio >= 4.5, "\(theme.id): \(hint)")
+        }
+        Attachment.record(try JSONEncoder().encode(ratios), named: "\(theme.id)-\(entered ? "entered" : "hints").json")
+        return try #require(ratios[login.serverPlaceholder])
+    }
+
+    // Sample only the native input, excluding the label, icon and border.
+    // Ignore isolated pixels and antialiased edges when finding solid ink.
+    private func hintContrast(_ snapshot: RenderSnapshot, in rect: CGRect) throws -> Double {
+        var counts: [Double: Int] = [:]
+        func linear(_ byte: UInt8) -> Double {
+            let value = Double(byte) / 255
+            return value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
+        }
+        let image = try #require(snapshot.image.cgImage?.cropping(to: rect))
+        let space = try #require(CGColorSpace(name: CGColorSpace.sRGB))
+        let context = try #require(CGContext(
+            data: nil, width: image.width, height: image.height, bitsPerComponent: 8,
+            bytesPerRow: image.width * 4, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        let pixels = Data(bytes: try #require(context.data), count: image.width * image.height * 4)
+        for index in stride(from: 0, to: pixels.count, by: 4) {
+            let luminance = 0.2126 * linear(pixels[index]) + 0.7152 * linear(pixels[index + 1])
+                + 0.0722 * linear(pixels[index + 2])
+            counts[luminance, default: 0] += 1
+        }
+        let solid = counts.sorted { $0.value > $1.value }.prefix(2).map(\.key)
+        let high = try #require(solid.max())
+        let low = try #require(solid.min())
+        return (high + 0.05) / (low + 0.05)
+    }
+
     @Test("Arabic hours appear to the right of minutes even after a Latin rating")
     func mixedDirectionRuntime() throws {
         let text = MediaFormatting.metadataLine(["2024", "PG-13", "12س 49د"], locale: AppLocale.ar.foundationLocale)
