@@ -44,7 +44,6 @@ struct MacPersonDetailView: View {
     let onOpen: (MacMediaTarget) -> Void
     @Environment(SessionStore.self) private var sessionStore
     @Environment(\.marinerLayout) private var layout
-    @Environment(\.locale) private var locale
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.macBrowseLibraries) private var environmentLibraries
     @State private var store = PersonDetailStore()
@@ -89,10 +88,6 @@ struct MacPersonDetailView: View {
             isLoading: credits.isLoading,
             errorMessage: credits.errorMessage
         )
-    }
-
-    private var rows: [MacBrowseRowModel] {
-        credits.items.map { $0.macBrowseRow(in: strings, locale: locale) }
     }
 
     private var chipLookups: SmartPlaylistLookupNames {
@@ -285,7 +280,7 @@ struct MacPersonDetailView: View {
             MacLibraryInlineErrorView(message: errorMessage, retry: reloadCredits)
         }
         MacBrowseResultsView(
-            rows: rows,
+            items: credits.items,
             isListView: isListView,
             client: session.client,
             onOpen: onOpen

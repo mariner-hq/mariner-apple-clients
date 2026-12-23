@@ -3,6 +3,7 @@ import CoreGraphics
 import Foundation
 import ImageIO
 import MarinerKit
+import Observation
 import SwiftUI
 import Testing
 @testable import MarinerMac
@@ -117,7 +118,7 @@ struct MacBrowseRenderingTests {
             size: DynamicTypeSize
         ) throws -> CGImage {
             let view = MacBrowseResultsView(
-                rows: rows,
+                items: rows,
                 isListView: isList,
                 client: client,
                 onOpen: { _ in }
@@ -565,7 +566,7 @@ extension MacBrowseRenderingTests {
         )
         let root = ScrollView {
             MacBrowseResultsView(
-                rows: rows,
+                items: rows,
                 isListView: true,
                 client: session.client,
                 onOpen: { _ in }
@@ -613,7 +614,7 @@ extension MacBrowseRenderingTests {
         )
         let root = ScrollView {
             MacBrowseResultsView(
-                rows: rows,
+                items: rows,
                 isListView: false,
                 client: session.client,
                 onOpen: { _ in }
@@ -797,7 +798,7 @@ extension MacBrowseRenderingTests {
             )
             let root = ScrollView {
                 MacBrowseResultsView(
-                    rows: [row],
+                    items: [row],
                     isListView: isList,
                     client: session.client,
                     onOpen: { opened.append($0) }
@@ -840,5 +841,159 @@ extension MacBrowseRenderingTests {
                 opened == [.item(row.id)]
             }
         }
+    }
+}
+
+// MARK: - Lazy browse row derivation
+
+private final class MacBrowseSpyCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var perItem: [String: Int] = [:]
+
+    func record(_ id: String) {
+        lock.withLock { perItem[id, default: 0] += 1 }
+    }
+
+    var totalCalls: Int {
+        lock.withLock { perItem.values.reduce(0, +) }
+    }
+
+    var distinctItems: Int {
+        lock.withLock { perItem.count }
+    }
+
+    func calls(for ids: [String]) -> Int {
+        lock.withLock { ids.reduce(0) { $0 + (perItem[$1] ?? 0) } }
+    }
+}
+
+private struct MacBrowseSpyItem: MacBrowseRowConvertible {
+    let id: String
+    let index: Int
+    let counter: MacBrowseSpyCounter
+
+    func macBrowseRow(in strings: AppStrings, locale: Locale) -> MacBrowseRowModel {
+        counter.record(id)
+        let data = MacLibraryPosterData(
+            id: id,
+            title: "Spy Title \(index)",
+            subtitle: locale.identifier,
+            artPath: nil,
+            aspect: 2.0 / 3.0,
+            progress: nil
+        )
+        return MacBrowseRowModel(id: id, data: data, target: .item(id))
+    }
+}
+
+@MainActor
+@Observable
+private final class MacBrowseSpyModel {
+    var items: [MacBrowseSpyItem]
+    var locale = Locale(identifier: "en")
+    var revision = 0
+
+    init(items: [MacBrowseSpyItem]) {
+        self.items = items
+    }
+}
+
+@MainActor
+private struct MacBrowseSpyHost: View {
+    let model: MacBrowseSpyModel
+    let client: MarinerClient
+
+    var body: some View {
+        ScrollView {
+            MacBrowseResultsView(
+                items: model.items,
+                isListView: false,
+                client: client,
+                onOpen: { _ in }
+            )
+            .padding(20)
+        }
+        .accessibilityIdentifier("mac-browse-spy-\(model.revision)")
+        .environment(\.locale, model.locale)
+        .environment(
+            \.layoutDirection,
+            model.locale.identifier.hasPrefix("ar") ? .rightToLeft : .leftToRight
+        )
+        .environment(\.dynamicTypeSize, .large)
+        .environment(\.marinerLayout, MarinerThemeLayout())
+        .marinerThemeContext(.marinerDark)
+        .background(MarinerPalette.background)
+        .frame(width: 900, height: 500)
+    }
+}
+
+@Suite("Mac browse lazy rows", .serialized)
+@MainActor
+struct MacBrowseLazyRowTests {
+    private func spyItems(
+        _ range: Range<Int>,
+        counter: MacBrowseSpyCounter
+    ) -> [MacBrowseSpyItem] {
+        range.map { MacBrowseSpyItem(id: "spy-\($0)", index: $0, counter: counter) }
+    }
+
+    @Test("source rows derive as cells realize and refresh for locale and appended data")
+    func lazyRowsLocalizeAndAppend() async throws {
+        let counter = MacBrowseSpyCounter()
+        let model = MacBrowseSpyModel(items: spyItems(0..<400, counter: counter))
+        let client = MarinerClient(
+            baseURL: try #require(URL(string: "http://mariner.test:7797"))
+        )
+        let host = MacPartyHost(
+            root: MacBrowseSpyHost(model: model, client: client),
+            size: CGSize(width: 900, height: 500)
+        )
+        defer { host.tearDown() }
+
+        try await macPartyWait("spy browse rows visible", timeout: .seconds(6)) {
+            host.accessibilitySnapshot().contains("Spy Title 0, en")
+        }
+        try await host.settle()
+        let initialCalls = counter.totalCalls
+        #expect(initialCalls > 0)
+        #expect(initialCalls <= model.items.count)
+        #expect(counter.distinctItems <= model.items.count)
+
+        model.revision += 1
+        try await host.settle()
+        #expect(host.accessibilitySnapshot().contains("Spy Title 0, en"))
+
+        model.locale = Locale(identifier: "ar")
+        try await macPartyWait("spy browse rows relocalize", timeout: .seconds(6)) {
+            host.accessibilitySnapshot().contains("Spy Title 0, ar")
+        }
+        try await host.settle()
+        let localizedCalls = counter.totalCalls
+        #expect(localizedCalls > initialCalls)
+
+        model.locale = Locale(identifier: "en")
+        try await macPartyWait("spy browse rows restore english", timeout: .seconds(6)) {
+            host.accessibilitySnapshot().contains("Spy Title 0, en")
+        }
+        try await host.settle()
+        #expect(counter.totalCalls > localizedCalls)
+
+        let appendedIDs = (400..<440).map { "spy-\($0)" }
+        model.items.append(contentsOf: spyItems(400..<440, counter: counter))
+        try await host.settle()
+        #expect(host.scrollVertically(toFraction: 1))
+        try await macPartyWait("spy last appended row visible", timeout: .seconds(6)) {
+            host.accessibilitySnapshot().contains("Spy Title 439, en")
+        }
+        try await host.settle()
+        #expect(counter.calls(for: appendedIDs) > 0)
+        #expect(counter.distinctItems <= 440)
+
+        #expect(host.scrollVertically(toFraction: 0))
+        try await macPartyWait("spy top row visible after scroll back", timeout: .seconds(6)) {
+            host.accessibilitySnapshot().contains("Spy Title 0, en")
+        }
+        try await host.settle()
+        #expect(host.accessibilitySnapshot().contains("Spy Title 0, en"))
     }
 }

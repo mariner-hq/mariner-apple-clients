@@ -620,6 +620,55 @@ struct MacMediaFormattingTests {
         #expect(itemData.subtitle == "2016")
         #expect(itemData.progress == 0.5)
     }
+
+    @Test("browse rows preserve model ids, targets and localized metadata")
+    func browseRows() {
+        let locale = Locale(identifier: "en")
+        let strings = AppStrings.english
+        let movie = MediaItem(
+            id: "m1",
+            libraryId: "films",
+            title: "Arrival",
+            year: 2016,
+            posterUrl: "/p1.jpg",
+            positionSeconds: 600,
+            durationSeconds: 1200
+        )
+        let entryRow = LibraryEntry.movie(movie).macBrowseRow(in: strings, locale: locale)
+        #expect(entryRow.id == "m1")
+        #expect(entryRow.target == .item("m1"))
+        #expect(entryRow.data.subtitle == "2016")
+        #expect(entryRow.data.progress == 0.5)
+        #expect(entryRow.data.accessibilityLabel == "Arrival, 2016")
+
+        let favoriteRow = movie.macBrowseRow(in: strings, locale: locale)
+        #expect(favoriteRow.id == "m1")
+        #expect(favoriteRow.target == .item("m1"))
+        #expect(favoriteRow.data == entryRow.data)
+
+        let tvEntry = LibraryEntryDecoder.decode(
+            #"{"kind":"tv","show":{"id":"s1","library_id":"shows","title":"Harbor Lights","year":2020},"seasons":[],"episode_count":12}"#
+        )
+        let tvRow = tvEntry.macBrowseRow(in: strings, locale: locale)
+        #expect(tvRow.id == "s1")
+        #expect(tvRow.target == .show("s1"))
+        #expect(tvRow.data.subtitle == "TV · 2020 · 12 episodes")
+
+        let arabicStrings = AppStrings.forLocale(.ar)
+        let arabicLocale = Locale(identifier: "ar")
+        let arabicRow = tvEntry.macBrowseRow(in: arabicStrings, locale: arabicLocale)
+        #expect(arabicRow.id == "s1")
+        #expect(arabicRow.target == .show("s1"))
+        #expect(arabicRow.data == tvEntry.macPosterData(in: arabicStrings, locale: arabicLocale))
+        #expect(arabicRow.data.subtitle?.hasPrefix("\u{200F}") == true)
+        #expect(arabicRow.data.accessibilityLabel.contains("\u{2068}2020\u{2069}") == true)
+
+        let rows = [LibraryEntry.movie(movie), tvEntry].map {
+            $0.macBrowseRow(in: strings, locale: locale)
+        }
+        #expect(rows.map(\.id) == ["m1", "s1"])
+        #expect(rows.map(\.target) == [.item("m1"), .show("s1")])
+    }
 }
 
 // MARK: - Home feed ownership and store requests

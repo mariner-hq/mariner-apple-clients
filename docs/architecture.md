@@ -363,9 +363,12 @@ or notarized release. It implements the full native development scope.
   `FavoritesStore` listings. `MacBrowseFilterSheet` and `MacBrowseFilterDraft` edit
   the full recursive AND/OR filter tree over verified server fields and value
   types with validation, active chips and person lookup; `MacBrowseSortSheet`
-  and `BrowseSortDraft` edit compound multi-key sorts. Genres, people, person
-  credits and Activity reuse their shared stores. Keyboard navigation maps grid
-  arrows, list previous/next and RTL mirroring.
+  and `BrowseSortDraft` edit compound multi-key sorts. Browse, favorites, genre
+  and person rows derive localized card metadata as cells are realized, so
+  offscreen rows are not formatted eagerly while refreshes and localization
+  changes derive current values. Genres, people, person credits and Activity
+  reuse their shared stores. Keyboard navigation maps grid arrows, list
+  previous/next and RTL mirroring.
 - **Details, collections and smart playlists.** Item, show, season and episode
   screens reuse `ItemDetailStore`, `ShowDetailStore` and `SeasonDetailStore`.
   Play, Download, favorite and add-to-collection actions are gated by shared

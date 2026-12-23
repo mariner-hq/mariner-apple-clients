@@ -14,7 +14,6 @@ struct MacBrowseStoreView: View {
     let onOpen: (MacMediaTarget) -> Void
     @Environment(SessionStore.self) private var sessionStore
     @Environment(\.marinerLayout) private var layout
-    @Environment(\.locale) private var locale
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.macBrowseLibraries) private var environmentLibraries
     @State private var store: BrowseStore
@@ -46,10 +45,6 @@ struct MacBrowseStoreView: View {
             isLoading: store.isLoading,
             errorMessage: store.errorMessage
         )
-    }
-
-    private var rows: [MacBrowseRowModel] {
-        store.items.map { $0.macBrowseRow(in: strings, locale: locale) }
     }
 
     private var knownLibraries: [MediaLibrary] {
@@ -266,7 +261,7 @@ struct MacBrowseStoreView: View {
                 }
 
                 MacBrowseResultsView(
-                    rows: rows,
+                    items: store.items,
                     isListView: isListView,
                     client: client,
                     onOpen: onOpen

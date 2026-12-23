@@ -11,17 +11,29 @@ struct MacBrowseRowModel: Identifiable, Hashable, Sendable {
     let target: MacMediaTarget
 }
 
-extension LibraryEntry {
+/// Source models that derive a formatted browse row when a grid or list cell
+/// is realized.
+protocol MacBrowseRowConvertible: Identifiable where ID == String {
+    func macBrowseRow(in strings: AppStrings, locale: Locale) -> MacBrowseRowModel
+}
+
+extension LibraryEntry: MacBrowseRowConvertible {
     func macBrowseRow(in strings: AppStrings, locale: Locale) -> MacBrowseRowModel {
         let data = macPosterData(in: strings, locale: locale)
         return MacBrowseRowModel(id: data.id, data: data, target: MacMediaTarget(entry: self))
     }
 }
 
-extension MediaItem {
-    func macBrowseRow(locale: Locale) -> MacBrowseRowModel {
+extension MediaItem: MacBrowseRowConvertible {
+    func macBrowseRow(in strings: AppStrings, locale: Locale) -> MacBrowseRowModel {
         let data = macPosterData(locale: locale)
         return MacBrowseRowModel(id: data.id, data: data, target: .item(id))
+    }
+}
+
+extension MacBrowseRowModel: MacBrowseRowConvertible {
+    func macBrowseRow(in strings: AppStrings, locale: Locale) -> MacBrowseRowModel {
+        self
     }
 }
 
@@ -96,19 +108,20 @@ enum MacBrowseLayoutMetrics {
 
 /// Focusable grid/list results with keyboard arrow navigation, Return to
 /// open, visible theme focus rings and a context menu Open Details action.
-struct MacBrowseResultsView: View {
+struct MacBrowseResultsView<Item: MacBrowseRowConvertible>: View {
     @MarinerStrings private var strings
-    let rows: [MacBrowseRowModel]
+    let items: [Item]
     let isListView: Bool
     let client: MarinerClient
     let onOpen: (MacMediaTarget) -> Void
     @Environment(\.marinerLayout) private var layout
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.layoutDirection) private var layoutDirection
+    @Environment(\.locale) private var locale
     @FocusState private var focusedID: String?
     @State private var gridWidth: CGFloat = 0
 
-    private var ids: [String] { rows.map(\.id) }
+    private var ids: [String] { items.map(\.id) }
 
     private var columns: Int {
         guard !isListView else { return 1 }
@@ -128,13 +141,15 @@ struct MacBrowseResultsView: View {
     }
 
     private var gridContent: some View {
-        LazyVGrid(
+        let strings = strings
+        let locale = locale
+        return LazyVGrid(
             columns: MacLibraryLayout.posterColumns(layout: layout, typeSize: typeSize),
             alignment: .leading,
             spacing: layout.density.gridSpacing
         ) {
-            ForEach(rows) { row in
-                gridButton(row)
+            ForEach(items) { item in
+                gridButton(item.macBrowseRow(in: strings, locale: locale))
             }
         }
         .background(widthReader)
@@ -182,9 +197,11 @@ struct MacBrowseResultsView: View {
     }
 
     private var listContent: some View {
-        LazyVStack(alignment: .leading, spacing: layout.density.rowSpacing) {
-            ForEach(rows) { row in
-                listButton(row)
+        let strings = strings
+        let locale = locale
+        return LazyVStack(alignment: .leading, spacing: layout.density.rowSpacing) {
+            ForEach(items) { item in
+                listButton(item.macBrowseRow(in: strings, locale: locale))
             }
         }
     }
