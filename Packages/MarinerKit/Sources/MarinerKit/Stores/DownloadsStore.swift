@@ -9,7 +9,9 @@ public final class DownloadsStore {
     public private(set) var items: [DownloadItem] = []
     public private(set) var isLoading = false
     public private(set) var isRefreshing = false
-    public private(set) var errorMessage: String?
+    public var errorMessage: String? { operationError ?? listingErrorMessage }
+    public private(set) var listingErrorMessage: String?
+    private var operationError: String?
     public private(set) var authExpired = false
     public private(set) var downloadingIds: Set<String> = []
     public private(set) var busyIds: Set<String> = []
@@ -59,7 +61,7 @@ public final class DownloadsStore {
     private static let offlineResumeFloor = 0.05
     private static let offlineResumeCompletion = 0.95
     @ObservationIgnored private var pendingEventRefresh = false
-    @ObservationIgnored private var syncWaiters: [UUID: CheckedContinuation<Void, Never>] = [:]
+    @ObservationIgnored private var syncWaiters: [CheckedContinuation<Void, Never>] = []
     @ObservationIgnored private var monitorTask: Task<Void, Never>?
     @ObservationIgnored private var restoration: Task<[OfflineCopy], Error>?
     @ObservationIgnored private var restored = false
@@ -189,7 +191,8 @@ public final class DownloadsStore {
         pendingEventRefresh = false
         isLoading = false
         isRefreshing = false
-        errorMessage = nil
+        operationError = nil
+        listingErrorMessage = nil
         authExpired = false
         restoreFailure = nil
         resumeSyncWaiters()
@@ -197,7 +200,7 @@ public final class DownloadsStore {
     }
 
     @discardableResult
-    public func clearLocalCopies() -> Task<Bool, Never> {
+    public func clearLocalCopies(onVerified: (@MainActor @Sendable (Bool) -> Void)? = nil) -> Task<Bool, Never> {
         if let purge { return purge }
         invalidate()
         let id = UUID()
@@ -205,6 +208,7 @@ public final class DownloadsStore {
         let task = Task { [weak self, repository, directory] in
             _ = await previous?.value
             let success = await repository.purge()
+            onVerified?(success)
             if success, Self.purges[directory]?.id == id { Self.purges[directory] = nil }
             if !success { self?.purge = nil }
             return success
@@ -362,11 +366,9 @@ public final class DownloadsStore {
     }
 
     private func waitForSyncIdle() async {
-        guard isLoading || isRefreshing else { return }
-        let waiter = UUID()
         await withCheckedContinuation { continuation in
             if isLoading || isRefreshing {
-                syncWaiters[waiter] = continuation
+                syncWaiters.append(continuation)
             } else {
                 continuation.resume()
             }
@@ -374,12 +376,9 @@ public final class DownloadsStore {
     }
 
     private func resumeSyncWaiters() {
-        guard !syncWaiters.isEmpty else { return }
         let waiting = syncWaiters
         syncWaiters.removeAll()
-        for continuation in waiting.values {
-            continuation.resume()
-        }
+        for continuation in waiting { continuation.resume() }
     }
 
     private func synchronize(_ client: MarinerClient, refreshing: Bool) async {
@@ -391,12 +390,14 @@ public final class DownloadsStore {
             isRefreshing = false
             resumeSyncWaiters()
         }
-        errorMessage = nil
+        operationError = nil
         await restoreLocalCopies()
         let version = revision
         do {
             let records = try await request { try await client.downloads() }
-            guard !isInvalidated, version == revision else { return }
+            guard !isInvalidated, !Task.isCancelled, version == revision else { return }
+            // Only a current listing resolves its error, independent of local failures.
+            listingErrorMessage = nil
             var seen = Set<String>()
             remote = records.filter { accepts($0) && seen.insert($0.id).inserted }
             publish()
@@ -406,7 +407,7 @@ public final class DownloadsStore {
                     await save(item, client: client)
                 }
             }
-        } catch { report(error, fallback: AppLanguage.strings.downloads.downloadsFailed) }
+        } catch { report(error, listing: true) }
     }
 
     @discardableResult
@@ -497,7 +498,7 @@ public final class DownloadsStore {
         action: @escaping @Sendable () async throws -> DownloadItem
     ) async -> DownloadItem? {
         guard !isInvalidated else { return nil }
-        errorMessage = nil
+        operationError = nil
         await restoreLocalCopies()
         do {
             let item = try await request(action)
@@ -527,7 +528,7 @@ public final class DownloadsStore {
     public func delete(_ download: DownloadItem, client: MarinerClient) async {
         guard !isInvalidated, busyIds.insert(download.id).inserted else { return }
         defer { busyIds.remove(download.id) }
-        errorMessage = nil
+        operationError = nil
         let wasChecking = playbackValidationStates[download.id] == .checking
             || playbackProbes[download.id] != nil
         cancelPlaybackProbe(for: download.id)
@@ -592,7 +593,7 @@ public final class DownloadsStore {
     ) -> (attempt: UUID, task: Task<OfflineCopy, Error>)? {
         guard !isInvalidated, accepts(item), item.isReady, !isSaved(item),
               transfers[item.id] == nil else { return nil }
-        errorMessage = nil
+        operationError = nil
         let attempt = UUID()
         transferAttempts[item.id] = attempt
         downloadingIds.insert(item.id)
@@ -683,7 +684,7 @@ public final class DownloadsStore {
                 expectedBytes: expected,
                 message: message
             )
-            errorMessage = message
+            operationError = message
             return nil
         }
     }
@@ -788,11 +789,11 @@ public final class DownloadsStore {
         return fallback
     }
 
-    private func report(_ error: Error, fallback: String = AppLanguage.strings.downloads.downloadsFailed) {
+    private func report(_ error: Error, fallback: String = AppLanguage.strings.downloads.downloadsFailed,
+                        listing: Bool = false) {
         guard !isInvalidated, !Task.isCancelled, !(error is CancellationError) else { return }
-        if let failure = error as? MarinerError, failure == .unauthorized {
-            authExpired = true
-        }
-        errorMessage = Self.localizedMessage(for: error, fallback: fallback)
+        if error as? MarinerError == .unauthorized { authExpired = true }
+        let message = Self.localizedMessage(for: error, fallback: fallback)
+        if listing { listingErrorMessage = message } else { operationError = message }
     }
 }

@@ -46,13 +46,16 @@ stops the solo player, and leaving the party does not restart it.
 
 On iPhone and iPad, **Prepare copy** asks the server to prepare a playable
 version. Once it is ready, open **Downloads** and choose **Save to device**.
-You can also save an original file or export it through the share sheet.
+For originals, **Save offline in Mariner** keeps the file in Downloads.
+**Share or save to Files** prepares a temporary copy and opens the share
+sheet. Closing the sheet leaves your existing offline copy untouched.
 
 - Browse movies, shows, collections and favourites.
 - Stream with adaptive quality, subtitles, chapters, seek previews, compact leading volume controls, auto-hiding chrome and a single Port Light loading state. Minimize to an in-app mini-player above the tab bar and keep browsing without restarting playback.
 - Continue watching with Picture in Picture and AirPlay.
 - Download movies and episodes as prepared copies or original files for offline use, with real progress, cancel, retry, saved-copy export through the native share sheet, and offline play after on-device playability validation.
-- Sign-out asks before removing this account's app-managed downloads from the device. Cancelling keeps the session and copies intact.
+- Saved downloads and resume positions stay on this device when you sign out. Sign back in with the same account on the same server to use them again. To free space, delete copies in Downloads.
+- A failed welcome tour check no longer blocks offline access. You can skip the tour even while a save is pending. Background refresh keeps the Downloads list steady.
 - Join watch parties with synchronised playback, chat, reactions, local volume and mute, captions, chapters, skip markers, seek previews and iPad keyboard shortcuts.
 - Personalise your experience with themes, language preferences and accessibility settings.
 
@@ -70,7 +73,7 @@ A native macOS 15 app is available in the **MarinerMac** scheme. The current v1-
 - Item, show, season and episode details with related titles, cast and crew, ratings, pending-review badges, favorite toggling, add-to-collection and download options. On eligible video items, search for subtitles, preview cues, download tracks or remove downloaded tracks.
 - Integrated solo playback with resume, direct play plus anchored HLS fallback, trickplay seek previews, subtitles with sync, style and burn-in requests, embedded chapters, speed, audio and adaptive quality settings, skip markers, Next Up, player keyboard shortcuts, native full screen, Picture in Picture and AirPlay controls, Now Playing metadata and remote commands.
   During solo and party playback, controls auto-hide while playing, a compact speaker button on the leading side opens the volume panel, one timeline pairs the seek bar with plain time labels, and Port Light marks preparation and buffering. **M** toggles mute, **P** toggles Picture in Picture when available, **S** skips the active marker, **Escape** exits full screen before closing, and double-clicking the video toggles full screen in solo playback. Minimizing solo playback keeps it in a compact in-window mini-player while the library stays usable.
-- Downloads with optional HDR or 10-bit preservation for eligible HEVC or AV1 copies, device-side saved copies, cancel, retry and delete, account-scoped local storage, offline playback with per-copy resume and sign-out cleanup with retry. Shared API failures and failed macOS download rows show localized guidance instead of raw server diagnostics.
+- Downloads with optional HDR or 10-bit preservation for eligible HEVC or AV1 copies, device-side saved copies, cancel, retry and delete, account-scoped local storage and offline playback with per-copy resume retained across sign-out. Shared API failures and failed macOS download rows show localized guidance instead of raw server diagnostics.
 - Collections and smart playlists with recursive rule editing, multi-key sorts and debounced match counts; watch parties with discovery, lobby, ready gate, synchronized live playback, chat, reactions and shared subtitle burn-in.
 - First-run welcome tour, Help tour replay, native Settings window, registry-driven Preferences, server themes, six locales with RTL layouts and Easy Reading.
 

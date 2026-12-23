@@ -197,7 +197,7 @@ struct MacAccountView: View {
             titleVisibility: .visible
         ) {
             Button(strings.account.signOutConfirmAction, role: .destructive) {
-                guard signOutConfirmation.confirm(), store.isCurrent(session.client) else { return }
+                guard signOutConfirmation.confirm(for: session.client) else { return }
                 MacAccountActions.signOut(store: store, client: session.client)
             }
             Button(strings.collections.cancel, role: .cancel) {
@@ -373,7 +373,7 @@ struct MacAccountView: View {
 
     private var signOutButton: some View {
         Button(role: .destructive) {
-            signOutConfirmation.request()
+            signOutConfirmation.request(for: session.client)
         } label: {
             HStack(spacing: MarinerSpacing.sm) {
                 Image(systemName: "rectangle.portrait.and.arrow.right")

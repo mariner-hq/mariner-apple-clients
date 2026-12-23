@@ -101,6 +101,34 @@ struct DynamicTypeRenderingTests {
         #expect(largestEasy.hasVisibleContent)
     }
 
+    @Test("original actions and active export grow for accessibility text in both directions",
+          arguments: [AppLocale.en, .ar])
+    func originalActionSizing(locale: AppLocale) {
+        RenderHarness.withLocale(locale) {
+            for exporting in [false, true] {
+                let section = DownloadOriginalSectionView(
+                    storedItem: nil, savedItem: nil, savedURL: nil,
+                    transfer: nil, playbackValidation: .notChecked,
+                    isStagingExport: exporting,
+                    exportTransfer: exporting
+                        ? DownloadLocalTransfer(phase: .saving, receivedBytes: 512, expectedBytes: 1024)
+                        : nil,
+                    exportErrorMessage: nil, title: "Interstellar",
+                    onSave: {}, onCancelSave: { _ in }, onExport: {}, onCancelExport: {},
+                    onViewDownloads: {}, onClose: {}
+                )
+                let view = RenderHarness.localized(section, locale: locale)
+                    .modifier(EasyReadingModifier(enabled: true))
+                for width: CGFloat in [300, 540] {
+                    let normal = RenderHarness.fittedHeight(view.dynamicTypeSize(.large), width: width)
+                    let large = RenderHarness.fittedHeight(view.dynamicTypeSize(.accessibility3), width: width)
+                    #expect(normal >= 88)
+                    #expect(large > normal)
+                }
+            }
+        }
+    }
+
     @Test("large Dynamic Type layouts render without clipping or crashing")
     func largeDynamicTypeLayoutsRender() throws {
         let session = SessionStore(persistence: InMemorySessionPersistence())

@@ -315,6 +315,116 @@ private struct HomeTestTimeout: Error, CustomStringConvertible {
 
 // MARK: - Route policy
 
+@Suite("Downloads list refresh", .serialized, .timeLimit(.minutes(1)))
+@MainActor
+struct DownloadsListRefreshTests {
+    private func scrollView(in view: UIView) -> UIScrollView? {
+        if let scroll = view as? UIScrollView { return scroll }
+        for child in view.subviews {
+            if let scroll = scrollView(in: child) { return scroll }
+        }
+        return nil
+    }
+
+    @Test("In-flight refresh leaves the populated list and its scroll anchor alone",
+          arguments: [390, 1024], [AppLocale.en, .ar])
+    func stableRefresh(width: Int, locale: AppLocale) async throws {
+        let rows = (1...12).map { index in
+            """
+            {"id":"d\(index)","user_id":"u1","media_item_id":"m\(index)","title":"Film \(index)",
+             "status":"preparing","tier_name":"720p","container":"mp4","video_codec":"h264",
+             "audio_codec":"aac","estimated_bytes":1048576,"created_at":1700000000,
+             "progress":{"done":20,"unit":"percent","percent":20}}
+            """
+        }
+        let listing = "[\(rows.joined(separator: ","))]"
+        let stub = HomeTestStubSession { _ in .init(json: listing) }
+        defer { await stub.invalidate() }
+        let fixture = try HomeTestSessionFixture(stub: stub)
+        defer { fixture.tearDown() }
+        let client = fixture.session.client
+        let store = DownloadsStore(
+            directory: fixture.downloads.directory, userID: "u1", automaticallySavesReadyCopies: false
+        )
+        defer { store.invalidate() }
+        let size = CGSize(width: width, height: 844)
+        let host = HostedRenderHost(
+            root: HostedRenderHarness.prepared(
+                DownloadsView(client: client)
+                    .miniPlayerInset(
+                        presentation: .minimized, model: fixture.player.model,
+                        onExpand: {}, onClose: {}
+                    )
+                    .environment(fixture.store)
+                    .environment(store)
+                    .environment(\.horizontalSizeClass, width < 600 ? .compact : .regular),
+                locale: locale, easyReading: locale == .ar,
+                typeSize: locale == .ar ? .accessibility3 : .large
+            ).frame(width: size.width, height: size.height),
+            size: size
+        )
+        defer { host.tearDown() }
+        try await homeTestWaitUntil { store.items.count == rows.count && !store.isLoading }
+        try await host.settle()
+        let scroll = try #require(scrollView(in: host.controller.view))
+        try #require(scroll.contentSize.height > scroll.bounds.height + 350)
+
+        for offset in [0, 320] {
+            scroll.setContentOffset(CGPoint(x: 0, y: offset), animated: false)
+            try await host.settle()
+            let anchor = scroll.contentOffset
+            let height = scroll.contentSize.height
+            let bottom = scroll.adjustedContentInset.bottom
+            #expect(bottom > 0)
+            let indicators = host.activityIndicatorCount()
+            let gate = HomeTestBlockingGate()
+            defer { gate.release() }
+            stub.setHandler { _ in
+                gate.wait()
+                return .init(json: listing)
+            }
+            let refresh = Task { await store.refreshIfActive(client: client) }
+            try await homeTestWaitUntil { store.isRefreshing }
+            try await host.settle()
+            #expect(host.activityIndicatorCount() == indicators)
+            #expect(scroll.contentSize.height == height)
+            #expect(scroll.contentOffset == anchor)
+            gate.release()
+            await refresh.value
+            try await host.settle()
+            #expect(scroll.contentSize.height == height)
+            #expect(scroll.contentOffset == anchor)
+
+            stub.setHandler { _ in
+                .init(status: 404, json: #"{"code":"not_found","message":"gone"}"#)
+            }
+            for _ in 0..<2 {
+                await store.refreshIfActive(client: client)
+                try await host.settle()
+                #expect(store.errorMessage != nil)
+                #expect(scroll.adjustedContentInset.bottom > bottom)
+                #expect(scroll.contentSize.height == height)
+                #expect(scroll.contentOffset == anchor)
+            }
+            stub.setHandler { _ in .init(json: listing) }
+            await store.refreshIfActive(client: client)
+            try await host.settle()
+            #expect(store.errorMessage == nil)
+            #expect(scroll.adjustedContentInset.bottom == bottom)
+            #expect(scroll.contentSize.height == height)
+            #expect(scroll.contentOffset == anchor)
+        }
+        for status in ["ready", "failed", "cancelled"] {
+            let updated = listing.replacingOccurrences(of: "preparing", with: status)
+            stub.setHandler { _ in .init(json: updated) }
+            await store.refreshIfActive(client: client)
+            try await host.settle()
+            #expect(store.items.first?.status == status)
+            #expect(scroll.contentOffset.y == 320)
+        }
+    }
+}
+
 @Suite("Home offline downloads route")
 @MainActor
 struct HomeOfflineDownloadsRouteTests {

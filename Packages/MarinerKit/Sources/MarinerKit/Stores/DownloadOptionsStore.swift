@@ -18,6 +18,8 @@ public final class DownloadOptionsStore {
     public private(set) var isLoadingTracks = false
     public private(set) var originalFileURL: URL?
     public private(set) var isDownloadingOriginal = false
+    /// Network staging only. A local file copy has no byte progress callback.
+    public private(set) var originalTransfer: DownloadLocalTransfer?
     public private(set) var originalErrorMessage: String?
 
     private var loadState = StoreLoadState()
@@ -113,18 +115,17 @@ public final class DownloadOptionsStore {
         savedFileURL: URL? = nil
     ) {
         let expectedBytes = original.sizeBytes > 0 ? original.sizeBytes : nil
-        beginOriginalStaging { [savedFileURL] in
-            if let savedFileURL {
-                return try await Self.stageSavedCopy(
-                    at: savedFileURL,
-                    filename: original.filename,
-                    expectedBytes: expectedBytes
-                )
-            }
-            return try await Self.stageOriginal(
+        if let savedFileURL {
+            prepareExport(from: savedFileURL, filename: original.filename, expectedBytes: expectedBytes)
+            return
+        }
+        let transfer = DownloadLocalTransfer(phase: .saving, expectedBytes: expectedBytes.map(Int64.init))
+        beginOriginalStaging(transfer: transfer) { progress in
+            try await client.stageOriginalDownload(
                 itemId: itemId,
-                original: original,
-                client: client
+                filename: original.filename,
+                expectedBytes: expectedBytes,
+                progress: progress
             )
         }
     }
@@ -137,7 +138,7 @@ public final class DownloadOptionsStore {
         filename: String,
         expectedBytes: Int? = nil
     ) {
-        beginOriginalStaging {
+        beginOriginalStaging { _ in
             try await Self.stageSavedCopy(
                 at: fileURL,
                 filename: filename,
@@ -151,7 +152,8 @@ public final class DownloadOptionsStore {
     }
 
     private func beginOriginalStaging(
-        _ operation: @escaping @Sendable () async throws -> URL
+        transfer: DownloadLocalTransfer? = nil,
+        _ operation: @escaping @Sendable (@escaping @Sendable (Int64, Int64?) -> Void) async throws -> URL
     ) {
         guard !isDownloadingOriginal else { return }
         if let previous = originalFileURL {
@@ -159,13 +161,34 @@ public final class DownloadOptionsStore {
             originalFileURL = nil
         }
         originalErrorMessage = nil
+        originalTransfer = transfer
         isDownloadingOriginal = true
         let token = UUID()
         originalToken = token
         originalTask?.cancel()
+        let progress: @Sendable (Int64, Int64?) -> Void = { [weak self] received, expected in
+            Task { @MainActor in
+                guard let self, self.originalToken == token,
+                      let previous = self.originalTransfer,
+                      received > previous.receivedBytes else { return }
+                self.originalTransfer = DownloadLocalTransfer(
+                    phase: .saving,
+                    receivedBytes: received,
+                    expectedBytes: expected ?? previous.expectedBytes
+                )
+            }
+        }
         originalTask = Task { [weak self] in
+            defer {
+                if let self, self.originalToken == token {
+                    self.originalToken = nil
+                    self.originalTransfer = nil
+                    self.isDownloadingOriginal = false
+                    self.originalTask = nil
+                }
+            }
             do {
-                let url = try await operation()
+                let url = try await operation(progress)
                 guard !Task.isCancelled,
                       let self,
                       self.originalToken == token
@@ -174,12 +197,8 @@ public final class DownloadOptionsStore {
                     return
                 }
                 self.originalFileURL = url
-                self.isDownloadingOriginal = false
-                self.originalTask = nil
             } catch {
                 guard let self, self.originalToken == token else { return }
-                self.isDownloadingOriginal = false
-                self.originalTask = nil
                 guard !Task.isCancelled, !(error is CancellationError) else { return }
                 if let failure = error as? MarinerError {
                     if failure.isUnauthorized {
@@ -189,10 +208,17 @@ public final class DownloadOptionsStore {
                 } else if let failure = error as? DownloadTransferError {
                     self.originalErrorMessage = failure.localizedDescription
                 } else {
-                    self.originalErrorMessage = AppLanguage.strings.downloads.originalFailed
+                    self.originalErrorMessage = AppLanguage.strings.downloads.transferFailed
                 }
             }
         }
+    }
+
+    /// A delayed activity completion must not discard a newer export.
+    public func finishSharing(_ url: URL, failed: Bool = false) {
+        guard originalFileURL == url else { return }
+        discardOriginal()
+        if failed { originalErrorMessage = AppLanguage.strings.downloads.shareFailed }
     }
 
     /// Cancels an in-flight original transfer and removes any staged file.
@@ -200,24 +226,13 @@ public final class DownloadOptionsStore {
         originalToken = nil
         originalTask?.cancel()
         originalTask = nil
+        originalTransfer = nil
         isDownloadingOriginal = false
         originalErrorMessage = nil
         if let originalFileURL {
             Self.removeStaged(originalFileURL)
         }
         originalFileURL = nil
-    }
-
-    private nonisolated static func stageOriginal(
-        itemId: String,
-        original: DownloadOriginal,
-        client: MarinerClient
-    ) async throws -> URL {
-        try await client.stageOriginalDownload(
-            itemId: itemId,
-            filename: original.filename,
-            expectedBytes: original.sizeBytes > 0 ? original.sizeBytes : nil
-        )
     }
 
     private nonisolated static func stageSavedCopy(

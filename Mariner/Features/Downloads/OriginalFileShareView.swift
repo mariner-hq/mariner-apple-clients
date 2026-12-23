@@ -5,19 +5,20 @@ import UIKit
 /// only the staged temporary copy when the sheet completes or dismisses.
 struct OriginalFileShareView: UIViewControllerRepresentable {
     let fileURL: URL
+    var onFailure: (() -> Void)? = nil
     let onDismiss: () -> Void
-
-    func makeCoordinator() -> Coordinator {
-        Coordinator(onDismiss: onDismiss)
-    }
 
     func makeUIViewController(context: Context) -> UIActivityViewController {
         let controller = UIActivityViewController(
             activityItems: [fileURL],
             applicationActivities: nil
         )
-        controller.completionWithItemsHandler = { _, _, _, _ in
-            context.coordinator.onDismiss()
+        controller.completionWithItemsHandler = { _, _, _, error in
+            if error != nil, let onFailure {
+                onFailure()
+            } else {
+                onDismiss()
+            }
         }
         return controller
     }
@@ -25,15 +26,5 @@ struct OriginalFileShareView: UIViewControllerRepresentable {
     func updateUIViewController(
         _ controller: UIActivityViewController,
         context: Context
-    ) {
-        context.coordinator.onDismiss = onDismiss
-    }
-
-    final class Coordinator {
-        var onDismiss: () -> Void
-
-        init(onDismiss: @escaping () -> Void) {
-            self.onDismiss = onDismiss
-        }
-    }
+    ) {}
 }

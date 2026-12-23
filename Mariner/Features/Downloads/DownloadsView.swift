@@ -48,7 +48,7 @@ struct DownloadsView: View {
     private var topError: String? {
         guard let error = store.errorMessage else { return nil }
         let localMessages = Set(store.localTransfers.values.compactMap(\.message))
-        return localMessages.contains(error) ? nil : error
+        return localMessages.contains(error) ? store.listingErrorMessage : error
     }
 
     var body: some View {
@@ -62,6 +62,16 @@ struct DownloadsView: View {
         .scrollIndicators(.hidden)
         .refreshable {
             await store.refreshIfActive(client: client)
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if !store.items.isEmpty, let error = topError {
+                MarinerInlineErrorView(message: error) {
+                    Task { await store.refreshIfActive(client: client) }
+                }
+                .padding(.horizontal, layout.density.screenMargin)
+                .marinerContentWidth()
+                .background(MarinerPalette.background)
+            }
         }
         .marinerScreenBackground()
         .marinerDetailChrome(title: strings.downloads.title)
@@ -142,7 +152,7 @@ struct DownloadsView: View {
 
     @ViewBuilder
     private var content: some View {
-        if store.isLoading && store.items.isEmpty {
+        if store.items.isEmpty && store.isLoading {
             LoadingStateView(label: strings.common.loading)
         } else if let error = topError, store.items.isEmpty {
             MarinerMessageView(
@@ -158,30 +168,12 @@ struct DownloadsView: View {
             )
         } else {
             VStack(alignment: .leading, spacing: layout.density.rowSpacing) {
-                header
-                if let error = topError {
-                    MarinerInlineErrorView(message: error) {
-                        Task { await store.refreshIfActive(client: client) }
-                    }
-                }
+                Text(strings.downloadSummary(saved: savedCount, total: store.items.count))
+                    .font(MarinerTypography.subheadline)
+                    .foregroundStyle(MarinerPalette.textMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
                 downloadsGrid
-            }
-        }
-    }
-
-    private var header: some View {
-        HStack(alignment: .firstTextBaseline, spacing: MarinerSpacing.sm) {
-            Text(strings.downloadSummary(saved: savedCount, total: store.items.count))
-                .font(MarinerTypography.subheadline)
-                .foregroundStyle(MarinerPalette.textMuted)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityAddTraits(.isHeader)
-            Spacer(minLength: 0)
-            if store.isLoading || store.isRefreshing {
-                ProgressView()
-                    .controlSize(.small)
-                    .tint(MarinerPalette.accent)
-                    .accessibilityLabel(strings.common.loading)
             }
         }
     }

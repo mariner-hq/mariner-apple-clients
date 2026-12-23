@@ -787,12 +787,7 @@ private func macPartyAXCollectStrings(
     }
 }
 
-private func macPartyAXFind(
-    _ element: AXUIElement,
-    label: String,
-    depth: Int = 0
-) -> AXUIElement? {
-    guard depth < 18 else { return nil }
+private func macPartyAXMatchesLabel(_ element: AXUIElement, label: String) -> Bool {
     let attributes = [
         kAXTitleAttribute,
         kAXDescriptionAttribute,
@@ -802,8 +797,20 @@ private func macPartyAXFind(
         if let text = macPartyAXAttribute(element, attribute) as? String,
            text.trimmingCharacters(in: .whitespacesAndNewlines) == label
         {
-            return element
+            return true
         }
+    }
+    return false
+}
+
+private func macPartyAXFind(
+    _ element: AXUIElement,
+    label: String,
+    depth: Int = 0
+) -> AXUIElement? {
+    guard depth < 18 else { return nil }
+    if macPartyAXMatchesLabel(element, label: label) {
+        return element
     }
     if let children = macPartyAXAttribute(element, kAXChildrenAttribute) as? [AXUIElement] {
         for child in children {
@@ -813,6 +820,57 @@ private func macPartyAXFind(
         }
     }
     return nil
+}
+
+private func macPartyAXDialogs(in element: AXUIElement, depth: Int = 0) -> [AXUIElement] {
+    guard depth < 18 else { return [] }
+    let role = macPartyAXAttribute(element, kAXRoleAttribute) as? String
+    let subrole = macPartyAXAttribute(element, kAXSubroleAttribute) as? String
+    if role == kAXSheetRole || subrole == kAXDialogSubrole || subrole == kAXSystemDialogSubrole {
+        return [element]
+    }
+    guard let children = macPartyAXAttribute(element, kAXChildrenAttribute) as? [AXUIElement] else {
+        return []
+    }
+    return children.flatMap { macPartyAXDialogs(in: $0, depth: depth + 1) }
+}
+
+private func macPartyAXButtons(
+    in element: AXUIElement,
+    matching label: String,
+    depth: Int = 0
+) -> [AXUIElement] {
+    guard depth < 18 else { return [] }
+    var matches: [AXUIElement] = []
+    let role = macPartyAXAttribute(element, kAXRoleAttribute) as? String
+    if role == kAXButtonRole, macPartyAXMatchesLabel(element, label: label) {
+        matches.append(element)
+    }
+    if let children = macPartyAXAttribute(element, kAXChildrenAttribute) as? [AXUIElement] {
+        for child in children {
+            matches.append(contentsOf: macPartyAXButtons(in: child, matching: label, depth: depth + 1))
+        }
+    }
+    return matches
+}
+
+private func macPartyAXFrame(_ element: AXUIElement) -> CGRect? {
+    guard let position = macPartyAXAttribute(element, kAXPositionAttribute),
+          let size = macPartyAXAttribute(element, kAXSizeAttribute)
+    else { return nil }
+    var point = CGPoint.zero
+    var dimensions = CGSize.zero
+    guard AXValueGetValue(position as! AXValue, .cgPoint, &point),
+          AXValueGetValue(size as! AXValue, .cgSize, &dimensions)
+    else { return nil }
+    return CGRect(origin: point, size: dimensions)
+}
+
+private func macPartyAXIsEnabledAndVisible(_ element: AXUIElement) -> Bool {
+    guard macPartyAXAttribute(element, kAXEnabledAttribute) as? Bool == true,
+          let frame = macPartyAXFrame(element)
+    else { return false }
+    return frame.width > 0 && frame.height > 0
 }
 
 private func macPartyAXFindIdentifier(
@@ -1000,6 +1058,36 @@ final class MacPartyHost<Content: View> {
             macPartyAXCollectStrings(root, into: &strings)
         }
         return MacPartyAXSnapshot(strings: strings)
+    }
+
+    /// The presenting Account button and its confirmation share the same label.
+    /// macOS exposes the confirmation sheet inside the presenting window tree
+    /// rather than at the top level, so scope the match to the current dialog
+    /// and require exactly one enabled, visible confirmation button.
+    func pressInConfirmation(label: String) -> Bool {
+        var dialogs: [AXUIElement] = []
+        for root in applicationRoots() {
+            for dialog in macPartyAXDialogs(in: root)
+            where !dialogs.contains(where: { CFEqual($0, dialog) }) {
+                dialogs.append(dialog)
+            }
+        }
+        guard !dialogs.isEmpty else { return false }
+        let focused = dialogs.filter {
+            macPartyAXAttribute($0, kAXFocusedAttribute) as? Bool == true
+        }
+        let current: AXUIElement
+        if focused.count == 1 {
+            current = focused[0]
+        } else if dialogs.count == 1 {
+            current = dialogs[0]
+        } else {
+            return false
+        }
+        let candidates = macPartyAXButtons(in: current, matching: label)
+            .filter(macPartyAXIsEnabledAndVisible)
+        guard candidates.count == 1 else { return false }
+        return AXUIElementPerformAction(candidates[0], kAXPressAction as CFString) == .success
     }
 
     func pressInApplication(label: String) -> Bool {

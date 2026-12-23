@@ -51,7 +51,7 @@ struct SessionIsolationTests {
         #expect(persistence.load() == nil)
     }
 
-    @Test("Replacement and expiry preserve media; logout fences rapid re-login")
+    @Test("Replacement, expiry and explicit sign-out preserve account media")
     func offlineLifetimes() async throws {
         let root = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let defaults = try #require(UserDefaults(suiteName: root.lastPathComponent))
@@ -67,6 +67,11 @@ struct SessionIsolationTests {
         func login() async throws -> DownloadsStore {
             try await store.signIn(serverAddress: "server.test", username: "viewer", password: "pass")
             return try #require(store.downloads)
+        }
+        func pendingRemovalKeys() -> [String] {
+            defaults.dictionaryRepresentation().keys.filter {
+                $0.hasPrefix("mariner.pendingOfflineRemoval.")
+            }
         }
         let first = try await login()
         let folder = first.directory.appendingPathComponent("movie")
@@ -84,59 +89,20 @@ struct SessionIsolationTests {
         await third.restoreLocalCopies()
         #expect(third.localURL(for: "movie") != nil)
         store.signOut()
+        #expect(store.currentSession == nil)
+        #expect(store.downloads == nil)
         #expect(third.isInvalidated)
         #expect(third.localFiles.isEmpty)
+        #expect(pendingRemovalKeys().isEmpty)
+        #expect(FileManager.default.fileExists(atPath: file.path))
         let fourth = try await login()
         await fourth.restoreLocalCopies()
         #expect(fourth.errorMessage == nil)
-        #expect(fourth.localFiles.isEmpty)
-        #expect(!FileManager.default.fileExists(atPath: file.path))
+        #expect(fourth.localURL(for: "movie") != nil)
+        #expect(FileManager.default.fileExists(atPath: file.path))
     }
 
-    @Test("Unverified cleanup is reported and retried manually or before relaunch restore",
-          arguments: [false, true])
-    func removalRecovery(relaunch: Bool) async throws {
-        let root = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        let defaults = try #require(UserDefaults(suiteName: root.lastPathComponent))
-        let stub = StubSession { _ in .init(json: Self.auth) }
-        defer {
-            stub.invalidate()
-            defaults.removePersistentDomain(forName: root.lastPathComponent)
-            try? FileManager.default.removeItem(at: root)
-        }
-        func login() async throws -> SessionStore {
-            let store = SessionStore(persistence: InMemorySessionPersistence(), session: stub.session,
-                                     offline: SessionDownloads(root: root, defaults: defaults))
-            try await store.signIn(serverAddress: "server.test", username: "viewer", password: "pass")
-            return store
-        }
-        let store = try await login()
-        let old = try #require(store.downloads)
-        try Data("blocked".utf8).write(to: root)
-        store.signOut()
-        await store.removalTask?.value
-        #expect(store.offlineRemovalFailed)
-        #expect(old.isInvalidated)
-        try FileManager.default.removeItem(at: root)
-        let folder = old.directory.appendingPathComponent("movie")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let file = folder.appendingPathComponent("copy.mp4")
-        try Data("movie".utf8).write(to: file)
-        if relaunch {
-            let fresh = try await login()
-            let downloads = try #require(fresh.downloads)
-            await downloads.restoreLocalCopies()
-            #expect(downloads.errorMessage == nil)
-            #expect(downloads.localFiles.isEmpty)
-        } else {
-            store.retryOfflineRemoval()
-            await store.removalTask?.value
-            #expect(!store.offlineRemovalFailed)
-        }
-        #expect(!FileManager.default.fileExists(atPath: file.path))
-    }
-
-    @Test("Sign-out removes offline resume data and a retired store cannot recreate it")
+    @Test("Sign-out preserves offline resume data and only explicit removal deletes it")
     func offlineResumeSignOut() async throws {
         let root = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let defaults = try #require(UserDefaults(suiteName: root.lastPathComponent))
@@ -173,14 +139,26 @@ struct SessionIsolationTests {
         await second.restoreLocalCopies()
         #expect(second.localResume(for: "d1", itemID: "movie")?.positionSeconds == 40)
         store.signOut()
-        await store.removalTask?.value
-        #expect(!store.offlineRemovalFailed)
-        #expect(!FileManager.default.fileExists(atPath: resume.path))
-        #expect(!FileManager.default.fileExists(atPath: second.directory.path))
+        #expect(store.currentSession == nil)
+        #expect(store.downloads == nil)
+        #expect(second.isInvalidated)
+        #expect(second.localFiles.isEmpty)
+        #expect(FileManager.default.fileExists(atPath: resume.path))
         #expect(!(await second.saveLocalResume(
             downloadID: "d1", itemID: "movie", position: 60, duration: 100
         )))
-        #expect(!FileManager.default.fileExists(atPath: second.directory.path))
+        #expect(FileManager.default.fileExists(atPath: resume.path))
+        try await store.signIn(serverAddress: "server.test", username: "viewer", password: "pass")
+        let third = try #require(store.downloads)
+        await third.restoreLocalCopies()
+        #expect(third.localResume(for: "d1", itemID: "movie")?.positionSeconds == 40)
+        #expect(await third.clearLocalCopies().value)
+        #expect(!FileManager.default.fileExists(atPath: resume.path))
+        #expect(!FileManager.default.fileExists(atPath: third.directory.path))
+        #expect(!(await third.saveLocalResume(
+            downloadID: "d1", itemID: "movie", position: 60, duration: 100
+        )))
+        #expect(!FileManager.default.fileExists(atPath: third.directory.path))
     }
 
     @Test("Artwork and API requests bypass cached responses; room streams outlive REST deadlines")

@@ -37,7 +37,7 @@ Local UI journey selection is validated before any simulator or process starts:
 `MARINER_UI_TESTS=<method>,<method>` selects a comma-separated group in order.
 Empty selectors or entries, unknown names, duplicates, and using both variables
 are rejected. Every selection still builds once and requires the exact live
-Xcode enumeration of all 24 journeys; each selected journey runs once with
+Xcode enumeration of all 25 journeys; each selected journey runs once with
 exact output validation, only the selected journeys' fixture accounts and
 postconditions are accepted, unselected accounts are rejected, and playback
 assets are generated only for selected journeys that need them. `--all`,
@@ -134,6 +134,18 @@ reviewed, not machine-enforced.
   `NetworkFeatureStoreTests.swift`, `NetworkSessionStoreTests.swift` and
   `StubSessionTests.swift`.
 - Suites today:
+  - The download options journey dismisses a temporary share before saving
+    offline, then shares the saved original without fetching it again.
+  - `SessionOfflineRetentionTests` covers sign-out and same-account restore,
+    isolation and legacy deletion intents. `SessionSignOutOrderingTests` uses
+    a controlled deadline to verify logout ordering without wall-clock races.
+  - `DownloadsListRefreshTests` measures populated list movement during
+    polling and error recovery at phone and tablet widths.
+  - `OnboardingOfflineTests` and `OnboardingShellParityTests` cover unavailable
+    preferences, viewer replacement, deferred saves, Skip and Escape.
+  - `LibraryOpenFlowTests` checks first-page requests for a 1,250-title
+    library, warm re-entry, slow responses, cancelled waiters, failures,
+    authorization expiry and superseding sort and filter changes.
   - `PlayerSessionLifecycleTests` and `MacPartyPolicyTests` check solo-to-live
     playback handoff, stale work and cleanup. The iOS tests also exercise
     same-room replacement and stale viewer tokens.
@@ -231,7 +243,7 @@ reviewed, not machine-enforced.
   - `ContractTests` -- checked-in OpenAPI manifest and DTO fixtures including 0.4.3 summary cards, `episode_count`, genre keys, additive `TechnicalInfo.audio_tracks`/`AudioTrack` and unread optional `LibraryResponse.language`; `PerformanceTests` -- deterministic benchmark-style bounds and store state helpers.
   - `CollectionsAndActivityTests` -- collection summaries with membership probe and activity feed decoding.
   - `CollectionTargetTests` -- item/show collection targets and snake_case request encoding.
-  - `DownloadsTests` -- download records/progress, options tiers/codecs/original, recommendation rules against verified technical summaries, burnable/servable subtitle choice labels, manager waiting/format/size/expiry metadata, safe temporary filenames, authenticated original-file staging with validation and cleanup, dialog store supplemental loading and cancellation, download manager refresh-error preservation and active polling stop, offline folder mapping, account-isolated per-download resume persistence, thresholds, protected atomic replacement, malformed entry ignoring, copy deletion with resume-destination validation and stale delete/resave generation fencing, purge/sign-out rejection and interrupted replacement recovery.
+  - `DownloadsTests` -- download records/progress, options tiers/codecs/original, recommendation rules against verified technical summaries, burnable/servable subtitle choice labels, manager waiting/format/size/expiry metadata, safe temporary filenames, authenticated original-file staging with validation and cleanup, dialog store supplemental loading and cancellation, download manager refresh-error preservation and active polling stop, offline folder mapping, account-isolated per-download resume persistence, thresholds, protected atomic replacement, malformed entry ignoring, copy deletion with resume-destination validation and stale delete/resave generation fencing, rejection of late writes after sign-out and interrupted replacement recovery.
   - `DownloadPlaybackExportTests` -- shared `OfflineMediaProbe` valid synthetic WAV, unsupported MKV, corrupt, empty, missing, directory and non-local classification, cancellation-before-await and typed error classification; off-main on-demand playability validation with duplicate-probe coalescing, Observation updates, transient retry, invalidation cancellation and delete/resave generation fencing; row state requiring a playable verdict; unsupported original retention with localized export and playable-copy guidance in six locales; valid original relaunch validation; saved-copy export staging with zero extra network requests, temp cleanup and published-file preservation; export cancellation cleanup and local staging validation.
   - `DownloadStagingCleanupTests` -- failed local and network staging removes only owned UUID folders, pre-cancelled and invalid local exports preserve sources, replacement exports delete only the previous temporary copy, duplicate staging requests are ignored, unauthorized staging expires the dialog without leftovers, and prepared-copy replacement preserves an existing destination while removing part files on failure.
   - `BrowseFilterTests` -- all 13 sort fields and both directions, compound token normalization and request encoding, every filter value type and clause matrix validation, AND/OR groups, server depth/width/list/range limits, persisted JSON decoding and unknown-rule preservation, clause removal, deterministic filter and sort drafts with validation/reset/applied count, six-locale labels, and `PeopleSearchStore` debounce, stale-result fencing and auth mapping.
@@ -296,7 +308,7 @@ local two-journey group with
 Single and grouped selection verify only the accounts exercised by the
 selected journeys, including journeys that switch or compare accounts, and
 reject any touched unselected account. Full `--all` and CI reject these
-selectors so release evidence always covers all 24 journeys. The fixture
+selectors so release evidence always covers all 25 journeys. The fixture
 independently verifies the ordered authentication events, injected failure and
 retry requests, Activity page requests, device-credential mismatches, exact
 password-change and follow-up session probe requests, and theme boot, catalog
@@ -308,7 +320,9 @@ Account, then relaunches in Arabic. Only authenticated `/auth/me` returns the
 refreshed display name. The test checks selected tab persistence, reversed tab
 positions, empty Home before restore, populated Home and movie actions after
 restore, Arabic Home, sign-out and a final cold launch. Theme boot uses the
-app's embedded fallback and the fixture profile has completed onboarding.
+app's embedded fallback. The viewer fixture also exercises offline launch,
+Downloads access, manual replay and failed and delayed tour writes. Skip
+must dismiss without starting a second write.
 `testErrorRecovery` rejects a wrong password while keeping the nonsecret
 server and username input, recovers with the right password, then injects one
 recoverable authenticated movie-detail failure (`422`) after restore and
@@ -343,10 +357,11 @@ refresh, relaunches, and asserts the profile override selection and light
 theme remain. Both theme accounts have exact ordered boot, catalog and
 selection request assertions.
 
-The suite contains 24 independent journeys. All 24 pass together on iPhone;
-focused checks also passed on iPad Air 11-inch (M4) (session, accessibility
-light/RTL and landscape rotation) and iPhone SE (3rd generation) (session).
-The added journey accounts and exact fixture contracts are:
+The suite contains 25 independent journeys. The original 24 pass together on
+iPhone; the library cover slow-response journey is prepared for its first
+simulator run. Focused checks also passed on iPad Air 11-inch (M4) (session,
+accessibility light/RTL and landscape rotation) and iPhone SE (3rd generation)
+(session). The added journey accounts and exact fixture contracts are:
 
 - `discovery` -- `testFavoritesGenresAndPeopleDirectory`: favorites sort,
   genre artwork/card, genre browse, and people multi-role filters, sort and
@@ -398,6 +413,15 @@ The added journey accounts and exact fixture contracts are:
   populated Preferences capture waits for the registry rows before auditing.
 - `searcher` -- `testSearchFailureAndRetry`: injected search `422`, inline
   error, Try again and recovered show result.
+- `library` -- `testLibraryCoverOpensImmediatelyUnderSlowResponse`: restored
+  account opens a 1,250-title Cinema library (first page 40 unique titles,
+  total 1250, `next_cursor` page continuation), performs one coordinate tap on
+  a non-text area of the Cinema cover while the fixture holds the default
+  `added_desc` library browse response until disconnect or timeout, asserts the
+  pushed Cinema loading destination appears within 4 seconds, records the
+  monotonic tap-through-XCTest-wait elapsed time, and asserts one back clears
+  it. The fixture verifies exactly one `films` library browse request with the
+  production default sort and limit 40, plus no item requests.
 - `partier` -- `testPartyLobbyJoinLivePresenceAndEndedStates`: Home live
   room spotlight, live lobby presence, live join confirmation with injected
   room-full `422`, accepted join, membership retained across a detail poll,
@@ -413,10 +437,17 @@ The added journey accounts and exact fixture contracts are:
   chapters/current-chapter selection, pause/seek persistence, close-player
   seek save and authenticated HLS resource/reader release checks.
 
+The library journey's monotonic timing includes tap delivery, XCTest idle
+waiting and one-second element polling, so it is an upper bound on tap-to-loading
+acknowledgement, not true display latency. Measure first usable rows separately
+on device with signposts or visible-frame capture around the tap handler,
+navigation appearance, `BrowseStore` row publication and first visible row
+layout; keep server preparation and device rendering reported apart.
+
 Every new journey signs in through the form, restores its isolated account
 by relaunch where applicable, signs out through Account and relaunches to
 check the signed-out state and preserved server address. `verify()` validates
-exactly the accounts owned by the selected journeys (all 26 in `--all` full
+exactly the accounts owned by the selected journeys (all 27 in `--all` full
 runs), including exact session lifetimes, auth/theme/activity requests,
 credential isolation and each selected account's server-side mutation, read
 and failure contracts; it rejects missing selected accounts and any touched
@@ -427,7 +458,7 @@ The journeys save named XCTest screenshot attachments: Sign in, Home, Movie,
 Libraries, More, Search, Show, Season, Account, Arabic Home, Sign In Error,
 Recovery Signed In, Title Error, Title Recovered, Sign In Landscape, Sign In
 Portrait Restored, Libraries Populated, Movie Before Rotation, Movie Landscape,
-Movie Portrait Restored, Libraries Restored, Activity Loaded, Activity
+Movie Portrait Restored, Libraries Restored, Library Loading, Activity Loaded, Activity
 Pagination Error, Activity Pagination Recovered, Direct Player Paused, Direct
 Player Landscape, Player Preparation Failed, Adaptive Player Paused, Adaptive
 Player Landscape, Password Rejected, Password

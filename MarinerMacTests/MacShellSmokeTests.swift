@@ -1418,9 +1418,7 @@ struct MacShellSmokeTests {
         macSmokeAssertRendered(homeBitmap, size: desktop)
         #expect(homeBitmap.png != loginBitmap.png)
 
-        // Expiry exercises the authenticated-to-login root transition without
-        // SessionStore.signOut's offline-copy purge, which writes defaults and
-        // downloads state that hosted smoke tests must not touch.
+        // Expiry returns to login with a notice and makes no logout request.
         let client = try #require(model.session.currentSession?.client)
         model.session.handleUnauthorized(for: client)
         #expect(model.session.currentSession == nil)

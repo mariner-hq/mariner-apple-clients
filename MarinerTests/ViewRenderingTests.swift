@@ -561,7 +561,9 @@ struct ResponsiveAuthRenderingTests {
         isSaving: Bool = false,
         saveFailed: Bool = false
     ) -> some View {
-        WelcomeTourContent(onFinish: {}, isSaving: isSaving, saveFailed: saveFailed)
+        var progress = WelcomeTourProgress()
+        for _ in 1..<progress.stepCount { progress.next() }
+        return WelcomeTourContent(onFinish: {}, isSaving: isSaving, saveFailed: saveFailed, progress: progress)
             .environment(\.marinerViewportSize, size)
             .background(MarinerPalette.background)
     }
@@ -704,7 +706,7 @@ struct ResponsiveAuthRenderingTests {
     func tourSaveFailureStates() throws {
         let size = CGSize(width: 390, height: 844)
         let ordinary = try #require(
-            RenderHarness.renderLocalized(tour(size: size), locale: .en, width: size.width, height: size.height)
+            RenderHarness.renderLocalized(tourState(size: size), locale: .en, width: size.width, height: size.height)
         )
         let saving = try #require(
             RenderHarness.renderLocalized(
@@ -728,6 +730,15 @@ struct ResponsiveAuthRenderingTests {
         #expect(failed.sha256 != ordinary.sha256)
 
         for locale in AppLocale.allCases {
+            let pending = try #require(
+                RenderHarness.renderLocalized(
+                    tourState(size: size, isSaving: true).dynamicTypeSize(.accessibility3),
+                    locale: locale,
+                    width: size.width,
+                    height: size.height
+                )
+            )
+            #expect(pending.hasVisibleContent, "\(locale.rawValue)")
             let snapshot = try #require(
                 RenderHarness.renderLocalized(
                     tourState(size: size, saveFailed: true),
@@ -819,12 +830,12 @@ struct AccountSignOutConfirmationTests {
         #expect(!repeatedConfirm)
     }
 
-    @Test("sign-out copy explains local download removal on this device in six locales")
+    @Test("sign-out keeps downloads on this device for the same account and server")
     func localizedSignOutCopy() {
         let english = AppStrings.forLocale(.en)
-        #expect(english.account.signOutConfirmDeviceMessage.contains("device"))
-        #expect(!english.account.signOutConfirmDeviceMessage.contains("Mac"))
-        #expect(english.account.signOutConfirmMessage.contains("Mac"))
+        let message = english.account.signOutConfirmDeviceMessage
+        #expect(message.contains("Saved downloads stay on this device"))
+        #expect(message.contains("only when you sign in with the same account on this server"))
         for locale in AppLocale.allCases {
             let strings = AppStrings.forLocale(locale)
             #expect(
@@ -832,16 +843,8 @@ struct AccountSignOutConfirmationTests {
                     .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                 "\(locale.rawValue)"
             )
-            #expect(
-                !strings.account.signOutConfirmDeviceMessage
-                    .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                "\(locale.rawValue)"
-            )
-            #expect(
-                !strings.account.signOutConfirmAction
-                    .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                "\(locale.rawValue)"
-            )
+            #expect(!strings.account.signOutConfirmDeviceMessage.contains("Mac"))
+            #expect(strings.account.signOutConfirmAction == strings.account.signOut)
             #expect(
                 !strings.collections.cancel
                     .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,

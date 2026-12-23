@@ -179,14 +179,6 @@ struct MacRootView: View {
         switch session.state {
         case .signedOut:
             MacLoginView()
-                .overlay(alignment: .bottom) {
-                    if session.offlineRemovalFailed {
-                        MacOfflineRemovalRetry {
-                            session.retryOfflineRemoval()
-                        }
-                        .padding(MarinerSpacing.md)
-                    }
-                }
         case let .signedIn(active):
             signedInShell(active)
         }
@@ -213,37 +205,5 @@ struct MacRootView: View {
             .environment(\.macPlay, play)
             .environment(\.macPlayOffline, playOffline)
             .environment(\.macPlayerPresented, route.isFullPresentation)
-    }
-}
-
-/// Retry affordance shown on sign-in when a local sign-out could not remove
-/// all offline copies. Mirrors the iOS root's safe local-first cleanup notice.
-private struct MacOfflineRemovalRetry: View {
-    @MarinerStrings private var strings
-    let action: () -> Void
-    @Environment(\.marinerLayout) private var layout
-
-    private var label: String {
-        "\(strings.more.downloads): \(strings.downloads.retry) (\(strings.downloads.delete))"
-    }
-
-    var body: some View {
-        Button(action: action) {
-            Label(label, systemImage: "exclamationmark.triangle")
-                .font(MarinerTypography.captionSemibold)
-                .foregroundStyle(MarinerPalette.warning)
-                .padding(.horizontal, MarinerSpacing.md)
-                .frame(minHeight: max(44, layout.targets.minimumTargetHeight))
-                .background(
-                    RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
-                        .fill(MarinerPalette.surfaceContainerHigh)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: MarinerRadius.medium, style: .continuous)
-                        .stroke(MarinerPalette.warning.opacity(0.45), lineWidth: 1)
-                )
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(label)
     }
 }

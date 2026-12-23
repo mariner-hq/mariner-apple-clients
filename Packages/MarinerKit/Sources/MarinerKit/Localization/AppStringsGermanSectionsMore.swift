@@ -34,10 +34,10 @@ extension AppStrings {
         downloadCopy: "Abspielbare Kopie",
         originalNote: "Die Originaldatei, ohne Umwandlung.",
         originalUnknown: "Quelldatei",
-        saveOriginal: "Originaldatei speichern",
+        saveOriginal: "Offline in Mariner speichern",
         copyNote: "Auf Ihrem Server vorbereitet und dann auf diesem Gerät gespeichert, wenn Sie Auf Gerät speichern wählen.",
         recommended: "Empfohlen",
-        preparingOriginal: "Originaldatei wird vorbereitet...",
+        preparingOriginal: "Temporäre Kopie zum Teilen wird geladen...",
         originalFailed: "Die Originaldatei konnte nicht heruntergeladen werden.",
         viewDownloads: "Downloads anzeigen",
         moreOptions: "Weitere Optionen",
@@ -100,7 +100,16 @@ extension AppStrings {
         originalUnsupportedGuidance: "Exportiere die Originaldatei für eine andere App oder lade stattdessen eine abspielbare Kopie herunter.",
         copyUnsupportedGuidance: "Lösche sie und lade stattdessen eine abspielbare Kopie herunter.",
         playbackCheckFailed: "Es konnte nicht geprüft werden, ob diese Datei auf diesem Gerät abgespielt werden kann.",
-        retryPlaybackCheck: "Erneut prüfen"
+        retryPlaybackCheck: "Erneut prüfen",
+        offlineOriginalNote: "Die Datei bleibt in den Mariner-Downloads auf diesem Gerät. Manche Formate lassen sich offline nicht abspielen.",
+        shareOriginal: "Teilen oder in Dateien sichern",
+        shareDownloadNote: "Mariner lädt eine temporäre Kopie und öffnet das Teilen-Menü. Wählen Sie Dateien oder eine andere App. Die Kopie landet nicht in den Downloads.",
+        checkingExport: "Datei wird vor dem Teilen geprüft...",
+        cancelExport: "Export abbrechen",
+        retryExport: "Export erneut versuchen",
+        exportFailed: "Die Originaldatei konnte nicht exportiert werden.",
+        shareFailed: "Teilen fehlgeschlagen. Wählen Sie erneut ein Ziel.",
+        copyingExport: "Temporäre Kopie der gespeicherten Datei zum Teilen wird erstellt..."
     )
 
     static let germanPreferences = Preferences(
@@ -236,9 +245,9 @@ extension AppStrings {
         viewer: "Zuschauer",
         signOut: "Abmelden",
         signOutConfirmTitle: "Von diesem Konto abmelden?",
-        signOutConfirmMessage: "Dadurch werden die von dieser App verwalteten Downloads dieses Kontos auf diesem Mac entfernt, auch wenn sie noch nicht geladen wurden. Deine Bibliothek auf dem Server und andere Konten sind nicht betroffen.",
-        signOutConfirmDeviceMessage: "Dadurch werden die von dieser App verwalteten Downloads dieses Kontos auf diesem Gerät entfernt, auch wenn sie noch nicht geladen wurden. Deine Bibliothek auf dem Server und andere Konten sind nicht betroffen.",
-        signOutConfirmAction: "Abmelden und Downloads entfernen",
+        signOutConfirmMessage: "Gespeicherte Downloads bleiben auf diesem Mac. Nur wenn du dich mit demselben Konto auf diesem Server anmeldest, kannst du wieder darauf zugreifen.",
+        signOutConfirmDeviceMessage: "Gespeicherte Downloads bleiben auf diesem Gerät. Nur wenn du dich mit demselben Konto auf diesem Server anmeldest, kannst du wieder darauf zugreifen.",
+        signOutConfirmAction: "Abmelden",
         versionFormat: "Mariner für iOS %@",
         appearance: "Darstellung",
         serverDefaultTheme: "Server-Standard",

@@ -100,7 +100,8 @@ extension MarinerClient {
         itemId: String,
         filename: String,
         expectedBytes: Int? = nil,
-        policy: DownloadTransferPolicy = .standard
+        policy: DownloadTransferPolicy = .standard,
+        progress: (@Sendable (Int64, Int64?) -> Void)? = nil
     ) async throws -> URL {
         let manager = FileManager.default
         var folder: URL?
@@ -111,7 +112,8 @@ extension MarinerClient {
                 itemId: itemId,
                 to: staging.destination,
                 expectedBytes: expectedBytes,
-                policy: policy
+                policy: policy,
+                progress: progress
             )
             try Self.validateOriginalFile(at: staging.destination, expectedBytes: expectedBytes)
             return staging.destination

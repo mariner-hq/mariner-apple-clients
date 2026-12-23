@@ -8,6 +8,7 @@ struct WelcomeTourView: View {
     let onFinish: () -> Void
     var isSaving: Bool = false
     var saveFailed: Bool = false
+    var onSkip: (() -> Void)? = nil
 
     var body: some View {
         MarinerViewportContainer {
@@ -15,7 +16,8 @@ struct WelcomeTourView: View {
                 WelcomeTourContent(
                     onFinish: onFinish,
                     isSaving: isSaving,
-                    saveFailed: saveFailed
+                    saveFailed: saveFailed,
+                    onSkip: onSkip
                 )
             }
             .scrollBounceBehavior(.basedOnSize)
@@ -39,9 +41,11 @@ struct WelcomeTourContent: View {
     let onFinish: () -> Void
     var isSaving: Bool = false
     var saveFailed: Bool = false
-    @State private var progress = WelcomeTourProgress()
+    var onSkip: (() -> Void)? = nil
+    @State var progress = WelcomeTourProgress()
     @FocusState private var receivesKeyPresses: Bool
     @Environment(\.layoutDirection) private var direction
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var steps: [WelcomeTourStep] {
         [
@@ -59,7 +63,8 @@ struct WelcomeTourContent: View {
     }
 
     private var primaryTitle: String {
-        progress.isLastStep ? strings.tour.done : strings.tour.next
+        guard progress.isLastStep else { return strings.tour.next }
+        return saveFailed ? strings.common.tryAgain : strings.tour.done
     }
 
     var body: some View {
@@ -78,6 +83,14 @@ struct WelcomeTourContent: View {
         .focusable()
         .focused($receivesKeyPresses)
         .onAppear { receivesKeyPresses = true }
+        .onChange(of: isSaving) { _, saving in
+            if saving {
+                AccessibilityNotification.Announcement(strings.tour.saving).post()
+            } else if saveFailed {
+                AccessibilityNotification.Announcement(strings.tour.saveError).post()
+            }
+        }
+        .accessibilityAction(.escape) { skip() }
         .onKeyPress(.leftArrow) {
             handleKey(.leftArrow)
             return .handled
@@ -146,7 +159,7 @@ struct WelcomeTourContent: View {
             }
             .accessibilityHidden(true)
 
-            if saveFailed {
+            if saveFailed && progress.isLastStep {
                 saveErrorBox
             }
 
@@ -155,23 +168,17 @@ struct WelcomeTourContent: View {
     }
 
     private var saveErrorBox: some View {
-        VStack(alignment: .leading, spacing: MarinerSpacing.sm) {
-            HStack(alignment: .top, spacing: MarinerSpacing.sm) {
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .foregroundStyle(MarinerPalette.error)
-                    .accessibilityHidden(true)
-                Text(strings.tour.saveError)
-                    .font(.footnote)
-                    .foregroundStyle(MarinerPalette.error)
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .accessibilityElement(children: .combine)
-            Button(strings.common.tryAgain, action: finish)
-                .buttonStyle(SecondaryButtonStyle())
-                .disabled(isSaving)
-                .accessibilityLabel(strings.common.tryAgain)
+        HStack(alignment: .top, spacing: MarinerSpacing.sm) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(MarinerPalette.error)
+                .accessibilityHidden(true)
+            Text(strings.tour.saveError)
+                .font(.footnote)
+                .foregroundStyle(MarinerPalette.error)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
         }
+        .accessibilityElement(children: .combine)
         .padding(MarinerSpacing.md)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
@@ -186,13 +193,21 @@ struct WelcomeTourContent: View {
 
     private var controls: some View {
         VStack(spacing: MarinerSpacing.sm) {
-            Button(action: advance) {
-                if isSaving {
+            if isSaving {
+                HStack(spacing: MarinerSpacing.sm) {
                     ProgressView()
                         .controlSize(.small)
-                        .tint(MarinerPalette.textMuted)
-                        .frame(maxWidth: .infinity)
-                } else {
+                        .tint(MarinerPalette.accent)
+                        .accessibilityHidden(true)
+                    Text(strings.tour.saving)
+                        .font(MarinerTypography.bodySemibold)
+                        .foregroundStyle(MarinerPalette.textFoam)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, minHeight: 50)
+            } else {
+                Button(action: advance) {
                     HStack(spacing: 6) {
                         Text(primaryTitle)
                             .fixedSize(horizontal: false, vertical: true)
@@ -200,12 +215,11 @@ struct WelcomeTourContent: View {
                             .accessibilityHidden(true)
                     }
                 }
+                .buttonStyle(PrimaryButtonStyle())
+                .accessibilityLabel(primaryTitle)
             }
-            .buttonStyle(PrimaryButtonStyle())
-            .disabled(isSaving)
-            .accessibilityLabel(isSaving ? strings.common.loading : primaryTitle)
 
-            HStack(spacing: MarinerSpacing.sm) {
+            secondaryLayout {
                 if progress.stepIndex > 0 {
                     Button(action: { progress.back() }) {
                         HStack(spacing: 6) {
@@ -217,19 +231,25 @@ struct WelcomeTourContent: View {
                     }
                     .buttonStyle(SecondaryButtonStyle())
                     .disabled(isSaving)
+                    .opacity(isSaving ? 0.5 : 1)
                     .accessibilityLabel(strings.tour.back)
                 }
-                Button(action: finish) {
+                Button(action: skip) {
                     Text(strings.tour.skip)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .buttonStyle(SecondaryButtonStyle())
-                .disabled(isSaving)
+                .keyboardShortcut(.cancelAction)
                 .accessibilityLabel(strings.tour.skip)
-                Spacer(minLength: 0)
             }
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
+    }
+
+    private var secondaryLayout: AnyLayout {
+        dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: MarinerSpacing.sm))
+            : AnyLayout(HStackLayout(spacing: MarinerSpacing.sm))
     }
 
     private func arrow(isForward: Bool) -> String {
@@ -245,19 +265,32 @@ struct WelcomeTourContent: View {
     }
 
     private func finish() {
-        guard !isSaving else { return }
         onFinish()
     }
 
+    private func skip() {
+        if let onSkip {
+            onSkip()
+        } else {
+            finish()
+        }
+    }
+
     private func handleKey(_ key: WelcomeTourProgress.Key) {
-        guard !isSaving else { return }
-        switch progress.command(for: key, isRightToLeft: direction == .rightToLeft) {
+        guard let action = progress.action(
+            for: key,
+            isRightToLeft: direction == .rightToLeft,
+            isSaving: isSaving
+        ) else { return }
+        switch action {
+        case .skipLocally:
+            skip()
         case .next:
             progress.next()
         case .back:
             progress.back()
         case .finish:
-            onFinish()
+            finish()
         }
     }
 }

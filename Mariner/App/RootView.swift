@@ -4,7 +4,6 @@ import SwiftUI
 /// Chooses the signed-out or signed-in surface and validates a restored
 /// session once per launch.
 struct RootView: View {
-    @MarinerStrings private var strings
     @Environment(SessionStore.self) private var session
     @Environment(ThemeStore.self) private var theme
 
@@ -20,17 +19,6 @@ struct RootView: View {
             switch session.state {
             case .signedOut:
                 LoginView()
-                    .safeAreaInset(edge: .bottom) {
-                        if session.offlineRemovalFailed {
-                            Button(action: session.retryOfflineRemoval) {
-                                Label(
-                                    "\(strings.more.downloads): \(strings.downloads.retry) (\(strings.downloads.delete))",
-                                    systemImage: "exclamationmark.triangle"
-                                )
-                                .frame(minHeight: 44)
-                            }
-                        }
-                    }
             case let .signedIn(active):
                 if let downloads = session.downloads {
                     MainTabView(session: active, downloads: downloads)
@@ -154,6 +142,7 @@ struct MainTabView: View {
         }
         .onDisappear {
             viewerEvents?.stop()
+            onboarding.cancelCompletion()
             player.tearDown()
         }
         .task(id: viewerEventsActive) {
@@ -180,8 +169,9 @@ struct MainTabView: View {
             guard store.isCurrent(session.client) else { return }
             await language.load(client: session.client)
         }
-        .task {
-            await onboarding.load(client: session.client)
+        .task(id: scenePhase) {
+            guard scenePhase == .active else { return }
+            await onboarding.loadIfNeeded(client: session.client)
         }
         .sheet(
             isPresented: Binding(
@@ -190,11 +180,13 @@ struct MainTabView: View {
             )
         ) {
             WelcomeTourView(
-                onFinish: {
-                    Task { await onboarding.complete(client: session.client) }
-                },
+                onFinish: finishFirstRunTour,
                 isSaving: onboarding.isSaving,
-                saveFailed: onboarding.saveFailed
+                saveFailed: onboarding.saveFailed,
+                onSkip: {
+                    guard store.isCurrent(session.client) else { return }
+                    onboarding.skipFirstRun(client: session.client)
+                }
             )
             .interactiveDismissDisabled()
         }
@@ -230,6 +222,11 @@ struct MainTabView: View {
         .onChange(of: store.isCurrent(session.client)) { _, current in
             if !current { player.tearDown() }
         }
+    }
+
+    private func finishFirstRunTour() {
+        guard store.isCurrent(session.client), onboarding.shouldShowTour else { return }
+        onboarding.beginCompletion(client: session.client)
     }
 
     private var tabShell: some View {

@@ -1,8 +1,9 @@
 import Foundation
 
-/// Register cleanup before a new account store can restore its catalogue.
-/// Only an opaque deletion intent survives process termination. Paths are
-/// always derived from an authenticated identity, never from defaults.
+/// Register legacy cleanup before a new account store can restore its
+/// catalogue. Explicit sign-out preserves saved copies and never writes an
+/// intent; only deletion intents recorded by older builds are completed here.
+/// Paths are always derived from an authenticated identity, never from defaults.
 @MainActor
 final class SessionDownloads {
     private let root: URL
@@ -36,19 +37,20 @@ final class SessionDownloads {
         return makeStore()
     }
 
+    /// Completes one recorded legacy deletion intent for this exact account
+    /// directory. The marker is cleared inside the verified purge barrier so a
+    /// later save cannot race a stale intent and be removed on the next launch.
     func purge(_ downloads: DownloadsStore) -> Task<Bool, Never> {
         let key = key(downloads)
         let intent = UUID().uuidString
+        let defaults = self.defaults
         defaults.set(intent, forKey: key)
-        let removal = downloads.clearLocalCopies()
-        return Task {
-            let removed = await removal.value
+        return downloads.clearLocalCopies { removed in
             if !removed {
                 MarinerLog.downloads.error("Offline removal incomplete; retry required before account restore")
             } else if defaults.string(forKey: key) == intent {
                 defaults.removeObject(forKey: key)
             }
-            return removed
         }
     }
 

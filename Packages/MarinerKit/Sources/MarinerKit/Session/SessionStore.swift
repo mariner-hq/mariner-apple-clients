@@ -60,11 +60,11 @@ public final class SessionStore {
 
     public private(set) var state: State
     public private(set) var downloads: DownloadsStore?
-    public var offlineRemovalFailed: Bool { failedRemoval != nil }
+    /// Retained for source compatibility with the previous sign-in cleanup
+    /// affordance. Explicit sign-out no longer schedules local copy removal, so
+    /// this compatibility property stays false.
+    public var offlineRemovalFailed: Bool { false }
     private let offline: SessionDownloads
-    private var failedRemoval: DownloadsStore?
-    @ObservationIgnored private var removalID: UUID?
-    @ObservationIgnored private(set) var removalTask: Task<Void, Never>?
     /// A one-line message for the login screen (expired session, sign-in
     /// notices). Cleared on the next successful sign-in.
     public private(set) var notice: String?
@@ -92,6 +92,13 @@ public final class SessionStore {
     /// Test seam for the bounded wait between local sign-out and best-effort
     /// remote logout. Production uses a short fixed ceiling.
     @ObservationIgnored var signOutCleanupTimeout: Duration = .seconds(2)
+
+    /// Test seam for the monotonic deadline wait used by the sign-out cleanup
+    /// boundary. Production sleeps with `ContinuousClock`; tests inject a
+    /// controlled gate instead of depending on host scheduling.
+    @ObservationIgnored var signOutCleanupSleep: @Sendable (Duration) async throws -> Void = {
+        try await ContinuousClock().sleep(for: $0)
+    }
 
     public convenience init(
         persistence: any SessionPersistence = KeychainSessionPersistence(),
@@ -250,7 +257,9 @@ public final class SessionStore {
         var logoutClient: MarinerClient?
         var teardown: Task<Void, Never>?
         if case let .signedIn(active) = state {
-            if let downloads { removeOfflineCopies(downloads) }
+            // Cancel monitoring, transfers, probes and resume writes before
+            // playback teardown. Saved copies, metadata and resume stay on disk.
+            downloads?.invalidate()
             logoutClient = active.client
             teardown = onSessionTeardown?(active)
         }
@@ -259,9 +268,10 @@ public final class SessionStore {
         replaceSession(with: nil)
         guard let logoutClient else { return }
         let timeout = signOutCleanupTimeout
+        let sleep = signOutCleanupSleep
         Task {
             if let teardown {
-                await Self.waitForSignOutTeardown(teardown, timeout: timeout)
+                await Self.waitForSignOutTeardown(teardown, timeout: timeout, sleep: sleep)
             }
             try? await logoutClient.logout()
         }
@@ -269,7 +279,8 @@ public final class SessionStore {
 
     private static func waitForSignOutTeardown(
         _ teardown: Task<Void, Never>,
-        timeout: Duration
+        timeout: Duration,
+        sleep: @escaping @Sendable (Duration) async throws -> Void
     ) async {
         // Either path can finish the stream. A slow reader release may finish
         // later without keeping logout blocked or resuming a waiter twice.
@@ -279,8 +290,12 @@ public final class SessionStore {
             continuation.finish()
         }
         let deadline = Task {
-            try? await Task.sleep(for: timeout)
-            continuation.finish()
+            do {
+                try await sleep(timeout)
+                continuation.finish()
+            } catch {
+                // Teardown completed before the deadline; the timer is retired.
+            }
         }
         var iterator = signal.makeAsyncIterator()
         _ = await iterator.next()
@@ -292,22 +307,9 @@ public final class SessionStore {
         signOut()
     }
 
-    public func retryOfflineRemoval() {
-        guard currentSession == nil, let failedRemoval else { return }
-        removeOfflineCopies(failedRemoval)
-    }
-
-    private func removeOfflineCopies(_ downloads: DownloadsStore) {
-        let id = UUID()
-        removalID = id
-        failedRemoval = nil
-        let purge = offline.purge(downloads)
-        removalTask = Task { [weak self] in
-            let removed = await purge.value
-            guard let self, removalID == id, currentSession == nil else { return }
-            if !removed { failedRemoval = downloads }
-        }
-    }
+    /// No-op compatibility shim: explicit sign-out never schedules local
+    /// copy removal, so there is no sign-out cleanup failure to retry.
+    public func retryOfflineRemoval() {}
 
     /// Compatibility for synchronous callers acting on the current session.
     public func handleUnauthorized() {
@@ -477,11 +479,6 @@ public final class SessionStore {
         persistenceWarning = nil
         unsavedSessionID = nil
         downloads?.invalidate()
-        if next != nil {
-            removalID = nil
-            removalTask = nil
-            failedRemoval = nil
-        }
         downloads = next.map(offline.open)
         state = next.map(State.signedIn) ?? .signedOut
         onSessionChange?(previous, next)

@@ -172,6 +172,7 @@ struct AccountView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(strings.account.signOut)
+        .accessibilityIdentifier("account.requestSignOut")
         .confirmationDialog(
             strings.account.signOutConfirmTitle,
             isPresented: Binding(

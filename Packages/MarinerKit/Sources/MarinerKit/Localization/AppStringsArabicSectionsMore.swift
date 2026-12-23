@@ -34,10 +34,10 @@ extension AppStrings {
         downloadCopy: "نسخة قابلة للتشغيل",
         originalNote: "الملف الأصلي، دون أي تحويل.",
         originalUnknown: "الملف المصدر",
-        saveOriginal: "حفظ الملف الأصلي",
+        saveOriginal: "حفظ في Mariner دون اتصال",
         copyNote: "تُحضَّر على خادمك، ثم تُحفظ على هذا الجهاز عند اختيار حفظ على الجهاز.",
         recommended: "مُوصى به",
-        preparingOriginal: "جارٍ تجهيز الملف الأصلي...",
+        preparingOriginal: "جارٍ تنزيل نسخة مؤقتة للمشاركة...",
         originalFailed: "تعذّر تنزيل الملف الأصلي.",
         viewDownloads: "عرض التنزيلات",
         moreOptions: "خيارات إضافية",
@@ -100,7 +100,16 @@ extension AppStrings {
         originalUnsupportedGuidance: "صدّر الملف الأصلي لاستخدامه في تطبيق آخر، أو نزّل نسخة قابلة للتشغيل بدلاً من ذلك.",
         copyUnsupportedGuidance: "احذفها ونزّل نسخة قابلة للتشغيل بدلاً من ذلك.",
         playbackCheckFailed: "تعذر التحقق مما إذا كان هذا الملف يُشغَّل على هذا الجهاز.",
-        retryPlaybackCheck: "التحقق مرة أخرى"
+        retryPlaybackCheck: "التحقق مرة أخرى",
+        offlineOriginalNote: "يبقى الملف في تنزيلات Mariner على هذا الجهاز. قد لا تعمل بعض التنسيقات دون اتصال.",
+        shareOriginal: "مشاركة أو حفظ في «الملفات»",
+        shareDownloadNote: "ينزّل Mariner نسخة مؤقتة ثم يفتح قائمة المشاركة. اختر «الملفات» أو تطبيقًا آخر. لن تُضاف النسخة إلى التنزيلات.",
+        checkingExport: "جارٍ التحقق من الملف قبل المشاركة...",
+        cancelExport: "إلغاء التصدير",
+        retryExport: "إعادة محاولة التصدير",
+        exportFailed: "تعذّر تصدير الملف الأصلي.",
+        shareFailed: "تعذّرت المشاركة. اختر وجهة مرة أخرى.",
+        copyingExport: "جارٍ إعداد نسخة مؤقتة من الملف المحفوظ للمشاركة..."
     )
 
     static let arabicPreferences = Preferences(
@@ -236,9 +245,9 @@ extension AppStrings {
         viewer: "مشاهد",
         signOut: "تسجيل الخروج",
         signOutConfirmTitle: "تسجيل الخروج من هذا الحساب؟",
-        signOutConfirmMessage: "سيؤدي ذلك إلى إزالة التنزيلات التي يديرها التطبيق لهذا الحساب على هذا الجهاز، حتى إذا لم يتم تحميلها بعد. لن تتأثر مكتبتك على الخادم أو الحسابات الأخرى.",
-        signOutConfirmDeviceMessage: "سيؤدي ذلك إلى إزالة التنزيلات التي يديرها التطبيق لهذا الحساب على هذا الجهاز، حتى إذا لم يتم تحميلها بعد. لن تتأثر مكتبتك على الخادم أو الحسابات الأخرى.",
-        signOutConfirmAction: "تسجيل الخروج وإزالة التنزيلات",
+        signOutConfirmMessage: "تبقى التنزيلات المحفوظة على جهاز Mac هذا. يمكنك الوصول إليها مجددًا عند تسجيل الدخول بالحساب نفسه على هذا الخادم فقط.",
+        signOutConfirmDeviceMessage: "تبقى التنزيلات المحفوظة على هذا الجهاز. يمكنك الوصول إليها مجددًا عند تسجيل الدخول بالحساب نفسه على هذا الخادم فقط.",
+        signOutConfirmAction: "تسجيل الخروج",
         versionFormat: "مارينر لنظام iOS %@",
         appearance: "المظهر",
         serverDefaultTheme: "افتراضي الخادم",

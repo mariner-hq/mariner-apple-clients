@@ -551,6 +551,7 @@ extension AppStrings {
         skip: "Passer la visite",
         done: "Compris",
         stepOfFormat: "%d sur %d",
+        saving: "Enregistrement de votre progression...",
         saveError: "Impossible d'enregistrer votre progression. Réessayez."
     )
 

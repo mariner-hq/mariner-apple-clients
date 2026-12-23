@@ -889,9 +889,10 @@ struct FeatureStoreTests {
         #expect(!activity.hasMore)
 
         let onboarding = OnboardingStore()
-        await onboarding.load(client: client(stub))
+        let onboardingClient = client(stub)
+        await onboarding.load(client: onboardingClient)
         #expect(onboarding.shouldShowTour)
-        await onboarding.complete(client: client(stub))
+        await onboarding.complete(client: onboardingClient)
         #expect(!onboarding.shouldShowTour)
 
         let show = ShowDetailStore()

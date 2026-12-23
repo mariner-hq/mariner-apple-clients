@@ -551,6 +551,7 @@ extension AppStrings {
         skip: "Skip tour",
         done: "Got it",
         stepOfFormat: "%d of %d",
+        saving: "Saving your progress...",
         saveError: "Couldn't save your progress. Try again."
     )
 

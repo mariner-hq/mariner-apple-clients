@@ -2135,6 +2135,10 @@
                 "%d of %d"
               ],
               [
+                "saving",
+                "Saving your progress..."
+              ],
+              [
                 "saveError",
                 "Couldn't save your progress. Try again."
               ]
@@ -2588,7 +2592,7 @@
               ],
               [
                 "saveOriginal",
-                "Save original file"
+                "Save offline in Mariner"
               ],
               [
                 "copyNote",
@@ -2600,7 +2604,7 @@
               ],
               [
                 "preparingOriginal",
-                "Preparing the original file..."
+                "Downloading a temporary copy for the share sheet..."
               ],
               [
                 "originalFailed",
@@ -2853,6 +2857,42 @@
               [
                 "retryPlaybackCheck",
                 "Check again"
+              ],
+              [
+                "offlineOriginalNote",
+                "Keep the file in Mariner’s Downloads on this device. Some formats may not play offline."
+              ],
+              [
+                "shareOriginal",
+                "Share or save to Files"
+              ],
+              [
+                "shareDownloadNote",
+                "Mariner downloads a temporary copy, then opens the share sheet. Choose Files or another app. This won’t add it to Downloads."
+              ],
+              [
+                "checkingExport",
+                "Checking the file before sharing..."
+              ],
+              [
+                "cancelExport",
+                "Cancel export"
+              ],
+              [
+                "retryExport",
+                "Retry export"
+              ],
+              [
+                "exportFailed",
+                "Couldn’t export the original file."
+              ],
+              [
+                "shareFailed",
+                "Sharing failed. Choose a destination again."
+              ],
+              [
+                "copyingExport",
+                "Preparing a temporary copy of your saved file for the share sheet..."
               ]
             ]
           }
@@ -3384,15 +3424,15 @@
               ],
               [
                 "signOutConfirmMessage",
-                "This removes this account’s app-managed downloads from this Mac, even if they have not been loaded yet. Your server library and other accounts are not affected."
+                "Saved downloads stay on this Mac. They’re available again only when you sign in with the same account on this server."
               ],
               [
                 "signOutConfirmDeviceMessage",
-                "This removes this account’s app-managed downloads from this device, even if they have not been loaded yet. Your server library and other accounts are not affected."
+                "Saved downloads stay on this device. They’re available again only when you sign in with the same account on this server."
               ],
               [
                 "signOutConfirmAction",
-                "Sign out and remove downloads"
+                "Sign out"
               ],
               [
                 "versionFormat",
@@ -6546,6 +6586,10 @@
                 "%d sur %d"
               ],
               [
+                "saving",
+                "Enregistrement de votre progression..."
+              ],
+              [
                 "saveError",
                 "Impossible d'enregistrer votre progression. Réessayez."
               ]
@@ -6999,7 +7043,7 @@
               ],
               [
                 "saveOriginal",
-                "Enregistrer le fichier original"
+                "Enregistrer hors ligne dans Mariner"
               ],
               [
                 "copyNote",
@@ -7011,7 +7055,7 @@
               ],
               [
                 "preparingOriginal",
-                "Préparation du fichier original..."
+                "Téléchargement d’une copie temporaire pour le partage..."
               ],
               [
                 "originalFailed",
@@ -7264,6 +7308,42 @@
               [
                 "retryPlaybackCheck",
                 "Vérifier à nouveau"
+              ],
+              [
+                "offlineOriginalNote",
+                "Le fichier reste dans les téléchargements de Mariner sur cet appareil. Certains formats peuvent être illisibles hors ligne."
+              ],
+              [
+                "shareOriginal",
+                "Partager ou enregistrer dans Fichiers"
+              ],
+              [
+                "shareDownloadNote",
+                "Mariner télécharge une copie temporaire puis ouvre le menu de partage. Choisissez Fichiers ou une autre app. La copie ne sera pas ajoutée aux téléchargements."
+              ],
+              [
+                "checkingExport",
+                "Vérification du fichier avant le partage..."
+              ],
+              [
+                "cancelExport",
+                "Annuler l’exportation"
+              ],
+              [
+                "retryExport",
+                "Réessayer l’exportation"
+              ],
+              [
+                "exportFailed",
+                "Impossible d’exporter le fichier original."
+              ],
+              [
+                "shareFailed",
+                "Échec du partage. Choisissez à nouveau une destination."
+              ],
+              [
+                "copyingExport",
+                "Préparation d’une copie temporaire du fichier enregistré pour le partage..."
               ]
             ]
           }
@@ -7795,15 +7875,15 @@
               ],
               [
                 "signOutConfirmMessage",
-                "Cela supprime les téléchargements gérés par l’application de ce compte sur ce Mac, même s’ils n’ont pas encore été chargés. Votre bibliothèque sur le serveur et les autres comptes ne sont pas affectés."
+                "Les téléchargements enregistrés restent sur ce Mac. Seul ce compte pourra y accéder après reconnexion à ce serveur."
               ],
               [
                 "signOutConfirmDeviceMessage",
-                "Cela supprime les téléchargements gérés par l’application de ce compte sur cet appareil, même s’ils n’ont pas encore été chargés. Votre bibliothèque sur le serveur et les autres comptes ne sont pas affectés."
+                "Les téléchargements enregistrés restent sur cet appareil. Seul ce compte pourra y accéder après reconnexion à ce serveur."
               ],
               [
                 "signOutConfirmAction",
-                "Se déconnecter et supprimer les téléchargements"
+                "Se déconnecter"
               ],
               [
                 "versionFormat",
@@ -10957,6 +11037,10 @@
                 "%d von %d"
               ],
               [
+                "saving",
+                "Dein Fortschritt wird gespeichert..."
+              ],
+              [
                 "saveError",
                 "Dein Fortschritt konnte nicht gespeichert werden. Versuche es erneut."
               ]
@@ -11410,7 +11494,7 @@
               ],
               [
                 "saveOriginal",
-                "Originaldatei speichern"
+                "Offline in Mariner speichern"
               ],
               [
                 "copyNote",
@@ -11422,7 +11506,7 @@
               ],
               [
                 "preparingOriginal",
-                "Originaldatei wird vorbereitet..."
+                "Temporäre Kopie zum Teilen wird geladen..."
               ],
               [
                 "originalFailed",
@@ -11675,6 +11759,42 @@
               [
                 "retryPlaybackCheck",
                 "Erneut prüfen"
+              ],
+              [
+                "offlineOriginalNote",
+                "Die Datei bleibt in den Mariner-Downloads auf diesem Gerät. Manche Formate lassen sich offline nicht abspielen."
+              ],
+              [
+                "shareOriginal",
+                "Teilen oder in Dateien sichern"
+              ],
+              [
+                "shareDownloadNote",
+                "Mariner lädt eine temporäre Kopie und öffnet das Teilen-Menü. Wählen Sie Dateien oder eine andere App. Die Kopie landet nicht in den Downloads."
+              ],
+              [
+                "checkingExport",
+                "Datei wird vor dem Teilen geprüft..."
+              ],
+              [
+                "cancelExport",
+                "Export abbrechen"
+              ],
+              [
+                "retryExport",
+                "Export erneut versuchen"
+              ],
+              [
+                "exportFailed",
+                "Die Originaldatei konnte nicht exportiert werden."
+              ],
+              [
+                "shareFailed",
+                "Teilen fehlgeschlagen. Wählen Sie erneut ein Ziel."
+              ],
+              [
+                "copyingExport",
+                "Temporäre Kopie der gespeicherten Datei zum Teilen wird erstellt..."
               ]
             ]
           }
@@ -12206,15 +12326,15 @@
               ],
               [
                 "signOutConfirmMessage",
-                "Dadurch werden die von dieser App verwalteten Downloads dieses Kontos auf diesem Mac entfernt, auch wenn sie noch nicht geladen wurden. Deine Bibliothek auf dem Server und andere Konten sind nicht betroffen."
+                "Gespeicherte Downloads bleiben auf diesem Mac. Nur wenn du dich mit demselben Konto auf diesem Server anmeldest, kannst du wieder darauf zugreifen."
               ],
               [
                 "signOutConfirmDeviceMessage",
-                "Dadurch werden die von dieser App verwalteten Downloads dieses Kontos auf diesem Gerät entfernt, auch wenn sie noch nicht geladen wurden. Deine Bibliothek auf dem Server und andere Konten sind nicht betroffen."
+                "Gespeicherte Downloads bleiben auf diesem Gerät. Nur wenn du dich mit demselben Konto auf diesem Server anmeldest, kannst du wieder darauf zugreifen."
               ],
               [
                 "signOutConfirmAction",
-                "Abmelden und Downloads entfernen"
+                "Abmelden"
               ],
               [
                 "versionFormat",
@@ -15368,6 +15488,10 @@
                 "%d من %d"
               ],
               [
+                "saving",
+                "جارٍ حفظ تقدمك..."
+              ],
+              [
                 "saveError",
                 "تعذّر حفظ تقدمك. حاول مرة أخرى."
               ]
@@ -15821,7 +15945,7 @@
               ],
               [
                 "saveOriginal",
-                "حفظ الملف الأصلي"
+                "حفظ في Mariner دون اتصال"
               ],
               [
                 "copyNote",
@@ -15833,7 +15957,7 @@
               ],
               [
                 "preparingOriginal",
-                "جارٍ تجهيز الملف الأصلي..."
+                "جارٍ تنزيل نسخة مؤقتة للمشاركة..."
               ],
               [
                 "originalFailed",
@@ -16086,6 +16210,42 @@
               [
                 "retryPlaybackCheck",
                 "التحقق مرة أخرى"
+              ],
+              [
+                "offlineOriginalNote",
+                "يبقى الملف في تنزيلات Mariner على هذا الجهاز. قد لا تعمل بعض التنسيقات دون اتصال."
+              ],
+              [
+                "shareOriginal",
+                "مشاركة أو حفظ في «الملفات»"
+              ],
+              [
+                "shareDownloadNote",
+                "ينزّل Mariner نسخة مؤقتة ثم يفتح قائمة المشاركة. اختر «الملفات» أو تطبيقًا آخر. لن تُضاف النسخة إلى التنزيلات."
+              ],
+              [
+                "checkingExport",
+                "جارٍ التحقق من الملف قبل المشاركة..."
+              ],
+              [
+                "cancelExport",
+                "إلغاء التصدير"
+              ],
+              [
+                "retryExport",
+                "إعادة محاولة التصدير"
+              ],
+              [
+                "exportFailed",
+                "تعذّر تصدير الملف الأصلي."
+              ],
+              [
+                "shareFailed",
+                "تعذّرت المشاركة. اختر وجهة مرة أخرى."
+              ],
+              [
+                "copyingExport",
+                "جارٍ إعداد نسخة مؤقتة من الملف المحفوظ للمشاركة..."
               ]
             ]
           }
@@ -16617,15 +16777,15 @@
               ],
               [
                 "signOutConfirmMessage",
-                "سيؤدي ذلك إلى إزالة التنزيلات التي يديرها التطبيق لهذا الحساب على هذا الجهاز، حتى إذا لم يتم تحميلها بعد. لن تتأثر مكتبتك على الخادم أو الحسابات الأخرى."
+                "تبقى التنزيلات المحفوظة على جهاز Mac هذا. يمكنك الوصول إليها مجددًا عند تسجيل الدخول بالحساب نفسه على هذا الخادم فقط."
               ],
               [
                 "signOutConfirmDeviceMessage",
-                "سيؤدي ذلك إلى إزالة التنزيلات التي يديرها التطبيق لهذا الحساب على هذا الجهاز، حتى إذا لم يتم تحميلها بعد. لن تتأثر مكتبتك على الخادم أو الحسابات الأخرى."
+                "تبقى التنزيلات المحفوظة على هذا الجهاز. يمكنك الوصول إليها مجددًا عند تسجيل الدخول بالحساب نفسه على هذا الخادم فقط."
               ],
               [
                 "signOutConfirmAction",
-                "تسجيل الخروج وإزالة التنزيلات"
+                "تسجيل الخروج"
               ],
               [
                 "versionFormat",
@@ -19779,6 +19939,10 @@
                 "%d de %d"
               ],
               [
+                "saving",
+                "Guardando tu progreso..."
+              ],
+              [
                 "saveError",
                 "No se pudo guardar tu progreso; inténtalo de nuevo."
               ]
@@ -20232,7 +20396,7 @@
               ],
               [
                 "saveOriginal",
-                "Guardar archivo original"
+                "Guardar sin conexión en Mariner"
               ],
               [
                 "copyNote",
@@ -20244,7 +20408,7 @@
               ],
               [
                 "preparingOriginal",
-                "Preparando el archivo original..."
+                "Descargando una copia temporal para compartir..."
               ],
               [
                 "originalFailed",
@@ -20497,6 +20661,42 @@
               [
                 "retryPlaybackCheck",
                 "Comprobar de nuevo"
+              ],
+              [
+                "offlineOriginalNote",
+                "El archivo se guarda en Descargas de Mariner en este dispositivo. Algunos formatos podrían no reproducirse sin conexión."
+              ],
+              [
+                "shareOriginal",
+                "Compartir o guardar en Archivos"
+              ],
+              [
+                "shareDownloadNote",
+                "Mariner descarga una copia temporal y abre el menú para compartir. Elige Archivos u otra app. La copia no se añade a Descargas."
+              ],
+              [
+                "checkingExport",
+                "Comprobando el archivo antes de compartirlo..."
+              ],
+              [
+                "cancelExport",
+                "Cancelar exportación"
+              ],
+              [
+                "retryExport",
+                "Reintentar exportación"
+              ],
+              [
+                "exportFailed",
+                "No se pudo exportar el archivo original."
+              ],
+              [
+                "shareFailed",
+                "No se pudo compartir. Vuelve a elegir un destino."
+              ],
+              [
+                "copyingExport",
+                "Preparando una copia temporal del archivo guardado para compartir..."
               ]
             ]
           }
@@ -21028,15 +21228,15 @@
               ],
               [
                 "signOutConfirmMessage",
-                "Esto elimina las descargas gestionadas por la aplicación de esta cuenta en este Mac, incluso si aún no se han cargado. Tu biblioteca en el servidor y las demás cuentas no se ven afectadas."
+                "Las descargas guardadas se quedan en este Mac. Solo podrás acceder a ellas si vuelves a iniciar sesión con la misma cuenta en este servidor."
               ],
               [
                 "signOutConfirmDeviceMessage",
-                "Esto elimina las descargas gestionadas por la aplicación de esta cuenta en este dispositivo, incluso si aún no se han cargado. Tu biblioteca en el servidor y las demás cuentas no se ven afectadas."
+                "Las descargas guardadas se quedan en este dispositivo. Solo podrás acceder a ellas si vuelves a iniciar sesión con la misma cuenta en este servidor."
               ],
               [
                 "signOutConfirmAction",
-                "Cerrar sesión y eliminar descargas"
+                "Cerrar sesión"
               ],
               [
                 "versionFormat",
@@ -24190,6 +24390,10 @@
                 "%d de %d"
               ],
               [
+                "saving",
+                "Salvando seu progresso..."
+              ],
+              [
                 "saveError",
                 "Não foi possível salvar seu progresso. Tente novamente."
               ]
@@ -24643,7 +24847,7 @@
               ],
               [
                 "saveOriginal",
-                "Salvar arquivo original"
+                "Salvar offline no Mariner"
               ],
               [
                 "copyNote",
@@ -24655,7 +24859,7 @@
               ],
               [
                 "preparingOriginal",
-                "Preparando o arquivo original..."
+                "Baixando uma cópia temporária para compartilhar..."
               ],
               [
                 "originalFailed",
@@ -24908,6 +25112,42 @@
               [
                 "retryPlaybackCheck",
                 "Verificar novamente"
+              ],
+              [
+                "offlineOriginalNote",
+                "O arquivo fica nos Downloads do Mariner neste dispositivo. Alguns formatos podem não ser reproduzidos offline."
+              ],
+              [
+                "shareOriginal",
+                "Compartilhar ou salvar em Arquivos"
+              ],
+              [
+                "shareDownloadNote",
+                "O Mariner baixa uma cópia temporária e abre o menu de compartilhamento. Escolha Arquivos ou outro app. A cópia não é adicionada aos Downloads."
+              ],
+              [
+                "checkingExport",
+                "Verificando o arquivo antes de compartilhar..."
+              ],
+              [
+                "cancelExport",
+                "Cancelar exportação"
+              ],
+              [
+                "retryExport",
+                "Tentar exportar novamente"
+              ],
+              [
+                "exportFailed",
+                "Não foi possível exportar o arquivo original."
+              ],
+              [
+                "shareFailed",
+                "Falha ao compartilhar. Escolha um destino novamente."
+              ],
+              [
+                "copyingExport",
+                "Preparando uma cópia temporária do arquivo salvo para compartilhar..."
               ]
             ]
           }
@@ -25439,15 +25679,15 @@
               ],
               [
                 "signOutConfirmMessage",
-                "Isso remove os downloads gerenciados pelo aplicativo desta conta neste Mac, mesmo que ainda não tenham sido carregados. Sua biblioteca no servidor e as outras contas não são afetadas."
+                "Os downloads salvos ficam neste Mac. Você só poderá acessá-los novamente se entrar com a mesma conta neste servidor."
               ],
               [
                 "signOutConfirmDeviceMessage",
-                "Isso remove os downloads gerenciados pelo aplicativo desta conta neste dispositivo, mesmo que ainda não tenham sido carregados. Sua biblioteca no servidor e as outras contas não são afetadas."
+                "Os downloads salvos ficam neste dispositivo. Você só poderá acessá-los novamente se entrar com a mesma conta neste servidor."
               ],
               [
                 "signOutConfirmAction",
-                "Sair e remover downloads"
+                "Sair"
               ],
               [
                 "versionFormat",

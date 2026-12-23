@@ -19,7 +19,7 @@ The table below is generated from the ADRs' front-matter by `python3 scripts/adr
 | [ADR-009](009-documentation-and-adr-discipline.md) | Documentation and ADR discipline | docs | accepted | `adr-009.sh` |
 | [ADR-010](010-accessibility-and-platform-idioms.md) | Accessibility and native platform idioms | ui | policy | policy (not machine-enforced) |
 | [ADR-011](011-accessible-typography-and-motion.md) | Accessible typography, touch targets and motion | ui | accepted | `adr-011.sh` |
-| [ADR-012](012-offline-downloads-isolation.md) | Offline copies are account-scoped, protected and disposable | shared | accepted | `adr-012.sh`, `DownloadsTests.swift` |
+| [ADR-012](012-offline-downloads-isolation.md) | Offline copies are account-scoped, protected and retained across sign-out | shared | accepted | `adr-012.sh`, `DownloadsTests.swift`, `SessionOfflineRetentionTests.swift` |
 | [ADR-013](013-view-coordination-and-stores.md) | Feature views coordinate; stores and feature models own async work | shared | accepted | `adr-013.sh` |
 | [ADR-014](014-release-privacy-and-build-gates.md) | Release privacy manifest, localized system strings and release build gate | release | accepted | `adr-014.sh`, `release-build.sh` |
 | [ADR-015](015-generated-localization-catalogues.md) | Localization catalogues are generated from one typed JSON source | shared | accepted | `adr-015.sh`, `LocaleTests.swift` |

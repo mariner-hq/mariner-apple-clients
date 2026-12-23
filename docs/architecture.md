@@ -56,7 +56,7 @@ Decisions behind this layout are recorded in `.agents/decisions/` (read the
 - **ADR-011** -- Dynamic Type typography tokens, 44pt targets and reduce-motion
   handling.
 - **ADR-012** -- offline copies are account-scoped, path-safe, protected and
-  purged on sign-out.
+  retained across sign-out for the same server and account.
 - **ADR-014** -- privacy manifest, six localized InfoPlist strings and a
   Release device build gate wired into verification and CI.
 - **ADR-017** -- macOS 15 `MarinerMac` v1-RC development candidate, ad hoc
@@ -75,6 +75,11 @@ Decisions behind this layout are recorded in `.agents/decisions/` (read the
   `StoreMembership` index for each visible list instead of scanning previous
   pages on every append. Replacing or clearing the list resets its index.
   Offsets count server rows, including duplicates and filtered entries.
+  `BrowseStore.loadIfNeeded` shares an in-flight first page across overlapping
+  appearances of the same listing. A cancelled request can be retried by a
+  current waiter, but a failed or unauthorized request is not retried by
+  waiters. Returning to the same store reuses its loaded pages. Explicit
+  refresh, sort and filter changes still request new data.
   Collections and smart playlists
   retain writes completed during the current listing request and replay them
   in order over its response. A replacement read starts a fresh list of
@@ -371,7 +376,7 @@ or notarized release. It implements the full native development scope.
   The Downloads destination separates server preparation from device
   availability and offers save, offline play, cancel, retry and confirmed
   delete. Failed jobs show localized guidance. Local copies use the shared
-  validated offline repository, per-copy resume and sign-out cleanup; a
+  validated offline repository, per-copy resume and sign-out isolation; a
   failed local cleanup surfaces a retry action on sign-in. iOS-style
   original-file share/save staging is not part of the Mac surface.
 - **Watch parties.** Watch parties appear in full navigation only.
@@ -504,8 +509,10 @@ key as Account. A shared party indicator reads the account-bound
 shows the live room count, refreshes that same store when opened without adding
 another polling loop, and pushes rows to the room lobby. Manual tour replay
 closes locally without changing the `onboarding.tour_completed` preference;
-first-run completion records local state only after a verified preference save
-and keeps the sheet open with a retryable error when saving fails. The tour
+an unavailable preference does not trigger first run. On iOS the active
+scene retries unsettled reads. Skip or Escape defers the tour immediately
+for this session without duplicating a pending write. Only a confirmed save
+records completion. A failed final action offers retry or Skip. The tour
 matches the Web five steps with Back, a localized step count, skip and done,
 pointer controls, hardware arrows mirrored for RTL and Escape.
 
@@ -813,16 +820,21 @@ download id inside the same account directory. Resume reads ignore missing,
 legacy or malformed entries; writes replace atomically, leave the previous
 entry intact if interrupted and clean up leftover staging files on reopen.
 Deleting one rendition removes only its resume, same-id replacement preserves
-it, and purge or sign-out removes all entries. A per-copy generation capability
+it, and sign-out preserves completed copies. A per-copy generation capability
 fences resume writers after deletion or resave of the same download id on write
 and after the repository await, while a retired store or closed repository
 rejects late resume writes so a delayed player callback cannot recreate files.
-Files use backup exclusion and, on iOS, protection until first authentication. Expiry invalidates work; explicit sign-out also purges copies
-and offers retry if removal fails. UI callbacks identify the originating
+Files use backup exclusion and, on iOS, protection until first authentication.
+Expiry and explicit sign-out invalidate active work without deleting saved
+media. A pending removal confirmed in a previous build must finish before
+that account reopens. Listing refresh errors persist until a current successful
+response, independently of local transfer failures. On iOS a populated list
+places retry feedback in a bottom inset. UI callbacks identify the originating
 client so an earlier login cannot expire the current session. A pending
 Keychain deletion blocks stale restore. The download dialog saves originals
-into the same protected offline catalogue and keeps an explicit Export
-original file action alongside offline save. Export stages a sanitized
+into the same protected offline catalogue. The separate Share or save to
+Files action tracks network bytes for the current export attempt only.
+Local staging has no estimated percentage. Export stages a sanitized
 temporary UUID copy under the shared staging root from an existing published
 original when present or through the authenticated, server-scoped streaming
 transfer otherwise, validates regular nonempty length-matched files, and

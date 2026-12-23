@@ -551,6 +551,7 @@ extension AppStrings {
         skip: "Tour überspringen",
         done: "Verstanden",
         stepOfFormat: "%d von %d",
+        saving: "Dein Fortschritt wird gespeichert...",
         saveError: "Dein Fortschritt konnte nicht gespeichert werden. Versuche es erneut."
     )
 

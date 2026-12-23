@@ -643,6 +643,9 @@ struct MacAccountPreferencesTests {
 
     @Test("account and preference labels resolve from all six locale catalogues")
     func localizedLabelsAcrossLocales() throws {
+        let message = AppStrings.forLocale(.en).account.signOutConfirmMessage
+        #expect(message.contains("Saved downloads stay on this Mac"))
+        #expect(message.contains("only when you sign in with the same account on this server"))
         let knownKeys = [
             "interface.language",
             "playback.autoplay_next",
@@ -700,6 +703,8 @@ struct MacAccountPreferencesTests {
             #expect(strings.account.restrictionLabel.contains("%@"))
             #expect(strings.account.avatarChangeFormat.contains("%@"))
             #expect(strings.account.deviceActionsFormat.contains("%@"))
+            #expect(strings.account.signOutConfirmAction == strings.account.signOut)
+            #expect(strings.account.signOutConfirmMessage.contains("Mac"))
             #expect(
                 strings.account.signOutConfirmMessage.localizedCaseInsensitiveContains(
                     strings.downloads.title

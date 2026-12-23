@@ -198,7 +198,7 @@ struct BrowseGridView<Header: View>: View {
             }
         }
         .task {
-            await store.load(client: client)
+            await store.loadIfNeeded(client: client)
         }
         .task {
             await downloads?.restoreLocalCopies()

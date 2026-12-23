@@ -102,6 +102,15 @@ extension AppStrings {
         public let copyUnsupportedGuidance: String
         public let playbackCheckFailed: String
         public let retryPlaybackCheck: String
+        public let offlineOriginalNote: String
+        public let shareOriginal: String
+        public let shareDownloadNote: String
+        public let checkingExport: String
+        public let cancelExport: String
+        public let retryExport: String
+        public let exportFailed: String
+        public let shareFailed: String
+        public let copyingExport: String
     }
 
     public struct Preferences: Sendable {

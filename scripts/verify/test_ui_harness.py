@@ -544,6 +544,66 @@ class GroupedPostconditionsTests(unittest.TestCase):
             set(ui_fixture.accounts()),
         )
 
+    def test_journey_and_account_counts_match_the_harness(self):
+        self.assertEqual(len(JOURNEYS), 25)
+        self.assertEqual(ui_fixture.EXPECTED_JOURNEY_COUNT, len(JOURNEYS))
+        self.assertEqual(len(ui_fixture.JOURNEY_ACCOUNTS), len(JOURNEYS))
+        self.assertEqual(len(ui_fixture.accounts()), 27)
+        self.assertEqual(
+            ui_fixture.JOURNEY_ACCOUNTS["testLibraryCoverOpensImmediatelyUnderSlowResponse"],
+            ("library",),
+        )
+
+    def test_library_account_fixture_has_1250_titles_and_paginated_first_page(self):
+        movies = ui_fixture.library_movies()
+        self.assertEqual(len(movies), 1250)
+        ids = [movie["id"] for movie in movies]
+        self.assertEqual(len(set(ids)), 1250)
+
+        home = ui_fixture.library_home_feed(movies)
+        library = home["libraries"][0]
+        self.assertEqual(library["id"], "films")
+        self.assertEqual(library["name"], "Cinema")
+        self.assertEqual(library["item_count"], 1250)
+        recent = home["recently_added"][0]["recently_added"]
+        self.assertEqual(
+            [entry["item"]["id"] for entry in recent],
+            ids[:5],
+        )
+
+        page = ui_fixture.library_browse_page(movies)
+        self.assertEqual(
+            set(page),
+            {"items", "total", "offset", "limit", "next_cursor"},
+        )
+        self.assertEqual(page["total"], 1250)
+        self.assertEqual(page["offset"], 0)
+        self.assertEqual(page["limit"], 40)
+        self.assertEqual(len(page["items"]), 40)
+        first_ids = [entry["item"]["id"] for entry in page["items"]]
+        self.assertEqual(len(set(first_ids)), 40)
+        self.assertTrue(all(entry["kind"] == "movie" for entry in page["items"]))
+        self.assertEqual(page["next_cursor"], "library:40")
+
+        second = ui_fixture.library_browse_page(movies, cursor=page["next_cursor"])
+        second_ids = [entry["item"]["id"] for entry in second["items"]]
+        self.assertEqual(second["total"], 1250)
+        self.assertEqual(second["offset"], 40)
+        self.assertEqual(len(second_ids), 40)
+        self.assertEqual(len(set(second_ids)), 40)
+        self.assertTrue(set(first_ids).isdisjoint(second_ids))
+        self.assertEqual(second["next_cursor"], "library:80")
+
+        last = ui_fixture.library_browse_page(movies, cursor="library:1240")
+        self.assertEqual(last["total"], 1250)
+        self.assertEqual(last["offset"], 1240)
+        self.assertEqual(len(last["items"]), 10)
+        self.assertIsNone(last["next_cursor"])
+
+        for cursor in ("", "bad", "library:", "library:x", "library:0", "library:1250"):
+            with self.subTest(cursor=cursor), self.assertRaises(ValueError):
+                ui_fixture.library_browse_page(movies, cursor=cursor)
+
     def test_grouped_assets_are_unioned_for_selected_journeys(self):
         self.assertEqual(
             ui_fixture.playback_asset_requirements(
@@ -690,7 +750,7 @@ class GroupedPostconditionsTests(unittest.TestCase):
         download_fixture.accounts["options"].state.update(
             options_requests=[("6", 200), ("7", 200)],
             subtitles_requests=[("6", 200), ("7", 200)],
-            original_requests=[("6", 200), ("7", 422)],
+            original_requests=[("6", 200), ("6", 200), ("7", 422)],
             download_requests=[("7", "720p", "h264", None)],
         )
         download_fixture.verify(downloads)
@@ -712,7 +772,7 @@ class GroupedPostconditionsTests(unittest.TestCase):
         offline_network.accounts["options"].state.update(
             options_requests=[("6", 200), ("7", 200)],
             subtitles_requests=[("6", 200), ("7", 200)],
-            original_requests=[("6", 200), ("7", 422)],
+            original_requests=[("6", 200), ("6", 200), ("7", 422)],
             download_requests=[("7", "720p", "h264", None)],
         )
         with self.assertRaisesRegex(RuntimeError, "offline playback network"):
@@ -732,7 +792,7 @@ class GroupedPostconditionsTests(unittest.TestCase):
         broken_options.accounts["options"].state.update(
             options_requests=[("6", 200), ("7", 200)],
             subtitles_requests=[("6", 200), ("7", 200)],
-            original_requests=[("6", 200)],
+            original_requests=[("6", 200), ("6", 200), ("6", 200), ("7", 422)],
             download_requests=[("7", "720p", "h264", None)],
         )
         with self.assertRaisesRegex(RuntimeError, "original download requests"):

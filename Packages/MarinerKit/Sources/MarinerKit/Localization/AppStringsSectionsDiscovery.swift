@@ -279,6 +279,7 @@ extension AppStrings {
         public let skip: String
         public let done: String
         public let stepOfFormat: String
+        public let saving: String
         public let saveError: String
     }
 

@@ -219,6 +219,8 @@ struct DownloadStagingCleanupTests {
         let store = DownloadOptionsStore()
 
         store.prepareExport(from: firstSource, filename: "first-\(token).mkv")
+        #expect(store.isDownloadingOriginal)
+        #expect(store.originalTransfer == nil)
         try await waitUntil("first export") {
             store.originalFileURL != nil && !store.isDownloadingOriginal
         }
@@ -238,11 +240,60 @@ struct DownloadStagingCleanupTests {
         #expect(FileManager.default.fileExists(atPath: firstSource.path))
         #expect(try Data(contentsOf: firstSource) == firstBytes)
 
-        store.discardOriginal()
+        store.finishSharing(firstExport, failed: true)
+        #expect(store.originalFileURL == secondExport)
+        #expect(store.originalErrorMessage == nil)
+        store.finishSharing(secondExport, failed: true)
+        #expect(store.originalErrorMessage == AppLanguage.strings.downloads.shareFailed)
         #expect(store.originalFileURL == nil)
         #expect(!FileManager.default.fileExists(atPath: secondExport.deletingLastPathComponent().path))
         #expect(FileManager.default.fileExists(atPath: secondSource.path))
         #expect(try Data(contentsOf: secondSource) == secondBytes)
+    }
+
+    @Test("export reports real bytes, resets on cancel and failure, and retries into a temporary file",
+          arguments: [true, false])
+    func exportProgress(knownSize: Bool) async throws {
+        let filename = "\(UUID().uuidString).mkv"
+        let body = Data("abcdefgh".utf8)
+        let original = try decodeOriginal(filename: filename, size: knownSize ? body.count : 0)
+        let gate = DownloadTestGate()
+        defer { gate.open() }
+        let attempts = StagingCounter()
+        let session = DownloadTestSession { _ in
+            let attempt = attempts.increment()
+            if attempt == 2 { return .init(status: 404) }
+            return .init(
+                headers: ["Content-Type": "video/x-matroska"],
+                body: body, chunkSize: 4, gateBeforeChunk: 1, gate: gate
+            )
+        }
+        defer { session.invalidate() }
+        let client = MarinerClient(baseURL: baseURL, token: "t", session: session.session)
+        let store = DownloadOptionsStore()
+        defer { store.discardOriginal() }
+        store.prepareOriginal(itemId: "m1", original: original, client: client)
+        #expect(store.originalTransfer?.receivedBytes == 0)
+        try await waitUntil("partial export") { store.originalTransfer?.receivedBytes == 4 }
+        #expect(store.originalTransfer?.fraction == (knownSize ? 0.5 : nil))
+        #expect(store.originalFileURL == nil)
+        store.discardOriginal()
+        #expect(store.originalTransfer == nil)
+        store.prepareOriginal(itemId: "m1", original: original, client: client)
+        try await waitUntil("failed export") { store.originalErrorMessage != nil }
+        #expect(store.originalTransfer == nil)
+        #expect(store.originalFileURL == nil)
+        store.prepareOriginal(itemId: "m1", original: original, client: client)
+        #expect(store.originalErrorMessage == nil)
+        #expect(store.originalTransfer?.receivedBytes == 0)
+        gate.open()
+        try await waitUntil("validated export") { store.originalFileURL != nil }
+        let staged = try #require(store.originalFileURL)
+        #expect(try Data(contentsOf: staged) == body)
+        #expect(store.originalTransfer == nil)
+        store.finishSharing(staged)
+        #expect(store.originalErrorMessage == nil)
+        try await waitUntil("temporary cleanup") { stagedFiles(named: filename).isEmpty }
     }
 
     @Test("a second staging request while the first is in flight is ignored")

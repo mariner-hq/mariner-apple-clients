@@ -34,10 +34,10 @@ extension AppStrings {
         downloadCopy: "Copia reproducible",
         originalNote: "El archivo original, sin conversión.",
         originalUnknown: "Archivo de origen",
-        saveOriginal: "Guardar archivo original",
+        saveOriginal: "Guardar sin conexión en Mariner",
         copyNote: "Se prepara en tu servidor y luego se guarda en este dispositivo cuando eliges Guardar en el dispositivo.",
         recommended: "Recomendado",
-        preparingOriginal: "Preparando el archivo original...",
+        preparingOriginal: "Descargando una copia temporal para compartir...",
         originalFailed: "No se pudo descargar el archivo original.",
         viewDownloads: "Ver descargas",
         moreOptions: "Más opciones",
@@ -100,7 +100,16 @@ extension AppStrings {
         originalUnsupportedGuidance: "Exporta el archivo original para usarlo en otra app o descarga una copia reproducible.",
         copyUnsupportedGuidance: "Elimínala y descarga una copia reproducible.",
         playbackCheckFailed: "No se pudo comprobar si este archivo se reproduce en este dispositivo.",
-        retryPlaybackCheck: "Comprobar de nuevo"
+        retryPlaybackCheck: "Comprobar de nuevo",
+        offlineOriginalNote: "El archivo se guarda en Descargas de Mariner en este dispositivo. Algunos formatos podrían no reproducirse sin conexión.",
+        shareOriginal: "Compartir o guardar en Archivos",
+        shareDownloadNote: "Mariner descarga una copia temporal y abre el menú para compartir. Elige Archivos u otra app. La copia no se añade a Descargas.",
+        checkingExport: "Comprobando el archivo antes de compartirlo...",
+        cancelExport: "Cancelar exportación",
+        retryExport: "Reintentar exportación",
+        exportFailed: "No se pudo exportar el archivo original.",
+        shareFailed: "No se pudo compartir. Vuelve a elegir un destino.",
+        copyingExport: "Preparando una copia temporal del archivo guardado para compartir..."
     )
 
     static let spanishPreferences = Preferences(
@@ -236,9 +245,9 @@ extension AppStrings {
         viewer: "Espectador",
         signOut: "Cerrar sesión",
         signOutConfirmTitle: "¿Cerrar sesión en esta cuenta?",
-        signOutConfirmMessage: "Esto elimina las descargas gestionadas por la aplicación de esta cuenta en este Mac, incluso si aún no se han cargado. Tu biblioteca en el servidor y las demás cuentas no se ven afectadas.",
-        signOutConfirmDeviceMessage: "Esto elimina las descargas gestionadas por la aplicación de esta cuenta en este dispositivo, incluso si aún no se han cargado. Tu biblioteca en el servidor y las demás cuentas no se ven afectadas.",
-        signOutConfirmAction: "Cerrar sesión y eliminar descargas",
+        signOutConfirmMessage: "Las descargas guardadas se quedan en este Mac. Solo podrás acceder a ellas si vuelves a iniciar sesión con la misma cuenta en este servidor.",
+        signOutConfirmDeviceMessage: "Las descargas guardadas se quedan en este dispositivo. Solo podrás acceder a ellas si vuelves a iniciar sesión con la misma cuenta en este servidor.",
+        signOutConfirmAction: "Cerrar sesión",
         versionFormat: "Mariner para iOS %@",
         appearance: "Apariencia",
         serverDefaultTheme: "Predeterminado del servidor",

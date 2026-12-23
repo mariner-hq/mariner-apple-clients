@@ -41,7 +41,7 @@ redacted evidence for each manual and hardware row:
 | Native full screen | Enter and exit a real macOS full-screen Space during playback; verify playback continues, window chrome restores and focus returns on close. |
 | Picture in Picture and AirPlay | Start/stop a real Picture in Picture window, route audio/video to a real AirPlay receiver, verify Now Playing metadata and remote play/pause/seek. |
 | Accessibility and visual review | VoiceOver traversal, labels, contrast, six locales and Arabic RTL, themes, Easy Reading and accessibility text sizes, minimum window size, menus, keyboard focus and pointer behavior. |
-| Offline isolation and recovery | Confirm local copies and progress stay account-scoped across sign-out, account switch and relaunch; test failed cleanup retry and missing-copy error handling without online fallback. |
+| Offline isolation and recovery | Confirm local copies and progress stay account-scoped across sign-out, account switch and relaunch; test legacy pending removal recovery and missing-copy error handling without online fallback. |
 | Distribution | Developer ID and distribution signing, notarization, packaging and update path remain separate future work; ad hoc signing does not cover notarization or App Store/TestFlight distribution. |
 
 Simulator, hosted test and ad hoc build results do not prove these items. See
@@ -298,7 +298,7 @@ unexplained crashes, data loss, isolation failures or missing coverage.
 
 | Hardware | Required checks |
 |---|---|
-| iPhone on iOS 18 and iPad on iPadOS 18 | Upgrade from previous signed build without deleting it. Verify saved server, Keychain restore, preferences, downloads, relaunch, session expiry, account switch and sign-out purge. |
+| iPhone on iOS 18 and iPad on iPadOS 18 | Upgrade from previous signed build without deleting it. Verify saved server, Keychain restore, preferences, downloads, relaunch, session expiry, account switch and same-account download retention after sign-out. |
 | Current stable iPhone, Wi-Fi and cellular | Fresh install, LAN deny/allow, HTTP warning and HTTPS, direct play and adaptive HLS with authenticated segments, redirect credential isolation, seek/resume, subtitles, offline playback, interruptions and network loss. |
 | Current stable iPad | Rotation, multitasking, RTL, largest Dynamic Type, VoiceOver, Reduce Motion, PiP, background audio and lock-screen controls. |
 | Two devices, Bluetooth and AirPlay receiver | Route switching, party sync, disconnect/reconnect, leave/end, and cleanup of playback sessions. |

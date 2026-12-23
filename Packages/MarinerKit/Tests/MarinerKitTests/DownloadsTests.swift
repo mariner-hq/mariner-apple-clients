@@ -105,6 +105,45 @@ struct DownloadsTests {
         #expect(itemDir.path.hasPrefix(aUser1.path))
         #expect(!itemDir.path.contains(".."))
     }
+
+    @Test("account and item keys stay exact and collision resistant for lossy identities")
+    func accountKeyCollisionResistance() throws {
+        let base = FileManager.default.temporaryDirectory
+            .appendingPathComponent("mariner-keys-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: base) }
+        let servers = [
+            try #require(URL(string: "https://media.example.test")),
+            try #require(URL(string: "https://media.example.test:443")),
+            try #require(URL(string: "https://MEDIA.example.test")),
+            try #require(URL(string: "https://media.example.test/mount")),
+            try #require(URL(string: "https://media.example.test/mount/")),
+            try #require(URL(string: "http://media.example.test"))
+        ]
+        let users = [
+            "u1", "U1", "u_1", "u/1", "a-b", "a_b", "..", "",
+            String(repeating: "x", count: 300), "e\u{0301}", "\u{00e9}"
+        ]
+        var keys = Set<String>()
+        for server in servers {
+            for user in users {
+                let path = OfflineDownloads.accountPath(serverURL: server, userID: user, in: base)
+                let name = path.lastPathComponent
+                #expect(name == "v2-\(OfflineDownloads.digest(server.absoluteString))-\(OfflineDownloads.digest(user))")
+                #expect(name.utf8.count <= 255)
+                #expect(!name.contains("/"))
+                #expect(path.deletingLastPathComponent().standardizedFileURL.path == base.standardizedFileURL.path)
+                #expect(keys.insert(name.lowercased()).inserted)
+                #expect(OfflineDownloads.accountPath(serverURL: server, userID: user, in: base).path == path.path)
+            }
+        }
+        let server = servers[0]
+        #expect(OfflineDownloads.legacyPath(serverURL: server, userID: "u_1", in: base) == nil)
+        #expect(OfflineDownloads.legacyPath(serverURL: server, userID: "..", in: base) == nil)
+        #expect(OfflineDownloads.legacyPath(serverURL: server, userID: "item", in: base) == nil)
+        let itemIDs = ["a/b", "a_b", "a:b", "a b", "A_B", "a-b", "..", ""]
+        let itemNames = itemIDs.map { OfflineDownloads.storageName($0) }
+        #expect(Set(itemNames.map { $0.lowercased() }).count == itemIDs.count)
+    }
 }
 
 @Suite("Offline lifecycle")
@@ -205,7 +244,7 @@ struct OfflineLifecycleTests {
         return url
     }
 
-    @Test("logout fences a non-cooperative completion and immediately revokes the old shell")
+    @Test("explicit local clear fences a non-cooperative completion and revokes the old store")
     func delayedTransfer() async throws {
         defer { try? FileManager.default.removeItem(at: root) }
         let item = try ready()
@@ -932,7 +971,7 @@ struct OfflineLifecycleTests {
         )))
     }
 
-    @Test("offline resume is rejected after purge, close or sign-out removal")
+    @Test("offline resume is rejected after explicit purge or repository close")
     func offlineResumeRetirement() async throws {
         defer { try? FileManager.default.removeItem(at: root) }
         let repository = OfflineRepository(directory: root, userID: "u1")
@@ -1680,6 +1719,74 @@ struct DownloadsManagerBehaviorTests {
         #expect(store.errorMessage == AppLanguage.strings.errors.notFound)
         #expect(!store.isLoading)
         #expect(!store.isRefreshing)
+    }
+
+    @Test("Listing errors survive repeated and cancelled retries until a current success", .timeLimit(.minutes(1)))
+    func listingRetry() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let stub = DownloadTestSession { [activeJSON] _ in .init(body: Data(activeJSON.utf8)) }
+        defer { stub.invalidate() }
+        let store = DownloadsStore(directory: root)
+        let client = MarinerClient(baseURL: baseURL, session: stub.session)
+        await store.load(client: client)
+        let missing = Data(#"{"code":"not_found","message":"gone"}"#.utf8)
+        stub.setHandler { _ in .init(status: 404, body: missing) }
+        await store.refresh(client: client)
+        let error = try #require(store.errorMessage)
+
+        for cancel in [false, true] {
+            let started = DownloadTestGate()
+            let response = DownloadTestGate()
+            defer { response.open() }
+            stub.setHandler { _ in
+                started.open()
+                return .init(status: 404, body: missing, beforeResponse: response)
+            }
+            let retry = Task { await store.refreshIfActive(client: client) }
+            await started.wait()
+            #expect(store.isRefreshing)
+            #expect(store.errorMessage == error)
+            if cancel { retry.cancel() }
+            response.open()
+            await retry.value
+            #expect(!store.isRefreshing)
+            #expect(store.errorMessage == error)
+            #expect(store.items.map(\.id) == ["d1"])
+        }
+        stub.setHandler { [activeJSON] _ in .init(body: Data(activeJSON.utf8)) }
+        await store.refresh(client: client)
+        #expect(store.errorMessage == nil)
+    }
+
+    @Test("A successful listing leaves a concurrent device save failure visible", .timeLimit(.minutes(1)))
+    func listingDuringSaveFailure() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let ready = Data(activeJSON.replacingOccurrences(of: "preparing", with: "ready").utf8)
+        let stub = DownloadTestSession { _ in .init(body: ready) }
+        defer { stub.invalidate() }
+        let store = DownloadsStore(
+            directory: root, userID: nil, automaticallySavesReadyCopies: false,
+            transfer: { _, _, _, _ in throw MarinerError.invalidResponse }
+        )
+        let client = MarinerClient(baseURL: baseURL, session: stub.session)
+        await store.load(client: client)
+        let item = try #require(store.items.first)
+        stub.setHandler { _ in .init(status: 404, body: Data(#"{"code":"not_found","message":"gone"}"#.utf8)) }
+        await store.refresh(client: client)
+        let started = DownloadTestGate()
+        let response = DownloadTestGate()
+        defer { response.open() }
+        stub.setHandler { _ in
+            started.open()
+            return .init(body: ready, beforeResponse: response)
+        }
+        let retry = Task { await store.refresh(client: client) }
+        await started.wait()
+        await store.save(item, client: client)
+        let message = try #require(store.localTransfers[item.id]?.message)
+        response.open()
+        await retry.value
+        #expect(store.errorMessage == message)
     }
 
     @Test("monitoring polls active downloads and stops after invalidation")

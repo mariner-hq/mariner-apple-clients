@@ -188,6 +188,7 @@ private struct LibraryCover: View {
             }
         }
         .modifier(ArtworkFrame())
+        .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
 

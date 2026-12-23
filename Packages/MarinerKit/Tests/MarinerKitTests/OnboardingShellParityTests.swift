@@ -144,6 +144,36 @@ struct WelcomeTourProgressTests {
         #expect(progress.command(for: .rightArrow, isRightToLeft: true) == .back)
     }
 
+    @Test("escape maps to the local skip action in both directions and on the last step")
+    func keyboardSkipAction() {
+        var progress = WelcomeTourProgress()
+        #expect(progress.action(for: .escape, isRightToLeft: false) == .skipLocally)
+        #expect(progress.action(for: .escape, isRightToLeft: true) == .skipLocally)
+        #expect(progress.action(for: .rightArrow, isRightToLeft: false) == .next)
+        #expect(progress.action(for: .leftArrow, isRightToLeft: false) == .back)
+        #expect(progress.action(for: .rightArrow, isRightToLeft: true) == .back)
+        #expect(progress.action(for: .leftArrow, isRightToLeft: true) == .next)
+        for _ in 0..<4 { progress.next() }
+        #expect(progress.isLastStep)
+        #expect(progress.action(for: .rightArrow, isRightToLeft: false) == .finish)
+        #expect(progress.action(for: .leftArrow, isRightToLeft: true) == .finish)
+        #expect(progress.action(for: .escape, isRightToLeft: false) == .skipLocally)
+        #expect(progress.action(for: .escape, isRightToLeft: true) == .skipLocally)
+    }
+
+    @Test("pending completion accepts only Escape, then restores mirrored navigation", arguments: [false, true])
+    func pendingKeyboardActions(rtl: Bool) {
+        var progress = WelcomeTourProgress()
+        for _ in 1..<progress.stepCount { progress.next() }
+        let forward: WelcomeTourProgress.Key = rtl ? .leftArrow : .rightArrow
+        let back: WelcomeTourProgress.Key = rtl ? .rightArrow : .leftArrow
+        #expect(progress.action(for: forward, isRightToLeft: rtl, isSaving: true) == nil)
+        #expect(progress.action(for: back, isRightToLeft: rtl, isSaving: true) == nil)
+        #expect(progress.action(for: .escape, isRightToLeft: rtl, isSaving: true) == .skipLocally)
+        #expect(progress.action(for: forward, isRightToLeft: rtl, isSaving: false) == .finish)
+        #expect(progress.action(for: back, isRightToLeft: rtl, isSaving: false) == .back)
+    }
+
     @Test("tour steps, count and shell labels are localized in all six locales")
     func localizedTourCopy() {
         let english = AppStrings.english
@@ -151,6 +181,7 @@ struct WelcomeTourProgressTests {
         #expect(english.tour.next == "Next")
         #expect(english.tour.back == "Back")
         #expect(english.tour.done == "Got it")
+        #expect(english.tour.saving == "Saving your progress...")
         #expect(english.tour.saveError == "Couldn't save your progress. Try again.")
         #expect(english.tour.step1Title == "Welcome to Mariner")
         #expect(english.tour.step2Title == "Browse Movies and TV")
@@ -174,7 +205,7 @@ struct WelcomeTourProgressTests {
                 strings.tour.step4Body,
                 strings.tour.step5Body,
             ]
-            for text in stepTitles + stepBodies {
+            for text in stepTitles + stepBodies + [strings.tour.saving] {
                 #expect(!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, "\(locale.rawValue)")
             }
             let count = strings.tourStepOf(2, 5)

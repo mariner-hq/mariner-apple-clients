@@ -1,4 +1,22 @@
+import Foundation
 import XCTest
+
+private final class FixtureControlResult: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: Result<[String: Any], Error>?
+
+    func set(_ result: Result<[String: Any], Error>) {
+        lock.lock()
+        value = result
+        lock.unlock()
+    }
+
+    func get() -> Result<[String: Any], Error>? {
+        lock.lock()
+        defer { lock.unlock() }
+        return value
+    }
+}
 
 @MainActor
 final class SessionUITests: XCTestCase {
@@ -113,6 +131,104 @@ final class SessionUITests: XCTestCase {
         requireElement(app.staticTexts["Restored Viewer"])
         capture("Account")
 
+        // Returning viewer cold launches offline: the server preference read
+        // is unknown, not first-run, so no blocking tour may appear. The cached
+        // shell, Help replay and Downloads stay reachable without network.
+        _ = try fixtureControl("/control/offline", body: ["offline": true])
+        app.terminate()
+        app.launch()
+        let offlineTabs = tabButtons(app)
+        waitForElement(app.staticTexts["Restored Viewer"])
+        XCTAssertFalse(text(containing: "Quick tour", in: app).exists)
+        XCTAssertFalse(app.staticTexts["Welcome to Mariner"].exists)
+        XCTAssertFalse(app.buttons["Skip tour"].exists)
+        capture("Offline Account")
+        let offlineHelp = app.buttons["Help"]
+        reveal(offlineHelp, in: app, maxSwipes: 24)
+        offlineHelp.tap()
+        waitForElement(text(containing: "Quick tour", in: app))
+        waitForElement(app.staticTexts["Welcome to Mariner"])
+        let replaySkip = app.buttons["Skip tour"]
+        waitForElement(replaySkip)
+        replaySkip.tap()
+        waitUntil(5) { !text(containing: "Quick tour", in: app).exists }
+        XCTAssertEqual(fixtureInt(try fixtureControl(), "write_requests"), 0)
+        tapTab(offlineTabs["Home"].firstMatch)
+        waitForElement(text(containing: "Could not load your home", in: app))
+        XCTAssertFalse(text(containing: "Quick tour", in: app).exists)
+        capture("Offline Home")
+        tapTab(offlineTabs["More"].firstMatch)
+        let offlineDownloads = app.buttons["Downloads"]
+        waitForElement(offlineDownloads)
+        offlineDownloads.tap()
+        waitForElement(text(containing: "Couldn't load your downloads.", in: app))
+        let offlineDownloadsRetry = app.buttons["Try again"]
+        waitForElement(offlineDownloadsRetry)
+        XCTAssertTrue(offlineDownloadsRetry.isHittable)
+        XCTAssertFalse(text(containing: "Quick tour", in: app).exists)
+        capture("Offline Downloads")
+        app.terminate()
+        _ = try fixtureControl("/control/offline", body: ["offline": false])
+
+        // Genuine first run with a deterministic failed write: the final CTA
+        // stays interactive, no local completion is claimed, and the retry can
+        // wait behind a releasable delayed write while Skip still dismisses.
+        _ = try fixtureControl(
+            "/control/onboarding",
+            body: [
+                "tour_completed": false,
+                "write_mode": "fail",
+                "reset_writes": true,
+            ]
+        )
+        app.launch()
+        waitForElement(text(containing: "Quick tour", in: app))
+        waitForElement(app.staticTexts["Welcome to Mariner"])
+        for step in 2...5 {
+            let next = app.buttons["Next"]
+            waitForElement(next)
+            next.tap()
+            waitForElement(app.staticTexts["\(step) of 5"])
+        }
+        waitForElement(app.staticTexts["Make it yours"])
+        let done = app.buttons["Got it"]
+        waitForElement(done)
+        done.tap()
+        let saveError = text(containing: "Couldn't save your progress. Try again.", in: app)
+        waitForElement(saveError)
+        try waitForFixtureControl { self.fixtureWriteResults($0) == [500] }
+        XCTAssertFalse(fixtureBool(try fixtureControl(), "tour_completed"))
+        let skipTour = app.buttons["Skip tour"]
+        XCTAssertTrue(skipTour.exists && skipTour.isHittable && skipTour.isEnabled)
+        XCTAssertFalse(done.exists)
+        let tryAgain = app.buttons["Try again"]
+        XCTAssertTrue(tryAgain.exists && tryAgain.isHittable && tryAgain.isEnabled)
+        capture("Tour Save Failed")
+        _ = try fixtureControl(
+            "/control/onboarding",
+            body: ["write_mode": "delay", "write_result": "ok"]
+        )
+        tryAgain.tap()
+        try waitForFixtureControl { self.fixtureBool($0, "write_in_flight") }
+        waitForElement(app.staticTexts["Saving your progress..."])
+        XCTAssertTrue(skipTour.exists && skipTour.isHittable && skipTour.isEnabled)
+        XCTAssertFalse(done.exists)
+        XCTAssertFalse(tryAgain.exists)
+        XCTAssertFalse(saveError.exists)
+        XCTAssertTrue(text(containing: "Quick tour", in: app).exists)
+        XCTAssertFalse(fixtureBool(try fixtureControl(), "tour_completed"))
+        capture("Tour Save Pending")
+        skipTour.tap()
+        waitUntil(5) { !text(containing: "Quick tour", in: app).exists }
+        XCTAssertFalse(fixtureBool(try fixtureControl(), "tour_completed"))
+        _ = try fixtureControl("/control/release_write", body: [:])
+        try waitForFixtureControl {
+            self.fixtureWriteResults($0) == [500, 200]
+                && self.fixtureBool($0, "tour_completed")
+        }
+        tapTab(tabButtons(app)["Account"].firstMatch)
+        waitForElement(app.staticTexts["Restored Viewer"])
+
         app.terminate()
         app.launchArguments = ["-AppleLanguages", "(ar)", "-AppleLocale", "ar_SA"]
         app.launch()
@@ -127,16 +243,17 @@ final class SessionUITests: XCTestCase {
         requireElement(app.buttons.containing(NSPredicate(format: "label CONTAINS 'Cinema'")).firstMatch)
         try audit(app)
         select(tabs["الحساب"].firstMatch)
-        let signOut = app.buttons["تسجيل الخروج"]
+        let signOut = app.buttons["account.requestSignOut"]
         reveal(signOut, in: app, maxSwipes: 10)
+        XCTAssertEqual(signOut.label, "تسجيل الخروج")
         XCTAssertTrue(signOut.isHittable)
         signOut.tap()
         let arabicConfirmTitle = text(containing: "تسجيل الخروج من هذا الحساب؟", in: app)
         requireElement(arabicConfirmTitle)
-        requireElement(text(containing: "على هذا الجهاز", in: app))
-        requireElement(text(containing: "حتى إذا لم يتم تحميلها بعد", in: app))
-        requireElement(text(containing: "لن تتأثر مكتبتك على الخادم أو الحسابات الأخرى", in: app))
-        requireConfirmationButton("تسجيل الخروج وإزالة التنزيلات", in: app)
+        requireElement(text(containing: "تبقى التنزيلات المحفوظة على هذا الجهاز", in: app))
+        requireElement(text(containing: "يمكنك الوصول إليها مجددًا عند تسجيل الدخول", in: app))
+        requireElement(text(containing: "بالحساب نفسه على هذا الخادم فقط", in: app))
+        requireSignOutAction("تسجيل الخروج", in: app)
         cancelConfirmation("إلغاء", in: app)
         XCTAssertTrue(arabicConfirmTitle.waitForNonExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Restored Viewer"].exists)
@@ -144,7 +261,7 @@ final class SessionUITests: XCTestCase {
         reveal(signOut, in: app, maxSwipes: 10)
         signOut.tap()
         requireElement(arabicConfirmTitle)
-        tapConfirmation("تسجيل الخروج وإزالة التنزيلات", in: app)
+        requireSignOutAction("تسجيل الخروج", in: app)?.tap()
         requireElement(app.buttons["اتصال"])
         app.terminate()
         app.launchArguments = [
@@ -301,6 +418,55 @@ final class SessionUITests: XCTestCase {
         requireElement(dune)
         XCTAssertTrue(tabButtons(app)["Libraries"].firstMatch.isSelected)
         capture("Libraries Restored")
+        signOutAndVerify(app: app, context: context)
+    }
+
+    func testLibraryCoverOpensImmediatelyUnderSlowResponse() throws {
+        continueAfterFailure = false
+        let context = try launchContext()
+        let app = context.app
+        XCUIDevice.shared.orientation = .portrait
+        launchEnglish(app)
+        signIn(app, context: context, username: "library", password: "library123")
+        requireElement(tabButtons(app)["Home"].firstMatch)
+
+        app.terminate()
+        app.launch()
+        let tabs = tabButtons(app)
+        let libraries = tabs["Libraries"].firstMatch
+        requireElement(libraries)
+        select(libraries)
+        let cover = app.buttons.containing(NSPredicate(format: "label CONTAINS 'Cinema'")).firstMatch
+        requireElement(cover)
+        XCTAssertTrue(cover.isHittable)
+        let loading = text(containing: "Loading Cinema", in: app)
+        // Tap the blank artwork area above the title copy, not the default center.
+        let coverTap = cover.coordinate(withNormalizedOffset: CGVector(dx: 0.78, dy: 0.38))
+        let clock = ContinuousClock()
+        let started = clock.now
+        coverTap.tap()
+        XCTAssertTrue(
+            loading.waitForExistence(timeout: 4),
+            "one coordinate tap should reveal the pushed loading destination while browse is held"
+        )
+        let elapsed = started.duration(to: clock.now)
+        let elapsedSeconds = Double(elapsed.components.seconds)
+            + Double(elapsed.components.attoseconds) / 1_000_000_000_000_000_000
+        // Upper bound: includes XCUITest tap delivery, idle waits and 1s polling.
+        print(String(
+            format: "[ui-timing] library cover coordinate tap through XCTest wait to loading label: %.3f s (upper bound)",
+            elapsedSeconds
+        ))
+        XCTAssertTrue(app.navigationBars["Cinema"].waitForExistence(timeout: 2))
+        let back = app.navigationBars.buttons.firstMatch
+        requireElement(back)
+        capture("Library Loading")
+
+        back.tap()
+        XCTAssertTrue(loading.waitForNonExistence(timeout: 4))
+        requireElement(cover)
+        XCTAssertTrue(libraries.isSelected)
+        XCTAssertFalse(app.navigationBars["Cinema"].exists)
         signOutAndVerify(app: app, context: context)
     }
 
@@ -1222,13 +1388,25 @@ final class SessionUITests: XCTestCase {
         XCTAssertTrue(original.label.contains("Recommended"), original.label)
         XCTAssertFalse(copy.label.contains("Recommended"), copy.label)
         XCTAssertTrue(original.isSelected)
-        requireElement(app.buttons["Save original file"])
-        requireElement(app.buttons["Export original file"])
+        let offline = app.buttons["Save offline in Mariner, Interstellar"]
+        let share = app.buttons["Share or save to Files, Interstellar"]
+        requireElement(offline)
+        requireElement(text(containing: "Keep the file in Mariner’s Downloads", in: app))
+        requireElement(text(containing: "Mariner downloads a temporary copy", in: app))
+        reveal(share, in: app)
         capture("Download Options Original Recommended")
-        app.buttons["Save original file"].tap()
+        share.tap()
+        requireElement(app.buttons["Close"].firstMatch)
+        dismissShareSheet(in: app)
+        waitUntil(10) { offline.isHittable && offline.isEnabled }
+        XCTAssertFalse(app.staticTexts["Original file saved on this device"].exists)
+        offline.tap()
         requireElement(app.staticTexts["Original file saved on this device"])
         requireElement(text(containing: "This file can't play on this device.", in: app))
+        requireElement(text(containing: "Your offline file stays on this device.", in: app))
+        requireElement(share)
         capture("Download Options Original Unsupported")
+        reveal(app.buttons["View downloads"], in: app)
         app.buttons["View downloads"].tap()
         let exportOriginal = app.buttons["Export original file, Interstellar"]
         reveal(exportOriginal, in: app, maxSwipes: 20)
@@ -1277,8 +1455,8 @@ final class SessionUITests: XCTestCase {
         XCTAssertTrue(copyRecommended.isSelected)
         capture("Download Options Copy Recommended")
         originalOption.tap()
-        let saveOriginal = app.buttons["Save original file"]
-        requireElement(saveOriginal)
+        let saveOriginal = app.buttons["Save offline in Mariner, Dune: Part Two"]
+        reveal(saveOriginal, in: app)
         saveOriginal.tap()
         requireElement(app.staticTexts["Couldn't download the original file."])
         requireElement(text(containing: rejectedRequest, in: app))
@@ -1904,6 +2082,37 @@ final class SessionUITests: XCTestCase {
         XCTAssertTrue(condition(), "Condition did not become true in time")
     }
 
+    private func waitForElement(
+        _ element: XCUIElement,
+        timeout: TimeInterval = 8,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if element.exists { return }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+        }
+        XCTAssertTrue(element.exists, "\(element)", file: file, line: line)
+    }
+
+    private func tapTab(
+        _ tab: XCUIElement,
+        timeout: TimeInterval = 8,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if tab.exists && tab.isHittable {
+                tab.tap()
+                return
+            }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+        }
+        XCTFail("Tab did not become hittable: \(tab)", file: file, line: line)
+    }
+
     private func appWindowFrame(in app: XCUIApplication) -> CGRect {
         for window in app.windows.allElementsBoundByIndex {
             let frame = window.frame
@@ -2002,18 +2211,25 @@ final class SessionUITests: XCTestCase {
         return nil
     }
 
-    private func requireConfirmationButton(
+    // The iPad popover may expose its actions directly under the app. Exclude
+    // the identically labelled presenter and require one hittable match.
+    @discardableResult
+    private func requireSignOutAction(
         _ label: String,
         in app: XCUIApplication,
         file: StaticString = #filePath,
         line: UInt = #line
-    ) {
-        XCTAssertNotNil(
-            confirmationButton(label, in: app),
-            "Missing confirmation button: \(label)",
-            file: file,
-            line: line
-        )
+    ) -> XCUIElement? {
+        let action = app.buttons.matching(
+            NSPredicate(format: "label == %@ AND identifier != %@", label, "account.requestSignOut")
+        ).element
+        guard action.waitForExistence(timeout: 5),
+              action.wait(for: \.isHittable, toEqual: true, timeout: 5)
+        else {
+            XCTFail("Missing sign-out confirmation action: \(label)", file: file, line: line)
+            return nil
+        }
+        return action
     }
 
     private func cancelConfirmation(_ label: String, in app: XCUIApplication) {
@@ -2053,6 +2269,84 @@ final class SessionUITests: XCTestCase {
             return
         }
         XCTFail("Missing confirmation button: \(label)")
+    }
+
+    private func fixtureControl(
+        _ path: String = "/control/state",
+        body: [String: Any]? = nil
+    ) throws -> [String: Any] {
+        let env = ProcessInfo.processInfo.environment
+        let port = try XCTUnwrap(env["MARINER_FIXTURE_CONTROL_PORT"].flatMap(UInt16.init))
+        let url = try XCTUnwrap(URL(string: "http://127.0.0.1:\(port)\(path)"))
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 5
+        if let body {
+            request.httpMethod = "POST"
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        }
+        let semaphore = DispatchSemaphore(value: 0)
+        let box = FixtureControlResult()
+        let task = URLSession.shared.dataTask(with: request) { data, response, error in
+            defer { semaphore.signal() }
+            if let error {
+                box.set(.failure(error))
+                return
+            }
+            guard let response = response as? HTTPURLResponse,
+                  response.statusCode == 200,
+                  let data,
+                  let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+            else {
+                box.set(.failure(NSError(domain: "FixtureControl", code: 1)))
+                return
+            }
+            box.set(.success(object))
+        }
+        task.resume()
+        guard semaphore.wait(timeout: .now() + 10) == .success else {
+            task.cancel()
+            XCTFail("Fixture control timed out: \(path)")
+            return [:]
+        }
+        guard let result = box.get() else {
+            XCTFail("Fixture control returned no result: \(path)")
+            return [:]
+        }
+        switch result {
+        case let .success(object):
+            return object
+        case let .failure(error):
+            throw error
+        }
+    }
+
+    private func waitForFixtureControl(
+        timeout: TimeInterval = 10,
+        _ condition: ([String: Any]) -> Bool
+    ) throws {
+        let deadline = Date().addingTimeInterval(timeout)
+        var last = try fixtureControl()
+        while Date() < deadline {
+            if condition(last) { return }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+            last = try fixtureControl()
+        }
+        XCTFail("Fixture control state did not settle: \(last)")
+    }
+
+    private func fixtureWriteResults(_ state: [String: Any]) -> [Int] {
+        (state["write_results"] as? [Any])?.compactMap {
+            ($0 as? NSNumber)?.intValue
+        } ?? []
+    }
+
+    private func fixtureInt(_ state: [String: Any], _ key: String) -> Int {
+        (state[key] as? NSNumber)?.intValue ?? -1
+    }
+
+    private func fixtureBool(_ state: [String: Any], _ key: String) -> Bool {
+        (state[key] as? NSNumber)?.boolValue ?? false
     }
 
     private func launchContext() throws -> LaunchContext {
@@ -2118,16 +2412,17 @@ final class SessionUITests: XCTestCase {
         let account = tabButtons(app)["Account"].firstMatch
         requireElement(account)
         select(account)
-        let signOut = app.buttons["Sign out"]
+        let signOut = app.buttons["account.requestSignOut"]
         reveal(signOut, in: app, maxSwipes: 10)
+        XCTAssertEqual(signOut.label, "Sign out")
         XCTAssertTrue(signOut.isHittable)
         signOut.tap()
         let confirmTitle = text(containing: "Sign out of this account?", in: app)
         requireElement(confirmTitle)
-        requireElement(text(containing: "from this device", in: app))
-        requireElement(text(containing: "even if they have not been loaded yet", in: app))
-        requireElement(text(containing: "server library and other accounts are not affected", in: app))
-        requireConfirmationButton("Sign out and remove downloads", in: app)
+        requireElement(text(containing: "Saved downloads stay on this device", in: app))
+        requireElement(text(containing: "available again only when you sign in", in: app))
+        requireElement(text(containing: "with the same account on this server", in: app))
+        requireSignOutAction("Sign out", in: app)
         cancelConfirmation("Cancel", in: app)
         XCTAssertTrue(confirmTitle.waitForNonExistence(timeout: 5))
         XCTAssertFalse(app.buttons["Connect"].exists)
@@ -2135,7 +2430,7 @@ final class SessionUITests: XCTestCase {
         XCTAssertTrue(signOut.isHittable)
         signOut.tap()
         requireElement(confirmTitle)
-        tapConfirmation("Sign out and remove downloads", in: app)
+        requireSignOutAction("Sign out", in: app)?.tap()
         requireElement(app.buttons["Connect"])
         XCTAssertFalse(app.tabBars.firstMatch.exists)
         XCTAssertFalse(app.buttons["Close player"].exists)

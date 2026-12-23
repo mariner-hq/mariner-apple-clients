@@ -74,16 +74,19 @@ struct DownloadOptionsView: View {
         }
         .sheet(
             isPresented: Binding(
-                get: { optionsStore.originalFileURL != nil },
+                get: { !store.isInvalidated && optionsStore.originalFileURL != nil },
                 set: { presented in
-                    if !presented { optionsStore.discardOriginal() }
+                    if !presented, let url = optionsStore.originalFileURL {
+                        optionsStore.finishSharing(url)
+                    }
                 }
-            ),
-            onDismiss: { optionsStore.discardOriginal() }
+            )
         ) {
             if let url = optionsStore.originalFileURL {
-                OriginalFileShareView(fileURL: url) {
-                    optionsStore.discardOriginal()
+                OriginalFileShareView(fileURL: url, onFailure: {
+                    optionsStore.finishSharing(url, failed: true)
+                }) {
+                    optionsStore.finishSharing(url)
                 }
                 .ignoresSafeArea()
             }
@@ -97,6 +100,9 @@ struct DownloadOptionsView: View {
             if didStartDownload {
                 Task { await store.refreshIfActive(client: client) }
             }
+        }
+        .onChange(of: store.isInvalidated) { _, invalidated in
+            if invalidated { optionsStore.discardOriginal() }
         }
         .onChange(of: store.authExpired) { _, expired in
             if expired {
@@ -152,6 +158,7 @@ struct DownloadOptionsView: View {
                 .foregroundStyle(MarinerPalette.textMuted)
         } else {
             modeCards(options)
+                .disabled(optionsStore.isDownloadingOriginal)
             if selection.mode == .original, let original = options.original {
                 originalSection(original)
             } else {
@@ -278,13 +285,13 @@ struct DownloadOptionsView: View {
         let saved = savedURL == nil ? nil : storedItem
         let validation = saved.map { store.playbackValidationState(for: $0) } ?? .notChecked
         DownloadOriginalSectionView(
-            original: original,
             storedItem: storedItem,
             savedItem: saved,
             savedURL: savedURL,
             transfer: store.localTransfers[originalID],
             playbackValidation: validation,
             isStagingExport: optionsStore.isDownloadingOriginal,
+            exportTransfer: optionsStore.originalTransfer,
             exportErrorMessage: optionsStore.originalErrorMessage,
             title: resolvedTitle ?? title,
             onSave: { startOriginal(original) },

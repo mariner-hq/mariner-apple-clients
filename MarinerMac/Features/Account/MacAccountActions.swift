@@ -1,3 +1,4 @@
+import Foundation
 import MarinerKit
 
 /// View-independent outcome of an Account store action so the view and tests
@@ -13,22 +14,22 @@ enum MacAccountActionResult: Equatable, Sendable {
 /// Explicit sign-out always starts from a confirmation state, independent of
 /// whether local downloads have been loaded or restored yet.
 struct MacAccountSignOutConfirmation: Equatable, Sendable {
-    private(set) var isPresented = false
+    private var pendingClientID: UUID?
 
-    mutating func request() {
-        isPresented = true
+    var isPresented: Bool { pendingClientID != nil }
+
+    mutating func request(for client: MarinerClient) {
+        pendingClientID = client.cacheNamespace
     }
 
     mutating func cancel() {
-        isPresented = false
+        pendingClientID = nil
     }
 
-    /// Returns true once for an explicit confirmation; dismissing or already
-    /// cancelled prompts cannot trigger sign-out.
-    mutating func confirm() -> Bool {
-        guard isPresented else { return false }
-        isPresented = false
-        return true
+    /// A replacement viewer cannot inherit a pending confirmation.
+    mutating func confirm(for client: MarinerClient) -> Bool {
+        defer { cancel() }
+        return pendingClientID == client.cacheNamespace
     }
 }
 
@@ -251,9 +252,8 @@ enum MacAccountActions {
         return resolveDevices(devices: devices, succeeded: succeeded, store: store, client: client)
     }
 
-    /// Local-first sign-out: clearing Keychain state and purging account-scoped
-    /// cleanup starts synchronously in `SessionStore`; server logout is
-    /// best-effort. A stale client can never sign out the current account.
+    /// SessionStore clears credentials immediately and keeps saved downloads
+    /// for this account. Server logout is best-effort.
     static func signOut(store: SessionStore, client: MarinerClient) {
         guard store.isCurrent(client) else { return }
         store.signOut(for: client)

@@ -34,10 +34,10 @@ extension AppStrings {
         downloadCopy: "Playable copy",
         originalNote: "The original file, with no conversion.",
         originalUnknown: "Source file",
-        saveOriginal: "Save original file",
+        saveOriginal: "Save offline in Mariner",
         copyNote: "Prepared on your server, then saved to this device when you choose Save to device.",
         recommended: "Recommended",
-        preparingOriginal: "Preparing the original file...",
+        preparingOriginal: "Downloading a temporary copy for the share sheet...",
         originalFailed: "Couldn't download the original file.",
         viewDownloads: "View downloads",
         moreOptions: "More options",
@@ -100,7 +100,16 @@ extension AppStrings {
         originalUnsupportedGuidance: "Export the original file to use another app, or download a playable copy instead.",
         copyUnsupportedGuidance: "Delete it and download a playable copy instead.",
         playbackCheckFailed: "Couldn't check whether this file plays on this device.",
-        retryPlaybackCheck: "Check again"
+        retryPlaybackCheck: "Check again",
+        offlineOriginalNote: "Keep the file in Mariner’s Downloads on this device. Some formats may not play offline.",
+        shareOriginal: "Share or save to Files",
+        shareDownloadNote: "Mariner downloads a temporary copy, then opens the share sheet. Choose Files or another app. This won’t add it to Downloads.",
+        checkingExport: "Checking the file before sharing...",
+        cancelExport: "Cancel export",
+        retryExport: "Retry export",
+        exportFailed: "Couldn’t export the original file.",
+        shareFailed: "Sharing failed. Choose a destination again.",
+        copyingExport: "Preparing a temporary copy of your saved file for the share sheet..."
     )
 
     static let englishPreferences = Preferences(
@@ -236,9 +245,9 @@ extension AppStrings {
         viewer: "Viewer",
         signOut: "Sign out",
         signOutConfirmTitle: "Sign out of this account?",
-        signOutConfirmMessage: "This removes this account’s app-managed downloads from this Mac, even if they have not been loaded yet. Your server library and other accounts are not affected.",
-        signOutConfirmDeviceMessage: "This removes this account’s app-managed downloads from this device, even if they have not been loaded yet. Your server library and other accounts are not affected.",
-        signOutConfirmAction: "Sign out and remove downloads",
+        signOutConfirmMessage: "Saved downloads stay on this Mac. They’re available again only when you sign in with the same account on this server.",
+        signOutConfirmDeviceMessage: "Saved downloads stay on this device. They’re available again only when you sign in with the same account on this server.",
+        signOutConfirmAction: "Sign out",
         versionFormat: "Mariner for iOS %@",
         appearance: "Appearance",
         serverDefaultTheme: "Server default",

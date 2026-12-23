@@ -31,7 +31,11 @@ public final class BrowseStore {
 
     private let pageSize: Int
     private var pagination = StorePagination()
+    private var listingGeneration: UInt64 = 0
     @ObservationIgnored private var itemMembership = StoreMembership()
+    @ObservationIgnored private var loadWaiters: [UUID: CheckedContinuation<Void, Never>] = [:]
+    @ObservationIgnored var onLoadWaiterRegistered: (() -> Void)?
+    var waitingLoadCount: Int { loadWaiters.count }
 
     /// Primary sort compatibility view; the full ordered list is `sorts`.
     public var sort: BrowseSort { sorts.first ?? .titleAsc }
@@ -99,6 +103,26 @@ public final class BrowseStore {
         total == 1 ? "1 title" : "\(total) titles"
     }
 
+    /// Loads the first page only when this listing has no completed load yet.
+    /// Re-entering the screen reuses loaded rows without another request;
+    /// overlapping entries share the active request and its failure, expiry or
+    /// cancellation outcome. A waiter released by cancel returns promptly, and
+    /// only a still-current waiter recovers when the initiating request was
+    /// cancelled. Authentication expiry is never retried automatically.
+    public func loadIfNeeded(client: MarinerClient) async {
+        guard !hasLoaded, !authExpired, !Task.isCancelled else { return }
+        let generation = listingGeneration
+        while isLoading {
+            await waitForActiveLoad()
+            guard !Task.isCancelled, !hasLoaded, !authExpired,
+                  generation == listingGeneration else { return }
+            if errorMessage != nil, !isLoading { return }
+        }
+        guard !hasLoaded, !isLoading, !authExpired, !Task.isCancelled,
+              generation == listingGeneration else { return }
+        await load(client: client)
+    }
+
     public func load(client: MarinerClient) async {
         guard let id = loadState.startRequest() else { return }
         let outcome = await StoreOperation.cancellable {
@@ -106,13 +130,16 @@ public final class BrowseStore {
                 BrowseRequest(scope: scope, sorts: sorts, limit: pageSize, filter: effectiveFilter)
             )
         }
-        if loadState.finishRequest(id), let page = outcome?.applyPrimary(to: &loadState) {
-            itemMembership.replace(with: page.items) { $0.id }
-            items = page.items
-            total = page.total
-            nextCursor = page.items.isEmpty ? nil : page.nextCursor?.trimmedNonEmpty
-            hasLoaded = true
-            pagination.replace(count: page.items.count, total: total)
+        if loadState.finishRequest(id) {
+            if let page = outcome?.applyPrimary(to: &loadState) {
+                itemMembership.replace(with: page.items) { $0.id }
+                items = page.items
+                total = page.total
+                nextCursor = page.items.isEmpty ? nil : page.nextCursor?.trimmedNonEmpty
+                hasLoaded = true
+                pagination.replace(count: page.items.count, total: total)
+            }
+            notifyLoadFinished()
         }
     }
 
@@ -164,12 +191,46 @@ public final class BrowseStore {
     }
 
     private func resetListing() {
+        listingGeneration &+= 1
         itemMembership.reset()
         items = []
         total = 0
         nextCursor = nil
         hasLoaded = false
         pagination = StorePagination()
+    }
+
+    private func waitForActiveLoad() async {
+        guard isLoading, !Task.isCancelled else { return }
+        let waiter = UUID()
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                if isLoading, !Task.isCancelled {
+                    loadWaiters[waiter] = continuation
+                    onLoadWaiterRegistered?()
+                } else {
+                    continuation.resume()
+                }
+            }
+        } onCancel: {
+            Task { @MainActor in
+                self.cancelWaiter(waiter)
+            }
+        }
+    }
+
+    private func cancelWaiter(_ id: UUID) {
+        guard let continuation = loadWaiters.removeValue(forKey: id) else { return }
+        continuation.resume()
+    }
+
+    private func notifyLoadFinished() {
+        guard !loadWaiters.isEmpty else { return }
+        let waiters = loadWaiters
+        loadWaiters.removeAll()
+        for continuation in waiters.values {
+            continuation.resume()
+        }
     }
 
     public func loadMore(client: MarinerClient) async {

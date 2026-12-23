@@ -84,7 +84,7 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Native Mac downloads with optional HDR or 10-bit preservation for eligible
   prepared copies, device-side saved copies,
   cancel, retry and delete, account-scoped offline copies with per-copy resume
-  and recovery, and sign-out cleanup retry.
+  and recovery across sign-out.
 - Mac server themes, six locales with RTL layout direction, Easy Reading and
   a native Settings window sharing session-bound preferences with Account.
 - Hosted `MarinerMacTests` Swift Testing coverage for packaged resources,
@@ -103,6 +103,20 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   manual or future work.
 
 ### Fixed
+
+- Original downloads on iPhone and iPad now distinguish saving in Mariner
+  from sharing a temporary file. Network exports show transfer progress
+  and support cancellation and retry.
+
+- Signing out keeps completed downloads and resume positions on the device
+  for the same account and server. Older, confirmed removals still finish.
+- On iPhone and iPad, the welcome tour stays out of the way when preferences
+  are unavailable. Skip remains available while a save is pending or fails.
+- Background refresh no longer pushes the Downloads list down. A failed
+  refresh keeps its retry message visible until the list updates.
+
+- The full library cover is tappable on iPhone and iPad. Returning to
+  an open library reuses its loaded pages instead of fetching them again.
 
 - Signing out with a minimized adaptive stream now gives the player time
   to release its server reader before remote logout. Local sign-out remains

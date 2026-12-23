@@ -6,7 +6,9 @@ import os
 import queue
 import re
 import secrets
+import select
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -16,6 +18,10 @@ import uuid
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs, unquote, urlsplit
+
+LIBRARY_ITEM_COUNT = 1250
+LIBRARY_PAGE_LIMIT = 40
+LIBRARY_CURSOR_PREFIX = "library:"
 
 PARTY_HLS_SESSIONS = {
     "matinee": "matinee-party-session",
@@ -47,6 +53,7 @@ JOURNEY_ACCOUNTS = {
     "testDownloadsManagerMetadataAndActions": ("downloader",),
     "testErrorRecovery": ("recovery",),
     "testFavoritesGenresAndPeopleDirectory": ("discovery",),
+    "testLibraryCoverOpensImmediatelyUnderSlowResponse": ("library",),
     "testPartyLobbyJoinLivePresenceAndEndedStates": ("partier",),
     "testPasswordChangeRejectionRetainsSession": ("password",),
     "testPersonDetailCreditsToolbarAndFilteredEmpty": ("credits",),
@@ -146,6 +153,58 @@ def preference_response(state):
 
 
 DOWNLOAD_ORIGINAL_MKV = "not-a-real-matroska-stream"
+
+
+def library_movies():
+    return [
+        dict(id=f"library-{index:04d}", library_id="films",
+             title=f"Library Title {index:04d}", year=2000 + index % 25,
+             favorited=False)
+        for index in range(1, LIBRARY_ITEM_COUNT + 1)
+    ]
+
+
+def library_home_feed(movies):
+    library = dict(id="films", name="Cinema", type="movie", path="/films",
+                   scan_status="idle", item_count=len(movies))
+    entries = [dict(kind="movie", item=movie) for movie in movies[:5]]
+    return dict(
+        libraries=[library],
+        featured=entries[1:],
+        continue_watching=movies[:1],
+        up_next=[],
+        favorites=[],
+        recently_added=[dict(library=library, recently_added=entries)],
+    )
+
+
+def library_browse_page(movies, *, cursor=None, limit=LIBRARY_PAGE_LIMIT):
+    if limit <= 0:
+        raise ValueError("Invalid library page limit")
+    start = 0
+    if cursor is not None:
+        if not isinstance(cursor, str) or not cursor.startswith(LIBRARY_CURSOR_PREFIX):
+            raise ValueError("Invalid library cursor")
+        raw_offset = cursor[len(LIBRARY_CURSOR_PREFIX):]
+        if not raw_offset.isdigit():
+            raise ValueError("Invalid library cursor")
+        start = int(raw_offset)
+        if start <= 0 or start >= len(movies):
+            raise ValueError("Invalid library cursor")
+    page = movies[start:start + limit]
+    next_offset = start + len(page)
+    next_cursor = (
+        f"{LIBRARY_CURSOR_PREFIX}{next_offset}"
+        if page and next_offset < len(movies)
+        else None
+    )
+    return dict(
+        items=[dict(kind="movie", item=movie) for movie in page],
+        total=len(movies),
+        offset=start,
+        limit=limit,
+        next_cursor=next_cursor,
+    )
 
 
 def download_records(user_id):
@@ -437,7 +496,11 @@ def accounts():
         ),
         "viewer": Account(
             "viewer", "demo123", "Fixture Viewer", "Restored Viewer",
-            ["rejected", "login", "restore", "restore", "logout"],
+            [
+                "rejected", "login",
+                "restore", "restore", "restore",
+                "logout",
+            ],
         ),
         "recovery": Account(
             "recovery", "recover123", "Recovery Viewer", "Restored Recovery Viewer",
@@ -451,6 +514,12 @@ def accounts():
         "navigator": Account(
             "navigator", "navigate123", "Navigation Viewer", "Restored Navigation Viewer",
             ["login", "restore", "logout"],
+        ),
+        "library": Account(
+            "library", "library123", "Library Viewer", "Restored Library Viewer",
+            ["login", "restore", "logout"],
+            expected_auth_requests=[("GET", "/api/v1/auth/me", 200)],
+            state=dict(library_browse_requests=[]),
         ),
         "activity": Account(
             "activity", "activity123", "Activity Viewer", "Restored Activity Viewer",
@@ -679,10 +748,140 @@ def playback_assets(selected_journeys=None):
     return assets
 
 
+class ViewerOnboardingControl:
+    """Thread-safe viewer journey state controlled by the focused XCUITest.
+
+    Network loss, explicit first-run preferences, deterministic write failures
+    and a releasable delayed write are separate from the normal fixture account
+    behavior so the other 23 journeys stay unchanged.
+    """
+
+    WRITE_TIMEOUT_SECONDS = 20.0
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._offline = False
+        self._tour_completed = True
+        self._write_mode = "ok"
+        self._write_result = "ok"
+        self._write_requests = 0
+        self._write_results = []
+        self._write_in_flight = False
+        self._preference_gets = 0
+        self._offline_drops = 0
+        self._write_started = threading.Event()
+        self._write_release = threading.Event()
+
+    @property
+    def offline(self):
+        with self._lock:
+            return self._offline
+
+    def configure(
+        self,
+        *,
+        offline=None,
+        tour_completed=None,
+        write_mode=None,
+        write_result=None,
+        reset_writes=False,
+    ):
+        with self._lock:
+            if offline is not None:
+                self._offline = bool(offline)
+            if tour_completed is not None:
+                self._tour_completed = bool(tour_completed)
+            if write_mode is not None:
+                if write_mode not in ("ok", "fail", "delay"):
+                    raise ValueError("Unsupported onboarding write mode")
+                self._write_mode = write_mode
+                if write_mode == "delay":
+                    self._write_started = threading.Event()
+                    self._write_release = threading.Event()
+                    self._write_in_flight = False
+            if write_result is not None:
+                if write_result not in ("ok", "fail"):
+                    raise ValueError("Unsupported delayed onboarding write result")
+                self._write_result = write_result
+            if reset_writes:
+                self._write_requests = 0
+                self._write_results = []
+                self._write_in_flight = False
+
+    def record_preference_get(self):
+        with self._lock:
+            self._preference_gets += 1
+            return self._tour_completed
+
+    def record_offline_drop(self):
+        with self._lock:
+            self._offline_drops += 1
+
+    def begin_write(self):
+        with self._lock:
+            self._write_requests += 1
+            mode = self._write_mode
+            result = self._write_result
+            started = self._write_started
+            release = self._write_release
+            if mode == "delay":
+                self._write_in_flight = True
+        if mode == "delay":
+            started.set()
+            released = release.wait(timeout=self.WRITE_TIMEOUT_SECONDS)
+            with self._lock:
+                self._write_in_flight = False
+                if not released:
+                    self._write_results.append(503)
+                    return 503
+                if result == "fail":
+                    self._write_results.append(500)
+                    return 500
+                self._tour_completed = True
+                self._write_results.append(200)
+                return 200
+        if mode == "fail":
+            with self._lock:
+                self._write_results.append(500)
+                return 500
+        with self._lock:
+            self._tour_completed = True
+            self._write_results.append(200)
+            return 200
+
+    def release_write(self):
+        with self._lock:
+            release = self._write_release
+        release.set()
+
+    def snapshot(self):
+        with self._lock:
+            return dict(
+                offline=self._offline,
+                tour_completed=self._tour_completed,
+                write_mode=self._write_mode,
+                write_result=self._write_result,
+                write_requests=self._write_requests,
+                write_results=list(self._write_results),
+                write_in_flight=self._write_in_flight,
+                preference_gets=self._preference_gets,
+                offline_drops=self._offline_drops,
+            )
+
+
+class ControlServer(HTTPServer):
+    allow_reuse_address = True
+
+    def __init__(self, server_address, handler, fixture):
+        super().__init__(server_address, handler)
+        self.fixture = fixture
+
+
 class Fixture(HTTPServer):
     def __init__(self, selected_journeys=None):
         super().__init__(("127.0.0.1", 0), Handler)
         self.accounts = accounts()
+        self.viewer_control = ViewerOnboardingControl()
         self.assets = playback_assets(selected_journeys)
         self.party_media = {}
         if pattern := self.assets.get("pattern.mp4"):
@@ -713,6 +912,7 @@ class Fixture(HTTPServer):
                                    (8, "Blade Runner 2049", 2017), (10, "Oppenheimer", 2023),
                                    (11, "Inception", 2010)]
         ]
+        self.library_movies = library_movies()
         self.movies[0].update(backdrop_url="/api/v1/images/0", runtime=169, content_rating="PG-13",
                               duration_seconds=10140, position_seconds=4080,
                               genres=[dict(id="sf", key="science_fiction", name="Science Fiction"),
@@ -851,7 +1051,21 @@ class Fixture(HTTPServer):
                     f"Expected at least {expected} {label} for {account.username}: {actual}"
                 )
 
-        if account.username == "discovery":
+        if account.username == "viewer":
+            control = self.viewer_control.snapshot()
+            equal(control["offline"], False, "offline state")
+            equal(control["tour_completed"], True, "tour completion")
+            equal(control["write_requests"], 2, "onboarding write requests")
+            equal(control["write_results"], [500, 200], "onboarding write results")
+            if control["preference_gets"] < 4:
+                raise RuntimeError(
+                    f"Expected viewer onboarding preference reads: {control}"
+                )
+            if control["offline_drops"] < 1:
+                raise RuntimeError(
+                    f"Expected dropped offline viewer requests: {control}"
+                )
+        elif account.username == "discovery":
             equal(state["favorite_requests"],
                   [("added_desc", 40, 200), ("title_asc", 40, 200)], "favorite requests")
             at_least(len(state["genre_requests"]), 1, "genre reads")
@@ -976,7 +1190,8 @@ class Fixture(HTTPServer):
                   [("6", 200), ("7", 200)], "download option requests")
             equal(state["subtitles_requests"],
                   [("6", 200), ("7", 200)], "download subtitle requests")
-            equal(state["original_requests"], [("6", 200), ("7", 422)],
+            # One temporary share, one offline save, no refetch for saved export.
+            equal(state["original_requests"], [("6", 200), ("6", 200), ("7", 422)],
                   "original download requests")
             equal(state["download_requests"],
                   [("7", "720p", "h264", None)], "download requests")
@@ -1063,6 +1278,15 @@ class Fixture(HTTPServer):
                 ("orbit", None, 0, 20, 422),
                 ("orbit", None, 0, 20, 200),
             ], "search requests")
+        elif account.username == "library":
+            equal(state["library_browse_requests"],
+                  [("films", "added_desc", 40)], "library browse requests")
+            equal(
+                [entry for entry in account.request_log
+                 if entry[1].startswith("/api/v1/items/")],
+                [],
+                "library item requests",
+            )
         elif account.username == "partier":
             equal(state["party_actions"], [
                 ("join", "matinee", 422),
@@ -1103,6 +1327,33 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass  # Never record credentials or request bodies.
 
+    def drop_if_viewer_offline(self):
+        control = getattr(self.server, "viewer_control", None)
+        if control is None or not control.offline:
+            return False
+        authorization = self.headers.get("Authorization", "")
+        if not authorization.startswith("Bearer "):
+            return False
+        token = authorization.removeprefix("Bearer ")
+        account = next(
+            (item for item in self.server.accounts.values()
+             if secrets.compare_digest(item.token, token)),
+            None,
+        )
+        if account is None or account.username != "viewer":
+            return False
+        control.record_offline_drop()
+        self.close_connection = True
+        try:
+            self.connection.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+        try:
+            self.connection.close()
+        except OSError:
+            pass
+        return True
+
     def reply(self, body, status=200, cookie=None, content_type=None):
         script = isinstance(body, str)
         data = (body if script else json.dumps(body)).encode()
@@ -1117,6 +1368,19 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Set-Cookie", f"mariner_device={cookie}; Path=/; HttpOnly")
         self.end_headers()
         self.wfile.write(data)
+
+    def hold_slow_library_browse(self, timeout=6.0):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            readable, _, _ = select.select([self.connection], [], [], 0.05)
+            if not readable:
+                continue
+            try:
+                peek = self.connection.recv(1, socket.MSG_PEEK)
+            except OSError:
+                return False
+            return bool(peek)
+        return True
 
     def reply_sse(self, events):
         payload = "".join(
@@ -1189,6 +1453,8 @@ class Handler(BaseHTTPRequestHandler):
         return str(device.get("kind", "Device")).capitalize()
 
     def do_POST(self):
+        if self.drop_if_viewer_offline():
+            return
         url = urlsplit(self.path)
         path = url.path
         if path == "/api/v1/browse":
@@ -1198,6 +1464,30 @@ class Handler(BaseHTTPRequestHandler):
             body = self.json_body()
             scope = body.get("scope") or {}
             limit = body.get("limit")
+            if account.username == "library":
+                if (scope != {"kind": "library", "id": "films"}
+                        or limit != LIBRARY_PAGE_LIMIT
+                        or body.get("sorts") != ["added_desc"]
+                        or body.get("offset") is not None
+                        or body.get("filter") is not None):
+                    return self.send_error(400, "Unexpected library browse request")
+                try:
+                    page = library_browse_page(
+                        self.server.library_movies,
+                        cursor=body.get("cursor"),
+                        limit=limit,
+                    )
+                except ValueError:
+                    return self.send_error(400, "Unexpected library browse request")
+                account.state["library_browse_requests"].append(("films", "added_desc", 40))
+                if not self.hold_slow_library_browse():
+                    self.close_connection = True
+                    return
+                try:
+                    return self.reply(page)
+                except (BrokenPipeError, ConnectionResetError):
+                    self.close_connection = True
+                    return
             if scope == {"kind": "genre", "id": "sf"} and limit == 24:
                 entries = self.movie_entries(self.server.movies)
                 return self.reply(dict(items=entries, total=len(entries), offset=0, limit=24))
@@ -1572,6 +1862,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_error(404)
 
     def do_PATCH(self):
+        if self.drop_if_viewer_offline():
+            return
         url = urlsplit(self.path)
         match = re.fullmatch(r"/api/v1/me/devices/([^/]+)", url.path)
         if not match:
@@ -1599,6 +1891,8 @@ class Handler(BaseHTTPRequestHandler):
         return self.reply("", 204)
 
     def do_PUT(self):
+        if self.drop_if_viewer_offline():
+            return
         body = self.json_body()
         url = urlsplit(self.path)
         path = url.path
@@ -1678,6 +1972,21 @@ class Handler(BaseHTTPRequestHandler):
             if account is None:
                 return
             key = unquote(path.removeprefix("/api/v1/me/preferences/"))
+            if account.username == "viewer" and key == "onboarding.tour_completed":
+                status = self.server.viewer_control.begin_write()
+                if status == 200:
+                    return self.reply(dict(
+                        key=key, value=True, source="profile", applied=True
+                    ))
+                if status == 503:
+                    return self.reply(
+                        dict(code="unavailable", message="Onboarding write timed out"),
+                        503,
+                    )
+                return self.reply(
+                    dict(code="internal", message="Onboarding write failed"),
+                    500,
+                )
             state = account.state
             if "preferences" not in state:
                 return self.send_error(404)
@@ -1696,6 +2005,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_error(404)
 
     def do_DELETE(self):
+        if self.drop_if_viewer_offline():
+            return
         url = urlsplit(self.path)
         path = url.path
         if path == self.server.settings_hls_path:
@@ -1821,6 +2132,8 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data[start:end + 1])
 
     def do_GET(self):
+        if self.drop_if_viewer_offline():
+            return
         if self.path == "/api/v1/items/6/stream":
             return self.serve_movie("pattern.mp4", "cinema")
         url = urlsplit(self.path)
@@ -1988,6 +2301,8 @@ class Handler(BaseHTTPRequestHandler):
             # Optimistic session restoration loads Home concurrently with
             # /auth/me. Only the viewer journey needs an initial empty feed.
             account.home_requests += 1
+            if account.username == "library":
+                return self.reply(library_home_feed(self.server.library_movies))
             if account.username != "viewer" or account.home_requests > 1:
                 movies = self.server.movies
                 library = dict(id="films", name="Cinema", type="movie", path="/films",
@@ -2133,6 +2448,13 @@ class Handler(BaseHTTPRequestHandler):
             entries = self.movie_entries(movies)
             return self.reply(dict(items=entries, total=len(entries), offset=offset, limit=limit))
         if url.path == "/api/v1/me/preferences":
+            if account.username == "viewer" and hasattr(self.server, "viewer_control"):
+                completed = self.server.viewer_control.record_preference_get()
+                return self.reply(dict(preferences=[dict(
+                    key="onboarding.tour_completed", value=completed,
+                    source="profile" if completed else "default",
+                    kind="bool", section="onboarding", options=[], hidden=True,
+                )]))
             state = account.state
             if "preferences" in state:
                 state["preference_get_count"] = state.get("preference_get_count", 0) + 1
@@ -2309,6 +2631,65 @@ class Handler(BaseHTTPRequestHandler):
         self.send_error(404)
 
 
+class ControlHandler(BaseHTTPRequestHandler):
+    timeout = 5
+
+    def log_message(self, *args):
+        pass
+
+    def reply_json(self, body, status=200):
+        data = json.dumps(body).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def json_body(self):
+        length = int(self.headers.get("Content-Length", "0"))
+        if length <= 0:
+            return {}
+        return json.loads(self.rfile.read(length))
+
+    def do_GET(self):
+        if self.path == "/control/state":
+            control = self.server.fixture.viewer_control
+            return self.reply_json(control.snapshot())
+        self.send_error(404)
+
+    def do_POST(self):
+        control = self.server.fixture.viewer_control
+        try:
+            body = self.json_body()
+        except json.JSONDecodeError:
+            return self.send_error(400, "Malformed control JSON")
+        if self.path == "/control/offline":
+            if not isinstance(body.get("offline"), bool):
+                return self.send_error(400, "offline must be a boolean")
+            control.configure(offline=body["offline"])
+            return self.reply_json(control.snapshot())
+        if self.path == "/control/onboarding":
+            if "tour_completed" in body and not isinstance(body["tour_completed"], bool):
+                return self.send_error(400, "tour_completed must be a boolean")
+            if "reset_writes" in body and not isinstance(body["reset_writes"], bool):
+                return self.send_error(400, "reset_writes must be a boolean")
+            try:
+                control.configure(
+                    tour_completed=body.get("tour_completed"),
+                    write_mode=body.get("write_mode"),
+                    write_result=body.get("write_result"),
+                    reset_writes=body.get("reset_writes", False),
+                )
+            except ValueError as error:
+                return self.send_error(400, str(error))
+            return self.reply_json(control.snapshot())
+        if self.path == "/control/release_write":
+            control.release_write()
+            return self.reply_json(control.snapshot())
+        self.send_error(404)
+
+
 def simctl(*args):
     return subprocess.check_output(["xcrun", "simctl", *args], text=True).strip()
 
@@ -2321,7 +2702,7 @@ def journey_test_names():
     return sorted(names)
 
 
-EXPECTED_JOURNEY_COUNT = 24
+EXPECTED_JOURNEY_COUNT = 25
 
 
 def extract_enumerated_tests(payload):
@@ -2765,6 +3146,19 @@ def run():
         with Fixture(selection.journeys) as server:
             thread = threading.Thread(target=server.serve_forever)
             thread.start()
+            selected_usernames = {
+                username
+                for journey in selection.journeys
+                for username in JOURNEY_ACCOUNTS[journey]
+            }
+            control = None
+            control_thread = None
+            if "viewer" in selected_usernames:
+                control = ControlServer(("127.0.0.1", 0), ControlHandler, server)
+                control_thread = threading.Thread(
+                    target=control.serve_forever, daemon=True
+                )
+                control_thread.start()
             try:
                 base_command = [
                     "xcodebuild", "-project", "Mariner.xcodeproj", "-scheme", "MarinerUITests",
@@ -2773,10 +3167,16 @@ def run():
                     "-derivedDataPath", derived_data,
                     "CODE_SIGN_IDENTITY=-",
                 ]
+                control_environment = {}
+                if control is not None:
+                    control_environment[
+                        "TEST_RUNNER_MARINER_FIXTURE_CONTROL_PORT"
+                    ] = str(control.server_port)
                 environment = dict(
                     os.environ,
                     TEST_RUNNER_MARINER_FIXTURE_DEVICE=owned_udid,
                     TEST_RUNNER_MARINER_FIXTURE_PORT=str(server.server_port),
+                    **control_environment,
                 )
                 build_started = time.monotonic()
                 subprocess.run(
@@ -2866,6 +3266,10 @@ def run():
                 if failures:
                     raise RuntimeError("UI journeys failed: " + "; ".join(failures))
             finally:
+                if control is not None:
+                    control.shutdown()
+                    control.server_close()
+                    control_thread.join(timeout=5)
                 server.shutdown()
                 thread.join()
                 print("Fixture events:", {

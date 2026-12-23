@@ -568,7 +568,7 @@ struct MacLoginHTTPIndicatorRenderingTests {
 @MainActor
 @Suite("Mac session and account lifecycle", .serialized)
 struct MacSessionLifecycleTests {
-    @Test("Restored session binds theme and language and sign-out clears everything")
+    @Test("Restored session binds theme and language and sign-out resets both")
     func restoredSessionLifecycle() async throws {
         let log = MacSessionRequestLog()
         let stub = MacSessionStubSession { request in
@@ -977,15 +977,23 @@ struct MacSessionLifecycleTests {
         let model = macModel(persistence: persistence, stub: stub)
         let active = try #require(model.session.currentSession)
         let stale = MarinerClient(baseURL: active.serverURL)
+        let downloads = try #require(model.session.downloads)
+        let folder = downloads.directory.appendingPathComponent("movie", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let localFile = folder.appendingPathComponent("copy.mp4")
+        try Data("movie".utf8).write(to: localFile)
 
         MacAccountActions.signOut(store: model.session, client: stale)
         #expect(model.session.currentSession?.id == active.id)
         #expect(persistence.load() != nil)
+        #expect(FileManager.default.fileExists(atPath: localFile.path))
 
         MacAccountActions.signOut(store: model.session, client: active.client)
         #expect(model.session.currentSession == nil)
         #expect(persistence.load() == nil)
         #expect(model.session.notice == nil)
-        #expect(model.session.offlineRemovalFailed == false)
+        #expect(model.session.downloads == nil)
+        #expect(downloads.isInvalidated)
+        #expect(FileManager.default.fileExists(atPath: localFile.path))
     }
 }

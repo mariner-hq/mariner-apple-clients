@@ -1952,9 +1952,9 @@ struct MacMiniPlayerTests {
         #expect(host.pressInApplication(label: strings.account.signOut))
         try await macPartyWait("HLS sign-out confirmation visible") {
             host.accessibilitySnapshotIncludingSheets()
-                .contains(strings.account.signOutConfirmAction)
+                .contains(strings.account.signOutConfirmMessage)
         }
-        #expect(host.pressInApplication(label: strings.account.signOutConfirmAction))
+        #expect(host.pressInConfirmation(label: strings.account.signOutConfirmAction))
         try await macPartyWait("HLS sign-out releases reader before logout") {
             route.presentation == nil
                 && built.model.engine.isTornDown
@@ -2249,10 +2249,10 @@ struct MacMiniPlayerTests {
                 #expect(host.pressInApplication(label: strings.account.signOut))
                 try await macPartyWait("\(mode) confirmation dialog visible") {
                     host.accessibilitySnapshotIncludingSheets()
-                        .contains(strings.account.signOutConfirmAction)
+                        .contains(strings.account.signOutConfirmMessage)
                 }
                 #expect(
-                    host.pressInApplication(label: strings.account.signOutConfirmAction)
+                    host.pressInConfirmation(label: strings.account.signOutConfirmAction)
                 )
             }
             try await macPartyWait("\(mode) tears down and hides mini-player") {

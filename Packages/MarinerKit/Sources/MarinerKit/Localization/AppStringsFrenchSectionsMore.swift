@@ -34,10 +34,10 @@ extension AppStrings {
         downloadCopy: "Copie lisible",
         originalNote: "Le fichier original, sans conversion.",
         originalUnknown: "Fichier source",
-        saveOriginal: "Enregistrer le fichier original",
+        saveOriginal: "Enregistrer hors ligne dans Mariner",
         copyNote: "Préparée sur votre serveur, puis enregistrée sur cet appareil quand vous choisissez Enregistrer sur l'appareil.",
         recommended: "Recommandé",
-        preparingOriginal: "Préparation du fichier original...",
+        preparingOriginal: "Téléchargement d’une copie temporaire pour le partage...",
         originalFailed: "Impossible de télécharger le fichier original.",
         viewDownloads: "Voir les téléchargements",
         moreOptions: "Plus d'options",
@@ -100,7 +100,16 @@ extension AppStrings {
         originalUnsupportedGuidance: "Exportez le fichier original pour l'utiliser dans une autre app, ou téléchargez plutôt une copie lisible.",
         copyUnsupportedGuidance: "Supprimez-la et téléchargez plutôt une copie lisible.",
         playbackCheckFailed: "Impossible de vérifier si ce fichier peut être lu sur cet appareil.",
-        retryPlaybackCheck: "Vérifier à nouveau"
+        retryPlaybackCheck: "Vérifier à nouveau",
+        offlineOriginalNote: "Le fichier reste dans les téléchargements de Mariner sur cet appareil. Certains formats peuvent être illisibles hors ligne.",
+        shareOriginal: "Partager ou enregistrer dans Fichiers",
+        shareDownloadNote: "Mariner télécharge une copie temporaire puis ouvre le menu de partage. Choisissez Fichiers ou une autre app. La copie ne sera pas ajoutée aux téléchargements.",
+        checkingExport: "Vérification du fichier avant le partage...",
+        cancelExport: "Annuler l’exportation",
+        retryExport: "Réessayer l’exportation",
+        exportFailed: "Impossible d’exporter le fichier original.",
+        shareFailed: "Échec du partage. Choisissez à nouveau une destination.",
+        copyingExport: "Préparation d’une copie temporaire du fichier enregistré pour le partage..."
     )
 
     static let frenchPreferences = Preferences(
@@ -236,9 +245,9 @@ extension AppStrings {
         viewer: "Spectateur",
         signOut: "Se déconnecter",
         signOutConfirmTitle: "Se déconnecter de ce compte ?",
-        signOutConfirmMessage: "Cela supprime les téléchargements gérés par l’application de ce compte sur ce Mac, même s’ils n’ont pas encore été chargés. Votre bibliothèque sur le serveur et les autres comptes ne sont pas affectés.",
-        signOutConfirmDeviceMessage: "Cela supprime les téléchargements gérés par l’application de ce compte sur cet appareil, même s’ils n’ont pas encore été chargés. Votre bibliothèque sur le serveur et les autres comptes ne sont pas affectés.",
-        signOutConfirmAction: "Se déconnecter et supprimer les téléchargements",
+        signOutConfirmMessage: "Les téléchargements enregistrés restent sur ce Mac. Seul ce compte pourra y accéder après reconnexion à ce serveur.",
+        signOutConfirmDeviceMessage: "Les téléchargements enregistrés restent sur cet appareil. Seul ce compte pourra y accéder après reconnexion à ce serveur.",
+        signOutConfirmAction: "Se déconnecter",
         versionFormat: "Mariner pour iOS %@",
         appearance: "Apparence",
         serverDefaultTheme: "Thème du serveur",

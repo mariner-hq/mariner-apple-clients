@@ -551,6 +551,7 @@ extension AppStrings {
         skip: "تخطي الجولة",
         done: "فهمت",
         stepOfFormat: "%d من %d",
+        saving: "جارٍ حفظ تقدمك...",
         saveError: "تعذّر حفظ تقدمك. حاول مرة أخرى."
     )
 

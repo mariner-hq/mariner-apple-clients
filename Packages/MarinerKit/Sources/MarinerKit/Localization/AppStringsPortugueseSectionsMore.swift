@@ -34,10 +34,10 @@ extension AppStrings {
         downloadCopy: "Cópia reproduzível",
         originalNote: "O arquivo original, sem conversão.",
         originalUnknown: "Arquivo de origem",
-        saveOriginal: "Salvar arquivo original",
+        saveOriginal: "Salvar offline no Mariner",
         copyNote: "Preparada no seu servidor e depois salva neste dispositivo quando você escolhe Salvar no dispositivo.",
         recommended: "Recomendado",
-        preparingOriginal: "Preparando o arquivo original...",
+        preparingOriginal: "Baixando uma cópia temporária para compartilhar...",
         originalFailed: "Não foi possível baixar o arquivo original.",
         viewDownloads: "Ver downloads",
         moreOptions: "Mais opções",
@@ -100,7 +100,16 @@ extension AppStrings {
         originalUnsupportedGuidance: "Exporte o arquivo original para usá-lo em outro app ou baixe uma cópia reproduzível.",
         copyUnsupportedGuidance: "Exclua-o e baixe uma cópia reproduzível.",
         playbackCheckFailed: "Não foi possível verificar se este arquivo é reproduzido neste dispositivo.",
-        retryPlaybackCheck: "Verificar novamente"
+        retryPlaybackCheck: "Verificar novamente",
+        offlineOriginalNote: "O arquivo fica nos Downloads do Mariner neste dispositivo. Alguns formatos podem não ser reproduzidos offline.",
+        shareOriginal: "Compartilhar ou salvar em Arquivos",
+        shareDownloadNote: "O Mariner baixa uma cópia temporária e abre o menu de compartilhamento. Escolha Arquivos ou outro app. A cópia não é adicionada aos Downloads.",
+        checkingExport: "Verificando o arquivo antes de compartilhar...",
+        cancelExport: "Cancelar exportação",
+        retryExport: "Tentar exportar novamente",
+        exportFailed: "Não foi possível exportar o arquivo original.",
+        shareFailed: "Falha ao compartilhar. Escolha um destino novamente.",
+        copyingExport: "Preparando uma cópia temporária do arquivo salvo para compartilhar..."
     )
 
     static let portuguesePreferences = Preferences(
@@ -236,9 +245,9 @@ extension AppStrings {
         viewer: "Espectador",
         signOut: "Sair",
         signOutConfirmTitle: "Sair desta conta?",
-        signOutConfirmMessage: "Isso remove os downloads gerenciados pelo aplicativo desta conta neste Mac, mesmo que ainda não tenham sido carregados. Sua biblioteca no servidor e as outras contas não são afetadas.",
-        signOutConfirmDeviceMessage: "Isso remove os downloads gerenciados pelo aplicativo desta conta neste dispositivo, mesmo que ainda não tenham sido carregados. Sua biblioteca no servidor e as outras contas não são afetadas.",
-        signOutConfirmAction: "Sair e remover downloads",
+        signOutConfirmMessage: "Os downloads salvos ficam neste Mac. Você só poderá acessá-los novamente se entrar com a mesma conta neste servidor.",
+        signOutConfirmDeviceMessage: "Os downloads salvos ficam neste dispositivo. Você só poderá acessá-los novamente se entrar com a mesma conta neste servidor.",
+        signOutConfirmAction: "Sair",
         versionFormat: "Mariner para iOS %@",
         appearance: "Aparência",
         serverDefaultTheme: "Padrão do servidor",

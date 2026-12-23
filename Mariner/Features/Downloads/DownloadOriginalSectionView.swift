@@ -6,13 +6,13 @@ import SwiftUI
 struct DownloadOriginalSectionView: View {
     @MarinerStrings private var strings
     @Environment(\.locale) private var locale
-    let original: DownloadOriginal
     let storedItem: DownloadItem?
     let savedItem: DownloadItem?
     let savedURL: URL?
     let transfer: DownloadLocalTransfer?
     let playbackValidation: DownloadPlaybackValidation
     let isStagingExport: Bool
+    let exportTransfer: DownloadLocalTransfer?
     let exportErrorMessage: String?
     let title: String
     let onSave: () -> Void
@@ -24,11 +24,9 @@ struct DownloadOriginalSectionView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: MarinerSpacing.md) {
-            Text(strings.downloads.deviceStageLabel)
-                .font(MarinerTypography.captionSemibold)
-                .tracking(0.6)
-                .textCase(.uppercase)
-                .foregroundStyle(MarinerPalette.textMuted)
+            if savedURL == nil, transfer?.phase != .saving {
+                explanation(strings.downloads.offlineOriginalNote)
+            }
             if let savedItem, savedURL != nil {
                 originalSavedCard(savedItem)
             } else if let transfer, transfer.phase == .saving {
@@ -37,15 +35,18 @@ struct DownloadOriginalSectionView: View {
                 originalFailureCard(
                     message: transfer.message ?? strings.downloads.transferFailed
                 )
-            } else if let transfer, transfer.phase == .cancelled {
-                originalCancelledCard()
             } else {
+                if transfer?.phase == .cancelled {
+                    explanation(strings.downloads.saveCancelled)
+                }
                 Button(action: onSave) {
                     Label(strings.downloads.saveOriginal, systemImage: "arrow.down.circle.fill")
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .buttonStyle(PrimaryButtonStyle())
-                .accessibilityLabel(strings.downloads.saveOriginal)
+                .disabled(isStagingExport)
+                .accessibilityLabel("\(strings.downloads.saveOriginal), \(title)")
+                .accessibilityHint(strings.downloads.offlineOriginalNote)
             }
             if savedItem == nil || savedURL == nil {
                 Divider()
@@ -84,6 +85,7 @@ struct DownloadOriginalSectionView: View {
             originalExportControls
             Button(strings.downloads.viewDownloads, action: onViewDownloads)
                 .buttonStyle(PrimaryButtonStyle())
+                .disabled(isStagingExport)
             Button(strings.common.close, action: onClose)
                 .buttonStyle(SecondaryButtonStyle())
                 .frame(minHeight: 44)
@@ -130,49 +132,59 @@ struct DownloadOriginalSectionView: View {
         }
     }
 
-    @ViewBuilder
+    private func explanation(_ message: String) -> some View {
+        Text(message)
+            .font(MarinerTypography.footnote)
+            .foregroundStyle(MarinerPalette.textMuted)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var exportStatus: String {
+        guard let exportTransfer else { return strings.downloads.copyingExport }
+        return exportTransfer.fraction == 1
+            ? strings.downloads.checkingExport : strings.downloads.preparingOriginal
+    }
+
     private var originalExportControls: some View {
-        VStack(alignment: .leading, spacing: MarinerSpacing.xs) {
+        let note = savedURL == nil ? strings.downloads.shareDownloadNote : strings.downloads.exportOriginalNote
+        let action = exportErrorMessage == nil ? strings.downloads.shareOriginal : strings.downloads.retryExport
+        return VStack(alignment: .leading, spacing: MarinerSpacing.sm) {
             if isStagingExport {
-                HStack(alignment: .firstTextBaseline, spacing: MarinerSpacing.sm) {
+                Text(exportStatus)
+                    .font(MarinerTypography.footnoteSemibold)
+                    .foregroundStyle(MarinerPalette.textFoam)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel("\(exportStatus), \(title)")
+                    .onAppear { AccessibilityNotification.Announcement(exportStatus).post() }
+                if let exportTransfer, exportTransfer.fraction != 1 {
+                    transferProgress(exportTransfer, label: strings.downloads.shareOriginal)
+                } else {
                     ProgressView()
-                        .controlSize(.small)
                         .tint(MarinerPalette.accent)
                         .accessibilityHidden(true)
-                    Text(strings.downloads.preparingOriginal)
-                        .font(MarinerTypography.footnote)
-                        .foregroundStyle(MarinerPalette.textFoam)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 0)
-                    Button(strings.downloads.cancel, action: onCancelExport)
-                        .font(MarinerTypography.footnoteSemibold)
-                        .foregroundStyle(MarinerPalette.textFoam)
-                        .frame(minHeight: 44)
-                        .accessibilityLabel("\(strings.downloads.cancel), \(title)")
                 }
+                Button(strings.downloads.cancelExport, action: onCancelExport)
+                    .buttonStyle(SecondaryButtonStyle())
+                    .accessibilityLabel("\(strings.downloads.cancelExport), \(title)")
             } else {
+                explanation(note)
+                if let exportErrorMessage {
+                    Text("\(strings.downloads.exportFailed) \(exportErrorMessage)")
+                        .font(MarinerTypography.footnoteSemibold)
+                        .foregroundStyle(MarinerPalette.error)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .onAppear {
+                            AccessibilityNotification.Announcement(strings.downloads.exportFailed).post()
+                        }
+                }
                 Button(action: onExport) {
-                    Label(strings.downloads.exportOriginal, systemImage: "square.and.arrow.up")
+                    Label(action, systemImage: "square.and.arrow.up")
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .buttonStyle(SecondaryButtonStyle())
-                .accessibilityLabel(strings.downloads.exportOriginal)
-                Text(strings.downloads.exportOriginalNote)
-                    .font(MarinerTypography.caption)
-                    .foregroundStyle(MarinerPalette.textMuted)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            if let exportErrorMessage {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(strings.downloads.originalFailed)
-                        .font(MarinerTypography.footnoteSemibold)
-                        .foregroundStyle(MarinerPalette.error)
-                    Text(exportErrorMessage)
-                        .font(MarinerTypography.caption)
-                        .foregroundStyle(MarinerPalette.error)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .accessibilityElement(children: .combine)
+                .disabled(transfer?.phase == .saving)
+                .accessibilityLabel("\(action), \(title)")
+                .accessibilityHint(note)
             }
         }
     }
@@ -191,7 +203,7 @@ struct DownloadOriginalSectionView: View {
                     .foregroundStyle(MarinerPalette.textFoam)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            transferProgress(transfer)
+            transferProgress(transfer, label: strings.downloads.localProgressLabel)
             if let item {
                 Button {
                     onCancelSave(item)
@@ -221,27 +233,13 @@ struct DownloadOriginalSectionView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             .buttonStyle(PrimaryButtonStyle())
+            .disabled(isStagingExport)
             .accessibilityLabel("\(strings.downloads.retrySave), \(title)")
         }
     }
 
-    private func originalCancelledCard() -> some View {
-        VStack(alignment: .leading, spacing: MarinerSpacing.sm) {
-            Text(strings.downloads.saveCancelled)
-                .font(MarinerTypography.footnote)
-                .foregroundStyle(MarinerPalette.textMuted)
-                .fixedSize(horizontal: false, vertical: true)
-            Button(action: onSave) {
-                Label(strings.downloads.saveOriginal, systemImage: "arrow.down.circle.fill")
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .buttonStyle(PrimaryButtonStyle())
-            .accessibilityLabel(strings.downloads.saveOriginal)
-        }
-    }
-
     @ViewBuilder
-    private func transferProgress(_ transfer: DownloadLocalTransfer) -> some View {
+    private func transferProgress(_ transfer: DownloadLocalTransfer, label: String) -> some View {
         if let fraction = transfer.fraction, let expected = transfer.expectedBytes {
             let progressText = strings.downloadBytesProgress(
                 received: byteText(transfer.receivedBytes),
@@ -250,7 +248,7 @@ struct DownloadOriginalSectionView: View {
             VStack(alignment: .leading, spacing: 6) {
                 ProgressView(value: fraction)
                     .tint(MarinerPalette.accent)
-                    .accessibilityLabel(strings.downloads.localProgressLabel)
+                    .accessibilityLabel("\(label), \(title)")
                     .accessibilityValue(percentText(fraction))
                 Text(progressText)
                     .font(MarinerTypography.caption.monospacedDigit())
@@ -261,7 +259,7 @@ struct DownloadOriginalSectionView: View {
             VStack(alignment: .leading, spacing: 6) {
                 ProgressView()
                     .tint(MarinerPalette.accent)
-                    .accessibilityLabel(strings.downloads.localProgressLabel)
+                    .accessibilityLabel("\(label), \(title)")
                 Text(strings.downloadBytesReceived(byteText(transfer.receivedBytes)))
                     .font(MarinerTypography.caption.monospacedDigit())
                     .foregroundStyle(MarinerPalette.textMuted)

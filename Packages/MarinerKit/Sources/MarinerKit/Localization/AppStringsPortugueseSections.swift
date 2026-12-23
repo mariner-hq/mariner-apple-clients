@@ -551,6 +551,7 @@ extension AppStrings {
         skip: "Pular tour",
         done: "Entendi",
         stepOfFormat: "%d de %d",
+        saving: "Salvando seu progresso...",
         saveError: "Não foi possível salvar seu progresso. Tente novamente."
     )
 
