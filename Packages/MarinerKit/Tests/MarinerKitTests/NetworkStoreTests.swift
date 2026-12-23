@@ -292,6 +292,9 @@ struct StoreTests {
         let store = DownloadsStore(directory: directory)
         await store.load(client: client(stub))
         #expect(store.items.map(\.id) == ["d1"])
+        for _ in 0..<200 where store.localURL(for: "m1") == nil {
+            try await Task.sleep(for: .milliseconds(10))
+        }
         let local = try #require(store.localURL(for: "m1"))
         #expect(try String(contentsOf: local, encoding: .utf8) == "video")
         #expect(OfflineDownloads.localTitle(forItemId: "m1", in: directory) == "Arrival")

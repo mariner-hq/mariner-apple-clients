@@ -40,10 +40,15 @@ public final class DownloadsStore {
         let completionSignal: PlaybackProbeCompletionSignal
     }
 
+    struct AutomaticSaveAttempt: Hashable, Sendable {
+        let id: String
+        let mediaItemId: String
+    }
+
     private let transfer: Transfer
     private let repository: OfflineRepository
     private let userID: String?
-    private let automaticallySavesReadyCopies: Bool
+    let automaticallySavesReadyCopies: Bool
     private let transferPolicy: DownloadTransferPolicy
     let playbackProbe: PlaybackProbe
     var copies: [String: OfflineCopy] = [:]
@@ -61,13 +66,16 @@ public final class DownloadsStore {
     private static let offlineResumeFloor = 0.05
     private static let offlineResumeCompletion = 0.95
     @ObservationIgnored private var pendingEventRefresh = false
-    @ObservationIgnored private var syncWaiters: [CheckedContinuation<Void, Never>] = []
+    @ObservationIgnored var syncWaiters: [UUID: CheckedContinuation<Void, Never>] = [:]
+    @ObservationIgnored var automaticSaveQueue: [DownloadItem] = []
+    @ObservationIgnored var automaticSaveTask: Task<Void, Never>?
+    @ObservationIgnored var automaticSaveAttempts: Set<AutomaticSaveAttempt> = []
     @ObservationIgnored private var monitorTask: Task<Void, Never>?
     @ObservationIgnored private var restoration: Task<[OfflineCopy], Error>?
     @ObservationIgnored private var restored = false
     @ObservationIgnored private var restoreFailure: Error?
     @ObservationIgnored private var cancellations: [UUID: () -> Void] = [:]
-    @ObservationIgnored private var transfers: [String: Task<OfflineCopy, Error>] = [:]
+    @ObservationIgnored var transfers: [String: Task<OfflineCopy, Error>] = [:]
     @ObservationIgnored private var transferAttempts: [String: UUID] = [:]
     @ObservationIgnored private var lastProgressUpdate: [String: ContinuousClock.Instant] = [:]
     @ObservationIgnored private var purge: Task<Bool, Never>?
@@ -174,6 +182,10 @@ public final class DownloadsStore {
         cancellations.removeAll()
         for task in transfers.values { task.cancel() }
         transfers.removeAll()
+        automaticSaveTask?.cancel()
+        automaticSaveTask = nil
+        automaticSaveQueue.removeAll()
+        automaticSaveAttempts.removeAll()
         transferAttempts.removeAll()
         lastProgressUpdate.removeAll()
         abortPlaybackProbes()
@@ -250,20 +262,6 @@ public final class DownloadsStore {
         guard let id = downloadID ?? preferredDownloadIDs[itemId],
               let copy = copies[id], copy.item.mediaItemId == itemId else { return nil }
         return copy
-    }
-
-    public func localURL(for itemId: String, downloadID: String? = nil) -> URL? {
-        localCopy(for: itemId, downloadID: downloadID)?.url
-    }
-
-    public func localTitle(for itemId: String, downloadID: String? = nil) -> String? {
-        localCopy(for: itemId, downloadID: downloadID)?.item.title
-    }
-
-    /// Resolves the saved download id that `localURL(for:downloadID:)` chose
-    /// so offline resume stays scoped to that exact rendition.
-    public func localDownloadID(for itemId: String, downloadID: String? = nil) -> String? {
-        localCopy(for: itemId, downloadID: downloadID)?.item.id
     }
 
     /// Saves one copy rendition's resume position locally without any network
@@ -365,22 +363,6 @@ public final class DownloadsStore {
         } while pendingEventRefresh && !isInvalidated && !authExpired && !Task.isCancelled
     }
 
-    private func waitForSyncIdle() async {
-        await withCheckedContinuation { continuation in
-            if isLoading || isRefreshing {
-                syncWaiters.append(continuation)
-            } else {
-                continuation.resume()
-            }
-        }
-    }
-
-    private func resumeSyncWaiters() {
-        let waiting = syncWaiters
-        syncWaiters.removeAll()
-        for continuation in waiting { continuation.resume() }
-    }
-
     private func synchronize(_ client: MarinerClient, refreshing: Bool) async {
         guard !isInvalidated, !isLoading, !isRefreshing else { return }
         isLoading = !refreshing
@@ -401,12 +383,7 @@ public final class DownloadsStore {
             var seen = Set<String>()
             remote = records.filter { accepts($0) && seen.insert($0.id).inserted }
             publish()
-            if automaticallySavesReadyCopies {
-                for item in remote where item.isReady && !isSaved(item) {
-                    guard !isInvalidated, !Task.isCancelled else { return }
-                    await save(item, client: client)
-                }
-            }
+            scheduleAutomaticSaves(for: remote, client: client)
         } catch { report(error, listing: true) }
     }
 
@@ -511,18 +488,9 @@ public final class DownloadsStore {
                 remote.insert(item, at: 0)
             }
             publish()
-            if item.isReady && automaticallySavesReadyCopies {
-                saveInBackground(item, client: client)
-            }
+            scheduleAutomaticSave(item, client: client)
             return isInvalidated ? nil : item
         } catch { report(error, fallback: fallback); return nil }
-    }
-
-    private func saveInBackground(_ item: DownloadItem, client: MarinerClient) {
-        guard let handle = beginSave(item, client: client) else { return }
-        Task { [weak self] in
-            _ = await self?.finishSave(item, attempt: handle.attempt, task: handle.task)
-        }
     }
 
     public func delete(_ download: DownloadItem, client: MarinerClient) async {
@@ -543,6 +511,8 @@ public final class DownloadsStore {
             guard !isInvalidated else { return }
             revision += 1
             deleted.insert(download.id)
+            automaticSaveQueue.removeAll { $0.id == download.id }
+            automaticSaveAttempts = automaticSaveAttempts.filter { $0.id != download.id }
             remote.removeAll { $0.id == download.id }
             pendingLocalItems.removeValue(forKey: download.id)
             localTransfers.removeValue(forKey: download.id)
@@ -583,17 +553,23 @@ public final class DownloadsStore {
     }
 
     public func save(_ item: DownloadItem, client: MarinerClient) async {
+        automaticSaveQueue.removeAll { $0.id == item.id }
         guard let handle = beginSave(item, client: client) else { return }
         _ = await finishSave(item, attempt: handle.attempt, task: handle.task)
     }
 
-    private func beginSave(
+    func beginSave(
         _ item: DownloadItem,
         client: MarinerClient
     ) -> (attempt: UUID, task: Task<OfflineCopy, Error>)? {
         guard !isInvalidated, accepts(item), item.isReady, !isSaved(item),
               transfers[item.id] == nil else { return nil }
         operationError = nil
+        if automaticallySavesReadyCopies {
+            automaticSaveAttempts.insert(
+                AutomaticSaveAttempt(id: item.id, mediaItemId: item.mediaItemId)
+            )
+        }
         let attempt = UUID()
         transferAttempts[item.id] = attempt
         downloadingIds.insert(item.id)
@@ -641,7 +617,7 @@ public final class DownloadsStore {
         return (attempt, task)
     }
 
-    private func finishSave(
+    func finishSave(
         _ item: DownloadItem,
         attempt: UUID,
         task: Task<OfflineCopy, Error>
@@ -650,6 +626,9 @@ public final class DownloadsStore {
             let copy = try await task.value
             clearTransfer(item.id, attempt: attempt)
             guard !isInvalidated, accepts(item) else { return nil }
+            automaticSaveAttempts.remove(
+                AutomaticSaveAttempt(id: item.id, mediaItemId: item.mediaItemId)
+            )
             clearPlaybackValidation(for: item.id)
             copies[item.id] = copy
             pendingLocalItems.removeValue(forKey: item.id)
@@ -740,7 +719,7 @@ public final class DownloadsStore {
         } onCancel: { task.cancel() }
     }
 
-    private func accepts(_ item: DownloadItem) -> Bool {
+    func accepts(_ item: DownloadItem) -> Bool {
         !deleted.contains(item.id) && !item.id.isEmpty && !item.mediaItemId.isEmpty
             && (userID == nil || userID == item.userId)
     }

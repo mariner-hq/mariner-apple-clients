@@ -88,6 +88,20 @@ extension DownloadsStore {
         orderedCopiesByItem[itemID] ?? []
     }
 
+    public func localURL(for itemId: String, downloadID: String? = nil) -> URL? {
+        localCopy(for: itemId, downloadID: downloadID)?.url
+    }
+
+    public func localTitle(for itemId: String, downloadID: String? = nil) -> String? {
+        localCopy(for: itemId, downloadID: downloadID)?.item.title
+    }
+
+    /// Resolves the saved download id that `localURL(for:downloadID:)` chose
+    /// so offline resume stays scoped to that exact rendition.
+    public func localDownloadID(for itemId: String, downloadID: String? = nil) -> String? {
+        localCopy(for: itemId, downloadID: downloadID)?.item.id
+    }
+
     /// Stable identity for one published copy generation. Views use it to run
     /// on-demand playability checks when a copy first appears or is replaced.
     public func localCopyToken(for download: DownloadItem) -> String? {
