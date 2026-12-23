@@ -6,6 +6,28 @@ import Observation
 public extension Notification.Name {
     /// Posted after mutations that can change Home rows (favorites, resume position).
     static let homeFeedDidChange = Notification.Name("mariner.homeFeedDidChange")
+    static let homeResumePreferenceDidChange = Notification.Name("mariner.homeResumePreferenceDidChange")
+}
+
+/// A presentation hint from existing registry reads and confirmed edits.
+/// Missing or newer preference values cannot promise a resume.
+public struct HomeResumePreference: Sendable {
+    static let key = "playback.resume_behaviour"
+    let namespace: UUID
+    let allowsResume: Bool
+    let initial: Bool
+
+    public init(client: MarinerClient, preferences: [PreferenceValue], initial: Bool) {
+        namespace = client.cacheNamespace
+        let value = preferences.last { $0.key == Self.key }?.stringValue
+        allowsResume = value == "ask" || value == "resume"
+        self.initial = initial
+    }
+
+    @MainActor
+    public func publish() {
+        NotificationCenter.default.post(name: .homeResumePreferenceDidChange, object: self)
+    }
 }
 
 @MainActor
@@ -20,6 +42,19 @@ public final class HomeStore {
 
     public private(set) var state: State = .idle
     public private(set) var feedRevision: UInt64 = 0
+    private var resumePreference: HomeResumePreference?
+
+    public func applyResumePreference(_ preference: HomeResumePreference, client: MarinerClient) {
+        guard preference.namespace == client.cacheNamespace else { return }
+        // A slow first-run request must not overwrite a later Settings edit.
+        if preference.initial, resumePreference?.namespace == preference.namespace,
+           resumePreference?.initial == false { return }
+        resumePreference = preference
+    }
+
+    public func serverAllowsResume(for client: MarinerClient) -> Bool {
+        resumePreference?.namespace == client.cacheNamespace && resumePreference?.allowsResume == true
+    }
     private var metadataRevision: UInt64 = 0
     /// Failure from a refresh that kept the cached feed visible. Cleared when
     /// a new request starts, succeeds, or is cancelled; initial-load failures

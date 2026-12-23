@@ -206,6 +206,7 @@ public final class OnboardingStore {
         }
         switch outcome {
         case let .success(snapshot):
+            HomeResumePreference(client: client, preferences: snapshot.preferences, initial: true).publish()
             if authRevision == startAuthRevision {
                 authExpired = false
             }

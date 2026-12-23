@@ -1065,11 +1065,7 @@ struct MacPartyRenderingTests {
         let resumeID = try #require(fixture.snapshot.spotlight?.id)
         let resumeTitle = try #require(fixture.snapshot.spotlight?.title)
         let openRoomLabel = "\(strings.home.openRoom), \(fixture.roomItemTitle)"
-        let playLabel = MacHomeFormatting.playAccessibilityLabel(
-            kind: .resume,
-            title: resumeTitle,
-            strings: strings
-        )
+        let playLabel = strings.playNamed(resumeTitle)
         let detailsLabel = strings.openDetails(resumeTitle)
         let viewport = CGSize(width: 1200, height: 800)
         let actions = MacPartyHomeActionRecorder()
@@ -1127,11 +1123,7 @@ struct MacPartyRenderingTests {
             defer { host.tearDown() }
             let resumeID = try #require(snapshot.spotlight?.id)
             let resumeTitle = try #require(snapshot.spotlight?.title)
-            let resumeLabel = MacHomeFormatting.playAccessibilityLabel(
-                kind: .resume,
-                title: resumeTitle,
-                strings: strings
-            )
+            let resumeLabel = strings.playNamed(resumeTitle)
             let detailsLabel = strings.openDetails(resumeTitle)
             let openRoomLabel = "\(strings.home.openRoom), \(fixture.roomItemTitle)"
             try await macHostedAXWait("\(locale.rawValue) populated Home rendered") {

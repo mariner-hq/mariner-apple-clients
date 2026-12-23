@@ -88,11 +88,12 @@ Decisions behind this layout are recorded in `.agents/decisions/` (read the
 - **Show and season detail.** `ShowDetailStore` resolves the first present
   episode across the show's seasons in a token-fenced lookup used by the hero
   Play action, keeping the loaded show, seasons, collection action and
-  supporting detail intact when that lookup fails or expires. `SeasonDetailStore`
+  supporting detail intact when that lookup fails or expires. Only lookup
+  failures offer inline retry, reusing the loaded seasons. `SeasonDetailStore`
   exposes the first present episode and a successfully loaded episode count.
   Both screens render localized season/episode counts and `needs_review`
   badges, keep content ratings gated by the viewer's shows-rating capability,
-  and send failed lookups through the shared session-expiry handler. Season
+  and send unauthorized lookups through the shared session-expiry handler. Season
   rows open episode detail with a separate accessible Play action; missing
   sources (`missing_since`) offer no playback target. Show/source model
   decoding defaults absent `needs_review` to false for older servers.
@@ -121,7 +122,12 @@ Decisions behind this layout are recorded in `.agents/decisions/` (read the
   explicit server playback so the regular online player cannot prefer a saved
   copy and resume at a different position, while local-selected cards route to
   the exact validated download rendition; ordinary Play keeps its existing
-  preference. `HomeLocalContinueWatchingStore` retains the previous rail across
+  preference. `ItemWatchProgress` reads that same validated local rendition
+  for item detail and uses server progress only when no playable copy exists.
+  Home actions share one label decision. Existing onboarding and Settings
+  registry reads and confirmed edits publish a session-scoped resume hint;
+  Home only promises server Resume for a known ask or resume setting.
+  `HomeLocalContinueWatchingStore` retains the previous rail across
   refresh and progress ticks, validates identities newest viewing first with a
   bounded concurrent window using the shared `DownloadsStore` generation-fenced
   probe cache, publishes playable cards incrementally, cancels promptly, and

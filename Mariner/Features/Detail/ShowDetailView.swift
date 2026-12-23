@@ -55,9 +55,13 @@ struct ShowDetailView: View {
             ShowDetailContent(
                 detail: detail,
                 firstPlayableEpisode: store.firstPlayableEpisode,
+                episodeLookupFailed: store.episodeLookupFailed,
                 refreshError: store.errorMessage,
                 client: client,
                 showsRating: showsRating,
+                onRetryEpisode: {
+                    Task { await store.load(showId: showId, client: client) }
+                },
                 onRetryRefresh: {
                     Task { await store.load(showId: showId, client: client, force: true) }
                 },
@@ -71,9 +75,11 @@ private struct ShowDetailContent: View {
     @MarinerStrings private var strings
     let detail: ShowDetail
     let firstPlayableEpisode: MediaItem?
+    let episodeLookupFailed: Bool
     let refreshError: String?
     let client: MarinerClient
     let showsRating: Bool
+    let onRetryEpisode: () -> Void
     let onRetryRefresh: () -> Void
     let onAddToCollection: () -> Void
     @Environment(\.marinerLayout) private var layout
@@ -108,11 +114,14 @@ private struct ShowDetailContent: View {
                         .buttonStyle(.plain)
                         .accessibilityLabel(strings.playNamed(episode.displayTitle))
                     }
+                    if episodeLookupFailed {
+                        MarinerInlineErrorView(message: strings.detail.episodeLookupFailed, retry: onRetryEpisode)
+                    }
                     Button(action: onAddToCollection) {
                         MediaActionLabel(
                             title: strings.collections.addToCollection,
                             symbol: "rectangle.stack.badge.plus",
-                            primary: firstPlayableEpisode == nil
+                            primary: firstPlayableEpisode == nil && !episodeLookupFailed
                         )
                     }
                     .buttonStyle(.plain)

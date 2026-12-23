@@ -230,6 +230,7 @@ extension AppStrings {
         studio: "الاستوديو",
         loadingShow: "جارٍ تحميل المسلسل...",
         couldNotLoadShow: "تعذّر تحميل هذا المسلسل",
+        episodeLookupFailed: "تعذّر التحقق من أول حلقة يمكن تشغيلها.",
         tvShow: "مسلسل تلفزيوني",
         seasons: "المواسم",
         noSeasons: "لا توجد مواسم متاحة لهذا المسلسل بعد.",

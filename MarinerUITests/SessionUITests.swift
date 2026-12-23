@@ -75,7 +75,7 @@ final class SessionUITests: XCTestCase {
         requireHomeResume(in: app)
         let railResume = app.buttons["home.continueWatching.play.6"]
         requireElement(railResume)
-        XCTAssertEqual(railResume.label, "Resume, Interstellar")
+        XCTAssertEqual(railResume.label, "Play Interstellar")
         // iPad exposes its floating tab items outside the phone's tab bar.
         let details = app.buttons["Details"]
         requireElement(details)
@@ -240,7 +240,7 @@ final class SessionUITests: XCTestCase {
         XCTAssertTrue(tabs["الحساب"].firstMatch.isSelected)
         XCTAssertGreaterThan(tabs["الرئيسية"].firstMatch.frame.midX, tabs["الحساب"].firstMatch.frame.midX)
         select(tabs["الرئيسية"].firstMatch)
-        requireHomeResume(in: app, label: "استئناف, Interstellar")
+        requireHomeResume(in: app, label: "تشغيل Interstellar")
         capture("Arabic Home")
         select(tabs["المكتبات"].firstMatch)
         requireElement(app.buttons.containing(NSPredicate(format: "label CONTAINS 'Cinema'")).firstMatch)
@@ -1301,7 +1301,7 @@ final class SessionUITests: XCTestCase {
         assertMiniPlayerControls(in: app, title: "Interstellar", containTime: offlinePausedTime)
         capture("Offline Mini Player")
         select(tabButtons(app)["Home"].firstMatch)
-        requireHomeResume(in: app)
+        requireHomeResume(in: app, label: "Resume, Interstellar")
         assertMiniPlayerControls(in: app, title: "Interstellar", containTime: offlinePausedTime)
         select(tabButtons(app)["Libraries"].firstMatch)
         requireElement(app.buttons.containing(NSPredicate(format: "label CONTAINS 'Cinema'")).firstMatch)
@@ -1794,7 +1794,7 @@ final class SessionUITests: XCTestCase {
         let arabicHome = tabs["الرئيسية"].firstMatch
         requireElement(arabicHome)
         select(arabicHome)
-        requireHomeResume(in: app, label: "استئناف, Interstellar")
+        requireHomeResume(in: app, label: "تشغيل Interstellar")
         capture("Accessibility RTL Home")
         try auditDescriptions(app)
         select(tabs["المكتبات"].firstMatch)
@@ -2055,12 +2055,13 @@ final class SessionUITests: XCTestCase {
     @discardableResult
     private func requireHomeResume(
         in app: XCUIApplication,
-        label: String = "Resume, Interstellar",
+        label: String = "Play Interstellar",
         file: StaticString = #filePath,
         line: UInt = #line
     ) -> XCUIElement {
         let spotlight = app.buttons["home.spotlight.play"]
         requireElement(spotlight, file: file, line: line)
+        waitUntil { spotlight.label == label }
         XCTAssertEqual(spotlight.label, label, file: file, line: line)
         return spotlight
     }
@@ -2077,7 +2078,7 @@ final class SessionUITests: XCTestCase {
         let firstHome = tabButtons(app)["Home"].firstMatch
         requireElement(firstHome)
         ensureSelected(firstHome)
-        requireHomeResume(in: app)
+        requireHomeResume(in: app, label: username == "downloader" ? "Resume, Interstellar" : "Play Interstellar")
         RunLoop.current.run(until: Date().addingTimeInterval(0.5))
         app.terminate()
         app.launch()

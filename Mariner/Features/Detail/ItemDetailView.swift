@@ -135,6 +135,7 @@ struct ItemDetailView: View {
                 technicalError: store.technicalInfoError,
                 refreshError: store.errorMessage,
                 eligibility: eligibility(for: item),
+                watchProgress: ItemWatchProgress(item: item, downloads: downloads),
                 offlineDownloadID: localDownloadID(for: item.id),
                 sourcePlaybackStatus: sourcePlaybackStatus(for: item.id),
                 canHaveSubtitles: canHaveSubtitles(for: item),
@@ -238,6 +239,7 @@ private struct ItemDetailContent: View {
     let technicalError: String?
     let refreshError: String?
     let eligibility: ItemActionEligibility
+    let watchProgress: ItemWatchProgress?
     let offlineDownloadID: String?
     let sourcePlaybackStatus: SourcePlaybackStatus?
     let canHaveSubtitles: Bool
@@ -306,8 +308,8 @@ private struct ItemDetailContent: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    if let progress = item.progressFraction {
-                        WatchTimeline(fraction: progress, duration: item.durationSeconds,
+                    if let watchProgress {
+                        WatchTimeline(fraction: watchProgress.fraction, duration: watchProgress.duration,
                                       label: strings.home.continueWatching)
                     }
                     if eligibility.isMissing {
@@ -323,7 +325,7 @@ private struct ItemDetailContent: View {
                                     MediaActionLabel(title: strings.downloads.playOffline, symbol: "play.fill")
                                 }
                                 .buttonStyle(.plain)
-                                .accessibilityLabel(strings.playNamed(item.displayTitle))
+                                .accessibilityLabel(strings.playOfflineNamed(item.displayTitle))
                             }
                         } else {
                             NavigationLink(value: AppRoute.player(item.id)) {

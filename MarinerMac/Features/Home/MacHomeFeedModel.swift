@@ -378,18 +378,6 @@ enum MacHomeFormatting {
         backdrop?.trimmedNonEmpty ?? poster?.trimmedNonEmpty
     }
 
-    /// Resume keeps its visible label in the accessible name instead of
-    /// announcing a different verb to VoiceOver and Voice Control users.
-    static func playAccessibilityLabel(
-        kind: MacHomeSpotlightPresentation.Kind,
-        title: String,
-        strings: AppStrings
-    ) -> String {
-        kind == .resume
-            ? "\(strings.home.resume), \(title)"
-            : strings.playNamed(title)
-    }
-
     static func percentText(_ fraction: Double, locale: Locale) -> String {
         let clamped = fraction.isFinite ? min(max(fraction, 0), 1) : 0
         return clamped.formatted(

@@ -115,6 +115,7 @@ struct MacHomeContinueWatchingRow: View {
 }
 
 struct MacHomeWideCard: View {
+    @Environment(HomeStore.self) private var home: HomeStore?
     @MarinerStrings private var strings
     let data: MacHomeWideCardData
     let client: MarinerClient
@@ -145,9 +146,11 @@ struct MacHomeWideCard: View {
     }
 
     private var playLabel: String {
-        isContinueWatching && data.progress != nil
-            ? MacHomeFormatting.playAccessibilityLabel(kind: .resume, title: data.title, strings: strings)
-            : strings.playNamed(data.title)
+        HomePlayAction(
+            hasProgress: isContinueWatching && data.progress != nil,
+            local: data.localDownloadID != nil,
+            serverAllowsResume: home?.serverAllowsResume(for: client) == true
+        ).label(for: data.title, in: strings)
     }
 
     private var playIdentifier: String {
@@ -206,6 +209,7 @@ struct MacHomeWideCard: View {
                 .frame(width: metrics.wideCardWidth, alignment: .leading)
             }
             .macAccessibilityValue(data.opensDetails ? progressValue : playbackValue)
+            .help(accessibilityLabel)
             .disabled(!data.opensDetails && macPlayOffline == nil)
             .accessibilityIdentifier(data.opensDetails ? "home.details.\(data.id)" : playIdentifier)
             if !data.opensDetails {

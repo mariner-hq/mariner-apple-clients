@@ -798,11 +798,16 @@ struct HostedDetailRenderingTests {
         #expect(missing.homePlayRoute == nil)
         for language in AppLocale.allCases {
             let strings = AppStrings.forLocale(language)
-            #expect(merged.homePlayLabel(in: strings) == "\(strings.home.resume), Arrival")
+            #expect(merged.homePlayAction(serverAllowsResume: false).label(for: merged.displayTitle, in: strings)
+                == "\(strings.home.resume), Arrival")
+            #expect(server.homePlayAction(serverAllowsResume: false).label(for: server.displayTitle, in: strings)
+                == strings.playNamed("Arrival"))
+            #expect(server.homePlayAction(serverAllowsResume: true) == .resume)
             let fresh = HomeContinueWatchingEntry(serverItem: MediaItem(
                 id: "fresh", libraryId: "movies", title: "Harbor"
             ))
-            #expect(fresh.homePlayLabel(in: strings) == strings.playNamed("Harbor"))
+            #expect(fresh.homePlayAction(serverAllowsResume: true).label(for: fresh.displayTitle, in: strings)
+                == strings.playNamed("Harbor"))
             let subtitle = try #require(HomeContinueWatchingCopy.subtitle(
                 for: merged, strings: strings, locale: language.foundationLocale, showsRating: false
             ))

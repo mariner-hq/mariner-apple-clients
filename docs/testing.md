@@ -196,7 +196,13 @@ reviewed, not machine-enforced.
     blanking, stale copy and viewer/account fencing, and transient recovery
     without retrying permanent unsupported copies. `OfflinePlaybackEligibilityTests`
     and `DownloadPlaybackExportTests` pin default validation versus refresh
-    retry behavior.
+    retry behavior. Detail progress tests cover switching validated
+    renditions and hiding progress for new or finished copies.
+  - `PreferencesStoreOwnershipTests` checks Home action hints from the
+    existing onboarding read, confirmed edits, reset, failed writes and
+    account isolation. The UI fixture supplies an explicit ask preference
+    for the download journey and tests unknown preference labels elsewhere.
+    `LocaleTests` checks Home and offline action names in all six locales.
   - `ServerAddressTests` -- scheme defaulting, path prefix, query/fragment trimming, rejection.
   - `ModelDecodingTests` -- real-shaped auth + home fixtures, legacy TV seasons and 0.4.3 `episode_count` summary decoding, old and additive library language decoding, `LibraryEntry` discrimination, progress invariants.
   - Client network suites -- login request/body/device-cookie extraction, bearer + device headers, base-path resolution, credential scope/redirects, 401 (session vs login credentials), 429 Retry-After, localized TLS trust guidance without HTTP fallback, external image credential isolation, GET retry policy.

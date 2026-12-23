@@ -122,9 +122,15 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   an episode ending behind the mini-player keeps its offer instead of switching
   items. Expanding resumes the remaining wait on the same offer without a
   duplicate or immediate advance.
+- Item details on iPhone, iPad and Mac now show progress and duration for
+  the copy Play will use. Show pages offer a retry when the first episode
+  lookup fails. On iPhone and iPad, VoiceOver names the title and the
+  offline action together.
+- Home says Play instead of Resume for server playback when the viewer
+  prefers to restart or the preference is unknown.
 - Home Continue Watching on iPhone, iPad and Mac includes validated local
   download resumes next to server progress. Server-selected resume cards and
-  the resume spotlight always play the server position, local cards play the
+  the resume spotlight use the server player, local cards play the
   exact validated copy they display, and refresh or removal cannot briefly
   switch the wrong source. Local validation runs newest-first with bounded
   concurrency and incremental cards, keeps the rail steady on progress ticks,

@@ -114,6 +114,10 @@ extension AppStrings {
         String(format: detail.playNamedFormat, title)
     }
 
+    public func playOfflineNamed(_ title: String) -> String {
+        "\(downloads.playOffline), \u{2068}\(title)\u{2069}"
+    }
+
     public func openDetails(_ title: String) -> String {
         String(format: detail.detailsNamedFormat, title)
     }

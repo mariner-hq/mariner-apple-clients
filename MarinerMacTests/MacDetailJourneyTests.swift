@@ -805,11 +805,11 @@ struct MacDetailJourneyTests {
         }
         try await host.settle()
         let snapshot = host.accessibilitySnapshot()
-        let resumeLabel = "\(strings.home.resume), The Long Voyage"
+        let resumeLabel = strings.playNamed("The Long Voyage")
         #expect(snapshot.contains(resumeLabel))
-        #expect(!snapshot.contains(strings.playNamed("The Long Voyage")))
+        #expect(!snapshot.contains("\(strings.home.resume), The Long Voyage"))
         #expect(snapshot.contains(strings.openDetails("The Long Voyage")))
-        let secondLabel = "\(strings.home.resume), Second"
+        let secondLabel = strings.playNamed("Second")
         #expect(snapshot.contains(secondLabel))
         #expect(snapshot.contains(strings.playNamed("Gone")) == false)
         #expect(snapshot.contains(strings.playNamed("Next Gone")) == false)

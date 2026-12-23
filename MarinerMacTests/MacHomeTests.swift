@@ -1562,34 +1562,12 @@ struct MacHomeTests {
     func resumeSpotlightAccessibilityLabel() {
         let en = AppStrings.forLocale(.en)
         let ar = AppStrings.forLocale(.ar)
-        #expect(
-            MacHomeFormatting.playAccessibilityLabel(
-                kind: .resume,
-                title: "Arrival",
-                strings: en
-            ) == "\(en.home.resume), Arrival"
-        )
-        #expect(
-            MacHomeFormatting.playAccessibilityLabel(
-                kind: .resume,
-                title: "الوصول",
-                strings: ar
-            ) == "\(ar.home.resume), الوصول"
-        )
-        #expect(
-            MacHomeFormatting.playAccessibilityLabel(
-                kind: .featured,
-                title: "Arrival",
-                strings: en
-            ) == en.playNamed("Arrival")
-        )
-        #expect(
-            MacHomeFormatting.playAccessibilityLabel(
-                kind: .next,
-                title: "Episode",
-                strings: ar
-            ) == ar.playNamed("Episode")
-        )
+        let resume = HomePlayAction(hasProgress: true, local: false, serverAllowsResume: true)
+        #expect(resume.label(for: "Arrival", in: en) == "\(en.home.resume), Arrival")
+        #expect(resume.label(for: "الوصول", in: ar) == "\(ar.home.resume), الوصول")
+        let play = HomePlayAction(hasProgress: false, local: false, serverAllowsResume: true)
+        #expect(play.label(for: "Arrival", in: en) == en.playNamed("Arrival"))
+        #expect(play.label(for: "Episode", in: ar) == ar.playNamed("Episode"))
     }
 
     @Test("remounted artwork seeds from the cached image for the active account")

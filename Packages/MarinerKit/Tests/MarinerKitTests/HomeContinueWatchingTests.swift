@@ -485,6 +485,31 @@ struct HomeContinueWatchingReconciliationTests {
 @Suite("Home local Continue Watching store", .timeLimit(.minutes(1)))
 @MainActor
 struct HomeLocalContinueWatchingStoreTests {
+    @Test("Detail follows the validated Play rendition, never another copy or its server fallback")
+    func detailProgress() async throws {
+        let root = homeContinueWatchingRoot("detail")
+        defer { try? FileManager.default.removeItem(at: root) }
+        try seedHomeContinueWatchingCopy(root: root, .init(
+            itemID: "m1", downloadID: "older", createdAt: 100, position: 80, duration: 100
+        ))
+        try seedHomeContinueWatchingCopy(root: root, .init(
+            itemID: "m1", downloadID: "newer", createdAt: 200, position: 20, duration: 200
+        ))
+        let store = DownloadsStore(
+            directory: root, userID: "u1", automaticallySavesReadyCopies: false, playbackProbe: { _ in true }
+        )
+        defer { store.invalidate() }
+        let item = homeContinueWatchingMedia("m1", position: 60)
+        #expect(ItemWatchProgress(item: item, downloads: store)?.fraction == 0.6)
+        await store.restoreLocalCopies()
+        await store.validatePlaybackIfNeeded(for: "m1", downloadID: "older")
+        #expect(ItemWatchProgress(item: item, downloads: store)?.fraction == 0.8)
+        await store.validatePlaybackIfNeeded(for: "m1", downloadID: "newer")
+        let progress = try #require(ItemWatchProgress(item: item, downloads: store))
+        #expect(progress.fraction == 0.1)
+        #expect(progress.duration == 200)
+    }
+
     @Test("offline cold launch restores and publishes a validated local resume without a network client")
     func coldLaunchValidation() async throws {
         let root = homeContinueWatchingRoot("cold")
@@ -528,6 +553,8 @@ struct HomeLocalContinueWatchingStoreTests {
         await model.refresh(downloads: store) { true }
         #expect(model.resolution.inProgress.isEmpty)
         #expect(model.resolution.localCopyItemIDs == ["m1"])
+        await store.validatePlaybackIfNeeded(for: "m1")
+        #expect(ItemWatchProgress(item: homeContinueWatchingMedia("m1"), downloads: store) == nil)
         let entries = HomeContinueWatching.resolve(
             server: [HomeServerContinueWatchingEvent(item: homeContinueWatchingMedia("m1"))],
             local: model.resolution
@@ -623,6 +650,8 @@ struct HomeLocalContinueWatchingStoreTests {
         await model.refresh(downloads: store) { true }
         #expect(model.resolution.inProgress.map(\.itemID) == ["m2"])
         #expect(model.resolution.completedItemIDs == ["m1"])
+        await store.validatePlaybackIfNeeded(for: "m1")
+        #expect(ItemWatchProgress(item: homeContinueWatchingMedia("m1"), downloads: store) == nil)
 
         let item = try #require(store.items.first { $0.id == "d2" })
         let baseURL = try #require(URL(string: "https://mariner.test"))

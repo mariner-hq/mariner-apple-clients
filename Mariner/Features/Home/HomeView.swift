@@ -323,6 +323,7 @@ private struct HomeLoadingView: View {
 
 private struct HomeFeedView: View {
     @MarinerStrings private var strings
+    @Environment(HomeStore.self) private var home: HomeStore?
     let feed: HomeResponse
     let continueWatching: [HomeContinueWatchingEntry]
     let client: MarinerClient
@@ -368,7 +369,7 @@ private struct HomeFeedView: View {
                     progress: lead.progress, client: client,
                     destination: lead.route, playableID: lead.playableID,
                     playRoute: lead.playRoute,
-                    playTitle: lead.playTitle, duration: lead.duration
+                    playAction: lead.playAction, duration: lead.duration
                 )
                 .overlay(alignment: .top) {
                     if cinematic { masthead(overArt: true) }
@@ -476,7 +477,7 @@ private struct HomeFeedView: View {
                 progress: entry.progressFraction,
                 route: AppRoute(item: item),
                 playRoute: entry.homePlayRoute,
-                playTitle: strings.home.resume,
+                playAction: entry.homePlayAction(serverAllowsResume: home?.serverAllowsResume(for: client) == true),
                 duration: entry.durationSeconds
             )
         case let .next(item):
@@ -606,7 +607,7 @@ private struct SpotlightData {
     let route: AppRoute
     var playableID: String? = nil
     var playRoute: AppRoute? = nil
-    var playTitle: String? = nil
+    var playAction: HomePlayAction = .play
     var duration: Double? = nil
 }
 

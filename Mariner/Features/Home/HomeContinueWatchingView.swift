@@ -54,8 +54,8 @@ extension HomeContinueWatchingEntry {
         return requiresServerPlayback ? .onlinePlayer(id) : .player(id)
     }
 
-    func homePlayLabel(in strings: AppStrings) -> String {
-        progressFraction == nil ? strings.playNamed(displayTitle) : "\(strings.home.resume), \(displayTitle)"
+    func homePlayAction(serverAllowsResume: Bool) -> HomePlayAction {
+        HomePlayAction(hasProgress: progressFraction != nil, local: usesLocalPlayback, serverAllowsResume: serverAllowsResume)
     }
 }
 
@@ -65,6 +65,7 @@ extension HomeContinueWatchingEntry {
 /// silently replace the displayed position.
 struct HomeContinueWatchingCard: View {
     @MarinerStrings private var strings
+    @Environment(HomeStore.self) private var home: HomeStore?
     let entry: HomeContinueWatchingEntry
     let client: MarinerClient
     @Environment(\.marinerLayout) private var layout
@@ -112,6 +113,7 @@ struct HomeContinueWatchingCard: View {
                 .accessibilityValue(playbackValue)
             }
             if let route = entry.homePlayRoute {
+                let action = entry.homePlayAction(serverAllowsResume: home?.serverAllowsResume(for: client) == true)
                 NavigationLink(value: route) {
                     if entry.isLocalOnly {
                         cardContent
@@ -121,7 +123,7 @@ struct HomeContinueWatchingCard: View {
                     }
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(entry.homePlayLabel(in: strings))
+                .accessibilityLabel(action.label(for: entry.displayTitle, in: strings))
                 .accessibilityValue(playbackValue)
                 .accessibilityIdentifier("home.continueWatching.play.\(entry.id)")
             }

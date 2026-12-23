@@ -107,6 +107,11 @@ struct MainTabView: View {
         .tint(MarinerPalette.accent)
         .environment(\.viewerNavigation, navSet)
         .environment(home)
+        .onReceive(NotificationCenter.default.publisher(for: .homeResumePreferenceDidChange)) { note in
+            if let preference = note.object as? HomeResumePreference {
+                home.applyResumePreference(preference, client: session.client)
+            }
+        }
         .environment(\.artworkRefresh, home.feedRevision)
         .environment(activity)
         .environment(devices)

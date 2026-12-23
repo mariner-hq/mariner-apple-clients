@@ -45,6 +45,76 @@ private func appliedPreferenceJSON(
 @Suite("PreferencesStore ownership", .timeLimit(.minutes(1)))
 @MainActor
 struct PreferencesStoreOwnershipTests {
+    @Test("Home uses the existing registry read, confirmed edits and reset, scoped to this viewer")
+    func homeResumePreference() async throws {
+        let key = "playback.resume_behaviour"
+        let initial = preferencesJSON([stringPreferenceJSON(key: key, value: "ask", section: "playback")])
+        let log = RequestLog()
+        let stub = StubSession { request in
+            log.append(request)
+            switch request.httpMethod {
+            case "PUT": return .init(json: appliedPreferenceJSON(key: key, value: #""restart""#))
+            case "DELETE": return .init(status: 204, json: "")
+            default: return .init(json: initial)
+            }
+        }
+        defer { stub.invalidate() }
+        let client = try viewerTestClient(stub)
+        let other = try viewerTestClient(stub)
+        let home = HomeStore()
+        let observer = NotificationCenter.default.addObserver(
+            forName: .homeResumePreferenceDidChange, object: nil, queue: nil
+        ) { note in
+            guard let preference = note.object as? HomeResumePreference else { return }
+            MainActor.assumeIsolated {
+                home.applyResumePreference(preference, client: client)
+            }
+        }
+        defer { NotificationCenter.default.removeObserver(observer) }
+        #expect(!home.serverAllowsResume(for: client))
+        await OnboardingStore().loadIfNeeded(client: client)
+        #expect(home.serverAllowsResume(for: client))
+        #expect(!home.serverAllowsResume(for: other))
+        #expect(log.requests.count == 1)
+
+        let settings = PreferencesStore()
+        await settings.load(client: client)
+        let pref = try #require(settings.preferences.first)
+        await settings.submit(pref, value: .string("restart"), client: client)
+        #expect(!home.serverAllowsResume(for: client))
+        HomeResumePreference(client: other, preferences: [pref], initial: false).publish()
+        HomeResumePreference(client: client, preferences: [pref], initial: true).publish()
+        #expect(!home.serverAllowsResume(for: client))
+        await settings.reset(pref, client: client)
+        #expect(home.serverAllowsResume(for: client))
+        #expect(log.requests.map(\.httpMethod) == ["GET", "GET", "PUT", "DELETE", "GET"])
+
+        stub.setHandler { _ in .init(status: 422, json: "{}") }
+        await settings.set(pref, value: .string("restart"), client: client)
+        #expect(home.serverAllowsResume(for: client))
+        stub.setHandler { request in
+            request.httpMethod == "DELETE" ? .init(status: 204, json: "") : .init(status: 422, json: "{}")
+        }
+        await settings.reset(pref, client: client)
+        #expect(!home.serverAllowsResume(for: client))
+    }
+
+    @Test("Unknown server behavior never promises Resume", arguments: ["resume", "ask", "restart", "future"])
+    func homeServerPlayVerb(value: String) async throws {
+        let snapshot = preferencesJSON([
+            stringPreferenceJSON(key: "playback.resume_behaviour", value: value, section: "playback")
+        ])
+        let stub = StubSession { _ in .init(json: snapshot) }
+        defer { stub.invalidate() }
+        let client = try viewerTestClient(stub)
+        let preferences = try await client.preferences()
+        let home = HomeStore()
+        home.applyResumePreference(
+            HomeResumePreference(client: client, preferences: preferences.preferences, initial: true), client: client
+        )
+        #expect(home.serverAllowsResume(for: client) == (value == "ask" || value == "resume"))
+    }
+
     @Test("Preferences language selection and reset update the shared locale and metadata")
     func languageChanges() async throws {
         let key = "interface.language"

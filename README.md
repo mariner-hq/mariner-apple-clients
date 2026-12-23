@@ -29,9 +29,14 @@ On iPhone, iPad and Mac, if Home cannot load, you can retry or open Downloads
 when the current account has a playable offline copy.
 
 Play prefers a playable copy saved on this device and otherwise streams
-from the server. Play offline uses only the selected copy. In Home Continue
-Watching, server resume cards and the resume spotlight always play the server
-position, while local resume cards play the exact validated saved copy shown.
+from the server. Item details show progress for that same source, so a new or
+finished local copy has no resume bar. Play offline uses only the selected copy.
+Home Continue Watching honors your server playback preference and says Play
+when playback restarts or the preference is unknown. Local resume cards play
+the exact validated saved copy shown.
+
+If a show cannot find its first playable episode because a request failed,
+you can retry from the show page or browse its seasons.
 
 In a season list, select an episode's artwork or title to open its details.
 Use the separate Play button to start watching.

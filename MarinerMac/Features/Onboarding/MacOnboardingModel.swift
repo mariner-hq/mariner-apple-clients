@@ -75,6 +75,7 @@ final class MacOnboardingModel {
                 return
             }
             tourCompleted = Self.tourCompleted(in: response)
+            HomeResumePreference(client: session.client, preferences: response.preferences, initial: true).publish()
             loadState = .loaded
         } catch is CancellationError {
             releaseCancelledLoad(for: session.id)

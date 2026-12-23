@@ -11,6 +11,7 @@ struct MacItemDetailView: View {
     let session: SessionStore.Session
     let refreshRevision: UInt64
     @Environment(SessionStore.self) private var sessionStore
+    @Environment(DownloadsStore.self) private var downloads: DownloadsStore?
     @Environment(ThemeStore.self) private var theme: ThemeStore?
     @Environment(\.marinerLayout) private var layout
     @Environment(\.marinerShowsRatingText) private var showsRating
@@ -73,6 +74,10 @@ struct MacItemDetailView: View {
         .task(id: itemId) {
             guard sessionStore.isCurrent(session.client) else { return }
             await store.load(itemId: itemId, client: session.client)
+        }
+        .task(id: downloads?.localCopyToken(for: itemId)) {
+            guard sessionStore.isCurrent(session.client) else { return }
+            await downloads?.validatePlaybackIfNeeded(for: itemId)
         }
         .task(id: partyDiscoveryKey) {
             guard partyDiscoveryKey != nil,
@@ -194,12 +199,16 @@ struct MacItemDetailView: View {
                 )
             }
 
-            if let progress = item.progressFraction {
+            if let progress = ItemWatchProgress(item: item, downloads: downloads) {
                 VStack(alignment: .leading, spacing: MarinerSpacing.xs) {
                     Text(strings.home.continueWatching)
                         .font(MarinerTypography.footnoteSemibold)
                         .foregroundStyle(MarinerPalette.onSurfaceVariant)
-                    MacLibraryProgressLine(value: progress)
+                    MacHomeWatchTimeline(
+                        fraction: progress.fraction,
+                        duration: progress.duration,
+                        label: strings.home.continueWatching
+                    )
                 }
             }
 

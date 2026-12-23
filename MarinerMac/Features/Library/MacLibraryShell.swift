@@ -325,17 +325,16 @@ struct MacLibraryShell: View {
         .onChange(of: [isSearchPresented, downloadRequest != nil, onboarding.presentation != nil]) { _, flags in
             sheetGate.updatePending(search: flags[0], downloadOptions: flags[1], onboarding: flags[2])
         }
+        .onReceive(NotificationCenter.default.publisher(for: .homeResumePreferenceDidChange)) { note in
+            if let preference = note.object as? HomeResumePreference {
+                home.applyResumePreference(preference, client: session.client)
+            }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .homeFeedDidChange)) { notification in
             guard MacHomeFeedRefreshScope.matches(notification.object, client: session.client) else {
                 return
             }
-            Task {
-                await MacLibraryHomeFeed.refresh(
-                    home: home,
-                    sessionStore: sessionStore,
-                    client: session.client
-                )
-            }
+            refreshHomeFeed()
         }
         .onChange(of: home.authExpired) { _, expired in
             if expired { handleUnauthorized() }
@@ -760,6 +759,10 @@ struct MacLibraryShell: View {
     private func refreshActiveSurface() {
         guard sessionStore.isCurrent(session.client) else { return }
         refreshRevisions.refresh(pathIsEmpty: navigation.path.isEmpty)
+        refreshHomeFeed()
+    }
+
+    private func refreshHomeFeed() {
         Task {
             await MacLibraryHomeFeed.refresh(
                 home: home,

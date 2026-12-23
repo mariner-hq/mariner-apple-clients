@@ -230,6 +230,7 @@ extension AppStrings {
         studio: "Estudio",
         loadingShow: "Cargando serie...",
         couldNotLoadShow: "No se pudo cargar esta serie",
+        episodeLookupFailed: "No se pudo comprobar qué episodio reproducir primero.",
         tvShow: "Serie de TV",
         seasons: "Temporadas",
         noSeasons: "Aún no hay temporadas disponibles para esta serie.",

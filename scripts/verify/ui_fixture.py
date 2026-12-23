@@ -2448,6 +2448,14 @@ class Handler(BaseHTTPRequestHandler):
             entries = self.movie_entries(movies)
             return self.reply(dict(items=entries, total=len(entries), offset=offset, limit=limit))
         if url.path == "/api/v1/me/preferences":
+            if account.username == "downloader":
+                # Both the initial server card and a later saved copy can resume.
+                return self.reply(dict(preferences=[
+                    dict(key="onboarding.tour_completed", value=True, source="profile",
+                         kind="bool", section="onboarding", options=[], hidden=True),
+                    dict(key="playback.resume_behaviour", value="ask", source="profile",
+                         kind="oneof", section="playback", options=["ask", "resume", "restart"], hidden=False),
+                ]))
             if account.username == "viewer" and hasattr(self.server, "viewer_control"):
                 completed = self.server.viewer_control.record_preference_get()
                 return self.reply(dict(preferences=[dict(

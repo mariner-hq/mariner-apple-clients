@@ -114,6 +114,12 @@ struct MacShowDetailView: View {
                 }
             }
 
+            if store.episodeLookupFailed {
+                MacLibraryInlineErrorView(message: strings.detail.episodeLookupFailed) {
+                    reload(force: false)
+                }
+            }
+
             MacLibraryGenresSection(genres: detail.genres)
 
             MacLibraryDetailSection(title: strings.detail.seasons) {

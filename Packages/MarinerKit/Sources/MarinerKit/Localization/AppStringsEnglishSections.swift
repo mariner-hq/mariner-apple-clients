@@ -230,6 +230,7 @@ extension AppStrings {
         studio: "Studio",
         loadingShow: "Loading show...",
         couldNotLoadShow: "Could not load this show",
+        episodeLookupFailed: "Could not check which episode to play first.",
         tvShow: "TV Show",
         seasons: "Seasons",
         noSeasons: "No seasons are available for this show yet.",

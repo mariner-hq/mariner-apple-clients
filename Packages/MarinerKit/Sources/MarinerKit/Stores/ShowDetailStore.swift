@@ -8,6 +8,7 @@ import Observation
 public final class ShowDetailStore {
     public private(set) var state: LoadState<ShowDetail> = .idle
     public private(set) var firstPlayableEpisode: MediaItem?
+    public private(set) var episodeLookupFailed = false
 
     private var loadState = StoreLoadState()
     public var isLoading: Bool { loadState.isLoading }
@@ -37,6 +38,7 @@ public final class ShowDetailStore {
             loadedId = showId
             state = .loading
             firstPlayableEpisode = nil
+            episodeLookupFailed = false
             episodeLookupSettled = false
         } else if state.value == nil {
             state = .loading
@@ -72,12 +74,14 @@ public final class ShowDetailStore {
         token: UUID
     ) async {
         guard episodeLookupToken == token, loadedId == showId else { return }
+        episodeLookupFailed = false
         guard !Task.isCancelled else {
             releaseLookupToken(token)
             return
         }
         let authRevision = loadState.authRevision
         if detail.seasons.isEmpty {
+            firstPlayableEpisode = nil
             releaseLookupToken(token)
             episodeLookupSettled = true
             loadState.recordSuccess(since: authRevision)
@@ -124,6 +128,7 @@ public final class ShowDetailStore {
                     return
                 case .failure:
                     releaseLookupToken(token)
+                    episodeLookupFailed = true
                     return
                 }
             }

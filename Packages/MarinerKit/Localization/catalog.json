@@ -887,6 +887,10 @@
                 "Could not load this show"
               ],
               [
+                "episodeLookupFailed",
+                "Could not check which episode to play first."
+              ],
+              [
                 "tvShow",
                 "TV Show"
               ],
@@ -5336,6 +5340,10 @@
               [
                 "couldNotLoadShow",
                 "Impossible de charger cette série"
+              ],
+              [
+                "episodeLookupFailed",
+                "Impossible de vérifier quel épisode lire en premier."
               ],
               [
                 "tvShow",
@@ -9789,6 +9797,10 @@
                 "Diese Serie konnte nicht geladen werden"
               ],
               [
+                "episodeLookupFailed",
+                "Es konnte nicht geprüft werden, welche Folge zuerst abgespielt werden kann."
+              ],
+              [
                 "tvShow",
                 "TV-Serie"
               ],
@@ -14238,6 +14250,10 @@
               [
                 "couldNotLoadShow",
                 "تعذّر تحميل هذا المسلسل"
+              ],
+              [
+                "episodeLookupFailed",
+                "تعذّر التحقق من أول حلقة يمكن تشغيلها."
               ],
               [
                 "tvShow",
@@ -18691,6 +18707,10 @@
                 "No se pudo cargar esta serie"
               ],
               [
+                "episodeLookupFailed",
+                "No se pudo comprobar qué episodio reproducir primero."
+              ],
+              [
                 "tvShow",
                 "Serie de TV"
               ],
@@ -23140,6 +23160,10 @@
               [
                 "couldNotLoadShow",
                 "Não foi possível carregar esta série"
+              ],
+              [
+                "episodeLookupFailed",
+                "Não foi possível verificar que episódio reproduzir primeiro."
               ],
               [
                 "tvShow",

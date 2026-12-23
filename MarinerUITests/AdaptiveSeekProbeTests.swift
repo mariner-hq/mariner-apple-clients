@@ -299,7 +299,7 @@ final class AdaptiveSeekProbeTests: XCTestCase {
     ) throws -> XCUIElement {
         let spotlight = app.buttons["home.spotlight.play"]
         try require(spotlight, file: file, line: line)
-        XCTAssertEqual(spotlight.label, "Resume, Interstellar", file: file, line: line)
+        XCTAssertEqual(spotlight.label, "Play Interstellar", file: file, line: line)
         return spotlight
     }
 

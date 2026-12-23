@@ -1191,6 +1191,7 @@ struct DetailStateStoreTests {
         #expect(store.state.value?.show.displayTitle == "Harbor Lights")
         #expect(store.state.value?.seasons.map(\.id) == ["sea1"])
         #expect(store.firstPlayableEpisode == nil)
+        #expect(store.episodeLookupFailed)
         #expect(store.errorMessage == nil && !store.authExpired)
 
         stub.setHandler { request in
@@ -1202,6 +1203,7 @@ struct DetailStateStoreTests {
         }
         await store.load(showId: "s1", client: mariner)
         #expect(store.firstPlayableEpisode?.id == "e1")
+        #expect(!store.episodeLookupFailed)
         #expect(log.requests.filter { $0.url?.path == "/api/v1/shows/s1" }.count == 1)
         #expect(log.requests.filter { $0.url?.path == "/api/v1/seasons/sea1/items" }.count == 2)
     }
@@ -1229,6 +1231,7 @@ struct DetailStateStoreTests {
         await store.load(showId: "s1", client: mariner, force: true)
         #expect(store.state.value?.show.displayTitle == "Season Fresh")
         #expect(store.firstPlayableEpisode?.id == "e1")
+        #expect(store.episodeLookupFailed)
         #expect(store.errorMessage == nil && !store.authExpired)
 
         stub.setHandler { request in
@@ -1241,6 +1244,7 @@ struct DetailStateStoreTests {
         #expect(store.state.value?.show.displayTitle == "Season Fresh")
         #expect(store.firstPlayableEpisode?.id == "e1")
         #expect(store.authExpired)
+        #expect(!store.episodeLookupFailed)
         #expect(store.errorMessage == nil)
     }
 
@@ -1337,6 +1341,7 @@ struct DetailStateStoreTests {
         #expect(store.state.value?.show.displayTitle == "Harbor Lights")
         #expect(store.state.value?.seasons.map(\.id) == ["sea1"])
         #expect(store.firstPlayableEpisode == nil)
+        #expect(store.episodeLookupFailed)
         #expect(store.errorMessage == nil && !store.authExpired && !store.isLoading)
         #expect(log.requests.filter { $0.url?.path == itemPath }.map(queryOffset) == [0, 100])
 
@@ -1402,8 +1407,37 @@ struct DetailStateStoreTests {
         #expect(store.errorMessage == nil && !store.authExpired)
     }
 
-    @Test("ShowDetailStore ignores a superseded first play lookup")
-    func showStaleFirstPlayLookup() async {
+    @Test("Cancelled episode lookup can retry and successful exhaustion stays settled")
+    func showEpisodeCancellationAndExhaustion() async {
+        let log = RequestLog()
+        let barrier = ResponseBarrier()
+        let stub = StubSession { request in
+            log.append(request)
+            if request.url?.path == "/api/v1/shows/s1" {
+                return .init(json: showWithSeasonsJSON("s1", seasonIds: ["sea1"]))
+            }
+            if log.requests.count == 2 {
+                return barrier.hold(.init(status: 422, json: "{}"))
+            }
+            return .init(json: episodeItemsJSON([(id: "gone", missing: true)], total: 1))
+        }
+        defer { stub.invalidate() }
+        let store = ShowDetailStore()
+        let mariner = client(stub)
+        let task = Task { await store.load(showId: "s1", client: mariner) }
+        await barrier.waitForRequest()
+        task.cancel()
+        barrier.release()
+        await task.value
+        #expect(!store.episodeLookupFailed)
+        await store.load(showId: "s1", client: mariner)
+        await store.load(showId: "s1", client: mariner)
+        #expect(!store.episodeLookupFailed && store.firstPlayableEpisode == nil)
+        #expect(log.requests.count == 3)
+    }
+
+    @Test("ShowDetailStore ignores a superseded first play lookup", arguments: [false, true])
+    func showStaleFirstPlayLookup(fails: Bool) async {
         let barrier = ResponseBarrier()
         let stub = StubSession { request in
             let path = request.url?.path ?? ""
@@ -1414,6 +1448,7 @@ struct DetailStateStoreTests {
                 return .init(json: showWithSeasonsJSON("new", seasonIds: ["sea-new"]))
             }
             if path == "/api/v1/seasons/sea-old/items" {
+                if fails { return barrier.hold(.init(status: 422, json: "{}")) }
                 return barrier.hold(.init(json: episodeItemsJSON([(id: "e-old", missing: false)], total: 1)))
             }
             if path == "/api/v1/seasons/sea-new/items" {
@@ -1433,6 +1468,7 @@ struct DetailStateStoreTests {
         barrier.release()
         await oldLoad.value
         #expect(store.state.value?.show.id == "new")
+        #expect(!store.episodeLookupFailed)
         #expect(store.firstPlayableEpisode?.id == "e-new")
         #expect(!store.authExpired && store.errorMessage == nil)
     }

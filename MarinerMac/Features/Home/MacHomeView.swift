@@ -96,6 +96,7 @@ struct MacHomeView: View {
             .background(MarinerPalette.background)
             .coordinateSpace(name: MacHomeViewport.coordinateSpaceName)
             .environment(\.macHomeViewportHeight, proxy.size.height)
+            .environment(store)
         }
         .background(MarinerPalette.background.ignoresSafeArea())
         .task(id: pollsPartyDiscovery) {

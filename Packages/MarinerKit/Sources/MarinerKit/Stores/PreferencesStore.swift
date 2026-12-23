@@ -36,6 +36,8 @@ public final class PreferencesStore {
     private func didSave(_ key: String, client: MarinerClient) async {
         if key == "interface.language" {
             await language?.preferenceDidChange(client: client)
+        } else if key == HomeResumePreference.key {
+            HomeResumePreference(client: client, preferences: preferences, initial: false).publish()
         }
     }
 
@@ -91,6 +93,7 @@ public final class PreferencesStore {
                 apply(update, to: &merged)
             }
             preferences = merged
+            HomeResumePreference(client: client, preferences: merged, initial: false).publish()
             rowErrors.removeAll()
         }
     }
@@ -212,7 +215,12 @@ public final class PreferencesStore {
             return
         }
         guard !loadState.authExpired else { return }
-        await didSave(pref.key, client: client)
+        if pref.key == HomeResumePreference.key {
+            // A reset's effective value is unknown until the registry reloads.
+            HomeResumePreference(client: client, preferences: [], initial: false).publish()
+        } else {
+            await didSave(pref.key, client: client)
+        }
         await load(client: client)
     }
 

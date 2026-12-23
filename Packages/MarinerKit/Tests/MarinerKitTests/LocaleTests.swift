@@ -4,6 +4,36 @@ import Testing
 
 @Suite("Locale resolution")
 struct LocaleTests {
+    @Test("Home only promises Resume for resumable routes with progress")
+    func homePlayAction() {
+        for locale in AppLocale.allCases {
+            let strings = AppStrings.forLocale(locale)
+            for local in [true, false] {
+                for allows in [true, false] {
+                    let action = HomePlayAction(hasProgress: true, local: local, serverAllowsResume: allows)
+                    if local || allows {
+                        #expect(action.title(in: strings) == strings.home.resume)
+                        #expect(action.label(for: "Arrival", in: strings) == "\(strings.home.resume), Arrival")
+                    } else {
+                        #expect(action.title(in: strings) == strings.common.play)
+                        #expect(action.label(for: "Arrival", in: strings) == strings.playNamed("Arrival"))
+                    }
+                    #expect(HomePlayAction(hasProgress: false, local: local, serverAllowsResume: allows) == .play)
+                }
+            }
+        }
+    }
+
+    @Test("Offline actions name both the localized action and title")
+    func offlinePlayName() {
+        for locale in AppLocale.allCases {
+            let strings = AppStrings.forLocale(locale)
+            let name = strings.playOfflineNamed("Arrival")
+            #expect(name.contains(strings.downloads.playOffline))
+            #expect(name.contains("Arrival"))
+        }
+    }
+
     @Test("matches regional tags to their base locale")
     func matchTags() {
         #expect(LocaleResolver.matchLocale("fr-CA") == .fr)

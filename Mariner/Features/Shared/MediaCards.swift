@@ -213,7 +213,7 @@ struct SpotlightCardView: View {
     let destination: AppRoute
     let playableID: String?
     var playRoute: AppRoute? = nil
-    var playTitle: String?
+    var playAction: HomePlayAction = .play
     var duration: Double?
     @Namespace private var stage
     @Environment(\.marinerLayout) private var layout
@@ -298,9 +298,9 @@ struct SpotlightCardView: View {
             actions {
                 if let resolvedPlayRoute {
                     NavigationLink(value: resolvedPlayRoute) {
-                        MediaActionLabel(title: playTitle ?? strings.common.play, symbol: "play.fill")
+                        MediaActionLabel(title: playAction.title(in: strings), symbol: "play.fill")
                     }
-                    .accessibilityLabel(playTitle.map { "\($0), \(title)" } ?? strings.playNamed(title))
+                    .accessibilityLabel(playAction.label(for: title, in: strings))
                     .accessibilityIdentifier("home.spotlight.play")
                 }
                 ArtworkLink(value: destination, enclosingSource: stage) {
@@ -619,7 +619,7 @@ struct ItemActionMenu: View {
                         NavigationLink(value: AppRoute.offlinePlayer(itemId: item.id, downloadID: localDownloadID)) {
                             Label(strings.downloads.playOffline, systemImage: "play.fill")
                         }
-                        .accessibilityLabel(strings.playNamed(item.displayTitle))
+                        .accessibilityLabel(strings.playOfflineNamed(item.displayTitle))
                     }
                 } else {
                     NavigationLink(value: AppRoute.player(item.id)) {

@@ -231,6 +231,7 @@ extension AppStrings {
         public let studio: String
         public let loadingShow: String
         public let couldNotLoadShow: String
+        public let episodeLookupFailed: String
         public let tvShow: String
         public let seasons: String
         public let noSeasons: String

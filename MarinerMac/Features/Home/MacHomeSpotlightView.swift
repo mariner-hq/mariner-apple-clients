@@ -6,6 +6,7 @@ import SwiftUI
 /// titles, metadata and progress flow with the content height instead of being
 /// cropped, and accessibility sizes stack artwork above the reading surface.
 struct MacHomeSpotlightView: View {
+    @Environment(HomeStore.self) private var home: HomeStore?
     @MarinerStrings private var strings
     let presentation: MacHomeSpotlightPresentation
     let client: MarinerClient
@@ -162,23 +163,11 @@ struct MacHomeSpotlightView: View {
             : AnyLayout(HStackLayout(alignment: .center, spacing: MarinerSpacing.sm))
         stack {
             if let localDownloadID, let macPlayOffline {
-                playButton(
-                    label: MacHomeFormatting.playAccessibilityLabel(
-                        kind: presentation.kind,
-                        title: presentation.title,
-                        strings: strings
-                    )
-                ) {
+                playButton {
                     macPlayOffline(presentation.id, localDownloadID)
                 }
             } else if let item = serverItem, let serverAction {
-                playButton(
-                    label: MacHomeFormatting.playAccessibilityLabel(
-                        kind: presentation.kind,
-                        title: presentation.title,
-                        strings: strings
-                    )
-                ) {
+                playButton {
                     serverAction(item)
                 }
             }
@@ -196,18 +185,19 @@ struct MacHomeSpotlightView: View {
         }
     }
 
-    private func playButton(
-        label: String,
-        action: @escaping () -> Void
-    ) -> some View {
-        MacHomeFocusableButton(
+    private func playButton(action: @escaping () -> Void) -> some View {
+        let verb = HomePlayAction(
+            hasProgress: presentation.kind == .resume && presentation.progress != nil,
+            local: presentation.localDownloadID != nil,
+            serverAllowsResume: home?.serverAllowsResume(for: client) == true
+        )
+        let label = verb.label(for: presentation.title, in: strings)
+        return MacHomeFocusableButton(
             accessibilityLabel: label,
             action: action
         ) {
             MacHomeButtonLabel(
-                title: presentation.kind == .resume
-                    ? strings.home.resume
-                    : strings.common.play,
+                title: verb.title(in: strings),
                 symbol: "play.fill",
                 primary: true
             )
