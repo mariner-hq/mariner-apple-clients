@@ -892,7 +892,11 @@ client so an earlier login cannot expire the current session. A pending
 Keychain deletion blocks stale restore. The download dialog saves originals
 into the same protected offline catalogue. The separate Share or save to
 Files action tracks network bytes for the current export attempt only.
-Local staging has no estimated percentage. Export stages a sanitized
+Local staging has no estimated percentage. The iOS Downloads manager binds
+row and context menu actions to one saved copy generation. `SavedOriginalExport`
+keeps staging independent of lazy rows, fences presentation by session and
+copy, and matches activity callbacks and dismissal to the staged URL.
+Export stages a sanitized
 temporary UUID copy under the shared staging root from an existing published
 original when present or through the authenticated, server-scoped streaming
 transfer otherwise, validates regular nonempty length-matched files, and

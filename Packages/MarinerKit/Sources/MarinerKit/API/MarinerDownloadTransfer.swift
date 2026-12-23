@@ -30,6 +30,8 @@ struct DownloadTransferTiming: Sendable {
 /// transfers while allowing slow progressing ones to continue, and every
 /// failure or cancellation closes the handle and removes the partial file.
 enum MarinerDownloadTransfer {
+    typealias ChunkWrite = @Sendable (FileHandle, Data) throws -> Void
+
     static func perform(
         request: URLRequest,
         destination: URL,
@@ -38,7 +40,10 @@ enum MarinerDownloadTransfer {
         expectedBytes: Int64?,
         policy: DownloadTransferPolicy,
         timing: DownloadTransferTiming = .continuous,
-        progress: (@Sendable (Int64, Int64?) -> Void)?
+        progress: (@Sendable (Int64, Int64?) -> Void)?,
+        writeChunk: @escaping ChunkWrite = { handle, data in
+            try handle.write(contentsOf: data)
+        }
     ) async throws -> Int64 {
         let config = configuration.copy() as? URLSessionConfiguration ?? configuration
         config.urlCredentialStorage = nil
@@ -56,6 +61,7 @@ enum MarinerDownloadTransfer {
             progressInterval: policy.progressInterval,
             timing: timing,
             progress: progress,
+            writeChunk: writeChunk,
             scope: scope
         )
         let session = URLSession(configuration: config, delegate: delegate, delegateQueue: nil)
@@ -82,6 +88,7 @@ private final class MarinerDownloadTransferDelegate: NSObject, URLSessionDataDel
     private let progressInterval: Duration
     private let timing: DownloadTransferTiming
     private let progress: (@Sendable (Int64, Int64?) -> Void)?
+    private let writeChunk: MarinerDownloadTransfer.ChunkWrite
     private let redirectPolicy: MarinerRedirectPolicy
     private let lock = NSLock()
 
@@ -110,6 +117,7 @@ private final class MarinerDownloadTransferDelegate: NSObject, URLSessionDataDel
         progressInterval: Duration,
         timing: DownloadTransferTiming,
         progress: (@Sendable (Int64, Int64?) -> Void)?,
+        writeChunk: @escaping MarinerDownloadTransfer.ChunkWrite,
         scope: ServerScope?
     ) {
         self.destination = destination
@@ -118,6 +126,7 @@ private final class MarinerDownloadTransferDelegate: NSObject, URLSessionDataDel
         self.progressInterval = progressInterval
         self.timing = timing
         self.progress = progress
+        self.writeChunk = writeChunk
         lastProgressAt = timing.now()
         redirectPolicy = MarinerRedirectPolicy(scope: scope)
         super.init()
@@ -249,14 +258,19 @@ private final class MarinerDownloadTransferDelegate: NSObject, URLSessionDataDel
                             )
                             if !manager.fileExists(atPath: destination.path) {
                                 guard manager.createFile(atPath: destination.path, contents: nil) else {
-                                    throw MarinerError.invalidResponse
+                                    throw DownloadTransferError.localStorageFailed
                                 }
                             }
                             let handle = try FileHandle(forWritingTo: destination)
                             try handle.truncate(atOffset: 0)
                             fileHandle = handle
                         } catch {
-                            failure = MarinerError.invalidResponse
+                            if error is CancellationError {
+                                failure = error
+                            } else {
+                                failure = LocalStorageFailure.classify(error)
+                                    ?? DownloadTransferError.localStorageFailed
+                            }
                         }
                     }
                 }
@@ -305,7 +319,7 @@ private final class MarinerDownloadTransferDelegate: NSObject, URLSessionDataDel
             if let expected, next > expected {
                 throw MarinerError.invalidResponse
             }
-            try handle.write(contentsOf: data)
+            try writeChunk(handle, data)
             received = next
             let now = timing.now()
             lastProgressAt = now
@@ -318,7 +332,14 @@ private final class MarinerDownloadTransferDelegate: NSObject, URLSessionDataDel
                 emitted = (received, expected)
             }
         } catch {
-            pendingFailure = MarinerError.invalidResponse
+            if let failure = error as? MarinerError {
+                pendingFailure = failure
+            } else if error is CancellationError {
+                pendingFailure = error
+            } else {
+                pendingFailure = LocalStorageFailure.classify(error)
+                    ?? DownloadTransferError.localStorageFailed
+            }
             shouldCancel = true
         }
         lock.unlock()

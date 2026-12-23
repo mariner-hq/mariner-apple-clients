@@ -332,6 +332,15 @@ final class DownloadTestSession: @unchecked Sendable {
         DownloadTestURLProtocol.register(handler, for: token)
     }
 
+    func transferConfiguration() -> URLSessionConfiguration {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [DownloadTestURLProtocol.self]
+        configuration.httpCookieStorage = nil
+        configuration.httpShouldSetCookies = false
+        configuration.httpAdditionalHeaders = [DownloadTestURLProtocol.sessionHeader: token]
+        return configuration
+    }
+
     func invalidate() {
         DownloadTestURLProtocol.unregister(token)
     }

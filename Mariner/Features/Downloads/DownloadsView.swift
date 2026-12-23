@@ -39,7 +39,16 @@ struct DownloadsView: View {
     @Environment(\.locale) private var locale
     @State private var pendingDeletion: DownloadItem?
     @State private var deletingId: String?
-    @State private var exportStore = DownloadOptionsStore()
+    @State private var export: SavedOriginalExport
+
+    init(client: MarinerClient, export: SavedOriginalExport = SavedOriginalExport()) {
+        self.client = client
+        _export = State(initialValue: export)
+    }
+
+    private var allowsExport: Bool {
+        session.isCurrent(client) && session.downloads === store && export.isCurrent(in: store)
+    }
 
     private var savedCount: Int {
         store.items.filter { store.isSaved($0) && localURL(for: $0) != nil }.count
@@ -52,7 +61,10 @@ struct DownloadsView: View {
     }
 
     var body: some View {
-        ScrollView {
+        // Capture this presentation's URL for interactive dismissal as well
+        // as activity completion. Neither may clean up a later presentation.
+        let shareURL = allowsExport ? export.shareURL(in: store) : nil
+        return ScrollView {
             content
                 .padding(.horizontal, layout.density.screenMargin)
                 .marinerContentWidth()
@@ -109,44 +121,30 @@ struct DownloadsView: View {
                     : strings.downloads.deleteBody
             )
         }
-        .sheet(
-            isPresented: Binding(
-                get: { exportStore.originalFileURL != nil },
-                set: { presented in
-                    if !presented { exportStore.discardOriginal() }
-                }
-            ),
-            onDismiss: { exportStore.discardOriginal() }
-        ) {
-            if let url = exportStore.originalFileURL {
-                OriginalFileShareView(fileURL: url) {
-                    exportStore.discardOriginal()
+        .sheet(isPresented: Binding(
+            get: { shareURL != nil },
+            set: { presented in
+                if !presented, let shareURL { export.finish(shareURL) }
+            }
+        )) {
+            if let shareURL, allowsExport, export.shareURL(in: store) == shareURL {
+                OriginalFileShareView(fileURL: shareURL, onFailure: {
+                    export.finish(shareURL, failed: true)
+                }) {
+                    export.finish(shareURL)
                 }
                 .ignoresSafeArea()
             }
         }
-        .alert(
-            strings.downloads.originalFailed,
-            isPresented: Binding(
-                get: { exportStore.originalErrorMessage != nil },
-                set: { presented in
-                    if !presented { exportStore.clearOriginalError() }
-                }
-            ),
-            presenting: exportStore.originalErrorMessage
-        ) { _ in
-            Button(strings.common.ok, role: .cancel) {}
-        } message: { message in
-            Text(message)
-        }
         .onDisappear {
-            exportStore.discardOriginal()
+            // A full-screen activity can cover its presenter.
+            if !allowsExport || export.shareURL(in: store) == nil { export.discard() }
         }
-        .onChange(of: exportStore.authExpired) { _, expired in
-            if expired {
-                session.handleUnauthorized(for: client)
-                exportStore.discardOriginal()
-            }
+        .onChange(of: allowsExport) { _, allowed in
+            if !allowed { export.discard() }
+        }
+        .onChange(of: export.authExpired) { _, expired in
+            if expired { session.handleUnauthorized(for: client) }
         }
     }
 
@@ -236,6 +234,11 @@ struct DownloadsView: View {
             )
         )
         .modifier(ArtworkFrame())
+        .contextMenu {
+            if state.canExportOriginal, let token = store.localCopyToken(for: download) {
+                exportButton(download, generation: token)
+            }
+        }
         .task(id: store.localCopyToken(for: download)) {
             await store.validatePlaybackIfNeeded(for: download)
         }
@@ -576,15 +579,13 @@ struct DownloadsView: View {
                         Task { await store.retry(download, client: client) }
                     }
                     .disabled(busy)
-                } else if state.canExportOriginal && state.showsPlaybackGuidance {
-                    primaryAction(
-                        title: strings.downloads.exportOriginal,
-                        symbol: "square.and.arrow.up",
-                        accessibilityLabel: "\(strings.downloads.exportOriginal), \(download.title)"
-                    ) {
-                        exportOriginal(download)
+                }
+                if state.canExportOriginal, let token = store.localCopyToken(for: download) {
+                    exportStatus(download, generation: token)
+                    if state.showsPlaybackGuidance {
+                        exportButton(download, generation: token)
+                            .buttonStyle(PrimaryButtonStyle())
                     }
-                    .disabled(busy)
                 }
                 secondaryActions(download: download, state: state, busy: busy)
             }
@@ -637,16 +638,10 @@ struct DownloadsView: View {
             .disabled(busy)
             .accessibilityLabel("\(strings.downloads.cancelSave), \(download.title)")
         }
-        if state.canExportOriginal, !state.showsPlaybackGuidance {
-            Button {
-                exportOriginal(download)
-            } label: {
-                Label(strings.downloads.exportOriginal, systemImage: "square.and.arrow.up")
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .buttonStyle(SecondaryButtonStyle())
-            .disabled(busy)
-            .accessibilityLabel("\(strings.downloads.exportOriginal), \(download.title)")
+        if state.canExportOriginal, !state.showsPlaybackGuidance,
+           let token = store.localCopyToken(for: download) {
+            exportButton(download, generation: token)
+                .buttonStyle(SecondaryButtonStyle())
         }
         if state.canCancelServerPreparation {
             Button {
@@ -667,7 +662,7 @@ struct DownloadsView: View {
             .foregroundStyle(MarinerPalette.error)
             .frame(minWidth: 44, minHeight: 44, alignment: .leading)
             .contentShape(Rectangle())
-            .disabled(busy)
+            .disabled(busy || exporting(download))
             .accessibilityLabel("\(strings.downloads.delete), \(download.title)")
         }
     }
@@ -676,19 +671,62 @@ struct DownloadsView: View {
         store.localURL(for: download.mediaItemId, downloadID: download.id)
     }
 
-    private func exportOriginal(_ download: DownloadItem) {
-        guard let source = store.currentLocalFileURL(for: download) else { return }
-        let base = download.title.trimmedNonEmpty ?? strings.downloads.original
-        let filename = "\(base).\(download.fileExtension)"
-        exportStore.prepareExport(
-            from: source,
-            filename: filename,
-            expectedBytes: download.fileSize.flatMap { $0 > 0 ? $0 : nil }
-        )
+    private func exporting(_ download: DownloadItem) -> Bool {
+        guard let token = store.localCopyToken(for: download) else { return false }
+        return export.preparing(token)
+    }
+
+    @ViewBuilder
+    private func exportStatus(_ download: DownloadItem, generation: String) -> some View {
+        if export.preparing(generation) {
+            let status = strings.downloads.copyingExport
+            HStack(spacing: MarinerSpacing.sm) {
+                ProgressView().tint(MarinerPalette.accent).accessibilityHidden(true)
+                Text(status)
+                    .font(MarinerTypography.footnoteSemibold)
+                    .foregroundStyle(MarinerPalette.textFoam)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel("\(status), \(download.title)")
+            }
+            .onAppear { AccessibilityNotification.Announcement("\(status), \(download.title)").post() }
+        } else if let failure = export.failure(generation) {
+            let message = "\(strings.downloads.exportFailed) \(failure)"
+            Text(message)
+                .font(MarinerTypography.footnoteSemibold)
+                .foregroundStyle(MarinerPalette.error)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityLabel("\(message), \(download.title)")
+                .onAppear { AccessibilityNotification.Announcement("\(message), \(download.title)").post() }
+        } else {
+            Text(strings.downloads.exportOriginalNote)
+                .font(MarinerTypography.footnote)
+                .foregroundStyle(MarinerPalette.textMuted)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func exportButton(_ download: DownloadItem, generation: String) -> some View {
+        let preparing = export.preparing(generation)
+        let action = export.failure(generation) == nil ? strings.downloads.exportOriginal : strings.downloads.retryExport
+        let label = preparing ? strings.downloads.cancelExport : action
+        return Button {
+            guard allowsExport, deletingId != download.id else { return }
+            if preparing {
+                export.cancel(generation)
+            } else {
+                export.start(download, generation: generation, in: store)
+            }
+        } label: {
+            Label(label, systemImage: preparing ? "xmark.circle" : "square.and.arrow.up")
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .disabled(!allowsExport || (export.busy && !preparing))
+        .accessibilityLabel("\(label), \(download.title)")
+        .accessibilityHint(preparing ? "" : strings.downloads.exportOriginalNote)
     }
 
     private func delete(_ download: DownloadItem) {
-        guard deletingId == nil else { return }
+        guard deletingId == nil, !exporting(download) else { return }
         deletingId = download.id
         pendingDeletion = nil
         Task {

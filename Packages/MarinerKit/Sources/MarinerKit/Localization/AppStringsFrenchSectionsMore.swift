@@ -81,6 +81,8 @@ extension AppStrings {
         saveCancelled: "Enregistrement annulé",
         transferFailed: "Impossible d'enregistrer sur cet appareil.",
         transferStalled: "Le transfert s'est bloqué. Réessayez.",
+        storageFull: "Il n'y a pas assez d'espace de stockage sur cet appareil. Libérez de l'espace et réessayez.",
+        localStorageFailed: "Impossible d'utiliser le stockage de cet appareil. Réessayez.",
         cancelSave: "Annuler l'enregistrement",
         retrySave: "Réessayer l'enregistrement",
         cancelPreparation: "Annuler la préparation",

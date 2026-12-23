@@ -1412,6 +1412,7 @@ final class SessionUITests: XCTestCase {
         let exportOriginal = app.buttons["Export original file, Interstellar"]
         reveal(exportOriginal, in: app, maxSwipes: 20)
         requireElement(exportOriginal)
+        requireElement(text(containing: "Opens the share sheet for a temporary copy", in: app))
         requireElement(text(containing: "This file can't play on this device.", in: app))
         requireElement(text(containing: "Export the original file to use another app", in: app))
         XCTAssertFalse(app.buttons["Play offline, Interstellar"].exists)

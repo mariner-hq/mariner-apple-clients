@@ -2783,6 +2783,14 @@
                 "The transfer stalled. Try again."
               ],
               [
+                "storageFull",
+                "There isn't enough storage space on this device. Free up space and try again."
+              ],
+              [
+                "localStorageFailed",
+                "Couldn't use this device's storage. Try again."
+              ],
+              [
                 "cancelSave",
                 "Cancel save"
               ],
@@ -7236,6 +7244,14 @@
               [
                 "transferStalled",
                 "Le transfert s'est bloqué. Réessayez."
+              ],
+              [
+                "storageFull",
+                "Il n'y a pas assez d'espace de stockage sur cet appareil. Libérez de l'espace et réessayez."
+              ],
+              [
+                "localStorageFailed",
+                "Impossible d'utiliser le stockage de cet appareil. Réessayez."
               ],
               [
                 "cancelSave",
@@ -11693,6 +11709,14 @@
                 "Die Übertragung stockte. Erneut versuchen."
               ],
               [
+                "storageFull",
+                "Auf diesem Gerät ist nicht genügend Speicherplatz. Geben Sie Speicher frei und versuchen Sie es erneut."
+              ],
+              [
+                "localStorageFailed",
+                "Der Speicher dieses Geräts konnte nicht verwendet werden. Erneut versuchen."
+              ],
+              [
                 "cancelSave",
                 "Speichern abbrechen"
               ],
@@ -16146,6 +16170,14 @@
               [
                 "transferStalled",
                 "توقّف النقل. أعد المحاولة."
+              ],
+              [
+                "storageFull",
+                "لا توجد مساحة تخزين كافية على هذا الجهاز. حرّر مساحة وأعد المحاولة."
+              ],
+              [
+                "localStorageFailed",
+                "تعذّر استخدام مساحة تخزين هذا الجهاز. أعد المحاولة."
               ],
               [
                 "cancelSave",
@@ -20603,6 +20635,14 @@
                 "La transferencia se detuvo. Inténtalo de nuevo."
               ],
               [
+                "storageFull",
+                "No hay suficiente espacio de almacenamiento en este dispositivo. Libera espacio e inténtalo de nuevo."
+              ],
+              [
+                "localStorageFailed",
+                "No se pudo usar el almacenamiento de este dispositivo. Inténtalo de nuevo."
+              ],
+              [
                 "cancelSave",
                 "Cancelar guardado"
               ],
@@ -25056,6 +25096,14 @@
               [
                 "transferStalled",
                 "A transferência travou. Tente novamente."
+              ],
+              [
+                "storageFull",
+                "Não há espaço de armazenamento suficiente neste dispositivo. Libere espaço e tente novamente."
+              ],
+              [
+                "localStorageFailed",
+                "Não foi possível usar o armazenamento deste dispositivo. Tente novamente."
               ],
               [
                 "cancelSave",

@@ -200,6 +200,7 @@ private func seedHomeStoredCopy(
     title: String = "Offline Film",
     userID: String = "u1",
     container: String = "wav",
+    original: Bool = false,
     data: Data
 ) throws -> URL {
     let folder = root.appendingPathComponent(itemID, isDirectory: true)
@@ -208,7 +209,8 @@ private func seedHomeStoredCopy(
     decoder.keyDecodingStrategy = .convertFromSnakeCase
     let item = try decoder.decode(DownloadItem.self, from: Data("""
     {"id":"\(downloadID)","user_id":"\(userID)","media_item_id":"\(itemID)",\
-    "title":"\(title)","status":"ready","tier_name":"720p","container":"\(container)",\
+    "title":"\(title)","status":"ready","tier_name":"\(original ? "original" : "720p")",\
+    "job_id":\(original ? "\"local-original\"" : "null"),"container":"\(container)",\
     "video_codec":"h264","audio_codec":"aac","estimated_bytes":\(data.count),\
     "file_size":\(data.count),"created_at":1700000000}
     """.utf8))
@@ -318,6 +320,164 @@ private struct HomeTestTimeout: Error, CustomStringConvertible {
 @Suite("Downloads list refresh", .serialized, .timeLimit(.minutes(1)))
 @MainActor
 struct DownloadsListRefreshTests {
+    @Test("Only the selected generation shows export progress until cancellation",
+          arguments: [AppLocale.en, .ar])
+    func savedExport(locale: AppLocale) async throws {
+        let stub = HomeTestStubSession { _ in .init(json: "[]") }
+        defer { await stub.invalidate() }
+        let fixture = try HomeTestSessionFixture(stub: stub)
+        defer { fixture.tearDown() }
+        let downloads = fixture.downloads
+        let bytes = Data("saved original".utf8)
+        try seedHomeStoredCopy(root: downloads.directory, original: true, data: bytes)
+        try seedHomeStoredCopy(
+            root: downloads.directory, itemID: "other", downloadID: "d2", original: true, data: bytes
+        )
+        await downloads.restoreLocalCopies()
+        let first = try #require(downloads.items.first { $0.id == "d1" })
+        let other = try #require(downloads.items.first { $0.id == "d2" })
+        let token = try #require(downloads.localCopyToken(for: first))
+        let otherToken = try #require(downloads.localCopyToken(for: other))
+        await downloads.validatePlaybackIfNeeded(for: first)
+        await downloads.validatePlaybackIfNeeded(for: other)
+        let attempts = HomeTestCounter()
+        let gate = HomeTestBlockingGate()
+        defer { gate.release() }
+        let system = OriginalStaging.system
+        let staging = OriginalStaging(
+            root: system.root, prepare: system.prepare, protect: system.protect,
+            copy: { source, destination in
+                attempts.increment()
+                if attempts.value == 1 { gate.wait() }
+                try system.copy(source, destination)
+            },
+            remove: system.remove, inspect: system.inspect
+        )
+        let export = SavedOriginalExport(store: DownloadOptionsStore(
+            staging: staging, cleanup: StagedOriginalCleanup(root: staging.root)
+        ))
+        defer { export.discard() }
+        let size = CGSize(width: locale == .ar ? 1024 : 390, height: 844)
+        let host = HostedRenderHost(
+            root: HostedRenderHarness.prepared(
+                DownloadsView(client: fixture.session.client, export: export)
+                    .miniPlayerInset(
+                        presentation: .minimized, model: fixture.player.model,
+                        onExpand: {}, onClose: {}
+                    )
+                    .environment(fixture.store)
+                    .environment(downloads)
+                    .environment(\.horizontalSizeClass, locale == .ar ? .regular : .compact),
+                locale: locale, easyReading: locale == .ar,
+                typeSize: locale == .ar ? .accessibility2 : .large
+            ).frame(width: size.width, height: size.height),
+            size: size
+        )
+        defer { host.tearDown() }
+        try await host.settle()
+        let scroll = try #require(scrollView(in: host.controller.view))
+        let anchor = scroll.contentOffset
+        let inset = scroll.adjustedContentInset.bottom
+        let indicators = host.activityIndicatorCount()
+        #expect(inset > 0)
+        func start() { export.start(first, generation: token, in: downloads) }
+        export.start(first, generation: otherToken, in: downloads)
+        #expect(!export.busy)
+        start()
+        #expect(export.preparing(token))
+        #expect(!export.preparing(otherToken))
+        try await homeTestWaitUntil { attempts.value == 1 }
+        try await host.settle()
+        #expect(host.activityIndicatorCount() == indicators + 1)
+        #expect(scroll.contentOffset == anchor)
+        #expect(scroll.adjustedContentInset.bottom == inset)
+        export.start(other, generation: otherToken, in: downloads)
+        #expect(export.preparing(token))
+        export.cancel(token)
+        #expect(export.busy)
+        export.start(other, generation: otherToken, in: downloads)
+        gate.release()
+        try await homeTestWaitUntil { !export.busy }
+        #expect(attempts.value == 1)
+        #expect(export.shareURL(in: downloads) == nil)
+        try await host.settle()
+        #expect(host.activityIndicatorCount() == indicators)
+        #expect(scroll.contentOffset == anchor)
+    }
+
+    @Test("Stale dismissal cannot remove a newer share and invalidation revokes access")
+    func savedExportDismissal() async throws {
+        let stub = HomeTestStubSession { _ in throw URLError(.notConnectedToInternet) }
+        defer { await stub.invalidate() }
+        let fixture = try HomeTestSessionFixture(stub: stub)
+        defer { fixture.tearDown() }
+        let downloads = fixture.downloads
+        let bytes = Data("saved original".utf8)
+        let source = try seedHomeStoredCopy(root: downloads.directory, original: true, data: bytes)
+        await downloads.restoreLocalCopies()
+        let first = try #require(downloads.items.first)
+        let token = try #require(downloads.localCopyToken(for: first))
+        let export = SavedOriginalExport()
+        defer { export.discard() }
+        func start() { export.start(first, generation: token, in: downloads) }
+        start()
+        try await homeTestWaitUntil { export.shareURL(in: downloads) != nil }
+        let old = try #require(export.shareURL(in: downloads))
+        start()
+        #expect(export.shareURL(in: downloads) == old)
+        export.finish(old, failed: true)
+        #expect(export.failure(token) == AppLanguage.strings.downloads.shareFailed)
+        start()
+        #expect(export.failure(token) == nil)
+        try await homeTestWaitUntil { export.shareURL(in: downloads) != nil }
+        let new = try #require(export.shareURL(in: downloads))
+        export.finish(old)
+        #expect(export.shareURL(in: downloads) == new)
+        #expect(try Data(contentsOf: new) == bytes)
+        downloads.invalidate()
+        #expect(export.shareURL(in: downloads) == nil)
+        export.discard()
+        start()
+        #expect(!export.busy)
+        try await homeTestWaitUntil { !FileManager.default.fileExists(atPath: new.path) }
+        #expect(try Data(contentsOf: source) == bytes)
+    }
+
+    @Test("Manager keeps a storage failure on the saved copy until retry")
+    func savedExportStorageFailure() async throws {
+        let stub = HomeTestStubSession { _ in throw URLError(.notConnectedToInternet) }
+        defer { await stub.invalidate() }
+        let fixture = try HomeTestSessionFixture(stub: stub)
+        defer { fixture.tearDown() }
+        let downloads = fixture.downloads
+        try seedHomeStoredCopy(root: downloads.directory, original: true, data: Data([1]))
+        await downloads.restoreLocalCopies()
+        let item = try #require(downloads.items.first)
+        let token = try #require(downloads.localCopyToken(for: item))
+        let staging = OriginalStaging.system
+        let attempts = HomeTestCounter()
+        let store = DownloadOptionsStore(
+            staging: staging, cleanup: StagedOriginalCleanup(root: staging.root),
+            stageExport: { source, name, size in
+                attempts.increment()
+                if attempts.value == 1 { throw CocoaError(.fileWriteOutOfSpace) }
+                return try MarinerClient.stageOriginalExport(
+                    from: source, filename: name, expectedBytes: size, staging: staging
+                )
+            }
+        )
+        let export = SavedOriginalExport(store: store)
+        export.start(item, generation: token, in: downloads)
+        try await homeTestWaitUntil { !export.busy }
+        #expect(export.failure(token) == AppLanguage.strings.downloads.storageFull)
+        export.start(item, generation: token, in: downloads)
+        #expect(export.preparing(token))
+        #expect(export.failure(token) == nil)
+        try await homeTestWaitUntil { export.shareURL(in: downloads) != nil }
+        #expect(attempts.value == 2)
+        export.discard()
+    }
+
     private func scrollView(in view: UIView) -> UIScrollView? {
         if let scroll = view as? UIScrollView { return scroll }
         for child in view.subviews {

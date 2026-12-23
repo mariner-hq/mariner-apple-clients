@@ -409,8 +409,12 @@ struct DownloadPlaybackExportTests {
         #expect(exported != savedURL)
         #expect(exported.lastPathComponent == "arrival.mkv")
         #expect(try Data(contentsOf: exported) == bytes)
+        let exportFolder = exported.deletingLastPathComponent()
         exportStore.discardOriginal()
         #expect(exportStore.originalFileURL == nil)
+        try await waitUntil("export cleanup") {
+            !FileManager.default.fileExists(atPath: exportFolder.path)
+        }
         #expect(!FileManager.default.fileExists(atPath: exported.path))
         #expect(try Data(contentsOf: savedURL) == bytes)
     }
@@ -636,8 +640,10 @@ struct DownloadPlaybackExportTests {
 
         optionsStore.discardOriginal()
         #expect(optionsStore.originalFileURL == nil)
+        try await waitUntil("export cleanup") {
+            !FileManager.default.fileExists(atPath: exportFolder.path)
+        }
         #expect(!FileManager.default.fileExists(atPath: exported.path))
-        #expect(!FileManager.default.fileExists(atPath: exportFolder.path))
         #expect(FileManager.default.fileExists(atPath: savedURL.path))
         #expect(try Data(contentsOf: savedURL) == bytes)
 
@@ -661,7 +667,12 @@ struct DownloadPlaybackExportTests {
         let secondExport = try #require(optionsStore.originalFileURL)
         #expect(requests.count == 1)
         #expect(secondExport.lastPathComponent == "other.mkv")
+        let secondFolder = secondExport.deletingLastPathComponent()
         optionsStore.discardOriginal()
+        #expect(optionsStore.originalFileURL == nil)
+        try await waitUntil("second export cleanup") {
+            !FileManager.default.fileExists(atPath: secondFolder.path)
+        }
         #expect(FileManager.default.fileExists(atPath: restoredURL.path))
         #expect(try Data(contentsOf: restoredURL) == bytes)
     }
@@ -713,8 +724,11 @@ struct DownloadPlaybackExportTests {
         )
         try await waitUntil("export request started") { started.isSet }
         exportStore.discardOriginal()
+        #expect(exportStore.isDownloadingOriginal)
         gate.open()
-        try await waitUntil("export cancellation handled") { stopped.isSet }
+        try await waitUntil("export cancellation handled") {
+            stopped.isSet && !exportStore.isDownloadingOriginal
+        }
         #expect(exportStore.originalFileURL == nil)
         #expect(exportStore.originalErrorMessage == nil)
         #expect(!exportStore.isDownloadingOriginal)

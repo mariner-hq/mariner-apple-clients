@@ -82,6 +82,8 @@ extension AppStrings {
         public let saveCancelled: String
         public let transferFailed: String
         public let transferStalled: String
+        public let storageFull: String
+        public let localStorageFailed: String
         public let cancelSave: String
         public let retrySave: String
         public let cancelPreparation: String

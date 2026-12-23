@@ -81,6 +81,8 @@ extension AppStrings {
         saveCancelled: "Salvamento cancelado",
         transferFailed: "Não foi possível salvar neste dispositivo.",
         transferStalled: "A transferência travou. Tente novamente.",
+        storageFull: "Não há espaço de armazenamento suficiente neste dispositivo. Libere espaço e tente novamente.",
+        localStorageFailed: "Não foi possível usar o armazenamento deste dispositivo. Tente novamente.",
         cancelSave: "Cancelar salvamento",
         retrySave: "Tentar salvar novamente",
         cancelPreparation: "Cancelar preparação",

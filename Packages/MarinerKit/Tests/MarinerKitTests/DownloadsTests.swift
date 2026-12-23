@@ -1656,6 +1656,9 @@ struct DownloadDialogStoreTests {
         let folder = url.deletingLastPathComponent()
         store.discardOriginal()
         #expect(store.originalFileURL == nil)
+        for _ in 0..<500 where FileManager.default.fileExists(atPath: folder.path) {
+            try await Task.sleep(for: .milliseconds(10))
+        }
         #expect(!FileManager.default.fileExists(atPath: url.path))
         #expect(!FileManager.default.fileExists(atPath: folder.path))
     }

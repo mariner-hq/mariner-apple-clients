@@ -56,6 +56,8 @@ version. Once it is ready, open **Downloads** and choose **Save to device**.
 For originals, **Save offline in Mariner** keeps the file in Downloads.
 **Share or save to Files** prepares a temporary copy and opens the share
 sheet. Closing the sheet leaves your existing offline copy untouched.
+In **Downloads**, choose **Export original file** on the saved copy or
+in its context menu. You can cancel preparation or retry a failed export.
 
 - Browse movies, shows, collections and favourites.
 - Stream with adaptive quality, subtitles, chapters, seek previews, compact leading volume controls, auto-hiding chrome and a single Port Light loading state. Minimize to an in-app mini-player above the tab bar and keep browsing without restarting playback.

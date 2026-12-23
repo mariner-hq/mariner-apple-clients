@@ -149,7 +149,9 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   copies.
 - Original downloads on iPhone and iPad now distinguish saving in Mariner
   from sharing a temporary file. Network exports show transfer progress
-  and support cancellation and retry.
+  and support cancellation and retry. In Downloads, a saved original's
+  row and context menu let you cancel preparation or retry after a storage
+  or sharing failure.
 
 - Signing out keeps completed downloads and resume positions on the device
   for the same account and server. Older, confirmed removals still finish.

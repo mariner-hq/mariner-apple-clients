@@ -151,7 +151,9 @@ reviewed, not machine-enforced.
     isolation and legacy deletion intents. `SessionSignOutOrderingTests` uses
     a controlled deadline to verify logout ordering without wall-clock races.
   - `DownloadsListRefreshTests` measures populated list movement during
-    polling and error recovery at phone and tablet widths.
+    polling and error recovery at phone and tablet widths. Its saved-original
+    tests gate local copying to check row progress, mini-player inset, cancel
+    and duplicate attempts, storage retry, stale share dismissal and invalidation.
   - `OnboardingOfflineTests` and `OnboardingShellParityTests` cover unavailable
     preferences, viewer replacement, deferred saves, Skip and Escape.
   - `LibraryOpenFlowTests` checks first-page requests for a 1,250-title

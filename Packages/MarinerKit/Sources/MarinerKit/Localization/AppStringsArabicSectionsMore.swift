@@ -81,6 +81,8 @@ extension AppStrings {
         saveCancelled: "أُلغي الحفظ",
         transferFailed: "تعذّر الحفظ على هذا الجهاز.",
         transferStalled: "توقّف النقل. أعد المحاولة.",
+        storageFull: "لا توجد مساحة تخزين كافية على هذا الجهاز. حرّر مساحة وأعد المحاولة.",
+        localStorageFailed: "تعذّر استخدام مساحة تخزين هذا الجهاز. أعد المحاولة.",
         cancelSave: "إلغاء الحفظ",
         retrySave: "إعادة محاولة الحفظ",
         cancelPreparation: "إلغاء التحضير",

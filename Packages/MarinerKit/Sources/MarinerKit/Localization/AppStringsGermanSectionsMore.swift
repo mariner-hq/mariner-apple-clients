@@ -81,6 +81,8 @@ extension AppStrings {
         saveCancelled: "Speichern abgebrochen",
         transferFailed: "Speichern auf diesem Gerät fehlgeschlagen.",
         transferStalled: "Die Übertragung stockte. Erneut versuchen.",
+        storageFull: "Auf diesem Gerät ist nicht genügend Speicherplatz. Geben Sie Speicher frei und versuchen Sie es erneut.",
+        localStorageFailed: "Der Speicher dieses Geräts konnte nicht verwendet werden. Erneut versuchen.",
         cancelSave: "Speichern abbrechen",
         retrySave: "Speichern erneut versuchen",
         cancelPreparation: "Vorbereitung abbrechen",

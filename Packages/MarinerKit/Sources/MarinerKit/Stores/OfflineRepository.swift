@@ -166,18 +166,26 @@ actor OfflineRepository {
     /// account root. A download streams into this path before validation and
     /// atomic catalogue publication through `commit`.
     func makeStagingFile() throws -> URL {
-        try prepare()
-        try Disk.prepare(stagingDirectory)
+        do {
+            try prepare()
+            try Disk.prepare(stagingDirectory)
+        } catch {
+            throw LocalStorageFailure.mapLocal(error)
+        }
         let file = stagingDirectory.appendingPathComponent(UUID().uuidString + ".part")
         guard manager.createFile(atPath: file.path, contents: nil) else {
-            throw MarinerError.invalidResponse
+            throw DownloadTransferError.localStorageFailed
         }
         do {
             try Disk.protect(file)
             return file
         } catch {
-            try? manager.removeItem(at: file)
-            throw MarinerError.invalidResponse
+            do {
+                try manager.removeItem(at: file)
+            } catch {
+                MarinerLog.downloads.error("Staging file cleanup failed")
+            }
+            throw LocalStorageFailure.mapLocal(error)
         }
     }
 
@@ -358,11 +366,15 @@ actor OfflineRepository {
         guard !data.isEmpty, data.count < 65_536 else { throw MarinerError.invalidResponse }
         let temporary = folder.appendingPathComponent(Self.resumeStagePrefix + UUID().uuidString)
         defer { try? Disk.remove(temporary) }
-        try data.write(to: temporary, options: .atomic)
-        guard isRegularFile(temporary), Disk.fileSize(temporary) == data.count else {
-            throw MarinerError.invalidResponse
+        do {
+            try data.write(to: temporary, options: .atomic)
+            guard isRegularFile(temporary), Disk.fileSize(temporary) == data.count else {
+                throw MarinerError.invalidResponse
+            }
+            try Disk.protect(temporary)
+        } catch {
+            throw LocalStorageFailure.mapLocal(error)
         }
-        try Disk.protect(temporary)
         try move(temporary, to: destination)
         try Disk.protect(destination)
         return record

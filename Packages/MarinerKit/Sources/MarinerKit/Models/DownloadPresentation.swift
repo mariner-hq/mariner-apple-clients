@@ -22,9 +22,19 @@ public struct DownloadTransferPolicy: Sendable, Equatable {
 /// Typed transfer failures that are not server responses or transport errors.
 public enum DownloadTransferError: Error, Sendable, Equatable, LocalizedError {
     case stalled
+    case storageFull
+    case localStorageFailed
 
     public var errorDescription: String? {
-        AppLanguage.strings.downloads.transferStalled
+        let strings = AppLanguage.strings.downloads
+        switch self {
+        case .stalled:
+            return strings.transferStalled
+        case .storageFull:
+            return strings.storageFull
+        case .localStorageFailed:
+            return strings.localStorageFailed
+        }
     }
 }
 

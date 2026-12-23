@@ -764,7 +764,7 @@ public final class DownloadsStore {
 
     private static func localizedMessage(for error: Error, fallback: String) -> String {
         if let failure = error as? MarinerError { return failure.localizedDescription }
-        if let failure = error as? DownloadTransferError { return failure.localizedDescription }
+        if let failure = (error as? DownloadTransferError) ?? LocalStorageFailure.classify(error) { return failure.localizedDescription }
         return fallback
     }
 

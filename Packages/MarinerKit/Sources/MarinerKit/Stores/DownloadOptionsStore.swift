@@ -27,11 +27,37 @@ public final class DownloadOptionsStore {
     public var errorMessage: String? { loadState.errorMessage }
     public var authExpired: Bool { loadState.authExpired }
 
+    typealias ExportStager = @Sendable (URL, String, Int?) async throws -> URL
+
     @ObservationIgnored private var loadToken: UUID?
     @ObservationIgnored private var originalToken: UUID?
     @ObservationIgnored private var originalTask: Task<Void, Never>?
+    @ObservationIgnored private var originalDiscarded = false
+    @ObservationIgnored private let cleanup: StagedOriginalCleanup
+    @ObservationIgnored private let stageExport: ExportStager
 
-    public init() {}
+    public convenience init() {
+        let staging = OriginalStaging.system
+        let cleanup = StagedOriginalCleanup(root: staging.root)
+        self.init(staging: staging, cleanup: cleanup, stageExport: nil)
+    }
+
+    init(
+        staging: OriginalStaging,
+        cleanup: StagedOriginalCleanup,
+        stageExport: ExportStager? = nil
+    ) {
+        self.cleanup = cleanup
+        self.stageExport = stageExport ?? { source, filename, expectedBytes in
+            try await Self.stageSavedCopy(
+                at: source,
+                filename: filename,
+                expectedBytes: expectedBytes,
+                staging: staging,
+                cleanup: cleanup
+            )
+        }
+    }
 
     public func load(
         itemId: String,
@@ -138,12 +164,9 @@ public final class DownloadOptionsStore {
         filename: String,
         expectedBytes: Int? = nil
     ) {
+        let stageExport = stageExport
         beginOriginalStaging { _ in
-            try await Self.stageSavedCopy(
-                at: fileURL,
-                filename: filename,
-                expectedBytes: expectedBytes
-            )
+            try await stageExport(fileURL, filename, expectedBytes)
         }
     }
 
@@ -157,15 +180,17 @@ public final class DownloadOptionsStore {
     ) {
         guard !isDownloadingOriginal else { return }
         if let previous = originalFileURL {
-            Self.removeStaged(previous)
+            scheduleCleanup(previous)
             originalFileURL = nil
         }
         originalErrorMessage = nil
         originalTransfer = transfer
+        originalDiscarded = false
         isDownloadingOriginal = true
         let token = UUID()
         originalToken = token
         originalTask?.cancel()
+        let cleanup = cleanup
         let progress: @Sendable (Int64, Int64?) -> Void = { [weak self] received, expected in
             Task { @MainActor in
                 guard let self, self.originalToken == token,
@@ -183,6 +208,7 @@ public final class DownloadOptionsStore {
                 if let self, self.originalToken == token {
                     self.originalToken = nil
                     self.originalTransfer = nil
+                    self.originalDiscarded = false
                     self.isDownloadingOriginal = false
                     self.originalTask = nil
                 }
@@ -191,14 +217,15 @@ public final class DownloadOptionsStore {
                 let url = try await operation(progress)
                 guard !Task.isCancelled,
                       let self,
-                      self.originalToken == token
+                      self.originalToken == token,
+                      !self.originalDiscarded
                 else {
-                    Self.removeStaged(url)
+                    _ = await cleanup.discard(url)
                     return
                 }
                 self.originalFileURL = url
             } catch {
-                guard let self, self.originalToken == token else { return }
+                guard let self, self.originalToken == token, !self.originalDiscarded else { return }
                 guard !Task.isCancelled, !(error is CancellationError) else { return }
                 if let failure = error as? MarinerError {
                     if failure.isUnauthorized {
@@ -206,6 +233,8 @@ public final class DownloadOptionsStore {
                     }
                     self.originalErrorMessage = failure.localizedDescription
                 } else if let failure = error as? DownloadTransferError {
+                    self.originalErrorMessage = failure.localizedDescription
+                } else if let failure = LocalStorageFailure.classify(error) {
                     self.originalErrorMessage = failure.localizedDescription
                 } else {
                     self.originalErrorMessage = AppLanguage.strings.downloads.transferFailed
@@ -221,34 +250,53 @@ public final class DownloadOptionsStore {
         if failed { originalErrorMessage = AppLanguage.strings.downloads.shareFailed }
     }
 
-    /// Cancels an in-flight original transfer and removes any staged file.
+    /// Cancels an in-flight original transfer or removes a completed staged
+    /// file. Staging stays active until an in-flight copy actually stops so a
+    /// second export cannot overlap it and a late attempt cannot replace the
+    /// active share. Cleanup runs off the main actor.
     public func discardOriginal() {
+        let staged = originalFileURL
+        originalErrorMessage = nil
+        originalFileURL = nil
+        if originalTask != nil {
+            originalDiscarded = true
+            originalTask?.cancel()
+            originalTransfer = nil
+            if let staged { scheduleCleanup(staged) }
+            return
+        }
         originalToken = nil
-        originalTask?.cancel()
         originalTask = nil
         originalTransfer = nil
+        originalDiscarded = false
         isDownloadingOriginal = false
-        originalErrorMessage = nil
-        if let originalFileURL {
-            Self.removeStaged(originalFileURL)
+        if let staged { scheduleCleanup(staged) }
+    }
+
+    private func scheduleCleanup(_ url: URL) {
+        let cleanup = cleanup
+        Task.detached(priority: .utility) {
+            _ = await cleanup.discard(url)
         }
-        originalFileURL = nil
     }
 
     private nonisolated static func stageSavedCopy(
         at source: URL,
         filename: String,
-        expectedBytes: Int?
+        expectedBytes: Int?,
+        staging: OriginalStaging,
+        cleanup: StagedOriginalCleanup
     ) async throws -> URL {
         let task = Task.detached(priority: .userInitiated) {
             try Task.checkCancellation()
             let url = try MarinerClient.stageOriginalExport(
                 from: source,
                 filename: filename,
-                expectedBytes: expectedBytes
+                expectedBytes: expectedBytes,
+                staging: staging
             )
             if Task.isCancelled {
-                removeStaged(url)
+                _ = await cleanup.discard(url)
                 throw CancellationError()
             }
             return url
@@ -258,9 +306,5 @@ public final class DownloadOptionsStore {
         } onCancel: {
             task.cancel()
         }
-    }
-
-    private nonisolated static func removeStaged(_ url: URL) {
-        MarinerClient.removeStagedOriginalFile(at: url)
     }
 }

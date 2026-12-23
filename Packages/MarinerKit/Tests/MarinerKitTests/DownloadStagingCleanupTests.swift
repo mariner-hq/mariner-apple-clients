@@ -236,7 +236,9 @@ struct DownloadStagingCleanupTests {
         let secondExport = try #require(store.originalFileURL)
         #expect(secondExport.lastPathComponent == "second-\(token).mkv")
         #expect(try Data(contentsOf: secondExport) == secondBytes)
-        #expect(!FileManager.default.fileExists(atPath: firstFolder.path))
+        try await waitUntil("first temporary cleanup") {
+            !FileManager.default.fileExists(atPath: firstFolder.path)
+        }
         #expect(FileManager.default.fileExists(atPath: firstSource.path))
         #expect(try Data(contentsOf: firstSource) == firstBytes)
 
@@ -246,7 +248,9 @@ struct DownloadStagingCleanupTests {
         store.finishSharing(secondExport, failed: true)
         #expect(store.originalErrorMessage == AppLanguage.strings.downloads.shareFailed)
         #expect(store.originalFileURL == nil)
-        #expect(!FileManager.default.fileExists(atPath: secondExport.deletingLastPathComponent().path))
+        try await waitUntil("second temporary cleanup") {
+            !FileManager.default.fileExists(atPath: secondExport.deletingLastPathComponent().path)
+        }
         #expect(FileManager.default.fileExists(atPath: secondSource.path))
         #expect(try Data(contentsOf: secondSource) == secondBytes)
     }
@@ -279,6 +283,7 @@ struct DownloadStagingCleanupTests {
         #expect(store.originalFileURL == nil)
         store.discardOriginal()
         #expect(store.originalTransfer == nil)
+        try await waitUntil("cancelled export stopped") { !store.isDownloadingOriginal }
         store.prepareOriginal(itemId: "m1", original: original, client: client)
         try await waitUntil("failed export") { store.originalErrorMessage != nil }
         #expect(store.originalTransfer == nil)
@@ -348,7 +353,10 @@ struct DownloadStagingCleanupTests {
         #expect(staged.lastPathComponent == filename)
         #expect(try Data(contentsOf: staged) == bytes)
         store.discardOriginal()
-        #expect(!FileManager.default.fileExists(atPath: staged.path))
+        #expect(store.originalFileURL == nil)
+        try await waitUntil("staged cleanup") {
+            !FileManager.default.fileExists(atPath: staged.path)
+        }
     }
 
     @Test("unauthorized original staging expires the dialog and leaves no staged file")

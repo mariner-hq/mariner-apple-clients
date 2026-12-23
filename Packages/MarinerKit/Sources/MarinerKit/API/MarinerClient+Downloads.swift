@@ -13,21 +13,33 @@ extension MarinerClient {
     ) async throws {
         let manager = FileManager.default
         let folder = destination.deletingLastPathComponent()
-        try manager.createDirectory(at: folder, withIntermediateDirectories: true)
+        do {
+            try manager.createDirectory(at: folder, withIntermediateDirectories: true)
+        } catch {
+            throw LocalStorageFailure.mapLocal(error)
+        }
         let temporary = folder.appendingPathComponent(".download-\(UUID().uuidString).part")
-        defer { Self.removeTemporaryDownloadFile(at: temporary) }
-        try await streamDownloadEndpoint(
-            endpoint: .downloadFile(downloadId: downloadId),
-            to: temporary,
-            expectedBytes: expectedBytes,
-            policy: policy,
-            progress: progress
-        )
-        try Task.checkCancellation()
-        if manager.fileExists(atPath: destination.path) {
-            _ = try manager.replaceItemAt(destination, withItemAt: temporary)
-        } else {
-            try manager.moveItem(at: temporary, to: destination)
+        do {
+            try await streamDownloadEndpoint(
+                endpoint: .downloadFile(downloadId: downloadId),
+                to: temporary,
+                expectedBytes: expectedBytes,
+                policy: policy,
+                progress: progress
+            )
+            try Task.checkCancellation()
+            do {
+                if manager.fileExists(atPath: destination.path) {
+                    _ = try manager.replaceItemAt(destination, withItemAt: temporary)
+                } else {
+                    try manager.moveItem(at: temporary, to: destination)
+                }
+            } catch {
+                throw LocalStorageFailure.mapLocal(error)
+            }
+        } catch {
+            await Self.removeTemporaryDownloadFileOffMain(temporary)
+            throw error
         }
     }
 
@@ -86,7 +98,7 @@ extension MarinerClient {
             )
             return destination
         } catch {
-            Self.removeTemporaryDownloadFile(at: destination)
+            await Self.removeTemporaryDownloadFileOffMain(destination)
             throw error
         }
     }
@@ -101,28 +113,32 @@ extension MarinerClient {
         filename: String,
         expectedBytes: Int? = nil,
         policy: DownloadTransferPolicy = .standard,
-        progress: (@Sendable (Int64, Int64?) -> Void)? = nil
+        progress: (@Sendable (Int64, Int64?) -> Void)? = nil,
+        staging: OriginalStaging = .system
     ) async throws -> URL {
-        let manager = FileManager.default
-        var folder: URL?
+        let paths = Self.originalStagingPaths(filename: filename, staging: staging)
         do {
-            let staging = try Self.makeOriginalStagingFolder(filename: filename)
-            folder = staging.folder
+            try Task.checkCancellation()
+            try staging.prepare(staging.root)
+            try staging.prepare(paths.folder)
             try await streamOriginalItem(
                 itemId: itemId,
-                to: staging.destination,
+                to: paths.destination,
                 expectedBytes: expectedBytes,
                 policy: policy,
                 progress: progress
             )
-            try Self.validateOriginalFile(at: staging.destination, expectedBytes: expectedBytes)
-            return staging.destination
+            try Self.validateOriginalFile(
+                at: paths.destination,
+                expectedBytes: expectedBytes,
+                staging: staging
+            )
+            return paths.destination
         } catch {
-            if let folder { try? manager.removeItem(at: folder) }
-            if let failure = error as? MarinerError { throw failure }
-            if let failure = error as? DownloadTransferError { throw failure }
-            if error is CancellationError { throw error }
-            throw MarinerError.invalidResponse
+            if FileManager.default.fileExists(atPath: paths.folder.path) {
+                await Self.discardStagingFolderOffMain(paths.folder, using: staging)
+            }
+            throw LocalStorageFailure.mapStaging(error)
         }
     }
 
@@ -133,62 +149,80 @@ extension MarinerClient {
     static func stageOriginalExport(
         from source: URL,
         filename: String,
-        expectedBytes: Int? = nil
+        expectedBytes: Int? = nil,
+        staging: OriginalStaging = .system
     ) throws -> URL {
-        let manager = FileManager.default
         guard source.isFileURL else { throw MarinerError.invalidResponse }
-        var folder: URL?
+        let paths = Self.originalStagingPaths(filename: filename, staging: staging)
         do {
             try Task.checkCancellation()
-            let staging = try Self.makeOriginalStagingFolder(filename: filename)
-            folder = staging.folder
-            let sourceValues = try source.resourceValues(
-                forKeys: [.isRegularFileKey, .fileSizeKey]
-            )
+            try staging.prepare(staging.root)
+            try staging.prepare(paths.folder)
+            let sourceValues = try staging.inspect(source)
             guard sourceValues.isRegularFile == true,
                   let sourceSize = sourceValues.fileSize,
                   sourceSize > 0,
                   expectedBytes.map({ $0 <= 0 || $0 == sourceSize }) ?? true
             else { throw MarinerError.invalidResponse }
-            try manager.copyItem(at: source, to: staging.destination)
+            try staging.copy(source, paths.destination)
             try Self.validateOriginalFile(
-                at: staging.destination,
-                expectedBytes: expectedBytes
+                at: paths.destination,
+                expectedBytes: expectedBytes,
+                staging: staging
             )
             try Task.checkCancellation()
-            return staging.destination
+            return paths.destination
         } catch {
-            if let folder { try? manager.removeItem(at: folder) }
-            if let failure = error as? MarinerError { throw failure }
-            if error is CancellationError { throw error }
-            throw MarinerError.invalidResponse
+            if FileManager.default.fileExists(atPath: paths.folder.path) {
+                Self.discardStagingFolder(paths.folder, using: staging)
+            }
+            throw LocalStorageFailure.mapStaging(error)
         }
     }
 
-    private static func makeOriginalStagingFolder(filename: String) throws -> (
-        folder: URL,
-        destination: URL
-    ) {
-        let root = originalStagingRoot
-        let folder = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    private static func originalStagingPaths(
+        filename: String,
+        staging: OriginalStaging
+    ) -> (folder: URL, destination: URL) {
+        let folder = staging.root.appendingPathComponent(UUID().uuidString, isDirectory: true)
         let destination = folder.appendingPathComponent(
             DownloadFileNaming.safeFilename(filename)
         )
-        try OfflineDownloads.prepare(root)
-        try OfflineDownloads.prepare(folder)
         return (folder, destination)
     }
 
-    private static func validateOriginalFile(at url: URL, expectedBytes: Int?) throws {
-        let values = try url.resourceValues(
-            forKeys: Set([URLResourceKey.fileSizeKey, URLResourceKey.isRegularFileKey])
-        )
+    private static func validateOriginalFile(
+        at url: URL,
+        expectedBytes: Int?,
+        staging: OriginalStaging
+    ) throws {
+        let values = try staging.inspect(url)
         guard values.isRegularFile == true,
               let size = values.fileSize,
               size > 0,
               expectedBytes.map({ $0 <= 0 || $0 == size }) ?? true
         else { throw MarinerError.invalidResponse }
-        try OfflineDownloads.protect(url)
+        try staging.protect(url)
+    }
+
+    private static func discardStagingFolder(_ folder: URL, using staging: OriginalStaging) {
+        let removed = OriginalStaging.removeOwnedFolder(
+            folder,
+            attempts: 2,
+            remove: staging.remove
+        )
+        if !removed {
+            MarinerLog.downloads.error("Staged original cleanup failed")
+        }
+    }
+
+    private static func discardStagingFolderOffMain(
+        _ folder: URL,
+        using staging: OriginalStaging
+    ) async {
+        await Task.detached(priority: .utility) {
+            discardStagingFolder(folder, using: staging)
+        }.value
     }
 
     private func streamDownloadEndpoint(
@@ -217,22 +251,27 @@ extension MarinerClient {
     }
 
     private static var originalStagingRoot: URL {
-        FileManager.default.temporaryDirectory
-            .appendingPathComponent("MarinerOriginalDownload", isDirectory: true)
+        OriginalStaging.system.root
     }
 
     /// Removes one staged original and its UUID folder. Only paths created by
-    /// `stageOriginalDownload` are touched.
-    static func removeStagedOriginalFile(at url: URL) {
-        let manager = FileManager.default
-        let root = originalStagingRoot.standardizedFileURL
-        let file = url.standardizedFileURL
-        let folder = file.deletingLastPathComponent()
-        guard folder.deletingLastPathComponent().path == root.path,
-              UUID(uuidString: folder.lastPathComponent) != nil else {
-            return
+    /// `stageOriginalDownload` are touched. Returns false when an owned folder
+    /// could not be removed.
+    @discardableResult
+    static func removeStagedOriginalFile(at url: URL) -> Bool {
+        let root = originalStagingRoot
+        guard let folder = OriginalStaging.ownedFolder(for: url, root: root) else {
+            return true
         }
-        try? manager.removeItem(at: folder)
+        let removed = OriginalStaging.removeOwnedFolder(
+            folder,
+            attempts: 2,
+            remove: { try FileManager.default.removeItem(at: $0) }
+        )
+        if !removed {
+            MarinerLog.downloads.error("Staged original cleanup failed")
+        }
+        return removed
     }
 
     static func removeTemporaryDownloadFile(at url: URL) {
@@ -242,5 +281,11 @@ extension MarinerClient {
         } catch {
             MarinerLog.network.error("Temporary download file cleanup failed")
         }
+    }
+
+    private static func removeTemporaryDownloadFileOffMain(_ url: URL) async {
+        await Task.detached(priority: .utility) {
+            removeTemporaryDownloadFile(at: url)
+        }.value
     }
 }
