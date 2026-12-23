@@ -231,6 +231,30 @@ private func macDownloadsTemporaryDirectory() -> URL {
         .appendingPathComponent("MarinerMacDownloadsTests-\(UUID().uuidString)", isDirectory: true)
 }
 
+@MainActor
+private func macDownloadsWaitForLocalSave(
+    _ store: DownloadsStore,
+    item: DownloadItem
+) async throws {
+    try await macPartyWait("automatic local save of \(item.id)") {
+        store.isSaved(item)
+            && store.localTransfers[item.id] == nil
+            && !store.downloadingIds.contains(item.id)
+    }
+}
+
+@MainActor
+private func macDownloadsWaitForLocalSaveFailure(
+    _ store: DownloadsStore,
+    downloadID: String
+) async throws {
+    try await macPartyWait("automatic local save failure of \(downloadID)") {
+        store.localTransfers[downloadID]?.phase == .failed
+            && store.errorMessage != nil
+            && !store.downloadingIds.contains(downloadID)
+    }
+}
+
 private final class MacDownloadsBox<Value>: @unchecked Sendable {
     private let lock = NSLock()
     private var storage: Value
@@ -973,6 +997,7 @@ struct MacDownloadsStoreIntegrationTests {
         await store.load(client: client)
 
         let item = try #require(store.items.first)
+        try await macDownloadsWaitForLocalSaveFailure(store, downloadID: item.id)
         #expect(!store.isSaved(item))
         #expect(store.errorMessage != nil)
         let pending = MacDownloadRowModel(
@@ -1075,6 +1100,7 @@ struct MacDownloadsStoreIntegrationTests {
         let first = DownloadsStore(directory: temp)
         await first.load(client: client)
         let savedItem = try #require(first.items.first)
+        try await macDownloadsWaitForLocalSave(first, item: savedItem)
         #expect(first.isSaved(savedItem))
         let localURL = try #require(first.localURL(for: "m-cold", downloadID: "d-cold"))
         let requestCount = log.requests.count
@@ -1145,6 +1171,7 @@ struct MacDownloadsStoreIntegrationTests {
         await store.load(client: client)
 
         let item = try #require(store.items.first)
+        try await macDownloadsWaitForLocalSaveFailure(store, downloadID: item.id)
         #expect(!store.isSaved(item))
         #expect(store.localURL(for: "m-interrupted", downloadID: "d-interrupted") == nil)
         #expect(store.errorMessage != nil)
@@ -1338,6 +1365,7 @@ struct MacDownloadsStoreIntegrationTests {
         let store = DownloadsStore(directory: temp)
         await store.load(client: client)
         let item = try #require(store.items.first)
+        try await macDownloadsWaitForLocalSave(store, item: item)
         #expect(store.isSaved(item))
         let localURL = try #require(
             store.localURL(for: "m-delete", downloadID: "d-delete")
@@ -1397,6 +1425,7 @@ struct MacDownloadsStoreIntegrationTests {
             title: "Arrival",
             status: "ready"
         )
+        try await macDownloadsWaitForLocalSave(store, item: item)
         #expect(store.isSaved(item))
         let calls = MacDownloadsBox<[(String, String)]>([])
         let handler: @MainActor @Sendable (String, String) -> Void = { itemID, downloadID in
@@ -1498,6 +1527,7 @@ struct MacDownloadsStoreIntegrationTests {
         let item = try #require(store.items.first)
         #expect(item.hdr == true)
         #expect(item.deliveredMode == "hdr10")
+        try await macDownloadsWaitForLocalSave(store, item: item)
         #expect(store.isSaved(item))
         let localURL = try #require(
             store.localURL(for: "m-hdr-ready", downloadID: "d-hdr-ready")
