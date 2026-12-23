@@ -47,10 +47,16 @@ struct MacPlayerTimelineView: View {
                 in: 0...sliderUpperBound,
                 onEditingChanged: { editing in
                     if editing {
-                        scrubValue = clampedPosition
+                        scrubValue = PlayerTimelineScrub.beginning(
+                            current: clampedPosition,
+                            existing: scrubValue
+                        )
                         onInteraction()
                     } else {
-                        let target = scrubValue ?? positionSeconds
+                        let target = PlayerTimelineScrub.ending(
+                            existing: scrubValue,
+                            current: positionSeconds
+                        )
                         scrubValue = nil
                         onInteraction()
                         onSeek(target)

@@ -19,6 +19,8 @@ struct MacHomeSpotlightPresentation: Equatable {
     let duration: Double?
     let target: MacMediaTarget
     let mediaItem: MediaItem?
+    let localDownloadID: String?
+    let requiresServerPlayback: Bool
 
     init(
         kind: Kind,
@@ -31,7 +33,9 @@ struct MacHomeSpotlightPresentation: Equatable {
         progress: Double?,
         duration: Double?,
         target: MacMediaTarget,
-        mediaItem: MediaItem? = nil
+        mediaItem: MediaItem? = nil,
+        localDownloadID: String? = nil,
+        requiresServerPlayback: Bool = false
     ) {
         self.kind = kind
         self.id = id
@@ -44,13 +48,22 @@ struct MacHomeSpotlightPresentation: Equatable {
         self.duration = duration
         self.target = target
         self.mediaItem = mediaItem
+        self.localDownloadID = localDownloadID
+        self.requiresServerPlayback = requiresServerPlayback
     }
 
     /// The backing item when the spotlight can start playback directly. Shows
-    /// have no single playable file and missing sources stay ineligible.
+    /// have no single playable file and missing sources stay ineligible unless
+    /// a validated local resume supplies the offline route.
     var playableItem: MediaItem? {
-        guard let mediaItem, ItemActionEligibility(item: mediaItem).canPlay else { return nil }
+        guard let mediaItem else { return nil }
+        if localDownloadID != nil { return mediaItem }
+        guard ItemActionEligibility(item: mediaItem).canPlay else { return nil }
         return mediaItem
+    }
+
+    var serverPlayableItem: MediaItem? {
+        localDownloadID == nil ? playableItem : nil
     }
 }
 
@@ -63,6 +76,9 @@ struct MacHomeWideCardData: Identifiable, Equatable {
     let duration: Double?
     let target: MacMediaTarget
     let mediaItem: MediaItem?
+    let localDownloadID: String?
+    let opensDetails: Bool
+    let requiresServerPlayback: Bool
 
     init(
         id: String,
@@ -72,7 +88,10 @@ struct MacHomeWideCardData: Identifiable, Equatable {
         progress: Double?,
         duration: Double?,
         target: MacMediaTarget,
-        mediaItem: MediaItem? = nil
+        mediaItem: MediaItem? = nil,
+        localDownloadID: String? = nil,
+        opensDetails: Bool = true,
+        requiresServerPlayback: Bool = false
     ) {
         self.id = id
         self.title = title
@@ -82,11 +101,24 @@ struct MacHomeWideCardData: Identifiable, Equatable {
         self.duration = duration
         self.target = target
         self.mediaItem = mediaItem
+        self.localDownloadID = localDownloadID
+        self.opensDetails = opensDetails
+        self.requiresServerPlayback = requiresServerPlayback
     }
 
     var playableItem: MediaItem? {
-        guard let mediaItem, ItemActionEligibility(item: mediaItem).canPlay else { return nil }
+        guard let mediaItem else { return nil }
+        if localDownloadID != nil { return mediaItem }
+        guard ItemActionEligibility(item: mediaItem).canPlay else { return nil }
         return mediaItem
+    }
+
+    var serverPlayableItem: MediaItem? {
+        localDownloadID == nil ? playableItem : nil
+    }
+
+    var usesLocalPlayback: Bool {
+        localDownloadID != nil
     }
 }
 
@@ -106,8 +138,8 @@ struct MacHomeLibraryRow: Identifiable, Equatable {
 }
 
 /// Pure Home presentation derived from the shared Kit video feed and spotlight
-/// selection. The promoted spotlight item is excluded only from its own row;
-/// favorites, later rails and recently added rows keep it untouched.
+/// selection. Only Up Next and Featured remove their promoted item.
+/// Continue Watching always retains its independent resume action.
 struct MacHomeFeedSnapshot: Equatable {
     let spotlight: MacHomeSpotlightPresentation?
     let selection: HomeSpotlight
@@ -124,14 +156,20 @@ struct MacHomeFeedSnapshot: Equatable {
         strings: AppStrings,
         locale: Locale,
         showsRating: Bool,
-        showsSpotlight: Bool
+        showsSpotlight: Bool,
+        localContinueWatching: HomeLocalContinueWatchingResolution = .empty
     ) {
         let video = feed.videoFeed
         let selection = video.spotlight(at: date)
         self.selection = selection
+        let mergedContinueWatching = HomeContinueWatching.resolve(
+            server: video.continueWatching.map { HomeServerContinueWatchingEvent(item: $0) },
+            local: localContinueWatching
+        )
         let spotlight = showsSpotlight && video.hasLibraries && video.hasItems
             ? MacHomeFormatting.spotlight(
                 selection: selection,
+                continueWatching: mergedContinueWatching,
                 strings: strings,
                 locale: locale,
                 showsRating: showsRating
@@ -139,32 +177,17 @@ struct MacHomeFeedSnapshot: Equatable {
             : nil
         self.spotlight = spotlight
 
-        let promotedResumeID = spotlight?.kind == .resume ? spotlight?.id : nil
         let promotedNextID = spotlight?.kind == .next ? spotlight?.id : nil
         let promotedFeaturedID = spotlight?.kind == .featured ? spotlight?.id : nil
 
-        continueWatching = video.continueWatching
-            .filter { $0.id != promotedResumeID }
-            .map { item in
-                MacHomeWideCardData(
-                    id: item.id,
-                    title: item.displayTitle,
-                    subtitle: MacHomeFormatting.subtitle(
-                        for: item,
-                        strings: strings,
-                        locale: locale,
-                        showsRating: showsRating
-                    ),
-                    artPath: MacHomeFormatting.artPath(
-                        backdrop: item.backdropUrl,
-                        poster: item.posterUrl
-                    ),
-                    progress: item.progressFraction,
-                    duration: item.durationSeconds,
-                    target: .item(item.id),
-                    mediaItem: item
-                )
-            }
+        continueWatching = mergedContinueWatching.map { entry in
+            MacHomeFormatting.continueWatchingCard(
+                entry: entry,
+                strings: strings,
+                locale: locale,
+                showsRating: showsRating
+            )
+        }
 
         upNext = video.upNext
             .filter { $0.id != promotedNextID }
@@ -225,7 +248,7 @@ struct MacHomeFeedSnapshot: Equatable {
             return MacHomeLibraryRow(id: row.id, title: row.library.name, items: items)
         }
 
-        emptyState = video.viewerEmptyState
+        emptyState = continueWatching.isEmpty ? video.viewerEmptyState : nil
     }
 
     var hasRows: Bool {
@@ -263,15 +286,58 @@ enum MacHomeFormatting {
 
     static func resumeSubtitle(
         for item: MediaItem,
+        remainingMinutes: Int? = nil,
         strings: AppStrings,
         locale: Locale,
         showsRating: Bool
     ) -> String? {
         let metadata = metadata(for: item, showsRating: showsRating, locale: locale)
-        let minutesLeft = strings.homeMinutesLeft(minutes: item.remainingMinutesRoundedUp)
+        let minutes = remainingMinutes ?? item.remainingMinutesRoundedUp
+        let minutesLeft = strings.homeMinutesLeft(minutes: minutes)
         let parts = [metadata, minutesLeft].compactMap { $0?.trimmedNonEmpty }
         guard !parts.isEmpty else { return nil }
         return metadataLine(parts, locale: locale).trimmedNonEmpty
+    }
+
+    static func continueWatchingCard(
+        entry: HomeContinueWatchingEntry,
+        strings: AppStrings,
+        locale: Locale,
+        showsRating: Bool
+    ) -> MacHomeWideCardData {
+        let subtitle: String?
+        if let item = entry.serverItem {
+            subtitle = resumeSubtitle(
+                for: item,
+                remainingMinutes: entry.remainingMinutesRoundedUp,
+                strings: strings,
+                locale: locale,
+                showsRating: showsRating
+            )
+        } else {
+            let minutesLeft = strings.homeMinutesLeft(minutes: entry.remainingMinutesRoundedUp)
+            subtitle = minutesLeft?.trimmedNonEmpty
+        }
+        let item = entry.serverItem
+        let art: String?
+        if let item {
+            art = artPath(backdrop: item.backdropUrl, poster: item.posterUrl)
+        } else {
+            art = nil
+        }
+        return MacHomeWideCardData(
+            id: entry.id,
+            title: entry.displayTitle,
+            subtitle: subtitle,
+            artPath: art,
+            progress: entry.progressFraction,
+            duration: entry.durationSeconds,
+            target: .item(entry.id),
+            mediaItem: item,
+            localDownloadID: entry.localResume?.downloadID,
+            opensDetails: item != nil,
+            requiresServerPlayback: entry.requiresServerPlayback
+        )
     }
 
     static func subtitle(
@@ -335,29 +401,34 @@ enum MacHomeFormatting {
 
     static func spotlight(
         selection: HomeSpotlight,
+        continueWatching: [HomeContinueWatchingEntry] = [],
         strings: AppStrings,
         locale: Locale,
         showsRating: Bool
     ) -> MacHomeSpotlightPresentation? {
         switch selection {
         case let .resume(item):
+            let entry = continueWatching.first { $0.id == item.id }
             return MacHomeSpotlightPresentation(
                 kind: .resume,
                 id: item.id,
                 label: strings.home.continueWatching,
-                title: item.displayTitle,
+                title: entry?.displayTitle ?? item.displayTitle,
                 metadata: resumeSubtitle(
                     for: item,
+                    remainingMinutes: entry?.remainingMinutesRoundedUp,
                     strings: strings,
                     locale: locale,
                     showsRating: showsRating
                 ),
                 overview: item.overview?.trimmedNonEmpty,
                 artPath: artPath(backdrop: item.backdropUrl, poster: item.posterUrl),
-                progress: item.progressFraction,
-                duration: item.durationSeconds,
+                progress: entry?.progressFraction ?? item.progressFraction,
+                duration: entry?.durationSeconds ?? item.durationSeconds,
                 target: .item(item.id),
-                mediaItem: item
+                mediaItem: item,
+                localDownloadID: entry?.localResume?.downloadID,
+                requiresServerPlayback: entry?.requiresServerPlayback ?? false
             )
         case let .next(item):
             return MacHomeSpotlightPresentation(

@@ -38,8 +38,11 @@ final class FakePlaybackPlayer: PlaybackPlayer {
     var supportsAudioTrackSelection = true
     var assetDuration: Double?
     var seekSuspension: PlaybackSuspension?
+    var seekSuspensionsByCall: [Int: PlaybackSuspension] = [:]
     var durationSuspension: PlaybackSuspension?
     var audioLoadSuspension: PlaybackSuspension?
+    var seekablePlayerSeconds: ClosedRange<Double>?
+    var seekCompletionResults: [Bool] = []
     var installed: [(url: URL, headers: [String: String])] = []
     var playCalls = 0
     var pauseCalls = 0
@@ -80,14 +83,36 @@ final class FakePlaybackPlayer: PlaybackPlayer {
     }
 
     func seek(toSeconds seconds: Double) async {
+        let callIndex = seekCalls.count
         seekCalls.append(seconds)
         currentTimeSeconds = seconds
-        await seekSuspension?.suspend()
+        let suspension = seekSuspensionsByCall[callIndex] ?? seekSuspension
+        await suspension?.suspend()
     }
 
     func seekNow(toSeconds seconds: Double) {
         seekNowCalls.append(seconds)
         currentTimeSeconds = seconds
+    }
+
+    func isPlayerTimeSeekable(_ seconds: Double) -> Bool {
+        guard let seekablePlayerSeconds else { return true }
+        return seconds >= seekablePlayerSeconds.lowerBound
+            && seconds <= seekablePlayerSeconds.upperBound
+    }
+
+    func seekAndReportCompletion(toSeconds seconds: Double) async -> Bool {
+        guard !seekCompletionResults.isEmpty else {
+            await seek(toSeconds: seconds)
+            return true
+        }
+        let result = seekCompletionResults.removeFirst()
+        let callIndex = seekCalls.count
+        seekCalls.append(seconds)
+        if result { currentTimeSeconds = seconds }
+        let suspension = seekSuspensionsByCall[callIndex] ?? seekSuspension
+        await suspension?.suspend()
+        return result
     }
 
     func setVolume(_ volume: Float) {

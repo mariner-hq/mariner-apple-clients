@@ -13,6 +13,11 @@ extension EnvironmentValues {
     /// preferred) media item in the signed-in library window.
     @Entry var macPlay: MacPlayAction? = nil
 
+    /// Presents integrated full-bleed playback from the server even when a
+    /// validated local copy exists. Used when the displayed progress came from
+    /// a newer server viewing event.
+    @Entry var macPlayOnline: MacPlayAction? = nil
+
     /// Presents integrated full-bleed playback for one exact saved download
     /// rendition. The item id and download id must both match the local copy.
     @Entry var macPlayOffline: MacPlayOfflineAction? = nil
@@ -23,6 +28,7 @@ extension EnvironmentValues {
 /// selected by the download id.
 enum MacPlayerRequest: Equatable, Sendable {
     case online(MediaItem)
+    case onlineServer(MediaItem)
     case offline(itemId: String, downloadID: String)
 }
 
@@ -71,6 +77,10 @@ final class MacPlayerRoute {
 
     func play(_ item: MediaItem, sessionID: UUID? = nil) {
         present(.online(item), sessionID: sessionID)
+    }
+
+    func playOnline(_ item: MediaItem, sessionID: UUID? = nil) {
+        present(.onlineServer(item), sessionID: sessionID)
     }
 
     func playOffline(itemId: String, downloadID: String, sessionID: UUID? = nil) {

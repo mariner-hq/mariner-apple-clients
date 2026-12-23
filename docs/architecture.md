@@ -115,11 +115,26 @@ Decisions behind this layout are recorded in `.agents/decisions/` (read the
   probe again at launch and reports the active mode, including any HLS fallback.
 - **Server state lives in a store.** `HomeStore` (in `MarinerKit/Stores`) owns
   the single `GET /api/v1/home` request; Home and Libraries read from it,
-  avoiding per-card network fan-out. If Home fails, `OfflinePlaybackAvailability`
-  checks the account's `OfflineLocalCopiesSnapshot` using `OfflineMediaProbe`
-  off the main actor. Results are scoped to copy generations and discarded
-  when the viewer or snapshot changes. Home keeps Retry and offers Downloads
-  only for a playable copy allowed by the viewer's navigation policy.
+  avoiding per-card network fan-out. `HomeContinueWatching` merges server
+  resume records with validated local download resumes by media identity:
+  server-selected resume cards and the resume spotlight always route to
+  explicit server playback so the regular online player cannot prefer a saved
+  copy and resume at a different position, while local-selected cards route to
+  the exact validated download rendition; ordinary Play keeps its existing
+  preference. `HomeLocalContinueWatchingStore` retains the previous rail across
+  refresh and progress ticks, validates identities newest viewing first with a
+  bounded concurrent window using the shared `DownloadsStore` generation-fenced
+  probe cache, publishes playable cards incrementally, cancels promptly, and
+  discards stale copy, superseded refresh and viewer changes. Refresh-driven
+  validation retries transient `.failed` probes once per refresh while
+  permanent `.unsupported` copies stay terminal and default store validation
+  keeps its explicit retry contract. If Home fails,
+  `OfflinePlaybackAvailability` reuses that same shared probe cache by default
+  for the account's `OfflineLocalCopiesSnapshot`; injected validator paths
+  still exercise `OfflineMediaProbe` off the main actor. Results are scoped to
+  copy generations and discarded when the viewer or snapshot changes. Home
+  keeps Retry and offers Downloads only for a playable copy allowed by the
+  viewer's navigation policy.
   The Libraries overview reads the
   video-filtered feed (music libraries and entries stay excluded), links each
   cover to its library page and exposes top-bar Movies and TV section entries.
@@ -586,6 +601,17 @@ of the API redirect delegate. Initial scope checks do not prove credential
 isolation for later requests. The undocumented `AVURLAssetHTTPHeaderFieldsKey`
 requires separate transport qualification before distribution.
 Source generations reject stale events and late HLS registrations are released.
+On iOS solo playback, the first-frame loading gate is fenced to the engine's
+presentation generation, active AVPlayer item and layer observation token.
+HLS restarts, burn-in switches, retries, fallback and Next Up require output
+from the replacement item. A frame already ready when the current item binds
+counts without waiting for another display transition. Replay at a zero
+anchor keeps the same reader and its readiness; replay from a later anchor
+starts a new reader. Audio-only tracks and active AirPlay have separate
+output checks. The minimized
+mini-player renders the same presentation phase, so startup does not offer an
+enabled transport control before output while minimize/restore and later
+rebuffering keep a ready playing session.
 Failed solo direct playback falls back once per direct source failure to a fresh
 HLS session anchored at the current content position (capped one second before
 the end), preserving pause/play intent, speed, volume and duration, cancelling

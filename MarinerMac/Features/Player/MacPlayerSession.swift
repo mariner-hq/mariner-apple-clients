@@ -98,6 +98,8 @@ final class MacPlayerSession: Identifiable {
             } else {
                 await model.load(itemId: item.id, client: session.client)
             }
+        case let .onlineServer(item):
+            await model.load(itemId: item.id, client: session.client)
         case let .offline(itemId, downloadID):
             if let downloads, !downloads.isInvalidated {
                 await downloads.validatePlaybackIfNeeded(
@@ -169,10 +171,12 @@ final class MacPlayerSession: Identifiable {
 
     /// Title fallback while an online request is still resolving its metadata.
     var fallbackItem: MediaItem? {
-        if case let .online(item) = request {
+        switch request {
+        case let .online(item), let .onlineServer(item):
             return item
+        case .offline:
+            return nil
         }
-        return nil
     }
 
     var displayTitle: String? {

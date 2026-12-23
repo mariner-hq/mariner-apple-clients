@@ -76,34 +76,51 @@ public enum OfflineDownloadsNavigationPolicy {
 }
 
 /// Shared account-scoped validation for Home offline fallback routing. One
-/// instance belongs to a view lifetime; its validator is not global, delegates
-/// file inspection to `OfflineMediaProbe.shared`, and keeps only bounded
-/// playable/invalid results keyed by copy id and generation.
+/// instance belongs to a view lifetime. The default path reuses the session
+/// `DownloadsStore` probe cache so failed-Home and Continue Watching validation
+/// share one generation-fenced verdict per copy; tests can inject the bounded
+/// file validator directly. It keeps only bounded playable/invalid results
+/// keyed by copy id and generation and never writes server state.
 @MainActor @Observable
 public final class OfflinePlaybackAvailability {
+    private enum Validation {
+        case sharedDownloadsStore
+        case fileValidator(OfflinePlaybackFileValidator)
+    }
+
     public private(set) var hasValidatedPlayableCopies = false
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private let restore: @MainActor (DownloadsStore) async -> Void
-    @ObservationIgnored private let validator: OfflinePlaybackFileValidator
+    @ObservationIgnored private let validation: Validation
 
     public convenience init() {
         self.init(
             restore: { await $0.restoreLocalCopies() },
-            probe: { try await OfflineMediaProbe.shared.isPlayable($0) }
+            validation: .sharedDownloadsStore
         )
     }
 
-    init(
+    convenience init(
         restore: @escaping @MainActor (DownloadsStore) async -> Void,
         probe: @escaping OfflinePlaybackFileValidator.Probe
     ) {
+        self.init(
+            restore: restore,
+            validation: .fileValidator(OfflinePlaybackFileValidator(probe: probe))
+        )
+    }
+
+    private init(
+        restore: @escaping @MainActor (DownloadsStore) async -> Void,
+        validation: Validation
+    ) {
         self.restore = restore
-        validator = OfflinePlaybackFileValidator(probe: probe)
+        self.validation = validation
     }
 
     public func refresh(
         downloads: DownloadsStore?,
-        isCurrentViewer: @MainActor () -> Bool
+        isCurrentViewer: @escaping @MainActor () -> Bool
     ) async {
         generation += 1
         let token = generation
@@ -114,13 +131,61 @@ public final class OfflinePlaybackAvailability {
         guard isCurrent(token, downloads, isCurrentViewer) else { return }
         let snapshot = downloads.localCopiesSnapshot
         guard !snapshot.isInvalidated else {
-            await validator.clear()
+            if case let .fileValidator(validator) = validation {
+                await validator.clear()
+            }
             return
         }
-        let playable = await validator.hasPlayableCopy(in: snapshot)
+        let playable: Bool
+        switch validation {
+        case .sharedDownloadsStore:
+            playable = await hasPlayableCopy(in: snapshot, downloads: downloads)
+        case let .fileValidator(validator):
+            playable = await validator.hasPlayableCopy(in: snapshot)
+        }
         guard isCurrent(token, downloads, isCurrentViewer),
               downloads.localCopiesSnapshot == snapshot else { return }
         hasValidatedPlayableCopies = playable
+    }
+
+    /// Reuses the session DownloadsStore's coalesced generation-fenced probe
+    /// cache, retrying transient failures on later refreshes and skipping
+    /// permanent unsupported copies. Stops at the first playable copy so the
+    /// fallback route decision is bounded.
+    private func hasPlayableCopy(
+        in snapshot: OfflineLocalCopiesSnapshot,
+        downloads: DownloadsStore
+    ) async -> Bool {
+        for copy in snapshot.copies {
+            guard !Task.isCancelled else { return false }
+            guard downloads.localCopiesSnapshot == snapshot,
+                  !downloads.isInvalidated,
+                  !downloads.authExpired
+            else { return false }
+            if downloads.playableLocalCopy(
+                for: copy.mediaItemID,
+                downloadID: copy.downloadID
+            ) != nil {
+                return true
+            }
+            await downloads.validatePlaybackIfNeeded(
+                for: copy.mediaItemID,
+                downloadID: copy.downloadID,
+                retryingTransientFailure: true
+            )
+            guard !Task.isCancelled else { return false }
+            guard downloads.localCopiesSnapshot == snapshot,
+                  !downloads.isInvalidated,
+                  !downloads.authExpired
+            else { return false }
+            if downloads.playableLocalCopy(
+                for: copy.mediaItemID,
+                downloadID: copy.downloadID
+            ) != nil {
+                return true
+            }
+        }
+        return false
     }
 
     public func reset() {

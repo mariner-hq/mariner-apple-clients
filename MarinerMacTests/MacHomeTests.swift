@@ -352,8 +352,98 @@ private final class MacArtworkURLProtocol: URLProtocol {
 @Suite("Mac Home", .timeLimit(.minutes(1)))
 @MainActor
 struct MacHomeTests {
-    @Test("resume spotlight promotes the first playable item and excludes it only from Continue watching")
-    func resumeSpotlightPromotesOnlyOwnRow() async throws {
+    @Test("Local Home resume keeps one actionable card and the exact copy, including RTL")
+    func hostedLocalResume() async throws {
+        let client = MarinerClient(baseURL: try #require(URL(string: "https://mariner.test")))
+        let copy = HomeLocalContinueWatching(
+            itemID: "film", downloadID: "chosen", title: "Harbor",
+            resume: PlaybackState(
+                mediaItemId: "film", positionSeconds: 180, durationSeconds: 240,
+                completed: false, updatedAt: 12
+            )
+        )
+        let local = HomeLocalContinueWatchingResolution(inProgress: [copy], completed: [:])
+        let item = movie("film", title: "Harbor", position: 15, duration: 600, rating: "PG-13")
+        for language in AppLocale.allCases {
+            let strings = AppStrings.forLocale(language)
+            let locale = language.foundationLocale
+            let offline = language == .ar || language == .en
+            let result = MacHomeFeedSnapshot(
+                feed: feed(continueWatching: offline ? [] : [item]),
+                date: dayZero, strings: strings, locale: locale, showsRating: false,
+                showsSpotlight: true, localContinueWatching: local
+            )
+            #expect(result.emptyState == nil)
+            #expect(result.continueWatching.count == 1)
+            let card = try #require(result.continueWatching.first)
+            #expect(card.progress == 0.75)
+            #expect(card.subtitle == strings.homeMinutesLeft(minutes: 1))
+            if offline {
+                #expect(result.spotlight == nil)
+            } else {
+                let lead = try #require(result.spotlight)
+                #expect(lead.progress == card.progress)
+                #expect(lead.duration == 240)
+                #expect(lead.metadata == card.subtitle)
+                #expect(lead.localDownloadID == "chosen")
+            }
+            let size = CGSize(width: 640, height: offline ? 420 : 1120)
+            let metrics = MacHomeLayoutMetrics(
+                viewport: size, layout: .marinerDark, typeSize: .accessibility2
+            )
+            var requests: [MacPlayerRequest] = []
+            var opened: [MacMediaTarget] = []
+            let root = VStack {
+                if let lead = result.spotlight {
+                    MacHomeSpotlightView(
+                        presentation: lead, client: client, metrics: metrics,
+                        onOpen: { opened.append($0) }
+                    )
+                }
+                MacHomeContinueWatchingRow(
+                    cards: result.continueWatching, client: client, metrics: metrics,
+                    onOpen: { opened.append($0) }
+                )
+            }
+            .environment(\.macPlayOffline, { requests.append(.offline(itemId: $0, downloadID: $1)) })
+            .environment(\.macPlay, { requests.append(.online($0)) })
+            .environment(\.macPlayOnline, { requests.append(.onlineServer($0)) })
+            .environment(\.locale, locale)
+            .environment(\.layoutDirection, language.direction == .rtl ? .rightToLeft : .leftToRight)
+            .modifier(MacEasyReadingModifier(enabled: true))
+            .dynamicTypeSize(.accessibility2)
+            .marinerThemeContext(.marinerDark)
+            let host = MacPartyHost(root: root, size: size)
+            defer { host.tearDown() }
+            try await host.settle()
+            let label = "\(strings.home.resume), Harbor"
+            let details = strings.openDetails("Harbor")
+            let ax = host.accessibilitySnapshot()
+            #expect(ax.contains(details) == !offline)
+            #expect(ax.contains(MacHomeFormatting.percentText(0.75, locale: locale)))
+            let remaining = try #require(card.subtitle)
+            #expect(ax.contains(remaining))
+            let bitmap = try host.bitmap()
+            #expect(bitmap.distinctColors > 8)
+            Attachment.record(bitmap.png, named: "mac-home-resume-\(language.rawValue).png")
+            #expect(ax.contains(label))
+            try #require(host.press(identifier: "home.continueWatching.play.film"))
+            try await macPartyWait("local Home action") { !requests.isEmpty }
+            #expect(requests == [.offline(itemId: "film", downloadID: "chosen")])
+            #expect(opened.isEmpty)
+            if !offline {
+                try #require(host.press(identifier: "home.details.film"))
+                try await macPartyWait("Home card details") { opened == [.item("film")] }
+                #expect(requests.count == 1)
+                try #require(host.press(identifier: "home.spotlight.play"))
+                try await macPartyWait("spotlight resumes the same copy") { requests.count == 2 }
+                #expect(requests.last == .offline(itemId: "film", downloadID: "chosen"))
+            }
+        }
+    }
+
+    @Test("resume spotlight promotes the first playable item while Continue watching keeps every eligible title")
+    func resumeSpotlightKeepsDedicatedRow() async throws {
         let resume = movie(
             "resume",
             year: 2021,
@@ -399,8 +489,9 @@ struct MacHomeTests {
         #expect(metadata.contains(runtime))
         #expect(metadata.contains(minutesLeft))
 
-        #expect(snapshot.continueWatching.map(\.id) == ["other"])
-        #expect(snapshot.continueWatching.first?.target == .item("other"))
+        #expect(snapshot.continueWatching.map(\.id) == ["resume", "other"])
+        #expect(snapshot.continueWatching.first?.target == .item("resume"))
+        #expect(snapshot.continueWatching.last?.target == .item("other"))
         #expect(snapshot.upNext.map(\.id) == ["next"])
         #expect(snapshot.featured.map(\.id) == ["featured"])
         #expect(snapshot.favorites.map(\.id) == ["resume", "favorite"])
@@ -533,7 +624,7 @@ struct MacHomeTests {
 
         let shown = snapshot(response)
         #expect(shown.spotlight?.id == "resume")
-        #expect(shown.continueWatching.map(\.id) == ["second"])
+        #expect(shown.continueWatching.map(\.id) == ["resume", "second"])
     }
 
     @Test("video-only Home filters music rows and reports catalogued empty states")
@@ -585,7 +676,7 @@ struct MacHomeTests {
         )
         let video = snapshot(mixed)
         #expect(video.spotlight?.id == "resume")
-        #expect(video.continueWatching.isEmpty)
+        #expect(video.continueWatching.map(\.id) == ["resume"])
         #expect(video.upNext.map(\.id) == ["next"])
         #expect(video.featured.map(\.id) == ["featured"])
         #expect(video.favorites.map(\.id) == ["favorite"])

@@ -776,6 +776,73 @@ struct HostedPartyRenderingTests {
 @Suite("Hosted detail and home rendering")
 @MainActor
 struct HostedDetailRenderingTests {
+    @Test("Continue Watching wraps large titles and isolates localized time from server metadata")
+    func hostedLocalResume() async throws {
+        func local(_ title: String) -> HomeLocalContinueWatching {
+            HomeLocalContinueWatching(
+                itemID: "m1", downloadID: "chosen", title: title,
+                resume: PlaybackState(
+                    mediaItemId: "m1", positionSeconds: 180, durationSeconds: 240,
+                    completed: false, updatedAt: 12
+                )
+            )
+        }
+        let client = HostedFixtures.client
+        let merged = HomeContinueWatchingEntry(serverItem: HostedFixtures.playable, localResume: local("Arrival"))
+        let server = HomeContinueWatchingEntry(serverItem: HostedFixtures.playable, hasLocalCopy: true)
+        let missing = HomeContinueWatchingEntry(serverItem: HostedFixtures.missing)
+        let localOnly = HomeContinueWatchingEntry(localResume: local("Arrival"))
+        #expect(localOnly.homePlayRoute == .offlinePlayer(itemId: "m1", downloadID: "chosen"))
+        #expect(merged.homePlayRoute == localOnly.homePlayRoute)
+        #expect(server.homePlayRoute == .onlinePlayer("m1"))
+        #expect(missing.homePlayRoute == nil)
+        for language in AppLocale.allCases {
+            let strings = AppStrings.forLocale(language)
+            #expect(merged.homePlayLabel(in: strings) == "\(strings.home.resume), Arrival")
+            let fresh = HomeContinueWatchingEntry(serverItem: MediaItem(
+                id: "fresh", libraryId: "movies", title: "Harbor"
+            ))
+            #expect(fresh.homePlayLabel(in: strings) == strings.playNamed("Harbor"))
+            let subtitle = try #require(HomeContinueWatchingCopy.subtitle(
+                for: merged, strings: strings, locale: language.foundationLocale, showsRating: false
+            ))
+            let time = try #require(strings.homeMinutesLeft(minutes: 1))
+            #expect(subtitle.contains(time))
+            if language == .ar {
+                #expect(subtitle.contains("\u{2068}\(time)\u{2069}"))
+            }
+        }
+        for language in [AppLocale.en, .ar] {
+            let words = language == .ar ? "ضوء الفجر فوق الميناء" : "First light over the harbor"
+            func height(_ count: Int) -> CGFloat {
+                let title = Array(repeating: words, count: count).joined(separator: " ")
+                return RenderHarness.fittedHeight(
+                    HostedRenderHarness.prepared(
+                        HomeContinueWatchingCard(entry: .init(localResume: local(title)), client: client),
+                        locale: language, easyReading: true, typeSize: .accessibility3
+                    ), width: 212
+                )
+            }
+            #expect(height(4) > height(2))
+            for width: CGFloat in [390, 820] {
+                let entries: [HomeContinueWatchingEntry] = width == 390
+                    ? [.init(localResume: local(words))]
+                    : [merged, .init(serverItem: HostedFixtures.missing)]
+                let capture = try await HostedRenderHarness.render(
+                    NavigationStack {
+                        HomeContinueWatchingRail(entries: entries, client: client)
+                            .navigationDestination(for: AppRoute.self) { _ in EmptyView() }
+                            .navigationDestination(for: ArtworkDestination.self) { _ in EmptyView() }
+                    },
+                    locale: language, width: width, height: 620,
+                    easyReading: true, typeSize: .accessibility2
+                )
+                #expect(capture.hasVisibleContent)
+                Attachment.record(capture.pngData, named: "resume-\(language.rawValue)-\(Int(width)).png")
+            }
+        }
+    }
+
     @Test("Episode detail art does not advertise Play and accessibility titles grow past two lines")
     func episodeDetailArtAndTitle() throws {
         func row(_ title: String, missing: Bool = false) -> some View {

@@ -93,13 +93,24 @@ extension PlaybackEngine {
     /// request are preserved. Returns the owned restart task so synchronous
     /// transport callers can fence repeated play, close and replacement.
     @discardableResult
-    func beginHlsRestart(at contentPosition: Double) -> Task<Void, Never>? {
-        guard source?.kind == .hls else { return nil }
+    func beginHlsRestart(
+        at contentPosition: Double,
+        previousContent: Double? = nil,
+        playerBeforeContent: Double? = nil
+    ) -> Task<Void, Never>? {
+        guard source?.kind == .hls || hlsRestartTask != nil else { return nil }
         let activeBurnTrackId = requestedBurnSubtitleTrackId
         let itemSnapshot = itemId
         let durationSnapshot = duration
         let volumeSnapshot = currentVolume
-        hlsRestartTask?.cancel()
+        let previousPosition = previousContent ?? position
+        let playerBefore = playerBeforeContent ?? (
+            player.hasItem
+                ? timebase.contentTime(fromPlayerSeconds: player.currentTimeSeconds)
+                : nil
+        )
+        let previousRestart = hlsRestartTask
+        previousRestart?.cancel()
         hlsRestartToken += 1
         let token = hlsRestartToken
         burnSwitchGeneration += 1
@@ -109,6 +120,12 @@ extension PlaybackEngine {
             itemId: itemSnapshot,
             generation: sourceGeneration,
             restartToken: token
+        )
+        position = clampedPosition(contentPosition)
+        beginSeekLandingFence(
+            target: position,
+            previousContent: previousPosition,
+            playerBeforeContent: playerBefore
         )
         isBuffering = true
         transition(.loading)
@@ -120,6 +137,10 @@ extension PlaybackEngine {
                     self.hlsRestartTask = nil
                 }
             }
+            // A superseded restart may already own a fresh reader. Wait for it
+            // to cancel and release that registration before minting another
+            // session for the same account.
+            await previousRestart?.value
             await release?.value
             guard let self, !Task.isCancelled, self.isCurrentLease(lease) else { return }
             await self.completeHlsRestart(
@@ -136,14 +157,11 @@ extension PlaybackEngine {
     }
 
     /// Backward seeks outside the current HLS window keep an active burn
-    /// request on the replacement reader.
+    /// request on the replacement reader. The engine owns the restart task;
+    /// only teardown, cleanup, replacement or a newer restart cancels it.
     func restartHls(at contentPosition: Double) async {
         guard let task = beginHlsRestart(at: contentPosition) else { return }
-        await withTaskCancellationHandler {
-            await task.value
-        } onCancel: {
-            task.cancel()
-        }
+        await task.value
     }
 
     private func completeHlsRestart(

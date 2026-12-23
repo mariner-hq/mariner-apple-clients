@@ -191,18 +191,118 @@ struct PlayerChromeAndVolumeTests {
         #expect(!model.hasStartedPlayback)
     }
 
-    @Test("solo playback start stays in loading until the first playing frame")
+    @Test("Audio-only playback leaves startup without a video layer")
     func soloStartedPlayback() async throws {
         let url = try PlayerPolishFixtures.writeSilence()
         defer { try? FileManager.default.removeItem(at: url) }
         let model = await PlayerPolishFixtures.makeOfflineModel(url: url)
         defer { model.tearDown() }
 
-        #expect(!model.hasStartedPlayback)
+        let started = await MiniPlayerTestSupport.waitUntil { model.hasStartedPlayback }
+        #expect(started)
+        #expect(model.presentationPhase == .ready)
+    }
+
+    enum Start: CaseIterable { case direct, adaptive, fallback, resumed, offline }
+
+    @Test("Autoplay awaits both playing transport and first output", arguments: Start.allCases, [false, true])
+    func startupSequence(source: Start, slow: Bool) async throws {
+        let player = MiniPlayerFakePlayer()
+        let model = PlayerModel(player: player)
+        defer { model.tearDown() }
+        let service = MiniPlayerFakeService()
+        service.streamURLResult = URL(string: "http://mariner.test:7797/movie.mp4")
+        service.hlsSession = HlsSession(
+            sessionId: "startup",
+            masterPlaylistUrl: "/api/v1/hls/startup/master.m3u8",
+            activeTiers: [],
+            durationSeconds: 600,
+            startSeconds: 0
+        )
+        let engine = model.engine
+        switch source {
+        case .offline, .resumed:
+            let saved = PlaybackState(
+                mediaItemId: "m1", positionSeconds: 120, durationSeconds: 600, completed: false, updatedAt: 1
+            )
+            await model.loadOffline(
+                item: MediaItem(id: "m1", libraryId: "downloads", title: "Offline", favorited: false),
+                localURL: URL(fileURLWithPath: "/fixture.mp4"),
+                savedState: source == .resumed ? saved : nil
+            )
+            if source == .resumed {
+                #expect(model.resumePromptPosition == 120)
+                await model.resumeFromPrompt()
+                #expect(model.resumePromptPosition == nil)
+                #expect(model.position == 120)
+            }
+        case .direct, .adaptive, .fallback:
+            await engine.prepareForLoad(itemId: "m1")
+            engine.configure(service: service)
+            if source == .adaptive {
+                try await engine.startHls(itemId: "m1", resume: 0, knownDuration: 600, volume: nil)
+            } else {
+                try await engine.startDirect(itemId: "m1", resume: 0, knownDuration: 600, volume: nil)
+                if source == .fallback {
+                    await engine.handle(.itemStatus(.readyToPlay, message: nil))
+                    #expect(model.presentationPhase == .loading)
+                    await engine.handle(.playbackFailed(message: nil))
+                    #expect(model.presentationPhase == .loading)
+                    let installed = await MiniPlayerTestSupport.waitUntil { engine.sourceKind == .hls }
+                    try #require(installed)
+                }
+            }
+        }
+
+        func firstFrame() {
+            model.startup.update(playing: model.isPlaying, buffering: model.isBuffering, outputReady: true)
+        }
+        #expect(model.presentationPhase == .loading)
+        await engine.handle(.itemStatus(.readyToPlay, message: nil))
+        #expect(model.phase == .ready)
+        #expect(model.presentationPhase == .loading)
+        if slow {
+            await engine.handle(.timeControl(.paused))
+            #expect(model.presentationPhase == .loading)
+            await engine.handle(.timeControl(.waitingToPlay))
+            firstFrame()
+            #expect(model.presentationPhase == .loading)
+            await engine.handle(.timeMoved(model.position))
+            #expect(model.presentationPhase == .loading)
+        }
+        await engine.handle(.timeControl(.playing))
+        #expect(model.presentationPhase == .loading)
+        firstFrame()
+        #expect(model.presentationPhase == .ready)
+        await engine.handle(.timeControl(.waitingToPlay))
+        #expect(model.isBuffering)
+        #expect(model.presentationPhase == .ready)
+    }
+
+    @Test("Viewer pause, interruption hold and retry remain actionable before the first frame")
+    func startupInterruptions() async {
+        let model = PlayerModel(player: MiniPlayerFakePlayer())
+        defer { model.tearDown() }
+        await model.loadOffline(
+            item: MediaItem(id: "m1", libraryId: "downloads", title: "Offline", favorited: false),
+            localURL: URL(fileURLWithPath: "/fixture.mp4")
+        )
         await model.engine.handle(.itemStatus(.readyToPlay, message: nil))
-        #expect(!model.hasStartedPlayback)
-        await model.engine.handle(.timeControl(.playing))
-        #expect(model.hasStartedPlayback)
+        await model.engine.handle(.timeControl(.waitingToPlay))
+        model.togglePlayback()
+        await model.engine.handle(.timeControl(.paused))
+        #expect(model.presentationPhase == .ready)
+        model.togglePlayback()
+        #expect(model.presentationPhase == .loading)
+        model.engine.beginInterruption()
+        model.engine.endInterruption(shouldResume: false)
+        #expect(model.presentationPhase == .ready)
+        model.setPlaying(true)
+        #expect(model.presentationPhase == .loading)
+        model.engine.fail(message: "Failed")
+        #expect(model.presentationPhase == .failed("Failed"))
+        await model.retry(client: PlayerPolishFixtures.client)
+        #expect(model.presentationPhase == .loading)
     }
 
     @Test("party model starts without local playback and keeps local volume")
@@ -360,6 +460,47 @@ struct PlayerChromeAndVolumeTests {
 @Suite("Hosted player polish rendering")
 @MainActor
 struct HostedPlayerPolishRenderingTests {
+    @Test("Solo startup keeps the full loading presentation through readiness and initial waiting")
+    func continuousStartup() async throws {
+        for (locale, size) in [
+            (AppLocale.en, CGSize(width: 390, height: 844)),
+            (.ar, CGSize(width: 1024, height: 768)),
+        ] {
+            let model = PlayerModel(player: MiniPlayerFakePlayer())
+            defer { model.tearDown() }
+            let view = PlayerView(
+                model: model,
+                client: PlayerPolishFixtures.client,
+                pip: PictureInPictureController(),
+                onMinimize: {},
+                onClose: {}
+            )
+            let host = HostedRenderHost(
+                root: HostedRenderHarness.prepared(view, locale: locale, easyReading: locale == .ar),
+                size: size
+            )
+            defer { host.tearDown() }
+            func capture(_ stage: String) async throws {
+                try await host.settle()
+                let snapshot = try host.snapshot()
+                #expect(snapshot.hasVisibleContent)
+                #expect(host.sliderCount() == 0, "\(stage): premature transport controls")
+                Attachment.record(snapshot.pngData, named: "startup-\(locale.rawValue)-\(stage).png")
+            }
+            try await capture("preparing")
+            await model.loadOffline(
+                item: MediaItem(id: "m1", libraryId: "downloads", title: "Offline", favorited: false),
+                localURL: URL(fileURLWithPath: "/fixture.mp4")
+            )
+            await model.engine.handle(.itemStatus(.readyToPlay, message: nil))
+            try await capture("ready")
+            await model.engine.handle(.timeControl(.waitingToPlay))
+            try await capture("waiting")
+            await model.engine.handle(.timeControl(.playing))
+            try await capture("before-frame")
+        }
+    }
+
     @Test("solo controls auto-hide after playback and return as one surfaced capture pair")
     func soloControlsAutoHide() async throws {
         let url = try PlayerPolishFixtures.writeSilence(seconds: 40)
@@ -533,6 +674,50 @@ struct HostedPlayerPolishRenderingTests {
         #expect(disabledHost.sliderCount() == 1)
         let disabledSlider = try #require(disabledHost.sliders().first)
         #expect(!disabledSlider.isEnabled)
+    }
+
+    @Test("timeline drafts commit once on release, discard cancellation and accept non-touch adjustments")
+    func timelineInput() async throws {
+        var seeks: [Double] = []
+        var edits: [Bool] = []
+        let view = PlayerTimelineView(
+            position: 15,
+            duration: 60,
+            client: PlayerPolishFixtures.client,
+            compactHeight: false,
+            isDisabled: false,
+            onSeek: { seeks.append($0) },
+            onScrubbingChanged: { edits.append($0) }
+        )
+        let host = HostedRenderHost(
+            root: HostedRenderHarness.prepared(view, locale: .ar),
+            size: CGSize(width: 390, height: 160)
+        )
+        defer { host.tearDown() }
+        try await host.settle()
+        let slider = try #require(host.sliders().first)
+        #expect(slider.effectiveUserInterfaceLayoutDirection == .rightToLeft)
+        slider.sendActions(for: .touchDown)
+        slider.value = 0.5
+        slider.sendActions(for: .valueChanged)
+        slider.sendActions(for: .touchCancel)
+        #expect(seeks.isEmpty)
+        #expect(edits == [true, false])
+
+        slider.sendActions(for: .touchDown)
+        slider.value = 0.25
+        slider.sendActions(for: .valueChanged)
+        slider.value = 0.75
+        slider.sendActions(for: .valueChanged)
+        #expect(seeks.isEmpty)
+        slider.sendActions(for: .touchUpOutside)
+        #expect(seeks == [45])
+        #expect(edits == [true, false, true, false])
+
+        slider.value = 0.5
+        slider.sendActions(for: .valueChanged)
+        #expect(seeks == [45, 30])
+        #expect(edits.count == 4)
     }
 
     @Test("compact volume control has no inline slider and sits leading in LTR and RTL")

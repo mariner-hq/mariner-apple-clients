@@ -104,6 +104,14 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Home Continue Watching on iPhone, iPad and Mac includes validated local
+  download resumes next to server progress. Server-selected resume cards and
+  the resume spotlight always play the server position, local cards play the
+  exact validated copy they display, and refresh or removal cannot briefly
+  switch the wrong source. Local validation runs newest-first with bounded
+  concurrency and incremental cards, keeps the rail steady on progress ticks,
+  retries transient probe failures on later refreshes, and skips unsupported
+  copies.
 - Original downloads on iPhone and iPad now distinguish saving in Mariner
   from sharing a temporary file. Network exports show transfer progress
   and support cancellation and retry.
@@ -117,6 +125,11 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - The full library cover is tappable on iPhone and iPad. Returning to
   an open library reuses its loaded pages instead of fetching them again.
+
+- On iPhone and iPad, the player now shows one loading screen until playback
+  is ready. A video that starts quickly no longer plays behind that screen.
+- Tapping or dragging the timeline on iPhone and iPad can now seek beyond
+  the current adaptive stream window.
 
 - Signing out with a minimized adaptive stream now gives the player time
   to release its server reader before remote logout. Local sign-out remains

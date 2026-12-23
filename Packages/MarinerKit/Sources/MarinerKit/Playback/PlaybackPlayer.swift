@@ -54,6 +54,8 @@ public protocol PlaybackPlayer: AnyObject {
     func pause()
     func seek(toSeconds seconds: Double) async
     func seekNow(toSeconds seconds: Double)
+    func isPlayerTimeSeekable(_ seconds: Double) -> Bool
+    func seekAndReportCompletion(toSeconds seconds: Double) async -> Bool
     func setVolume(_ volume: Float)
     func setPlaybackRate(_ rate: Double)
     func applyPlaybackQualityPreference(_ cap: PlaybackQualityCap?)
@@ -78,6 +80,17 @@ public extension PlaybackPlayer {
     var supportsAudioTrackSelection: Bool { false }
     func loadAudioOptions() async -> PlaybackAudioSelection? { nil }
     func selectAudioOption(_ id: String) -> PlaybackAudioApplyOutcome { .unavailable }
+
+    /// Existing conformers that can seek their whole installed item keep the
+    /// previous native seek behavior.
+    func isPlayerTimeSeekable(_ seconds: Double) -> Bool { true }
+
+    /// Existing conformers only report completion for their implicit success;
+    /// AVPlaybackPlayer reports AVPlayer's finished flag.
+    func seekAndReportCompletion(toSeconds seconds: Double) async -> Bool {
+        await seek(toSeconds: seconds)
+        return true
+    }
 }
 
 /// Production `PlaybackPlayer` backed by AVFoundation and the shared
@@ -228,11 +241,7 @@ public final class AVPlaybackPlayer: PlaybackPlayer {
     }
 
     public func seek(toSeconds seconds: Double) async {
-        await player.seek(
-            to: CMTime(seconds: seconds, preferredTimescale: 600),
-            toleranceBefore: .zero,
-            toleranceAfter: .zero
-        )
+        _ = await seekAndReportCompletion(toSeconds: seconds)
     }
 
     public func seekNow(toSeconds seconds: Double) {
@@ -241,6 +250,38 @@ public final class AVPlaybackPlayer: PlaybackPlayer {
             toleranceBefore: .zero,
             toleranceAfter: .zero
         )
+    }
+
+    /// AVPlayer cancels seeks outside the item's current seekable ranges. The
+    /// engine consults this before planning an HLS native seek instead of
+    /// letting progress snap back from a rejected request.
+    public func isPlayerTimeSeekable(_ seconds: Double) -> Bool {
+        guard seconds.isFinite, seconds >= 0, let item = player.currentItem else { return false }
+        let tolerance = 0.001
+        for value in item.seekableTimeRanges {
+            let range = value.timeRangeValue
+            let start = range.start.seconds
+            let end = CMTimeRangeGetEnd(range).seconds
+            guard start.isFinite, end.isFinite else { continue }
+            if seconds >= start - tolerance, seconds <= end + tolerance {
+                return true
+            }
+        }
+        return false
+    }
+
+    public func seekAndReportCompletion(toSeconds seconds: Double) async -> Bool {
+        guard seconds.isFinite, seconds >= 0 else { return false }
+        let time = CMTime(seconds: seconds, preferredTimescale: 600)
+        return await withCheckedContinuation { continuation in
+            player.seek(
+                to: time,
+                toleranceBefore: .zero,
+                toleranceAfter: .zero
+            ) { finished in
+                continuation.resume(returning: finished)
+            }
+        }
     }
 
     public func setVolume(_ volume: Float) {

@@ -1587,12 +1587,17 @@ struct MacMiniPlayerTests {
         #expect(host.press(label: resumeLabel))
         try await macPartyWait("full direct session built") { queue.built.count == 1 }
         let built = queue.built[0]
-        if case let .online(item) = built.request {
-            #expect(item.id == "voyage")
-            #expect(item.displayTitle == "The Long Voyage")
-        } else {
-            Issue.record("Expected an online direct playback request")
-        }
+        let expectedVoyage = MediaItem(
+            id: "voyage",
+            libraryId: "movies",
+            title: "The Long Voyage",
+            year: 2021,
+            overview: "A quiet crossing.",
+            positionSeconds: 1500,
+            durationSeconds: 3600,
+            favorited: false
+        )
+        #expect(built.request == .onlineServer(expectedVoyage))
         try await macPartyWait("direct source loaded") {
             built.model.item?.id == "voyage"
                 && built.model.plan?.mode == .direct

@@ -17,6 +17,7 @@ struct MacLibraryShell: View {
     @Environment(LanguageStore.self) private var language
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.macPlay) private var inheritedPlay
+    @Environment(\.macPlayOnline) private var inheritedPlayOnline
     @Environment(\.macPlayOffline) private var inheritedPlayOffline
     @Environment(\.macPlayerPresented) private var macPlayerPresented
     @Environment(\.layoutDirection) private var layoutDirection
@@ -94,6 +95,16 @@ struct MacLibraryShell: View {
                   sessionStore.isCurrent(session.client)
             else { return }
             inheritedPlay(item)
+        }
+    }
+
+    private var gatedPlayOnline: MacPlayAction? {
+        guard let inheritedPlayOnline else { return nil }
+        return { item in
+            guard !partyBlocksSoloPlayback,
+                  sessionStore.isCurrent(session.client)
+            else { return }
+            inheritedPlayOnline(item)
         }
     }
 
@@ -241,6 +252,7 @@ struct MacLibraryShell: View {
         .environment(\.macPartyEnabled, partyEnabled)
         .environment(\.macOpenParty, macOpenPartyHandler)
         .environment(\.macPlay, gatedPlay)
+        .environment(\.macPlayOnline, gatedPlayOnline)
         .environment(\.macPlayOffline, gatedPlayOffline)
         .environment(\.macDownload, macDownloadHandler)
         .task(id: viewerEventsActive) {

@@ -14,6 +14,8 @@ struct MacHomeSpotlightView: View {
     @Environment(\.marinerLayout) private var layout
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.macPlay) private var macPlay
+    @Environment(\.macPlayOnline) private var macPlayOnline
+    @Environment(\.macPlayOffline) private var macPlayOffline
 
     private var stageShape: RoundedRectangle {
         RoundedRectangle(cornerRadius: MarinerRadius.large, style: .continuous)
@@ -147,31 +149,38 @@ struct MacHomeSpotlightView: View {
 
     @ViewBuilder
     private func spotlightActions(overArt: Bool) -> some View {
-        let playableItem = presentation.playableItem
-        let showsPlay = playableItem != nil && macPlay != nil
+        let localDownloadID = presentation.localDownloadID
+        let serverItem = presentation.serverPlayableItem
+        let serverAction: MacPlayAction? = presentation.requiresServerPlayback
+            ? macPlayOnline
+            : (macPlay ?? macPlayOnline)
+        let showsLocalPlay = localDownloadID != nil && macPlayOffline != nil
+        let showsServerPlay = serverItem != nil && serverAction != nil
+        let showsPlay = showsLocalPlay || showsServerPlay
         let stack: AnyLayout = typeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: MarinerSpacing.sm))
             : AnyLayout(HStackLayout(alignment: .center, spacing: MarinerSpacing.sm))
         stack {
-            if let item = playableItem, let macPlay {
-                let playLabel = MacHomeFormatting.playAccessibilityLabel(
-                    kind: presentation.kind,
-                    title: presentation.title,
-                    strings: strings
-                )
-                MacHomeFocusableButton(
-                    accessibilityLabel: playLabel,
-                    action: { macPlay(item) }
-                ) {
-                    MacHomeButtonLabel(
-                        title: presentation.kind == .resume
-                            ? strings.home.resume
-                            : strings.common.play,
-                        symbol: "play.fill",
-                        primary: true
+            if let localDownloadID, let macPlayOffline {
+                playButton(
+                    label: MacHomeFormatting.playAccessibilityLabel(
+                        kind: presentation.kind,
+                        title: presentation.title,
+                        strings: strings
                     )
+                ) {
+                    macPlayOffline(presentation.id, localDownloadID)
                 }
-                .help(playLabel)
+            } else if let item = serverItem, let serverAction {
+                playButton(
+                    label: MacHomeFormatting.playAccessibilityLabel(
+                        kind: presentation.kind,
+                        title: presentation.title,
+                        strings: strings
+                    )
+                ) {
+                    serverAction(item)
+                }
             }
             MacHomeFocusableButton(
                 accessibilityLabel: strings.openDetails(presentation.title),
@@ -183,7 +192,28 @@ struct MacHomeSpotlightView: View {
                     primary: showsPlay ? false : !overArt
                 )
             }
+            .accessibilityIdentifier("home.spotlight.details")
         }
+    }
+
+    private func playButton(
+        label: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        MacHomeFocusableButton(
+            accessibilityLabel: label,
+            action: action
+        ) {
+            MacHomeButtonLabel(
+                title: presentation.kind == .resume
+                    ? strings.home.resume
+                    : strings.common.play,
+                symbol: "play.fill",
+                primary: true
+            )
+        }
+        .accessibilityIdentifier("home.spotlight.play")
+        .help(label)
     }
 
     private func eyebrow(overArt: Bool) -> some View {

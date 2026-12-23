@@ -269,14 +269,19 @@ struct MacHomeOfflineDownloadsHostedTests {
         #expect(playCapture.calls.last?.downloadID == "d1")
     }
 
-    @Test("online retry recovers Home and removes the failed-state route")
+    @Test("Home resumes while loading, on failure and through online recovery")
     func onlineRecovery() async throws {
         let log = MacPartyRequestLog()
+        let gate = MacHomeBlockingGate()
         let stub = MacPartyStubSession { request in
             log.append(request)
+            if request.url?.path == "/api/v1/home", log.count(path: "/api/v1/home") == 1 {
+                gate.wait()
+            }
             throw URLError(.notConnectedToInternet)
         }
         defer { await stub.invalidate() }
+        defer { gate.release() }
         let (sessionStore, session) = try macPartyMakeSession(stub: stub)
         let downloads = try #require(sessionStore.downloads)
         try macPlayerSeedDownload(
@@ -287,12 +292,13 @@ struct MacHomeOfflineDownloadsHostedTests {
             container: "wav",
             data: try macHomeAudioData()
         )
+        await downloads.restoreLocalCopies()
+        let copy = try #require(downloads.localPlaybackCopy(for: "local-film", downloadID: "d1"))
+        try #require(await downloads.saveLocalResume(for: copy, position: 40, duration: 100))
+        let playCapture = MacHomePlayCapture()
+        let resumeLabel = "\(strings.home.resume), Offline Film"
         let home = HomeStore()
-        await home.load(client: session.client)
-        guard case .failed = home.state else {
-            Issue.record("Expected offline Home load to fail")
-            return
-        }
+        let load = Task { await home.load(client: session.client) }
         let host = MacPartyHost(
             root: macHomeDirectRoot(
                 home: home,
@@ -300,7 +306,7 @@ struct MacHomeOfflineDownloadsHostedTests {
                 sessionStore: sessionStore,
                 navigationSet: .full,
                 onOpenDownloads: {}
-            ),
+            ).environment(\.macPlayOffline, { playCapture.record($0, $1) }),
             size: hostSize
         )
         defer {
@@ -308,10 +314,32 @@ struct MacHomeOfflineDownloadsHostedTests {
             sessionStore.downloads?.stopMonitoring()
         }
 
+        try await macPartyWait("stalled Home exposes the local resume and loading feedback") {
+            guard case .loading = home.state else { return false }
+            return log.count(path: "/api/v1/home") == 1
+                && host.accessibilitySnapshot().contains(strings.home.loadingAccessibility)
+                && host.isEnabled(label: resumeLabel) == true
+        }
+        try #require(host.press(identifier: "home.continueWatching.play.local-film"))
+        try await macPartyWait("stalled Home resumes the validated rendition") {
+            playCapture.calls.count == 1
+        }
+        #expect(playCapture.calls.first?.itemID == "local-film")
+        #expect(playCapture.calls.first?.downloadID == "d1")
+        Attachment.record(try host.bitmap().png, named: "mac-home-stalled.png")
+        gate.release()
+        await load.value
         try await macPartyWait("failed Home offers Downloads route") {
             host.exists(identifier: "home.downloads.route")
                 && host.isEnabled(label: strings.common.tryAgain) == true
+                && host.isEnabled(label: resumeLabel) == true
         }
+        try #require(host.press(label: resumeLabel))
+        try await macPartyWait("failed Home resumes the validated rendition") {
+            playCapture.calls.count == 2
+        }
+        #expect(playCapture.calls.last?.itemID == "local-film")
+        #expect(playCapture.calls.last?.downloadID == "d1")
         let homeJSON = try macPartyHomeJSON(
             continueWatching: [
                 macPartyMovieObject(id: "m-recover", title: "Arrival", position: 60, duration: 600),
@@ -327,6 +355,7 @@ struct MacHomeOfflineDownloadsHostedTests {
         try await macPartyWait("online retry loads Home and hides route") {
             let snapshot = host.accessibilitySnapshot()
             return snapshot.contains("Arrival")
+                && host.isEnabled(label: resumeLabel) == true
                 && !snapshot.contains(strings.home.couldNotLoad)
                 && !host.exists(identifier: "home.downloads.route")
         }
@@ -383,7 +412,9 @@ struct MacHomeOfflineDownloadsHostedTests {
 
         let allowedStub = MacPartyStubSession { _ in throw URLError(.notConnectedToInternet) }
         defer { await allowedStub.invalidate() }
-        let (allowedStore, allowedSession) = try macPartyMakeSession(stub: allowedStub)
+        let (allowedStore, allowedSession) = try macPartyMakeSession(
+            stub: allowedStub, user: macPartyUser(kind: "kid")
+        )
         let allowedDownloads = try #require(allowedStore.downloads)
         try macPlayerSeedDownload(
             root: allowedDownloads.directory,
@@ -393,6 +424,9 @@ struct MacHomeOfflineDownloadsHostedTests {
             container: "wav",
             data: try macHomeAudioData()
         )
+        await allowedDownloads.restoreLocalCopies()
+        let copy = try #require(allowedDownloads.localPlaybackCopy(for: "local-film", downloadID: "d1"))
+        try #require(await allowedDownloads.saveLocalResume(for: copy, position: 40, duration: 100))
         let allowedHome = HomeStore()
         await allowedHome.load(client: allowedSession.client)
         guard case .failed = allowedHome.state else {
@@ -406,7 +440,7 @@ struct MacHomeOfflineDownloadsHostedTests {
                 sessionStore: allowedStore,
                 navigationSet: .kid,
                 onOpenDownloads: {}
-            ),
+            ).environment(\.macPlayOffline, { _, _ in Issue.record("Unexpected playback") }),
             size: hostSize
         )
         defer {
@@ -415,11 +449,13 @@ struct MacHomeOfflineDownloadsHostedTests {
         }
         try await macPartyWait("kid Home exposes route for validated copy") {
             allowedHost.exists(identifier: "home.downloads.route")
+                && allowedHost.accessibilitySnapshot().contains("Offline Film")
         }
         allowedStore.handleUnauthorized(for: allowedSession.client)
         try await macPartyWait("expired viewer hides Downloads route") {
             !allowedHost.exists(identifier: "home.downloads.route")
                 && !allowedStore.isCurrent(allowedSession.client)
+                && !allowedHost.accessibilitySnapshot().contains("Offline Film")
         }
         #expect(!allowedHost.exists(identifier: "home.downloads.route"))
     }

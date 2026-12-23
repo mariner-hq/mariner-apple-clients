@@ -509,6 +509,25 @@ private struct MacPartyHomeFixture {
 }
 
 @MainActor
+private final class MacPartyHomeActionRecorder {
+    private(set) var played: [MediaItem] = []
+    private(set) var playedOnline: [MediaItem] = []
+    private(set) var playedOffline: [(itemID: String, downloadID: String)] = []
+
+    func recordPlay(_ item: MediaItem) {
+        played.append(item)
+    }
+
+    func recordPlayOnline(_ item: MediaItem) {
+        playedOnline.append(item)
+    }
+
+    func recordOffline(_ itemID: String, _ downloadID: String) {
+        playedOffline.append((itemID, downloadID))
+    }
+}
+
+@MainActor
 private func macPartyLoadHomeFixture(locale: AppLocale) async throws -> MacPartyHomeFixture {
     let json = try macPartySyntheticHomeJSON(locale: locale)
     let stub = MacPartyStubSession { request in
@@ -566,7 +585,8 @@ private func macPartyLoadHomeFixture(locale: AppLocale) async throws -> MacParty
 private func macPartyHomeRoot(
     _ fixture: MacPartyHomeFixture,
     locale: AppLocale,
-    viewport: CGSize
+    viewport: CGSize,
+    actions: MacPartyHomeActionRecorder
 ) -> some View {
     MacHomeView(
         store: fixture.home,
@@ -578,7 +598,11 @@ private func macPartyHomeRoot(
     .environment(fixture.sessionStore)
     .environment(fixture.discovery)
     .environment(\.macOpenParty, { _ in })
-    .environment(\.macPlay, { _ in })
+    .environment(\.macPlay, { item in actions.recordPlay(item) })
+    .environment(\.macPlayOnline, { item in actions.recordPlayOnline(item) })
+    .environment(\.macPlayOffline, { itemID, downloadID in
+        actions.recordOffline(itemID, downloadID)
+    })
     .environment(\.marinerLayout, MarinerThemeLayout())
     .environment(\.locale, locale.foundationLocale)
     .environment(\.layoutDirection, locale.direction == .rtl ? .rightToLeft : .leftToRight)
@@ -1038,6 +1062,7 @@ struct MacPartyRenderingTests {
         let fixture = try await macPartyLoadHomeFixture(locale: .ar)
         defer { await fixture.stub.invalidate() }
         let strings = AppStrings.forLocale(.ar)
+        let resumeID = try #require(fixture.snapshot.spotlight?.id)
         let resumeTitle = try #require(fixture.snapshot.spotlight?.title)
         let openRoomLabel = "\(strings.home.openRoom), \(fixture.roomItemTitle)"
         let playLabel = MacHomeFormatting.playAccessibilityLabel(
@@ -1047,8 +1072,9 @@ struct MacPartyRenderingTests {
         )
         let detailsLabel = strings.openDetails(resumeTitle)
         let viewport = CGSize(width: 1200, height: 800)
+        let actions = MacPartyHomeActionRecorder()
         let host = MacHostedAXHost(
-            root: macPartyHomeRoot(fixture, locale: .ar, viewport: viewport),
+            root: macPartyHomeRoot(fixture, locale: .ar, viewport: viewport, actions: actions),
             size: viewport
         )
         defer { host.tearDown() }
@@ -1070,6 +1096,12 @@ struct MacPartyRenderingTests {
         #expect(openRoom.width >= 44)
         #expect(openRoom.maxX < root.maxX - 8)
         #expect(play.maxX <= root.maxX + 1)
+        #expect(host.press(label: playLabel, identifier: "home.spotlight.play"))
+        try await macHostedAXWait("Arabic Home resume uses explicit server action") {
+            actions.playedOnline.map(\.id) == [resumeID]
+        }
+        #expect(actions.played.isEmpty)
+        #expect(actions.playedOffline.isEmpty)
     }
 
     @Test("populated English and Arabic Home render with synthetic artwork")
@@ -1082,11 +1114,18 @@ struct MacPartyRenderingTests {
             defer { await fixture.stub.invalidate() }
             let strings = AppStrings.forLocale(locale)
             let snapshot = fixture.snapshot
+            let actions = MacPartyHomeActionRecorder()
             let host = MacHostedAXHost(
-                root: macPartyHomeRoot(fixture, locale: locale, viewport: viewport),
+                root: macPartyHomeRoot(
+                    fixture,
+                    locale: locale,
+                    viewport: viewport,
+                    actions: actions
+                ),
                 size: viewport
             )
             defer { host.tearDown() }
+            let resumeID = try #require(snapshot.spotlight?.id)
             let resumeTitle = try #require(snapshot.spotlight?.title)
             let resumeLabel = MacHomeFormatting.playAccessibilityLabel(
                 kind: .resume,
@@ -1130,11 +1169,11 @@ struct MacPartyRenderingTests {
             #expect(openRoom.width >= 44)
             #expect(openRoom.height >= 44)
 
-            let second = try #require(snapshot.continueWatching.first)
+            let second = try #require(snapshot.continueWatching.first { $0.id == "m2" })
             let upNext = try #require(snapshot.upNext.first)
             let featured = try #require(snapshot.featured.first)
             let cards = [
-                (title: second.title, label: macPartyCardLabel(title: second.title, subtitle: second.subtitle)),
+                (title: second.title, label: strings.openDetails(second.title)),
                 (title: upNext.title, label: macPartyCardLabel(title: upNext.title, subtitle: upNext.subtitle)),
                 (title: featured.title, label: macPartyCardLabel(title: featured.title, subtitle: featured.subtitle)),
             ]
@@ -1163,6 +1202,12 @@ struct MacPartyRenderingTests {
                     "\(locale.rawValue) rail card artwork missing for \(card.title)"
                 )
             }
+            #expect(host.press(label: resumeLabel, identifier: "home.spotlight.play"))
+            try await macHostedAXWait("\(locale.rawValue) Home resume uses explicit server action") {
+                actions.playedOnline.map(\.id) == [resumeID]
+            }
+            #expect(actions.played.isEmpty)
+            #expect(actions.playedOffline.isEmpty)
             if locale == .en {
                 englishBitmap = bitmap
             } else {

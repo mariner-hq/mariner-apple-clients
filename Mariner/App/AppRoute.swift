@@ -10,6 +10,7 @@ enum AppRoute: Hashable, Sendable {
     case library(id: String, name: String, type: String)
     case librarySection(LibrarySection)
     case player(String)
+    case onlinePlayer(String)
     case offlinePlayer(itemId: String, downloadID: String)
     case search
     case genres

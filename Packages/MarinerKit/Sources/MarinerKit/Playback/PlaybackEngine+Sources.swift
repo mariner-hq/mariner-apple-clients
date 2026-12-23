@@ -164,8 +164,13 @@ extension PlaybackEngine {
             updateQualityCaps(for: session)
             currentSessionId = session.sessionId
             duration = max(session.durationSeconds > 0 ? session.durationSeconds : knownDuration, 0)
-            position = clampedPosition(resume)
             windowStart = session.startSeconds
+            // The server may clamp a near-end request or back off an anchor
+            // without playable content. Its returned start is where media time
+            // zero really is, so the content clock must follow that effective
+            // anchor instead of the requested position.
+            position = clampedPosition(session.startSeconds)
+            updateSeekLandingTarget(position)
             try await service.waitForPlaylist(path: session.masterPlaylistUrl)
             guard isCurrent(generation), hlsRestartToken == restartToken else {
                 throw CancellationError()
@@ -182,6 +187,7 @@ extension PlaybackEngine {
                 if !Task.isCancelled, !tornDown, !(error is CancellationError) {
                     duration = max(duration > 0 ? duration : knownDuration, 0)
                     position = clampedPosition(resume)
+                    updateSeekLandingTarget(position)
                 }
             }
             await reader.release()?.value

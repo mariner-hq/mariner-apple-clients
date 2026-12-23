@@ -23,6 +23,59 @@ public struct OfflineLocalPlaybackSummary: Sendable, Equatable {
     }
 }
 
+/// Cancellation-aware completion signal shared by all callers waiting on one
+/// generation-scoped probe. A caller that stops waiting does not cancel the
+/// shared probe; store invalidation or copy removal finishes the signal so no
+/// waiter hangs on a probe that ignores cancellation.
+final class PlaybackProbeCompletionSignal: @unchecked Sendable {
+    private let lock = NSLock()
+    private var finished = false
+    private var waiters: [UUID: CheckedContinuation<Void, Never>] = [:]
+    private var cancelledWaiters: Set<UUID> = []
+
+    func finish() {
+        let resuming = lock.withLock { () -> [CheckedContinuation<Void, Never>] in
+            finished = true
+            let continuations = Array(waiters.values)
+            waiters.removeAll()
+            cancelledWaiters.removeAll()
+            return continuations
+        }
+        for continuation in resuming {
+            continuation.resume()
+        }
+    }
+
+    func wait() async {
+        let id = UUID()
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                let resumeNow = lock.withLock {
+                    if finished || cancelledWaiters.remove(id) != nil {
+                        return true
+                    }
+                    waiters[id] = continuation
+                    return false
+                }
+                if resumeNow {
+                    continuation.resume()
+                }
+            }
+        } onCancel: {
+            let continuation = lock.withLock { () -> CheckedContinuation<Void, Never>? in
+                if let existing = waiters.removeValue(forKey: id) {
+                    return existing
+                }
+                if !finished {
+                    cancelledWaiters.insert(id)
+                }
+                return nil
+            }
+            continuation?.resume()
+        }
+    }
+}
+
 extension DownloadsStore {
     static func savedCopyOrder(_ lhs: OfflineCopy, _ rhs: OfflineCopy) -> Bool {
         if lhs.item.createdAt == rhs.item.createdAt {
@@ -230,10 +283,14 @@ extension DownloadsStore {
     /// generation-scoped probes. With an explicit download id only that exact
     /// copy is checked; without one, copies are checked newest first and stop
     /// at the first playable rendition. Cancellation and copy-set changes stop
-    /// further probes without publishing stale results.
+    /// further probes without publishing stale results. Refresh-driven callers
+    /// pass `retryingTransientFailure: true` to retry a previous `.failed`
+    /// transient probe once while permanent `.unsupported` copies stay
+    /// terminal; default callers keep the explicit retry contract.
     public func validatePlaybackIfNeeded(
         for itemID: String,
-        downloadID: String? = nil
+        downloadID: String? = nil,
+        retryingTransientFailure: Bool = false
     ) async {
         guard !isInvalidated, !Task.isCancelled else { return }
         if let downloadID {
@@ -241,13 +298,17 @@ extension DownloadsStore {
                   copy.item.mediaItemId == itemID
             else { return }
             let generation = copy.generation
-            if currentPlaybackValidationState(
+            let current = currentPlaybackValidationState(
                 downloadID: downloadID,
                 generation: generation
-            ) == .playable {
+            )
+            if current == .playable {
                 return
             }
-            await validatePlayback(for: copy.item, force: false)
+            await validatePlayback(
+                for: copy.item,
+                force: retryingTransientFailure && current == .failed
+            )
             guard !isInvalidated, !Task.isCancelled,
                   let current = copies[downloadID],
                   current.generation == generation,
@@ -268,13 +329,17 @@ extension DownloadsStore {
                   current.generation == entry.generation,
                   current.item.mediaItemId == itemID
             else { return }
-            if currentPlaybackValidationState(
+            let state = currentPlaybackValidationState(
                 downloadID: current.item.id,
                 generation: current.generation
-            ) == .playable {
+            )
+            if state == .playable {
                 return
             }
-            await validatePlayback(for: current.item, force: false)
+            await validatePlayback(
+                for: current.item,
+                force: retryingTransientFailure && state == .failed
+            )
             guard !isInvalidated, !Task.isCancelled,
                   localCopyToken(for: itemID) == token
             else { return }
@@ -302,20 +367,24 @@ extension DownloadsStore {
             if existing.snapshot.generation == snapshot.generation,
                existing.snapshot.itemID == snapshot.itemID,
                existing.snapshot.url == snapshot.url {
-                await existing.completion.value
+                await existing.completionSignal.wait()
                 return
             }
             existing.task.cancel()
+            existing.completionSignal.finish()
             playbackProbes[download.id] = nil
         }
         let current = currentPlaybackValidationState(
             downloadID: download.id,
             generation: copy.generation
         )
+        // Permanent outcomes and cached transient failures are skipped unless
+        // the caller explicitly forces a retry.
         if !force, current == .playable || current == .unsupported || current == .failed {
             return
         }
         let attemptID = UUID()
+        let signal = PlaybackProbeCompletionSignal()
         publishPlayback(.checking, for: snapshot)
         let probe = playbackProbe
         let url = snapshot.url
@@ -323,7 +392,7 @@ extension DownloadsStore {
             try Task.checkCancellation()
             return try await probe(url)
         }
-        let completion = Task { @MainActor [weak self] in
+        _ = Task { @MainActor [weak self] in
             let result: Result<Bool, Error>
             do {
                 result = .success(try await task.value)
@@ -336,14 +405,15 @@ extension DownloadsStore {
                 snapshot: snapshot,
                 result: result
             )
+            signal.finish()
         }
         playbackProbes[download.id] = PlaybackProbeAttempt(
             id: attemptID,
             snapshot: snapshot,
             task: task,
-            completion: completion
+            completionSignal: signal
         )
-        await completion.value
+        await signal.wait()
     }
 
     private func currentPlaybackValidationState(
@@ -390,8 +460,18 @@ extension DownloadsStore {
         publishPlayback(state, for: snapshot)
     }
 
+    func abortPlaybackProbes() {
+        for probe in playbackProbes.values {
+            probe.task.cancel()
+            probe.completionSignal.finish()
+        }
+        playbackProbes.removeAll()
+    }
+
     func cancelPlaybackProbe(for downloadID: String) {
-        playbackProbes.removeValue(forKey: downloadID)?.task.cancel()
+        guard let probe = playbackProbes.removeValue(forKey: downloadID) else { return }
+        probe.task.cancel()
+        probe.completionSignal.finish()
     }
 
     func clearPlaybackValidation(for downloadID: String) {
@@ -406,6 +486,12 @@ extension DownloadsStore {
     ) -> OfflinePlaybackCopy? {
         guard let copy = localCopy(for: itemId, downloadID: downloadID) else { return nil }
         return makePlaybackCopy(copy)
+    }
+
+    /// Every currently published saved rendition with its validated resume
+    /// record, ordered newest copy first. Reads only in-memory state.
+    public var localPlaybackCopies: [OfflinePlaybackCopy] {
+        copies.values.sorted(by: Self.savedCopyOrder).map(makePlaybackCopy)
     }
 
     public func currentLocalCopy(matching copy: OfflinePlaybackCopy) -> OfflinePlaybackCopy? {

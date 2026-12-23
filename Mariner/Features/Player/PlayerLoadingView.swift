@@ -54,8 +54,8 @@ struct PlayerLoadingView: View {
                 .font(compact ? MarinerTypography.captionSemibold : MarinerTypography.subheadline)
                 .foregroundStyle(MarinerPalette.onMedia)
                 .multilineTextAlignment(.center)
-                .lineLimit(2)
-                .minimumScaleFactor(0.8)
+                .lineLimit(compact ? 2 : nil)
+                .minimumScaleFactor(compact ? 0.8 : 1)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(.horizontal, compact ? MarinerSpacing.sm : MarinerSpacing.lg)

@@ -464,6 +464,89 @@ struct HomeOfflineDownloadsHostedTests {
     private let size = CGSize(width: 390, height: 844)
     private let strings = AppStrings.forLocale(.en)
 
+    @Test("Restricted Home keeps one local rail while the feed stalls and after it arrives")
+    func stalledHome() async throws {
+        let gate = HomeTestBlockingGate()
+        let requests = HomeTestCounter()
+        let stub = HomeTestStubSession { request in
+            if request.url?.path == "/api/v1/home" {
+                requests.increment()
+                gate.wait()
+                return .init(json: homeTestEmptyJSON)
+            }
+            return .init(status: 404, json: "{}")
+        }
+        defer { await stub.invalidate() }
+        defer { gate.release() }
+        let fixture = try HomeTestSessionFixture(stub: stub, kind: "kid")
+        defer { fixture.tearDown() }
+        let downloads = fixture.downloads
+        let audio = try MiniPlayerTestSupport.silenceData(seconds: 0.2)
+        for id in ["one", "two"] {
+            try seedHomeStoredCopy(root: downloads.directory, itemID: id, downloadID: id, title: id, data: audio)
+        }
+        await downloads.restoreLocalCopies()
+        for copy in downloads.localPlaybackCopies {
+            try #require(await downloads.saveLocalResume(for: copy, position: 40, duration: 100))
+        }
+        let home = HomeStore()
+        let host = makeHost(fixture: fixture, home: home, navigation: .kid)
+        defer { host.tearDown() }
+        func railCount(_ view: UIView) -> Int {
+            if let scroll = view as? UIScrollView, scroll.bounds.width > 0,
+               scroll.contentSize.width > scroll.bounds.width + 20 {
+                return 1
+            }
+            return view.subviews.reduce(0) { $0 + railCount($1) }
+        }
+        try await homeTestWaitUntil {
+            guard case .loading = home.state else { return false }
+            return requests.value == 1 && railCount(host.controller.view) == 1
+        }
+        try await host.settle()
+        Attachment.record(try host.snapshot().pngData, named: "home-stalled-kid.png")
+        gate.release()
+        try await homeTestWaitUntil {
+            if case .loaded = home.state { return true }
+            return false
+        }
+        try await host.settle()
+        #expect(railCount(host.controller.view) == 1)
+    }
+
+    @Test("A local-only Home route opens the selected rendition and offers its saved position")
+    func localResumeRoute() async throws {
+        let stub = HomeTestStubSession { _ in
+            Issue.record("Local Home resume must stay offline")
+            throw URLError(.notConnectedToInternet)
+        }
+        defer { await stub.invalidate() }
+        let fixture = try HomeTestSessionFixture(stub: stub, kind: "kid")
+        defer { fixture.tearDown() }
+        let audio = try MiniPlayerTestSupport.silenceData(seconds: 100)
+        let downloads = fixture.downloads
+        for id in ["first", "selected"] {
+            try seedHomeStoredCopy(root: downloads.directory, downloadID: id, data: audio)
+        }
+        await downloads.restoreLocalCopies()
+        let copy = try #require(downloads.localPlaybackCopy(for: "local-film", downloadID: "selected"))
+        try #require(await downloads.saveLocalResume(for: copy, position: 40, duration: 100))
+        let local = HomeLocalContinueWatchingStore()
+        await local.refresh(downloads: downloads) { fixture.store.isCurrent(fixture.session.client) }
+        let entry = try #require(HomeContinueWatching.resolve(server: [], local: local.resolution).first)
+        let route = try #require(entry.homePlayRoute)
+        #expect(entry.progressFraction == 0.4)
+        let host = HostedRenderHost(
+            root: AppRouteView(route: route, client: fixture.session.client).environment(fixture.player),
+            size: size
+        )
+        defer { host.tearDown() }
+        try await homeTestWaitUntil { fixture.player.model.resumePromptPosition != nil }
+        #expect(fixture.player.request == PlayerSession.Request(itemId: "local-film", downloadID: "selected"))
+        #expect(fixture.player.model.resumePromptPosition == 40)
+        #expect(fixture.player.model.isOfflinePlayback)
+    }
+
     private func makeHost(
         fixture: HomeTestSessionFixture,
         home: HomeStore,

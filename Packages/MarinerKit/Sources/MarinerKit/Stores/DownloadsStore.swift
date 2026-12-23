@@ -18,9 +18,9 @@ public final class DownloadsStore {
     public private(set) var isStartingDownload = false
     public private(set) var localFiles: [String: URL] = [:]
     public private(set) var localCopiesSnapshot = OfflineLocalCopiesSnapshot.empty
-    /// Device-side save state keyed by download id. Active transfers update
-    /// coalesced byte progress here; failed and cancelled saves stay visible
-    /// for an explicit retry without changing the server row.
+    /// Advances when a saved local resume changes without copy membership changes.
+    public private(set) var localResumeRevision: UInt64 = 0
+    /// Device-side save state keyed by download id; failed/cancelled saves retry.
     public private(set) var localTransfers: [String: DownloadLocalTransfer] = [:]
     public private(set) var isInvalidated = false
     public let directory: URL
@@ -37,7 +37,7 @@ public final class DownloadsStore {
         let id: UUID
         let snapshot: OfflinePlaybackCopy
         let task: Task<Bool, Error>
-        let completion: Task<Void, Never>
+        let completionSignal: PlaybackProbeCompletionSignal
     }
 
     private let transfer: Transfer
@@ -176,8 +176,7 @@ public final class DownloadsStore {
         transfers.removeAll()
         transferAttempts.removeAll()
         lastProgressUpdate.removeAll()
-        for probe in playbackProbes.values { probe.task.cancel() }
-        playbackProbes.removeAll()
+        abortPlaybackProbes()
         playbackValidationStates.removeAll()
         playbackValidationFences.removeAll()
         downloadingIds.removeAll()
@@ -306,6 +305,7 @@ public final class DownloadsStore {
             var updated = latest
             updated.resume = saved
             copies[copy.downloadID] = updated
+            localResumeRevision &+= 1
             return true
         } catch {
             if !(error is CancellationError), !(error is StaleOfflineCopy) {

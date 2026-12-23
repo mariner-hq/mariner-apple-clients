@@ -45,7 +45,7 @@ public final class PlaybackEngine {
     private var interrupted = false
     var didReachEnd = false
     var localPlaybackHold = false
-    @ObservationIgnored private var initialSeekInFlight = false
+    @ObservationIgnored var initialSeekInFlight = false
     @ObservationIgnored var itemId = ""
     @ObservationIgnored var pendingSeekContentSeconds: Double = 0
     @ObservationIgnored var pendingSeekThreshold: Double = 0
@@ -62,6 +62,11 @@ public final class PlaybackEngine {
     @ObservationIgnored var hlsRestartTask: Task<Void, Never>?
     @ObservationIgnored var hlsRestartReleaseTask: Task<Void, Never>?
     @ObservationIgnored var hlsRestartToken = 0
+    @ObservationIgnored var seekGeneration = 0
+    @ObservationIgnored var activeNativeSeekToken: Int?
+    @ObservationIgnored var seekLandingContentSeconds: Double?
+    @ObservationIgnored var seekPreviousContentSeconds: Double?
+    @ObservationIgnored var seekPlayerBeforeContentSeconds: Double?
 
     /// Identity of the active source plus the restart generation that owns
     /// it. Operations that suspend must revalidate this lease before mutating
@@ -189,6 +194,7 @@ public final class PlaybackEngine {
         burnSwitchGeneration += 1
         isBurnSwitchInFlight = false
         requestedBurnSubtitleTrackId = nil
+        clearSeekLandingFence()
         let release = detach(endSession: endSession)
         await release?.value
         await pendingRestart.release?.value
@@ -219,6 +225,8 @@ public final class PlaybackEngine {
     /// finish without clearing the replacement's state.
     func detach(endSession: Bool = true) -> Task<Void, Never>? {
         sourceGeneration += 1
+        seekGeneration &+= 1
+        activeNativeSeekToken = nil
         initialSeekInFlight = false
         resetAudioSelection()
         player.eventHandler = nil
@@ -242,6 +250,7 @@ public final class PlaybackEngine {
         burnSwitchGeneration += 1
         isBurnSwitchInFlight = false
         requestedBurnSubtitleTrackId = nil
+        clearSeekLandingFence()
         let final = position > 0 ? recordProgress(final: true) : nil
         let release = detach()
         let tasks: [Task<Void, Never>] = [
@@ -281,6 +290,8 @@ public final class PlaybackEngine {
         windowStart = 0
         isPlaying = false
         isBuffering = true
+        activeNativeSeekToken = nil
+        clearSeekLandingFence()
         pendingSeekContentSeconds = 0
         pendingSeekThreshold = 0
         shouldPlayWhenReady = true
@@ -352,14 +363,23 @@ public final class PlaybackEngine {
         let target = timebase.playerTime(forContentSeconds: pendingSeekContentSeconds)
         if target > pendingSeekThreshold {
             initialSeekInFlight = true
+            let before = timebase.contentTime(fromPlayerSeconds: player.currentTimeSeconds)
+            beginSeekLandingFence(
+                target: pendingSeekContentSeconds,
+                previousContent: position,
+                playerBeforeContent: before
+            )
             await player.seek(toSeconds: target)
             guard isCurrent(generation), phase.failureMessage == nil, !didReachEnd else { return }
             initialSeekInFlight = false
-            // A newer room snapshot may have arrived while AVPlayer sought.
-            let latest = timebase.playerTime(forContentSeconds: pendingSeekContentSeconds)
+            // A newer room snapshot or seek may have arrived while AVPlayer sought.
+            let latestContent = pendingSeekContentSeconds
+            let latest = timebase.playerTime(forContentSeconds: latestContent)
             if abs(latest - target) > pendingSeekThreshold {
                 player.seekNow(toSeconds: latest)
             }
+            position = clampedPosition(latestContent)
+            updateSeekLandingTarget(position)
         }
         pendingSeekContentSeconds = 0
         if shouldPlayWhenReady && !interrupted {
@@ -403,9 +423,20 @@ public final class PlaybackEngine {
     }
 
     private func timeDidMove(to playerSeconds: Double) async {
-        guard !tornDown, !initialSeekInFlight, pendingSeekContentSeconds == 0,
-              playerSeconds.isFinite else { return }
-        position = timebase.contentTime(fromPlayerSeconds: playerSeconds)
+        guard !tornDown, !initialSeekInFlight, activeNativeSeekToken == nil,
+              pendingSeekContentSeconds == 0, playerSeconds.isFinite else { return }
+        let contentSeconds = timebase.contentTime(fromPlayerSeconds: playerSeconds)
+        if let landing = seekLandingContentSeconds {
+            let tolerance = seekLandingTolerance
+            let nearTarget = abs(contentSeconds - landing) <= tolerance
+            let staleAnchors = [seekPreviousContentSeconds, seekPlayerBeforeContentSeconds]
+                .compactMap { $0 }
+            if !nearTarget, staleAnchors.contains(where: { abs(contentSeconds - $0) <= tolerance }) {
+                return
+            }
+            clearSeekLandingFence()
+        }
+        position = contentSeconds
         if isBuffering { isBuffering = false }
         transition(.itemReady)
         onPresentationChanged?()
@@ -425,6 +456,9 @@ public final class PlaybackEngine {
         shouldPlayWhenReady = false
         isPlaying = false
         isBuffering = false
+        seekGeneration &+= 1
+        activeNativeSeekToken = nil
+        clearSeekLandingFence()
         if duration > 0 {
             position = duration
         }
@@ -468,6 +502,7 @@ public final class PlaybackEngine {
             }
             player.seekNow(toSeconds: 0)
             position = 0
+            beginSeekLandingFence(target: 0, previousContent: nil, playerBeforeContent: nil)
             onPresentationChanged?()
         }
         player.play()
@@ -601,42 +636,6 @@ public final class PlaybackEngine {
         onPresentationChanged?()
     }
 
-    public func seekPlayer(toPlayerSeconds seconds: Double) async {
-        guard !tornDown, !Task.isCancelled, player.hasItem, seconds.isFinite else { return }
-        await player.seek(toSeconds: clampedPlayerSeconds(seconds))
-    }
-
-    public func seek(toContentSeconds target: Double) async {
-        guard target.isFinite, player.hasItem, !tornDown, !Task.isCancelled else { return }
-        didReachEnd = false
-        let clamped = max(0, min(duration > 0 ? duration : target, target))
-        if initialSeekInFlight {
-            pendingSeekContentSeconds = clamped
-            position = clamped
-            onPresentationChanged?()
-            return
-        }
-        position = clamped
-        onPresentationChanged?()
-        switch source?.kind {
-        case .direct, .offline:
-            await player.seek(toSeconds: clamped)
-        case .hls:
-            if clamped < windowStart - 0.25 {
-                await restartHls(at: clamped)
-            } else {
-                let mediaTarget = PlaybackTimebase(windowStart: windowStart)
-                    .playerTime(forContentSeconds: clamped)
-                await player.seek(toSeconds: mediaTarget)
-            }
-        case .party:
-            let mediaTarget = timebase.playerTime(forContentSeconds: clamped)
-            await player.seek(toSeconds: mediaTarget)
-        case nil:
-            break
-        }
-    }
-
     // MARK: - Failure and auth
 
     public func fail(_ error: Error) {
@@ -675,6 +674,7 @@ public final class PlaybackEngine {
         burnSwitchGeneration += 1
         isBurnSwitchInFlight = false
         requestedBurnSubtitleTrackId = nil
+        clearSeekLandingFence()
         _ = detach()
         shouldPlayWhenReady = false
         transition(.end)
@@ -717,12 +717,6 @@ public final class PlaybackEngine {
 
     func clampedPosition(_ target: Double) -> Double {
         timebase.clampedContentSeconds(target)
-    }
-
-    func clampedPlayerSeconds(_ target: Double) -> Double {
-        let nonnegative = max(0, target.isFinite ? target : 0)
-        guard duration > 0 else { return nonnegative }
-        return min(nonnegative, max(0, duration - windowStart))
     }
 
     func transition(_ event: PlaybackPhaseEvent) {

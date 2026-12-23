@@ -29,11 +29,12 @@ struct PlayerView: View {
             MarinerPalette.surfaceContainerLowest
                 .ignoresSafeArea()
             PlayerSurfaceView(player: model.avPlayer) { layer in
+                model.observeDisplay(layer)
                 pip.attach(layer: layer)
             }
             .ignoresSafeArea()
 
-            switch model.phase {
+            switch model.presentationPhase {
             case .idle, .loading:
                 if let resumePosition = model.resumePromptPosition {
                     playbackPanel {
@@ -48,33 +49,29 @@ struct PlayerView: View {
                 playbackPanel { unavailableOverlay(message: message) }
             case .ready:
                 subtitleOverlay
-                if model.isBuffering && !model.hasStartedPlayback {
+                PlayerControlsView(
+                    model: model,
+                    client: client,
+                    onMinimize: onMinimize,
+                    onClose: close,
+                    showsSettings: $showsSettings,
+                    showsVolumePopover: $showsVolumePopover,
+                    onTogglePiP: pip.isSupported ? { pip.toggle() } : nil,
+                    isPiPActive: pip.isActive,
+                    onChromeHeightsChange: { top, bottom in
+                        if abs(topChromeHeight - top) > 0.5 {
+                            topChromeHeight = top
+                        }
+                        if abs(bottomChromeHeight - bottom) > 0.5 {
+                            bottomChromeHeight = bottom
+                        }
+                    },
+                    interactionSignal: interactionSignal
+                )
+                if model.isBuffering {
                     bufferingOverlay
-                } else {
-                    PlayerControlsView(
-                        model: model,
-                        client: client,
-                        onMinimize: onMinimize,
-                        onClose: close,
-                        showsSettings: $showsSettings,
-                        showsVolumePopover: $showsVolumePopover,
-                        onTogglePiP: pip.isSupported ? { pip.toggle() } : nil,
-                        isPiPActive: pip.isActive,
-                        onChromeHeightsChange: { top, bottom in
-                            if abs(topChromeHeight - top) > 0.5 {
-                                topChromeHeight = top
-                            }
-                            if abs(bottomChromeHeight - bottom) > 0.5 {
-                                bottomChromeHeight = bottom
-                            }
-                        },
-                        interactionSignal: interactionSignal
-                    )
-                    if model.isBuffering {
-                        bufferingOverlay
-                    }
-                    nextUpOverlay
                 }
+                nextUpOverlay
             }
         }
         .marinerPlayerFullScreenChrome()
@@ -163,17 +160,33 @@ struct PlayerView: View {
 
     private var loadingPanel: some View {
         MarinerStateScrollView(isStandaloneState: true) {
-            VStack(spacing: MarinerSpacing.md) {
-                PlayerLoadingView(
-                    label: model.plan == nil ? strings.player.preparing : strings.player.starting,
-                    accessibilityLabel: strings.player.preparingAccessibility
-                )
-                panelActions
-            }
-            .multilineTextAlignment(.center)
-            .padding(layout.density.detailSpacing)
-            .frame(maxWidth: 380)
+            PlayerLoadingView(
+                label: strings.player.preparing,
+                accessibilityLabel: strings.player.preparingAccessibility
+            )
+            .padding(.horizontal, layout.density.screenMargin)
         }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            HStack(spacing: MarinerSpacing.sm) {
+                loadingAction("xmark", label: strings.player.closePlayer, action: close)
+                    .keyboardShortcut(.cancelAction)
+                loadingAction("chevron.down", label: strings.player.minimizePlayer, action: onMinimize)
+                Spacer()
+            }
+            .padding(.horizontal, layout.density.screenMargin - 4)
+            .padding(.vertical, MarinerSpacing.sm)
+        }
+        .background(MarinerPalette.surfaceContainerLowest.ignoresSafeArea())
+    }
+
+    private func loadingAction(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            PlayerSymbolView(systemName: symbol, size: MarinerSpacing.md)
+                .foregroundStyle(MarinerPalette.textFoam)
+                .frame(width: 44, height: 44)
+                .background(Circle().fill(MarinerPalette.surfaceContainerHigh))
+        }
+        .accessibilityLabel(label)
     }
 
     private func resumePromptOverlay(position: Double) -> some View {

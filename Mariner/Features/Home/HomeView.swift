@@ -32,6 +32,14 @@ private struct HomeOfflineDownloadsTrigger: Equatable {
     let requested: Bool
 }
 
+private struct HomeLocalContinueWatchingTrigger: Equatable {
+    let namespace: UUID
+    let snapshotGeneration: UInt64
+    let resumeRevision: UInt64
+    let currentViewer: Bool
+    let requested: Bool
+}
+
 struct HomeView: View {
     @MarinerStrings private var strings
     let store: HomeStore
@@ -47,6 +55,7 @@ struct HomeView: View {
     @State private var isVisible = false
     @State private var partyDestination: HomePartyDestination?
     @State private var offlineDownloads = OfflinePlaybackAvailability()
+    @State private var localContinueWatching = HomeLocalContinueWatchingStore()
     @AppStorage("mariner.selectedTab") private var selectedTab = 0
 
     private var partyRefreshEligible: Bool {
@@ -95,6 +104,18 @@ struct HomeView: View {
         )
     }
 
+    private var localContinueWatchingTrigger: HomeLocalContinueWatchingTrigger {
+        let snapshot = downloads?.localCopiesSnapshot ?? .empty
+        let currentViewer = isCurrentViewer
+        return HomeLocalContinueWatchingTrigger(
+            namespace: client.cacheNamespace,
+            snapshotGeneration: snapshot.generation,
+            resumeRevision: downloads?.localResumeRevision ?? 0,
+            currentViewer: currentViewer,
+            requested: isVisible && scenePhase == .active && currentViewer
+        )
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -125,6 +146,15 @@ struct HomeView: View {
                     return
                 }
                 await offlineDownloads.refresh(downloads: downloads) {
+                    isCurrentViewer
+                }
+            }
+            .task(id: localContinueWatchingTrigger) {
+                guard localContinueWatchingTrigger.requested, let downloads else {
+                    localContinueWatching.reset()
+                    return
+                }
+                await localContinueWatching.refresh(downloads: downloads) {
                     isCurrentViewer
                 }
             }
@@ -159,29 +189,19 @@ struct HomeView: View {
     private var content: some View {
         switch store.state {
         case .idle, .loading:
-            HomeLoadingView()
-        case let .failed(message):
-            VStack(spacing: MarinerSpacing.sm) {
-                MarinerMessageView(
-                    title: strings.home.couldNotLoad,
-                    message: message,
-                    actionTitle: strings.common.tryAgain,
-                    action: {
-                        Task { await store.refresh(client: client) }
-                    }
-                )
-                if showsDownloadsRoute {
-                    NavigationLink(value: AppRoute.downloads) {
-                        Label(strings.downloads.title, systemImage: "arrow.down.circle")
-                            .frame(minHeight: 44)
-                    }
-                    .buttonStyle(SecondaryButtonStyle())
-                    .accessibilityLabel(strings.downloads.title)
-                    .accessibilityIdentifier("home.downloads.route")
-                    .padding(.bottom, 32)
+            let entries = resolvedContinueWatching(server: [])
+            if entries.isEmpty {
+                HomeLoadingView()
+            } else {
+                VStack(spacing: layout.density.sectionSpacing) {
+                    HomeContinueWatchingRail(entries: entries, client: client)
+                    ProgressView(strings.home.loadingAccessibility)
+                        .tint(MarinerPalette.accent)
                 }
+                .padding(.top, layout.density.screenMargin)
             }
-            .padding(.top, 48)
+        case let .failed(message):
+            failedContent(message)
         case let .loaded(feed):
             VStack(alignment: .leading, spacing: layout.density.sectionSpacing) {
                 if let refreshError = store.refreshError {
@@ -192,6 +212,7 @@ struct HomeView: View {
                 }
                 HomeFeedView(
                     feed: feed,
+                    continueWatching: resolvedContinueWatching(server: feed.videoFeed.continueWatching),
                     client: client,
                     displayName: displayName,
                     discovery: partyDiscovery,
@@ -200,6 +221,47 @@ struct HomeView: View {
                 )
             }
         }
+    }
+
+    @ViewBuilder
+    private func failedContent(_ message: String) -> some View {
+        let entries = resolvedContinueWatching(server: [])
+        VStack(spacing: MarinerSpacing.sm) {
+            MarinerMessageView(
+                title: strings.home.couldNotLoad,
+                message: message,
+                actionTitle: strings.common.tryAgain,
+                action: {
+                    Task { await store.refresh(client: client) }
+                }
+            )
+            if showsDownloadsRoute {
+                NavigationLink(value: AppRoute.downloads) {
+                    Label(strings.downloads.title, systemImage: "arrow.down.circle")
+                        .frame(minHeight: 44)
+                }
+                .buttonStyle(SecondaryButtonStyle())
+                .accessibilityLabel(strings.downloads.title)
+                .accessibilityIdentifier("home.downloads.route")
+                .padding(.bottom, 32)
+            }
+            if !entries.isEmpty {
+                HomeContinueWatchingRail(entries: entries, client: client)
+                    .padding(.top, MarinerSpacing.sm)
+            }
+        }
+        .padding(.top, 48)
+    }
+
+    private func resolvedContinueWatching(
+        server items: [MediaItem]
+    ) -> [HomeContinueWatchingEntry] {
+        guard isCurrentViewer else { return [] }
+        let events = items.map { HomeServerContinueWatchingEvent(item: $0) }
+        return HomeContinueWatching.resolve(
+            server: events,
+            local: localContinueWatching.resolution
+        )
     }
 }
 
@@ -262,6 +324,7 @@ private struct HomeLoadingView: View {
 private struct HomeFeedView: View {
     @MarinerStrings private var strings
     let feed: HomeResponse
+    let continueWatching: [HomeContinueWatchingEntry]
     let client: MarinerClient
     let displayName: String
     let discovery: PartyDiscoveryStore
@@ -281,7 +344,7 @@ private struct HomeFeedView: View {
         let feed = feed.videoFeed
         let selection = feed.spotlight(at: Date())
         let lead = layout.hero.showsSpotlight && feed.hasLibraries && feed.hasItems
-            ? spotlight(selection)
+            ? spotlight(selection, continueWatching: continueWatching)
             : nil
         let together = HomeTogether.spotlight(
             selection: selection,
@@ -291,7 +354,7 @@ private struct HomeFeedView: View {
             fullNavigation: navigation == .full
         )
         let showsTogether = together != .hidden
-        let emptyState = feed.viewerEmptyState
+        let emptyState = continueWatching.isEmpty ? feed.viewerEmptyState : nil
         let cinematic = lead != nil && layout.hero == .cinema && layout.chrome.showsBackdropArtwork
         VStack(alignment: .leading, spacing: layout.density.sectionSpacing) {
             if !cinematic {
@@ -304,6 +367,7 @@ private struct HomeFeedView: View {
                     overview: lead.overview, artPath: lead.artPath,
                     progress: lead.progress, client: client,
                     destination: lead.route, playableID: lead.playableID,
+                    playRoute: lead.playRoute,
                     playTitle: lead.playTitle, duration: lead.duration
                 )
                 .overlay(alignment: .top) {
@@ -322,7 +386,7 @@ private struct HomeFeedView: View {
                     message: emptyState.message(in: strings)
                 )
             } else {
-                rows(feed, selection)
+                rows(feed, continueWatching: continueWatching, selection)
             }
         }
     }
@@ -393,26 +457,27 @@ private struct HomeFeedView: View {
         return MediaFormatting.metadataLine(fields, locale: locale).trimmedNonEmpty
     }
 
-    private func resumeSubtitle(_ item: MediaItem) -> String? {
-        let minutesLeft = item.remainingMinutesRoundedUp.flatMap { strings.homeMinutesLeft(minutes: $0) }
-        let parts = [metadata(item), minutesLeft].compactMap { $0?.trimmedNonEmpty }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
-    }
-
-    private func spotlight(_ selection: HomeSpotlight) -> SpotlightData? {
+    private func spotlight(
+        _ selection: HomeSpotlight,
+        continueWatching: [HomeContinueWatchingEntry]
+    ) -> SpotlightData? {
         switch selection {
         case let .resume(item):
+            let entry = continueWatching.first { $0.id == item.id }
+                ?? HomeContinueWatchingEntry(serverItem: item)
             return SpotlightData(
                 label: strings.home.continueWatching,
                 title: item.displayTitle,
-                subtitle: resumeSubtitle(item),
+                subtitle: HomeContinueWatchingCopy.subtitle(
+                    for: entry, strings: strings, locale: locale, showsRating: showsRating
+                ),
                 overview: item.overview,
                 artPath: item.backdropUrl ?? item.posterUrl,
-                progress: item.progressFraction,
+                progress: entry.progressFraction,
                 route: AppRoute(item: item),
-                playableID: item.missingSince == nil && item.albumId == nil ? item.id : nil,
+                playRoute: entry.homePlayRoute,
                 playTitle: strings.home.resume,
-                duration: item.durationSeconds
+                duration: entry.durationSeconds
             )
         case let .next(item):
             return SpotlightData(
@@ -461,11 +526,6 @@ private struct HomeFeedView: View {
         }
     }
 
-    private func promotedResumeID(_ selection: HomeSpotlight) -> String? {
-        guard layout.hero.showsSpotlight, case let .resume(item) = selection else { return nil }
-        return item.id
-    }
-
     private func promotedNextID(_ selection: HomeSpotlight) -> String? {
         guard layout.hero.showsSpotlight, case let .next(item) = selection else { return nil }
         return item.id
@@ -477,13 +537,13 @@ private struct HomeFeedView: View {
     }
 
     @ViewBuilder
-    private func rows(_ feed: HomeResponse, _ selection: HomeSpotlight) -> some View {
-        let resumeID = promotedResumeID(selection)
-        let continueWatching = feed.continueWatching.filter { $0.id != resumeID }
+    private func rows(
+        _ feed: HomeResponse,
+        continueWatching: [HomeContinueWatchingEntry],
+        _ selection: HomeSpotlight
+    ) -> some View {
         if !continueWatching.isEmpty {
-            MediaRowView(title: strings.home.continueWatching, items: continueWatching) { item in
-                HomeWideCard(item: item, client: client)
-            }
+            HomeContinueWatchingRail(entries: continueWatching, client: client)
         }
 
         let nextID = promotedNextID(selection)
@@ -536,50 +596,6 @@ private struct HomeFeedView: View {
     }
 }
 
-/// Pure featured rail heading rule matching the WebUI: once a featured entry
-/// is promoted to the spotlight, the remaining rail reads "More to discover".
-enum HomeRailCopy {
-    static func featuredTitle(hasPromotedFeatured: Bool, strings: AppStrings) -> String {
-        hasPromotedFeatured ? strings.home.moreToDiscover : strings.home.featured
-    }
-}
-
-/// Wide Home rail card with separate accessible detail and Play actions,
-/// mirroring the WebUI hover Play affordance on touch screens.
-struct HomeWideCard: View {
-    @MarinerStrings private var strings
-    let item: MediaItem
-    let client: MarinerClient
-
-    private var isPlayable: Bool {
-        ItemActionEligibility(item: item).canPlay
-    }
-
-    var body: some View {
-        ZStack(alignment: .topTrailing) {
-            ArtworkLink(value: AppRoute(item: item)) {
-                WideCardView(item: item, client: client)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(strings.openDetails(item.displayTitle))
-            if isPlayable {
-                NavigationLink(value: AppRoute.player(item.id)) {
-                    Image(systemName: "play.fill")
-                        .font(MarinerTypography.iconBody)
-                        .foregroundStyle(MarinerPalette.onPrimary)
-                        .frame(width: 44, height: 44)
-                        .background(Circle().fill(MarinerPalette.accent))
-                        .contentShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .padding(MarinerSpacing.sm)
-                .accessibilityLabel(strings.playNamed(item.displayTitle))
-            }
-        }
-        .frame(width: 212, alignment: .leading)
-    }
-}
-
 private struct SpotlightData {
     let label: String
     let title: String
@@ -588,9 +604,10 @@ private struct SpotlightData {
     let artPath: String?
     let progress: Double?
     let route: AppRoute
-    var playableID: String?
-    var playTitle: String?
-    var duration: Double?
+    var playableID: String? = nil
+    var playRoute: AppRoute? = nil
+    var playTitle: String? = nil
+    var duration: Double? = nil
 }
 
 private struct HomePartyDestination: Identifiable {

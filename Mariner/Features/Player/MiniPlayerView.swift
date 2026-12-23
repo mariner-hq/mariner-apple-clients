@@ -19,7 +19,7 @@ struct MiniPlayerView: View {
     private var presentation: MiniPlayerPresentation {
         MiniPlayerPresentation(
             item: model.item,
-            phase: model.phase,
+            phase: model.presentationPhase,
             position: model.position,
             duration: model.duration,
             isPlaying: model.isPlaying,

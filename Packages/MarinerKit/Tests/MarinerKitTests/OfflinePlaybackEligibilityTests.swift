@@ -29,6 +29,10 @@ private struct EligibilityTestRecord: Codable {
     let bytes: Int
 }
 
+private enum EligibilityProbeError: Error {
+    case transient
+}
+
 @discardableResult
 private func seedEligibilityCopy(
     root: URL,
@@ -503,6 +507,81 @@ struct OfflinePlaybackEligibilityTests {
         await newStore.validatePlaybackIfNeeded(for: "movie")
         #expect(newStore.playableLocalDownloadID(for: "movie") == "d1")
         #expect(oldStore.playableLocalCopy(for: "movie") == nil)
+    }
+
+    @Test("transient failures retry on later validation while permanent unsupported stays terminal")
+    func transientRetryAndTerminalUnsupported() async throws {
+        let root = eligibilityTemporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        try seedEligibilityCopy(root: root, downloadID: "d-retry", createdAt: 100)
+        let retryCalls = EligibilityTestCounter()
+        let retryStore = DownloadsStore(
+            directory: root,
+            userID: "u1",
+            automaticallySavesReadyCopies: false,
+            playbackProbe: { _ in
+                if retryCalls.increment() == 1 {
+                    throw EligibilityProbeError.transient
+                }
+                return true
+            }
+        )
+        defer { retryStore.invalidate() }
+        await retryStore.restoreLocalCopies()
+        await retryStore.validatePlaybackIfNeeded(for: "movie", downloadID: "d-retry")
+        let retryItem = try #require(retryStore.items.first { $0.id == "d-retry" })
+        #expect(retryStore.playbackValidationState(for: retryItem) == .failed)
+        #expect(retryCalls.count == 1)
+
+        await retryStore.validatePlaybackIfNeeded(for: "movie", downloadID: "d-retry")
+        #expect(retryStore.playbackValidationState(for: retryItem) == .failed)
+        #expect(retryCalls.count == 1)
+
+        await retryStore.validatePlaybackIfNeeded(
+            for: "movie",
+            downloadID: "d-retry",
+            retryingTransientFailure: true
+        )
+        #expect(retryStore.playbackValidationState(for: retryItem) == .playable)
+        #expect(retryStore.playableLocalDownloadID(for: "movie", downloadID: "d-retry") == "d-retry")
+        #expect(retryCalls.count == 2)
+
+        await retryStore.validatePlaybackIfNeeded(
+            for: "movie",
+            downloadID: "d-retry",
+            retryingTransientFailure: true
+        )
+        #expect(retryCalls.count == 2)
+
+        let unsupportedRoot = eligibilityTemporaryRoot()
+        defer { try? FileManager.default.removeItem(at: unsupportedRoot) }
+        try seedEligibilityCopy(root: unsupportedRoot, downloadID: "d-unsupported", createdAt: 100)
+        let unsupportedCalls = EligibilityTestCounter()
+        let unsupportedStore = DownloadsStore(
+            directory: unsupportedRoot,
+            userID: "u1",
+            automaticallySavesReadyCopies: false,
+            playbackProbe: { _ in
+                _ = unsupportedCalls.increment()
+                return false
+            }
+        )
+        defer { unsupportedStore.invalidate() }
+        await unsupportedStore.restoreLocalCopies()
+        await unsupportedStore.validatePlaybackIfNeeded(
+            for: "movie",
+            downloadID: "d-unsupported"
+        )
+        let unsupportedItem = try #require(unsupportedStore.items.first { $0.id == "d-unsupported" })
+        #expect(unsupportedStore.playbackValidationState(for: unsupportedItem) == .unsupported)
+        #expect(unsupportedCalls.count == 1)
+        await unsupportedStore.validatePlaybackIfNeeded(
+            for: "movie",
+            downloadID: "d-unsupported",
+            retryingTransientFailure: true
+        )
+        #expect(unsupportedStore.playbackValidationState(for: unsupportedItem) == .unsupported)
+        #expect(unsupportedCalls.count == 1)
     }
 
     @Test("current playable copy lookup is generation fenced and rejects unsupported copies")

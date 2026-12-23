@@ -197,6 +197,35 @@ struct AVPlaybackPlayerTests {
         #expect(player.avPlayer.rate == 0)
     }
 
+    @Test("Installed local media reports seekable ranges and seek completion")
+    func seekableRangeAndCompletion() async throws {
+        defer { try? FileManager.default.removeItem(at: url) }
+        try writeSilence()
+        let player = AVPlaybackPlayer()
+        defer { player.clearItem() }
+        #expect(!player.isPlayerTimeSeekable(1))
+        #expect(await player.seekAndReportCompletion(toSeconds: -1) == false)
+        #expect(await player.seekAndReportCompletion(toSeconds: .nan) == false)
+
+        let (stream, output) = events()
+        defer { output.finish() }
+        player.eventHandler = { output.yield($0) }
+        player.install(url: url, headers: [:])
+        try #require(await stream.first { @Sendable event in
+            if case .itemStatus(let status, _) = event { return status == .readyToPlay }
+            return false
+        } != nil)
+        #expect(player.isPlayerTimeSeekable(1))
+        #expect(player.isPlayerTimeSeekable(3.9))
+        #expect(!player.isPlayerTimeSeekable(-0.1))
+        #expect(!player.isPlayerTimeSeekable(.nan))
+        #expect(await player.seekAndReportCompletion(toSeconds: 1))
+        #expect(abs(player.currentTimeSeconds - 1) < 0.05)
+
+        player.clearItem()
+        #expect(!player.isPlayerTimeSeekable(1))
+    }
+
     @Test("Playback rate applies to AVPlayer and survives pause, seek and resume")
     func playbackRate() async throws {
         defer { try? FileManager.default.removeItem(at: url) }

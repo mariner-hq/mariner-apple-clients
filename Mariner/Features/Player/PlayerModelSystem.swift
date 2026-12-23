@@ -6,8 +6,8 @@ extension PlayerModel {
         systemIntegration?.start(
             player: avPlayer,
             engine: engine,
-            onPlay: { [weak self] in self?.engine.play() },
-            onPause: { [weak self] in self?.engine.pause() },
+            onPlay: { [weak self] in self?.setPlaying(true) },
+            onPause: { [weak self] in self?.setPlaying(false) },
             onToggle: { [weak self] in self?.togglePlayback() },
             onSeek: { [weak self] target in await self?.seek(to: target) }
         )

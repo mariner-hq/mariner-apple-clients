@@ -88,15 +88,44 @@ struct MacHomeCardArtwork: View {
     }
 }
 
+struct MacHomeContinueWatchingRow: View {
+    @MarinerStrings private var strings
+    let cards: [MacHomeWideCardData]
+    let client: MarinerClient
+    let metrics: MacHomeLayoutMetrics
+    let onOpen: (MacMediaTarget) -> Void
+
+    var body: some View {
+        if !cards.isEmpty {
+            MacHomeRow(
+                title: strings.home.continueWatching,
+                items: cards,
+                metrics: metrics
+            ) { data in
+                MacHomeWideCard(
+                    data: data,
+                    client: client,
+                    metrics: metrics,
+                    onOpen: onOpen,
+                    isContinueWatching: true
+                )
+            }
+        }
+    }
+}
+
 struct MacHomeWideCard: View {
     @MarinerStrings private var strings
     let data: MacHomeWideCardData
     let client: MarinerClient
     let metrics: MacHomeLayoutMetrics
     let onOpen: (MacMediaTarget) -> Void
+    var isContinueWatching = false
     @Environment(\.marinerLayout) private var layout
     @Environment(\.locale) private var locale
     @Environment(\.macPlay) private var macPlay
+    @Environment(\.macPlayOnline) private var macPlayOnline
+    @Environment(\.macPlayOffline) private var macPlayOffline
 
     private var artHeight: CGFloat {
         metrics.wideCardWidth * 9.0 / 16.0
@@ -107,9 +136,22 @@ struct MacHomeWideCard: View {
     }
 
     private var accessibilityLabel: String {
-        [data.title, data.subtitle?.trimmedNonEmpty]
+        if isContinueWatching {
+            return data.opensDetails ? strings.openDetails(data.title) : playLabel
+        }
+        return [data.title, data.subtitle?.trimmedNonEmpty]
             .compactMap { $0 }
             .joined(separator: ", ")
+    }
+
+    private var playLabel: String {
+        isContinueWatching && data.progress != nil
+            ? MacHomeFormatting.playAccessibilityLabel(kind: .resume, title: data.title, strings: strings)
+            : strings.playNamed(data.title)
+    }
+
+    private var playIdentifier: String {
+        isContinueWatching ? "home.continueWatching.play.\(data.id)" : "home.upNext.play.\(data.id)"
     }
 
     private var progressValue: String? {
@@ -121,7 +163,13 @@ struct MacHomeWideCard: View {
             MacHomeFocusableButton(
                 accessibilityLabel: accessibilityLabel,
                 cornerRadius: MarinerRadius.medium,
-                action: { onOpen(data.target) }
+                action: {
+                    if data.opensDetails {
+                        onOpen(data.target)
+                    } else if let downloadID = data.localDownloadID {
+                        macPlayOffline?(data.id, downloadID)
+                    }
+                }
             ) {
                 VStack(alignment: .leading, spacing: layout.density.textSpacing) {
                     MacHomeCardArtwork(client: client, path: data.artPath)
@@ -157,24 +205,59 @@ struct MacHomeWideCard: View {
                 }
                 .frame(width: metrics.wideCardWidth, alignment: .leading)
             }
-            .macAccessibilityValue(progressValue)
-            if let item = data.playableItem, let macPlay {
-                MacHomeFocusableButton(
-                    accessibilityLabel: strings.playNamed(item.displayTitle),
-                    cornerRadius: playDiameter / 2,
-                    action: { macPlay(item) }
-                ) {
-                    Image(systemName: "play.fill")
-                        .font(MarinerTypography.iconBody)
-                        .foregroundStyle(MarinerPalette.onPrimary)
-                        .frame(width: playDiameter, height: playDiameter)
-                        .background(MarinerPalette.accent, in: Circle())
-                        .contentShape(Circle())
+            .macAccessibilityValue(data.opensDetails ? progressValue : playbackValue)
+            .disabled(!data.opensDetails && macPlayOffline == nil)
+            .accessibilityIdentifier(data.opensDetails ? "home.details.\(data.id)" : playIdentifier)
+            if !data.opensDetails {
+                if macPlayOffline != nil {
+                    playIcon
+                        .padding(MarinerSpacing.sm)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
                 }
-                .padding(MarinerSpacing.sm)
-                .help(strings.playNamed(item.displayTitle))
+            } else if let downloadID = data.localDownloadID, let macPlayOffline {
+                playButton {
+                    macPlayOffline(data.id, downloadID)
+                }
+            } else if let item = data.serverPlayableItem {
+                let action: MacPlayAction? = data.requiresServerPlayback
+                    ? macPlayOnline
+                    : (macPlay ?? macPlayOnline)
+                if let action {
+                    playButton {
+                        action(item)
+                    }
+                }
             }
         }
+    }
+
+    private var playbackValue: String? {
+        guard isContinueWatching else { return nil }
+        return [progressValue, data.subtitle].compactMap { $0 }.joined(separator: ", ").trimmedNonEmpty
+    }
+
+    private var playIcon: some View {
+        Image(systemName: "play.fill")
+            .font(MarinerTypography.iconBody)
+            .foregroundStyle(MarinerPalette.onPrimary)
+            .frame(width: playDiameter, height: playDiameter)
+            .background(MarinerPalette.accent, in: Circle())
+            .contentShape(Circle())
+    }
+
+    private func playButton(action: @escaping () -> Void) -> some View {
+        MacHomeFocusableButton(
+            accessibilityLabel: playLabel,
+            cornerRadius: playDiameter / 2,
+            action: action
+        ) {
+            playIcon
+        }
+        .padding(MarinerSpacing.sm)
+        .accessibilityIdentifier(playIdentifier)
+        .macAccessibilityValue(playbackValue)
+        .help(playLabel)
     }
 
     private func progressOverlay(_ progress: Double) -> some View {

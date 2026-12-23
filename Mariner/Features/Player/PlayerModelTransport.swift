@@ -4,8 +4,18 @@ import MarinerKit
 /// solo playback session. Volume lives with `PlayerModel` so load resets stay
 /// visible beside playback state.
 extension PlayerModel {
+    func setPlaying(_ play: Bool) {
+        startup.pausedByViewer = !play
+        if play {
+            engine.play()
+        } else {
+            engine.pause()
+        }
+    }
+
     func togglePlayback() {
-        engine.togglePlayback()
+        guard phase == .ready else { return }
+        setPlaying(!isPlaying)
     }
 
     func skip(by seconds: Double) async {

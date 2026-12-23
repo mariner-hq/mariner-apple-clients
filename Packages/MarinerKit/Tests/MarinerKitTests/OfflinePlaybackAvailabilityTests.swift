@@ -133,6 +133,27 @@ private func offlineTestRoot(_ label: String) -> URL {
     return root
 }
 
+private func seedOfflineTestResume(
+    root: URL,
+    itemID: String = "movie",
+    downloadID: String = "d1",
+    position: Double = 40,
+    duration: Double = 100,
+    updatedAt: Int = 100
+) throws {
+    let folder = root.appendingPathComponent(itemID, isDirectory: true)
+    let record = OfflineResumeRecord(
+        downloadId: downloadID,
+        mediaItemId: itemID,
+        positionSeconds: position,
+        durationSeconds: duration,
+        completed: false,
+        updatedAt: updatedAt
+    )
+    let url = folder.appendingPathComponent(OfflineRepository.resumeFileName(for: downloadID))
+    try JSONEncoder().encode(record).write(to: url)
+}
+
 @Suite("Offline downloads navigation policy")
 struct OfflineDownloadsNavigationPolicyTests {
     @Test("full navigation always lists Downloads while simpler sets require local copies")
@@ -296,6 +317,118 @@ struct OfflinePlaybackAvailabilityTests {
             firstStore.localCopiesSnapshot.copies.first?.generation
                 != secondStore.localCopiesSnapshot.copies.first?.generation
         )
+    }
+
+    @Test("default fallback validation shares the DownloadsStore probe cache with Home local validation")
+    func sharedValidationReuse() async throws {
+        let root = offlineTestRoot("shared-cache")
+        defer { try? FileManager.default.removeItem(at: root) }
+        try seedOfflineTestCopy(root: root, data: Data("media".utf8))
+        try seedOfflineTestResume(root: root)
+        let probe = OfflineTestProbe { _, _ in true }
+        let store = DownloadsStore(
+            directory: root,
+            userID: "u1",
+            automaticallySavesReadyCopies: false,
+            playbackProbe: { try await probe.call($0) }
+        )
+        defer { store.invalidate() }
+        let home = HomeLocalContinueWatchingStore()
+        await home.refresh(downloads: store) { true }
+        #expect(home.resolution.inProgress.map(\.downloadID) == ["d1"])
+        #expect(probe.calls == 1)
+
+        let availability = OfflinePlaybackAvailability()
+        await availability.refresh(downloads: store) { true }
+        #expect(availability.hasValidatedPlayableCopies)
+        #expect(probe.calls == 1)
+        await availability.refresh(downloads: store) { true }
+        #expect(availability.hasValidatedPlayableCopies)
+        #expect(probe.calls == 1)
+        await home.refresh(downloads: store) { true }
+        #expect(probe.calls == 1)
+    }
+
+    @Test("default fallback validation coalesces a slow probe with Home local validation")
+    func sharedValidationCoalescesSlowProbe() async throws {
+        let root = offlineTestRoot("shared-slow")
+        defer { try? FileManager.default.removeItem(at: root) }
+        try seedOfflineTestCopy(root: root, data: Data("media".utf8))
+        try seedOfflineTestResume(root: root)
+        let gate = OfflineTestProbeGate()
+        let probe = OfflineTestProbe { _, _ in
+            await gate.wait()
+            return true
+        }
+        let store = DownloadsStore(
+            directory: root,
+            userID: "u1",
+            automaticallySavesReadyCopies: false,
+            playbackProbe: { try await probe.call($0) }
+        )
+        defer { store.invalidate() }
+        let home = HomeLocalContinueWatchingStore()
+        let availability = OfflinePlaybackAvailability()
+        let homeTask = Task { await home.refresh(downloads: store) { true } }
+        let availabilityTask = Task { await availability.refresh(downloads: store) { true } }
+        while probe.started == 0 {
+            try await Task.sleep(for: .milliseconds(1))
+        }
+        #expect(probe.started == 1)
+        await gate.release()
+        await homeTask.value
+        await availabilityTask.value
+        #expect(home.resolution.inProgress.map(\.downloadID) == ["d1"])
+        #expect(availability.hasValidatedPlayableCopies)
+        #expect(probe.calls == 1)
+    }
+
+    @Test("default fallback validation retries transient failures but not permanent unsupported copies")
+    func sharedValidationTransientAndPermanent() async throws {
+        let root = offlineTestRoot("shared-transient")
+        defer { try? FileManager.default.removeItem(at: root) }
+        try seedOfflineTestCopy(root: root, data: Data("media".utf8))
+        try seedOfflineTestResume(root: root)
+        let transientProbe = OfflineTestProbe { call, _ in
+            if call == 1 { throw OfflineTestTransientError.unavailable }
+            return true
+        }
+        let transientStore = DownloadsStore(
+            directory: root,
+            userID: "u1",
+            automaticallySavesReadyCopies: false,
+            playbackProbe: { try await transientProbe.call($0) }
+        )
+        defer { transientStore.invalidate() }
+        let availability = OfflinePlaybackAvailability()
+        await availability.refresh(downloads: transientStore) { true }
+        #expect(!availability.hasValidatedPlayableCopies)
+        #expect(transientProbe.calls == 1)
+        await availability.refresh(downloads: transientStore) { true }
+        #expect(availability.hasValidatedPlayableCopies)
+        #expect(transientProbe.calls == 2)
+        await availability.refresh(downloads: transientStore) { true }
+        #expect(availability.hasValidatedPlayableCopies)
+        #expect(transientProbe.calls == 2)
+
+        let unsupportedRoot = offlineTestRoot("shared-unsupported")
+        defer { try? FileManager.default.removeItem(at: unsupportedRoot) }
+        try seedOfflineTestCopy(root: unsupportedRoot, data: Data("media".utf8))
+        let unsupportedProbe = OfflineTestProbe { _, _ in false }
+        let unsupportedStore = DownloadsStore(
+            directory: unsupportedRoot,
+            userID: "u1",
+            automaticallySavesReadyCopies: false,
+            playbackProbe: { try await unsupportedProbe.call($0) }
+        )
+        defer { unsupportedStore.invalidate() }
+        let unsupportedAvailability = OfflinePlaybackAvailability()
+        await unsupportedAvailability.refresh(downloads: unsupportedStore) { true }
+        #expect(!unsupportedAvailability.hasValidatedPlayableCopies)
+        #expect(unsupportedProbe.calls == 1)
+        await unsupportedAvailability.refresh(downloads: unsupportedStore) { true }
+        #expect(!unsupportedAvailability.hasValidatedPlayableCopies)
+        #expect(unsupportedProbe.calls == 1)
     }
 
     @Test("transient failures are not cached and are retried on the next refresh")

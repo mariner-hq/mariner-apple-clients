@@ -1,0 +1,167 @@
+import MarinerKit
+import SwiftUI
+
+/// Dedicated Continue Watching rail. Server and local records are already
+/// merged by identity; every eligible title stays in this row, including a
+/// single title that is also promoted to the spotlight.
+struct HomeContinueWatchingRail: View {
+    @MarinerStrings private var strings
+    let entries: [HomeContinueWatchingEntry]
+    let client: MarinerClient
+
+    var body: some View {
+        if !entries.isEmpty {
+            MediaRowView(title: strings.home.continueWatching, items: entries) { entry in
+                HomeContinueWatchingCard(entry: entry, client: client)
+            }
+        }
+    }
+}
+
+enum HomeContinueWatchingCopy {
+    static func subtitle(
+        for entry: HomeContinueWatchingEntry,
+        strings: AppStrings,
+        locale: Locale,
+        showsRating: Bool
+    ) -> String? {
+        let metadata: String?
+        if let item = entry.serverItem {
+            if item.episodeNumber != nil {
+                metadata = item.contextLabel(locale: locale)
+            } else {
+                metadata = MediaFormatting.metadataLine(
+                    item.detailMetadata(showingRating: showsRating, locale: locale),
+                    locale: locale
+                ).trimmedNonEmpty
+            }
+        } else {
+            metadata = nil
+        }
+        let minutesLeft = strings.homeMinutesLeft(minutes: entry.remainingMinutesRoundedUp)
+        let parts = [metadata, minutesLeft].compactMap { $0?.trimmedNonEmpty }
+        return MediaFormatting.metadataLine(parts, locale: locale).trimmedNonEmpty
+    }
+}
+
+extension HomeContinueWatchingEntry {
+    var homePlayRoute: AppRoute? {
+        if let playDownloadID {
+            return .offlinePlayer(itemId: id, downloadID: playDownloadID)
+        }
+        guard let serverItem, serverItem.albumId == nil,
+              ItemActionEligibility(item: serverItem).canPlay else { return nil }
+        return requiresServerPlayback ? .onlinePlayer(id) : .player(id)
+    }
+
+    func homePlayLabel(in strings: AppStrings) -> String {
+        progressFraction == nil ? strings.playNamed(displayTitle) : "\(strings.home.resume), \(displayTitle)"
+    }
+}
+
+/// One wide Continue Watching card. Progress and play route always come from
+/// the same selected source: local plays route to the exact saved rendition,
+/// while server-selected cards force the server route so a saved copy cannot
+/// silently replace the displayed position.
+struct HomeContinueWatchingCard: View {
+    @MarinerStrings private var strings
+    let entry: HomeContinueWatchingEntry
+    let client: MarinerClient
+    @Environment(\.marinerLayout) private var layout
+    @Environment(\.marinerShowsRatingText) private var showsRating
+    @Environment(\.locale) private var locale
+
+    private let width: CGFloat = 212
+
+    private var subtitle: String? {
+        HomeContinueWatchingCopy.subtitle(
+            for: entry,
+            strings: strings,
+            locale: locale,
+            showsRating: showsRating
+        )
+    }
+
+    private var artPath: String? {
+        entry.serverItem.flatMap { $0.backdropUrl ?? $0.posterUrl }
+    }
+
+    private var playbackValue: String {
+        let percent = entry.progressFraction?.formatted(.percent.precision(.fractionLength(0)).locale(locale))
+        return [percent, subtitle].compactMap { $0 }.joined(separator: ", ")
+    }
+
+    private var playIcon: some View {
+        Image(systemName: "play.fill")
+            .font(MarinerTypography.iconBody)
+            .foregroundStyle(MarinerPalette.onPrimary)
+            .frame(width: 44, height: 44)
+            .background(Circle().fill(MarinerPalette.accent))
+            .contentShape(Circle())
+            .padding(MarinerSpacing.sm)
+    }
+
+    var body: some View {
+        ZStack(alignment: .topTrailing) {
+            if let item = entry.serverItem {
+                ArtworkLink(value: AppRoute(item: item)) {
+                    cardContent
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(strings.openDetails(entry.displayTitle))
+                .accessibilityValue(playbackValue)
+            }
+            if let route = entry.homePlayRoute {
+                NavigationLink(value: route) {
+                    if entry.isLocalOnly {
+                        cardContent
+                            .overlay(alignment: .topTrailing) { playIcon.accessibilityHidden(true) }
+                    } else {
+                        playIcon
+                    }
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(entry.homePlayLabel(in: strings))
+                .accessibilityValue(playbackValue)
+                .accessibilityIdentifier("home.continueWatching.play.\(entry.id)")
+            }
+        }
+        .frame(width: width, alignment: .leading)
+    }
+
+    private var cardContent: some View {
+        VStack(alignment: .leading, spacing: layout.density.textSpacing) {
+            RemoteImage(path: artPath, client: client)
+                .frame(width: width, height: width * 9.0 / 16.0)
+                .overlay(alignment: .bottom) {
+                    if let progress = entry.progressFraction {
+                        ProgressLine(value: progress)
+                            .padding(MarinerSpacing.ten)
+                            .background(
+                                LinearGradient(
+                                    colors: [.clear, MarinerPalette.overlayScrim],
+                                    startPoint: .top,
+                                    endPoint: .bottom
+                                )
+                            )
+                    }
+                }
+                .modifier(ArtworkFrame())
+            Text(entry.displayTitle)
+                .font(MarinerTypography.subheadlineSemibold)
+                .foregroundStyle(MarinerPalette.textFoam)
+                .multilineTextAlignment(.leading)
+                .lineLimit(nil)
+                .fixedSize(horizontal: false, vertical: true)
+            if let subtitle {
+                Text(subtitle)
+                    .font(.caption)
+                    .foregroundStyle(MarinerPalette.textMuted)
+                    .multilineTextAlignment(.leading)
+                    .lineLimit(nil)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(width: width, alignment: .leading)
+    }
+}

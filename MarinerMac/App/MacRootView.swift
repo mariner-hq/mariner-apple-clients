@@ -193,6 +193,10 @@ struct MacRootView: View {
             guard session.currentSession?.id == sessionID else { return }
             route.play(item, sessionID: sessionID)
         }
+        let playOnline: @MainActor @Sendable (MediaItem) -> Void = { item in
+            guard session.currentSession?.id == sessionID else { return }
+            route.playOnline(item, sessionID: sessionID)
+        }
         let playOffline: @MainActor @Sendable (String, String) -> Void = { itemId, downloadID in
             guard session.currentSession?.id == sessionID else { return }
             route.playOffline(itemId: itemId, downloadID: downloadID, sessionID: sessionID)
@@ -203,6 +207,7 @@ struct MacRootView: View {
         )
             .id(active.id)
             .environment(\.macPlay, play)
+            .environment(\.macPlayOnline, playOnline)
             .environment(\.macPlayOffline, playOffline)
             .environment(\.macPlayerPresented, route.isFullPresentation)
     }

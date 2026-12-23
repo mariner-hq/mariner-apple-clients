@@ -15,10 +15,14 @@ struct MacHomeView: View {
     let navigationSet: MarinerNavSet?
     let onOpenDownloads: (() -> Void)?
     @Environment(PartyDiscoveryStore.self) private var partyDiscovery: PartyDiscoveryStore?
+    @Environment(SessionStore.self) private var sessionStore: SessionStore?
+    @Environment(DownloadsStore.self) private var downloads: DownloadsStore?
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.marinerLayout) private var layout
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.marinerShowsRatingText) private var showsRating
     @Environment(\.locale) private var locale
+    @State private var localContinueWatching = HomeLocalContinueWatchingStore()
 
     init(
         store: HomeStore,
@@ -40,6 +44,23 @@ struct MacHomeView: View {
 
     private var resolvedNavigationSet: MarinerNavSet {
         navigationSet ?? (fullNavigation ? .full : .simple)
+    }
+
+    private var isCurrentViewer: Bool {
+        sessionStore?.isCurrent(session.client) == true && !store.authExpired
+            && downloads.map { !$0.isInvalidated && !$0.authExpired } == true
+    }
+
+    private var localContinueWatchingTrigger: MacHomeLocalContinueWatchingTrigger {
+        let snapshot = downloads?.localCopiesSnapshot ?? .empty
+        let currentViewer = isCurrentViewer
+        return MacHomeLocalContinueWatchingTrigger(
+            namespace: session.client.cacheNamespace,
+            snapshotGeneration: snapshot.generation,
+            resumeRevision: downloads?.localResumeRevision ?? 0,
+            currentViewer: currentViewer,
+            requested: isVisible && scenePhase == .active && currentViewer
+        )
     }
 
     private var pollsPartyDiscovery: Bool {
@@ -80,6 +101,15 @@ struct MacHomeView: View {
             guard pollsPartyDiscovery, let partyDiscovery else { return }
             await partyDiscovery.monitor(client: session.client)
         }
+        .task(id: localContinueWatchingTrigger) {
+            guard localContinueWatchingTrigger.requested, let downloads else {
+                localContinueWatching.reset()
+                return
+            }
+            await localContinueWatching.refresh(downloads: downloads) {
+                isCurrentViewer
+            }
+        }
     }
 
     @ViewBuilder
@@ -88,23 +118,62 @@ struct MacHomeView: View {
             MacHomeMasthead(displayName: session.user.effectiveDisplayName)
             switch store.state {
             case .idle, .loading:
-                MacHomeSkeletonView(metrics: metrics)
+                let cards = localCards
+                if cards.isEmpty {
+                    MacHomeSkeletonView(metrics: metrics)
+                } else {
+                    MacHomeContinueWatchingRow(
+                        cards: cards, client: session.client, metrics: metrics, onOpen: onOpen
+                    )
+                    ProgressView(strings.home.loadingAccessibility)
+                        .tint(MarinerPalette.accent)
+                        .frame(maxWidth: .infinity)
+                }
             case let .failed(message):
-                MacHomeErrorStateView(
-                    title: strings.home.couldNotLoad,
-                    message: message,
-                    client: session.client,
-                    navigationSet: resolvedNavigationSet,
-                    homeAuthExpired: store.authExpired,
-                    isVisible: isVisible,
-                    retry: retry,
-                    onOpenDownloads: onOpenDownloads
-                )
+                failedContent(message, metrics: metrics)
             case let .loaded(feed):
                 loadedContent(
                     feed: feed,
                     refreshError: store.refreshError,
                     metrics: metrics
+                )
+            }
+        }
+    }
+
+    private var localCards: [MacHomeWideCardData] {
+        guard isCurrentViewer else { return [] }
+        let effectiveShowsRating = showsRating && session.user.profile.kind != "kid"
+        return HomeContinueWatching.resolve(server: [], local: localContinueWatching.resolution).map {
+            MacHomeFormatting.continueWatchingCard(
+                entry: $0,
+                strings: strings,
+                locale: locale,
+                showsRating: effectiveShowsRating
+            )
+        }
+    }
+
+    @ViewBuilder
+    private func failedContent(_ message: String, metrics: MacHomeLayoutMetrics) -> some View {
+        let cards = localCards
+        VStack(alignment: .leading, spacing: metrics.sectionSpacing) {
+            MacHomeErrorStateView(
+                title: strings.home.couldNotLoad,
+                message: message,
+                client: session.client,
+                navigationSet: resolvedNavigationSet,
+                homeAuthExpired: store.authExpired,
+                isVisible: isVisible,
+                retry: retry,
+                onOpenDownloads: onOpenDownloads
+            )
+            if !cards.isEmpty {
+                MacHomeContinueWatchingRow(
+                    cards: cards,
+                    client: session.client,
+                    metrics: metrics,
+                    onOpen: onOpen
                 )
             }
         }
@@ -123,7 +192,8 @@ struct MacHomeView: View {
             strings: strings,
             locale: locale,
             showsRating: effectiveShowsRating,
-            showsSpotlight: layout.hero.showsSpotlight
+            showsSpotlight: layout.hero.showsSpotlight,
+            localContinueWatching: isCurrentViewer ? localContinueWatching.resolution : .empty
         )
         return MacHomeLoadedContent(
             snapshot: snapshot,
@@ -239,20 +309,12 @@ struct MacHomeLoadedContent: View {
 
     @ViewBuilder
     private var rowViews: some View {
-        if !snapshot.continueWatching.isEmpty {
-            MacHomeRow(
-                title: strings.home.continueWatching,
-                items: snapshot.continueWatching,
-                metrics: metrics
-            ) { data in
-                MacHomeWideCard(
-                    data: data,
-                    client: client,
-                    metrics: metrics,
-                    onOpen: onOpen
-                )
-            }
-        }
+        MacHomeContinueWatchingRow(
+            cards: snapshot.continueWatching,
+            client: client,
+            metrics: metrics,
+            onOpen: onOpen
+        )
         if !snapshot.upNext.isEmpty {
             MacHomeRow(
                 title: strings.home.upNext,
@@ -310,4 +372,12 @@ struct MacHomeLoadedContent: View {
             }
         }
     }
+}
+
+private struct MacHomeLocalContinueWatchingTrigger: Equatable {
+    let namespace: UUID
+    let snapshotGeneration: UInt64
+    let resumeRevision: UInt64
+    let currentViewer: Bool
+    let requested: Bool
 }

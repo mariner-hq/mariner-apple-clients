@@ -321,19 +321,20 @@ struct PlaybackEngineTests {
         #expect(player.seekCalls == [90, 540])
         #expect(engine.position == 600)
 
-        await engine.seek(toContentSeconds: 59.75)
+        await engine.seek(toContentSeconds: 60)
         #expect(player.seekCalls == [90, 540, 0])
         #expect(service.startCalls.count == 1)
 
-        await engine.seek(toContentSeconds: 59.74)
+        await engine.seek(toContentSeconds: 59.9)
         #expect(service.endCalls.count == 1)
         #expect(service.endCalls.first?.sessionId == "hls-1")
         #expect(service.startCalls.count == 2)
-        #expect(service.startCalls.last?.startSeconds == 59.74)
+        #expect(service.startCalls.last?.startSeconds == 59.9)
         #expect(service.waitPaths.last == "/api/v1/hls/hls-2/master.m3u8")
         #expect(engine.windowStart == 30)
         #expect(engine.currentSessionId == "hls-2")
-        #expect(engine.position == 59.74)
+        // The returned start is the effective anchor of media time zero.
+        #expect(engine.position == 30)
         #expect(engine.phase == .loading)
         #expect(
             player.installed.last?.url.absoluteString

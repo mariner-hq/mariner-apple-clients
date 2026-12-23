@@ -10,6 +10,7 @@ struct PlayerRouteLauncher: View {
     let itemId: String
     let client: MarinerClient
     var downloadID: String?
+    var preferLocalCopy = true
     @Environment(PlayerSession.self) private var player
     @Environment(\.dismiss) private var dismiss
     @State private var launched = false
@@ -20,13 +21,18 @@ struct PlayerRouteLauncher: View {
             .task(id: launchIdentity) {
                 guard !launched else { return }
                 launched = true
-                player.play(itemId: itemId, client: client, downloadID: downloadID)
+                player.play(
+                    itemId: itemId,
+                    client: client,
+                    downloadID: downloadID,
+                    preferLocalCopy: preferLocalCopy
+                )
                 await Task.yield()
                 dismiss()
             }
     }
 
     private var launchIdentity: String {
-        "\(itemId)|\(downloadID ?? "")"
+        "\(itemId)|\(downloadID ?? "")|\(preferLocalCopy)"
     }
 }

@@ -60,6 +60,17 @@ final class PlayerSession {
     struct Request: Equatable, Sendable {
         let itemId: String
         let downloadID: String?
+        let preferLocalCopy: Bool
+
+        init(
+            itemId: String,
+            downloadID: String? = nil,
+            preferLocalCopy: Bool = true
+        ) {
+            self.itemId = itemId
+            self.downloadID = downloadID
+            self.preferLocalCopy = preferLocalCopy
+        }
     }
 
     private struct TeardownKey: Hashable {
@@ -217,7 +228,12 @@ final class PlayerSession {
     /// first, so only one PlayerModel, audio session and PiP owner can exist.
     /// When the session is bound to a viewer, a stale client namespace is
     /// rejected before any session state or resource is touched.
-    func play(itemId: String, client: MarinerClient, downloadID: String? = nil) {
+    func play(
+        itemId: String,
+        client: MarinerClient,
+        downloadID: String? = nil,
+        preferLocalCopy: Bool = true
+    ) {
         let account = client.cacheNamespace
         guard liveOwner == nil,
               currentViewerNamespace == nil || currentViewerNamespace == account
@@ -236,7 +252,11 @@ final class PlayerSession {
         if replacing {
             pip.stop()
         }
-        let next = Request(itemId: itemId, downloadID: downloadID)
+        let next = Request(
+            itemId: itemId,
+            downloadID: downloadID,
+            preferLocalCopy: preferLocalCopy
+        )
         let nextModel = makeModel()
         request = next
         ownership = .solo
@@ -441,29 +461,31 @@ final class PlayerSession {
             )
             return
         }
-        await downloads.validatePlaybackIfNeeded(for: request.itemId)
-        guard !Task.isCancelled, isCurrent(revision, account: account),
-              !downloads.isInvalidated, !model.engine.isTornDown else { return }
-        if let copy = downloads.playableLocalCopy(for: request.itemId) {
-            let offlineItem = MediaItem(
-                id: request.itemId,
-                libraryId: "downloads",
-                title: copy.title,
-                favorited: false
-            )
-            await model.loadOffline(
-                item: offlineItem,
-                localURL: copy.url,
-                copy: copy,
-                savedState: copy.resume,
-                resumeStore: downloads
-            )
-        } else {
-            await progressBarrier?.value
+        if request.preferLocalCopy {
+            await downloads.validatePlaybackIfNeeded(for: request.itemId)
             guard !Task.isCancelled, isCurrent(revision, account: account),
                   !downloads.isInvalidated, !model.engine.isTornDown else { return }
-            await model.load(itemId: request.itemId, client: client)
+            if let copy = downloads.playableLocalCopy(for: request.itemId) {
+                let offlineItem = MediaItem(
+                    id: request.itemId,
+                    libraryId: "downloads",
+                    title: copy.title,
+                    favorited: false
+                )
+                await model.loadOffline(
+                    item: offlineItem,
+                    localURL: copy.url,
+                    copy: copy,
+                    savedState: copy.resume,
+                    resumeStore: downloads
+                )
+                return
+            }
         }
+        await progressBarrier?.value
+        guard !Task.isCancelled, isCurrent(revision, account: account),
+              !downloads.isInvalidated, !model.engine.isTornDown else { return }
+        await model.load(itemId: request.itemId, client: client)
     }
 
     private func isCurrent(_ revision: Int, account: UUID) -> Bool {

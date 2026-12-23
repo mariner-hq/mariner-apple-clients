@@ -212,6 +212,7 @@ struct SpotlightCardView: View {
     let client: MarinerClient
     let destination: AppRoute
     let playableID: String?
+    var playRoute: AppRoute? = nil
     var playTitle: String?
     var duration: Double?
     @Namespace private var stage
@@ -293,15 +294,21 @@ struct SpotlightCardView: View {
             let actions = typeSize.isAccessibilitySize
                 ? AnyLayout(VStackLayout(spacing: MarinerSpacing.sm))
                 : AnyLayout(HStackLayout(spacing: MarinerSpacing.md))
+            let resolvedPlayRoute = playRoute ?? playableID.map { AppRoute.player($0) }
             actions {
-                if let playableID {
-                    NavigationLink(value: AppRoute.player(playableID)) {
+                if let resolvedPlayRoute {
+                    NavigationLink(value: resolvedPlayRoute) {
                         MediaActionLabel(title: playTitle ?? strings.common.play, symbol: "play.fill")
                     }
-                    .accessibilityLabel(strings.playNamed(title))
+                    .accessibilityLabel(playTitle.map { "\($0), \(title)" } ?? strings.playNamed(title))
+                    .accessibilityIdentifier("home.spotlight.play")
                 }
                 ArtworkLink(value: destination, enclosingSource: stage) {
-                    MediaActionLabel(title: strings.detail.details, symbol: "info.circle", primary: playableID == nil)
+                    MediaActionLabel(
+                        title: strings.detail.details,
+                        symbol: "info.circle",
+                        primary: resolvedPlayRoute == nil
+                    )
                 }
             }
             .buttonStyle(.plain)

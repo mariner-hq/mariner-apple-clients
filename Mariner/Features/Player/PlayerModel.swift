@@ -108,7 +108,7 @@ final class PlayerModel {
     var isBuffering: Bool { engine.isBuffering }
     private(set) var volumePercent: Double = 70
     private(set) var isMuted = false
-    private(set) var hasStartedPlayback = false
+    let startup = PlayerStartup()
     var effectiveVolumePercent: Double { isMuted ? 0 : volumePercent }
     var authExpired: Bool { engine.authExpired }
     var chapters: [MediaMarker] { markers?.chapters ?? [] }
@@ -274,7 +274,7 @@ final class PlayerModel {
         volumePercent = 70
         isMuted = false
         applyVolume()
-        hasStartedPlayback = false
+        startup.reset()
         pendingStartPlan = nil
         pendingStartClient = nil
         pendingStartDuration = 0
@@ -372,6 +372,7 @@ final class PlayerModel {
             }
         } else if engine.didFallBackToHLS || plan?.mode == .hls {
             let generation = loadGeneration
+            startup.resetOutput()
             do {
                 try await engine.retryWithFreshHLS()
                 guard isCurrent(generation) else { return }
@@ -527,7 +528,7 @@ final class PlayerModel {
         nextUp = nil
         resumePromptPosition = nil
         didFinish = false
-        hasStartedPlayback = false
+        startup.reset()
         pendingStartPlan = nil
         pendingStartClient = nil
         pendingStartDuration = 0
@@ -540,6 +541,7 @@ final class PlayerModel {
     /// any server HLS session. Safe to call from `onDisappear`.
     @discardableResult
     func tearDown() -> Task<Void, Never>? {
+        startup.detach()
         guard !engine.isTornDown else { return nil }
         loadGeneration += 1
         clearOffer()
@@ -665,9 +667,7 @@ final class PlayerModel {
         if engine.didFallBackToHLS, plan?.mode == .direct {
             plan = PlaybackPlan(mode: .hls, reason: .playbackError)
         }
-        if !isBuffering, isPlaying || position > 0 {
-            hasStartedPlayback = true
-        }
+        checkPlaybackOutput()
         subtitleSession.allowsImageBurnInSelection = engine.sourceKind == .hls
         if didFinish, isPlaying || position < duration {
             clearOffer()

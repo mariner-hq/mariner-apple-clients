@@ -429,6 +429,7 @@ private func macHostedAXFind(
     _ element: AXUIElement,
     label: String,
     role: String? = nil,
+    identifier: String? = nil,
     depth: Int = 0
 ) -> AXUIElement? {
     guard depth < 18 else { return nil }
@@ -437,7 +438,8 @@ private func macHostedAXFind(
         kAXDescriptionAttribute,
         kAXValueAttribute,
     ]
-    if role == nil || (macHostedAXAttribute(element, kAXRoleAttribute) as? String) == role {
+    if (role == nil || (macHostedAXAttribute(element, kAXRoleAttribute) as? String) == role),
+       (identifier == nil || (macHostedAXAttribute(element, kAXIdentifierAttribute) as? String) == identifier) {
         for attribute in attributes {
             if let text = macHostedAXAttribute(element, attribute) as? String,
                text.trimmingCharacters(in: .whitespacesAndNewlines) == label {
@@ -447,7 +449,9 @@ private func macHostedAXFind(
     }
     if let children = macHostedAXAttribute(element, kAXChildrenAttribute) as? [AXUIElement] {
         for child in children {
-            if let found = macHostedAXFind(child, label: label, role: role, depth: depth + 1) {
+            if let found = macHostedAXFind(
+                child, label: label, role: role, identifier: identifier, depth: depth + 1
+            ) {
                 return found
             }
         }
@@ -642,9 +646,9 @@ final class MacHostedAXHost<Content: View> {
         return macHostedAXFrame(element)
     }
 
-    func press(label: String, requireEnabled: Bool = false) -> Bool {
+    func press(label: String, identifier: String? = nil, requireEnabled: Bool = false) -> Bool {
         guard let window = applicationWindow(),
-              let element = macHostedAXFind(window, label: label)
+              let element = macHostedAXFind(window, label: label, identifier: identifier)
         else { return false }
         if requireEnabled, macHostedAXAttribute(element, kAXEnabledAttribute) as? Bool != true {
             return false
@@ -744,6 +748,8 @@ func macDetailRoot<Content: View>(
     sessionStore: SessionStore,
     locale: AppLocale = .en,
     play: (@MainActor @Sendable (MediaItem) -> Void)? = nil,
+    playOnline: (@MainActor @Sendable (MediaItem) -> Void)? = nil,
+    playOffline: (@MainActor @Sendable (String, String) -> Void)? = nil,
     download: (@MainActor @Sendable (MediaItem) -> Void)? = nil,
     loader: MacArtworkLoader? = nil
 ) -> some View {
@@ -755,6 +761,8 @@ func macDetailRoot<Content: View>(
             locale.direction == .rtl ? .rightToLeft : .leftToRight
         )
         .environment(\.macPlay, play)
+        .environment(\.macPlayOnline, playOnline)
+        .environment(\.macPlayOffline, playOffline)
         .environment(\.macDownload, download)
         .environment(\.macArtworkLoader, loader)
         .marinerThemeContext(.marinerDark)

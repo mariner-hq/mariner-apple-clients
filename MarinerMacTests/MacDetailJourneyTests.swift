@@ -86,11 +86,16 @@ private let macDetailHomeJSON = """
 @MainActor
 private final class MacDetailRecorder {
     private(set) var played: [MediaItem] = []
+    private(set) var playedOnline: [MediaItem] = []
     private(set) var downloaded: [MediaItem] = []
     private(set) var opened: [MacMediaTarget] = []
 
     func recordPlay(_ item: MediaItem) {
         played.append(item)
+    }
+
+    func recordPlayOnline(_ item: MediaItem) {
+        playedOnline.append(item)
     }
 
     func recordDownload(_ item: MediaItem) {
@@ -784,7 +789,11 @@ struct MacDetailJourneyTests {
                     onOpen: { target in recorder.recordOpen(target) }
                 ),
                 sessionStore: sessionStore,
-                play: { item in recorder.recordPlay(item) }
+                play: { item in recorder.recordPlay(item) },
+                playOnline: { item in recorder.recordPlayOnline(item) },
+                playOffline: { itemID, downloadID in
+                    Issue.record("Unexpected local playback for \(itemID) \(downloadID)")
+                }
             ),
             size: CGSize(width: 1280, height: 1400)
         )
@@ -798,9 +807,10 @@ struct MacDetailJourneyTests {
         let snapshot = host.accessibilitySnapshot()
         let resumeLabel = "\(strings.home.resume), The Long Voyage"
         #expect(snapshot.contains(resumeLabel))
-        #expect(snapshot.contains(strings.playNamed("The Long Voyage")) == false)
+        #expect(!snapshot.contains(strings.playNamed("The Long Voyage")))
         #expect(snapshot.contains(strings.openDetails("The Long Voyage")))
-        #expect(snapshot.contains(strings.playNamed("Second")))
+        let secondLabel = "\(strings.home.resume), Second"
+        #expect(snapshot.contains(secondLabel))
         #expect(snapshot.contains(strings.playNamed("Gone")) == false)
         #expect(snapshot.contains(strings.playNamed("Next Gone")) == false)
         #expect(snapshot.contains("Gone"))
@@ -814,21 +824,29 @@ struct MacDetailJourneyTests {
         #expect(log.count(path: "/api/v1/home") == 1)
         #expect(log.requests.count == 1)
 
-        #expect(host.press(label: resumeLabel))
+        #expect(host.press(label: resumeLabel, identifier: "home.spotlight.play"))
         try await macHostedAXWait("spotlight direct Play called") {
-            recorder.played.map(\.id) == ["voyage"]
+            recorder.playedOnline.map(\.id) == ["voyage"]
         }
+        #expect(recorder.played.isEmpty)
         #expect(log.requests.count == 1, "Direct Play must not fan out network requests")
 
-        #expect(host.press(label: strings.openDetails("The Long Voyage")))
+        #expect(host.press(label: strings.openDetails("The Long Voyage"), identifier: "home.spotlight.details"))
         try await macHostedAXWait("spotlight Open Details retained") {
             recorder.opened == [.item("voyage")]
         }
 
-        #expect(host.press(label: strings.playNamed("Second")))
-        try await macHostedAXWait("Continue watching direct Play called") {
-            recorder.played.map(\.id) == ["voyage", "second"]
+        #expect(host.press(label: resumeLabel, identifier: "home.continueWatching.play.voyage"))
+        try await macHostedAXWait("promoted title also resumes from the rail") {
+            recorder.playedOnline.map(\.id) == ["voyage", "voyage"]
         }
+        #expect(recorder.played.isEmpty)
+        #expect(host.press(label: secondLabel, identifier: "home.continueWatching.play.second"))
+        try await macHostedAXWait("Continue watching direct Play called") {
+            recorder.playedOnline.map(\.id) == ["voyage", "voyage", "second"]
+        }
+        #expect(recorder.played.isEmpty)
+        #expect(recorder.playedOnline.map(\.displayTitle) == ["The Long Voyage", "The Long Voyage", "Second"])
         #expect(log.requests.count == 1, "Continue watching Play must not fan out network requests")
     }
 

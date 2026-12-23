@@ -1,5 +1,6 @@
 import MarinerKit
 import SwiftUI
+import UIKit
 
 /// Pure timeline copy shared by solo and party scrubbers and tests.
 enum PlayerTimelineText {
@@ -28,7 +29,9 @@ struct PlayerTimelineView: View {
     var onScrubbingChanged: (Bool) -> Void = { _ in }
     var onInteraction: () -> Void = {}
 
-    @State private var scrubValue: Double?
+    @State private var scrub = PlayerTimelineScrub()
+
+    private var scrubValue: Double? { scrub.value }
 
     private var total: Double {
         duration.isFinite ? max(duration, 0) : 0
@@ -41,14 +44,6 @@ struct PlayerTimelineView: View {
             return min(max(position, 0), total)
         }
         return max(position, 0)
-    }
-
-    private var sliderRange: ClosedRange<Double> {
-        0...max(total, 1)
-    }
-
-    private var displayedSeconds: Double {
-        min(max(currentSeconds, sliderRange.lowerBound), sliderRange.upperBound)
     }
 
     private var accessibilityValue: String {
@@ -67,31 +62,27 @@ struct PlayerTimelineView: View {
                     )
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            Slider(
-                value: Binding(
-                    get: { displayedSeconds },
-                    set: { scrubValue = $0 }
-                ),
-                in: sliderRange,
-                onEditingChanged: { editing in
-                    if editing {
-                        scrubValue = currentSeconds
-                        onScrubbingChanged(true)
+            TimelineSlider(
+                seconds: currentSeconds,
+                duration: total,
+                label: strings.player.seek,
+                time: accessibilityValue,
+                onDraft: { value in
+                    let wasEditing = scrub.isScrubbing
+                    if let value { scrub.update(value) } else { scrub.reset() }
+                    if wasEditing != scrub.isScrubbing {
+                        onScrubbingChanged(scrub.isScrubbing)
                         onInteraction()
-                    } else {
-                        let target = scrubValue ?? currentSeconds
-                        scrubValue = nil
-                        onScrubbingChanged(false)
-                        onInteraction()
-                        onSeek(target)
                     }
+                },
+                onSeek: { target in
+                    onInteraction()
+                    onSeek(target)
                 }
             )
             .tint(MarinerPalette.accent)
-            .frame(minHeight: 44)
+            .frame(height: 44)
             .disabled(isDisabled || total <= 0)
-            .accessibilityLabel(strings.player.seek)
-            .accessibilityValue(accessibilityValue)
 
             HStack {
                 Text(MediaFormatting.clockText(seconds: currentSeconds))
@@ -102,6 +93,95 @@ struct PlayerTimelineView: View {
             }
             .foregroundStyle(MarinerPalette.onMedia.opacity(0.85))
             .accessibilityHidden(true)
+        }
+    }
+}
+
+/// A clear-track tap need not start native slider tracking. Let UIKit cancel
+/// tracking for a recognized tap; a drag instead fails the tap recognizer and
+/// commits only on touch-up. Scroll cancellation discards the draft.
+private struct TimelineSlider: UIViewRepresentable {
+    let seconds: Double
+    let duration: Double
+    let label: String
+    let time: String
+    let onDraft: (Double?) -> Void
+    let onSeek: (Double) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIView(context: Context) -> UISlider {
+        let slider = UISlider()
+        let coordinator = context.coordinator
+        let tap = UITapGestureRecognizer(target: coordinator, action: #selector(Coordinator.tap))
+        tap.delaysTouchesEnded = true
+        slider.addGestureRecognizer(tap)
+        slider.addTarget(coordinator, action: #selector(Coordinator.begin), for: .touchDown)
+        slider.addTarget(coordinator, action: #selector(Coordinator.change), for: .valueChanged)
+        slider.addTarget(coordinator, action: #selector(Coordinator.end), for: [.touchUpInside, .touchUpOutside])
+        slider.addTarget(coordinator, action: #selector(Coordinator.cancel), for: .touchCancel)
+        return slider
+    }
+
+    func updateUIView(_ slider: UISlider, context: Context) {
+        context.coordinator.parent = self
+        slider.semanticContentAttribute = context.environment.layoutDirection == .rightToLeft
+            ? .forceRightToLeft : .forceLeftToRight
+        slider.isEnabled = context.environment.isEnabled
+        slider.accessibilityLabel = label
+        slider.accessibilityValue = time
+        if !slider.isTracking {
+            slider.value = duration > 0 ? Float(seconds / duration) : 0
+        }
+    }
+
+    @MainActor
+    final class Coordinator: NSObject {
+        var parent: TimelineSlider
+        private var editing = false
+
+        init(_ parent: TimelineSlider) { self.parent = parent }
+
+        @objc func begin(_ slider: UISlider) {
+            editing = true
+            parent.onDraft(Double(slider.value) * parent.duration)
+        }
+
+        @objc func change(_ slider: UISlider) {
+            guard slider.isEnabled else { return }
+            let target = Double(slider.value) * parent.duration
+            if editing {
+                parent.onDraft(target)
+            } else {
+                // Native accessibility adjustments have no touch sequence.
+                parent.onSeek(target)
+            }
+        }
+
+        @objc func cancel() {
+            guard editing else { return }
+            editing = false
+            parent.onDraft(nil)
+        }
+
+        @objc func end(_ slider: UISlider) {
+            guard editing else { return }
+            cancel()
+            if slider.isEnabled { parent.onSeek(Double(slider.value) * parent.duration) }
+        }
+
+        @objc func tap(_ gesture: UITapGestureRecognizer) {
+            guard let slider = gesture.view as? UISlider, slider.isEnabled else { return }
+            cancel()
+            let track = slider.trackRect(forBounds: slider.bounds)
+            let left = slider.thumbRect(forBounds: slider.bounds, trackRect: track, value: 0).midX
+            let right = slider.thumbRect(forBounds: slider.bounds, trackRect: track, value: 1).midX
+            let width = abs(right - left)
+            guard width > 0 else { return }
+            let x = gesture.location(in: slider).x
+            let fraction = min(max((x - min(left, right)) / width, 0), 1)
+            let rtl = slider.effectiveUserInterfaceLayoutDirection == .rightToLeft
+            parent.onSeek(Double(rtl ? 1 - fraction : fraction) * parent.duration)
         }
     }
 }

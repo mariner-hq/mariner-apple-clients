@@ -21,6 +21,8 @@ struct AppRouteView: View {
             LibraryBrowseView(section: section, client: client)
         case let .player(id):
             PlayerRouteLauncher(itemId: id, client: client)
+        case let .onlinePlayer(id):
+            PlayerRouteLauncher(itemId: id, client: client, preferLocalCopy: false)
         case let .offlinePlayer(itemId, downloadID):
             PlayerRouteLauncher(itemId: itemId, client: client, downloadID: downloadID)
         case .search:
