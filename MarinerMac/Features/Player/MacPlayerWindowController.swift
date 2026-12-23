@@ -656,6 +656,12 @@ struct MacPlayerWindowBridge: NSViewRepresentable {
 
         override var acceptsFirstResponder: Bool { true }
 
+        /// The bridge is a transparent focus holder for transport shortcuts
+        /// while the player window is already key, not a mouse target. Asking
+        /// the panel to become key for clicks makes SwiftUI defer pointer
+        /// gestures on non-key windows, swallowing single and double clicks.
+        override var needsPanelToBecomeKey: Bool { false }
+
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
         override var focusRingType: NSFocusRingType {
             get { .none }
