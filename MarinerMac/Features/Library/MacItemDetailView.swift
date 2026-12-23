@@ -15,6 +15,7 @@ struct MacItemDetailView: View {
     @Environment(ThemeStore.self) private var theme: ThemeStore?
     @Environment(\.marinerLayout) private var layout
     @Environment(\.marinerShowsRatingText) private var showsRating
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.locale) private var locale
     @Environment(\.macPlay) private var macPlay
     @Environment(\.macDownload) private var macDownload
@@ -36,6 +37,7 @@ struct MacItemDetailView: View {
     }
 
     private var partyDiscoveryKey: String? {
+        guard scenePhase == .active else { return nil }
         guard case let .loaded(item) = store.state else { return nil }
         guard partyEnabled, let partyDiscovery else { return nil }
         guard PartyDiscoveryPolicy.itemDetailEligible(

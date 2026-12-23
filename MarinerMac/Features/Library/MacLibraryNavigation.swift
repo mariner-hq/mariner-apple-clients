@@ -249,6 +249,7 @@ enum MacViewerEvents {
                 let navSet = theme.navigationSet(profileKind: profileKind)
                 return MacLibraryNavigationPolicy.allowsLiveParty(for: navSet)
             },
+            refreshesPartyOnLifecycleResume: false,
             onUnauthorized: { [weak sessionStore] in
                 guard let sessionStore, sessionStore.isCurrent(client) else { return }
                 sessionStore.handleUnauthorized(for: client)

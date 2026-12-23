@@ -572,6 +572,102 @@ struct MacPartyDiscoveryTests {
         }
         #expect(sessionStore.notice != nil)
     }
+
+    @Test("item detail discovery waits for foreground and refreshes once on return")
+    func detailDiscoveryForegroundRecovery() async throws {
+        let log = MacPartyRequestLog()
+        let movieJSON = try macPartyMovieJSON()
+        let summaryJSON = try macPartySummariesJSON([
+            macPartySummaryObject(state: "live", seatCount: 3),
+        ])
+        let stub = MacPartyStubSession { request in
+            log.append(request)
+            switch request.url?.path ?? "" {
+            case "/api/v1/items/m1":
+                return .init(json: movieJSON)
+            case "/api/v1/items/m1/technical-info":
+                return .init(json: macPartyTechnicalJSON)
+            case "/api/v1/parties":
+                return .init(json: summaryJSON)
+            default:
+                return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+            }
+        }
+        defer { await stub.invalidate() }
+        let (sessionStore, session) = try macPartyMakeSession(stub: stub)
+        let discovery = PartyDiscoveryStore(client: session.client)
+        let phase = MacPartyDetailPhaseModel(.background)
+        let host = MacPartyHost(
+            root: MacPartyDetailSceneRoot(
+                model: phase,
+                session: session,
+                sessionStore: sessionStore,
+                discovery: discovery
+            ),
+            size: CGSize(width: 1180, height: 1200)
+        )
+        defer { host.tearDown() }
+
+        let strings = AppStrings.forLocale(.en)
+        let joinTitle = strings.partyJoinWatching(3)
+        try await macPartyWait("detail loaded in background") {
+            log.count(path: "/api/v1/items/m1") == 1
+                && host.accessibilitySnapshot().contains("Arrival")
+        }
+        try await Task.sleep(for: .milliseconds(80))
+        #expect(log.count(path: "/api/v1/parties") == 0)
+        #expect(!host.accessibilitySnapshot().contains(joinTitle))
+
+        phase.scenePhase = .active
+        try await macPartyWait("foreground detail refreshes discovery once") {
+            log.count(path: "/api/v1/parties") == 1
+                && host.accessibilitySnapshot().contains(joinTitle)
+        }
+        try await host.settle()
+        #expect(log.count(path: "/api/v1/parties") == 1)
+
+        phase.scenePhase = .background
+        try await Task.sleep(for: .milliseconds(120))
+        let backgroundCount = log.count(path: "/api/v1/parties")
+        #expect(backgroundCount == 1)
+        try await Task.sleep(for: .milliseconds(120))
+        #expect(log.count(path: "/api/v1/parties") == backgroundCount)
+
+        phase.scenePhase = .active
+        try await macPartyWait("foreground detail refreshes discovery once more") {
+            log.count(path: "/api/v1/parties") == backgroundCount + 1
+        }
+        try await host.settle()
+        #expect(log.count(path: "/api/v1/parties") == backgroundCount + 1)
+    }
+}
+
+@MainActor
+@Observable
+private final class MacPartyDetailPhaseModel {
+    var scenePhase: ScenePhase
+
+    init(_ scenePhase: ScenePhase) {
+        self.scenePhase = scenePhase
+    }
+}
+
+private struct MacPartyDetailSceneRoot: View {
+    let model: MacPartyDetailPhaseModel
+    let session: SessionStore.Session
+    let sessionStore: SessionStore
+    let discovery: PartyDiscoveryStore
+
+    var body: some View {
+        MacItemDetailView(itemId: "m1", session: session, refreshRevision: 0)
+            .environment(sessionStore)
+            .environment(discovery)
+            .environment(\.macPartyEnabled, true)
+            .environment(\.macOpenParty, { _ in })
+            .environment(\.scenePhase, model.scenePhase)
+            .environment(\.locale, Locale(identifier: "en"))
+            .marinerThemeContext(.marinerDark)
+    }
 }
 
 @MainActor

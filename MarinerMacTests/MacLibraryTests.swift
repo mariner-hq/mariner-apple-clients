@@ -1642,7 +1642,7 @@ struct MacViewerEventIntegrationTests {
         #expect(log.count(path: "/api/v1/parties") == partyCount)
 
         phase.phase = .active
-        try await macPartyWait("return to foreground opens a fresh stream and discovery refresh") {
+        try await macPartyWait("return to foreground opens a fresh stream and one discovery refresh") {
             source.streamCount == 2
                 && log.count(path: "/api/v1/parties") == partyCount + 1
         }
@@ -1651,7 +1651,7 @@ struct MacViewerEventIntegrationTests {
             log.count(path: "/api/v1/home") == homeCount + 1
         }
         try await Task.sleep(for: .milliseconds(80))
-        #expect(log.count(path: "/api/v1/parties") >= partyCount + 1)
+        #expect(log.count(path: "/api/v1/parties") == partyCount + 1)
         host.tearDown()
         try await macPartyWait("second stream terminates with teardown") {
             source.terminationCount >= 2
