@@ -357,7 +357,18 @@ private let macMiniPreferencesJSON = """
 ]}
 """
 
+private let macMiniNextUpPreferencesJSON = """
+{"preferences":[
+  {"key":"onboarding.tour_completed","value":true,"source":"profile","kind":"bool","section":"onboarding","options":[],"hidden":true,"min":null,"max":null},
+  {"key":"playback.resume_behaviour","value":"resume","source":"profile","kind":"enum","section":"playback","options":[],"hidden":false},
+  {"key":"playback.on_finish","value":"stay","source":"profile","kind":"enum","section":"playback","options":[],"hidden":false},
+  {"key":"playback.autoplay_next","value":true,"source":"profile","kind":"bool","section":"playback","options":[],"hidden":false,"min":null,"max":null},
+  {"key":"playback.next_up_wait","value":1,"source":"profile","kind":"int","section":"playback","options":[],"hidden":false,"min":0,"max":30}
+]}
+"""
+
 private let macMiniOnlineItemJSON = #"{"id":"m1","library_id":"movies","title":"Arrival","year":2016,"duration_seconds":600,"favorited":false}"#
+private let macMiniNextUpItemJSON = #"{"id":"e2","library_id":"shows","title":"Episode 2","episode_number":2,"season_number":1,"show_title":"Harbor Lights","duration_seconds":600,"favorited":false}"#
 private let macMiniVoyageItemJSON = #"{"id":"voyage","library_id":"movies","title":"The Long Voyage","year":2021,"duration_seconds":600,"favorited":false}"#
 private let macMiniOnlineTechnicalJSON = #"{"probe_state":"ok","audio_tracks":[],"summary":{"container":"mp4","video_codec":"h264","audio_codec":"aac","duration_seconds":600}}"#
 private let macMiniOnlineHLSTechnicalJSON = #"{"probe_state":"ok","audio_tracks":[],"summary":{"container":"matroska","video_codec":"h264","audio_codec":"aac","duration_seconds":600}}"#
@@ -386,6 +397,7 @@ private func macMiniRootHandler(
     voyageTechnicalJSON: String = macMiniOnlineTechnicalJSON,
     includeOfflineDownload: Bool = false,
     statsUnauthorized: Bool = false,
+    preferencesJSON: String = macMiniPreferencesJSON,
     logoutObserver: (@Sendable () -> Void)? = nil
 ) -> MacPartyURLProtocol.Handler {
     { request in
@@ -410,7 +422,7 @@ private func macMiniRootHandler(
         case ("GET", "/api/v1/parties"):
             return .init(json: "[]")
         case ("GET", "/api/v1/me/preferences"):
-            return .init(json: macMiniPreferencesJSON)
+            return .init(json: preferencesJSON)
         case ("GET", "/api/v1/downloads"):
             return .init(json: includeOfflineDownload ? macMiniOfflineDownloadJSON : "[]")
         case ("GET", "/api/v1/me/stats"):
@@ -444,6 +456,20 @@ private func macMiniRootHandler(
             return .init(json: "[]")
         case ("GET", "/api/v1/items/m1/next-up"):
             return .init(status: 204, json: "")
+        case ("GET", "/api/v1/items/e2"):
+            return .init(json: macMiniNextUpItemJSON)
+        case ("GET", "/api/v1/items/e2/technical-info"):
+            return .init(json: macMiniOnlineTechnicalJSON)
+        case ("GET", "/api/v1/items/e2/playback-state"):
+            return .init(status: 404, json: #"{"code":"not_found","message":"no resume"}"#)
+        case ("GET", "/api/v1/items/e2/markers"):
+            return .init(json: #"{"markers":[],"analysis_status":"completed"}"#)
+        case ("GET", "/api/v1/items/e2/trickplay"):
+            return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+        case ("GET", "/api/v1/items/e2/subtitles"):
+            return .init(json: "[]")
+        case ("GET", "/api/v1/items/e2/next-up"):
+            return .init(status: 204, json: "")
         case ("GET", "/api/v1/items/voyage"):
             return .init(json: macMiniVoyageItemJSON)
         case ("GET", "/api/v1/items/voyage/technical-info"):
@@ -473,6 +499,7 @@ private func macMiniRootFixture(
     voyageTechnicalJSON: String = macMiniOnlineTechnicalJSON,
     includeOfflineDownload: Bool = false,
     statsUnauthorized: Bool = false,
+    preferencesJSON: String = macMiniPreferencesJSON,
     logoutObserver: (@Sendable () -> Void)? = nil
 ) throws -> (
     stub: MacPartyStubSession,
@@ -489,6 +516,7 @@ private func macMiniRootFixture(
             voyageTechnicalJSON: voyageTechnicalJSON,
             includeOfflineDownload: includeOfflineDownload,
             statsUnauthorized: statsUnauthorized,
+            preferencesJSON: preferencesJSON,
             logoutObserver: logoutObserver
         )
     )
@@ -499,6 +527,123 @@ private func macMiniRootFixture(
         language: LanguageStore(deviceLanguage: locale.rawValue)
     )
     return (stub, store, active, app, log)
+}
+
+private func macMiniItemJSON(id: String) -> String {
+    switch id {
+    case "m1":
+        return macMiniOnlineItemJSON
+    case "e2":
+        return macMiniNextUpItemJSON
+    default:
+        return #"{"id":"\#(id)","library_id":"movies","title":"Title \#(id)","duration_seconds":600,"favorited":false}"#
+    }
+}
+
+@MainActor
+private func macMiniOnlineStorage(
+    log: MacPartyRequestLog,
+    saved: MacPlayerSavedStateCursor,
+    preferencesJSON: String = macMiniPreferencesJSON,
+    technicalJSON: String = macMiniOnlineTechnicalJSON,
+    nextUpJSON: String? = nil,
+    token: String = "viewer-a"
+) throws -> (stub: MacPartyStubSession, store: SessionStore, active: SessionStore.Session) {
+    let stub = MacPartyStubSession { request in
+        log.append(request)
+        let path = request.url?.path ?? ""
+        let method = request.httpMethod ?? "GET"
+        if method == "GET", path == "/api/v1/me/preferences" {
+            return .init(json: preferencesJSON)
+        }
+        guard method == "GET", path.hasPrefix("/api/v1/items/") else {
+            return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+        }
+        let parts = path.split(separator: "/").map(String.init)
+        guard parts.count >= 4 else {
+            return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+        }
+        let itemId = parts[3]
+        if parts.count == 4 {
+            return .init(json: macMiniItemJSON(id: itemId))
+        }
+        switch parts[4] {
+        case "technical-info":
+            return .init(json: technicalJSON)
+        case "playback-state":
+            if let position = saved.position() {
+                return .init(
+                    json: #"{"media_item_id":"\#(itemId)","position_seconds":\#(position),"duration_seconds":600,"completed":false,"updated_at":1}"#
+                )
+            }
+            return .init(status: 404, json: #"{"code":"not_found","message":"no resume"}"#)
+        case "markers":
+            return .init(json: #"{"markers":[],"analysis_status":"completed"}"#)
+        case "subtitles":
+            if parts.count == 6 {
+                return .init(text: "WEBVTT\n\n")
+            }
+            return .init(json: "[]")
+        case "trickplay":
+            return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+        case "next-up":
+            if let nextUpJSON {
+                return .init(json: nextUpJSON)
+            }
+            return .init(status: 204, headers: [:], json: "")
+        default:
+            return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+        }
+    }
+    let (store, active) = try macPartyMakeSession(stub: stub, token: token)
+    return (stub, store, active)
+}
+
+@MainActor
+private func macMiniDirectQueue() -> MacMiniInteractiveQueue {
+    MacMiniInteractiveQueue { _ in
+        let player = MacPlayerFakePlayer()
+        player.assetDuration = 600
+        player.itemDurationSeconds = 600
+        let service = MacPlayerFakeService()
+        service.streamURLResult = macMiniOnlineStreamURL
+        return (player, service)
+    }
+}
+
+@MainActor
+private func macMiniHLSQueue(
+    sessionID: String = "hls-mini"
+) -> MacMiniInteractiveQueue {
+    MacMiniInteractiveQueue { _ in
+        let player = MacPlayerFakePlayer()
+        player.assetDuration = 600
+        player.itemDurationSeconds = 600
+        let service = MacPlayerFakeService()
+        service.resolvedBaseURL = URL(string: "http://mariner.mini.test")
+        service.startResults = [
+            .success(HlsSession(
+                sessionId: sessionID,
+                masterPlaylistUrl: "/api/v1/hls/\(sessionID)/master.m3u8",
+                activeTiers: [],
+                durationSeconds: 600,
+                startSeconds: 0
+            )),
+        ]
+        return (player, service)
+    }
+}
+
+private func macMiniObserveRefresh(
+    _ recorder: MacPlayerRefreshRecorder
+) -> NSObjectProtocol {
+    NotificationCenter.default.addObserver(
+        forName: .homeFeedDidChange,
+        object: nil,
+        queue: nil
+    ) { notification in
+        recorder.record(notification)
+    }
 }
 
 @MainActor
@@ -742,6 +887,7 @@ struct MacMiniPlayerTests {
 
         #expect(session.minimize())
         #expect(session.mode == .minimized)
+        #expect(model.isNextUpSuspended)
         #expect(!session.minimize())
         #expect(!model.engine.isTornDown)
         #expect(player.installed.count == installCount)
@@ -759,6 +905,7 @@ struct MacMiniPlayerTests {
 
         #expect(session.expand())
         #expect(session.mode == .full)
+        #expect(!model.isNextUpSuspended)
         #expect(!session.expand())
         #expect(model.engine.isTornDown == false)
         #expect(model.position == 40)
@@ -1039,6 +1186,547 @@ struct MacMiniPlayerTests {
         }
         #expect(route.presentation == nil)
         #expect(prepared.model.engine.isTornDown)
+    }
+
+    // MARK: Pending teardown lifecycle
+
+    @Test("Mac Home refresh scopes match only the originating account")
+    func homeRefreshScope() throws {
+        let baseURL = try #require(URL(string: "http://mariner.mini.test:7797"))
+        let clientA = MarinerClient(baseURL: baseURL, token: "viewer-a")
+        let clientB = MarinerClient(baseURL: baseURL, token: "viewer-b")
+        #expect(MacHomeFeedRefreshScope.matches(nil, client: clientA))
+        #expect(MacHomeFeedRefreshScope.matches(clientA.cacheNamespace.uuidString, client: clientA))
+        #expect(!MacHomeFeedRefreshScope.matches(clientA.cacheNamespace.uuidString, client: clientB))
+        #expect(!MacHomeFeedRefreshScope.matches("another-scope", client: clientA))
+        #expect(!MacHomeFeedRefreshScope.matches(42, client: clientA))
+    }
+
+    @Test("same-title online replacement waits for final progress before reading resume state")
+    func sameTitleReplacementWaitsForFinalProgress() async throws {
+        let log = MacPartyRequestLog()
+        let saved = MacPlayerSavedStateCursor()
+        let storage = try macMiniOnlineStorage(log: log, saved: saved)
+        defer { Task { await storage.stub.invalidate() } }
+        let queue = macMiniDirectQueue()
+        let route = MacPlayerRoute { request, controller, sessionID in
+            queue.build(request: request, windowController: controller, sessionID: sessionID)
+        }
+        let recorder = MacPlayerRefreshRecorder()
+        let observer = macMiniObserveRefresh(recorder)
+        defer { NotificationCenter.default.removeObserver(observer) }
+
+        route.play(macMiniItem, sessionID: storage.active.id)
+        let first = try #require(queue.built.first)
+        await first.session.start(
+            session: storage.active,
+            downloads: nil,
+            sessionStore: storage.store
+        )
+        try await macPlayerWait("first online session loaded") {
+            first.model.item?.id == "m1" && first.model.engine.sourceKind == .direct
+        }
+        await first.model.engine.handle(.itemStatus(.readyToPlay, message: nil))
+        await first.model.engine.handle(.timeControl(.playing))
+        await first.model.engine.handle(.timeMoved(42))
+
+        let gate = MacPlayerSuspension()
+        first.service.saveSuspension = gate
+        first.service.onSave = { _, position in saved.set(position) }
+        route.play(macMiniItem, sessionID: storage.active.id)
+        let second = try #require(queue.built.last)
+        #expect(second.session !== first.session)
+        await gate.waitUntilSuspended()
+        #expect(first.model.engine.isTornDown)
+        #expect(saved.position() == nil)
+
+        let secondStart = Task {
+            await second.session.start(
+                session: storage.active,
+                downloads: nil,
+                sessionStore: storage.store
+            )
+        }
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(second.model.item == nil)
+        #expect(log.count(path: "/api/v1/items/m1/playback-state", method: "GET") == 1)
+        #expect(recorder.count == 0)
+
+        gate.release()
+        await secondStart.value
+        try await macPlayerWait("replacement resumes from saved state") {
+            second.model.item?.id == "m1" && second.model.position == 42
+        }
+        #expect(log.count(path: "/api/v1/items/m1/playback-state", method: "GET") == 2)
+        #expect(saved.position() == 42)
+        #expect(first.service.savedStates.last?.itemId == "m1")
+        #expect(abs((first.service.savedStates.last?.position ?? 0) - 42) < 0.001)
+        try await macPlayerWait("old session refresh drained") { recorder.count == 1 }
+        #expect(recorder.objects.compactMap { $0 } == [storage.active.id.uuidString])
+
+        route.dismiss()
+        try await macPlayerWait("replacement close refresh drained") { recorder.count == 2 }
+        #expect(recorder.objects.compactMap { $0 } == [
+            storage.active.id.uuidString,
+            storage.active.id.uuidString,
+        ])
+    }
+
+    @Test("unrelated online replacement stays unblocked while teardown drains")
+    func unrelatedReplacementDoesNotWaitForTeardown() async throws {
+        let log = MacPartyRequestLog()
+        let saved = MacPlayerSavedStateCursor()
+        let storage = try macMiniOnlineStorage(log: log, saved: saved)
+        defer { Task { await storage.stub.invalidate() } }
+        let queue = macMiniDirectQueue()
+        let route = MacPlayerRoute { request, controller, sessionID in
+            queue.build(request: request, windowController: controller, sessionID: sessionID)
+        }
+        let recorder = MacPlayerRefreshRecorder()
+        let observer = macMiniObserveRefresh(recorder)
+        defer { NotificationCenter.default.removeObserver(observer) }
+        let secondItem = MediaItem(
+            id: "m2",
+            libraryId: "movies",
+            title: "Title m2",
+            favorited: false
+        )
+
+        route.play(macMiniItem, sessionID: storage.active.id)
+        let first = try #require(queue.built.first)
+        await first.session.start(
+            session: storage.active,
+            downloads: nil,
+            sessionStore: storage.store
+        )
+        try await macPlayerWait("first online session loaded") {
+            first.model.item?.id == "m1" && first.model.engine.sourceKind == .direct
+        }
+        await first.model.engine.handle(.itemStatus(.readyToPlay, message: nil))
+        await first.model.engine.handle(.timeMoved(42))
+        let gate = MacPlayerSuspension()
+        first.service.saveSuspension = gate
+        first.service.onSave = { _, position in saved.set(position) }
+        route.play(secondItem, sessionID: storage.active.id)
+        let second = try #require(queue.built.last)
+        await gate.waitUntilSuspended()
+
+        let secondStart = Task {
+            await second.session.start(
+                session: storage.active,
+                downloads: nil,
+                sessionStore: storage.store
+            )
+        }
+        await secondStart.value
+        try await macPlayerWait("unrelated item loads while teardown is gated") {
+            second.model.item?.id == "m2" && second.model.engine.sourceKind == .direct
+        }
+        #expect(recorder.count == 0)
+        #expect(saved.position() == nil)
+
+        gate.release()
+        try await macPlayerWait("old session refresh drained") { recorder.count == 1 }
+        #expect(recorder.objects.compactMap { $0 } == [storage.active.id.uuidString])
+        #expect(saved.position() == 42)
+
+        route.dismiss()
+        try await macPlayerWait("second session close refresh drained") { recorder.count == 2 }
+    }
+
+    @Test("stateful online replacement handles Next Up active episode barriers")
+    func nextUpActiveItemKeysTeardownBarrier() async throws {
+        let log = MacPartyRequestLog()
+        let saved = MacPlayerSavedStateCursor()
+        let storage = try macMiniOnlineStorage(log: log, saved: saved)
+        defer { Task { await storage.stub.invalidate() } }
+        let queue = macMiniDirectQueue()
+        let route = MacPlayerRoute { request, controller, sessionID in
+            queue.build(request: request, windowController: controller, sessionID: sessionID)
+        }
+        let recorder = MacPlayerRefreshRecorder()
+        let observer = macMiniObserveRefresh(recorder)
+        defer { NotificationCenter.default.removeObserver(observer) }
+        let originalItem = MediaItem(
+            id: "m1",
+            libraryId: "movies",
+            title: "Arrival",
+            favorited: false
+        )
+        let nextItem = MediaItem(
+            id: "m2",
+            libraryId: "movies",
+            title: "Title m2",
+            favorited: false
+        )
+
+        route.play(macMiniItem, sessionID: storage.active.id)
+        let first = try #require(queue.built.first)
+        await first.session.start(
+            session: storage.active,
+            downloads: nil,
+            sessionStore: storage.store
+        )
+        try await macPlayerWait("first online session loaded") {
+            first.model.item?.id == "m1" && first.model.engine.sourceKind == .direct
+        }
+        #expect(first.session.request == MacPlayerRequest.online(macMiniItem))
+        await first.model.load(itemId: "m2", client: storage.active.client)
+        try await macPlayerWait("advanced episode loaded") {
+            first.model.item?.id == "m2" && first.model.engine.sourceKind == .direct
+        }
+        #expect(first.session.request == MacPlayerRequest.online(macMiniItem))
+        #expect(first.model.itemId == "m2")
+        #expect(log.count(path: "/api/v1/items/m2/playback-state", method: "GET") == 1)
+        await first.model.engine.handle(.itemStatus(.readyToPlay, message: nil))
+        await first.model.engine.handle(.timeMoved(42))
+
+        let gate = MacPlayerSuspension()
+        first.service.saveSuspension = gate
+        first.service.onSave = { _, position in saved.set(position) }
+        route.dismiss()
+        await gate.waitUntilSuspended()
+        #expect(recorder.count == 0)
+
+        route.play(originalItem, sessionID: storage.active.id)
+        let original = try #require(queue.built.last)
+        await original.session.start(
+            session: storage.active,
+            downloads: nil,
+            sessionStore: storage.store
+        )
+        try await macPlayerWait("original request stays unblocked") {
+            original.model.item?.id == "m1" && original.model.engine.sourceKind == .direct
+        }
+        route.dismiss()
+        try await macPlayerWait("original close refresh drained") { recorder.count == 1 }
+
+        route.play(nextItem, sessionID: storage.active.id)
+        let reopened = try #require(queue.built.last)
+        let reopenedStart = Task {
+            await reopened.session.start(
+                session: storage.active,
+                downloads: nil,
+                sessionStore: storage.store
+            )
+        }
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(reopened.model.item == nil)
+        #expect(log.count(path: "/api/v1/items/m2/playback-state", method: "GET") == 1)
+
+        gate.release()
+        await reopenedStart.value
+        try await macPlayerWait("advanced episode resumes from saved state") {
+            reopened.model.item?.id == "m2" && reopened.model.position == 42
+        }
+        #expect(log.count(path: "/api/v1/items/m2/playback-state", method: "GET") == 2)
+        #expect(saved.position() == 42)
+        try await macPlayerWait("advanced episode refresh drained") { recorder.count == 2 }
+        #expect(recorder.objects.compactMap { $0 } == [
+            storage.active.id.uuidString,
+            storage.active.id.uuidString,
+        ])
+        route.dismiss()
+        try await macPlayerWait("reopened close refresh drained") { recorder.count == 3 }
+    }
+
+    @Test("closing a replacement while it waits cancels the pending start without late loads")
+    func closeWhileWaitingCancelsPendingStart() async throws {
+        let log = MacPartyRequestLog()
+        let saved = MacPlayerSavedStateCursor()
+        let storage = try macMiniOnlineStorage(log: log, saved: saved)
+        defer { Task { await storage.stub.invalidate() } }
+        let queue = macMiniDirectQueue()
+        let route = MacPlayerRoute { request, controller, sessionID in
+            queue.build(request: request, windowController: controller, sessionID: sessionID)
+        }
+        let recorder = MacPlayerRefreshRecorder()
+        let observer = macMiniObserveRefresh(recorder)
+        defer { NotificationCenter.default.removeObserver(observer) }
+
+        route.play(macMiniItem, sessionID: storage.active.id)
+        let first = try #require(queue.built.first)
+        await first.session.start(
+            session: storage.active,
+            downloads: nil,
+            sessionStore: storage.store
+        )
+        try await macPlayerWait("first online session loaded") {
+            first.model.item?.id == "m1" && first.model.engine.sourceKind == .direct
+        }
+        await first.model.engine.handle(.itemStatus(.readyToPlay, message: nil))
+        await first.model.engine.handle(.timeMoved(42))
+        let gate = MacPlayerSuspension()
+        first.service.saveSuspension = gate
+        first.service.onSave = { _, position in saved.set(position) }
+        route.play(macMiniItem, sessionID: storage.active.id)
+        let second = try #require(queue.built.last)
+        await gate.waitUntilSuspended()
+
+        let secondStart = Task {
+            await second.session.start(
+                session: storage.active,
+                downloads: nil,
+                sessionStore: storage.store
+            )
+        }
+        try await Task.sleep(for: .milliseconds(100))
+        route.dismiss()
+        secondStart.cancel()
+        #expect(route.presentation == nil)
+        #expect(second.model.engine.isTornDown)
+        #expect(second.model.item == nil)
+
+        gate.release()
+        await secondStart.value
+        try await Task.sleep(for: .milliseconds(150))
+        #expect(second.model.item == nil)
+        #expect(second.model.engine.isTornDown)
+        #expect(log.count(path: "/api/v1/items/m1/playback-state", method: "GET") == 1)
+        try await macPlayerWait("old teardown only refresh drained") { recorder.count == 1 }
+    }
+
+    @Test("online local-copy replacement stays unblocked while old HLS reader teardown drains")
+    func localCopyReplacementDoesNotWaitForHLSRelease() async throws {
+        let log = MacPartyRequestLog()
+        let saved = MacPlayerSavedStateCursor()
+        let storage = try macMiniOnlineStorage(
+            log: log,
+            saved: saved,
+            technicalJSON: macMiniOnlineHLSTechnicalJSON
+        )
+        defer { Task { await storage.stub.invalidate() } }
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("mac-mini-hls-local-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try macPlayerSeedDownload(
+            root: root,
+            downloadID: "d1",
+            mediaItemID: "m1",
+            title: "Arrival Copy",
+            data: Data("offline-copy".utf8)
+        )
+        let downloads = DownloadsStore(
+            directory: root,
+            userID: "u1",
+            playbackProbe: { _ in true }
+        )
+        defer { downloads.stopMonitoring() }
+        await downloads.restoreLocalCopies()
+        let queue = macMiniHLSQueue(sessionID: "hls-mini")
+        let route = MacPlayerRoute { request, controller, sessionID in
+            queue.build(request: request, windowController: controller, sessionID: sessionID)
+        }
+        let recorder = MacPlayerRefreshRecorder()
+        let observer = macMiniObserveRefresh(recorder)
+        defer { NotificationCenter.default.removeObserver(observer) }
+
+        route.play(macMiniItem, sessionID: storage.active.id)
+        let first = try #require(queue.built.first)
+        await first.session.start(
+            session: storage.active,
+            downloads: nil,
+            sessionStore: storage.store
+        )
+        try await macPlayerWait("HLS online session loaded") {
+            first.model.item?.id == "m1" && first.model.engine.sourceKind == .hls
+                && first.service.startCalls.count == 1
+        }
+        await first.model.engine.handle(.itemStatus(.readyToPlay, message: nil))
+        await first.model.engine.handle(.timeControl(.playing))
+        await first.model.engine.handle(.timeMoved(30))
+        let gate = MacPlayerSuspension()
+        first.service.endSuspension = gate
+        route.dismiss()
+        await gate.waitUntilSuspended()
+        #expect(first.model.engine.isTornDown)
+        #expect(first.service.endCalls.count == 1)
+        #expect(recorder.count == 0)
+
+        route.play(macMiniItem, sessionID: storage.active.id)
+        let second = try #require(queue.built.last)
+        let secondStart = Task {
+            await second.session.start(
+                session: storage.active,
+                downloads: downloads,
+                sessionStore: storage.store
+            )
+        }
+        await secondStart.value
+        try await macPlayerWait("local copy plays while HLS release is gated") {
+            second.model.isOfflinePlayback && second.model.item?.id == "m1"
+                && second.model.engine.sourceKind == .offline
+        }
+        #expect(!second.model.usedOnlineService)
+        #expect(second.service.startCalls.isEmpty)
+        #expect(second.service.savedStates.isEmpty)
+        #expect(recorder.count == 0)
+
+        gate.release()
+        try await macPlayerWait("old HLS session refresh drained") { recorder.count == 1 }
+        #expect(recorder.objects.compactMap { $0 } == [storage.active.id.uuidString])
+        #expect(first.service.endCalls.count == 1)
+        route.dismiss()
+        #expect(recorder.count == 1)
+        #expect(downloads.localResume(for: "d1", itemID: "m1") == nil)
+    }
+
+    @Test("online server replacement waits even when a validated local copy exists")
+    func onlineServerReplacementWaitsForPriorTeardown() async throws {
+        let log = MacPartyRequestLog()
+        let saved = MacPlayerSavedStateCursor()
+        let storage = try macMiniOnlineStorage(log: log, saved: saved)
+        defer { Task { await storage.stub.invalidate() } }
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("mac-mini-server-local-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try macPlayerSeedDownload(
+            root: root,
+            downloadID: "d1",
+            mediaItemID: "m1",
+            title: "Arrival Copy",
+            data: Data("offline-copy".utf8)
+        )
+        let downloads = DownloadsStore(
+            directory: root,
+            userID: "u1",
+            playbackProbe: { _ in true }
+        )
+        defer { downloads.stopMonitoring() }
+        await downloads.restoreLocalCopies()
+        let queue = macMiniDirectQueue()
+        let route = MacPlayerRoute { request, controller, sessionID in
+            queue.build(request: request, windowController: controller, sessionID: sessionID)
+        }
+
+        route.play(macMiniItem, sessionID: storage.active.id)
+        let first = try #require(queue.built.first)
+        await first.session.start(
+            session: storage.active,
+            downloads: nil,
+            sessionStore: storage.store
+        )
+        try await macPlayerWait("first online session loaded") {
+            first.model.item?.id == "m1" && first.model.engine.sourceKind == .direct
+        }
+        await first.model.engine.handle(.itemStatus(.readyToPlay, message: nil))
+        await first.model.engine.handle(.timeMoved(42))
+        let gate = MacPlayerSuspension()
+        first.service.saveSuspension = gate
+        first.service.onSave = { _, position in saved.set(position) }
+        route.playOnline(macMiniItem, sessionID: storage.active.id)
+        let second = try #require(queue.built.last)
+        await gate.waitUntilSuspended()
+
+        let secondStart = Task {
+            await second.session.start(
+                session: storage.active,
+                downloads: downloads,
+                sessionStore: storage.store
+            )
+        }
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(second.model.item == nil)
+        #expect(log.count(path: "/api/v1/items/m1/playback-state", method: "GET") == 1)
+
+        gate.release()
+        await secondStart.value
+        try await macPlayerWait("online server route resumes from saved state") {
+            second.model.item?.id == "m1" && second.model.engine.sourceKind == .direct
+                && second.model.position == 42
+        }
+        #expect(second.model.usedOnlineService)
+        #expect(!second.model.isOfflinePlayback)
+        #expect(log.count(path: "/api/v1/items/m1/playback-state", method: "GET") == 2)
+        route.dismiss()
+    }
+
+    @Test("cross-account replacement isolates pending teardown and refresh scopes")
+    func crossAccountReplacementIsolation() async throws {
+        let log = MacPartyRequestLog()
+        let savedA = MacPlayerSavedStateCursor()
+        let savedB = MacPlayerSavedStateCursor()
+        let storageA = try macMiniOnlineStorage(
+            log: log,
+            saved: savedA,
+            token: "viewer-a"
+        )
+        let storageB = try macMiniOnlineStorage(
+            log: log,
+            saved: savedB,
+            token: "viewer-b"
+        )
+        defer {
+            Task {
+                await storageA.stub.invalidate()
+                await storageB.stub.invalidate()
+            }
+        }
+        let queue = macMiniDirectQueue()
+        let route = MacPlayerRoute { request, controller, sessionID in
+            queue.build(request: request, windowController: controller, sessionID: sessionID)
+        }
+        let recorder = MacPlayerRefreshRecorder()
+        let observer = macMiniObserveRefresh(recorder)
+        defer { NotificationCenter.default.removeObserver(observer) }
+
+        route.play(macMiniItem, sessionID: storageA.active.id)
+        let first = try #require(queue.built.first)
+        await first.session.start(
+            session: storageA.active,
+            downloads: nil,
+            sessionStore: storageA.store
+        )
+        try await macPlayerWait("account A session loaded") {
+            first.model.item?.id == "m1" && first.model.engine.sourceKind == .direct
+        }
+        await first.model.engine.handle(.itemStatus(.readyToPlay, message: nil))
+        await first.model.engine.handle(.timeMoved(42))
+        let gate = MacPlayerSuspension()
+        first.service.saveSuspension = gate
+        first.service.onSave = { _, position in savedA.set(position) }
+        route.reset()
+        await gate.waitUntilSuspended()
+
+        route.play(macMiniItem, sessionID: storageB.active.id)
+        let second = try #require(queue.built.last)
+        let secondStart = Task {
+            await second.session.start(
+                session: storageB.active,
+                downloads: nil,
+                sessionStore: storageB.store
+            )
+        }
+        await secondStart.value
+        try await macPlayerWait("account B loads while account A teardown is gated") {
+            second.model.item?.id == "m1" && second.model.engine.sourceKind == .direct
+        }
+        let playbackStateRequests = log.requests(
+            path: "/api/v1/items/m1/playback-state",
+            method: "GET"
+        )
+        #expect(playbackStateRequests.contains { request in
+            request.header("Authorization") == "Bearer viewer-b"
+        })
+        #expect(playbackStateRequests.count == 2)
+        #expect(recorder.count == 0)
+
+        route.dismiss()
+        try await macPlayerWait("account B close refresh drained") { recorder.count == 1 }
+        let scopeB = try #require(recorder.objects.first.flatMap { $0 })
+        #expect(scopeB == storageB.active.id.uuidString)
+        #expect(MacHomeFeedRefreshScope.matches(scopeB, client: storageB.active.client))
+        #expect(!MacHomeFeedRefreshScope.matches(scopeB, client: storageA.active.client))
+
+        gate.release()
+        try await macPlayerWait("account A teardown refresh drained") { recorder.count == 2 }
+        let scopes = recorder.objects.compactMap { $0 }
+        #expect(scopes == [storageB.active.id.uuidString, storageA.active.id.uuidString])
+        #expect(MacHomeFeedRefreshScope.matches(scopes[1], client: storageA.active.client))
+        #expect(!MacHomeFeedRefreshScope.matches(scopes[1], client: storageB.active.client))
+        #expect(savedA.position() == 42)
+        #expect(savedB.position() == nil)
+        #expect(second.service.savedStates.isEmpty)
     }
 
     @Test("suspended full-player window controller ignores shortcuts until expanded again")
@@ -2341,9 +3029,9 @@ struct MacMiniPlayerTests {
         }
     }
 
-    @Test("next-up offers while minimized stay inside the mini-player without expanding or replacing the shell")
+    @Test("next-up offers while minimized wait without advancing, then expand resumes the same offer once")
     func rootNextUpWhileMinimized() async throws {
-        let fixture = try macMiniRootFixture()
+        let fixture = try macMiniRootFixture(preferencesJSON: macMiniNextUpPreferencesJSON)
         defer { Task { await fixture.stub.invalidate() } }
         let player = MacPlayerFakePlayer()
         player.assetDuration = 600
@@ -2355,6 +3043,10 @@ struct MacMiniPlayerTests {
             systemIntegration: nil
         )
         await model.load(itemId: "m1", client: fixture.active.client)
+        try await macPlayerWait("next-up lookup settled") {
+            fixture.log.count(path: "/api/v1/items/m1/next-up") == 1
+                && !model.awaitingNextUp
+        }
         await model.engine.handle(.itemStatus(.readyToPlay, message: nil))
         await model.engine.handle(.timeControl(.playing))
         await model.engine.handle(.timeMoved(30))
@@ -2404,11 +3096,18 @@ struct MacMiniPlayerTests {
         try await macPartyWait("next-up offer created while minimized") {
             model.nextOffer != nil
         }
-        try await host.settle()
+        let offer = try #require(model.nextOffer)
+        #expect(offer.item.id == "e2")
+        #expect(offer.remaining == 1)
+        #expect(model.item?.id == "m1")
+        try await Task.sleep(for: .milliseconds(1_250))
         try await host.settle()
         #expect(route.isMinimized)
         #expect(route.presentation?.mode == .minimized)
-        #expect(model.nextOffer != nil)
+        #expect(model.item?.id == "m1")
+        #expect(model.nextOffer === offer)
+        #expect(offer.remaining == 1)
+        #expect(fixture.log.count(path: "/api/v1/items/e2") == 0)
         #expect(!model.engine.isTornDown)
         let after = try host.bitmap()
         macMiniAssertBitmap(after, width: 760, height: 520, minimumColors: 8)
@@ -2419,6 +3118,19 @@ struct MacMiniPlayerTests {
         #expect(!snapshot.contains(strings.player.nextUp.uppercased()))
         #expect(!snapshot.contains(strings.player.playNext))
         #expect(!snapshot.contains(strings.player.minimizePlayer))
+
+        #expect(host.press(label: strings.player.expandPlayer))
+        try await macPartyWait("next-up expand restores full player") {
+            route.isFullPresentation
+        }
+        #expect(model.item?.id == "m1")
+        #expect(model.nextOffer === offer)
+        #expect(fixture.log.count(path: "/api/v1/items/e2") == 0)
+        try await macPartyWait("next episode advances after expand") {
+            model.item?.id == "e2" && model.nextOffer == nil
+        }
+        #expect(fixture.log.count(path: "/api/v1/items/e2") == 1)
+        #expect(route.presentation?.model === model)
     }
 
     @Test("launching another play from Home while minimized replaces the root session cleanly")

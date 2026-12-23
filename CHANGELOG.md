@@ -104,6 +104,24 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- On Mac, Home and Downloads play actions stay blocked while a shell sheet or
+  alert is attached, including stale handlers captured before the sheet
+  appeared, across generic, explicit server and offline routes. Actions inside
+  the sheet remain usable, and playback resumes after dismissal.
+- Home on Mac pauses local Continue Watching validation, failed-Home offline
+  validation and party discovery polling while a shell sheet is attached or
+  the scene is inactive, then resumes once when the sheet dismisses and the
+  scene is active.
+- On Mac, reopening the same title while its previous online session is still
+  saving waits for final progress and adaptive reader release before reading
+  resume state, while unrelated titles, offline playback and validated local
+  copies start immediately. Player completion refreshes stay scoped to the
+  originating account, and closing a replacement cancels its pending start so
+  retired sessions cannot load late.
+- On Mac, minimizing solo playback suspends Next Up countdown and autoplay so
+  an episode ending behind the mini-player keeps its offer instead of switching
+  items. Expanding resumes the remaining wait on the same offer without a
+  duplicate or immediate advance.
 - Home Continue Watching on iPhone, iPad and Mac includes validated local
   download resumes next to server progress. Server-selected resume cards and
   the resume spotlight always play the server position, local cards play the

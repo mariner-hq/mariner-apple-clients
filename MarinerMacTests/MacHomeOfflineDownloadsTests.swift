@@ -1,6 +1,7 @@
 import AVFoundation
 import Foundation
 @testable import MarinerKit
+import Observation
 import SwiftUI
 import Testing
 @testable import MarinerMac
@@ -57,7 +58,9 @@ private final class MacHomeBlockingGate: @unchecked Sendable {
 private func macHomeShellRoot(
     session: SessionStore.Session,
     sessionStore: SessionStore,
-    playOffline: MacPlayOfflineAction?
+    play: MacPlayAction? = nil,
+    playOnline: MacPlayAction? = nil,
+    playOffline: MacPlayOfflineAction? = nil
 ) -> some View {
     let theme = ThemeStore()
     let language = LanguageStore(deviceLanguage: "en")
@@ -67,6 +70,8 @@ private func macHomeShellRoot(
         .environment(language)
         .environment(\.locale, Locale(identifier: "en"))
         .environment(\.scenePhase, .active)
+        .environment(\.macPlay, play)
+        .environment(\.macPlayOnline, playOnline)
         .environment(\.macPlayOffline, playOffline)
         .marinerThemeContext(.marinerDark)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -458,5 +463,616 @@ struct MacHomeOfflineDownloadsHostedTests {
                 && !allowedHost.accessibilitySnapshot().contains("Offline Film")
         }
         #expect(!allowedHost.exists(identifier: "home.downloads.route"))
+    }
+}
+
+// MARK: - Sheet gating for Home and Downloads playback and offline validation
+
+private let macHomePreferencesPath = "/api/v1/me/preferences"
+private let macHomeOnboardingSavePath = "/api/v1/me/preferences/onboarding.tour_completed"
+
+private func macHomeOnboardingPreferencesJSON(_ completed: Bool) -> String {
+    macAccountPreferencesJSON([
+        macAccountPreferenceJSON(
+            key: "onboarding.tour_completed",
+            value: completed ? "true" : "false",
+            source: completed ? "profile" : "default",
+            kind: "bool",
+            section: "onboarding",
+            hidden: true
+        ),
+    ])
+}
+
+@MainActor
+private final class MacHomeRoutePlayRecorder {
+    private(set) var generic: [String] = []
+    private(set) var online: [String] = []
+    private(set) var offline: [(itemID: String, downloadID: String)] = []
+
+    func recordGeneric(_ item: MediaItem) {
+        generic.append(item.id)
+    }
+
+    func recordOnline(_ item: MediaItem) {
+        online.append(item.id)
+    }
+
+    func recordOffline(_ itemID: String, _ downloadID: String) {
+        offline.append((itemID, downloadID))
+    }
+}
+
+private final class MacHomeProbeCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var storage = 0
+
+    func increment() {
+        lock.withLock { storage += 1 }
+    }
+
+    var count: Int {
+        lock.withLock { storage }
+    }
+}
+
+private final class MacShellSheetGateProbe {
+    var attached = false
+}
+
+@MainActor
+@Observable
+private final class MacHomeActivityTestModel {
+    var scenePhase: ScenePhase
+    var sheetPresented: Bool
+
+    init(scenePhase: ScenePhase = .active, sheetPresented: Bool = false) {
+        self.scenePhase = scenePhase
+        self.sheetPresented = sheetPresented
+    }
+}
+
+@MainActor
+private func macHomeCompleteFirstRunTour<Content: View>(
+    host: MacPartyHost<Content>,
+    strings: AppStrings
+) async throws {
+    try await macPartyWait("onboarding sheet attaches") {
+        MacWindowSheetProbe.hasAttachedSheet
+            && host.accessibilitySnapshotIncludingSheets().contains(strings.tour.step1Title)
+    }
+    try await host.settle()
+    for step in 2...5 {
+        #expect(host.isEnabledInApplication(label: strings.tour.next) == true)
+        #expect(host.pressInApplication(label: strings.tour.next))
+        try await macPartyWait("tour advances to step \(step)") {
+            host.accessibilitySnapshotIncludingSheets().contains(strings.tourStepOf(step, 5))
+        }
+        try await host.settle()
+    }
+    #expect(host.isEnabledInApplication(label: strings.tour.done) == true)
+    #expect(host.pressInApplication(label: strings.tour.done))
+}
+
+private struct MacHomeActivityTestRoot: View {
+    let model: MacHomeActivityTestModel
+    let home: HomeStore
+    let session: SessionStore.Session
+    let sessionStore: SessionStore
+    let downloads: DownloadsStore
+    let discovery: PartyDiscoveryStore
+    let navigationSet: MarinerNavSet
+    let onOpenDownloads: () -> Void
+
+    var body: some View {
+        MacHomeView(
+            store: home,
+            session: session,
+            isVisible: true,
+            fullNavigation: navigationSet == .full,
+            onOpen: { _ in },
+            navigationSet: navigationSet,
+            onOpenDownloads: onOpenDownloads
+        )
+        .environment(sessionStore)
+        .environment(downloads)
+        .environment(discovery)
+        .environment(\.marinerLayout, MarinerThemeLayout())
+        .environment(\.locale, Locale(identifier: "en"))
+        .environment(\.colorScheme, .dark)
+        .environment(\.scenePhase, model.scenePhase)
+        .environment(\.macSheetPresented, model.sheetPresented)
+        .marinerThemeContext(.marinerDark)
+    }
+}
+
+@Suite("Mac Home sheet playback and offline validation", .serialized, .timeLimit(.minutes(1)))
+@MainActor
+struct MacHomeSheetPlaybackAndValidationTests {
+    private let strings = AppStrings.forLocale(.en)
+    private let hostSize = CGSize(width: 1280, height: 1000)
+
+    @Test("stale play closures observe pending and attached sheets until dismissal")
+    func stalePlayClosuresObserveLiveSheetGate() {
+        let probe = MacShellSheetGateProbe()
+        let gate = MacShellSheetGate(attachedSheetProbe: { probe.attached })
+        var generic: [String] = []
+        var online: [String] = []
+        var offline: [String] = []
+        let play: MacPlayAction = { item in
+            guard gate.allowsPlayback(
+                isCurrentSession: true,
+                partyBlocksSoloPlayback: false
+            ) else { return }
+            generic.append(item.id)
+        }
+        let playOnline: MacPlayAction = { item in
+            guard gate.allowsPlayback(
+                isCurrentSession: true,
+                partyBlocksSoloPlayback: false
+            ) else { return }
+            online.append(item.id)
+        }
+        let playOffline: MacPlayOfflineAction = { itemID, downloadID in
+            guard gate.allowsPlayback(
+                isCurrentSession: true,
+                partyBlocksSoloPlayback: false
+            ) else { return }
+            offline.append("\(itemID):\(downloadID)")
+        }
+        let item = MediaItem(id: "m1", libraryId: "movies", title: "Arrival")
+
+        play(item)
+        playOnline(item)
+        playOffline("m1", "d1")
+        #expect(generic == ["m1"])
+        #expect(online == ["m1"])
+        #expect(offline == ["m1:d1"])
+
+        gate.updatePending(search: true, downloadOptions: false, onboarding: false)
+        play(item)
+        playOnline(item)
+        playOffline("m1", "d1")
+        gate.updatePending(search: false, downloadOptions: true, onboarding: false)
+        play(item)
+        playOnline(item)
+        playOffline("m1", "d1")
+        gate.updatePending(search: false, downloadOptions: false, onboarding: true)
+        play(item)
+        playOnline(item)
+        playOffline("m1", "d1")
+        #expect(generic.count == 1)
+        #expect(online.count == 1)
+        #expect(offline.count == 1)
+
+        gate.updatePending(search: false, downloadOptions: false, onboarding: false)
+        probe.attached = true
+        play(item)
+        playOnline(item)
+        playOffline("m1", "d1")
+        #expect(generic.count == 1)
+        #expect(online.count == 1)
+        #expect(offline.count == 1)
+
+        gate.setSearchPresented(true)
+        probe.attached = false
+        play(item)
+        playOnline(item)
+        playOffline("m1", "d1")
+        gate.setSearchPresented(false)
+        gate.setDownloadOptionsPresented(true)
+        play(item)
+        playOnline(item)
+        playOffline("m1", "d1")
+        gate.setDownloadOptionsPresented(false)
+        gate.beginAttachedSheet()
+        play(item)
+        playOnline(item)
+        playOffline("m1", "d1")
+        #expect(generic.count == 1)
+        #expect(online.count == 1)
+        #expect(offline.count == 1)
+
+        gate.endAttachedSheet()
+        play(item)
+        playOnline(item)
+        playOffline("m1", "d1")
+        #expect(generic == ["m1", "m1"])
+        #expect(online == ["m1", "m1"])
+        #expect(offline == ["m1:d1", "m1:d1"])
+        #expect(!gate.allowsPlayback(isCurrentSession: false, partyBlocksSoloPlayback: false))
+        #expect(!gate.allowsPlayback(isCurrentSession: true, partyBlocksSoloPlayback: true))
+        #expect(gate.allowsPlayback(isCurrentSession: true, partyBlocksSoloPlayback: false))
+    }
+
+    @Test("Home play routes wait behind a shell sheet and resume after its own action")
+    func homePlayRoutesBehindOnboardingSheet() async throws {
+        let log = MacPartyRequestLog()
+        let homeJSON = try macPartyHomeJSON(
+            continueWatching: [
+                macPartyMovieObject(id: "voyage", title: "Voyage", position: 60, duration: 600),
+            ],
+            upNext: [
+                macPartyMovieObject(id: "next-up", title: "Next Up"),
+            ]
+        )
+        let stub = MacPartyStubSession { request in
+            log.append(request)
+            let path = request.url?.path ?? ""
+            let method = request.httpMethod ?? "GET"
+            if path == "/api/v1/home" { return .init(json: homeJSON) }
+            if path == "/api/v1/parties" { return .init(json: "[]") }
+            if path == macHomePreferencesPath, method == "GET" {
+                return .init(json: macHomeOnboardingPreferencesJSON(false))
+            }
+            if path == macHomeOnboardingSavePath, method == "PUT" {
+                return .init(json: macAccountAppliedJSON(
+                    key: "onboarding.tour_completed",
+                    valueJSON: "true"
+                ))
+            }
+            return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+        }
+        defer { await stub.invalidate() }
+        let (sessionStore, session) = try macPartyMakeSession(stub: stub)
+        let downloads = try #require(sessionStore.downloads)
+        try macPlayerSeedDownload(
+            root: downloads.directory,
+            downloadID: "d1",
+            mediaItemID: "local-film",
+            title: "Offline Film",
+            container: "wav",
+            data: try macHomeAudioData()
+        )
+        await downloads.restoreLocalCopies()
+        let copy = try #require(downloads.localPlaybackCopy(for: "local-film", downloadID: "d1"))
+        try #require(await downloads.saveLocalResume(for: copy, position: 40, duration: 100))
+        let recorder = MacHomeRoutePlayRecorder()
+        let host = MacPartyHost(
+            root: macHomeShellRoot(
+                session: session,
+                sessionStore: sessionStore,
+                play: { recorder.recordGeneric($0) },
+                playOnline: { recorder.recordOnline($0) },
+                playOffline: { recorder.recordOffline($0, $1) }
+            ),
+            size: hostSize
+        )
+        defer {
+            host.tearDown()
+            sessionStore.downloads?.stopMonitoring()
+        }
+
+        try await macPartyWait("onboarding sheet and Home play routes ready") {
+            MacWindowSheetProbe.hasAttachedSheet
+                && host.accessibilitySnapshotIncludingSheets().contains(strings.tour.step1Title)
+                && host.exists(identifier: "home.upNext.play.next-up")
+                && host.exists(identifier: "home.continueWatching.play.voyage")
+        }
+        try await host.settle()
+
+        #expect(host.press(identifier: "home.upNext.play.next-up"))
+        #expect(host.press(identifier: "home.continueWatching.play.voyage"))
+        if host.exists(identifier: "home.continueWatching.play.local-film") {
+            #expect(host.press(identifier: "home.continueWatching.play.local-film"))
+        }
+        try await Task.sleep(for: .milliseconds(150))
+        #expect(recorder.generic.isEmpty)
+        #expect(recorder.online.isEmpty)
+        #expect(recorder.offline.isEmpty)
+
+        try await macHomeCompleteFirstRunTour(host: host, strings: strings)
+        try await macPartyWait("sheet action saves") {
+            log.count(path: macHomeOnboardingSavePath, method: "PUT") == 1
+        }
+        try await macPartyWait("sheet content dismisses") {
+            !host.accessibilitySnapshotIncludingSheets().contains(strings.tour.title)
+        }
+        try await macPartyWait("sheet probe clears") {
+            !MacWindowSheetProbe.hasAttachedSheet
+        }
+        try await host.settle()
+        try await macPartyWait("Home play routes return after dismissal") {
+            host.exists(identifier: "home.upNext.play.next-up")
+                && host.exists(identifier: "home.continueWatching.play.voyage")
+                && host.exists(identifier: "home.continueWatching.play.local-film")
+        }
+
+        try #require(host.press(identifier: "home.upNext.play.next-up"))
+        try await macPartyWait("generic route plays") { recorder.generic == ["next-up"] }
+        try #require(host.press(identifier: "home.continueWatching.play.voyage"))
+        try await macPartyWait("explicit server route plays") { recorder.online == ["voyage"] }
+        try #require(host.press(identifier: "home.continueWatching.play.local-film"))
+        try await macPartyWait("offline route plays") {
+            recorder.offline.contains { $0.itemID == "local-film" && $0.downloadID == "d1" }
+        }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(recorder.generic == ["next-up"])
+        #expect(recorder.online == ["voyage"])
+        #expect(recorder.offline.count == 1)
+        #expect(recorder.offline.last?.itemID == "local-film")
+        #expect(recorder.offline.last?.downloadID == "d1")
+    }
+
+    @Test("Downloads offline play waits behind a delete confirmation and resumes after cancel")
+    func downloadsPlayBehindDeleteConfirmation() async throws {
+        let stub = MacPartyStubSession { request in
+            let path = request.url?.path ?? ""
+            if path == "/api/v1/home" || path == "/api/v1/downloads" {
+                throw URLError(.notConnectedToInternet)
+            }
+            if path == "/api/v1/parties" { return .init(json: "[]") }
+            if path == macHomePreferencesPath {
+                return .init(json: macHomeOnboardingPreferencesJSON(true))
+            }
+            return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+        }
+        defer { await stub.invalidate() }
+        let (sessionStore, session) = try macPartyMakeSession(stub: stub)
+        let downloads = try #require(sessionStore.downloads)
+        try macPlayerSeedDownload(
+            root: downloads.directory,
+            downloadID: "d1",
+            mediaItemID: "local-film",
+            title: "Offline Film",
+            container: "wav",
+            data: try macHomeAudioData()
+        )
+        let recorder = MacHomeRoutePlayRecorder()
+        let host = MacPartyHost(
+            root: macHomeShellRoot(
+                session: session,
+                sessionStore: sessionStore,
+                playOffline: { recorder.recordOffline($0, $1) }
+            ),
+            size: hostSize
+        )
+        defer {
+            host.tearDown()
+            sessionStore.downloads?.stopMonitoring()
+        }
+
+        try await macPartyWait("offline Home offers local Downloads") {
+            host.exists(identifier: "home.downloads.route")
+        }
+        #expect(host.press(identifier: "home.downloads.route"))
+        let playLabel = "\(strings.downloads.playOffline), Offline Film"
+        let deleteLabel = "\(strings.downloads.delete), Offline Film"
+        try await macPartyWait("local Downloads ready") {
+            host.isEnabled(label: playLabel) == true
+                && host.isEnabled(label: deleteLabel) == true
+        }
+        try #require(host.press(label: playLabel))
+        try await macPartyWait("offline Downloads plays") {
+            recorder.offline.contains { $0.itemID == "local-film" && $0.downloadID == "d1" }
+        }
+        #expect(recorder.offline.count == 1)
+
+        try #require(host.press(label: deleteLabel))
+        try await macPartyWait("delete confirmation attaches") {
+            MacWindowSheetProbe.hasAttachedSheet
+                && host.accessibilitySnapshotIncludingSheets().contains(strings.downloads.deleteBody)
+        }
+        try await host.settle()
+
+        #expect(host.press(label: playLabel))
+        try await Task.sleep(for: .milliseconds(150))
+        #expect(recorder.offline.count == 1)
+
+        #expect(host.pressInConfirmation(label: strings.downloads.cancel))
+        try await macPartyWait("delete confirmation body clears") {
+            !host.accessibilitySnapshotIncludingSheets().contains(strings.downloads.deleteBody)
+        }
+        try await macPartyWait("delete confirmation sheet detaches") {
+            !MacWindowSheetProbe.hasAttachedSheet
+        }
+        try await host.settle()
+        #expect(host.isEnabled(label: playLabel) == true)
+        try #require(host.press(label: playLabel))
+        try await macPartyWait("offline Downloads resumes after dismissal") {
+            recorder.offline.count == 2
+        }
+        #expect(recorder.offline.last?.itemID == "local-film")
+        #expect(recorder.offline.last?.downloadID == "d1")
+    }
+
+    @Test("Home local Continue Watching validation pauses behind sheets and resumes once")
+    func localContinueWatchingValidationGating() async throws {
+        let log = MacPartyRequestLog()
+        let homeJSON = try macPartyHomeJSON()
+        let stub = MacPartyStubSession { request in
+            log.append(request)
+            if request.url?.path == "/api/v1/home" { return .init(json: homeJSON) }
+            return .init(json: "[]")
+        }
+        defer { await stub.invalidate() }
+        let (sessionStore, session) = try macPartyMakeSession(stub: stub)
+        let home = HomeStore()
+        await home.load(client: session.client)
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("mariner-mac-home-validation-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let counter = MacHomeProbeCounter()
+        let downloads = DownloadsStore(
+            directory: root,
+            userID: "u1",
+            playbackProbe: { _ in
+                counter.increment()
+                throw URLError(.notConnectedToInternet)
+            }
+        )
+        defer { downloads.invalidate() }
+        try macPlayerSeedDownload(
+            root: root,
+            downloadID: "d1",
+            mediaItemID: "local-film",
+            title: "Offline Film",
+            container: "wav",
+            data: try macHomeAudioData()
+        )
+        await downloads.restoreLocalCopies()
+        let copy = try #require(downloads.localPlaybackCopy(for: "local-film", downloadID: "d1"))
+        try #require(await downloads.saveLocalResume(for: copy, position: 40, duration: 100))
+        let model = MacHomeActivityTestModel()
+        let discovery = PartyDiscoveryStore(sleep: { _ in
+            try await Task.sleep(for: .seconds(60))
+        })
+        discovery.bind(to: session.client)
+        let host = MacPartyHost(
+            root: MacHomeActivityTestRoot(
+                model: model,
+                home: home,
+                session: session,
+                sessionStore: sessionStore,
+                downloads: downloads,
+                discovery: discovery,
+                navigationSet: .simple,
+                onOpenDownloads: {}
+            ),
+            size: hostSize
+        )
+        defer { host.tearDown() }
+
+        try await macPartyWait("initial local Continue Watching validation") {
+            counter.count == 1
+        }
+        try await Task.sleep(for: .milliseconds(120))
+        #expect(counter.count == 1)
+
+        model.sheetPresented = true
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(counter.count == 1)
+        try #require(await downloads.saveLocalResume(for: copy, position: 50, duration: 100))
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(counter.count == 1)
+        try #require(await downloads.saveLocalResume(for: copy, position: 55, duration: 100))
+        try await Task.sleep(for: .milliseconds(150))
+        #expect(counter.count == 1)
+
+        model.sheetPresented = false
+        try await macPartyWait("resumes once on sheet dismissal") {
+            counter.count == 2
+        }
+        try await Task.sleep(for: .milliseconds(180))
+        #expect(counter.count == 2)
+
+        model.scenePhase = .inactive
+        try await Task.sleep(for: .milliseconds(100))
+        try #require(await downloads.saveLocalResume(for: copy, position: 60, duration: 100))
+        try await Task.sleep(for: .milliseconds(150))
+        #expect(counter.count == 2)
+        model.scenePhase = .active
+        try await macPartyWait("resumes once on activation") {
+            counter.count == 3
+        }
+        try await Task.sleep(for: .milliseconds(180))
+        #expect(counter.count == 3)
+
+        model.scenePhase = .inactive
+        try await Task.sleep(for: .milliseconds(80))
+        model.sheetPresented = true
+        try await Task.sleep(for: .milliseconds(60))
+        try #require(await downloads.saveLocalResume(for: copy, position: 70, duration: 100))
+        try await Task.sleep(for: .milliseconds(100))
+        model.scenePhase = .active
+        try await Task.sleep(for: .milliseconds(180))
+        #expect(counter.count == 3)
+        model.sheetPresented = false
+        try await macPartyWait("resumes once after dismissal and activation both clear") {
+            counter.count == 4
+        }
+        try await Task.sleep(for: .milliseconds(180))
+        #expect(counter.count == 4)
+    }
+
+    @Test("failed Home offline validation pauses behind sheets and resumes once")
+    func failedHomeOfflineValidationGating() async throws {
+        let stub = MacPartyStubSession { request in
+            if request.url?.path == "/api/v1/home" {
+                throw URLError(.notConnectedToInternet)
+            }
+            return .init(json: "[]")
+        }
+        defer { await stub.invalidate() }
+        let (sessionStore, session) = try macPartyMakeSession(stub: stub)
+        let home = HomeStore()
+        await home.load(client: session.client)
+        guard case .failed = home.state else {
+            Issue.record("Expected offline Home load to fail")
+            return
+        }
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("mariner-mac-home-failed-validation-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let counter = MacHomeProbeCounter()
+        let downloads = DownloadsStore(
+            directory: root,
+            userID: "u1",
+            playbackProbe: { _ in
+                counter.increment()
+                throw URLError(.notConnectedToInternet)
+            }
+        )
+        defer { downloads.invalidate() }
+        try macPlayerSeedDownload(
+            root: root,
+            downloadID: "d1",
+            mediaItemID: "local-film",
+            title: "Offline Film",
+            container: "wav",
+            data: try macHomeAudioData()
+        )
+        let model = MacHomeActivityTestModel(scenePhase: .active, sheetPresented: true)
+        let discovery = PartyDiscoveryStore(sleep: { _ in
+            try await Task.sleep(for: .seconds(60))
+        })
+        discovery.bind(to: session.client)
+        let host = MacPartyHost(
+            root: MacHomeActivityTestRoot(
+                model: model,
+                home: home,
+                session: session,
+                sessionStore: sessionStore,
+                downloads: downloads,
+                discovery: discovery,
+                navigationSet: .simple,
+                onOpenDownloads: {}
+            ),
+            size: hostSize
+        )
+        defer { host.tearDown() }
+
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(counter.count == 0)
+
+        model.sheetPresented = false
+        try await macPartyWait("failed Home validates once on dismissal") {
+            counter.count == 1
+        }
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(counter.count == 1)
+
+        model.scenePhase = .inactive
+        try await Task.sleep(for: .milliseconds(120))
+        model.scenePhase = .active
+        try await macPartyWait("failed Home validates once on activation") {
+            counter.count == 2
+        }
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(counter.count == 2)
+
+        model.scenePhase = .inactive
+        try await Task.sleep(for: .milliseconds(80))
+        model.sheetPresented = true
+        try await Task.sleep(for: .milliseconds(80))
+        model.scenePhase = .active
+        try await Task.sleep(for: .milliseconds(180))
+        #expect(counter.count == 2)
+        model.sheetPresented = false
+        try await macPartyWait("failed Home validates once after both gates clear") {
+            counter.count == 3
+        }
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(counter.count == 3)
     }
 }

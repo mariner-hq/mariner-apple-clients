@@ -49,6 +49,7 @@ final class MacPlayerModel {
     @ObservationIgnored var nextUpTask: Task<Void, Never>?
     var nextOffer: NextUpOffer?
     @ObservationIgnored var countdownTask: Task<Void, Never>?
+    @ObservationIgnored var nextUpSuspended = false
     private(set) var resumePromptPosition: Double?
     var didFinish = false
     private(set) var unavailableMessage: String?
@@ -78,6 +79,7 @@ final class MacPlayerModel {
     @ObservationIgnored let subtitleSession: PlayerSubtitleSession
     @ObservationIgnored let burnInController: SubtitleBurnInController
     @ObservationIgnored var client: MarinerClient?
+    @ObservationIgnored private(set) var accountNamespace: UUID?
     @ObservationIgnored private let serviceOverride: (any PlaybackService)?
     @ObservationIgnored let systemIntegration: MacPlayerSystemIntegration?
     @ObservationIgnored var itemId = ""
@@ -202,6 +204,7 @@ final class MacPlayerModel {
         guard let generation = await prepare(itemId: itemId) else { return }
         engine.configure(service: serviceOverride ?? ClientPlaybackService(client: client))
         self.client = client
+        accountNamespace = client.cacheNamespace
         usedOnlineService = true
 
         do {
@@ -444,6 +447,7 @@ final class MacPlayerModel {
     ) async {
         guard await prepare(itemId: item.id) != nil else { return }
         usedOnlineService = false
+        accountNamespace = nil
         settings = PlaybackPreferences()
         volumePercent = Double(settings.defaultVolume)
         applyVolume()
@@ -556,15 +560,16 @@ final class MacPlayerModel {
         guard !sessionFinished else { return nil }
         sessionFinished = true
         let shouldNotify = usedOnlineService
+        let scope = accountNamespace?.uuidString
         let teardown = tearDown()
         guard shouldNotify else { return teardown }
         guard let teardown else {
-            NotificationCenter.default.post(name: .homeFeedDidChange, object: nil)
+            NotificationCenter.default.post(name: .homeFeedDidChange, object: scope)
             return nil
         }
         return Task { @MainActor in
             await teardown.value
-            NotificationCenter.default.post(name: .homeFeedDidChange, object: nil)
+            NotificationCenter.default.post(name: .homeFeedDidChange, object: scope)
         }
     }
 

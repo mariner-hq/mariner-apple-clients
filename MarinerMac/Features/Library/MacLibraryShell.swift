@@ -37,7 +37,7 @@ struct MacLibraryShell: View {
     @State private var downloadRequest: MacDownloadRequest?
     @State private var partyDiscovery: PartyDiscoveryStore
     @State private var partyRoute: MacPartyRoute
-    @State private var activeSheetCount = 0
+    @State private var sheetGate = MacShellSheetGate()
     @State private var viewerEvents: ViewerEventCoordinator?
     private let viewerEventConfiguration: MacViewerEventConfiguration
 
@@ -88,32 +88,36 @@ struct MacLibraryShell: View {
         }
     }
 
+    private func allowsSoloPlayback(_ gate: MacShellSheetGate) -> Bool {
+        gate.allowsPlayback(
+            isCurrentSession: sessionStore.isCurrent(session.client),
+            partyBlocksSoloPlayback: partyBlocksSoloPlayback
+        )
+    }
+
     private var gatedPlay: MacPlayAction? {
         guard let inheritedPlay else { return nil }
+        let gate = sheetGate
         return { item in
-            guard !partyBlocksSoloPlayback,
-                  sessionStore.isCurrent(session.client)
-            else { return }
+            guard allowsSoloPlayback(gate) else { return }
             inheritedPlay(item)
         }
     }
 
     private var gatedPlayOnline: MacPlayAction? {
         guard let inheritedPlayOnline else { return nil }
+        let gate = sheetGate
         return { item in
-            guard !partyBlocksSoloPlayback,
-                  sessionStore.isCurrent(session.client)
-            else { return }
+            guard allowsSoloPlayback(gate) else { return }
             inheritedPlayOnline(item)
         }
     }
 
     private var gatedPlayOffline: MacPlayOfflineAction? {
         guard let inheritedPlayOffline else { return nil }
+        let gate = sheetGate
         return { itemId, downloadID in
-            guard !partyBlocksSoloPlayback,
-                  sessionStore.isCurrent(session.client)
-            else { return }
+            guard allowsSoloPlayback(gate) else { return }
             inheritedPlayOffline(itemId, downloadID)
         }
     }
@@ -169,14 +173,10 @@ struct MacLibraryShell: View {
     }
 
     private var commandAvailability: MacCommandAvailability {
-        let hasActiveSheet = activeSheetCount > 0
-            || isSearchPresented
-            || downloadRequest != nil
-            || onboarding.presentation != nil
-        return MacCommandAvailability(
+        MacCommandAvailability(
             isSignedIn: sessionStore.isCurrent(session.client),
             isPlayerPresented: macPlayerPresented || partyBlocksSoloPlayback,
-            hasActiveSheet: hasActiveSheet
+            hasActiveSheet: sheetGate.isSheetPresented
         )
     }
 
@@ -184,10 +184,7 @@ struct MacLibraryShell: View {
         sessionStore.isCurrent(session.client)
             && !macPlayerPresented
             && !partyBlocksSoloPlayback
-            && !isSearchPresented
-            && downloadRequest == nil
-            && onboarding.presentation == nil
-            && !MacWindowSheetProbe.hasAttachedSheet
+            && !sheetGate.isSheetPresented
     }
 
     private var commandActions: MacLibraryCommandActions? {
@@ -254,6 +251,7 @@ struct MacLibraryShell: View {
         .environment(\.macPlay, gatedPlay)
         .environment(\.macPlayOnline, gatedPlayOnline)
         .environment(\.macPlayOffline, gatedPlayOffline)
+        .environment(\.macSheetPresented, sheetGate.isSheetPresented)
         .environment(\.macDownload, macDownloadHandler)
         .task(id: viewerEventsActive) {
             guard viewerEventsActive else {
@@ -319,12 +317,18 @@ struct MacLibraryShell: View {
             if expired { handleUnauthorized() }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.willBeginSheetNotification)) { _ in
-            activeSheetCount += 1
+            sheetGate.beginAttachedSheet()
         }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didEndSheetNotification)) { _ in
-            activeSheetCount = max(0, activeSheetCount - 1)
+            sheetGate.endAttachedSheet()
         }
-        .onReceive(NotificationCenter.default.publisher(for: .homeFeedDidChange)) { _ in
+        .onChange(of: [isSearchPresented, downloadRequest != nil, onboarding.presentation != nil]) { _, flags in
+            sheetGate.updatePending(search: flags[0], downloadOptions: flags[1], onboarding: flags[2])
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .homeFeedDidChange)) { notification in
+            guard MacHomeFeedRefreshScope.matches(notification.object, client: session.client) else {
+                return
+            }
             Task {
                 await MacLibraryHomeFeed.refresh(
                     home: home,
@@ -690,6 +694,7 @@ struct MacLibraryShell: View {
               MacDownloadRequestPolicy.isEligible(item)
         else { return }
         downloadRequest = MacDownloadRequest(item: item)
+        sheetGate.setDownloadOptionsPresented(true)
     }
 
     private func prepareDownloads(for navSet: MarinerNavSet) async {
@@ -745,13 +750,11 @@ struct MacLibraryShell: View {
     private func presentSearch() {
         guard !macPlayerPresented,
               !partyBlocksSoloPlayback,
-              !MacWindowSheetProbe.hasAttachedSheet,
               sessionStore.isCurrent(session.client),
-              !isSearchPresented,
-              downloadRequest == nil,
-              onboarding.presentation == nil
+              !sheetGate.isSheetPresented
         else { return }
         isSearchPresented = true
+        sheetGate.setSearchPresented(true)
     }
 
     private func refreshActiveSurface() {

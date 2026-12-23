@@ -1,5 +1,6 @@
 import Foundation
-import MarinerKit
+@testable import MarinerKit
+import Observation
 import SwiftUI
 import Testing
 @testable import MarinerMac
@@ -564,5 +565,183 @@ struct MacPartyDiscoveryTests {
             sessionStore.currentSession == nil
         }
         #expect(sessionStore.notice != nil)
+    }
+}
+
+@MainActor
+@Observable
+private final class MacPartyHomeGateModel {
+    var scenePhase: ScenePhase = .active
+    var sheetPresented = false
+}
+
+private struct MacPartyHomeGateRoot: View {
+    let model: MacPartyHomeGateModel
+    let home: HomeStore
+    let session: SessionStore.Session
+    let sessionStore: SessionStore
+    let discovery: PartyDiscoveryStore
+
+    var body: some View {
+        MacHomeView(
+            store: home,
+            session: session,
+            isVisible: true,
+            fullNavigation: true,
+            onOpen: { _ in }
+        )
+        .environment(sessionStore)
+        .environment(discovery)
+        .environment(\.macOpenParty, { _ in })
+        .environment(\.scenePhase, model.scenePhase)
+        .environment(\.macSheetPresented, model.sheetPresented)
+        .environment(\.locale, Locale(identifier: "en"))
+        .marinerThemeContext(.marinerDark)
+    }
+}
+
+@Suite("Mac Home party polling sheet and scene gating", .serialized, .timeLimit(.minutes(1)))
+@MainActor
+struct MacHomePartyPollingGatingTests {
+    private let hostSize = CGSize(width: 1100, height: 800)
+
+    private func makeHome(
+        stub: MacPartyStubSession,
+        session: SessionStore.Session,
+        log: MacPartyRequestLog
+    ) async throws -> HomeStore {
+        let homeJSON = try macPartyHomeJSON(
+            continueWatching: [macPartyMovieObject(position: 60, duration: 600)]
+        )
+        stub.setHandler { request in
+            log.append(request)
+            if request.url?.path == "/api/v1/home" { return .init(json: homeJSON) }
+            return .init(json: "[]")
+        }
+        let home = HomeStore()
+        await home.load(client: session.client)
+        return home
+    }
+
+    @Test("Home party polling stops behind an inactive scene and a presented sheet")
+    func homePartyPollingPausesForSceneAndSheet() async throws {
+        let log = MacPartyRequestLog()
+        let stub = MacPartyStubSession { request in
+            log.append(request)
+            return .init(json: "[]")
+        }
+        defer { await stub.invalidate() }
+        let (sessionStore, session) = try macPartyMakeSession(stub: stub)
+        let home = try await makeHome(stub: stub, session: session, log: log)
+        let discovery = PartyDiscoveryStore(sleep: { _ in
+            try await Task.sleep(for: .milliseconds(40))
+        })
+        discovery.bind(to: session.client)
+        let model = MacPartyHomeGateModel()
+        let host = MacPartyHost(
+            root: MacPartyHomeGateRoot(
+                model: model,
+                home: home,
+                session: session,
+                sessionStore: sessionStore,
+                discovery: discovery
+            ),
+            size: hostSize
+        )
+        defer { host.tearDown() }
+
+        try await macPartyWait("initial Home discovery polling") {
+            log.count(path: "/api/v1/parties") >= 1
+        }
+        try await macPartyWait("active polling advances") {
+            log.count(path: "/api/v1/parties") >= 2
+        }
+        model.scenePhase = .inactive
+        try await Task.sleep(for: .milliseconds(120))
+        let pausedForScene = log.count(path: "/api/v1/parties")
+        try await Task.sleep(for: .milliseconds(240))
+        #expect(log.count(path: "/api/v1/parties") == pausedForScene)
+
+        model.scenePhase = .active
+        try await macPartyWait("polling resumes on activation") {
+            log.count(path: "/api/v1/parties") > pausedForScene
+        }
+        try await Task.sleep(for: .milliseconds(100))
+        model.sheetPresented = true
+        try await Task.sleep(for: .milliseconds(120))
+        let pausedForSheet = log.count(path: "/api/v1/parties")
+        try await Task.sleep(for: .milliseconds(240))
+        #expect(log.count(path: "/api/v1/parties") == pausedForSheet)
+
+        model.sheetPresented = false
+        try await macPartyWait("polling resumes on dismissal") {
+            log.count(path: "/api/v1/parties") > pausedForSheet
+        }
+    }
+
+    @Test("Home party polling resumes once on activation or sheet dismissal")
+    func homePartyPollingResumesOnce() async throws {
+        let log = MacPartyRequestLog()
+        let stub = MacPartyStubSession { request in
+            log.append(request)
+            return .init(json: "[]")
+        }
+        defer { await stub.invalidate() }
+        let (sessionStore, session) = try macPartyMakeSession(stub: stub)
+        let home = try await makeHome(stub: stub, session: session, log: log)
+        let discovery = PartyDiscoveryStore(sleep: { _ in
+            try await Task.sleep(for: .seconds(60))
+        })
+        discovery.bind(to: session.client)
+        let model = MacPartyHomeGateModel()
+        let host = MacPartyHost(
+            root: MacPartyHomeGateRoot(
+                model: model,
+                home: home,
+                session: session,
+                sessionStore: sessionStore,
+                discovery: discovery
+            ),
+            size: hostSize
+        )
+        defer { host.tearDown() }
+
+        try await macPartyWait("initial discovery refresh") {
+            log.count(path: "/api/v1/parties") == 1
+        }
+        try await Task.sleep(for: .milliseconds(150))
+        #expect(log.count(path: "/api/v1/parties") == 1)
+
+        model.scenePhase = .inactive
+        try await Task.sleep(for: .milliseconds(120))
+        model.sheetPresented = true
+        try await Task.sleep(for: .milliseconds(80))
+        model.scenePhase = .active
+        try await Task.sleep(for: .milliseconds(150))
+        #expect(log.count(path: "/api/v1/parties") == 1)
+        model.sheetPresented = false
+        try await macPartyWait("one discovery refresh after dismissal") {
+            log.count(path: "/api/v1/parties") == 2
+        }
+        try await Task.sleep(for: .milliseconds(150))
+        #expect(log.count(path: "/api/v1/parties") == 2)
+
+        model.scenePhase = .inactive
+        try await Task.sleep(for: .milliseconds(120))
+        model.scenePhase = .active
+        try await macPartyWait("one discovery refresh after activation") {
+            log.count(path: "/api/v1/parties") == 3
+        }
+        try await Task.sleep(for: .milliseconds(150))
+        #expect(log.count(path: "/api/v1/parties") == 3)
+
+        model.sheetPresented = true
+        try await Task.sleep(for: .milliseconds(120))
+        model.sheetPresented = false
+        try await macPartyWait("one discovery refresh after sheet dismissal") {
+            log.count(path: "/api/v1/parties") == 4
+        }
+        try await Task.sleep(for: .milliseconds(150))
+        #expect(log.count(path: "/api/v1/parties") == 4)
     }
 }

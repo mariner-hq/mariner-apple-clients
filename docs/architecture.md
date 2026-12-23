@@ -208,8 +208,9 @@ Decisions behind this layout are recorded in `.agents/decisions/` (read the
   cancelled caller cancels the request; account rebinds retire the old
   namespace, fence late applies/expiry and stop old monitors, while Home and
   detail gate polling on eligibility, visibility, active scene and presentation
-  state. Home shows a live room before a lobby room or start invitation and
-  item detail uses exact item matches for Join versus Watch together.
+  state, including Mac shell sheets. Home shows a live room before a lobby
+  room or start invitation and item detail uses exact item matches for Join
+  versus Watch together.
   `SearchStore` keeps All/Movies/TV/People scopes separate from the server
   `type` parameter: People reuses unfiltered search because it is capped and
   unpaginated, music is filtered client-side while raw server offsets advance,
@@ -326,7 +327,11 @@ or notarized release. It implements the full native development scope.
   primary actions move left. The Back control hides the native duplicate,
   preserves Cmd-[ and uses the localized label. `MacAppCommands` drives the
   same shell actions from native menu commands and stays disabled while signed
-  out, during playback or behind a sheet. Search is
+  out, during playback or behind a sheet. One live `MacShellSheetGate`
+  combines shell presentation flags, sheet begin/end notifications and a
+  visible-window AppKit probe; menu commands and all solo play closures consult
+  that reference so stale closures cannot start playback or navigate behind a
+  sheet while controls inside the sheet remain active. Search is
   presented from the shell or Cmd-K and keeps its query and results when
   opening a target. `MacArtworkLoader` loads authenticated artwork off the main
   actor, downsamples, caches and retries within the session's account
@@ -335,7 +340,10 @@ or notarized release. It implements the full native development scope.
   cache or reloads them. The layer passes clicks through to the card.
 - **Home, browse and discovery.** Home renders the welcome masthead, contained
   Hearth spotlight and video-only rails from the shared `HomeStore`, using the
-  shared spotlight ordering and server order without client re-ranking. Movies
+  shared spotlight ordering and server order without client re-ranking. Home
+  receives the shell sheet state to pause local Continue Watching validation,
+  failed-Home offline validation and party discovery polling while a sheet is
+  attached or the scene is inactive, resuming once when both clear. Movies
   and TV destinations pin the shared browse scopes; library, section, genre,
   collection and favorites surfaces reuse the shared `BrowseStore` and
   `FavoritesStore` listings. `MacBrowseFilterSheet` and `MacBrowseFilterDraft` edit
@@ -369,7 +377,17 @@ or notarized release. It implements the full native development scope.
   runs in a `MacPlayerSession` owned by the library root: the full player is a
   window overlay while the library stays mounted underneath, and minimizing
   swaps to the compact `MacMiniPlayerView` bar without recreating the model,
-  AVPlayer or window takeover state.
+  AVPlayer or window takeover state. Replacing a session records a route-owned
+  pending teardown keyed by account namespace and active item (the advanced
+  episode after Next Up), so reopening the same item online waits for final
+  progress and HLS reader release before reading resume state; unrelated items,
+  offline playback and validated local copies stay non-blocking. Closing a
+  replaced session cancels its pending start and stale sessions never load
+  late. Player completion Home refreshes carry the originating account scope so
+  an old teardown cannot refresh another account. Minimizing suspends Next Up
+  so an episode ending behind the mini-player keeps its offer without starting
+  the countdown or swapping items; expanding resumes the remaining wait on the
+  same offer without a duplicate or immediate advance.
   Player chrome follows `MacPlayerChromePolicy`: controls auto-hide after four
   seconds while playing and reveal on pointer, click, keyboard or accessibility
   activity; `MacPlayerVolumeControl` is a compact leading speaker button with

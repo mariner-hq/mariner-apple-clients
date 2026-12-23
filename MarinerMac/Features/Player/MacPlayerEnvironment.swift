@@ -45,8 +45,15 @@ final class MacPlayerRoute {
         UUID?
     ) -> MacPlayerSession
 
+    private struct TeardownKey: Hashable, Sendable {
+        let account: UUID
+        let itemId: String
+    }
+
     private let makeSession: SessionBuilder
     private(set) var presentation: MacPlayerSession?
+    @ObservationIgnored private var pendingTeardowns: [TeardownKey: Task<Void, Never>] = [:]
+    @ObservationIgnored private var pendingTeardownTokens: [TeardownKey: UUID] = [:]
 
     init(makeSession: @escaping SessionBuilder = MacPlayerRoute.defaultSession) {
         self.makeSession = makeSession
@@ -120,7 +127,57 @@ final class MacPlayerRoute {
     private func finishPresentation() -> Task<Void, Never>? {
         let current = presentation
         presentation = nil
-        return current?.finish()
+        guard let current else { return nil }
+        let key = teardownKey(for: current)
+        let modelTeardown = current.finish()
+        let previousBarrier = key.flatMap { pendingTeardowns[$0] }
+        let completion = chain(previousBarrier, modelTeardown)
+        if let key {
+            if let completion {
+                let token = UUID()
+                pendingTeardowns[key] = completion
+                pendingTeardownTokens[key] = token
+                Task { @MainActor [weak self] in
+                    await completion.value
+                    guard let self, self.pendingTeardownTokens[key] == token else { return }
+                    self.pendingTeardowns[key] = nil
+                    self.pendingTeardownTokens[key] = nil
+                }
+            } else {
+                pendingTeardowns[key] = nil
+                pendingTeardownTokens[key] = nil
+            }
+        }
+        return completion
+    }
+
+    private func teardownKey(for session: MacPlayerSession) -> TeardownKey? {
+        guard let account = session.model.accountNamespace,
+              let itemId = session.teardownItemId else { return nil }
+        return TeardownKey(account: account, itemId: itemId)
+    }
+
+    private func pendingTeardown(account: UUID, itemId: String) -> Task<Void, Never>? {
+        pendingTeardowns[TeardownKey(account: account, itemId: itemId)]
+    }
+
+    private func chain(
+        _ first: Task<Void, Never>?,
+        _ second: Task<Void, Never>?
+    ) -> Task<Void, Never>? {
+        switch (first, second) {
+        case let (first?, second?):
+            return Task { @MainActor in
+                await first.value
+                await second.value
+            }
+        case let (first?, nil):
+            return first
+        case let (nil, second?):
+            return second
+        case (nil, nil):
+            return nil
+        }
     }
 
     private func present(_ request: MacPlayerRequest, sessionID: UUID?) {
@@ -130,6 +187,9 @@ final class MacPlayerRoute {
         let controller = MacPlayerWindowController()
         controller.captureFromKeyWindow()
         let session = makeSession(request, controller, sessionID)
+        session.pendingTeardownProvider = { [weak self] account, itemId in
+            self?.pendingTeardown(account: account, itemId: itemId)
+        }
         controller.setWindowCloseHandler { [weak self, weak session] in
             guard let self, let session, self.presentation === session else { return }
             self.finishPresentation()

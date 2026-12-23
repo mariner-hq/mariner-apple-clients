@@ -25,6 +25,9 @@ final class MacPlayerSession: Identifiable {
 
     @ObservationIgnored private var started = false
     @ObservationIgnored private var finished = false
+    @ObservationIgnored var pendingTeardownProvider: (
+        @MainActor @Sendable (UUID, String) -> Task<Void, Never>?
+    )?
 
     convenience init(
         request: MacPlayerRequest,
@@ -96,9 +99,13 @@ final class MacPlayerSession: Identifiable {
                     resumeStore: downloads
                 )
             } else {
+                await awaitPendingTeardown(itemId: item.id, client: session.client)
+                guard isCurrentSession(session, sessionStore: sessionStore) else { return }
                 await model.load(itemId: item.id, client: session.client)
             }
         case let .onlineServer(item):
+            await awaitPendingTeardown(itemId: item.id, client: session.client)
+            guard isCurrentSession(session, sessionStore: sessionStore) else { return }
             await model.load(itemId: item.id, client: session.client)
         case let .offline(itemId, downloadID):
             if let downloads, !downloads.isInvalidated {
@@ -117,6 +124,13 @@ final class MacPlayerSession: Identifiable {
         }
     }
 
+    private func awaitPendingTeardown(itemId: String, client: MarinerClient) async {
+        guard let barrier = pendingTeardownProvider?(client.cacheNamespace, itemId) else {
+            return
+        }
+        await barrier.value
+    }
+
     private func isCurrentSession(
         _ session: SessionStore.Session,
         sessionStore: SessionStore
@@ -125,9 +139,23 @@ final class MacPlayerSession: Identifiable {
             && !model.engine.isTornDown
     }
 
+    /// The active item after Next Up, falling back to the launch request while
+    /// metadata is still resolving. Pending teardown barriers key on this so
+    /// reopening the actual episode waits for its final progress and HLS release.
+    var teardownItemId: String? {
+        if !model.itemId.isEmpty { return model.itemId }
+        switch request {
+        case let .online(item), let .onlineServer(item):
+            return item.id.trimmedNonEmpty
+        case let .offline(itemId, _):
+            return itemId.trimmedNonEmpty
+        }
+    }
+
     @discardableResult
     func minimize() -> Bool {
         guard !finished, mode == .full else { return false }
+        model.setNextUpSuspended(true)
         windowController.suspendFullPresentation()
         // Mini-player has no Picture in Picture control. Detach the full
         // surface's controller cleanly; the next full presentation attaches a
@@ -140,6 +168,7 @@ final class MacPlayerSession: Identifiable {
     @discardableResult
     func expand() -> Bool {
         guard !finished, mode == .minimized else { return false }
+        model.setNextUpSuspended(false)
         windowController.resumeFullPresentation()
         mode = .full
         return true

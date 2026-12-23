@@ -1028,6 +1028,159 @@ struct MacPlayerOnlineAdapterTests {
     }
 }
 
+@Suite("Mac next-up suspension lifecycle", .serialized, .timeLimit(.minutes(1)))
+@MainActor
+struct MacNextUpSuspensionTests {
+    private let directStreamURL = URL(string: "http://mariner.player.test:7797/api/v1/items/m1/stream")!
+
+    @Test("minimized playback holds Next Up, blocks direct advance and resumes once on expand")
+    func minimizedHoldsCountdownAndRestoresOnce() async throws {
+        let log = MacPlayerRequestLog()
+        let fixture = MacPlayerOnlineFixture(
+            savedStateJSON: nil,
+            preferencesJSON: macPlayerPreferencesJSON(
+                resumeBehaviour: "resume",
+                defaultVolume: 70,
+                onFinish: "stay",
+                autoplayNext: true,
+                nextUpWait: 1
+            ),
+            nextUpJSON: macPlayerItemJSON(id: "e2", duration: 600)
+        )
+        let stub = MacPlayerStubSession(handler: macPlayerOnlineHandler(log: log, fixture: fixture))
+        defer { await stub.invalidate() }
+        let client = MarinerClient(baseURL: macPlayerBaseURL, token: "viewer-token", session: stub.session)
+        let player = MacPlayerFakePlayer()
+        player.assetDuration = 600
+        player.itemDurationSeconds = 600
+        let service = MacPlayerFakeService()
+        service.streamURLResult = directStreamURL
+        let model = MacPlayerModel(player: player, serviceOverride: service, systemIntegration: nil)
+        defer { model.tearDown() }
+
+        await model.load(itemId: "m1", client: client)
+        try await macPlayerWait("next up lookup settled") {
+            log.count(path: "/api/v1/items/m1/next-up") == 1 && !model.awaitingNextUp
+        }
+        await model.engine.handle(.itemStatus(.readyToPlay, message: nil))
+        model.setNextUpSuspended(true)
+        #expect(model.isNextUpSuspended)
+        await model.engine.handle(.reachedEnd)
+        try await macPlayerWait("next up offer created while minimized") {
+            model.nextOffer != nil
+        }
+        let offer = try #require(model.nextOffer)
+        #expect(offer.item.id == "e2")
+        #expect(offer.autoplay)
+        #expect(offer.remaining == 1)
+        #expect(model.item?.id == "m1")
+        #expect(log.count(path: "/api/v1/items/e2") == 0)
+
+        try await Task.sleep(for: .milliseconds(1_250))
+        #expect(model.item?.id == "m1")
+        #expect(model.nextOffer === offer)
+        #expect(offer.remaining == 1)
+        #expect(log.count(path: "/api/v1/items/e2") == 0)
+        await model.playNext(offer)
+        #expect(model.item?.id == "m1")
+        #expect(log.count(path: "/api/v1/items/e2") == 0)
+
+        model.setNextUpSuspended(false)
+        model.setNextUpSuspended(false)
+        #expect(!model.isNextUpSuspended)
+        #expect(model.item?.id == "m1")
+        #expect(model.nextOffer === offer)
+        #expect(log.count(path: "/api/v1/items/e2") == 0)
+        try await macPlayerWait("next episode advances after expand") {
+            model.item?.id == "e2"
+        }
+        #expect(model.nextOffer == nil)
+        #expect(log.count(path: "/api/v1/items/e2") == 1)
+        try await macPlayerWait("next episode ready") {
+            model.engine.sourceKind == .direct
+        }
+        #expect(log.count(path: "/api/v1/items/e2") == 1)
+    }
+
+    @Test("autoplay preference change while minimized does not start a hidden countdown")
+    func autoplayChangeWhileSuspendedDoesNotStartCountdown() async throws {
+        let log = MacPlayerRequestLog()
+        let fixture = MacPlayerOnlineFixture(
+            savedStateJSON: nil,
+            preferencesJSON: macPlayerPreferencesJSON(
+                resumeBehaviour: "resume",
+                defaultVolume: 70,
+                onFinish: "stay",
+                autoplayNext: false,
+                nextUpWait: 1
+            ),
+            nextUpJSON: macPlayerItemJSON(id: "e2", duration: 600)
+        )
+        let putGate = MacPlayerRequestGate()
+        let baseHandler = macPlayerOnlineHandler(log: log, fixture: fixture)
+        let stub = MacPlayerStubSession { request in
+            if request.httpMethod == "PUT",
+               request.url?.path == "/api/v1/me/preferences/playback.autoplay_next"
+            {
+                putGate.markStarted()
+                putGate.waitForRelease()
+            }
+            return try baseHandler(request)
+        }
+        defer { await stub.invalidate() }
+        defer { putGate.releaseBlocked() }
+        let client = MarinerClient(baseURL: macPlayerBaseURL, token: "viewer-token", session: stub.session)
+        let player = MacPlayerFakePlayer()
+        player.assetDuration = 600
+        player.itemDurationSeconds = 600
+        let service = MacPlayerFakeService()
+        service.streamURLResult = directStreamURL
+        let model = MacPlayerModel(player: player, serviceOverride: service, systemIntegration: nil)
+        defer { model.tearDown() }
+
+        await model.load(itemId: "m1", client: client)
+        try await macPlayerWait("next up lookup settled") {
+            log.count(path: "/api/v1/items/m1/next-up") == 1 && !model.awaitingNextUp
+        }
+        await model.engine.handle(.itemStatus(.readyToPlay, message: nil))
+        model.setNextUpSuspended(true)
+        await model.engine.handle(.reachedEnd)
+        try await macPlayerWait("next up offer created while minimized") {
+            model.nextOffer != nil
+        }
+        let offer = try #require(model.nextOffer)
+        #expect(!offer.autoplay)
+        #expect(offer.remaining == nil)
+
+        model.setAutoplay(true, for: offer)
+        try await macPlayerWait("autoplay write gated") { putGate.hasStarted }
+        #expect(offer.isSaving)
+        putGate.releaseBlocked()
+        try await macPlayerWait("autoplay preference confirmed") {
+            offer.autoplay && !offer.isSaving && model.settings.autoplayNext
+        }
+        #expect(offer.remaining == 1)
+        #expect(model.item?.id == "m1")
+        #expect(log.count(path: "/api/v1/items/e2") == 0)
+
+        try await Task.sleep(for: .milliseconds(1_250))
+        #expect(model.item?.id == "m1")
+        #expect(model.nextOffer === offer)
+        #expect(offer.remaining == 1)
+        #expect(log.count(path: "/api/v1/items/e2") == 0)
+
+        model.setNextUpSuspended(false)
+        #expect(model.item?.id == "m1")
+        #expect(model.nextOffer === offer)
+        #expect(log.count(path: "/api/v1/items/e2") == 0)
+        try await macPlayerWait("next episode advances after expand") {
+            model.item?.id == "e2"
+        }
+        #expect(model.nextOffer == nil)
+        #expect(log.count(path: "/api/v1/items/e2") == 1)
+    }
+}
+
 // MARK: - Shared test support
 
 // MARK: - Isolated URLProtocol stub
@@ -1285,6 +1438,79 @@ final class MacPlayerFakePlayer: PlaybackPlayer {
     }
 }
 
+final class MacPlayerSavedStateCursor: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: Double?
+
+    init(_ value: Double? = nil) {
+        self.value = value
+    }
+
+    func set(_ position: Double) {
+        lock.withLock { value = position }
+    }
+
+    func position() -> Double? {
+        lock.withLock { value }
+    }
+}
+
+final class MacPlayerRefreshRecorder: @unchecked Sendable {
+    private let lock = NSLock()
+    private var scopes: [String?] = []
+
+    func record(_ notification: Notification) {
+        lock.withLock { scopes.append(notification.object as? String) }
+    }
+
+    var count: Int {
+        lock.withLock { scopes.count }
+    }
+
+    var objects: [String?] {
+        lock.withLock { scopes }
+    }
+}
+
+@MainActor
+final class MacPlayerSuspension {
+    private var released = false
+    private var entered = false
+    private var waiter: CheckedContinuation<Void, Never>?
+    private var enteredWaiter: CheckedContinuation<Void, Never>?
+
+    func suspend() async {
+        entered = true
+        enteredWaiter?.resume()
+        enteredWaiter = nil
+        if released { return }
+        await withCheckedContinuation { continuation in
+            if released {
+                continuation.resume()
+            } else {
+                waiter = continuation
+            }
+        }
+    }
+
+    func waitUntilSuspended() async {
+        if entered { return }
+        await withCheckedContinuation { continuation in
+            if entered {
+                continuation.resume()
+            } else {
+                enteredWaiter = continuation
+            }
+        }
+    }
+
+    func release() {
+        released = true
+        waiter?.resume()
+        waiter = nil
+    }
+}
+
 @MainActor
 final class MacPlayerFakeService: PlaybackService {
     var streamURLResult: URL?
@@ -1295,9 +1521,12 @@ final class MacPlayerFakeService: PlaybackService {
     var waitError: Error?
     var resolvedBaseURL: URL? = URL(string: "http://mariner.player.test")
     var endCalls: [(sessionId: String, clientSessionId: String)] = []
+    var endSuspension: MacPlayerSuspension?
     var onEndHlsSession: (@MainActor (String, String) -> Void)?
     var endError: Error?
     var savedStates: [(itemId: String, position: Double, duration: Double)] = []
+    var saveSuspension: MacPlayerSuspension?
+    var onSave: (@MainActor (String, Double) -> Void)?
     var saveError: Error?
     var streamRequests: [String] = []
 
@@ -1346,6 +1575,7 @@ final class MacPlayerFakeService: PlaybackService {
 
     func endHlsSession(sessionId: String, clientSessionId: String) async throws {
         endCalls.append((sessionId, clientSessionId))
+        await endSuspension?.suspend()
         onEndHlsSession?(sessionId, clientSessionId)
         if let endError { throw endError }
     }
@@ -1356,7 +1586,9 @@ final class MacPlayerFakeService: PlaybackService {
         duration: Double
     ) async throws {
         savedStates.append((itemId, position, duration))
+        await saveSuspension?.suspend()
         if let saveError { throw saveError }
+        onSave?(itemId, position)
     }
 }
 

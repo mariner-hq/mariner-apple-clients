@@ -18,6 +18,7 @@ struct MacHomeView: View {
     @Environment(SessionStore.self) private var sessionStore: SessionStore?
     @Environment(DownloadsStore.self) private var downloads: DownloadsStore?
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.macSheetPresented) private var sheetPresented
     @Environment(\.marinerLayout) private var layout
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.marinerShowsRatingText) private var showsRating
@@ -59,7 +60,7 @@ struct MacHomeView: View {
             snapshotGeneration: snapshot.generation,
             resumeRevision: downloads?.localResumeRevision ?? 0,
             currentViewer: currentViewer,
-            requested: isVisible && scenePhase == .active && currentViewer
+            requested: isVisible && scenePhase == .active && currentViewer && !sheetPresented
         )
     }
 
@@ -68,11 +69,11 @@ struct MacHomeView: View {
         return PartyDiscoveryPolicy.homePolling(
             isVisible: isVisible,
             selectedTab: 0,
-            sceneActive: true,
+            sceneActive: scenePhase == .active,
             fullNavigation: fullNavigation,
             showsSpotlight: layout.hero.showsSpotlight,
             authExpired: partyDiscovery.authExpired,
-            sheetPresented: false
+            sheetPresented: sheetPresented
         )
     }
 

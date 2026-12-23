@@ -259,6 +259,7 @@ struct MacHomeErrorStateView: View {
     @Environment(DownloadsStore.self) private var downloads: DownloadsStore?
     @Environment(SessionStore.self) private var sessionStore: SessionStore?
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.macSheetPresented) private var sheetPresented
     @State private var offlineDownloads = OfflinePlaybackAvailability()
 
     private var isCurrentViewer: Bool {
@@ -273,7 +274,7 @@ struct MacHomeErrorStateView: View {
             namespace: client.cacheNamespace,
             snapshotGeneration: snapshot.generation,
             currentViewer: currentViewer,
-            requested: isVisible && scenePhase == .active && currentViewer
+            requested: isVisible && scenePhase == .active && currentViewer && !sheetPresented
         )
     }
 

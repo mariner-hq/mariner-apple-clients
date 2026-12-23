@@ -3,6 +3,23 @@ import MarinerKit
 
 /// Next-up offer lifecycle and end-of-playback routing for `MacPlayerModel`.
 extension MacPlayerModel {
+    var isNextUpSuspended: Bool { nextUpSuspended }
+
+    /// While the full player is minimized, Next Up waits instead of starting a
+    /// hidden countdown or swapping the mini-player item. Expanding resumes the
+    /// remaining wait on the same offer.
+    func setNextUpSuspended(_ suspended: Bool) {
+        guard nextUpSuspended != suspended else { return }
+        nextUpSuspended = suspended
+        guard let offer = nextOffer else { return }
+        if suspended {
+            countdownTask?.cancel()
+            countdownTask = nil
+        } else if offer.remaining != nil, !offer.isSaving, !engine.isTornDown {
+            startCountdown(for: offer)
+        }
+    }
+
     func clearOffer() {
         countdownTask?.cancel()
         countdownTask = nil
@@ -17,7 +34,8 @@ extension MacPlayerModel {
 
     func playNext(_ offer: NextUpOffer) async {
         guard nextOffer === offer, !isOfflinePlayback, !engine.isTornDown,
-              !authExpired, !Task.isCancelled, phase == .ready, let client else { return }
+              !nextUpSuspended, !authExpired, !Task.isCancelled, phase == .ready,
+              let client else { return }
         await load(itemId: offer.item.id, client: client)
     }
 
@@ -29,14 +47,17 @@ extension MacPlayerModel {
             guard let self, self.nextOffer === offer, !Task.isCancelled else { return }
             if offer.authExpired { self.engine.markAuthExpired() }
             self.settings.autoplayNext = offer.autoplay
-            self.startCountdown(for: offer)
+            if !self.nextUpSuspended {
+                self.startCountdown(for: offer)
+            }
         }
     }
 
     private func startCountdown(for offer: NextUpOffer) {
-        guard offer.remaining != nil else { return }
+        guard !nextUpSuspended, offer.remaining != nil else { return }
         countdownTask = Task { [weak self] in
-            guard await offer.countDown(), let self, self.nextOffer === offer else { return }
+            guard await offer.countDown(), let self, self.nextOffer === offer,
+                  !self.nextUpSuspended, !Task.isCancelled else { return }
             // Preparing the next episode cancels outstanding timers, not this load.
             self.countdownTask = nil
             await self.playNext(offer)
@@ -54,7 +75,9 @@ extension MacPlayerModel {
         if !isOfflinePlayback, let nextUp {
             let offer = NextUpOffer(item: nextUp, preferences: settings)
             nextOffer = offer
-            startCountdown(for: offer)
+            if !nextUpSuspended {
+                startCountdown(for: offer)
+            }
         }
     }
 

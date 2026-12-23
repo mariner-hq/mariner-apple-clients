@@ -1,6 +1,66 @@
 import AppKit
 import MarinerKit
+import Observation
 import SwiftUI
+
+/// Live sheet presentation gate shared by shell command and playback closures.
+/// The shell owns one reference so closures captured before a sheet appears
+/// still observe the current pending and attached state, including sheets that
+/// AppKit presents outside the shell's own bindings.
+@MainActor
+@Observable
+final class MacShellSheetGate {
+    private(set) var attachedSheetCount = 0
+    private var pendingSearch = false
+    private var pendingDownloadOptions = false
+    private var pendingOnboarding = false
+    @ObservationIgnored private let attachedSheetProbe: @MainActor () -> Bool
+
+    init(
+        attachedSheetProbe: @escaping @MainActor () -> Bool = {
+            MacWindowSheetProbe.hasAttachedSheet
+        }
+    ) {
+        self.attachedSheetProbe = attachedSheetProbe
+    }
+
+    var isSheetPresented: Bool {
+        attachedSheetCount > 0
+            || pendingSearch
+            || pendingDownloadOptions
+            || pendingOnboarding
+            || attachedSheetProbe()
+    }
+
+    func updatePending(search: Bool, downloadOptions: Bool, onboarding: Bool) {
+        pendingSearch = search
+        pendingDownloadOptions = downloadOptions
+        pendingOnboarding = onboarding
+    }
+
+    func setSearchPresented(_ presented: Bool) {
+        pendingSearch = presented
+    }
+
+    func setDownloadOptionsPresented(_ presented: Bool) {
+        pendingDownloadOptions = presented
+    }
+
+    func beginAttachedSheet() {
+        attachedSheetCount += 1
+    }
+
+    func endAttachedSheet() {
+        attachedSheetCount = max(0, attachedSheetCount - 1)
+    }
+
+    func allowsPlayback(
+        isCurrentSession: Bool,
+        partyBlocksSoloPlayback: Bool
+    ) -> Bool {
+        isCurrentSession && !partyBlocksSoloPlayback && !isSheetPresented
+    }
+}
 
 /// Pure enablement rules for the native Mac menu commands. Commands belong to
 /// the signed-in library window and are unavailable while signed out, during
@@ -21,9 +81,10 @@ struct MacCommandAvailability: Equatable, Sendable {
 enum MacWindowSheetProbe {
     static var hasAttachedSheet: Bool {
         let application = NSApplication.shared
-        if application.modalWindow != nil { return true }
+        if let modal = application.modalWindow, modal.isVisible { return true }
         return application.windows.contains { window in
-            window.attachedSheet != nil || window.isSheet
+            guard window.isVisible else { return false }
+            return window.attachedSheet != nil || window.isSheet
         }
     }
 }
@@ -61,6 +122,10 @@ extension EnvironmentValues {
     /// Set by `MacRootView` while the integrated player covers the shell so
     /// library command shortcuts and menu items stay disabled.
     @Entry var macPlayerPresented = false
+
+    /// True while the shell has a sheet or alert presented over its window.
+    /// Home uses this to pause offline validation and party monitoring.
+    @Entry var macSheetPresented = false
 }
 
 /// Native menu commands shared by the library window: View navigation,

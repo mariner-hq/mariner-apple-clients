@@ -638,7 +638,19 @@ Testing with warnings treated as failures. Hosted coverage includes:
   Next Up suspension, PiP handling and hosted English/Arabic/compact captures;
   `MacMiniPlayerTests` cover the equivalent macOS session, window-controller
   suspend/resume, session replacement, auth/close cleanup, mini-player layout
-  and hosted captures. The direct, adaptive and offline Downloads journeys
+  and hosted captures. Gated Mac lifecycle tests prove same-title online
+  replacement waits for final progress and resume freshness, Next Up active
+  episode barriers, unrelated, offline and validated local-copy starts remain
+  unblocked, HLS teardown drains, closing a waiting replacement cancels its
+  pending start without late loads, cross-account teardown and Home refresh
+  scopes stay isolated, and minimized Next Up holds its countdown and autoplay
+  preference changes before expanding resumes one countdown on the same offer.
+  `MacHomeSheetPlaybackAndValidationTests` and
+  `MacHomePartyPollingGatingTests` cover stale and active Home and Downloads
+  play actions behind real sheets for generic, explicit server and offline
+  routes, deliberate sheet actions, and Home offline validation and party
+  polling pausing for sheets and inactive scenes before resuming once.
+  The direct, adaptive and offline Downloads journeys
   exercise mini-player transitions on iPhone and iPad. Fixture checks include
   authenticated release of the single adaptive reader on minimized sign-out
   and no playback requests for offline media. `SessionSignOutOrderingTests`
