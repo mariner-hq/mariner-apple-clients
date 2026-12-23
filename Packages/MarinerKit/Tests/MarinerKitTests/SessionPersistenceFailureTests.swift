@@ -3,7 +3,7 @@ import Security
 import Testing
 @testable import MarinerKit
 
-private final class FailingSessionPersistence: SessionPersistence, @unchecked Sendable {
+final class FailingSessionPersistence: SessionPersistence, @unchecked Sendable {
     private struct State {
         var stored: PersistedSession?
         var failSave: Bool
@@ -43,6 +43,14 @@ private final class FailingSessionPersistence: SessionPersistence, @unchecked Se
 
     var saveCount: Int { lock.withLock { state.saveCount } }
     var clearCount: Int { lock.withLock { state.clearCount } }
+
+    func setFailSave(_ fail: Bool) {
+        lock.withLock { state.failSave = fail }
+    }
+
+    func setFailClear(_ fail: Bool) {
+        lock.withLock { state.failClear = fail }
+    }
 }
 
 private final class ScriptedSessionRecord: SessionRecord, @unchecked Sendable {
@@ -145,6 +153,10 @@ struct SessionPersistenceFailureTests {
         )
 
         #expect(user.username == "viewer")
+        let active = try #require(store.currentSession)
+        let warning = try #require(store.persistenceWarning)
+        #expect(warning.kind == .unsavedSession)
+        #expect(warning.sessionID == active.id)
         #expect(store.currentSession?.user.username == "viewer")
         #expect(store.currentSession?.token == "token-1")
         #expect(store.downloads != nil)
@@ -154,6 +166,7 @@ struct SessionPersistenceFailureTests {
         #expect(persistence.load() == nil)
         store.clearNotice()
         #expect(store.notice == nil)
+        #expect(store.persistenceWarning == warning)
 
         let relaunched = SessionStore(
             persistence: persistence,
@@ -162,6 +175,7 @@ struct SessionPersistenceFailureTests {
         )
         #expect(relaunched.currentSession == nil)
         #expect(relaunched.notice == nil)
+        #expect(relaunched.persistenceWarning == nil)
     }
 
     @Test("blank credentials are rejected before network or persistence writes")
@@ -227,6 +241,9 @@ struct SessionPersistenceFailureTests {
         #expect(persistence.load()?.user.profile == saved.user.profile)
         #expect(persistence.saveCount == 1)
         #expect(store.notice != nil)
+        let warning = try #require(store.persistenceWarning)
+        #expect(warning.kind == .staleProfile)
+        #expect(warning.sessionID == active.id)
 
         #expect(!store.updateProfile(
             UserProfile(id: "other", displayName: "Nope", kind: "standard"),
@@ -234,6 +251,7 @@ struct SessionPersistenceFailureTests {
         ))
         #expect(persistence.saveCount == 1)
         #expect(store.currentSession?.user.profile == updated)
+        #expect(store.persistenceWarning == warning)
     }
 
     @Test("validation save failure refreshes memory while relaunch falls back to the persisted profile")
@@ -261,6 +279,10 @@ struct SessionPersistenceFailureTests {
         #expect(store.currentSession?.user.effectiveDisplayName == "Viewer")
         #expect(persistence.load()?.user.displayName == "Old name")
         #expect(persistence.saveCount == 1)
+        let warning = try #require(store.persistenceWarning)
+        #expect(warning.kind == .staleProfile)
+        #expect(warning.sessionID == originalIdentity)
+        #expect(store.notice == nil)
 
         let relaunched = SessionStore(
             persistence: persistence,
@@ -268,6 +290,7 @@ struct SessionPersistenceFailureTests {
             offline: SessionDownloads(root: root, defaults: defaults)
         )
         #expect(relaunched.currentSession?.user.effectiveDisplayName == "Old name")
+        #expect(relaunched.persistenceWarning == nil)
     }
 
     @Test("validation signs out when the server returns a different account")

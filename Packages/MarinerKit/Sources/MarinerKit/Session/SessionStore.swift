@@ -42,6 +42,22 @@ public final class SessionStore {
         case signedIn(Session)
     }
 
+    /// A signed-in persistence failure scoped to one live session. Sign-in
+    /// failures leave the session in memory only; validation and profile save
+    /// failures leave the persisted profile older than the live session.
+    public struct PersistenceWarning: Sendable, Equatable, Identifiable {
+        public enum Kind: Sendable, Equatable {
+            case unsavedSession
+            case staleProfile
+        }
+
+        /// Identity of this warning instance, used to ignore retired actions.
+        public let id: UUID
+        /// The live session this warning belongs to.
+        public let sessionID: UUID
+        public let kind: Kind
+    }
+
     public private(set) var state: State
     public private(set) var downloads: DownloadsStore?
     public var offlineRemovalFailed: Bool { failedRemoval != nil }
@@ -52,16 +68,30 @@ public final class SessionStore {
     /// A one-line message for the login screen (expired session, sign-in
     /// notices). Cleared on the next successful sign-in.
     public private(set) var notice: String?
+    /// Observable signed-in persistence warning scoped to the live session.
+    public private(set) var persistenceWarning: PersistenceWarning?
 
     private let persistence: any SessionPersistence
     private let urlSession: URLSession
     private let userAgent: String
     @ObservationIgnored private var pendingValidation: UUID?
     @ObservationIgnored private var loginAttempt: UUID?
+    @ObservationIgnored private var unsavedSessionID: UUID?
+    @ObservationIgnored private var noticeIsSessionNotSaved = false
 
     /// Synchronous teardown hook. Profile refreshes keep the same session and
     /// do not trigger account-scoped cleanup.
     @ObservationIgnored public var onSessionChange: (@MainActor (Session?, Session?) -> Void)?
+
+    /// Starts scoped session cleanup (player, reader release, final progress)
+    /// synchronously before an explicit sign-out clears local state. The
+    /// returned task completes when that cleanup finishes; remote logout waits
+    /// for it with a bounded timeout.
+    @ObservationIgnored public var onSessionTeardown: (@MainActor (Session) -> Task<Void, Never>?)?
+
+    /// Test seam for the bounded wait between local sign-out and best-effort
+    /// remote logout. Production uses a short fixed ceiling.
+    @ObservationIgnored var signOutCleanupTimeout: Duration = .seconds(2)
 
     public convenience init(
         persistence: any SessionPersistence = KeychainSessionPersistence(),
@@ -154,24 +184,24 @@ public final class SessionStore {
             client: client
         )
 
-        notice = nil
+        setNotice(nil)
+        var persistenceFailed = false
         do {
-            try persistence.save(
-                PersistedSession(
-                    serverURL: serverURL,
-                    token: result.auth.token,
-                    deviceToken: result.deviceToken,
-                    user: result.auth.user
-                )
-            )
+            try save(active)
         } catch {
             // A failed replacement must not leave the previous account
             // available for optimistic restore.
             persistence.clear()
-            notice = AppLanguage.strings.errors.sessionNotSaved
+            setNotice(AppLanguage.strings.errors.sessionNotSaved, sessionNotSaved: true)
             MarinerLog.session.error("Saving the signed-in session failed")
+            persistenceFailed = true
         }
         replaceSession(with: active)
+        if persistenceFailed {
+            recordPersistenceFailure(.unsavedSession, for: active)
+        } else {
+            markPersisted(active)
+        }
         return result.auth.user
     }
 
@@ -198,15 +228,10 @@ public final class SessionStore {
             )
             state = .signedIn(refreshed)
             do {
-                try persistence.save(
-                    PersistedSession(
-                        serverURL: refreshed.serverURL,
-                        token: refreshed.token,
-                        deviceToken: refreshed.deviceToken,
-                        user: user
-                    )
-                )
+                try save(refreshed)
+                markPersisted(refreshed)
             } catch {
+                recordPersistenceFailure(.staleProfile, for: refreshed)
                 MarinerLog.session.error("Saving the validated session failed")
             }
         } catch MarinerError.unauthorized {
@@ -216,18 +241,50 @@ public final class SessionStore {
         }
     }
 
-    /// Signs out and clears persisted credentials. The server logout call is
-    /// best-effort so sign-out works offline and never blocks the UI.
+    /// Signs out and clears persisted credentials immediately. Any scoped
+    /// player cleanup starts synchronously first so authenticated reader
+    /// release and final progress can finish before the best-effort remote
+    /// logout; that logout waits for cleanup only up to a bounded ceiling.
     public func signOut() {
         loginAttempt = nil
+        var logoutClient: MarinerClient?
+        var teardown: Task<Void, Never>?
         if case let .signedIn(active) = state {
             if let downloads { removeOfflineCopies(downloads) }
-            let client = active.client
-            Task { try? await client.logout() }
+            logoutClient = active.client
+            teardown = onSessionTeardown?(active)
         }
         persistence.clear()
-        notice = nil
+        setNotice(nil)
         replaceSession(with: nil)
+        guard let logoutClient else { return }
+        let timeout = signOutCleanupTimeout
+        Task {
+            if let teardown {
+                await Self.waitForSignOutTeardown(teardown, timeout: timeout)
+            }
+            try? await logoutClient.logout()
+        }
+    }
+
+    private static func waitForSignOutTeardown(
+        _ teardown: Task<Void, Never>,
+        timeout: Duration
+    ) async {
+        // Either path can finish the stream. A slow reader release may finish
+        // later without keeping logout blocked or resuming a waiter twice.
+        let (signal, continuation) = AsyncStream<Void>.makeStream()
+        Task {
+            await teardown.value
+            continuation.finish()
+        }
+        let deadline = Task {
+            try? await Task.sleep(for: timeout)
+            continuation.finish()
+        }
+        var iterator = signal.makeAsyncIterator()
+        _ = await iterator.next()
+        deadline.cancel()
     }
 
     public func signOut(for client: MarinerClient) {
@@ -291,28 +348,125 @@ public final class SessionStore {
         )
         state = .signedIn(updated)
         do {
-            try persistence.save(
-                PersistedSession(
-                    serverURL: updated.serverURL,
-                    token: updated.token,
-                    deviceToken: updated.deviceToken,
-                    user: user
-                )
-            )
+            try save(updated)
+            markPersisted(updated)
         } catch {
-            notice = AppLanguage.strings.errors.sessionNotSaved
+            recordPersistenceFailure(.staleProfile, for: updated)
+            setNotice(AppLanguage.strings.errors.sessionNotSaved, sessionNotSaved: true)
             MarinerLog.session.error("Updating the persisted profile failed")
         }
         return true
     }
 
     public func clearNotice() {
-        notice = nil
+        setNotice(nil)
+    }
+
+    /// Dismisses the live persistence warning. A warning from a retired
+    /// session or earlier warning instance is ignored so stale actions cannot
+    /// clear a newer warning.
+    public func dismissPersistenceWarning(_ warning: PersistenceWarning) {
+        guard isCurrentPersistenceWarning(warning) else { return }
+        persistenceWarning = nil
+    }
+
+    /// Retries saving the current live session, using its current server
+    /// address, tokens and user. A stale warning, sign-out or expiry is
+    /// ignored; a failed retry keeps the warning in place for another attempt.
+    @discardableResult
+    public func retryPersistenceWarning(_ warning: PersistenceWarning) -> Bool {
+        guard isCurrentPersistenceWarning(warning), let active = currentSession else {
+            return false
+        }
+        do {
+            try save(active)
+        } catch {
+            MarinerLog.session.error("Retrying session persistence failed")
+            return false
+        }
+        markPersisted(active)
+        return true
+    }
+
+    private func isCurrentPersistenceWarning(_ warning: PersistenceWarning) -> Bool {
+        guard let active = currentSession,
+              let current = persistenceWarning
+        else { return false }
+        return active.id == warning.sessionID
+            && active.id == current.sessionID
+            && current.id == warning.id
+            && current.kind == warning.kind
+    }
+
+    private func save(_ session: Session) throws {
+        try persistence.save(
+            PersistedSession(
+                serverURL: session.serverURL,
+                token: session.token,
+                deviceToken: session.deviceToken,
+                user: session.user
+            )
+        )
+    }
+
+    private func setNotice(_ message: String?, sessionNotSaved: Bool = false) {
+        notice = message
+        noticeIsSessionNotSaved = message != nil && sessionNotSaved
+    }
+
+    private func clearSessionNotSavedNotice() {
+        guard noticeIsSessionNotSaved else { return }
+        setNotice(nil)
+    }
+
+    private func clearPersistenceWarning(for session: Session) {
+        guard persistenceWarning?.sessionID == session.id else { return }
+        persistenceWarning = nil
+    }
+
+    /// A successful save persists the full live session, so it clears the
+    /// hidden unsaved status, the visible warning and any obsolete notice
+    /// without touching unrelated login notices.
+    private func markPersisted(_ session: Session) {
+        guard currentSession?.id == session.id else { return }
+        if unsavedSessionID == session.id {
+            unsavedSessionID = nil
+        }
+        clearPersistenceWarning(for: session)
+        clearSessionNotSavedNotice()
+    }
+
+    private func recordPersistenceFailure(
+        _ kind: PersistenceWarning.Kind,
+        for session: Session
+    ) {
+        guard currentSession?.id == session.id else { return }
+        if kind == .unsavedSession {
+            unsavedSessionID = session.id
+        }
+        // Dismissing a warning hides it without fixing persistence, so the
+        // live session's unsaved status remains authoritative until a save
+        // succeeds or the session is replaced.
+        let effectiveKind: PersistenceWarning.Kind =
+            kind == .staleProfile && unsavedSessionID == session.id
+            ? .unsavedSession
+            : kind
+        if let existing = persistenceWarning, existing.sessionID == session.id {
+            // Keep the warning identity stable across repeated failures.
+            if existing.kind == effectiveKind || existing.kind == .unsavedSession {
+                return
+            }
+        }
+        persistenceWarning = PersistenceWarning(
+            id: UUID(),
+            sessionID: session.id,
+            kind: effectiveKind
+        )
     }
 
     private func expireSession() {
         persistence.clear()
-        notice = AppLanguage.strings.errors.unauthorized
+        setNotice(AppLanguage.strings.errors.unauthorized)
         replaceSession(with: nil)
     }
 
@@ -320,6 +474,8 @@ public final class SessionStore {
         let previous = currentSession
         pendingValidation = nil
         guard previous?.id != next?.id else { return }
+        persistenceWarning = nil
+        unsavedSessionID = nil
         downloads?.invalidate()
         if next != nil {
             removalID = nil

@@ -1295,6 +1295,7 @@ final class MacPlayerFakeService: PlaybackService {
     var waitError: Error?
     var resolvedBaseURL: URL? = URL(string: "http://mariner.player.test")
     var endCalls: [(sessionId: String, clientSessionId: String)] = []
+    var onEndHlsSession: (@MainActor (String, String) -> Void)?
     var endError: Error?
     var savedStates: [(itemId: String, position: Double, duration: Double)] = []
     var saveError: Error?
@@ -1345,6 +1346,7 @@ final class MacPlayerFakeService: PlaybackService {
 
     func endHlsSession(sessionId: String, clientSessionId: String) async throws {
         endCalls.append((sessionId, clientSessionId))
+        onEndHlsSession?(sessionId, clientSessionId)
         if let endError { throw endError }
     }
 

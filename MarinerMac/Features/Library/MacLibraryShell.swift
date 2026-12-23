@@ -219,6 +219,7 @@ struct MacLibraryShell: View {
     var body: some View {
         ZStack {
             shellWithDownloads
+                .sessionWarningInset(sessionStore.persistenceWarning)
                 .disabled(livePartyId != nil)
                 .allowsHitTesting(livePartyId == nil)
                 .opacity(livePartyId == nil ? 1 : 0)

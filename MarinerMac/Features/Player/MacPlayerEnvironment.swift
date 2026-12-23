@@ -85,18 +85,32 @@ final class MacPlayerRoute {
         _ = presentation?.expand()
     }
 
-    func dismiss() {
+    @discardableResult
+    func dismiss() -> Task<Void, Never>? {
         finishPresentation()
     }
 
-    func reset() {
+    @discardableResult
+    func reset() -> Task<Void, Never>? {
         finishPresentation()
     }
 
-    private func finishPresentation() {
+    /// Explicit sign-out starts player teardown synchronously before remote
+    /// logout. A presentation owned by another session is never touched.
+    @discardableResult
+    func finishForSessionEnd(_ sessionID: UUID) -> Task<Void, Never>? {
+        guard let presentation else { return nil }
+        guard presentation.sessionID == nil || presentation.sessionID == sessionID else {
+            return nil
+        }
+        return finishPresentation()
+    }
+
+    @discardableResult
+    private func finishPresentation() -> Task<Void, Never>? {
         let current = presentation
         presentation = nil
-        _ = current?.finish()
+        return current?.finish()
     }
 
     private func present(_ request: MacPlayerRequest, sessionID: UUID?) {

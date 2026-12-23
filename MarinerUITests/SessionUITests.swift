@@ -408,9 +408,111 @@ final class SessionUITests: XCTestCase {
         rotate(app, to: .portrait)
         requireElement(app.staticTexts[pausedTime])
         XCTAssertFalse(pause.exists)
-        app.buttons["Close player"].tap()
+
+        let minimize = app.buttons["Minimize player"]
+        requireElement(minimize)
+        XCTAssertTrue(minimize.isHittable)
+        minimize.tap()
+        let expand = app.buttons["Expand player, Interstellar"]
+        requireElement(expand)
+        assertMiniPlayerControls(in: app, title: "Interstellar", containTime: pausedTime)
+        XCTAssertFalse(app.buttons["Playback settings"].exists)
+        XCTAssertFalse(app.sliders["Seek"].exists)
+        capture("\(playerName) Minimized")
+
+        select(tabButtons(app)["Libraries"].firstMatch)
+        requireElement(app.buttons.containing(NSPredicate(format: "label CONTAINS 'Cinema'")).firstMatch)
+        assertMiniPlayerControls(in: app, title: "Interstellar", containTime: pausedTime)
+        select(tabButtons(app)["More"].firstMatch)
+        requireElement(app.buttons["Downloads"])
+        assertMiniPlayerControls(in: app, title: "Interstellar", containTime: pausedTime)
+        select(tabButtons(app)["Home"].firstMatch)
         requireElement(launch)
-        signOutAndVerify(app: app, context: context)
+        assertMiniPlayerControls(in: app, title: "Interstellar", containTime: pausedTime)
+
+        var expandedTime = pausedTime
+        if username == "cinema" {
+            let play = app.buttons["Play"]
+            requireElement(play)
+            XCTAssertTrue(play.isEnabled && play.isHittable)
+            play.tap()
+            let miniPause = app.buttons["Pause"]
+            XCTAssertTrue(miniPause.waitForExistence(timeout: 5))
+            miniPause.tap()
+            XCTAssertTrue(app.buttons["Play"].waitForExistence(timeout: 5))
+            let beforeSkip = try XCTUnwrap(miniPlayerTimeline(in: app, title: "Interstellar"))
+            let forwardAgain = app.buttons["Go forward 10 seconds"]
+            requireElement(forwardAgain)
+            XCTAssertTrue(forwardAgain.isEnabled && forwardAgain.isHittable)
+            forwardAgain.tap()
+            waitUntil(5) {
+                miniPlayerTimeline(in: app, title: "Interstellar") != beforeSkip
+            }
+            let current = try XCTUnwrap(miniPlayerCurrentTime(in: app, title: "Interstellar"))
+            XCTAssertNotEqual(current, pausedTime)
+            expandedTime = current
+        }
+
+        expand.tap()
+        requireElement(app.buttons["Playback settings"])
+        requireElement(app.staticTexts["Playback mode: \(mode)"])
+        requireElement(app.staticTexts[expandedTime])
+        XCTAssertFalse(app.buttons["Expand player, Interstellar"].exists)
+        XCTAssertTrue(app.sliders["Seek"].isHittable)
+        XCTAssertTrue(app.buttons["Close player"].isHittable)
+
+        if username == "cinema" {
+            let minimizeAgain = app.buttons["Minimize player"]
+            requireElement(minimizeAgain)
+            minimizeAgain.tap()
+            requireElement(app.buttons["Expand player, Interstellar"])
+            let replace = app.buttons["Play Interstellar"]
+            requireElement(replace)
+            XCTAssertTrue(replace.isHittable)
+            replace.tap()
+            let replacementPause = app.buttons["Pause"]
+            XCTAssertTrue(replacementPause.waitForExistence(timeout: 30))
+            replacementPause.tap()
+            requireElement(app.staticTexts["Playback mode: Direct play"])
+            requireElement(app.staticTexts["1:00"])
+            XCTAssertFalse(app.buttons["Expand player, Interstellar"].exists)
+            XCTAssertTrue(app.buttons["Playback settings"].isHittable)
+            XCTAssertTrue(app.buttons["Close player"].isHittable)
+            let replacementForward = app.buttons["Go forward 10 seconds"]
+            requireElement(replacementForward)
+            replacementForward.tap()
+            requireElement(app.staticTexts.matching(NSPredicate(format: "label MATCHES '0:1[0-9]'")).firstMatch)
+            capture("Direct Player Replaced")
+
+            let minimizeReplacement = app.buttons["Minimize player"]
+            requireElement(minimizeReplacement)
+            minimizeReplacement.tap()
+            requireElement(app.buttons["Expand player, Interstellar"])
+            let accountTab = tabButtons(app)["Account"].firstMatch
+            requireElement(accountTab)
+            XCTAssertTrue(accountTab.isHittable)
+            accountTab.tap()
+            requireElement(app.staticTexts["Your session is no longer valid. Sign in again."])
+            XCTAssertFalse(app.tabBars.firstMatch.exists)
+            XCTAssertFalse(app.buttons["Expand player, Interstellar"].exists)
+            XCTAssertFalse(app.buttons["Close player"].exists)
+            let expiredFields = requireLoginFields(in: app)
+            XCTAssertEqual(expiredFields.server.value as? String, context.address)
+            capture("Mini Player Expired")
+
+            signIn(app, context: context, username: username, password: username + "123")
+            let resumedHome = tabButtons(app)["Home"].firstMatch
+            requireElement(resumedHome)
+            ensureSelected(resumedHome)
+            requireElement(app.buttons["Play Interstellar"])
+            signOutAndVerify(app: app, context: context)
+        } else {
+            let minimizeForSignOut = app.buttons["Minimize player"]
+            requireElement(minimizeForSignOut)
+            minimizeForSignOut.tap()
+            requireElement(app.buttons["Expand player, Interstellar"])
+            signOutAndVerify(app: app, context: context)
+        }
     }
 
     func testPasswordChangeRejectionRetainsSession() throws {
@@ -1015,10 +1117,53 @@ final class SessionUITests: XCTestCase {
         let restoredPlay = app.buttons["Play offline, Interstellar"]
         reveal(restoredPlay, in: app, maxSwipes: 40)
         restoredPlay.tap()
-        requireElement(app.buttons["Close player"])
-        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 15))
+        let offlinePause = app.buttons["Pause"]
+        XCTAssertTrue(offlinePause.waitForExistence(timeout: 15))
+        offlinePause.tap()
+        requireElement(app.staticTexts["1:00"])
+        let offlineForward = app.buttons["Go forward 10 seconds"]
+        requireElement(offlineForward)
+        offlineForward.tap()
+        let offlineSought = app.staticTexts.matching(NSPredicate(format: "label MATCHES '0:1[0-9]'")).firstMatch
+        requireElement(offlineSought)
+        let offlinePausedTime = offlineSought.label
         capture("Downloads Offline Playback")
-        app.buttons["Close player"].firstMatch.tap()
+        let minimizeOffline = app.buttons["Minimize player"]
+        requireElement(minimizeOffline)
+        minimizeOffline.tap()
+        assertMiniPlayerControls(in: app, title: "Interstellar", containTime: offlinePausedTime)
+        capture("Offline Mini Player")
+        select(tabButtons(app)["Home"].firstMatch)
+        requireElement(app.buttons["Play Interstellar"])
+        assertMiniPlayerControls(in: app, title: "Interstellar", containTime: offlinePausedTime)
+        select(tabButtons(app)["Libraries"].firstMatch)
+        requireElement(app.buttons.containing(NSPredicate(format: "label CONTAINS 'Cinema'")).firstMatch)
+        assertMiniPlayerControls(in: app, title: "Interstellar", containTime: offlinePausedTime)
+        select(tabButtons(app)["More"].firstMatch)
+        requireElement(app.buttons["Play offline, Interstellar"])
+        assertMiniPlayerControls(in: app, title: "Interstellar", containTime: offlinePausedTime)
+        let offlinePlay = app.buttons["Play"]
+        requireElement(offlinePlay)
+        XCTAssertTrue(offlinePlay.isEnabled && offlinePlay.isHittable)
+        offlinePlay.tap()
+        let offlineResumePause = app.buttons["Pause"]
+        XCTAssertTrue(offlineResumePause.waitForExistence(timeout: 5))
+        offlineResumePause.tap()
+        XCTAssertTrue(app.buttons["Play"].waitForExistence(timeout: 5))
+        let offlineExpand = app.buttons["Expand player, Interstellar"]
+        requireElement(offlineExpand)
+        let offlineResumedTime = miniPlayerCurrentTime(in: app, title: "Interstellar") ?? offlinePausedTime
+        offlineExpand.tap()
+        requireElement(app.buttons["Close player"])
+        XCTAssertTrue(app.sliders["Seek"].isHittable)
+        requireElement(app.staticTexts[offlineResumedTime])
+        let minimizeOfflineAgain = app.buttons["Minimize player"]
+        requireElement(minimizeOfflineAgain)
+        minimizeOfflineAgain.tap()
+        assertMiniPlayerControls(in: app, title: "Interstellar", containTime: offlineResumedTime)
+        app.buttons["Close player"].tap()
+        XCTAssertFalse(app.buttons["Expand player, Interstellar"].exists)
+        XCTAssertFalse(app.buttons["Close player"].exists)
 
         app.navigationBars.buttons.firstMatch.tap()
         let reopenAfterPlayback = app.buttons["Downloads"]
@@ -1759,6 +1904,84 @@ final class SessionUITests: XCTestCase {
         XCTAssertTrue(condition(), "Condition did not become true in time")
     }
 
+    private func appWindowFrame(in app: XCUIApplication) -> CGRect {
+        for window in app.windows.allElementsBoundByIndex {
+            let frame = window.frame
+            if frame.width > 0, frame.height > 0 { return frame }
+        }
+        return app.frame
+    }
+
+    private func miniPlayerTimeline(in app: XCUIApplication, title: String) -> String? {
+        let expand = app.buttons["Expand player, \(title)"]
+        guard expand.exists, let value = expand.value as? String else { return nil }
+        return value.components(separatedBy: ", ").last
+    }
+
+    private func miniPlayerCurrentTime(in app: XCUIApplication, title: String) -> String? {
+        guard let timeline = miniPlayerTimeline(in: app, title: title) else { return nil }
+        return timeline.components(separatedBy: " / ").first
+    }
+
+    private func assertMiniPlayerControls(
+        in app: XCUIApplication,
+        title: String,
+        containTime: String? = nil,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        let expand = app.buttons["Expand player, \(title)"]
+        XCTAssertTrue(expand.waitForExistence(timeout: 5), "\(expand)", file: file, line: line)
+        XCTAssertTrue(expand.isHittable, file: file, line: line)
+        XCTAssertGreaterThanOrEqual(expand.frame.height, 44, file: file, line: line)
+        if let containTime {
+            let value = (expand.value as? String) ?? ""
+            XCTAssertTrue(
+                value.contains(containTime),
+                "Mini-player value \(value) missing \(containTime)",
+                file: file,
+                line: line
+            )
+        }
+        let close = app.buttons["Close player"]
+        XCTAssertTrue(close.exists && close.isHittable && close.isEnabled, file: file, line: line)
+        XCTAssertGreaterThanOrEqual(close.frame.height, 44, file: file, line: line)
+        XCTAssertGreaterThanOrEqual(close.frame.width, 44, file: file, line: line)
+        let play = app.buttons["Play"]
+        let transport = play.exists ? play : app.buttons["Pause"]
+        XCTAssertTrue(
+            transport.exists && transport.isHittable && transport.isEnabled,
+            file: file,
+            line: line
+        )
+        XCTAssertGreaterThanOrEqual(transport.frame.height, 44, file: file, line: line)
+        XCTAssertGreaterThanOrEqual(transport.frame.width, 44, file: file, line: line)
+        let window = appWindowFrame(in: app)
+        if window.width >= 375 {
+            for label in ["Go back 10 seconds", "Go forward 10 seconds"] {
+                let button = app.buttons[label]
+                XCTAssertTrue(
+                    button.exists && button.isHittable && button.isEnabled,
+                    "\(label)",
+                    file: file,
+                    line: line
+                )
+                XCTAssertGreaterThanOrEqual(button.frame.height, 44, file: file, line: line)
+                XCTAssertGreaterThanOrEqual(button.frame.width, 44, file: file, line: line)
+            }
+        }
+        XCTAssertLessThanOrEqual(expand.frame.maxY, window.maxY + 1, file: file, line: line)
+        let tabBar = app.tabBars.firstMatch
+        if tabBar.exists, tabBar.frame.height > 0, tabBar.frame.minY > window.midY {
+            XCTAssertLessThanOrEqual(
+                expand.frame.maxY,
+                tabBar.frame.minY + 1,
+                file: file,
+                line: line
+            )
+        }
+    }
+
     private func auditDescriptions(_ app: XCUIApplication) throws {
         try app.performAccessibilityAudit(for: [.sufficientElementDescription, .trait])
     }
@@ -1889,6 +2112,9 @@ final class SessionUITests: XCTestCase {
     }
 
     private func signOutAndVerify(app: XCUIApplication, context: LaunchContext) {
+        let hadMiniPlayer = app.buttons
+            .matching(NSPredicate(format: "label BEGINSWITH 'Expand player'"))
+            .firstMatch.exists
         let account = tabButtons(app)["Account"].firstMatch
         requireElement(account)
         select(account)
@@ -1912,6 +2138,16 @@ final class SessionUITests: XCTestCase {
         tapConfirmation("Sign out and remove downloads", in: app)
         requireElement(app.buttons["Connect"])
         XCTAssertFalse(app.tabBars.firstMatch.exists)
+        XCTAssertFalse(app.buttons["Close player"].exists)
+        XCTAssertFalse(
+            app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Expand player'"))
+                .firstMatch.exists
+        )
+        if hadMiniPlayer {
+            // Let the app's owned background teardown finish its reader
+            // release before termination drops the process.
+            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        }
 
         app.terminate()
         app.launch()
@@ -1934,20 +2170,24 @@ final class SessionUITests: XCTestCase {
         // rotation finishes. Require a stable layout before checking controls
         // or capturing the rendered screen.
         let deadline = ContinuousClock.now + .seconds(10)
-        var previous = CGRect.zero
+        var previous = CGSize.zero
         var stableSince = ContinuousClock.now
         while ContinuousClock.now < deadline {
-            let frame = app.windows.firstMatch.frame
-            let matches = landscape ? frame.width > frame.height : frame.height > frame.width
-            if !matches || frame != previous {
-                previous = frame
+            let size = appWindowFrame(in: app).size
+            let matches = landscape ? size.width > size.height : size.height > size.width
+            if !matches || size != previous {
+                previous = size
                 stableSince = .now
             } else if stableSince.duration(to: .now) >= .milliseconds(800) {
                 return
             }
             RunLoop.current.run(until: Date().addingTimeInterval(0.1))
         }
-        XCTFail("Window did not settle at \(orientation.rawValue)", file: file, line: line)
+        XCTFail(
+            "Window did not settle at \(orientation.rawValue), last size \(previous)",
+            file: file,
+            line: line
+        )
     }
 
     private func reveal(_ element: XCUIElement, in app: XCUIApplication, maxSwipes: Int = 12) {

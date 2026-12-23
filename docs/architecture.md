@@ -44,6 +44,10 @@ Decisions behind this layout are recorded in `.agents/decisions/` (read the
   host-scoped credentials, typed errors, mirrored OpenAPI DTOs.
 - **ADR-003** -- `SessionStore` owns session state; secrets live only in the
   device-only Keychain; optimistic restore validated once; contextual 401s.
+  `SessionStore` distinguishes an unsaved sign-in from an outdated cached
+  profile. Dismissing a warning hides it without changing persistence status.
+  Retry saves the current session locally. Both actions check the session
+  and warning identities so a retired banner cannot affect a newer login.
 - **ADR-005** -- `MarinerPalette` semantic tokens are the only colour source.
 - **ADR-006** -- feature folders, views coordinate, `@Observable @MainActor`
   stores own async state, Swift safety rules (including no force unwraps).
@@ -544,6 +548,11 @@ Closing hides the player immediately. After final progress and HLS cleanup
 finish, an online session requests one Home refresh for its account. Reopening
 the same title online waits for that account's pending cleanup, using the
 active episode after Next Up. Other titles and offline playback do not wait.
+
+Explicit sign-out starts the outgoing player's teardown synchronously on
+both platforms and clears the local session immediately. The outgoing client
+waits up to two seconds for cleanup before remote logout so the server can
+authenticate the HLS reader release. A timeout does not block a new login.
 
 `MacPlayerSession` owns the equivalent model, controller and PiP
 state for the library window, exposing a compact in-window `MacMiniPlayerView`

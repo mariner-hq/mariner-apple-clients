@@ -300,8 +300,11 @@ final class PlayerSession {
     /// Stops and clears the session when the signed-in shell disappears, signs
     /// out, switches accounts or its authorization expires. The live owner is
     /// stopped synchronously before its lease clears, then its network cleanup
-    /// continues asynchronously; the next viewer starts clean.
-    func tearDown() {
+    /// continues asynchronously; the next viewer starts clean. Returns the
+    /// completion task for the solo teardown so sign-out can order remote
+    /// logout after authenticated reader release and final progress.
+    @discardableResult
+    func tearDown() -> Task<Void, Never>? {
         refreshEpoch &+= 1
         if let owner = liveOwner {
             owner.stopLocal()
@@ -316,11 +319,12 @@ final class PlayerSession {
             ownership = .none
             soloPresentation = .hidden
         }
-        guard ownership == .solo || request != nil || loadTask != nil else { return }
-        stopCurrentSession(postHomeRefresh: false)
+        guard ownership == .solo || request != nil || loadTask != nil else { return nil }
+        return stopCurrentSession(postHomeRefresh: false)
     }
 
-    private func stopCurrentSession(postHomeRefresh: Bool) {
+    @discardableResult
+    private func stopCurrentSession(postHomeRefresh: Bool) -> Task<Void, Never>? {
         loadTask?.cancel()
         loadTask = nil
         generation += 1
@@ -334,7 +338,7 @@ final class PlayerSession {
         soloPresentation = .hidden
         accountNamespace = nil
         model = makeModel()
-        finish(
+        return finish(
             previous,
             account: account,
             itemId: itemId,
@@ -342,12 +346,13 @@ final class PlayerSession {
         )
     }
 
+    @discardableResult
     private func finish(
         _ model: PlayerModel,
         account: UUID?,
         itemId: String?,
         postHomeRefresh: Bool
-    ) {
+    ) -> Task<Void, Never>? {
         let shouldRefresh = postHomeRefresh && model.usedOnlineService
         let key = account.flatMap { account in
             itemId.map { TeardownKey(account: account, itemId: $0) }
@@ -373,18 +378,19 @@ final class PlayerSession {
                 pendingTeardownTokens[key] = nil
             }
         }
-        guard shouldRefresh, let account else { return }
+        guard shouldRefresh, let account else { return completion }
         let scope = account.uuidString
         let epoch = refreshEpoch
         guard let completion else {
             NotificationCenter.default.post(name: .homeFeedDidChange, object: scope)
-            return
+            return nil
         }
         Task { @MainActor [weak self] in
             await completion.value
             guard let self, self.refreshEpoch == epoch else { return }
             NotificationCenter.default.post(name: .homeFeedDidChange, object: scope)
         }
+        return completion
     }
 
     private func chain(

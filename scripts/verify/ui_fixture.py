@@ -399,6 +399,8 @@ class Account:
         self.theme_requests = []
         self.expected_theme_requests = expected_theme_requests
         self.state = state if state is not None else {}
+        self.request_log = []
+        self.unauthorized_requests = []
         self.touched = False
         self.is_admin = is_admin
         self.avatar_key = avatar_key
@@ -420,12 +422,18 @@ def accounts():
     return {
         "cinema": Account(
             "cinema", "cinema123", "Cinema Viewer", "Restored Cinema Viewer",
-            ["login", "restore", "logout"],
+            ["login", "restore", "expired", "login", "logout"],
+            expected_auth_requests=[("GET", "/api/v1/auth/me", 200)],
             fail_item_requests={"6": 1},
+            state=dict(item_6_reads=0, stats_statuses=[],
+                       stats_expiry_pending=True),
         ),
         "adaptive": Account(
             "adaptive", "adaptive123", "Adaptive Viewer", "Restored Adaptive Viewer",
             ["login", "restore", "logout"],
+            expected_auth_requests=[("GET", "/api/v1/auth/me", 200)],
+            state=dict(item_6_reads=0, hls_registrations=[],
+                       hls_rejections=[]),
         ),
         "viewer": Account(
             "viewer", "demo123", "Fixture Viewer", "Restored Viewer",
@@ -553,7 +561,7 @@ def accounts():
                 ("GET", "/api/v1/auth/me", 200),
             ],
             state=dict(download_get_statuses=[], download_actions=[],
-                       download_file_requests=[],
+                       download_file_requests=[], item_6_reads=0,
                        downloads=download_records("u-downloader")),
         ),
         "options": Account(
@@ -687,6 +695,7 @@ class Fixture(HTTPServer):
         self.hls_path = f"/api/v1/hls/{self.hls_id}"
         self.hls_reader = None
         self.hls_released = False
+        self.hls_delete_attempts = []
         self.settings_hls_id = str(uuid.uuid4())
         self.settings_hls_path = f"/api/v1/hls/{self.settings_hls_id}"
         self.settings_hls_reader = None
@@ -771,7 +780,25 @@ class Fixture(HTTPServer):
                 raise RuntimeError("Expected a saved forward seek for adaptive")
             expected = {"master.m3u8", "video.m3u8", "init.mp4", "segment_0.m4s"}
             if not self.hls_released or not expected.issubset(self.media_requests):
-                raise RuntimeError("Missing authenticated HLS resources or reader release")
+                raise RuntimeError(
+                    "Missing authenticated HLS resources or reader release: "
+                    f"released={self.hls_released} "
+                    f"missing={sorted(expected - self.media_requests)} "
+                    f"delete_attempts={self.hls_delete_attempts} "
+                    f"events={self.accounts['adaptive'].events}"
+                )
+            adaptive = self.accounts["adaptive"]
+            if adaptive.state.get("item_6_reads") != 1:
+                raise RuntimeError(
+                    "Expected one direct item load across adaptive minimize and expand: "
+                    f"{adaptive.state.get('item_6_reads')}"
+                )
+            registrations = adaptive.state.get("hls_registrations", [])
+            if len(registrations) != 1 or adaptive.state.get("hls_rejections"):
+                raise RuntimeError(
+                    "Expected one HLS reader registration without a second reader: "
+                    f"{registrations} rejections={adaptive.state.get('hls_rejections')}"
+                )
         if "settings" in expected_usernames:
             if self.saved_positions.get("settings", 0) < 9:
                 raise RuntimeError("Expected a saved forward seek for settings")
@@ -908,6 +935,19 @@ class Fixture(HTTPServer):
                 raise RuntimeError(
                     f"Missing smart playlist preview phases for playlist: {previews}"
                 )
+        elif account.username == "cinema":
+            equal(state.get("item_6_reads"), 2, "direct item reads across replacement")
+            statuses = state.get("stats_statuses", [])
+            if len(statuses) < 2 or statuses[0] != 401 or any(s != 200 for s in statuses[1:]):
+                raise RuntimeError(
+                    "Unexpected stats expiry sequence for cinema: "
+                    f"{statuses}"
+                )
+            if ("PUT", "/api/v1/items/6/playback-state") not in account.unauthorized_requests:
+                raise RuntimeError(
+                    "Expected a final progress save after session expiry: "
+                    f"{account.unauthorized_requests}"
+                )
         elif account.username == "downloader":
             statuses = state["download_get_statuses"]
             equal(statuses[:4], [200, 422, 422, 200], "download refresh statuses")
@@ -921,6 +961,16 @@ class Fixture(HTTPServer):
                 ("delete", "d3", 204),
             ], "download actions")
             equal(set(state["download_file_requests"]), {"d3"}, "download file requests")
+            playback_network = [
+                (method, path) for method, path in account.request_log
+                if path == "/api/v1/items/6"
+                or path.startswith("/api/v1/items/6/")
+                or path.startswith("/api/v1/hls/")
+                or path.endswith("/playback-state")
+            ]
+            equal(playback_network, [], "offline playback network requests")
+            equal(self.account_media.get("downloader", set()), set(),
+                  "offline media requests")
         elif account.username == "options":
             equal(state["options_requests"],
                   [("6", 200), ("7", 200)], "download option requests")
@@ -1110,7 +1160,12 @@ class Handler(BaseHTTPRequestHandler):
             self.server.credential_mismatches.append((account.username, self.command, urlsplit(self.path).path))
             return None
         if "login" not in account.events or "logout" in account.events or account.token_expired:
+            if account.token_expired and "logout" not in account.events:
+                account.unauthorized_requests.append(
+                    (self.command, urlsplit(self.path).path)
+                )
             return None
+        account.request_log.append((self.command, urlsplit(self.path).path))
         return account
 
     def movie_entries(self, movies):
@@ -1243,6 +1298,7 @@ class Handler(BaseHTTPRequestHandler):
                 if account is not None:
                     account.events.append("rejected")
                 return self.reply(dict(code="unauthorized", message="invalid username or password"), 401)
+            account.token_expired = False
             account.events.append("login")
             return self.reply(
                 dict(token=account.token, user=account_viewer(account, account.login_name)),
@@ -1652,9 +1708,17 @@ class Handler(BaseHTTPRequestHandler):
             self.server.settings_hls_released = True
             return self.reply("", 204)
         if path == self.server.hls_path:
+            query = parse_qs(url.query)
+            deleted_by = self.account()
+            self.server.hls_delete_attempts.append(dict(
+                query=query,
+                authenticated=deleted_by is not None,
+                released=self.server.hls_released,
+                has_reader=bool(self.server.hls_reader),
+            ))
             if (not self.server.hls_reader or self.server.hls_released
-                    or self.account() is not self.server.accounts["adaptive"]
-                    or parse_qs(url.query) != {"client_session_id": [self.server.hls_reader]}):
+                    or deleted_by is not self.server.accounts["adaptive"]
+                    or query != {"client_session_id": [self.server.hls_reader]}):
                 return self.send_error(400, "Unexpected reader release")
             self.server.hls_released = True
             return self.reply("", 204)
@@ -1785,8 +1849,14 @@ class Handler(BaseHTTPRequestHandler):
             query = parse_qs(url.query)
             reader = query.get("client_session_id", [])
             if self.server.hls_reader or len(reader) != 1 or query.get("start_seconds") != ["0.000"]:
+                account.state.setdefault("hls_rejections", []).append(
+                    dict(reader=reader, query=query)
+                )
                 return self.send_error(400, "Unexpected reader registration")
             self.server.hls_reader = reader[0]
+            account.state.setdefault("hls_registrations", []).append(
+                (url.path, reader[0], query.get("start_seconds"))
+            )
             return self.reply(dict(session_id=self.server.hls_id, active_tiers=["source"],
                                    master_playlist_url=self.server.hls_path + "/master.m3u8",
                                    duration_seconds=60, start_seconds=0))
@@ -1945,6 +2015,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.reply(
                         dict(code="invalid", message="Title details are temporarily unavailable"), 422
                     )
+                if movie["id"] == "6":
+                    account.state["item_6_reads"] = account.state.get("item_6_reads", 0) + 1
                 if account.username in ("cinema", "adaptive", "settings") and movie["id"] == "6":
                     return self.reply(dict(movie, duration_seconds=60, runtime=1, position_seconds=0))
                 return self.reply(movie)
@@ -2129,7 +2201,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(visible)
         if url.path == "/api/v1/me/stats":
             state = account.state
-            if "stats_statuses" in state and "restore" in account.events:
+            if account.username == "accounting" and "stats_statuses" in state and "restore" in account.events:
                 status = 422 if not state.get("stats_failed") else 200
                 state["stats_failed"] = True
                 state["stats_statuses"].append(status)
@@ -2137,6 +2209,16 @@ class Handler(BaseHTTPRequestHandler):
                     return self.reply(
                         dict(code="invalid", message="Watch stats are temporarily unavailable"), 422
                     )
+            if account.username == "cinema" and "stats_statuses" in state:
+                if state.get("stats_expiry_pending"):
+                    state["stats_expiry_pending"] = False
+                    state["stats_statuses"].append(401)
+                    account.events.append("expired")
+                    account.token_expired = True
+                    return self.reply(
+                        dict(code="unauthorized", message="authentication required"), 401
+                    )
+                state["stats_statuses"].append(200)
             months = [dict(month=f"2026-{n:02d}", watched_seconds=hours * 3600)
                       for n, hours in enumerate([8, 14, 11, 23, 16, 20], 1)]
             return self.reply(dict(total_watched_seconds=92 * 3600, total_completed_items=43,
@@ -2670,6 +2752,14 @@ def run():
     phone = next(d for d in runtime["supportedDeviceTypes"]
                  if (d["name"] == model if model else d["productFamily"] == "iPhone"))
     owned_udid = simctl("create", "Mariner UI", phone["identifier"], runtime["identifier"])
+    print(
+        f"Owned disposable simulator: {owned_udid} "
+        f"({phone.get('name', phone['identifier'])}, {runtime['name']})",
+        flush=True,
+    )
+    derived_data = os.getenv("MARINER_UI_DERIVED_DATA") or (
+        ".build/DerivedDataUI" + ("-" + phone["identifier"] if model else "")
+    )
     run_started = time.monotonic()
     try:
         with Fixture(selection.journeys) as server:
@@ -2680,7 +2770,7 @@ def run():
                     "xcodebuild", "-project", "Mariner.xcodeproj", "-scheme", "MarinerUITests",
                     "-destination", f"platform=iOS Simulator,id={owned_udid}",
                     "-parallel-testing-enabled", "NO",
-                    "-derivedDataPath", ".build/DerivedDataUI" + ("-" + phone["identifier"] if model else ""),
+                    "-derivedDataPath", derived_data,
                     "CODE_SIGN_IDENTITY=-",
                 ]
                 environment = dict(
@@ -2785,6 +2875,7 @@ def run():
             server.verify(journeys)
     finally:
         delete_owned_simulator(owned_udid, owned_udid=owned_udid)
+        print(f"Deleted owned disposable simulator: {owned_udid}", flush=True)
 
 
 if __name__ == "__main__":

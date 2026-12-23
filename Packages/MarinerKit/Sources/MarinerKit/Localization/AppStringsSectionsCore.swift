@@ -13,6 +13,8 @@ extension AppStrings {
         public let loadMore: String
         public let loadingMore: String
         public let tryAgain: String
+        public let retrySave: String
+        public let dismiss: String
         public let ok: String
         public let close: String
         public let play: String

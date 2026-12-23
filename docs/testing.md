@@ -168,6 +168,10 @@ reviewed, not machine-enforced.
   - Client network suites -- login request/body/device-cookie extraction, bearer + device headers, base-path resolution, credential scope/redirects, 401 (session vs login credentials), 429 Retry-After, localized TLS trust guidance without HTTP fallback, external image credential isolation, GET retry policy.
   - `APIErrorPresentationTests` checks localized guidance across six locales, distinct 429 and 503 outcomes, credential-only exceptions, malformed bodies, sensitive diagnostics, bidi controls and excessive combining marks.
   - Session/network store suites -- sign-in/persist/sign-out, invalid address rejection, restore, validation refresh, expiry clearing, offline retention including resume removal and retired write rejection, store load/outcome behavior.
+  - `SessionPersistenceWarningTests` checks warning severity, retry, dismissal,
+    restore-only validation and account replacement. `SessionWarningBannerTests`
+    exercises retry feedback, stale actions and rendering in both hosted suites
+    with injected save failures.
   - `SessionPersistenceFailureTests` -- injected save and write failures, locked transient reads, corrupt records and failed deletion into `SessionStore`/`KeychainSessionPersistence` substitutes; asserts the live-session, persisted-record, removal-intent and relaunch outcomes without touching the real Keychain.
   - `MarinerPaletteTests` -- hex parity of every baseline token with `themes/mariner-dark.json` and locked theme-independent media subtitle tokens (white/yellow text, opaque/translucent backings, contrast bounds).
   - `BrowseAndDetailModelTests` -- browse pages, TV entry summaries, item/show/season detail decoding, browse request encoding, formatting helpers.
@@ -581,7 +585,11 @@ Testing with warnings treated as failures. Hosted coverage includes:
   Next Up suspension, PiP handling and hosted English/Arabic/compact captures;
   `MacMiniPlayerTests` cover the equivalent macOS session, window-controller
   suspend/resume, session replacement, auth/close cleanup, mini-player layout
-  and hosted captures.
+  and hosted captures. The direct, adaptive and offline Downloads journeys
+  exercise mini-player transitions on iPhone and iPad. Fixture checks include
+  authenticated release of the single adaptive reader on minimized sign-out
+  and no playback requests for offline media. `SessionSignOutOrderingTests`
+  covers delayed cleanup, failure, timeout and replacement.
 
 The Debug test host checks `XCTestBundlePath` before constructing the app
 model and opens an inert window. This keeps normal startup from restoring a

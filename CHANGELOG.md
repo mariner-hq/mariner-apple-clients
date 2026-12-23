@@ -104,6 +104,13 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Signing out with a minimized adaptive stream now gives the player time
+  to release its server reader before remote logout. Local sign-out remains
+  immediate.
+
+- On iPhone, iPad and Mac, a warning now appears if the app can't save
+  your sign-in or updated profile. You can retry without signing out.
+
 - Joining a live watch party stops solo playback, including the mini-player.
   Leaving the party stops local playback without waiting for the server.
 - Download options on iPhone and iPad explain when a copy is ready on the

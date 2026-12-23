@@ -65,6 +65,12 @@ struct MacRootView: View {
             .task(id: playerRoute.presentation?.id) {
                 await startPresentationIfNeeded()
             }
+            .onAppear {
+                let route = playerRoute
+                session.onSessionTeardown = { [weak route] outgoing in
+                    route?.finishForSessionEnd(outgoing.id)
+                }
+            }
             .onChange(of: activeSessionID) { _, _ in
                 playerRoute.reset()
             }

@@ -43,6 +43,14 @@
                 "Try again"
               ],
               [
+                "retrySave",
+                "Retry save"
+              ],
+              [
+                "dismiss",
+                "Dismiss"
+              ],
+              [
                 "ok",
                 "OK"
               ],
@@ -4103,6 +4111,18 @@
                 "Signed in, but this device could not remember your session."
               ],
               [
+                "unsavedSession",
+                "Mariner couldn’t save your sign-in on this device. You may need to sign in again after closing the app."
+              ],
+              [
+                "staleProfile",
+                "Mariner couldn’t save your profile on this device. You may see an older version offline."
+              ],
+              [
+                "saveRetryFailedFormat",
+                "Retry %d: Still couldn’t save."
+              ],
+              [
                 "keychainSaveFormat",
                 "Could not save your session securely (Keychain error %d)."
               ],
@@ -4432,6 +4452,14 @@
               [
                 "tryAgain",
                 "Réessayer"
+              ],
+              [
+                "retrySave",
+                "Réessayer d’enregistrer"
+              ],
+              [
+                "dismiss",
+                "Masquer"
               ],
               [
                 "ok",
@@ -8494,6 +8522,18 @@
                 "Connexion réussie, mais cet appareil n’a pas pu mémoriser votre session."
               ],
               [
+                "unsavedSession",
+                "Mariner n’a pas pu mémoriser votre connexion sur cet appareil. Vous devrez peut-être vous reconnecter après avoir fermé l’app."
+              ],
+              [
+                "staleProfile",
+                "Mariner n’a pas pu enregistrer votre profil sur cet appareil. Hors ligne, une ancienne version peut s’afficher."
+              ],
+              [
+                "saveRetryFailedFormat",
+                "Nouvel essai %d : enregistrement impossible."
+              ],
+              [
                 "keychainSaveFormat",
                 "Impossible d’enregistrer votre session en toute sécurité (erreur Keychain %d)."
               ],
@@ -8823,6 +8863,14 @@
               [
                 "tryAgain",
                 "Erneut versuchen"
+              ],
+              [
+                "retrySave",
+                "Erneut speichern"
+              ],
+              [
+                "dismiss",
+                "Ausblenden"
               ],
               [
                 "ok",
@@ -12885,6 +12933,18 @@
                 "Angemeldet, aber dieses Gerät konnte deine Sitzung nicht speichern."
               ],
               [
+                "unsavedSession",
+                "Mariner konnte deine Anmeldung auf diesem Gerät nicht speichern. Nach dem Schließen der App musst du dich eventuell erneut anmelden."
+              ],
+              [
+                "staleProfile",
+                "Mariner konnte dein Profil auf diesem Gerät nicht speichern. Offline siehst du eventuell eine ältere Version."
+              ],
+              [
+                "saveRetryFailedFormat",
+                "Neuer Versuch %d: Speichern fehlgeschlagen."
+              ],
+              [
                 "keychainSaveFormat",
                 "Deine Sitzung konnte nicht sicher gespeichert werden (Keychain-Fehler %d)."
               ],
@@ -13214,6 +13274,14 @@
               [
                 "tryAgain",
                 "حاول مجدداً"
+              ],
+              [
+                "retrySave",
+                "إعادة محاولة الحفظ"
+              ],
+              [
+                "dismiss",
+                "تجاهل"
               ],
               [
                 "ok",
@@ -17276,6 +17344,18 @@
                 "تم تسجيل الدخول، لكن هذا الجهاز لم يتمكن من تذكر جلستك."
               ],
               [
+                "unsavedSession",
+                "تعذّر على Mariner حفظ تسجيل دخولك على هذا الجهاز. قد تحتاج إلى تسجيل الدخول مجددًا بعد إغلاق التطبيق."
+              ],
+              [
+                "staleProfile",
+                "تعذّر على Mariner حفظ ملفك الشخصي على هذا الجهاز. قد تظهر نسخة أقدم عند عدم الاتصال بالإنترنت."
+              ],
+              [
+                "saveRetryFailedFormat",
+                "إعادة المحاولة رقم %d: تعذّر الحفظ مجددًا."
+              ],
+              [
                 "keychainSaveFormat",
                 "تعذّر حفظ جلستك بأمان (خطأ Keychain %d)."
               ],
@@ -17605,6 +17685,14 @@
               [
                 "tryAgain",
                 "Reintentar"
+              ],
+              [
+                "retrySave",
+                "Volver a guardar"
+              ],
+              [
+                "dismiss",
+                "Descartar"
               ],
               [
                 "ok",
@@ -21667,6 +21755,18 @@
                 "Sesión iniciada, pero este dispositivo no pudo recordar tu sesión."
               ],
               [
+                "unsavedSession",
+                "Mariner no pudo guardar tu sesión en este dispositivo. Puede que tengas que volver a iniciar sesión después de cerrar la app."
+              ],
+              [
+                "staleProfile",
+                "Mariner no pudo guardar tu perfil en este dispositivo. Sin conexión, puede que veas una versión anterior."
+              ],
+              [
+                "saveRetryFailedFormat",
+                "Reintento %d: No se pudo guardar."
+              ],
+              [
                 "keychainSaveFormat",
                 "No se pudo guardar tu sesión de forma segura (error de Keychain %d)."
               ],
@@ -21996,6 +22096,14 @@
               [
                 "tryAgain",
                 "Tentar novamente"
+              ],
+              [
+                "retrySave",
+                "Tentar salvar novamente"
+              ],
+              [
+                "dismiss",
+                "Dispensar"
               ],
               [
                 "ok",
@@ -26056,6 +26164,18 @@
               [
                 "sessionNotSaved",
                 "Sessão iniciada, mas este dispositivo não conseguiu lembrar a sessão."
+              ],
+              [
+                "unsavedSession",
+                "O Mariner não conseguiu salvar sua sessão neste dispositivo. Talvez você precise entrar novamente depois de fechar o app."
+              ],
+              [
+                "staleProfile",
+                "O Mariner não conseguiu salvar seu perfil neste dispositivo. Você pode ver uma versão anterior quando estiver offline."
+              ],
+              [
+                "saveRetryFailedFormat",
+                "Nova tentativa %d: Não foi possível salvar."
               ],
               [
                 "keychainSaveFormat",

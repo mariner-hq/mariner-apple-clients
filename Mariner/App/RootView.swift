@@ -93,6 +93,7 @@ struct MainTabView: View {
     var body: some View {
         ZStack {
             tabShell
+                .sessionWarningInset(store.persistenceWarning)
                 .allowsHitTesting(!player.isFullPlayerPresented)
                 .accessibilityHidden(player.isFullPlayerPresented)
             if player.isFullPlayerPresented {
@@ -142,6 +143,14 @@ struct MainTabView: View {
             )
             viewerEvents = coordinator
             coordinator.start()
+        }
+        .onAppear {
+            let activePlayer = player
+            let activeSessionID = session.id
+            store.onSessionTeardown = { [weak activePlayer] outgoing in
+                guard outgoing.id == activeSessionID, let activePlayer else { return nil }
+                return activePlayer.tearDown()
+            }
         }
         .onDisappear {
             viewerEvents?.stop()

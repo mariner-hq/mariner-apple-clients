@@ -12,6 +12,8 @@ extension AppStrings {
         loadMore: "Load more",
         loadingMore: "Loading more",
         tryAgain: "Try again",
+        retrySave: "Retry save",
+        dismiss: "Dismiss",
         ok: "OK",
         close: "Close",
         play: "Play",

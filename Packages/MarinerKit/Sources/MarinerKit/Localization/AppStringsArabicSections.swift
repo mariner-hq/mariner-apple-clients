@@ -12,6 +12,8 @@ extension AppStrings {
         loadMore: "تحميل المزيد",
         loadingMore: "جارٍ التحميل...",
         tryAgain: "حاول مجدداً",
+        retrySave: "إعادة محاولة الحفظ",
+        dismiss: "تجاهل",
         ok: "حسناً",
         close: "إغلاق",
         play: "تشغيل",

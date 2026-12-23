@@ -40,6 +40,7 @@ def clean_environment(**values):
         "MARINER_UI_TESTS",
         "MARINER_UI_REQUIRE_ALL",
         "MARINER_UI_JOURNEY_TIMEOUT",
+        "MARINER_UI_DERIVED_DATA",
     ):
         env.pop(key, None)
     env.update(values)
@@ -517,6 +518,7 @@ class GroupedPostconditionsTests(unittest.TestCase):
         fixture.saved_positions = {}
         fixture.media_requests = set()
         fixture.hls_released = False
+        fixture.hls_delete_attempts = []
         fixture.account_media = {}
         fixture.settings_hls_released = False
         fixture.credential_mismatches = []
@@ -599,49 +601,74 @@ class GroupedPostconditionsTests(unittest.TestCase):
             unselected.verify(selected)
 
     def test_grouped_playback_and_feature_postconditions_cover_every_selected(self):
+        def complete_playback(fixture):
+            self.complete(fixture, ("cinema", "adaptive"))
+            fixture.accounts["cinema"].failed_item_requests = 1
+            fixture.accounts["cinema"].state.update(
+                item_6_reads=2, stats_statuses=[401, 200],
+            )
+            fixture.accounts["cinema"].unauthorized_requests = [
+                ("PUT", "/api/v1/items/6/playback-state"),
+            ]
+            fixture.accounts["adaptive"].state.update(
+                item_6_reads=1,
+                hls_registrations=[
+                    ("/api/v1/items/6/hls", "reader", ["0.000"]),
+                ],
+                hls_rejections=[],
+            )
+            fixture.saved_positions = {"cinema": 9.0, "adaptive": 9.0}
+            fixture.media_requests = {
+                "pattern.mp4",
+                "master.m3u8",
+                "video.m3u8",
+                "init.mp4",
+                "segment_0.m4s",
+            }
+            fixture.hls_released = True
+
         playback = [
             "testDirectPlaybackAndRotation",
             "testAdaptivePlaybackAndRotation",
         ]
         fixture = self.make_fixture()
-        self.complete(fixture, ("cinema", "adaptive"))
-        fixture.accounts["cinema"].failed_item_requests = 1
-        fixture.saved_positions = {"cinema": 9.0, "adaptive": 9.0}
-        fixture.media_requests = {
-            "pattern.mp4",
-            "master.m3u8",
-            "video.m3u8",
-            "init.mp4",
-            "segment_0.m4s",
-        }
-        fixture.hls_released = True
+        complete_playback(fixture)
         fixture.verify(playback)
 
+        extra_reader = self.make_fixture()
+        complete_playback(extra_reader)
+        extra_reader.accounts["adaptive"].state["hls_registrations"].append(
+            ("/api/v1/items/6/hls", "second", ["0.000"])
+        )
+        with self.assertRaisesRegex(RuntimeError, "HLS reader registration"):
+            extra_reader.verify(playback)
+
+        reloaded_direct = self.make_fixture()
+        complete_playback(reloaded_direct)
+        reloaded_direct.accounts["cinema"].state["item_6_reads"] = 3
+        with self.assertRaisesRegex(RuntimeError, "direct item reads"):
+            reloaded_direct.verify(playback)
+
+        no_expiry_cleanup = self.make_fixture()
+        complete_playback(no_expiry_cleanup)
+        no_expiry_cleanup.accounts["cinema"].unauthorized_requests = []
+        with self.assertRaisesRegex(RuntimeError, "final progress save"):
+            no_expiry_cleanup.verify(playback)
+
         no_direct = self.make_fixture()
-        self.complete(no_direct, ("cinema", "adaptive"))
-        no_direct.accounts["cinema"].failed_item_requests = 1
-        no_direct.saved_positions = {"cinema": 9.0, "adaptive": 9.0}
+        complete_playback(no_direct)
         no_direct.media_requests = {
             "master.m3u8",
             "video.m3u8",
             "init.mp4",
             "segment_0.m4s",
         }
-        no_direct.hls_released = True
         with self.assertRaisesRegex(RuntimeError, "direct playback"):
             no_direct.verify(playback)
 
         no_release = self.make_fixture()
-        self.complete(no_release, ("cinema", "adaptive"))
-        no_release.accounts["cinema"].failed_item_requests = 1
-        no_release.saved_positions = {"cinema": 9.0, "adaptive": 9.0}
-        no_release.media_requests = {
-            "pattern.mp4",
-            "master.m3u8",
-            "video.m3u8",
-            "init.mp4",
-            "segment_0.m4s",
-        }
+        complete_playback(no_release)
+        no_release.hls_released = False
         with self.assertRaisesRegex(RuntimeError, "HLS resources"):
             no_release.verify(playback)
 
@@ -667,6 +694,29 @@ class GroupedPostconditionsTests(unittest.TestCase):
             download_requests=[("7", "720p", "h264", None)],
         )
         download_fixture.verify(downloads)
+
+        offline_network = self.make_fixture()
+        self.complete(offline_network, ("downloader", "options"))
+        offline_network.accounts["downloader"].state.update(
+            download_get_statuses=[200, 422, 422, 200],
+            download_actions=[
+                ("cancel", "d1", 200),
+                ("retry", "d4", 200),
+                ("delete", "d3", 204),
+            ],
+            download_file_requests=["d3"],
+        )
+        offline_network.accounts["downloader"].request_log.append(
+            ("GET", "/api/v1/items/6/stream")
+        )
+        offline_network.accounts["options"].state.update(
+            options_requests=[("6", 200), ("7", 200)],
+            subtitles_requests=[("6", 200), ("7", 200)],
+            original_requests=[("6", 200), ("7", 422)],
+            download_requests=[("7", "720p", "h264", None)],
+        )
+        with self.assertRaisesRegex(RuntimeError, "offline playback network"):
+            offline_network.verify(downloads)
 
         broken_options = self.make_fixture()
         self.complete(broken_options, ("downloader", "options"))

@@ -981,6 +981,51 @@ final class MacPartyHost<Content: View> {
         return nil
     }
 
+    private func applicationRoots() -> [AXUIElement] {
+        let application = AXUIElementCreateApplication(getpid())
+        guard let windows = macPartyAXAttribute(application, kAXWindowsAttribute) as? [AXUIElement]
+        else { return [] }
+        var roots = windows
+        for window in windows {
+            if let sheets = macPartyAXAttribute(window, "AXSheets") as? [AXUIElement] {
+                roots.append(contentsOf: sheets)
+            }
+        }
+        return roots
+    }
+
+    func accessibilitySnapshotIncludingSheets() -> MacPartyAXSnapshot {
+        var strings: [String] = []
+        for root in applicationRoots() {
+            macPartyAXCollectStrings(root, into: &strings)
+        }
+        return MacPartyAXSnapshot(strings: strings)
+    }
+
+    func pressInApplication(label: String) -> Bool {
+        for root in applicationRoots() {
+            guard let element = macPartyAXFind(root, label: label) else { continue }
+            if AXUIElementPerformAction(element, kAXPressAction as CFString) == .success {
+                return true
+            }
+        }
+        return false
+    }
+
+    func isEnabledInApplication(label: String) -> Bool? {
+        for root in applicationRoots() {
+            guard let element = macPartyAXFind(root, label: label),
+                  let value = macPartyAXAttribute(element, kAXEnabledAttribute) as? Bool
+            else { continue }
+            return value
+        }
+        return nil
+    }
+
+    var firstResponder: NSResponder? {
+        window.firstResponder
+    }
+
     var hasAccessibilityWindow: Bool {
         applicationWindow() != nil
     }

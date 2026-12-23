@@ -187,6 +187,76 @@ private final class MacMiniSessionQueue {
     }
 }
 
+@MainActor
+private final class MacMiniInteractiveQueue {
+    struct Built {
+        let request: MacPlayerRequest
+        let session: MacPlayerSession
+        let model: MacPlayerModel
+        let player: MacPlayerFakePlayer
+        let service: MacPlayerFakeService
+    }
+
+    private let configure: @MainActor (MacPlayerRequest) -> (MacPlayerFakePlayer, MacPlayerFakeService)
+    private(set) var built: [Built] = []
+
+    init(
+        configure: @escaping @MainActor (MacPlayerRequest) -> (
+            MacPlayerFakePlayer, MacPlayerFakeService
+        )
+    ) {
+        self.configure = configure
+    }
+
+    func build(
+        request: MacPlayerRequest,
+        windowController: MacPlayerWindowController,
+        sessionID: UUID?
+    ) -> MacPlayerSession {
+        let (player, service) = configure(request)
+        let model = MacPlayerModel(
+            player: player,
+            serviceOverride: service,
+            systemIntegration: nil
+        )
+        let session = MacPlayerSession(
+            request: request,
+            windowController: windowController,
+            sessionID: sessionID,
+            model: model,
+            pictureInPicture: MacPictureInPictureController(isSupported: false)
+        )
+        built.append(
+            Built(
+                request: request,
+                session: session,
+                model: model,
+                player: player,
+                service: service
+            )
+        )
+        return session
+    }
+}
+
+private func macMiniWAVData() throws -> Data {
+    let url = FileManager.default.temporaryDirectory
+        .appendingPathComponent(UUID().uuidString)
+        .appendingPathExtension("wav")
+    defer { try? FileManager.default.removeItem(at: url) }
+    let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 16_000, channels: 1))
+    let frameCount: AVAudioFrameCount = 3_200
+    do {
+        let file = try AVAudioFile(forWriting: url, settings: format.settings)
+        let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frameCount))
+        buffer.frameLength = frameCount
+        let channel = try #require(buffer.floatChannelData)
+        channel[0].update(repeating: 0, count: Int(buffer.frameLength))
+        try file.write(from: buffer)
+    }
+    return try Data(contentsOf: url)
+}
+
 private let macMiniItem = MediaItem(
     id: "m1",
     libraryId: "movies",
@@ -288,13 +358,35 @@ private let macMiniPreferencesJSON = """
 """
 
 private let macMiniOnlineItemJSON = #"{"id":"m1","library_id":"movies","title":"Arrival","year":2016,"duration_seconds":600,"favorited":false}"#
+private let macMiniVoyageItemJSON = #"{"id":"voyage","library_id":"movies","title":"The Long Voyage","year":2021,"duration_seconds":600,"favorited":false}"#
 private let macMiniOnlineTechnicalJSON = #"{"probe_state":"ok","audio_tracks":[],"summary":{"container":"mp4","video_codec":"h264","audio_codec":"aac","duration_seconds":600}}"#
+private let macMiniOnlineHLSTechnicalJSON = #"{"probe_state":"ok","audio_tracks":[],"summary":{"container":"matroska","video_codec":"h264","audio_codec":"aac","duration_seconds":600}}"#
+private let macMiniOfflineDownloadJSON = """
+[{"id":"d1","user_id":"u1","media_item_id":"local-film","title":"Offline Film","status":"ready","tier_name":"720p","container":"wav","video_codec":"h264","audio_codec":"aac","estimated_bytes":12800,"file_size":12800,"created_at":1700000000,"device_label":"Mac","ready_at":1700000100}]
+"""
 private let macMiniOnlineStreamURL = URL(string: "http://mariner.mini.test:7797/api/v1/items/m1/stream")!
+
+private final class MacMiniOrderLog: @unchecked Sendable {
+    private let lock = NSLock()
+    private var storage: [String] = []
+
+    var values: [String] {
+        lock.withLock { storage }
+    }
+
+    func append(_ value: String) {
+        lock.withLock { storage.append(value) }
+    }
+}
 
 @MainActor
 private func macMiniRootHandler(
     log: MacPartyRequestLog,
-    locale: AppLocale
+    locale: AppLocale,
+    voyageTechnicalJSON: String = macMiniOnlineTechnicalJSON,
+    includeOfflineDownload: Bool = false,
+    statsUnauthorized: Bool = false,
+    logoutObserver: (@Sendable () -> Void)? = nil
 ) -> MacPartyURLProtocol.Handler {
     { request in
         log.append(request)
@@ -319,7 +411,24 @@ private func macMiniRootHandler(
             return .init(json: "[]")
         case ("GET", "/api/v1/me/preferences"):
             return .init(json: macMiniPreferencesJSON)
+        case ("GET", "/api/v1/downloads"):
+            return .init(json: includeOfflineDownload ? macMiniOfflineDownloadJSON : "[]")
+        case ("GET", "/api/v1/me/stats"):
+            if statsUnauthorized {
+                return .init(
+                    status: 401,
+                    json: #"{"code":"unauthorized","message":"authentication required"}"#
+                )
+            }
+            return .init(
+                json: #"{"total_completed_items":0,"total_plays":0,"total_watched_seconds":0,"monthly":[]}"#
+            )
+        case ("GET", "/api/v1/me/devices"):
+            return .init(json: "[]")
+        case ("GET", "/api/v1/themes"):
+            return .init(json: "[]")
         case ("POST", "/api/v1/auth/logout"):
+            logoutObserver?()
             return .init(status: 204)
         case ("GET", "/api/v1/items/m1"):
             return .init(json: macMiniOnlineItemJSON)
@@ -335,6 +444,20 @@ private func macMiniRootHandler(
             return .init(json: "[]")
         case ("GET", "/api/v1/items/m1/next-up"):
             return .init(status: 204, json: "")
+        case ("GET", "/api/v1/items/voyage"):
+            return .init(json: macMiniVoyageItemJSON)
+        case ("GET", "/api/v1/items/voyage/technical-info"):
+            return .init(json: voyageTechnicalJSON)
+        case ("GET", "/api/v1/items/voyage/playback-state"):
+            return .init(status: 404, json: #"{"code":"not_found","message":"no resume"}"#)
+        case ("GET", "/api/v1/items/voyage/markers"):
+            return .init(json: #"{"markers":[],"analysis_status":"completed"}"#)
+        case ("GET", "/api/v1/items/voyage/trickplay"):
+            return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+        case ("GET", "/api/v1/items/voyage/subtitles"):
+            return .init(json: "[]")
+        case ("GET", "/api/v1/items/voyage/next-up"):
+            return .init(status: 204, json: "")
         default:
             return .init(
                 status: 404,
@@ -346,7 +469,11 @@ private func macMiniRootHandler(
 
 @MainActor
 private func macMiniRootFixture(
-    locale: AppLocale = .en
+    locale: AppLocale = .en,
+    voyageTechnicalJSON: String = macMiniOnlineTechnicalJSON,
+    includeOfflineDownload: Bool = false,
+    statsUnauthorized: Bool = false,
+    logoutObserver: (@Sendable () -> Void)? = nil
 ) throws -> (
     stub: MacPartyStubSession,
     store: SessionStore,
@@ -355,7 +482,16 @@ private func macMiniRootFixture(
     log: MacPartyRequestLog
 ) {
     let log = MacPartyRequestLog()
-    let stub = MacPartyStubSession(handler: macMiniRootHandler(log: log, locale: locale))
+    let stub = MacPartyStubSession(
+        handler: macMiniRootHandler(
+            log: log,
+            locale: locale,
+            voyageTechnicalJSON: voyageTechnicalJSON,
+            includeOfflineDownload: includeOfflineDownload,
+            statsUnauthorized: statsUnauthorized,
+            logoutObserver: logoutObserver
+        )
+    )
     let (store, active) = try macPartyMakeSession(stub: stub)
     let app = MacAppModel(
         session: store,
@@ -387,6 +523,7 @@ private func macMiniRootView(
             .modifier(MacTypeScaleModifier())
             .modifier(MacEasyReadingModifier(enabled: easyReading))
             .marinerThemeContext(app.theme.current)
+            .environment(MacSettingsModel(language: app.language))
             .environment(\.dynamicTypeSize, typeSize)
             .frame(minWidth: MacWindowMetrics.minWidth, minHeight: MacWindowMetrics.minHeight)
     )
@@ -423,6 +560,31 @@ private func macMiniHostedView(
         .marinerThemeContext(.marinerDark)
         .environment(\.dynamicTypeSize, typeSize)
     )
+}
+
+@MainActor
+private func macMiniAssertEnabledControl(
+    _ host: MacPartyHost<AnyView>,
+    label: String
+) throws {
+    #expect(host.isEnabled(label: label) == true, "\(label) disabled")
+    let frame = try #require(host.frame(label: label), "missing \(label)")
+    #expect(frame.width >= 44, "\(label) width \(frame.width)")
+    #expect(frame.height >= 44, "\(label) height \(frame.height)")
+}
+
+private func macMiniPlaybackNetworkRequests(_ log: MacPartyRequestLog) -> [String] {
+    log.requests.compactMap { request in
+        let path = request.path
+        if path.hasPrefix("/api/v1/items/")
+            || path.hasPrefix("/api/v1/hls/")
+            || path.hasSuffix("/playback-state")
+            || path.hasSuffix("/stream")
+        {
+            return "\(request.method) \(path)"
+        }
+        return nil
+    }
 }
 
 // MARK: - Layout policy and session logic
@@ -1388,6 +1550,588 @@ struct MacMiniPlayerTests {
         #expect(!host.accessibilitySnapshot().contains(strings.player.expandPlayer))
     }
 
+    @Test("direct playback minimizes from the full overlay, browses with enabled transport, expands on one stream and closes from the mini-player")
+    func rootDirectMiniPlayerInteraction() async throws {
+        let fixture = try macMiniRootFixture()
+        defer { Task { await fixture.stub.invalidate() } }
+        let queue = MacMiniInteractiveQueue { _ in
+            let player = MacPlayerFakePlayer()
+            player.assetDuration = 600
+            let service = MacPlayerFakeService()
+            service.streamURLResult = URL(
+                string: "http://mariner.mini.test/api/v1/items/voyage/stream"
+            )
+            return (player, service)
+        }
+        let route = MacPlayerRoute { request, controller, sessionID in
+            queue.build(request: request, windowController: controller, sessionID: sessionID)
+        }
+        let host = MacPartyHost(
+            root: macMiniRootView(app: fixture.app, route: route, easyReading: false),
+            size: CGSize(width: 1280, height: 820)
+        )
+        defer {
+            route.reset()
+            host.tearDown()
+            fixture.store.downloads?.stopMonitoring()
+        }
+        let strings = AppStrings.forLocale(.en)
+        let resumeLabel = "\(strings.home.resume), The Long Voyage"
+        try await macMiniWaitForAX(host, "direct host home ready") { snapshot in
+            snapshot.contains("The Long Voyage")
+                && host.isEnabled(label: resumeLabel) == true
+        }
+        try await macPartyWait("direct host initial loads settled") {
+            fixture.log.count(path: "/api/v1/home") == 1 && fixture.app.theme.isBootSettled
+        }
+        #expect(host.press(label: resumeLabel))
+        try await macPartyWait("full direct session built") { queue.built.count == 1 }
+        let built = queue.built[0]
+        if case let .online(item) = built.request {
+            #expect(item.id == "voyage")
+            #expect(item.displayTitle == "The Long Voyage")
+        } else {
+            Issue.record("Expected an online direct playback request")
+        }
+        try await macPartyWait("direct source loaded") {
+            built.model.item?.id == "voyage"
+                && built.model.plan?.mode == .direct
+                && built.model.engine.sourceKind == .direct
+        }
+        await built.model.engine.handle(.itemStatus(.readyToPlay, message: nil))
+        await built.model.engine.handle(.timeControl(.playing))
+        await built.model.engine.handle(.timeMoved(30))
+        try await macMiniWaitForAX(host, "direct full player visible") { snapshot in
+            snapshot.contains("The Long Voyage")
+                && snapshot.contains(strings.player.minimizePlayer)
+                && snapshot.contains(strings.player.adaptiveStream) == false
+                && snapshot.contains(strings.common.pause)
+        }
+        let installsBefore = built.player.installed.count
+        let clearsBefore = built.player.clearCalls
+        #expect(installsBefore == 1)
+        #expect(route.isFullPresentation)
+        #expect(host.press(label: strings.player.minimizePlayer))
+        try await macPartyWait("direct session minimized") {
+            route.isMinimized
+                && host.accessibilitySnapshot().contains(strings.player.expandPlayer)
+                && host.accessibilitySnapshot().contains("The Long Voyage")
+                && host.accessibilitySnapshot().contains("0:30")
+        }
+        try await host.settle()
+        #expect(built.session.mode == .minimized)
+        #expect(!built.model.engine.isTornDown)
+        #expect(built.model.position == 30)
+        #expect(built.player.installed.count == installsBefore)
+        #expect(built.player.clearCalls == clearsBefore)
+        #expect(built.service.streamRequests == ["voyage"])
+        #expect(built.service.startCalls.isEmpty)
+        #expect(fixture.log.count(path: "/api/v1/items/voyage") == 1)
+        #expect(fixture.log.count(path: "/api/v1/items/voyage/technical-info") == 1)
+        #expect(fixture.log.count(path: "/api/v1/items/voyage/playback-state") == 1)
+        #expect(host.accessibilitySnapshot().strings.filter {
+            $0 == strings.player.playbackProgress
+        }.count == 1)
+        for label in [
+            strings.common.pause,
+            strings.player.goBack10,
+            strings.player.goForward10,
+            strings.player.expandPlayer,
+            strings.player.closePlayer,
+        ] {
+            try macMiniAssertEnabledControl(host, label: label)
+        }
+
+        #expect(host.press(label: strings.common.pause))
+        try await macPlayerWait("mini pause reaches player") { built.player.pauseCalls == 1 }
+        await built.model.engine.handle(.timeControl(.paused))
+        try await macPartyWait("mini reflects paused state") {
+            host.isEnabled(label: strings.common.play) == true
+        }
+        let playCallsBefore = built.player.playCalls
+        #expect(host.press(label: strings.common.play))
+        try await macPlayerWait("mini play reaches player") {
+            built.player.playCalls == playCallsBefore + 1
+        }
+        await built.model.engine.handle(.timeControl(.playing))
+        try await macPartyWait("mini reflects playing state") {
+            host.isEnabled(label: strings.common.pause) == true
+        }
+        #expect(host.press(label: strings.player.goBack10))
+        try await macPlayerWait("mini back skip reaches player") {
+            built.player.seekCalls.contains(20)
+        }
+        await built.model.engine.handle(.timeMoved(20))
+        #expect(host.press(label: strings.player.goForward10))
+        try await macPlayerWait("mini forward skip reaches player") {
+            built.player.seekCalls.contains(30)
+        }
+        await built.model.engine.handle(.timeMoved(30))
+        #expect(built.model.position == 30)
+        #expect(built.service.savedStates.contains { $0.itemId == "voyage" && $0.position == 30 })
+
+        #expect(host.press(label: strings.libraries.title))
+        try await macPartyWait("browsing keeps direct mini-player") {
+            let snapshot = host.accessibilitySnapshot()
+            return snapshot.contains(strings.libraries.title)
+                && snapshot.contains(strings.player.expandPlayer)
+                && !snapshot.contains(strings.welcome("Ada"))
+        }
+        #expect(host.press(label: strings.tabs.home))
+        try await macPartyWait("Home keeps direct mini-player") {
+            let snapshot = host.accessibilitySnapshot()
+            return snapshot.contains(strings.welcome("Ada"))
+                && snapshot.contains(strings.player.expandPlayer)
+        }
+        #expect(built.model.position == 30)
+        #expect(built.player.installed.count == installsBefore)
+
+        #expect(host.press(label: strings.player.expandPlayer))
+        try await macPartyWait("direct full overlay returns") {
+            route.isFullPresentation
+                && host.accessibilitySnapshot().contains(strings.player.minimizePlayer)
+        }
+        try await host.settle()
+        #expect(route.presentation === built.session)
+        #expect(built.session.mode == .full)
+        #expect(built.model.position == 30)
+        #expect(!built.model.engine.isTornDown)
+        #expect(built.player.installed.count == installsBefore)
+        try macMiniAssertEnabledControl(host, label: strings.player.minimizePlayer)
+        #expect(fixture.log.count(path: "/api/v1/items/voyage") == 1)
+        #expect(fixture.log.count(path: "/api/v1/items/voyage/technical-info") == 1)
+        #expect(fixture.log.count(path: "/api/v1/items/voyage/playback-state") == 1)
+        #expect(built.service.streamRequests == ["voyage"])
+
+        #expect(host.press(label: strings.player.minimizePlayer))
+        try await macPartyWait("direct minimized again") {
+            route.isMinimized && host.isEnabled(label: strings.player.closePlayer) == true
+        }
+        #expect(host.press(label: strings.player.closePlayer))
+        try await macPartyWait("direct close cleans up once") {
+            route.presentation == nil
+                && built.model.engine.isTornDown
+                && fixture.log.count(path: "/api/v1/home") >= 2
+        }
+        try await host.settle()
+        #expect(!host.accessibilitySnapshot().contains(strings.player.expandPlayer))
+        #expect(host.accessibilitySnapshot().contains(strings.welcome("Ada")))
+        #expect(fixture.log.count(path: "/api/v1/items/voyage") == 1)
+        #expect(built.service.startCalls.isEmpty)
+    }
+
+    @Test("HLS playback keeps one reader across minimize, browse and expand, then releases it on close")
+    func rootHLSMiniPlayerSingleReader() async throws {
+        let fixture = try macMiniRootFixture(
+            voyageTechnicalJSON: macMiniOnlineHLSTechnicalJSON
+        )
+        defer { Task { await fixture.stub.invalidate() } }
+        let queue = MacMiniInteractiveQueue { _ in
+            let player = MacPlayerFakePlayer()
+            player.assetDuration = 600
+            let service = MacPlayerFakeService()
+            service.resolvedBaseURL = URL(string: "http://mariner.mini.test")
+            service.startResults = [
+                .success(HlsSession(
+                    sessionId: "hls-mini",
+                    masterPlaylistUrl: "/api/v1/hls/hls-mini/master.m3u8",
+                    activeTiers: [],
+                    durationSeconds: 600,
+                    startSeconds: 0
+                )),
+            ]
+            return (player, service)
+        }
+        let route = MacPlayerRoute { request, controller, sessionID in
+            queue.build(request: request, windowController: controller, sessionID: sessionID)
+        }
+        let host = MacPartyHost(
+            root: macMiniRootView(app: fixture.app, route: route, easyReading: false),
+            size: CGSize(width: 1280, height: 820)
+        )
+        defer {
+            route.reset()
+            host.tearDown()
+            fixture.store.downloads?.stopMonitoring()
+        }
+        let strings = AppStrings.forLocale(.en)
+        let resumeLabel = "\(strings.home.resume), The Long Voyage"
+        try await macMiniWaitForAX(host, "HLS host home ready") { snapshot in
+            snapshot.contains("The Long Voyage")
+                && host.isEnabled(label: resumeLabel) == true
+        }
+        try await macPartyWait("HLS host initial loads settled") {
+            fixture.log.count(path: "/api/v1/home") == 1 && fixture.app.theme.isBootSettled
+        }
+        #expect(host.press(label: resumeLabel))
+        try await macPartyWait("full HLS session built") { queue.built.count == 1 }
+        let built = queue.built[0]
+        try await macPartyWait("single HLS reader started") {
+            built.model.item?.id == "voyage"
+                && built.model.plan?.mode == .hls
+                && built.model.engine.sourceKind == .hls
+                && built.service.startCalls.count == 1
+        }
+        await built.model.engine.handle(.itemStatus(.readyToPlay, message: nil))
+        await built.model.engine.handle(.timeControl(.playing))
+        await built.model.engine.handle(.timeMoved(30))
+        try await macMiniWaitForAX(host, "HLS full player visible") { snapshot in
+            snapshot.contains("The Long Voyage")
+                && snapshot.contains(strings.player.minimizePlayer)
+                && snapshot.contains(strings.player.adaptiveStream)
+                && snapshot.contains(strings.common.pause)
+        }
+        let installsBefore = built.player.installed.count
+        let clearsBefore = built.player.clearCalls
+        let reader = try #require(built.service.startCalls.first)
+        #expect(installsBefore == 1)
+        #expect(built.player.installed.last?.url.path == "/api/v1/hls/hls-mini/master.m3u8")
+        #expect(host.press(label: strings.player.minimizePlayer))
+        try await macPartyWait("HLS session minimized") {
+            route.isMinimized
+                && host.accessibilitySnapshot().contains(strings.player.expandPlayer)
+                && host.accessibilitySnapshot().contains("The Long Voyage")
+        }
+        try await host.settle()
+        #expect(built.session.mode == .minimized)
+        #expect(!built.model.engine.isTornDown)
+        #expect(built.model.position == 30)
+        #expect(built.service.startCalls.count == 1)
+        #expect(built.service.endCalls.isEmpty)
+        #expect(built.player.installed.count == installsBefore)
+        #expect(built.player.clearCalls == clearsBefore)
+        for label in [
+            strings.common.pause,
+            strings.player.goBack10,
+            strings.player.goForward10,
+            strings.player.expandPlayer,
+            strings.player.closePlayer,
+        ] {
+            try macMiniAssertEnabledControl(host, label: label)
+        }
+        #expect(host.press(label: strings.player.goBack10))
+        try await macPlayerWait("HLS mini back skip seeks") {
+            built.player.seekCalls.contains(20)
+        }
+        await built.model.engine.handle(.timeMoved(20))
+        #expect(host.press(label: strings.player.goForward10))
+        try await macPlayerWait("HLS mini forward skip seeks") {
+            built.player.seekCalls.contains(30)
+        }
+        await built.model.engine.handle(.timeMoved(30))
+        #expect(built.service.startCalls.count == 1)
+        #expect(host.press(label: strings.libraries.title))
+        try await macPartyWait("browsing keeps HLS mini-player") {
+            let snapshot = host.accessibilitySnapshot()
+            return snapshot.contains(strings.libraries.title)
+                && snapshot.contains(strings.player.expandPlayer)
+                && !snapshot.contains(strings.welcome("Ada"))
+        }
+        #expect(host.press(label: strings.tabs.home))
+        try await macPartyWait("Home keeps HLS mini-player") {
+            let snapshot = host.accessibilitySnapshot()
+            return snapshot.contains(strings.welcome("Ada"))
+                && snapshot.contains(strings.player.expandPlayer)
+        }
+        #expect(built.service.startCalls.count == 1)
+        #expect(built.player.installed.count == installsBefore)
+
+        #expect(host.press(label: strings.player.expandPlayer))
+        try await macPartyWait("HLS full overlay returns") {
+            route.isFullPresentation
+                && host.accessibilitySnapshot().contains(strings.player.minimizePlayer)
+        }
+        try await host.settle()
+        #expect(route.presentation === built.session)
+        #expect(built.model.position == 30)
+        #expect(!built.model.engine.isTornDown)
+        #expect(built.service.startCalls.count == 1)
+        #expect(built.service.endCalls.isEmpty)
+        #expect(built.player.installed.count == installsBefore)
+        #expect(fixture.log.count(path: "/api/v1/items/voyage") == 1)
+        #expect(fixture.log.count(path: "/api/v1/items/voyage/technical-info") == 1)
+        #expect(fixture.log.count(path: "/api/v1/items/voyage/playback-state") == 1)
+
+        #expect(host.press(label: strings.player.closePlayer))
+        try await macPartyWait("HLS close releases the single reader") {
+            route.presentation == nil
+                && built.model.engine.isTornDown
+                && built.service.endCalls.count == 1
+                && fixture.log.count(path: "/api/v1/home") >= 2
+        }
+        try await host.settle()
+        let release = try #require(built.service.endCalls.first)
+        #expect(release.sessionId == "hls-mini")
+        #expect(release.clientSessionId == reader.clientSessionId)
+        #expect(built.service.startCalls.count == 1)
+        #expect(!host.accessibilitySnapshot().contains(strings.player.expandPlayer))
+        #expect(host.accessibilitySnapshot().contains(strings.welcome("Ada")))
+        #expect(fixture.log.count(path: "/api/v1/items/voyage") == 1)
+    }
+
+    @Test("signing out from Account while HLS is minimized releases the reader before remote logout")
+    func rootHLSSignOutOrdersReleaseBeforeLogout() async throws {
+        let order = MacMiniOrderLog()
+        let fixture = try macMiniRootFixture(
+            voyageTechnicalJSON: macMiniOnlineHLSTechnicalJSON,
+            logoutObserver: { order.append("logout") }
+        )
+        defer { Task { await fixture.stub.invalidate() } }
+        let queue = MacMiniInteractiveQueue { _ in
+            let player = MacPlayerFakePlayer()
+            player.assetDuration = 600
+            let service = MacPlayerFakeService()
+            service.resolvedBaseURL = URL(string: "http://mariner.mini.test")
+            service.startResults = [
+                .success(HlsSession(
+                    sessionId: "hls-mini",
+                    masterPlaylistUrl: "/api/v1/hls/hls-mini/master.m3u8",
+                    activeTiers: [],
+                    durationSeconds: 600,
+                    startSeconds: 0
+                )),
+            ]
+            service.onEndHlsSession = { sessionId, _ in
+                order.append("release:\(sessionId)")
+            }
+            return (player, service)
+        }
+        let route = MacPlayerRoute { request, controller, sessionID in
+            queue.build(request: request, windowController: controller, sessionID: sessionID)
+        }
+        let host = MacPartyHost(
+            root: macMiniRootView(app: fixture.app, route: route, easyReading: false),
+            size: CGSize(width: 760, height: 520)
+        )
+        defer {
+            route.reset()
+            host.tearDown()
+            fixture.store.downloads?.stopMonitoring()
+        }
+        let strings = AppStrings.forLocale(.en)
+        let resumeLabel = "\(strings.home.resume), The Long Voyage"
+        try await macMiniWaitForAX(host, "HLS sign-out host home ready") { snapshot in
+            snapshot.contains("The Long Voyage")
+                && host.isEnabled(label: resumeLabel) == true
+        }
+        try await macPartyWait("HLS sign-out initial loads settled") {
+            fixture.log.count(path: "/api/v1/home") == 1 && fixture.app.theme.isBootSettled
+        }
+        #expect(host.press(label: resumeLabel))
+        try await macPartyWait("HLS sign-out session built") { queue.built.count == 1 }
+        let built = queue.built[0]
+        try await macPartyWait("HLS sign-out reader started") {
+            built.model.plan?.mode == .hls
+                && built.model.engine.sourceKind == .hls
+                && built.service.startCalls.count == 1
+        }
+        await built.model.engine.handle(.itemStatus(.readyToPlay, message: nil))
+        await built.model.engine.handle(.timeControl(.playing))
+        await built.model.engine.handle(.timeMoved(30))
+        try await macMiniWaitForAX(host, "HLS sign-out full player ready") { snapshot in
+            snapshot.contains(strings.player.minimizePlayer)
+                && snapshot.contains(strings.player.adaptiveStream)
+        }
+        let reader = try #require(built.service.startCalls.first)
+        #expect(host.press(label: strings.player.minimizePlayer))
+        try await macMiniWaitForAX(host, "HLS sign-out minimized") { snapshot in
+            snapshot.contains(strings.player.expandPlayer)
+                && snapshot.contains("The Long Voyage")
+        }
+        #expect(host.press(label: "\(strings.tabs.account), Ada"))
+        try await macPartyWait("HLS sign-out Account stats requested") {
+            fixture.log.count(path: "/api/v1/me/stats") >= 1
+        }
+        for _ in 0..<4 {
+            _ = host.scrollVertically(toFraction: 1)
+            try await host.settle()
+        }
+        try await macPartyWait("HLS sign-out control ready") {
+            host.isEnabledInApplication(label: strings.account.signOut) == true
+        }
+        #expect(host.pressInApplication(label: strings.account.signOut))
+        try await macPartyWait("HLS sign-out confirmation visible") {
+            host.accessibilitySnapshotIncludingSheets()
+                .contains(strings.account.signOutConfirmAction)
+        }
+        #expect(host.pressInApplication(label: strings.account.signOutConfirmAction))
+        try await macPartyWait("HLS sign-out releases reader before logout") {
+            route.presentation == nil
+                && built.model.engine.isTornDown
+                && fixture.store.currentSession == nil
+                && fixture.log.count(path: "/api/v1/auth/logout", method: "POST") == 1
+                && built.service.endCalls.count == 1
+        }
+        #expect(order.values == ["release:hls-mini", "logout"])
+        let release = try #require(built.service.endCalls.first)
+        #expect(release.sessionId == "hls-mini")
+        #expect(release.clientSessionId == reader.clientSessionId)
+        #expect(built.service.startCalls.count == 1)
+        try await macPartyWait("HLS sign-out returns to sign-in") {
+            let snapshot = host.accessibilitySnapshot()
+            return !snapshot.contains(strings.player.expandPlayer)
+                && !host.exists(identifier: MacMiniPlayerLayout.barIdentifier)
+                && snapshot.contains(strings.login.connect)
+        }
+    }
+
+    @Test("offline copy minimizes from Downloads, browses, expands and closes with local cleanup and no network playback")
+    func rootOfflineMiniPlayerInteraction() async throws {
+        let fixture = try macMiniRootFixture(includeOfflineDownload: true)
+        defer { Task { await fixture.stub.invalidate() } }
+        let downloads = try #require(fixture.store.downloads)
+        defer { downloads.stopMonitoring() }
+        try macPlayerSeedDownload(
+            root: downloads.directory,
+            downloadID: "d1",
+            mediaItemID: "local-film",
+            title: "Offline Film",
+            container: "wav",
+            data: try macMiniWAVData()
+        )
+        let queue = MacMiniInteractiveQueue { _ in
+            let player = MacPlayerFakePlayer()
+            player.assetDuration = 600
+            return (player, MacPlayerFakeService())
+        }
+        let route = MacPlayerRoute { request, controller, sessionID in
+            queue.build(request: request, windowController: controller, sessionID: sessionID)
+        }
+        let host = MacPartyHost(
+            root: macMiniRootView(app: fixture.app, route: route, easyReading: false),
+            size: CGSize(width: 1280, height: 820)
+        )
+        defer {
+            route.reset()
+            host.tearDown()
+            fixture.store.downloads?.stopMonitoring()
+        }
+        let strings = AppStrings.forLocale(.en)
+        try await macMiniWaitForAX(host, "offline host home ready") { snapshot in
+            snapshot.contains("The Long Voyage")
+                && host.isEnabled(label: strings.downloads.title) == true
+        }
+        try await macPartyWait("offline host initial loads settled") {
+            fixture.log.count(path: "/api/v1/home") == 1 && fixture.app.theme.isBootSettled
+        }
+        #expect(host.press(label: strings.downloads.title))
+        let playLabel = "\(strings.downloads.playOffline), Offline Film"
+        try await macPartyWait("offline copy validated in Downloads") {
+            host.accessibilitySnapshot().contains("Offline Film")
+                && host.isEnabled(label: playLabel) == true
+        }
+        #expect(host.press(label: playLabel))
+        try await macPartyWait("offline session built") { queue.built.count == 1 }
+        let built = queue.built[0]
+        if case let .offline(itemId, downloadID) = built.request {
+            #expect(itemId == "local-film")
+            #expect(downloadID == "d1")
+        } else {
+            Issue.record("Expected an explicit offline playback request")
+        }
+        try await macPartyWait("offline source loaded") {
+            built.model.item?.displayTitle == "Offline Film"
+                && built.model.engine.sourceKind == .offline
+        }
+        await built.model.engine.handle(.itemStatus(.readyToPlay, message: nil))
+        await built.model.engine.handle(.timeControl(.playing))
+        await built.model.engine.handle(.timeMoved(40))
+        try await macMiniWaitForAX(host, "offline full player visible") { snapshot in
+            snapshot.contains("Offline Film")
+                && snapshot.contains(strings.player.minimizePlayer)
+                && snapshot.contains("0:40")
+        }
+        let installsBefore = built.player.installed.count
+        let clearsBefore = built.player.clearCalls
+        #expect(installsBefore == 1)
+        #expect(built.model.isOfflinePlayback)
+        #expect(!built.model.usedOnlineService)
+        #expect(built.service.startCalls.isEmpty)
+        #expect(built.service.savedStates.isEmpty)
+        #expect(host.press(label: strings.player.minimizePlayer))
+        try await macPartyWait("offline session minimized") {
+            route.isMinimized
+                && host.accessibilitySnapshot().contains(strings.player.expandPlayer)
+                && host.accessibilitySnapshot().contains("Offline Film")
+                && host.accessibilitySnapshot().contains("0:40")
+        }
+        try await host.settle()
+        #expect(built.session.mode == .minimized)
+        #expect(!built.model.engine.isTornDown)
+        #expect(built.model.position == 40)
+        #expect(built.player.installed.count == installsBefore)
+        #expect(built.player.clearCalls == clearsBefore)
+        for label in [
+            strings.common.pause,
+            strings.player.goBack10,
+            strings.player.goForward10,
+            strings.player.expandPlayer,
+            strings.player.closePlayer,
+        ] {
+            try macMiniAssertEnabledControl(host, label: label)
+        }
+        #expect(host.press(label: strings.common.pause))
+        try await macPlayerWait("offline mini pause reaches player") {
+            built.player.pauseCalls == 1
+        }
+        await built.model.engine.handle(.timeControl(.paused))
+        try await macPartyWait("offline mini shows play") {
+            host.isEnabled(label: strings.common.play) == true
+        }
+        let playCallsBefore = built.player.playCalls
+        #expect(host.press(label: strings.common.play))
+        try await macPartyWait("offline mini play reaches player") {
+            built.player.playCalls == playCallsBefore + 1
+        }
+        await built.model.engine.handle(.timeControl(.playing))
+        #expect(host.press(label: strings.libraries.title))
+        try await macPartyWait("browsing keeps offline mini-player") {
+            let snapshot = host.accessibilitySnapshot()
+            return snapshot.contains(strings.libraries.title)
+                && snapshot.contains(strings.player.expandPlayer)
+                && !snapshot.contains(strings.welcome("Ada"))
+        }
+        #expect(host.press(label: strings.downloads.title))
+        try await macPartyWait("Downloads keeps offline mini-player") {
+            let snapshot = host.accessibilitySnapshot()
+            return snapshot.contains("Offline Film")
+                && snapshot.contains(strings.player.expandPlayer)
+        }
+        #expect(built.model.position == 40)
+        #expect(built.player.installed.count == installsBefore)
+
+        #expect(host.press(label: strings.player.expandPlayer))
+        try await macPartyWait("offline full overlay returns") {
+            route.isFullPresentation
+                && host.accessibilitySnapshot().contains(strings.player.minimizePlayer)
+        }
+        try await host.settle()
+        #expect(route.presentation === built.session)
+        #expect(built.model.position == 40)
+        #expect(!built.model.engine.isTornDown)
+        #expect(built.player.installed.count == installsBefore)
+        #expect(macMiniPlaybackNetworkRequests(fixture.log).isEmpty)
+        #expect(built.service.startCalls.isEmpty)
+        #expect(built.service.savedStates.isEmpty)
+
+        #expect(host.press(label: strings.player.minimizePlayer))
+        try await macPartyWait("offline minimized again") {
+            route.isMinimized && host.isEnabled(label: strings.player.closePlayer) == true
+        }
+        #expect(host.press(label: strings.player.closePlayer))
+        try await macPartyWait("offline close saves local resume and cleans up") {
+            route.presentation == nil
+                && built.model.engine.isTornDown
+                && (downloads.localResume(for: "d1", itemID: "local-film")?.positionSeconds ?? 0) > 30
+        }
+        try await host.settle()
+        #expect(downloads.localResume(for: "d1", itemID: "local-film")?.positionSeconds == 40)
+        #expect(fixture.log.count(path: "/api/v1/home") == 1)
+        #expect(macMiniPlaybackNetworkRequests(fixture.log).isEmpty)
+        #expect(!host.accessibilitySnapshot().contains(strings.player.expandPlayer))
+        #expect(host.accessibilitySnapshot().contains("Offline Film"))
+    }
+
     @Test("mini-player close ends playback, hides the bar and keeps the shell usable")
     func rootMiniClose() async throws {
         let fixture = try macMiniRootFixture()
@@ -1440,10 +2184,10 @@ struct MacMiniPlayerTests {
         #expect(host.accessibilitySnapshot().contains(strings.welcome("Ada")))
     }
 
-    @Test("auth expiry and sign-out while minimized tear down the session and hide the mini-player")
+    @Test("auth expiry and sign-out from Account while minimized tear down the session and hide the mini-player")
     func rootAuthExpiryAndSignOut() async throws {
         for mode in ["expire", "signOut"] {
-            let fixture = try macMiniRootFixture()
+            let fixture = try macMiniRootFixture(statsUnauthorized: mode == "expire")
             let prepared = await macMiniPreloadedModel()
             let queue = MacMiniSessionQueue(
                 inputs: [
@@ -1456,8 +2200,6 @@ struct MacMiniPlayerTests {
             let route = MacPlayerRoute { request, controller, sessionID in
                 queue.build(request: request, windowController: controller, sessionID: sessionID)
             }
-            route.play(macMiniItem)
-            route.minimize()
             let host = MacPartyHost(
                 root: macMiniRootView(app: fixture.app, route: route, easyReading: false),
                 size: CGSize(width: 760, height: 520)
@@ -1466,35 +2208,80 @@ struct MacMiniPlayerTests {
                 route.reset()
                 host.tearDown()
                 Task { await fixture.stub.invalidate() }
+                fixture.store.downloads?.stopMonitoring()
             }
             let strings = AppStrings.forLocale(.en)
-            try await macMiniWaitForAX(host, "\(mode) minimized root ready") {
-                $0.contains(strings.player.expandPlayer) && $0.contains(strings.welcome("Ada"))
+            let resumeLabel = "\(strings.home.resume), The Long Voyage"
+            try await macMiniWaitForAX(host, "\(mode) host ready") { snapshot in
+                snapshot.contains("The Long Voyage")
+                    && host.isEnabled(label: resumeLabel) == true
             }
             try await macPartyWait("\(mode) root data loaded") {
                 fixture.log.count(path: "/api/v1/home") == 1 && fixture.app.theme.isBootSettled
             }
+            #expect(host.press(label: resumeLabel))
+            try await macMiniWaitForAX(host, "\(mode) full player ready") { snapshot in
+                snapshot.contains(strings.player.minimizePlayer) && snapshot.contains("Arrival")
+            }
+            try macMiniAssertEnabledControl(host, label: strings.player.minimizePlayer)
+            #expect(host.press(label: strings.player.minimizePlayer))
+            try await macMiniWaitForAX(host, "\(mode) minimized root ready") { snapshot in
+                snapshot.contains(strings.player.expandPlayer)
+                    && snapshot.contains(strings.welcome("Ada"))
+            }
             try await host.settle()
             let before = try host.bitmap()
             macMiniAssertBitmap(before, width: 760, height: 520, minimumColors: 8)
-            if mode == "expire" {
-                prepared.model.markAuthExpired()
-            } else {
-                fixture.store.signOut()
+            let accountLabel = "\(strings.tabs.account), Ada"
+            #expect(host.isEnabled(label: strings.player.expandPlayer) == true)
+            #expect(host.press(label: accountLabel))
+            try await macPartyWait("\(mode) Account requested stats") {
+                fixture.log.count(path: "/api/v1/me/stats") >= 1
+            }
+            if mode == "signOut" {
+                for _ in 0..<4 {
+                    _ = host.scrollVertically(toFraction: 1)
+                    try await host.settle()
+                }
+                try await macPartyWait("\(mode) sign-out control ready") {
+                    host.isEnabledInApplication(label: strings.account.signOut) == true
+                }
+                #expect(host.pressInApplication(label: strings.account.signOut))
+                try await macPartyWait("\(mode) confirmation dialog visible") {
+                    host.accessibilitySnapshotIncludingSheets()
+                        .contains(strings.account.signOutConfirmAction)
+                }
+                #expect(
+                    host.pressInApplication(label: strings.account.signOutConfirmAction)
+                )
             }
             try await macPartyWait("\(mode) tears down and hides mini-player") {
                 route.presentation == nil
                     && prepared.model.engine.isTornDown
                     && fixture.store.currentSession == nil
             }
+            try await macPartyWait("\(mode) returns to sign-in") {
+                let snapshot = host.accessibilitySnapshot()
+                return !snapshot.contains(strings.player.expandPlayer)
+                    && !host.exists(identifier: MacMiniPlayerLayout.barIdentifier)
+                    && snapshot.contains(strings.login.connect)
+                    && snapshot.contains(
+                        mode == "expire" ? strings.errors.unauthorized : strings.login.connect
+                    )
+            }
+            if mode == "expire" {
+                #expect(fixture.log.count(path: "/api/v1/me/stats") == 1)
+                #expect(fixture.log.count(path: "/api/v1/auth/logout", method: "POST") == 0)
+            } else {
+                try await macPartyWait("\(mode) logout request reached server") {
+                    fixture.log.count(path: "/api/v1/auth/logout", method: "POST") == 1
+                }
+                #expect(fixture.log.count(path: "/api/v1/me/stats") == 1)
+            }
             try await host.settle()
             let after = try host.bitmap()
             macMiniAssertBitmap(after, width: 760, height: 520, minimumColors: 8)
             #expect(after.png != before.png)
-            try await macPartyWait("\(mode) returns to sign-in") {
-                !host.accessibilitySnapshot().contains(strings.player.expandPlayer)
-                    && host.accessibilitySnapshot().contains(strings.login.connect)
-            }
         }
     }
 
@@ -1629,7 +2416,7 @@ struct MacMiniPlayerTests {
         #expect(!snapshot.contains(strings.player.minimizePlayer))
     }
 
-    @Test("launching another play while minimized replaces the root session cleanly")
+    @Test("launching another play from Home while minimized replaces the root session cleanly")
     func rootReplacementFromMiniPlayer() async throws {
         let fixture = try macMiniRootFixture()
         defer { Task { await fixture.stub.invalidate() } }
@@ -1650,9 +2437,6 @@ struct MacMiniPlayerTests {
         let route = MacPlayerRoute { request, controller, sessionID in
             queue.build(request: request, windowController: controller, sessionID: sessionID)
         }
-        route.play(macMiniItem)
-        let original = try #require(route.presentation)
-        route.minimize()
         let host = MacPartyHost(
             root: macMiniRootView(app: fixture.app, route: route, easyReading: false),
             size: CGSize(width: 760, height: 520)
@@ -1660,17 +2444,32 @@ struct MacMiniPlayerTests {
         defer {
             route.reset()
             host.tearDown()
+            fixture.store.downloads?.stopMonitoring()
         }
         let strings = AppStrings.forLocale(.en)
-        try await macMiniWaitForAX(host, "first minimized session ready") {
-            $0.contains(strings.player.expandPlayer)
+        let resumeLabel = "\(strings.home.resume), The Long Voyage"
+        try await macMiniWaitForAX(host, "replacement host ready") { snapshot in
+            snapshot.contains("The Long Voyage")
+                && host.isEnabled(label: resumeLabel) == true
         }
         try await macPartyWait("replacement root data loaded") {
             fixture.log.count(path: "/api/v1/home") == 1 && fixture.app.theme.isBootSettled
         }
+        #expect(host.press(label: resumeLabel))
+        try await macMiniWaitForAX(host, "first full session ready") { snapshot in
+            snapshot.contains(strings.player.minimizePlayer) && snapshot.contains("Arrival")
+        }
+        let original = try #require(route.presentation)
+        #expect(host.press(label: strings.player.minimizePlayer))
+        try await macMiniWaitForAX(host, "first minimized session ready") {
+            $0.contains(strings.player.expandPlayer) && $0.contains("Arrival")
+        }
         try await host.settle()
         let before = try host.bitmap()
-        route.play(macMiniPlaybackBundle)
+        #expect(host.press(label: resumeLabel))
+        try await macPartyWait("second session replaces the first") {
+            queue.sessions.count == 2 && route.presentation !== original
+        }
         let replacement = try #require(route.presentation)
         #expect(replacement !== original)
         #expect(replacement.mode == .full)

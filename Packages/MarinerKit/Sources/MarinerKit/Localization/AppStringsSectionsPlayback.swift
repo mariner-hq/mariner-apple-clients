@@ -421,6 +421,9 @@ extension AppStrings {
         public let cancelled: String
         public let requestFailedFormat: String
         public let sessionNotSaved: String
+        public let unsavedSession: String
+        public let staleProfile: String
+        public let saveRetryFailedFormat: String
         public let keychainSaveFormat: String
         public let serviceUnavailable: String
         public let requestRejected: String
