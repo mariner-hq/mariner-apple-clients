@@ -775,6 +775,75 @@ struct DownloadAutoSaveSchedulingTests {
         #expect(reopened.localURL(for: "m1", downloadID: "d1") == nil)
     }
 
+    @Test("invalidation drops queued automatic saves and never starts them")
+    func invalidationDropsQueuedAutomaticSaves() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let gate = AutoSaveTransferGate()
+        defer { gate.open() }
+        let recorder = AutoSaveTransferRecorder()
+        let listing = [
+            autoSaveItemJSON(id: "d1", media: "m1", title: "One", fileSize: 2),
+            autoSaveItemJSON(id: "d2", media: "m2", title: "Two", fileSize: 2)
+        ].joined(separator: ",")
+        let stub = StubSession { request in
+            guard request.url?.path == "/api/v1/downloads" else {
+                return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+            }
+            return .init(json: "[\(listing)]")
+        }
+        defer { stub.invalidate() }
+        let client = MarinerClient(baseURL: baseURL, token: "t", session: stub.session)
+        let store = DownloadsStore(
+            directory: root,
+            userID: "u1",
+            automaticallySavesReadyCopies: true,
+            transfer: { [recorder] _, item, destination, _ in
+                recorder.begin(item.id)
+                defer { recorder.end(item.id) }
+                if item.id == "d1" { await gate.wait() }
+                try Task.checkCancellation()
+                try Data(item.id.utf8).write(to: destination)
+            }
+        )
+
+        let loadDone = AutoSaveFlag()
+        let load = Task {
+            await store.load(client: client)
+            loadDone.mark()
+        }
+        try await waitUntil(timeout: .seconds(2), "load returns while first save is gated") {
+            loadDone.isMarked
+        }
+        guard loadDone.isMarked else {
+            gate.open()
+            await load.value
+            return
+        }
+        await load.value
+        try await waitUntil("first save starts with second queued") {
+            recorder.startedIDs == ["d1"]
+                && store.automaticSaveQueue.map(\.id) == ["d2"]
+        }
+        #expect(store.localTransfers["d1"]?.phase == .saving)
+
+        store.invalidate()
+        #expect(store.isInvalidated)
+        #expect(store.automaticSaveQueue.isEmpty)
+        #expect(store.automaticSaveAttempts.isEmpty)
+        gate.open()
+        try await waitUntil(timeout: .seconds(2), "cancelled transfer finishes") {
+            recorder.finishedIDs == ["d1"]
+        }
+        try await waitUntil("cancelled staging is removed") {
+            stagingFiles(in: root).isEmpty
+        }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(recorder.startedIDs == ["d1"])
+        #expect(store.items.isEmpty)
+        #expect(store.localFiles.isEmpty)
+        #expect(store.localTransfers.isEmpty)
+    }
+
     @Test("store invalidation preserves completed copies and drops late automatic completion")
     func invalidationPreservesCopiesAndDropsLateAutomaticCompletion() async throws {
         defer { try? FileManager.default.removeItem(at: root) }

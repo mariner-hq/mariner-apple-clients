@@ -147,6 +147,22 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   concurrency and incremental cards, keeps the rail steady on progress ticks,
   retries transient probe failures on later refreshes, and skips unsupported
   copies.
+- Signing out while an offline copy is playing on iPhone, iPad or Mac now
+  persists the final teardown position and completion state. The store still
+  revokes before teardown and authorizes only the active playback copy's one
+  retiring final local checkpoint for a bounded sign-out window, so expiry,
+  replacement, standalone invalidation, unrelated or repeated writers, and the
+  delayed old checkpoint after a rapid reopen with a newer save or replacement
+  cannot overwrite newer local state or send playback network requests.
+- On Mac, automatic ready-copy saves no longer hold Downloads listing load,
+  refresh, active polling or cancelled refresh waiters. Saves run one at a time
+  in the background, failed or cancelled saves stay visible without refresh
+  retry storms, and deletion, invalidation, sign-out and generation fences drop
+  late completions. iPhone and iPad still require an explicit save.
+- Download and export storage failures on iPhone, iPad and Mac now distinguish
+  a full device from other local storage errors with path-free localized
+  guidance, preserve saved sources and validate staged copies before sharing,
+  and clean up temporary staging folders off the main thread.
 - Original downloads on iPhone and iPad now distinguish saving in Mariner
   from sharing a temporary file. Network exports show transfer progress
   and support cancellation and retry. In Downloads, a saved original's

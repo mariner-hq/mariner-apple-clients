@@ -199,6 +199,7 @@ extension DownloadsStore {
         guard let playable = validatedPlayableCopy(current),
               playable.url == copy.url
         else { return nil }
+        trackActivePlaybackCopy(playable)
         return playable
     }
 

@@ -1,76 +1,5 @@
 import Foundation
 
-struct OfflineResumeRecord: Codable, Sendable, Equatable {
-    static let currentVersion = 1
-
-    let version: Int
-    let downloadId: String
-    let mediaItemId: String
-    let positionSeconds: Double
-    let durationSeconds: Double
-    let completed: Bool
-    let updatedAt: Int
-
-    init(
-        downloadId: String,
-        mediaItemId: String,
-        positionSeconds: Double,
-        durationSeconds: Double,
-        completed: Bool,
-        updatedAt: Int
-    ) {
-        version = Self.currentVersion
-        self.downloadId = downloadId
-        self.mediaItemId = mediaItemId
-        self.positionSeconds = positionSeconds
-        self.durationSeconds = durationSeconds
-        self.completed = completed
-        self.updatedAt = updatedAt
-    }
-
-    var isValid: Bool {
-        version == Self.currentVersion
-            && !downloadId.isEmpty
-            && !mediaItemId.isEmpty
-            && positionSeconds.isFinite
-            && durationSeconds.isFinite
-            && durationSeconds > 0
-            && positionSeconds >= 0
-            && positionSeconds <= durationSeconds
-            && updatedAt >= 0
-    }
-
-    var playbackState: PlaybackState {
-        PlaybackState(
-            mediaItemId: mediaItemId,
-            positionSeconds: positionSeconds,
-            durationSeconds: durationSeconds,
-            completed: completed,
-            updatedAt: updatedAt
-        )
-    }
-}
-
-struct OfflineCopy: Sendable {
-    let item: DownloadItem
-    let url: URL
-    var resume: OfflineResumeRecord?
-    let generation: UUID
-}
-
-struct StaleOfflineCopy: Error, Equatable {}
-
-/// Opaque account-local capability for one saved rendition. The generation
-/// fences resume writes after deletion or replacement of the same download id.
-public struct OfflinePlaybackCopy: Sendable, Equatable {
-    public let itemID: String
-    public let downloadID: String
-    public let url: URL
-    public let title: String
-    public let resume: PlaybackState?
-    let generation: UUID
-}
-
 /// All filesystem operations for a session run here, without suspension between
 /// validation and publication. A transfer never receives an account path.
 actor OfflineRepository {
@@ -94,7 +23,7 @@ actor OfflineRepository {
     }
 
     private typealias Disk = OfflineDownloads
-    private let directory: URL
+    let directory: URL
     private let legacy: URL?
     private let userID: String?
     private let manager = FileManager.default
@@ -197,7 +126,7 @@ actor OfflineRepository {
         try? manager.removeItem(at: url)
     }
 
-    func purge() -> Bool {
+    func purgeLocked() -> Bool {
         closed = true
         generations.removeAll()
         do {
@@ -219,7 +148,7 @@ actor OfflineRepository {
         }
     }
 
-    func restore() throws -> [OfflineCopy] {
+    func restoreLocked() throws -> [OfflineCopy] {
         try prepare()
         generations.removeAll()
         if try Disk.exists(stagingDirectory) {
@@ -340,8 +269,33 @@ actor OfflineRepository {
     /// before the rename leaves the previous valid entry intact; a leftover
     /// staging file is ignored and removed on reopen.
     @discardableResult
-    func saveResume(_ record: OfflineResumeRecord, copy: OfflineCopy) throws -> OfflineResumeRecord {
+    func saveResumeLocked(_ record: OfflineResumeRecord, copy: OfflineCopy) throws -> OfflineResumeRecord {
         guard !closed else { throw CancellationError() }
+        return try writeResume(record, copy: copy)
+    }
+
+    /// Completes one store-authorized outgoing checkpoint after retirement.
+    /// Ordinary writes and transfers stay closed; the store gates this to the
+    /// exact active copy generation, open token, directory epoch and single
+    /// final write.
+    @discardableResult
+    func saveRetiringResumeLocked(
+        _ record: OfflineResumeRecord,
+        copy: OfflineCopy,
+        authorizedEpoch: UInt64,
+        authorizedToken: UUID
+    ) throws -> OfflineResumeRecord {
+        guard OfflineDirectoryLedger.shared.validateOutgoingCheckpoint(
+            in: directory,
+            token: authorizedToken,
+            epoch: authorizedEpoch
+        ),
+        generations[copy.item.id] == copy.generation
+        else { throw StaleOfflineCopy() }
+        return try writeResume(record, copy: copy)
+    }
+
+    private func writeResume(_ record: OfflineResumeRecord, copy: OfflineCopy) throws -> OfflineResumeRecord {
         guard generations[copy.item.id] == copy.generation else { throw StaleOfflineCopy() }
         guard record.isValid,
               record.downloadId == copy.item.id,
@@ -380,8 +334,7 @@ actor OfflineRepository {
         return record
     }
 
-    func commit(_ staged: URL, item: DownloadItem) throws -> OfflineCopy {
-        defer { MarinerClient.removeTemporaryDownloadFile(at: staged) }
+    func commitLocked(_ staged: URL, item: DownloadItem) throws -> OfflineCopy {
         try Task.checkCancellation()
         guard !closed, item.isReady, !item.id.isEmpty, !item.mediaItemId.isEmpty,
               userID == nil || item.userId == userID,
@@ -452,7 +405,7 @@ actor OfflineRepository {
         )
     }
 
-    func delete(_ copy: OfflineCopy) throws {
+    func deleteLocked(_ copy: OfflineCopy) throws {
         guard !closed, Disk.isDirectory(directory) else { throw CancellationError() }
         if let current = generations[copy.item.id], current != copy.generation {
             throw StaleOfflineCopy()

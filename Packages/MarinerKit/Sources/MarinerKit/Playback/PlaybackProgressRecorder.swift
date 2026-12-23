@@ -1,5 +1,12 @@
 import Foundation
 
+/// Marks the final progress write produced by a teardown, completion or item
+/// replacement so the account store can accept exactly one retiring local
+/// checkpoint after revocation without reopening ordinary late writes.
+enum PlaybackProgressScope {
+    @TaskLocal static var isFinalWrite = false
+}
+
 /// Serializes resume-position saves for one player session: throttles periodic
 /// ticks, persists final positions on end/close, and never stacks requests.
 @MainActor
@@ -134,7 +141,9 @@ public final class PlaybackProgressRecorder {
                 // the second attempt after the first one actually succeeded.
                 if write.final, item.savedFinal, write.position == item.savedPosition { continue }
                 do {
-                    try await write.save()
+                    try await PlaybackProgressScope.$isFinalWrite.withValue(write.final) {
+                        try await write.save()
+                    }
                     item.savedPosition = write.position
                     item.savedFinal = write.final
                 } catch MarinerError.unauthorized {

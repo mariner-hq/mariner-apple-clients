@@ -603,10 +603,21 @@ finish, an online session requests one Home refresh for its account. Reopening
 the same title online waits for that account's pending cleanup, using the
 active episode after Next Up. Other titles and offline playback do not wait.
 
-Explicit sign-out starts the outgoing player's teardown synchronously on
-both platforms and clears the local session immediately. The outgoing client
-waits up to two seconds for cleanup before remote logout so the server can
-authenticate the HLS reader release. A timeout does not block a new login.
+Explicit sign-out revokes the account's `DownloadsStore` before starting the
+outgoing player's teardown synchronously on both platforms and clears the
+local session immediately. Only explicit sign-out captures the active playback
+copy and authorizes its single final local resume checkpoint; expiry,
+replacement and standalone invalidation never arm a late-write exception. The
+progress recorder marks only final writes, the retiring window closes when
+teardown completes or at the sign-out cleanup deadline, and a process-wide
+directory ledger admits resume writes and destructive mutations atomically in
+FIFO order with an open checkpoint token and monotonic epoch. That rejects a
+queued retiring checkpoint after its deadline or after any newer save,
+deletion, replacement or purge in a reopened account; idle ledger state is
+pruned and epochs are never reused. The checkpoint stays local and never
+republishes signed-out state. The outgoing
+client waits up to two seconds for cleanup before remote logout so the server
+can authenticate the HLS reader release. A timeout does not block a new login.
 
 `MacPlayerSession` owns the equivalent model, controller and PiP
 state for the library window, exposing a compact in-window `MacMiniPlayerView`
@@ -864,6 +875,15 @@ server order between polls. New records appear at the top until the next list.
 The store indexes the newest saved rendition by media item ID when publishing
 its snapshot. Cards and playback resolve the same copy without scanning the
 catalogue; an explicit download ID still selects that exact rendition.
+On macOS, where ready server copies save automatically, `DownloadsStore`
+schedules them through one bounded serial background drain instead of awaiting
+each save inside listing load, refresh or polling. Each ready copy is attempted
+once per attempt identity, failures and cancellations stay visible in row state
+across refreshes until the viewer retries, and deletion, invalidation, sign-out
+and exact generation fences reject late completions. Cancellation-aware sync
+waiters let a cancelled `refresh` or `refreshIfActive` caller return without
+cancelling the shared listing request. iOS keeps ready copies for explicit
+manual saves only.
 `OfflineRepository` restores local copies before network refresh and publishes
 validated staged files under account-scoped paths. Each publish runs as a
 per-item folder transaction replacing only that download id: previous media
@@ -881,7 +901,13 @@ Deleting one rendition removes only its resume, same-id replacement preserves
 it, and sign-out preserves completed copies. A per-copy generation capability
 fences resume writers after deletion or resave of the same download id on write
 and after the repository await, while a retired store or closed repository
-rejects late resume writes so a delayed player callback cannot recreate files.
+rejects ordinary late resume writes so a delayed player callback cannot
+recreate files. The sole exception is explicit sign-out's one-shot final local
+checkpoint for the outgoing active playback copy, fenced by final progress
+scope, its bounded open-token sign-out window, directory epoch and atomic
+per-directory FIFO serialization of admission and disk commit against resume
+writes, commits, deletions and purges across repository instances so newer
+account writes win.
 Files use backup exclusion and, on iOS, protection until first authentication.
 Expiry and explicit sign-out invalidate active work without deleting saved
 media. A pending removal confirmed in a previous build must finish before
@@ -901,7 +927,17 @@ temporary UUID copy under the shared staging root from an existing published
 original when present or through the authenticated, server-scoped streaming
 transfer otherwise, validates regular nonempty length-matched files, and
 presents the native share/save sheet. Dismissal or cancellation removes only
-the staging folder and never the published offline file. Saved copies are
+the staging folder and never the published offline file. `OriginalStaging`
+owns sanitized UUID folders, protected staging preparation, read-only chunked
+copies that observe cancellation between chunks, regular nonempty
+length-matched validation, and owned-folder cleanup. `StagedOriginalCleanup`
+serializes cleanup off-main, retries transient removals and logs failures
+without private paths; network staging failure cleanup also runs off-main.
+Local filesystem failures in transfers, staging, export copies and resume
+writes are classified by `LocalStorageFailure` into typed, path-free
+`DownloadTransferError.storageFull` or `.localStorageFailed` guidance shown in
+download rows, the options dialog and exports, without reclassifying
+cancellation, server or transport errors. Saved copies are
 validated off-main with `OfflineMediaProbe` on demand before Play offline
 appears; validation is fenced by copy generation and cancellation, duplicate
 probes coalesce, transient errors can be retried, and unsupported originals

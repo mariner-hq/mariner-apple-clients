@@ -150,10 +150,29 @@ reviewed, not machine-enforced.
   - `SessionOfflineRetentionTests` covers sign-out and same-account restore,
     isolation and legacy deletion intents. `SessionSignOutOrderingTests` uses
     a controlled deadline to verify logout ordering without wall-clock races.
+    `SessionOfflineCheckpointTests` reproduces an offline teardown at 40 and
+    42 seconds through actual `SessionStore.signOut()`, proving the active-copy
+    final checkpoint, completion threshold, unrelated final-writer rejection,
+    non-sign-out and replacement invalidation rejection, hung-teardown deadline
+    closure, rapid reopen plus newer save and replacement fencing, same-account
+    rapid relogin, account isolation, stale generation and repeated-writer
+    rejection, and purge or finish window closure without network playback
+    requests. `OfflineDirectoryLedgerTests` deterministically interleaves
+    overlapping concurrent submissions, queued pre-deadline retiring writes,
+    and retiring writers against deletion and replacement in both admission
+    orders, uses a controlled cleanup hook to prove reversed waiter cleanup
+    still prunes idle state, verifies queued commit cancellation cleanup, and
+    checks idle ledger pruning and token/epoch fencing.
   - `DownloadsListRefreshTests` measures populated list movement during
     polling and error recovery at phone and tablet widths. Its saved-original
     tests gate local copying to check row progress, mini-player inset, cancel
     and duplicate attempts, storage retry, stale share dismissal and invalidation.
+  - `DownloadAutoSaveSchedulingTests` proves a blocked automatic ready-copy
+    save does not hold listing load, refresh, active polling or cancelled sync
+    waiters; automatic saves stay serial and attempt-deduplicated; failures and
+    cancellations stay visible without refresh retry storms; deletion,
+    invalidation and exact generation fences drop queued or late completions;
+    and the iOS policy keeps ready copies for explicit manual saves only.
   - `OnboardingOfflineTests` and `OnboardingShellParityTests` cover unavailable
     preferences, viewer replacement, deferred saves, Skip and Escape.
   - `LibraryOpenFlowTests` checks first-page requests for a 1,250-title
@@ -277,6 +296,8 @@ reviewed, not machine-enforced.
   - `DownloadsTests` -- download records/progress, options tiers/codecs/original, recommendation rules against verified technical summaries, burnable/servable subtitle choice labels, manager waiting/format/size/expiry metadata, safe temporary filenames, authenticated original-file staging with validation and cleanup, dialog store supplemental loading and cancellation, download manager refresh-error preservation and active polling stop, offline folder mapping, account-isolated per-download resume persistence, thresholds, protected atomic replacement, malformed entry ignoring, copy deletion with resume-destination validation and stale delete/resave generation fencing, rejection of late writes after sign-out and interrupted replacement recovery.
   - `DownloadPlaybackExportTests` -- shared `OfflineMediaProbe` valid synthetic WAV, unsupported MKV, corrupt, empty, missing, directory and non-local classification, cancellation-before-await and typed error classification; off-main on-demand playability validation with duplicate-probe coalescing, Observation updates, transient retry, invalidation cancellation and delete/resave generation fencing; row state requiring a playable verdict; unsupported original retention with localized export and playable-copy guidance in six locales; valid original relaunch validation; saved-copy export staging with zero extra network requests, temp cleanup and published-file preservation; export cancellation cleanup and local staging validation.
   - `DownloadStagingCleanupTests` -- failed local and network staging removes only owned UUID folders, pre-cancelled and invalid local exports preserve sources, replacement exports delete only the previous temporary copy, duplicate staging requests are ignored, unauthorized staging expires the dialog without leftovers, and prepared-copy replacement preserves an existing destination while removing part files on failure.
+  - `DownloadStagingLifecycleTests` -- setup failures after folder creation remove owned folders, read-only chunked export copies observe cancellation between chunks and preserve sources, discard keeps staging active until an in-flight copy stops and blocks overlap, stale late attempts cannot replace the active share, and cleanup runs off-main, retries pending failures and logs without paths.
+  - `DownloadStorageFailureTests` -- `LocalStorageFailure` classifies Cocoa and POSIX disk-full and local device failures including nested errors without reclassifying server, transport, cancellation or unknown errors; six-locale device guidance exposes no paths; transfer setup, chunk writes, staging allocation, export copy and validation, repository setup, resume writes and download rows map to typed storage guidance while preserving sources and cleaning staging.
   - `BrowseFilterTests` -- all 13 sort fields and both directions, compound token normalization and request encoding, every filter value type and clause matrix validation, AND/OR groups, server depth/width/list/range limits, persisted JSON decoding and unknown-rule preservation, clause removal, deterministic filter and sort drafts with validation/reset/applied count, six-locale labels, and `PeopleSearchStore` debounce, stale-result fencing and auth mapping.
   - `PartyAndPlaylistTests` -- room SSE event parsing, party detail merging/chat dedupe, saved filter decoding, smart playlist request encoding, and preservation of unknown, nested OR, malformed and duplicate saved rules while absorbing extended provider-score and range clauses.
   - `SmartPlaylistRuleTests` -- full server field/operator/value vocabulary encoding and parsing, recursive AND/OR group compilation with empty-clause dropping, nested group removal by group id, opaque rule and root-clause preservation, multi-key sort editing with unfamiliar tokens, id-resolving localized rule summaries, person id extraction, merged overview sorting, preview request encoding and store fencing, lookup person search/name resolution, and smart playlist detail/collection mutation error preservation.

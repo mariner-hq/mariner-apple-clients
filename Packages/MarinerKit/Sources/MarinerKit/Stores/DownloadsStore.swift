@@ -19,7 +19,7 @@ public final class DownloadsStore {
     public private(set) var localFiles: [String: URL] = [:]
     public private(set) var localCopiesSnapshot = OfflineLocalCopiesSnapshot.empty
     /// Advances when a saved local resume changes without copy membership changes.
-    public private(set) var localResumeRevision: UInt64 = 0
+    public internal(set) var localResumeRevision: UInt64 = 0
     /// Device-side save state keyed by download id; failed/cancelled saves retry.
     public private(set) var localTransfers: [String: DownloadLocalTransfer] = [:]
     public private(set) var isInvalidated = false
@@ -46,7 +46,7 @@ public final class DownloadsStore {
     }
 
     private let transfer: Transfer
-    private let repository: OfflineRepository
+    let repository: OfflineRepository
     private let userID: String?
     let automaticallySavesReadyCopies: Bool
     private let transferPolicy: DownloadTransferPolicy
@@ -63,8 +63,8 @@ public final class DownloadsStore {
     private var revision = 0
     /// Mirrors the server's ignore floor and completion threshold so local
     /// resume playback matches online resume semantics.
-    private static let offlineResumeFloor = 0.05
-    private static let offlineResumeCompletion = 0.95
+    static let offlineResumeFloor = 0.05
+    static let offlineResumeCompletion = 0.95
     @ObservationIgnored private var pendingEventRefresh = false
     @ObservationIgnored var syncWaiters: [UUID: CheckedContinuation<Void, Never>] = [:]
     @ObservationIgnored var automaticSaveQueue: [DownloadItem] = []
@@ -79,6 +79,12 @@ public final class DownloadsStore {
     @ObservationIgnored private var transferAttempts: [String: UUID] = [:]
     @ObservationIgnored private var lastProgressUpdate: [String: ContinuousClock.Instant] = [:]
     @ObservationIgnored private var purge: Task<Bool, Never>?
+    // Explicit sign-out may authorize its active playback copy's single final
+    // local checkpoint. Ordinary invalidation never arms this path.
+    @ObservationIgnored var activePlaybackCopy: OfflinePlaybackCopy?
+    @ObservationIgnored var pendingOutgoingCheckpoint: OutgoingCheckpointAuthorization?
+    @ObservationIgnored var outgoingCheckpoint: OutgoingCheckpointAuthorization?
+    @ObservationIgnored var outgoingCheckpointConsumed = false
     // A rapid re-login must not read an account before its previous purge.
     private static var purges: [URL: (id: UUID, work: Task<Bool, Never>)] = [:]
 
@@ -197,6 +203,11 @@ public final class DownloadsStore {
         busyIds.removeAll()
         isStartingDownload = false
         remote.removeAll()
+        let authorized = pendingOutgoingCheckpoint
+        pendingOutgoingCheckpoint = nil
+        outgoingCheckpoint = authorized
+        outgoingCheckpointConsumed = false
+        activePlaybackCopy = nil
         copies.removeAll()
         publish()
         pendingEventRefresh = false
@@ -214,6 +225,7 @@ public final class DownloadsStore {
     public func clearLocalCopies(onVerified: (@MainActor @Sendable (Bool) -> Void)? = nil) -> Task<Bool, Never> {
         if let purge { return purge }
         invalidate()
+        finishOutgoingCheckpoint()
         let id = UUID()
         let previous = Self.purges[directory]?.work
         let task = Task { [weak self, repository, directory] in
@@ -266,51 +278,14 @@ public final class DownloadsStore {
 
     /// Saves one copy rendition's resume position locally without any network
     /// request. The captured copy generation fences stale writers after delete
-    /// or resave, and is checked again after the repository await before the
-    /// published copy is updated.
+    /// or resave, and the retiring checkpoint rules live in the extension.
     @discardableResult
     public func saveLocalResume(
         for copy: OfflinePlaybackCopy,
         position: Double,
         duration: Double
     ) async -> Bool {
-        guard !isInvalidated,
-              let current = copies[copy.downloadID],
-              current.generation == copy.generation,
-              current.item.mediaItemId == copy.itemID,
-              position.isFinite,
-              duration.isFinite,
-              duration > 0,
-              position >= 0
-        else { return false }
-        let clamped = min(position, duration)
-        guard clamped >= duration * Self.offlineResumeFloor else { return false }
-        let record = OfflineResumeRecord(
-            downloadId: copy.downloadID,
-            mediaItemId: copy.itemID,
-            positionSeconds: clamped,
-            durationSeconds: duration,
-            completed: clamped >= duration * Self.offlineResumeCompletion,
-            updatedAt: Int(Date().timeIntervalSince1970)
-        )
-        do {
-            let saved = try await repository.saveResume(record, copy: current)
-            guard !isInvalidated,
-                  let latest = copies[copy.downloadID],
-                  latest.generation == copy.generation,
-                  latest.item.mediaItemId == copy.itemID
-            else { return false }
-            var updated = latest
-            updated.resume = saved
-            copies[copy.downloadID] = updated
-            localResumeRevision &+= 1
-            return true
-        } catch {
-            if !(error is CancellationError), !(error is StaleOfflineCopy) {
-                MarinerLog.downloads.error("Saving offline resume failed")
-            }
-            return false
-        }
+        await saveLocalResumeCheckpoint(for: copy, position: position, duration: duration)
     }
 
     /// Convenience for callers holding only the current download id. New

@@ -254,14 +254,19 @@ public final class SessionStore {
     /// logout; that logout waits for cleanup only up to a bounded ceiling.
     public func signOut() {
         loginAttempt = nil
+        let retiring = downloads
         var logoutClient: MarinerClient?
         var teardown: Task<Void, Never>?
         if case let .signedIn(active) = state {
             // Cancel monitoring, transfers, probes and resume writes before
             // playback teardown. Saved copies, metadata and resume stay on disk.
+            retiring?.prepareOutgoingCheckpoint()
             downloads?.invalidate()
             logoutClient = active.client
             teardown = onSessionTeardown?(active)
+            if teardown == nil {
+                retiring?.finishOutgoingCheckpoint()
+            }
         }
         persistence.clear()
         setNotice(nil)
@@ -269,9 +274,16 @@ public final class SessionStore {
         guard let logoutClient else { return }
         let timeout = signOutCleanupTimeout
         let sleep = signOutCleanupSleep
-        Task {
+        Task { [weak retiring] in
             if let teardown {
-                await Self.waitForSignOutTeardown(teardown, timeout: timeout, sleep: sleep)
+                await Self.waitForSignOutTeardown(
+                    teardown,
+                    timeout: timeout,
+                    sleep: sleep,
+                    onFinish: { [weak retiring] in
+                        retiring?.finishOutgoingCheckpoint()
+                    }
+                )
             }
             try? await logoutClient.logout()
         }
@@ -280,18 +292,21 @@ public final class SessionStore {
     private static func waitForSignOutTeardown(
         _ teardown: Task<Void, Never>,
         timeout: Duration,
-        sleep: @escaping @Sendable (Duration) async throws -> Void
+        sleep: @escaping @Sendable (Duration) async throws -> Void,
+        onFinish: @escaping @MainActor () -> Void
     ) async {
         // Either path can finish the stream. A slow reader release may finish
         // later without keeping logout blocked or resuming a waiter twice.
         let (signal, continuation) = AsyncStream<Void>.makeStream()
-        Task {
+        Task { @MainActor in
             await teardown.value
+            onFinish()
             continuation.finish()
         }
-        let deadline = Task {
+        let deadline = Task { @MainActor in
             do {
                 try await sleep(timeout)
+                onFinish()
                 continuation.finish()
             } catch {
                 // Teardown completed before the deadline; the timer is retired.
