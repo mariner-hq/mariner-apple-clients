@@ -21,6 +21,7 @@ private func macPartyShellRoot(
         .environment(sessionStore)
         .environment(theme)
         .environment(language)
+        .environment(\.scenePhase, .active)
         .environment(\.locale, Locale(identifier: "en"))
         .marinerThemeContext(.marinerDark)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -39,6 +40,7 @@ private func macPartyDetailRoot<Content: View>(
         .environment(discovery)
         .environment(\.macPartyEnabled, partyEnabled)
         .environment(\.macOpenParty, openParty)
+        .environment(\.scenePhase, .active)
         .environment(\.locale, Locale(identifier: "en"))
         .marinerThemeContext(.marinerDark)
 }
@@ -183,6 +185,7 @@ struct MacPartyDiscoveryTests {
             .environment(store)
             .environment(PartyDiscoveryStore(client: session.client))
             .environment(\.macOpenParty, { _ in })
+            .environment(\.scenePhase, .active)
             .environment(\.locale, Locale(identifier: "en"))
             .marinerThemeContext(.marinerDark),
             size: CGSize(width: 1000, height: 800)
@@ -203,6 +206,7 @@ struct MacPartyDiscoveryTests {
             .environment(store)
             .environment(PartyDiscoveryStore(client: session.client))
             .environment(\.macOpenParty, { _ in })
+            .environment(\.scenePhase, .active)
             .environment(\.locale, Locale(identifier: "en"))
             .environment(\.marinerLayout, MarinerThemeLayout(hero: .none))
             .marinerThemeContext(.marinerDark)
@@ -225,6 +229,7 @@ struct MacPartyDiscoveryTests {
             .environment(store)
             .environment(PartyDiscoveryStore(client: session.client))
             .environment(\.macOpenParty, { _ in })
+            .environment(\.scenePhase, .active)
             .environment(\.locale, Locale(identifier: "en"))
             .marinerThemeContext(.marinerDark),
             size: CGSize(width: 1000, height: 800)
@@ -280,6 +285,7 @@ struct MacPartyDiscoveryTests {
             .environment(home)
             .environment(discovery)
             .environment(\.macOpenParty, { id in recorder.opened.append(id) })
+            .environment(\.scenePhase, .active)
             .environment(\.locale, Locale(identifier: "en"))
             .marinerThemeContext(.marinerDark),
             size: CGSize(width: 1000, height: 900)

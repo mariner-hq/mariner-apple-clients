@@ -447,13 +447,15 @@ private func macSmokeLiveHandler(
 private struct MacSmokeLiveRootView: View {
     let model: MacAppModel
     let easyReading: Bool
+    let viewerEventConfiguration: MacViewerEventConfiguration
 
     var body: some View {
         let resolution = model.language.current
-        MacRootView()
+        MacRootView(viewerEventConfiguration: viewerEventConfiguration)
             .environment(model.session)
             .environment(model.theme)
             .environment(model.language)
+            .environment(\.scenePhase, .active)
             .tint(MarinerPalette.accent)
             .environment(
                 \.layoutDirection,
@@ -475,10 +477,11 @@ private func macSmokeRootView(
     direction: LayoutDirection,
     locale: Locale
 ) -> some View {
-    MacRootView()
+    MacRootView(viewerEventConfiguration: macSmokeQuietViewerConfiguration())
         .environment(model.session)
         .environment(model.theme)
         .environment(model.language)
+        .environment(\.scenePhase, .active)
         .tint(MarinerPalette.accent)
         .environment(\.layoutDirection, direction)
         .environment(\.locale, locale)
@@ -497,10 +500,14 @@ private func macSmokeShellView(
     direction: LayoutDirection,
     locale: Locale
 ) -> some View {
-    MacLibraryShell(session: session)
+    MacLibraryShell(
+        session: session,
+        viewerEventConfiguration: macSmokeQuietViewerConfiguration()
+    )
         .environment(model.session)
         .environment(model.theme)
         .environment(model.language)
+        .environment(\.scenePhase, .active)
         .tint(MarinerPalette.accent)
         .environment(\.layoutDirection, direction)
         .environment(\.locale, locale)
@@ -515,6 +522,18 @@ private func macSmokeShellView(
         )
         .preferredColorScheme(model.theme.current.colorScheme == "light" ? .light : .dark)
         .frame(minWidth: MacWindowMetrics.minWidth, minHeight: MacWindowMetrics.minHeight)
+}
+
+@MainActor
+private final class MacSmokeIdleViewerSource: ViewerEventSource {
+    func stream() -> AsyncThrowingStream<ViewerStreamMessage, Error> {
+        AsyncThrowingStream { _ in }
+    }
+}
+
+@MainActor
+private func macSmokeQuietViewerConfiguration() -> MacViewerEventConfiguration {
+    MacViewerEventConfiguration(source: MacSmokeIdleViewerSource())
 }
 
 private struct MacSmokeBitmap: Sendable {
@@ -1471,7 +1490,11 @@ struct MacShellSmokeTests {
         let model = macSmokeModel(persistence: persistence, stub: stub, deviceLanguage: "en")
         let active = try #require(model.session.currentSession)
         let host = MacSmokeHost(
-            root: MacSmokeLiveRootView(model: model, easyReading: false),
+            root: MacSmokeLiveRootView(
+                model: model,
+                easyReading: false,
+                viewerEventConfiguration: macSmokeQuietViewerConfiguration()
+            ),
             size: desktop,
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
             addsToolbar: true

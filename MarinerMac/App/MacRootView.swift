@@ -16,9 +16,14 @@ struct MacRootView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.marinerLayout) private var layout
     @State private var playerRoute: MacPlayerRoute
+    private let viewerEventConfiguration: MacViewerEventConfiguration
 
     @MainActor
-    init(playerRoute: MacPlayerRoute = MacPlayerRoute()) {
+    init(
+        playerRoute: MacPlayerRoute = MacPlayerRoute(),
+        viewerEventConfiguration: MacViewerEventConfiguration = MacViewerEventConfiguration()
+    ) {
+        self.viewerEventConfiguration = viewerEventConfiguration
         _playerRoute = State(initialValue: playerRoute)
     }
 
@@ -203,6 +208,7 @@ struct MacRootView: View {
         }
         return MacLibraryShell(
             session: active,
+            viewerEventConfiguration: viewerEventConfiguration,
             onWillPresentLive: { route.dismiss() }
         )
             .id(active.id)

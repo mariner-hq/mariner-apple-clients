@@ -1608,17 +1608,18 @@ struct MacViewerEventIntegrationTests {
             sessionStore.downloads?.stopMonitoring()
         }
 
-        try await macPartyWait("background shell loads Home and discovery") {
+        try await macPartyWait("background shell loads Home and preferences") {
             log.count(path: "/api/v1/home") == 1
-                && log.count(path: "/api/v1/parties") == 1
                 && log.count(path: "/api/v1/me/preferences") == 1
         }
         try await Task.sleep(for: .milliseconds(80))
+        #expect(log.count(path: "/api/v1/parties") == 0)
         #expect(source.streamCount == 0)
 
         phase.phase = .active
-        try await macPartyWait("foreground shell opens one viewer stream") {
+        try await macPartyWait("foreground shell opens one viewer stream and discovery") {
             source.streamCount == 1
+                && log.count(path: "/api/v1/parties") == 1
         }
         source.open()
         source.send(.enrichmentProgress(EnrichmentProgressEvent(runComplete: true)))
@@ -1626,6 +1627,7 @@ struct MacViewerEventIntegrationTests {
             log.count(path: "/api/v1/home") == 2
         }
         try await Task.sleep(for: .milliseconds(80))
+        #expect(log.count(path: "/api/v1/parties") == 1)
 
         phase.phase = .background
         try await macPartyWait("background stops the viewer stream") {
@@ -1640,14 +1642,16 @@ struct MacViewerEventIntegrationTests {
         #expect(log.count(path: "/api/v1/parties") == partyCount)
 
         phase.phase = .active
-        try await macPartyWait("return to foreground opens a fresh stream") {
+        try await macPartyWait("return to foreground opens a fresh stream and discovery refresh") {
             source.streamCount == 2
-        }
-        source.open()
-        try await macPartyWait("reconnect refetches loaded Home and discovery") {
-            log.count(path: "/api/v1/home") == homeCount + 1
                 && log.count(path: "/api/v1/parties") == partyCount + 1
         }
+        source.open()
+        try await macPartyWait("reconnect refetches loaded Home once") {
+            log.count(path: "/api/v1/home") == homeCount + 1
+        }
+        try await Task.sleep(for: .milliseconds(80))
+        #expect(log.count(path: "/api/v1/parties") >= partyCount + 1)
         host.tearDown()
         try await macPartyWait("second stream terminates with teardown") {
             source.terminationCount >= 2
