@@ -342,6 +342,16 @@ struct PartyDiscoveryPolicyTests {
         #expect(!polling(spotlight: false))
         #expect(!polling(expired: true))
         #expect(!polling(sheet: true))
+        #expect(!PartyDiscoveryPolicy.homePolling(
+            isVisible: true,
+            selectedTab: 0,
+            sceneActive: true,
+            fullNavigation: true,
+            showsSpotlight: true,
+            authExpired: false,
+            sheetPresented: false,
+            layoutReady: false
+        ))
     }
 
     @Test("Home pull refreshes require full navigation, spotlight and live auth")
@@ -366,6 +376,60 @@ struct PartyDiscoveryPolicyTests {
             showsSpotlight: true,
             authExpired: true
         ))
+        #expect(!PartyDiscoveryPolicy.homeEligible(
+            fullNavigation: true,
+            showsSpotlight: true,
+            authExpired: false,
+            layoutReady: false
+        ))
+    }
+
+    @Test("shell discovery requires full navigation, live auth and settled layout")
+    func shellEligibleGates() {
+        #expect(PartyDiscoveryPolicy.shellEligible(
+            fullNavigation: true,
+            authExpired: false,
+            layoutReady: true
+        ))
+        #expect(!PartyDiscoveryPolicy.shellEligible(
+            fullNavigation: false,
+            authExpired: false,
+            layoutReady: true
+        ))
+        #expect(!PartyDiscoveryPolicy.shellEligible(
+            fullNavigation: true,
+            authExpired: true,
+            layoutReady: true
+        ))
+        #expect(!PartyDiscoveryPolicy.shellEligible(
+            fullNavigation: true,
+            authExpired: false,
+            layoutReady: false
+        ))
+    }
+
+    @Test("Home monitor owns full-navigation Home foreground refresh; shell owns other eligible cases")
+    func shellForegroundOwnership() {
+        #expect(!PartyDiscoveryPolicy.shellOwnsForegroundRefresh(
+            fullNavigation: true,
+            showsSpotlight: true,
+            selectedTab: 0
+        ))
+        #expect(PartyDiscoveryPolicy.shellOwnsForegroundRefresh(
+            fullNavigation: true,
+            showsSpotlight: true,
+            selectedTab: 3
+        ))
+        #expect(PartyDiscoveryPolicy.shellOwnsForegroundRefresh(
+            fullNavigation: true,
+            showsSpotlight: false,
+            selectedTab: 0
+        ))
+        #expect(!PartyDiscoveryPolicy.shellOwnsForegroundRefresh(
+            fullNavigation: false,
+            showsSpotlight: false,
+            selectedTab: 3
+        ))
     }
 
     @Test("Detail discovery needs full navigation, live auth and an eligible item")
@@ -389,6 +453,12 @@ struct PartyDiscoveryPolicyTests {
             fullNavigation: true,
             authExpired: false,
             canTogether: false
+        ))
+        #expect(!PartyDiscoveryPolicy.itemDetailEligible(
+            fullNavigation: true,
+            authExpired: false,
+            canTogether: true,
+            layoutReady: false
         ))
     }
 }

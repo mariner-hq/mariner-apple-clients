@@ -78,6 +78,15 @@ struct MainTabView: View {
         scenePhase == .active && store.isCurrent(session.client)
     }
 
+    private var shellPartyRefreshActive: Bool {
+        viewerEventsActive
+            && PartyDiscoveryPolicy.shellEligible(
+                fullNavigation: navSet == .full,
+                authExpired: partyDiscovery.authExpired,
+                layoutReady: theme.isBootSettled
+            )
+    }
+
     var body: some View {
         ZStack {
             tabShell
@@ -122,6 +131,8 @@ struct MainTabView: View {
                 viewerEvents?.stop()
                 return
             }
+            let themeStore = theme
+            let profileKind = session.user.profile.kind
             let coordinator = viewerEvents ?? ViewerEventCoordinator(
                 client: session.client,
                 downloads: downloads,
@@ -129,7 +140,15 @@ struct MainTabView: View {
                 activity: activity,
                 partyDiscovery: partyDiscovery,
                 devices: devices,
-                isPartyEligible: { true },
+                isPartyEligible: { [weak themeStore] in
+                    guard let themeStore else { return false }
+                    return PartyDiscoveryPolicy.shellEligible(
+                        fullNavigation: themeStore.navigationSet(profileKind: profileKind) == .full,
+                        authExpired: false,
+                        layoutReady: themeStore.isBootSettled
+                    )
+                },
+                refreshesPartyOnLifecycleResume: false,
                 onUnauthorized: {
                     store.handleUnauthorized(for: session.client)
                 }
@@ -150,15 +169,18 @@ struct MainTabView: View {
             onboarding.cancelCompletion()
             player.tearDown()
         }
-        .task(id: viewerEventsActive) {
-            guard viewerEventsActive, !partyDiscovery.authExpired else { return }
-            // One foreground refresh keeps the shared shell party indicator
-            // truthful even when a restored session opens on another tab or
-            // simplified navigation; Home keeps its own gated monitor.
-            await partyDiscovery.refreshIfLoaded(client: session.client)
-            if !partyDiscovery.hasLoaded, !partyDiscovery.authExpired {
-                await partyDiscovery.refresh(client: session.client)
-            }
+        .task(id: shellPartyRefreshActive) {
+            guard shellPartyRefreshActive,
+                  PartyDiscoveryPolicy.shellOwnsForegroundRefresh(
+                      fullNavigation: navSet == .full,
+                      showsSpotlight: layout.hero.showsSpotlight,
+                      selectedTab: selectedTab
+                  )
+            else { return }
+            // Full-navigation foreground refresh for the shell indicator when
+            // Home's monitor does not already own this activation. Restricted
+            // profiles and auth-expired sessions never reach this task.
+            await partyDiscovery.refreshForShellForeground(client: session.client)
         }
         .task(id: language.metadataRevision) {
             await home.load(client: session.client, metadataRevision: language.metadataRevision)

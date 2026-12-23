@@ -88,6 +88,7 @@ public final class ViewerEventCoordinator {
     private let jitter: @MainActor () -> Double
     private let onUnauthorized: @MainActor () -> Void
     private let isPartyEligible: @MainActor () -> Bool
+    private let refreshesPartyOnLifecycleResume: Bool
 
     public private(set) var status: ViewerStreamStatus = .idle
     public var isUnavailable: Bool { status == .unavailable }
@@ -100,6 +101,7 @@ public final class ViewerEventCoordinator {
     private var stream: ViewerEventStream?
     private var runTask: Task<Void, Never>?
     private var hasOpenedOnce = false
+    private var hasOpenedInCurrentRun = false
     private var reportedUnauthorized = false
     private var stopped = true
     private var runID: UInt64 = 0
@@ -118,6 +120,7 @@ public final class ViewerEventCoordinator {
         },
         jitter: @escaping @MainActor () -> Double = { Double.random(in: 0..<0.25) },
         isPartyEligible: @escaping @MainActor () -> Bool = { true },
+        refreshesPartyOnLifecycleResume: Bool = true,
         onUnauthorized: @escaping @MainActor () -> Void = {}
     ) {
         self.client = client
@@ -131,6 +134,7 @@ public final class ViewerEventCoordinator {
         self.sleep = sleep
         self.jitter = jitter
         self.isPartyEligible = isPartyEligible
+        self.refreshesPartyOnLifecycleResume = refreshesPartyOnLifecycleResume
         self.onUnauthorized = onUnauthorized
     }
 
@@ -145,6 +149,7 @@ public final class ViewerEventCoordinator {
     public func start() {
         guard !isActive else { return }
         stopped = false
+        hasOpenedInCurrentRun = false
         runID &+= 1
         let id = runID
         let previous = runTask
@@ -229,9 +234,14 @@ public final class ViewerEventCoordinator {
     private func handleOpen(runID: UInt64) {
         guard runID == self.runID, !stopped, !reportedUnauthorized else { return }
         let reconnected = hasOpenedOnce
+        let reopenedInSameRun = hasOpenedInCurrentRun
         hasOpenedOnce = true
+        hasOpenedInCurrentRun = true
         guard reconnected else { return }
-        refreshForReconnect()
+        // A reopen after stop/start is a new foreground lifecycle. The shell
+        // can own its party refresh while in-run stream reconnects keep
+        // refreshing loaded discovery.
+        refreshForReconnect(includeParty: reopenedInSameRun || refreshesPartyOnLifecycleResume)
     }
 
     private func handleEvent(_ event: ViewerEvent, runID: UInt64) {
@@ -273,11 +283,11 @@ public final class ViewerEventCoordinator {
         status = .unavailable
     }
 
-    private func refreshForReconnect() {
+    private func refreshForReconnect(includeParty: Bool = true) {
         requestDownloadsRefresh()
         requestHomeRefresh()
         requestActivityRefresh()
-        requestPartyRefresh()
+        if includeParty { requestPartyRefresh() }
         requestDevicesRefresh()
     }
 

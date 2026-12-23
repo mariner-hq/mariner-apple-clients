@@ -47,6 +47,7 @@ struct HomeView: View {
     let displayName: String
     @Environment(SessionStore.self) private var session
     @Environment(DownloadsStore.self) private var downloads: DownloadsStore?
+    @Environment(ThemeStore.self) private var theme: ThemeStore?
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.viewerNavigation) private var navigation
     @Environment(\.marinerLayout) private var layout
@@ -58,14 +59,6 @@ struct HomeView: View {
     @State private var localContinueWatching = HomeLocalContinueWatchingStore()
     @AppStorage("mariner.selectedTab") private var selectedTab = 0
 
-    private var partyRefreshEligible: Bool {
-        PartyDiscoveryPolicy.homeEligible(
-            fullNavigation: navigation == .full,
-            showsSpotlight: layout.hero.showsSpotlight,
-            authExpired: partyDiscovery.authExpired
-        )
-    }
-
     private var pollsPartyDiscovery: Bool {
         PartyDiscoveryPolicy.homePolling(
             isVisible: isVisible,
@@ -74,7 +67,8 @@ struct HomeView: View {
             fullNavigation: navigation == .full,
             showsSpotlight: layout.hero.showsSpotlight,
             authExpired: partyDiscovery.authExpired,
-            sheetPresented: partyDestination != nil
+            sheetPresented: partyDestination != nil,
+            layoutReady: theme?.isBootSettled ?? true
         )
     }
 
@@ -173,10 +167,7 @@ struct HomeView: View {
             .onChange(of: partyStore.authExpired) { _, expired in
                 if expired { session.handleUnauthorized(for: client) }
             }
-            .sheet(item: $partyDestination, onDismiss: {
-                guard isVisible, scenePhase == .active, partyRefreshEligible else { return }
-                Task { await partyDiscovery.refresh(client: client) }
-            }) { destination in
+            .sheet(item: $partyDestination) { destination in
                 NavigationStack {
                     PartyLobbyView(partyId: destination.id, client: client)
                         .marinerDestinations(client: client)

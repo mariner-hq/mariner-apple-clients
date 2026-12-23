@@ -99,7 +99,9 @@ private final class ViewerCoordinatorHarness {
         await devices.load(client: client)
     }
 
-    func makeCoordinator() -> ViewerEventCoordinator {
+    func makeCoordinator(
+        refreshesPartyOnLifecycleResume: Bool = true
+    ) -> ViewerEventCoordinator {
         let coordinator = ViewerEventCoordinator(
             client: client,
             downloads: downloads,
@@ -112,10 +114,21 @@ private final class ViewerCoordinatorHarness {
             sleep: { _ in },
             jitter: { 0 },
             isPartyEligible: { [weak self] in self?.partyEligible.value ?? true },
+            refreshesPartyOnLifecycleResume: refreshesPartyOnLifecycleResume,
             onUnauthorized: { [weak self] in self?.unauthorizedCalls += 1 }
         )
         self.coordinator = coordinator
         return coordinator
+    }
+
+    func startAfterStop() async {
+        runTask?.cancel()
+        await runTask?.value
+        let coordinator = self.coordinator ?? makeCoordinator()
+        runTask = Task { await coordinator.run() }
+        await source.waitForStreams(2)
+        source.open()
+        await waitUntil { coordinator.status == .connected }
     }
 
     func start() async {
@@ -186,6 +199,52 @@ struct ViewerEventCoordinatorTests {
         #expect(harness.count("/api/v1/activity-feed") == 2)
         #expect(harness.count("/api/v1/parties") == 2)
         #expect(harness.count("/api/v1/me/devices") == 2)
+        await harness.stop()
+    }
+
+    @Test("lifecycle resume keeps shell-owned party refresh but in-run reconnect refreshes party")
+    func lifecycleResumePartyOwnership() async {
+        let harness = ViewerCoordinatorHarness()
+        defer { harness.cleanup() }
+        await harness.loadAll()
+        _ = harness.makeCoordinator(refreshesPartyOnLifecycleResume: false)
+        await harness.start()
+        await drainMainActor()
+        await harness.coordinator?.waitForPendingRefreshes()
+        #expect(harness.count("/api/v1/parties") == 1)
+
+        await harness.stop()
+        await harness.startAfterStop()
+        await drainMainActor()
+        await harness.coordinator?.waitForPendingRefreshes()
+        #expect(harness.count("/api/v1/home") == 2)
+        #expect(harness.count("/api/v1/downloads") == 2)
+        #expect(harness.count("/api/v1/activity-feed") == 2)
+        #expect(harness.count("/api/v1/me/devices") == 2)
+        #expect(harness.count("/api/v1/parties") == 1)
+
+        await harness.openReconnect(previousScripts: 2)
+        await drainMainActor()
+        await harness.coordinator?.waitForPendingRefreshes()
+        #expect(harness.count("/api/v1/parties") == 2)
+        await harness.stop()
+    }
+
+    @Test("default lifecycle resume still refreshes loaded party discovery")
+    func lifecycleResumeDefaultRefreshesParty() async {
+        let harness = ViewerCoordinatorHarness()
+        defer { harness.cleanup() }
+        await harness.loadAll()
+        await harness.start()
+        await drainMainActor()
+        await harness.coordinator?.waitForPendingRefreshes()
+        #expect(harness.count("/api/v1/parties") == 1)
+
+        await harness.stop()
+        await harness.startAfterStop()
+        await drainMainActor()
+        await harness.coordinator?.waitForPendingRefreshes()
+        #expect(harness.count("/api/v1/parties") == 2)
         await harness.stop()
     }
 

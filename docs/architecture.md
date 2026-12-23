@@ -214,9 +214,15 @@ Decisions behind this layout are recorded in `.agents/decisions/` (read the
   cancelled caller cancels the request; account rebinds retire the old
   namespace, fence late applies/expiry and stop old monitors, while Home and
   detail gate polling on eligibility, visibility, active scene and presentation
-  state, including Mac shell sheets. Home shows a live room before a lobby
-  room or start invitation and item detail uses exact item matches for Join
-  versus Watch together.
+  state, including Mac shell sheets, and a settled theme layout. Restricted
+  kid/simple profiles, auth-expired sessions and unsettled appearances never
+  fetch party discovery. On iOS foreground activation has one refresh owner:
+  Home's monitor handles full-navigation Home with a spotlight (including
+  launch, foreground, tab return and sheet dismissal), while the shell's
+  foreground refresh covers other full-navigation tabs and spotlight-less
+  layouts, loading once or refreshing the loaded snapshot. Home shows a live
+  room before a lobby room or start invitation and item detail uses exact item
+  matches for Join versus Watch together.
   `SearchStore` keeps All/Movies/TV/People scopes separate from the server
   `type` parameter: People reuses unfiltered search because it is capped and
   unpaginated, music is filtered client-side while raw server offsets advance,
@@ -294,8 +300,10 @@ Decisions behind this layout are recorded in `.agents/decisions/` (read the
   with bounded exponential backoff plus jitter, honors `Retry-After`, stops on
   401 and marks unavailable when attempts are spent. `ViewerEventCoordinator`
   runs one connection per signed-in shell only while the scene is active,
-  refreshes authoritative snapshots on reconnect (never on the initial open)
-  and routes invalidation hints through coalesced trailing refreshes:
+  refreshes authoritative snapshots on reconnect (never on the initial open),
+  keeps in-run stream reconnect party refresh while the iOS shell owns
+  foreground party refresh, and routes invalidation hints through coalesced
+  trailing refreshes:
   `download.updated` to `DownloadsStore`, party presence to loaded eligible
   `PartyDiscoveryStore`, scan and completed enrichment to a loaded `HomeStore`,
   low-frequency activity events to a loaded `ActivityStore`, and

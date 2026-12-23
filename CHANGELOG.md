@@ -134,6 +134,11 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   now fences the old exit callback and fallback timer, keeps the successor's
   full-screen capability and focus, and restores the shell's original window
   behavior and responder on final close.
+- iPhone and iPad no longer issue duplicate party discovery requests at launch
+  or foregrounding, and restricted profiles, unsettled themes and expired
+  sessions no longer fetch party discovery. Home keeps its single monitor-owned
+  refresh while the shell covers other full-navigation tabs and spotlight-less
+  layouts, and in-run realtime reconnects still refresh loaded party discovery.
 - Home Continue Watching on iPhone, iPad and Mac includes validated local
   download resumes next to server progress. Server-selected resume cards and
   the resume spotlight use the server player, local cards play the

@@ -9,6 +9,7 @@ struct ItemDetailView: View {
     @Environment(SessionStore.self) private var session
     @Environment(HomeStore.self) private var homeStore: HomeStore?
     @Environment(DownloadsStore.self) private var downloads
+    @Environment(ThemeStore.self) private var theme: ThemeStore?
     @Environment(PartyDiscoveryStore.self) private var discovery
     @Environment(\.viewerNavigation) private var navigation
     @Environment(\.marinerShowsRatingText) private var showsRating
@@ -26,7 +27,8 @@ struct ItemDetailView: View {
         guard PartyDiscoveryPolicy.itemDetailEligible(
             fullNavigation: navigation == .full,
             authExpired: discovery.authExpired,
-            canTogether: eligibility(for: item).canTogether
+            canTogether: eligibility(for: item).canTogether,
+            layoutReady: theme?.isBootSettled ?? true
         ) else { return nil }
         return "\(itemId)|\(item.id)"
     }

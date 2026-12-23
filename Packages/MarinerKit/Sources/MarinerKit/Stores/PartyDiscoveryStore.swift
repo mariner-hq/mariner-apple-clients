@@ -84,9 +84,10 @@ public enum PartyDiscoveryPolicy {
     public static func homeEligible(
         fullNavigation: Bool,
         showsSpotlight: Bool,
-        authExpired: Bool
+        authExpired: Bool,
+        layoutReady: Bool = true
     ) -> Bool {
-        fullNavigation && showsSpotlight && !authExpired
+        layoutReady && fullNavigation && showsSpotlight && !authExpired
     }
 
     public static func homePolling(
@@ -96,22 +97,49 @@ public enum PartyDiscoveryPolicy {
         fullNavigation: Bool,
         showsSpotlight: Bool,
         authExpired: Bool,
-        sheetPresented: Bool
+        sheetPresented: Bool,
+        layoutReady: Bool = true
     ) -> Bool {
         isVisible && selectedTab == 0 && sceneActive && !sheetPresented
             && homeEligible(
                 fullNavigation: fullNavigation,
                 showsSpotlight: showsSpotlight,
-                authExpired: authExpired
+                authExpired: authExpired,
+                layoutReady: layoutReady
             )
     }
 
     public static func itemDetailEligible(
         fullNavigation: Bool,
         authExpired: Bool,
-        canTogether: Bool
+        canTogether: Bool,
+        layoutReady: Bool = true
     ) -> Bool {
-        fullNavigation && !authExpired && canTogether
+        layoutReady && fullNavigation && !authExpired && canTogether
+    }
+
+    /// Full-navigation viewers own account-bound discovery for the shell
+    /// indicator, Home and item detail. Restricted kid/simple profiles and
+    /// auth-expired sessions never issue discovery requests. Discovery waits
+    /// for theme boot to settle so the resolved navigation/layout gates apply.
+    public static func shellEligible(
+        fullNavigation: Bool,
+        authExpired: Bool,
+        layoutReady: Bool = true
+    ) -> Bool {
+        layoutReady && fullNavigation && !authExpired
+    }
+
+    /// Home's monitor owns the immediate refresh when Home is the selected
+    /// full-navigation surface with a spotlight. The shell owns the foreground
+    /// refresh for other eligible cases (other tabs and spotlight-less full
+    /// navigation), so a foreground activation has a single refresh owner.
+    public static func shellOwnsForegroundRefresh(
+        fullNavigation: Bool,
+        showsSpotlight: Bool,
+        selectedTab: Int
+    ) -> Bool {
+        fullNavigation && !(showsSpotlight && selectedTab == 0)
     }
 }
 
@@ -240,6 +268,18 @@ public final class PartyDiscoveryStore {
     public func refreshIfLoaded(client: MarinerClient) async {
         guard hasLoaded, !authExpired, !Task.isCancelled, isBound(to: client) else { return }
         await refresh(client: client)
+    }
+
+    /// One shell-owned foreground refresh: refreshes an already-loaded
+    /// snapshot (including error retries) or performs the initial load when
+    /// discovery has not loaded for this account. Auth expiry and account
+    /// fencing remain inside the shared refresh path.
+    public func refreshForShellForeground(client: MarinerClient) async {
+        guard !authExpired, !Task.isCancelled else { return }
+        await refreshIfLoaded(client: client)
+        if !hasLoaded, !authExpired, !Task.isCancelled {
+            await refresh(client: client)
+        }
     }
 
     /// Updates the snapshot from a real server response (for example the
