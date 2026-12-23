@@ -143,6 +143,52 @@ private final class MacPlayerSheetWindow: NSWindow {
     }
 }
 
+private final class MacPlayerControlTarget: NSObject {
+    var clickCount = 0
+
+    @objc func press(_ sender: Any?) {
+        clickCount += 1
+    }
+}
+
+@MainActor
+private final class MacPlayerBridgeUpdateCounter {
+    var value = 0
+}
+
+private final class MacPlayerBridgeUpdateMarker: NSView {}
+
+private struct MacPlayerBridgeUpdateProbe: NSViewRepresentable {
+    let counter: MacPlayerBridgeUpdateCounter
+    let revision: Int
+
+    func makeNSView(context: Context) -> MacPlayerBridgeUpdateMarker {
+        MacPlayerBridgeUpdateMarker()
+    }
+
+    func updateNSView(_ nsView: MacPlayerBridgeUpdateMarker, context: Context) {
+        counter.value += 1
+    }
+}
+
+private struct MacPlayerBridgeProbe: View {
+    let controller: MacPlayerWindowController
+    let counter: MacPlayerBridgeUpdateCounter
+    let revision: Int
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Text("\(revision)")
+                .frame(width: 20, height: 10)
+            MacPlayerWindowBridge(controller: controller)
+                .frame(width: 20, height: 20)
+                .id(revision)
+            MacPlayerBridgeUpdateProbe(counter: counter, revision: revision)
+                .frame(width: 1, height: 1)
+        }
+    }
+}
+
 @MainActor
 private func macPlayerKeyEvent(
     window: NSWindow,
@@ -996,6 +1042,290 @@ struct MacPlayerSystemAndInputTests {
         #expect(disallowed.toggleFullScreenCalls == 0)
         disabled.finish()
         #expect(disallowed.collectionBehavior.contains(.fullScreenNone))
+    }
+
+    @Test("focused native controls win Space and arrows over player transport shortcuts")
+    func focusedControlsWinKeysOverTransportShortcuts() throws {
+        let window = MacPlayerFakeWindow(
+            contentRect: NSRect(x: -20000, y: -20000, width: 640, height: 360),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.alphaValue = 0
+        let container = NSView(frame: NSRect(x: 0, y: 0, width: 640, height: 360))
+        let initial = MacPlayerFirstResponder(frame: NSRect(x: 0, y: 0, width: 80, height: 40))
+        let focus = MacPlayerFirstResponder(frame: NSRect(x: 80, y: 0, width: 80, height: 40))
+        let target = MacPlayerControlTarget()
+        let button = NSButton(
+            title: "Close",
+            target: target,
+            action: #selector(MacPlayerControlTarget.press(_:))
+        )
+        button.frame = NSRect(x: 0, y: 80, width: 120, height: 32)
+        let slider = NSSlider(value: 0.5, minValue: 0, maxValue: 1, target: nil, action: nil)
+        slider.frame = NSRect(x: 140, y: 80, width: 180, height: 28)
+        for view in [initial, focus, button, slider] {
+            container.addSubview(view)
+        }
+        window.contentView = container
+        window.orderFrontRegardless()
+        defer { window.close() }
+        #expect(window.makeFirstResponder(initial))
+
+        let controller = MacPlayerWindowController()
+        controller.attach(window: window, focusView: focus)
+        #expect(window.firstResponder === focus)
+        var actions: [MacPlayerShortcut] = []
+        controller.installKeyMonitor { actions.append($0) }
+        defer { controller.finish() }
+
+        let surfaceSpace = try macPlayerKeyEvent(window: window, keyCode: 49, characters: " ")
+        #expect(controller.handleKeyEvent(surfaceSpace) == nil)
+        #expect(actions == [.togglePlayback])
+        let surfaceArrow = try macPlayerKeyEvent(window: window, keyCode: 124, characters: "\u{F703}")
+        #expect(controller.handleKeyEvent(surfaceArrow) == nil)
+        #expect(actions.last == .seekForward(seconds: 10))
+        actions.removeAll()
+
+        let commandSpace = try macPlayerKeyEvent(
+            window: window,
+            keyCode: 49,
+            characters: " ",
+            modifiers: [.command]
+        )
+        #expect(controller.handleKeyEvent(commandSpace) === commandSpace)
+        #expect(actions.isEmpty)
+
+        #expect(window.makeFirstResponder(button))
+        let buttonSpace = try macPlayerKeyEvent(window: window, keyCode: 49, characters: " ")
+        let returnedButtonSpace = controller.handleKeyEvent(buttonSpace)
+        #expect(returnedButtonSpace === buttonSpace)
+        #expect(actions.isEmpty)
+        window.sendEvent(buttonSpace)
+        #expect(target.clickCount == 1)
+        #expect(actions.isEmpty)
+
+        #expect(window.makeFirstResponder(slider))
+        let before = slider.doubleValue
+        let sliderArrow = try macPlayerKeyEvent(window: window, keyCode: 124, characters: "\u{F703}")
+        let returnedSliderArrow = controller.handleKeyEvent(sliderArrow)
+        #expect(returnedSliderArrow === sliderArrow)
+        #expect(actions.isEmpty)
+        window.sendEvent(sliderArrow)
+        #expect(slider.doubleValue > before)
+        #expect(actions.isEmpty)
+
+        let upArrow = try macPlayerKeyEvent(window: window, keyCode: 126, characters: "\u{F700}")
+        #expect(controller.handleKeyEvent(upArrow) === upArrow)
+        let leftArrow = try macPlayerKeyEvent(window: window, keyCode: 123, characters: "\u{F702}")
+        #expect(controller.handleKeyEvent(leftArrow) === leftArrow)
+        #expect(actions.isEmpty)
+    }
+
+    @Test("player window bridge claims focus once and preserves focused controls across updates")
+    func bridgeUpdatesPreserveFocus() async throws {
+        let window = NSWindow(
+            contentRect: NSRect(x: -20000, y: -20000, width: 480, height: 280),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.alphaValue = 0
+        let container = NSView(frame: NSRect(x: 0, y: 0, width: 480, height: 280))
+        let initial = MacPlayerFirstResponder(frame: NSRect(x: 0, y: 0, width: 100, height: 40))
+        let button = NSButton(title: "Action", target: nil, action: nil)
+        button.frame = NSRect(x: 0, y: 60, width: 120, height: 32)
+        container.addSubview(initial)
+        container.addSubview(button)
+        window.contentView = container
+        window.orderFrontRegardless()
+        defer { window.close() }
+        #expect(window.makeFirstResponder(initial))
+        #expect(window.firstResponder === initial)
+
+        let controller = MacPlayerWindowController()
+        defer { controller.finish() }
+        let counter = MacPlayerBridgeUpdateCounter()
+        var revision = 0
+        let hosting = NSHostingView(
+            rootView: MacPlayerBridgeProbe(
+                controller: controller,
+                counter: counter,
+                revision: revision
+            )
+            .frame(width: 40, height: 40)
+        )
+        hosting.frame = NSRect(x: 0, y: 120, width: 40, height: 40)
+        container.addSubview(hosting)
+        container.layoutSubtreeIfNeeded()
+        try await macPlayerWait("bridge mounted in player window") {
+            controller.window === window && counter.value >= 1
+        }
+        let bridge = window.firstResponder as? MacPlayerWindowBridge.BridgeView
+        #expect(bridge != nil)
+        #expect(window.firstResponder === bridge)
+        #expect(window.firstResponder !== initial)
+
+        func updateBridge() {
+            revision += 1
+            hosting.rootView = MacPlayerBridgeProbe(
+                controller: controller,
+                counter: counter,
+                revision: revision
+            )
+            .frame(width: 40, height: 40)
+            hosting.layoutSubtreeIfNeeded()
+        }
+        #expect(window.makeFirstResponder(button))
+        let buttonUpdates = counter.value
+        updateBridge()
+        try await macPlayerWait("bridge updates after control focus") {
+            counter.value > buttonUpdates
+        }
+        #expect(window.firstResponder === button)
+
+        if let bridge {
+            #expect(bridge.acceptsFirstResponder)
+            let currentBridge = try #require(findBridge(in: hosting))
+            controller.attach(window: window, focusView: currentBridge)
+            controller.attach(window: window, focusView: currentBridge)
+            #expect(window.firstResponder === button)
+
+            let controlUpdates = counter.value
+            updateBridge()
+            try await macPlayerWait("bridge updates preserve focused control") {
+                counter.value > controlUpdates
+            }
+            #expect(window.firstResponder === button)
+        }
+    }
+
+    private func findBridge(in view: NSView) -> MacPlayerWindowBridge.BridgeView? {
+        if let bridge = view as? MacPlayerWindowBridge.BridgeView {
+            return bridge
+        }
+        for subview in view.subviews {
+            if let bridge = findBridge(in: subview) {
+                return bridge
+            }
+        }
+        return nil
+    }
+
+    @Test("replacement player inherits full-screen ownership and restores shell state on final close")
+    func replacementInheritsFullScreenOwnership() async throws {
+        let window = MacPlayerSimulatedFullScreenWindow(
+            contentRect: NSRect(x: -20000, y: -20000, width: 640, height: 360),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.alphaValue = 0
+        let container = NSView(frame: NSRect(x: 0, y: 0, width: 640, height: 360))
+        let initial = MacPlayerFirstResponder(frame: NSRect(x: 0, y: 0, width: 100, height: 100))
+        let focusA = MacPlayerFirstResponder(frame: NSRect(x: 100, y: 0, width: 100, height: 100))
+        let focusB = MacPlayerFirstResponder(frame: NSRect(x: 200, y: 0, width: 100, height: 100))
+        for view in [initial, focusA, focusB] {
+            container.addSubview(view)
+        }
+        window.contentView = container
+        let toolbar = NSToolbar(identifier: "mac-player-successor-test")
+        window.toolbar = toolbar
+        toolbar.isVisible = true
+        window.titleVisibility = .visible
+        window.titlebarAppearsTransparent = false
+        window.collectionBehavior = []
+        window.orderFrontRegardless()
+        defer { window.close() }
+        #expect(window.makeFirstResponder(initial))
+
+        let first = MacPlayerWindowController()
+        first.attach(window: window, focusView: focusA)
+        #expect(window.firstResponder === focusA)
+        #expect(window.collectionBehavior.contains(.fullScreenPrimary))
+        window.simulatedFullScreen = true
+        NotificationCenter.default.post(name: NSWindow.didEnterFullScreenNotification, object: window)
+        try await macPlayerWait("first player enters simulated full screen") { first.isFullScreen }
+        first.finish()
+        #expect(window.toggleFullScreenCalls == 1)
+        #expect(toolbar.isVisible)
+        #expect(window.collectionBehavior.contains(.fullScreenPrimary))
+
+        let second = MacPlayerWindowController()
+        second.attach(window: window, focusView: focusB)
+        #expect(window.firstResponder === focusB)
+        #expect(second.fullScreenAvailable)
+        #expect(window.collectionBehavior.contains(.fullScreenPrimary))
+        #expect(!toolbar.isVisible)
+
+        NotificationCenter.default.post(name: NSWindow.didExitFullScreenNotification, object: window)
+        try await Task.sleep(for: .milliseconds(60))
+        #expect(window.collectionBehavior.contains(.fullScreenPrimary))
+        #expect(second.fullScreenAvailable)
+        #expect(window.firstResponder === focusB)
+        #expect(window.toggleFullScreenCalls == 1)
+
+        second.finish()
+        #expect(window.collectionBehavior == [])
+        #expect(window.firstResponder === initial)
+        #expect(toolbar.isVisible)
+        #expect(window.toggleFullScreenCalls == 1)
+    }
+
+    @Test("replacement fences late full-screen exit fallback timers")
+    func replacementFencesFullScreenFallback() async throws {
+        let window = MacPlayerSimulatedFullScreenWindow(
+            contentRect: NSRect(x: -20000, y: -20000, width: 640, height: 360),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.alphaValue = 0
+        let container = NSView(frame: NSRect(x: 0, y: 0, width: 640, height: 360))
+        let initial = MacPlayerFirstResponder(frame: NSRect(x: 0, y: 0, width: 100, height: 100))
+        let focusA = MacPlayerFirstResponder(frame: NSRect(x: 100, y: 0, width: 100, height: 100))
+        let focusB = MacPlayerFirstResponder(frame: NSRect(x: 200, y: 0, width: 100, height: 100))
+        for view in [initial, focusA, focusB] {
+            container.addSubview(view)
+        }
+        window.contentView = container
+        window.collectionBehavior = []
+        window.orderFrontRegardless()
+        defer { window.close() }
+        #expect(window.makeFirstResponder(initial))
+
+        let first = MacPlayerWindowController()
+        first.attach(window: window, focusView: focusA)
+        window.simulatedFullScreen = true
+        NotificationCenter.default.post(name: NSWindow.didEnterFullScreenNotification, object: window)
+        try await macPlayerWait("first player enters simulated full screen") { first.isFullScreen }
+        first.finish()
+        #expect(window.toggleFullScreenCalls == 1)
+
+        let second = MacPlayerWindowController()
+        second.attach(window: window, focusView: focusB)
+        #expect(window.firstResponder === focusB)
+        #expect(window.collectionBehavior.contains(.fullScreenPrimary))
+
+        try await Task.sleep(for: .milliseconds(2400))
+        #expect(window.collectionBehavior.contains(.fullScreenPrimary))
+        #expect(second.fullScreenAvailable)
+        #expect(window.firstResponder === focusB)
+        #expect(window.toggleFullScreenCalls == 1)
+
+        NotificationCenter.default.post(name: NSWindow.didExitFullScreenNotification, object: window)
+        try await Task.sleep(for: .milliseconds(40))
+        #expect(window.collectionBehavior.contains(.fullScreenPrimary))
+        #expect(window.firstResponder === focusB)
+
+        second.finish()
+        #expect(window.collectionBehavior == [])
+        #expect(window.firstResponder === initial)
     }
 
     @Test("trickplay preview crops manifest frames and bounds decoding, cache and dedupe")

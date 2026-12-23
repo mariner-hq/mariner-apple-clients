@@ -128,6 +128,12 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   offline action together.
 - Home says Play instead of Resume for server playback when the viewer
   prefers to restart or the preference is unknown.
+- On Mac, focused player buttons and sliders now keep Space and arrow keys
+  instead of triggering transport shortcuts, and repeated player window bridge
+  updates no longer clear focus. Replacing or minimizing a full-screen player
+  now fences the old exit callback and fallback timer, keeps the successor's
+  full-screen capability and focus, and restores the shell's original window
+  behavior and responder on final close.
 - Home Continue Watching on iPhone, iPad and Mac includes validated local
   download resumes next to server progress. Server-selected resume cards and
   the resume spotlight use the server player, local cards play the

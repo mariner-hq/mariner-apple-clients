@@ -634,6 +634,10 @@ Testing with warnings treated as failures. Hosted coverage includes:
   Reading. `MacPlayerPolishTests` cover compact leading volume placement and
   anchored panel geometry, auto-hide and accessibility guards, single timeline
   layout, Port Light loading labels and fullscreen hide/double-click behavior;
+  `MacPlayerSystemAndInputTests` also covers real `NSButton`/`NSSlider`
+  activation and arrow handling over transport shortcuts, bridge updates that
+  preserve focused controls, and two-controller full-screen replacement with
+  late exit callback and fallback-timer fencing;
   iOS `PlayerPolishTests` cover shared chrome visibility, solo/party volume,
   keyboard routing, compact layouts, loading and captures.
   `PlayerSessionLifecycleTests` blocks final writes to verify immediate
@@ -679,15 +683,20 @@ this candidate is treated as distribution ready, complete:
   chapters, trickplay, Next Up, downloads save/offline/delete/recovery and watch
   parties across accounts.
 - Native full-screen Space transitions: entering and exiting real macOS full
-  screen while playback continues, with chrome and focus restored on close.
+  screen while playback continues, with chrome and focus restored on close,
+  including replacing or minimizing a full-screen player while its exit is in
+  flight so the successor keeps full-screen capability and the final close
+  restores the shell's window behavior and responder.
 - Picture in Picture and AirPlay: starting/stopping a real PiP window, routing
   to a real AirPlay receiver, Now Playing/remote commands and audio route
   changes.
 - VoiceOver and visual review: traversal, labels, contrast, six locales and
   Arabic RTL, themes, Easy Reading and accessibility text sizes, minimum
-  window size, menus and keyboard focus. There is no macOS XCUITest target;
-  hosted view journeys do not prove real pointer, keyboard or VoiceOver
-  behavior.
+  window size, menus and keyboard focus, including Full Keyboard Access focus
+  on player buttons and sliders to confirm Space activates and arrows adjust
+  the focused control instead of transport shortcuts. There is no macOS
+  XCUITest target; hosted view journeys do not prove real pointer, keyboard or
+  VoiceOver behavior.
 - Release signing and notarization: Developer ID/distribution signing,
   notarization and packaging remain future work. The ad hoc candidate is not a
   distribution release.

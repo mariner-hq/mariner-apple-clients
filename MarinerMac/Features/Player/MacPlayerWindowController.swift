@@ -3,6 +3,93 @@ import MarinerKit
 import Observation
 import SwiftUI
 
+/// Tracks which player controller owns a shared library window's takeover
+/// state, and the original shell window behavior that survives replacement
+/// until the final player closes. Window state is main-actor isolated.
+@MainActor
+private enum MacPlayerWindowOwnership {
+    struct Record {
+        weak var window: NSWindow?
+        weak var owner: MacPlayerWindowController?
+        var generation: UInt64
+        let baselineCollectionBehavior: NSWindow.CollectionBehavior
+        weak var baselineResponder: NSResponder?
+    }
+
+    private static var records: [ObjectIdentifier: Record] = [:]
+    private static var nextGeneration: UInt64 = 0
+
+    static func claim(_ window: NSWindow, owner: MacPlayerWindowController) -> Record {
+        let key = ObjectIdentifier(window)
+        records = records.filter { $0.value.window != nil }
+        if var existing = records[key], existing.window === window {
+            if existing.owner === owner {
+                return existing
+            }
+            existing.owner?.supersedeForReplacement()
+            nextGeneration &+= 1
+            existing.generation = nextGeneration
+            existing.owner = owner
+            records[key] = existing
+            return existing
+        }
+        nextGeneration &+= 1
+        let record = Record(
+            window: window,
+            owner: owner,
+            generation: nextGeneration,
+            baselineCollectionBehavior: window.collectionBehavior,
+            baselineResponder: window.firstResponder
+        )
+        records[key] = record
+        return record
+    }
+
+    static func record(for window: NSWindow, generation: UInt64) -> Record? {
+        guard let record = records[ObjectIdentifier(window)],
+              record.window === window,
+              record.generation == generation
+        else { return nil }
+        return record
+    }
+
+    static func isCurrentOwner(
+        _ owner: MacPlayerWindowController,
+        window: NSWindow,
+        generation: UInt64
+    ) -> Bool {
+        record(for: window, generation: generation)?.owner === owner
+    }
+
+    static func updateBaselineResponder(
+        _ responder: NSResponder?,
+        window: NSWindow,
+        generation: UInt64
+    ) {
+        let key = ObjectIdentifier(window)
+        guard var record = records[key],
+              record.window === window,
+              record.generation == generation,
+              record.owner != nil
+        else { return }
+        record.baselineResponder = responder
+        records[key] = record
+    }
+
+    static func release(window: NSWindow, generation: UInt64) {
+        let key = ObjectIdentifier(window)
+        guard let record = records[key], record.generation == generation else { return }
+        records.removeValue(forKey: key)
+    }
+
+    static func isSuperseded(generation: UInt64, window: NSWindow) -> Bool {
+        guard let record = records[ObjectIdentifier(window)], record.window === window else {
+            return false
+        }
+        return record.generation != generation
+    }
+}
+
 /// Owns the native window integration for one open player presentation:
 /// focus capture and restore, hidden shell chrome, native full-screen state,
 /// keyboard shortcuts and window-close cleanup. The surface itself never
@@ -13,6 +100,8 @@ final class MacPlayerWindowController {
     private(set) var isFullScreen = false
     private(set) var fullScreenAvailable = true
     @ObservationIgnored private(set) weak var window: NSWindow?
+    @ObservationIgnored private var ownershipGeneration: UInt64 = 0
+    @ObservationIgnored private var isSuperseded = false
     @ObservationIgnored private var isSuspended = false
     @ObservationIgnored private weak var previousResponder: NSResponder?
     @ObservationIgnored private weak var focusView: NSView?
@@ -37,17 +126,17 @@ final class MacPlayerWindowController {
     /// Captures the current key window and focused responder before the shell
     /// is disabled for the player overlay.
     func captureFromKeyWindow() {
-        guard !finished, !isSuspended, let window = NSApp.keyWindow else { return }
+        guard !finished, !isSuperseded, !isSuspended, let window = NSApp.keyWindow else { return }
         adopt(window)
     }
 
     /// Attaches the hosting window when the player view appears (including
     /// offscreen hosts that are not the key window). Repeated calls for the
     /// same window keep the existing observer and responder capture. The
-    /// optional focus view becomes first responder so keyboard input never
-    /// lands in the hidden shell.
+    /// optional focus view becomes first responder once so keyboard input
+    /// never lands in the hidden shell without stealing later control focus.
     func attach(window: NSWindow?, focusView: NSView? = nil) {
-        guard !finished, !isSuspended, let window else { return }
+        guard !finished, !isSuperseded, !isSuspended, let window else { return }
         adopt(window)
         if let focusView {
             self.focusView = focusView
@@ -61,7 +150,7 @@ final class MacPlayerWindowController {
     /// window-close observer and close handler stay installed so closing the
     /// library window still tears down a minimized session.
     func suspendFullPresentation() {
-        guard !finished, !isSuspended else { return }
+        guard !finished, !isSuperseded, !isSuspended else { return }
         isSuspended = true
         removeKeyMonitor()
         focusView = nil
@@ -93,7 +182,7 @@ final class MacPlayerWindowController {
     /// player overlay. Captures the shell's current focus as the new restore
     /// target and reapplies the player window chrome.
     func resumeFullPresentation() {
-        guard !finished, isSuspended else { return }
+        guard !finished, !isSuperseded, isSuspended else { return }
         isSuspended = false
         if awaitingFullScreenExit {
             awaitingFullScreenExit = false
@@ -104,6 +193,7 @@ final class MacPlayerWindowController {
         }
         if let window {
             previousResponder = window.firstResponder
+            updateBaselineResponder(window)
             configureFullTakeover(window, capturesFullScreenOrigin: false)
         } else {
             captureFromKeyWindow()
@@ -111,13 +201,18 @@ final class MacPlayerWindowController {
     }
 
     private func adopt(_ window: NSWindow) {
-        guard !finished else { return }
+        guard !finished, !isSuperseded else { return }
         if window !== self.window {
-            if self.window != nil {
+            if let oldWindow = self.window {
                 restoreChromeIfNeeded()
                 restoreCollectionBehaviorIfNeeded()
                 detachWindowObservers()
+                releaseOwnership(for: oldWindow)
             }
+            previousResponder = nil
+            previousCollectionBehavior = nil
+            let record = MacPlayerWindowOwnership.claim(window, owner: self)
+            ownershipGeneration = record.generation
             self.window = window
             observeWindow(window)
             configureFullTakeover(window, capturesFullScreenOrigin: true)
@@ -125,9 +220,14 @@ final class MacPlayerWindowController {
     }
 
     private func configureFullTakeover(_ window: NSWindow, capturesFullScreenOrigin: Bool) {
+        let baseline = MacPlayerWindowOwnership.record(
+            for: window,
+            generation: ownershipGeneration
+        )
         if previousResponder == nil {
-            previousResponder = window.firstResponder
+            previousResponder = baseline?.baselineResponder ?? window.firstResponder
         }
+        updateBaselineResponder(window)
         focusClaimed = false
         if capturesFullScreenOrigin {
             wasFullScreen = window.styleMask.contains(.fullScreen)
@@ -136,9 +236,11 @@ final class MacPlayerWindowController {
         captureChromeIfNeeded(window)
         applyChrome(window)
         if previousCollectionBehavior == nil {
-            previousCollectionBehavior = window.collectionBehavior
+            previousCollectionBehavior = baseline?.baselineCollectionBehavior
+                ?? window.collectionBehavior
         }
         let disallowsFullScreen = window.collectionBehavior.contains(.fullScreenNone)
+            || (baseline?.baselineCollectionBehavior.contains(.fullScreenNone) ?? false)
         fullScreenAvailable = !disallowsFullScreen
         if !disallowsFullScreen,
            !window.collectionBehavior.contains(.fullScreenPrimary),
@@ -147,11 +249,53 @@ final class MacPlayerWindowController {
         }
     }
 
+    private func updateBaselineResponder(_ window: NSWindow) {
+        guard ownershipGeneration != 0 else { return }
+        MacPlayerWindowOwnership.updateBaselineResponder(
+            previousResponder,
+            window: window,
+            generation: ownershipGeneration
+        )
+    }
+
+    private func releaseOwnership(for window: NSWindow) {
+        guard ownershipGeneration != 0 else { return }
+        MacPlayerWindowOwnership.release(
+            window: window,
+            generation: ownershipGeneration
+        )
+        ownershipGeneration = 0
+    }
+
+    /// Relinquishes this window without mutating it when a successor player
+    /// adopts the window before an asynchronous full-screen exit finishes.
+    fileprivate func supersedeForReplacement() {
+        guard !isSuperseded else { return }
+        focusRestoreFallback?.cancel()
+        focusRestoreFallback = nil
+        awaitingFullScreenExit = false
+        pendingFocusRestore = nil
+        removeKeyMonitor()
+        onWindowClose = nil
+        focusView = nil
+        focusClaimed = false
+        detachWindowObservers()
+        restoreChromeIfNeeded()
+        isSuperseded = true
+        finished = true
+        previousResponder = nil
+        previousCollectionBehavior = nil
+        ownershipGeneration = 0
+        window = nil
+    }
+
     func setWindowCloseHandler(_ handler: @escaping @MainActor () -> Void) {
+        guard !finished, !isSuperseded else { return }
         onWindowClose = handler
     }
 
     func installKeyMonitor(_ handler: @escaping @MainActor (MacPlayerShortcut) -> Void) {
+        guard !finished, !isSuperseded else { return }
         removeKeyMonitor()
         keyHandler = handler
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
@@ -163,7 +307,9 @@ final class MacPlayerWindowController {
     /// Toggles the hosting window through AppKit's native full-screen
     /// transition. Playback and presentation identity stay untouched.
     func toggleFullScreen() {
-        guard let window, !finished, !isSuspended, fullScreenAvailable else { return }
+        guard let window, !finished, !isSuperseded, !isSuspended, fullScreenAvailable else {
+            return
+        }
         window.toggleFullScreen(nil)
     }
 
@@ -171,7 +317,7 @@ final class MacPlayerWindowController {
     /// Returns true when this controller consumed it for the full-screen exit.
     @discardableResult
     func exitFullScreenForEscape() -> Bool {
-        guard !finished, !isSuspended, let window,
+        guard !finished, !isSuperseded, !isSuspended, let window,
               isFullScreen || window.styleMask.contains(.fullScreen),
               fullScreenAvailable
         else { return false }
@@ -183,7 +329,7 @@ final class MacPlayerWindowController {
     /// entered it, restores the shell window chrome and returns focus to the
     /// previously focused responder.
     func finish(restoreWindow: Bool = true) {
-        guard !finished else { return }
+        guard !finished, !isSuperseded else { return }
         finished = true
         removeKeyMonitor()
         detachCloseObserver()
@@ -221,6 +367,7 @@ final class MacPlayerWindowController {
         if let responder {
             restoreFocus(responder, in: window)
         }
+        releaseOwnership(for: window)
     }
 
     private func finishWithoutRestoration() {
@@ -230,6 +377,9 @@ final class MacPlayerWindowController {
         pendingFocusRestore = nil
         detachFullScreenObservers()
         restoreCollectionBehaviorIfNeeded()
+        if let window {
+            releaseOwnership(for: window)
+        }
     }
 
     private func captureChromeIfNeeded(_ window: NSWindow) {
@@ -293,7 +443,7 @@ final class MacPlayerWindowController {
     }
 
     private func claimFocusIfNeeded(in window: NSWindow) {
-        guard !finished, !isSuspended, !focusClaimed,
+        guard !finished, !isSuperseded, !isSuspended, !focusClaimed,
               let focusView, focusView.window === window
         else { return }
         if window.firstResponder !== focusView {
@@ -305,7 +455,12 @@ final class MacPlayerWindowController {
     }
 
     private func windowFullScreenChanged(_ name: Notification.Name) {
-        guard window != nil else { return }
+        guard !isSuperseded, let window else { return }
+        guard MacPlayerWindowOwnership.isCurrentOwner(
+            self,
+            window: window,
+            generation: ownershipGeneration
+        ) else { return }
         if name == NSWindow.didEnterFullScreenNotification {
             isFullScreen = true
         } else if name == NSWindow.didExitFullScreenNotification {
@@ -319,46 +474,77 @@ final class MacPlayerWindowController {
     private func scheduleFocusRestoreFallback() {
         focusRestoreFallback?.cancel()
         // Keep the controller alive until the asynchronous full-screen exit
-        // lands or the fallback completes; the presentation is already gone.
+        // lands or the fallback completes; a successor cancels this task.
         focusRestoreFallback = Task { @MainActor [self] in
             do {
                 try await Task.sleep(for: .seconds(2))
             } catch {
                 return
             }
-            guard awaitingFullScreenExit else { return }
+            guard !isSuperseded, awaitingFullScreenExit else { return }
             completeFullScreenExit()
         }
     }
 
     private func completeFullScreenExit() {
-        guard awaitingFullScreenExit else { return }
+        guard !isSuperseded, awaitingFullScreenExit else { return }
         awaitingFullScreenExit = false
         focusRestoreFallback?.cancel()
         focusRestoreFallback = nil
         detachFullScreenObservers()
+        guard let window,
+              MacPlayerWindowOwnership.isCurrentOwner(
+                  self,
+                  window: window,
+                  generation: ownershipGeneration
+              )
+        else {
+            pendingFocusRestore = nil
+            return
+        }
         restoreCollectionBehaviorIfNeeded()
-        guard let pending = pendingFocusRestore else { return }
+        guard let pending = pendingFocusRestore else {
+            releaseOwnership(for: window)
+            return
+        }
         pendingFocusRestore = nil
         restoreFocus(pending.responder, in: pending.window)
+        releaseOwnership(for: window)
     }
 
     private func restoreFocus(_ responder: NSResponder, in window: NSWindow) {
+        guard !isSuperseded else { return }
         guard window.firstResponder !== responder else { return }
         window.makeFirstResponder(responder)
         if window.firstResponder !== responder {
-            Task { @MainActor in
-                guard window.firstResponder !== responder else { return }
+            let generation = ownershipGeneration
+            Task { @MainActor [weak window] in
+                guard let window, window.firstResponder !== responder else { return }
+                guard !MacPlayerWindowOwnership.isSuperseded(
+                    generation: generation,
+                    window: window
+                ) else { return }
                 window.makeFirstResponder(responder)
             }
         }
     }
 
+    /// Transport shortcuts belong to the player surface only. Focused native
+    /// controls, sliders and SwiftUI focus bridges keep Space and arrows.
+    private func playerOwnsKeyboardFocus(in window: NSWindow) -> Bool {
+        guard let responder = window.firstResponder else { return true }
+        if let focusView {
+            return responder === focusView
+        }
+        return responder === window
+    }
+
     func handleKeyEvent(_ event: NSEvent) -> NSEvent? {
-        guard !finished, !isSuspended,
+        guard !finished, !isSuperseded, !isSuspended,
               let window,
               event.window === window,
-              window.attachedSheet == nil
+              window.attachedSheet == nil,
+              playerOwnsKeyboardFocus(in: window)
         else { return event }
         if window.firstResponder is NSTextView || window.firstResponder is NSTextField {
             return event
@@ -385,7 +571,7 @@ final class MacPlayerWindowController {
     }
 
     private func windowWillClose() {
-        guard !finished else { return }
+        guard !finished, !isSuperseded else { return }
         finished = true
         focusRestoreFallback?.cancel()
         focusRestoreFallback = nil
@@ -398,6 +584,9 @@ final class MacPlayerWindowController {
         previousResponder = nil
         focusView = nil
         chromeCaptured = false
+        if let window {
+            releaseOwnership(for: window)
+        }
         window = nil
         handler?()
     }
@@ -455,17 +644,17 @@ struct MacPlayerWindowBridge: NSViewRepresentable {
 
     func updateNSView(_ nsView: BridgeView, context: Context) {
         nsView.controller = controller
-        controller.attach(window: nsView.window)
-        nsView.claimPlayerFocus()
+        controller.attach(window: nsView.window, focusView: nsView)
     }
 
     final class BridgeView: NSView {
         weak var controller: MacPlayerWindowController? {
             didSet {
-                controller?.attach(window: window)
-                claimPlayerFocus()
+                controller?.attach(window: window, focusView: self)
             }
         }
+
+        override var acceptsFirstResponder: Bool { true }
 
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
         override var focusRingType: NSFocusRingType {
@@ -475,13 +664,7 @@ struct MacPlayerWindowBridge: NSViewRepresentable {
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            controller?.attach(window: window)
-            claimPlayerFocus()
-        }
-
-        func claimPlayerFocus() {
-            guard let window else { return }
-            _ = window.makeFirstResponder(nil)
+            controller?.attach(window: window, focusView: self)
         }
     }
 }
