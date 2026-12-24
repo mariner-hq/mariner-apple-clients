@@ -14,6 +14,7 @@ extension PlayerModel {
     /// Re-read the current layer on the main actor, never a queued value
     /// from a replaced item or a previous full-screen presentation.
     func observeDisplay(_ layer: AVPlayerLayer) {
+        guard !engine.isTornDown else { return }
         startup.observe(
             layer,
             generation: engine.presentationGeneration,

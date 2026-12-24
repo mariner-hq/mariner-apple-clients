@@ -81,6 +81,7 @@ struct MacPlayerView: View {
 
     private func configureWindowController() {
         windowController.installKeyMonitor { [model, pictureInPicture, windowController, chrome, onClose] action in
+            guard action.isAvailable(in: model.presentationPhase) else { return }
             switch action {
             case .togglePlayback:
                 chrome.noteInteraction()
@@ -105,7 +106,7 @@ struct MacPlayerView: View {
                 chrome.noteInteraction()
                 pictureInPicture.toggle()
             case .skipMarker:
-                guard model.phase == .ready, !model.isBuffering, !model.authExpired,
+                guard !model.isBuffering, !model.authExpired,
                       let marker = model.activeSkipMarker else { return }
                 chrome.noteInteraction()
                 Task { await model.skipMarker(marker) }
@@ -314,7 +315,7 @@ struct MacPlayerView: View {
     }
 
     private var initialLoadingOverlay: some View {
-        MacPlayerLoadingMark(phase: .preparing)
+        MacPlayerLoadingMark(phase: model.loadingPhase)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(MarinerPalette.mediaControlBacking)
             .overlay(alignment: .topLeading) {

@@ -301,6 +301,7 @@ private func macMiniPreloadedModel(
     }
     if playing {
         await model.engine.handle(.timeControl(.playing))
+        model.startup.update(playing: model.isPlaying, buffering: model.isBuffering, outputReady: true)
     }
     return (player, model)
 }
@@ -1775,6 +1776,58 @@ struct MacMiniPlayerTests {
 
     // MARK: Hosted mini-player
 
+    @Test("Minimizing while the decoder is playing still waits for first output")
+    func minimizedBeforeOutput() async throws {
+        let player = MacPlayerFakePlayer()
+        let model = MacPlayerModel(player: player)
+        let session = MacPlayerSession(
+            request: .online(macMiniItem),
+            windowController: MacPlayerWindowController(),
+            model: model,
+            pictureInPicture: MacPictureInPictureController(isSupported: false)
+        )
+        defer { session.finish() }
+        await model.loadOffline(item: macMiniItem, localURL: URL(fileURLWithPath: "/dev/null"))
+        await model.engine.handle(.itemStatus(.readyToPlay, message: nil))
+        await model.engine.handle(.timeControl(.playing))
+        #expect(model.phase == .ready)
+        #expect(model.presentationPhase == .loading)
+        try #require(session.minimize())
+        let host = MacPartyHost(
+            root: macMiniHostedView(
+                playback: session, locale: .en, easyReading: false,
+                typeSize: .large, width: 760, height: 150
+            ),
+            size: CGSize(width: 760, height: 150)
+        )
+        defer { host.tearDown() }
+        let strings = AppStrings.english
+        try await macMiniWaitForAX(host, "startup actions") { snapshot in
+            snapshot.contains(strings.player.expandPlayer) && snapshot.contains(strings.player.closePlayer)
+        }
+        #expect(host.isEnabled(label: strings.common.pause) != true)
+        #expect(host.isEnabled(label: strings.common.play) != true)
+        #expect(host.isEnabled(label: strings.player.goForward10) == false)
+        #expect(host.accessibilitySnapshot().contains(strings.player.starting))
+        model.togglePlayback()
+        await model.engine.handle(.timeControl(.paused))
+        try await macMiniWaitForAX(host, "intentional pause") { _ in
+            host.isEnabled(label: strings.common.play) == true
+        }
+        try #require(host.press(label: strings.common.play))
+        try await macMiniWaitForAX(host, "resuming before output") { snapshot in
+            snapshot.contains(strings.player.starting)
+        }
+        await model.engine.handle(.timeControl(.playing))
+        model.startup.update(playing: model.isPlaying, buffering: model.isBuffering, outputReady: true)
+        try await macMiniWaitForAX(host, "mini-player output") { _ in
+            host.isEnabled(label: strings.common.pause) == true
+                && host.isEnabled(label: strings.player.goForward10) == true
+        }
+        try #require(session.expand())
+        #expect(model.presentationPhase == .ready)
+    }
+
     @Test("mini-player exposes title, context, times, one progress bar, 44pt controls and transport actions")
     func hostedMiniPlayerControls() async throws {
         let prepared = await macMiniPreloadedModel()
@@ -2293,6 +2346,7 @@ struct MacMiniPlayerTests {
         }
         await built.model.engine.handle(.itemStatus(.readyToPlay, message: nil))
         await built.model.engine.handle(.timeControl(.playing))
+        built.model.startup.update(playing: built.model.isPlaying, buffering: built.model.isBuffering, outputReady: true)
         await built.model.engine.handle(.timeMoved(30))
         try await macMiniWaitForAX(host, "direct full player visible") { snapshot in
             snapshot.contains("The Long Voyage")
@@ -2467,6 +2521,7 @@ struct MacMiniPlayerTests {
         }
         await built.model.engine.handle(.itemStatus(.readyToPlay, message: nil))
         await built.model.engine.handle(.timeControl(.playing))
+        built.model.startup.update(playing: built.model.isPlaying, buffering: built.model.isBuffering, outputReady: true)
         await built.model.engine.handle(.timeMoved(30))
         try await macMiniWaitForAX(host, "HLS full player visible") { snapshot in
             snapshot.contains("The Long Voyage")
@@ -2620,6 +2675,7 @@ struct MacMiniPlayerTests {
         }
         await built.model.engine.handle(.itemStatus(.readyToPlay, message: nil))
         await built.model.engine.handle(.timeControl(.playing))
+        built.model.startup.update(playing: built.model.isPlaying, buffering: built.model.isBuffering, outputReady: true)
         await built.model.engine.handle(.timeMoved(30))
         try await macMiniWaitForAX(host, "HLS sign-out full player ready") { snapshot in
             snapshot.contains(strings.player.minimizePlayer)
@@ -2728,6 +2784,7 @@ struct MacMiniPlayerTests {
         }
         await built.model.engine.handle(.itemStatus(.readyToPlay, message: nil))
         await built.model.engine.handle(.timeControl(.playing))
+        built.model.startup.update(playing: built.model.isPlaying, buffering: built.model.isBuffering, outputReady: true)
         await built.model.engine.handle(.timeMoved(40))
         try await macMiniWaitForAX(host, "offline full player visible") { snapshot in
             snapshot.contains("Offline Film")
@@ -3049,6 +3106,7 @@ struct MacMiniPlayerTests {
         }
         await model.engine.handle(.itemStatus(.readyToPlay, message: nil))
         await model.engine.handle(.timeControl(.playing))
+        model.startup.update(playing: model.isPlaying, buffering: model.isBuffering, outputReady: true)
         await model.engine.handle(.timeMoved(30))
         model.nextUp = MediaItem(
             id: "e2",

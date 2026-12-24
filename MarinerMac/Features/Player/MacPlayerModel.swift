@@ -525,6 +525,7 @@ final class MacPlayerModel {
     }
 
     func showOfflineUnavailable() {
+        startup.detach()
         loadGeneration += 1
         usedOnlineService = false
         clearOffer()
@@ -581,8 +582,8 @@ final class MacPlayerModel {
     /// identity change and window dismissal.
     @discardableResult
     func tearDown() -> Task<Void, Never>? {
-        guard !engine.isTornDown else { return nil }
         startup.detach()
+        guard !engine.isTornDown else { return nil }
         loadGeneration += 1
         clearOffer()
         cancelExtras()

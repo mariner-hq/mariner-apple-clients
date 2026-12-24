@@ -112,6 +112,7 @@ targets:
     sources:
       - path: MarinerMacTests
       - path: MarinerTests/SessionWarningBannerTests.swift
+      - path: MarinerTests/StartupVideoTests.swift
     dependencies:
       - target: MarinerMac
       - package: MarinerKit

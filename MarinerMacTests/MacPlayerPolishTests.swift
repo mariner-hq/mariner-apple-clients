@@ -230,6 +230,13 @@ struct MacPlayerPolishTests {
         defer { model.tearDown() }
         #expect(model.phase == .ready)
         #expect(model.presentationPhase == .loading)
+        let transport: [MacPlayerShortcut] = [
+            .togglePlayback, .seekBackward(seconds: 10), .seekForward(seconds: 10),
+            .skipMarker, .togglePictureInPicture,
+        ]
+        #expect(transport.allSatisfy { !$0.isAvailable(in: model.presentationPhase) })
+        #expect(MacPlayerShortcut.close.isAvailable(in: model.presentationPhase))
+        #expect(model.loadingPhase == .starting)
         await model.engine.handle(.timeControl(.waitingToPlay))
         #expect(model.presentationPhase == .loading)
         await model.engine.handle(.timeControl(.playing))
@@ -237,11 +244,13 @@ struct MacPlayerPolishTests {
         model.togglePlayback()
         await model.engine.handle(.timeControl(.paused))
         #expect(model.presentationPhase == .ready)
+        #expect(MacPlayerShortcut.togglePlayback.isAvailable(in: model.presentationPhase))
         model.togglePlayback()
         #expect(model.presentationPhase == .loading)
         await model.engine.handle(.timeControl(.playing))
         model.startup.update(playing: model.isPlaying, buffering: model.isBuffering, outputReady: true)
         #expect(model.presentationPhase == .ready)
+        #expect(transport.allSatisfy { $0.isAvailable(in: model.presentationPhase) })
         await model.engine.handle(.timeControl(.waitingToPlay))
         #expect(model.isBuffering)
         #expect(model.presentationPhase == .ready)
@@ -251,13 +260,16 @@ struct MacPlayerPolishTests {
     func loadingMarkHosted() async throws {
         for (locale, phase) in [
             (AppLocale.en, MacPlayerLoadingPhase.preparing),
+            (AppLocale.en, .starting),
             (AppLocale.en, .buffering),
             (.ar, .preparing),
+            (.ar, .starting),
             (.ar, .buffering),
         ] {
             let strings = AppStrings.forLocale(locale)
             let expected: String = switch phase {
-            case .preparing, .starting: strings.player.preparingAccessibility
+            case .preparing: strings.player.preparingAccessibility
+            case .starting: strings.player.starting
             case .buffering: strings.player.bufferingAccessibility
             }
             let host = MacPartyHost(

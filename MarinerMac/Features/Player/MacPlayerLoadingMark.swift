@@ -5,6 +5,14 @@ enum MacPlayerLoadingPhase: Equatable, Sendable {
     case preparing
     case starting
     case buffering
+
+    func accessibilityLabel(_ strings: AppStrings) -> String {
+        switch self {
+        case .preparing: strings.player.preparingAccessibility
+        case .starting: strings.player.starting
+        case .buffering: strings.player.bufferingAccessibility
+        }
+    }
 }
 
 struct MacPlayerLoadingMark: View {
@@ -20,9 +28,7 @@ struct MacPlayerLoadingMark: View {
         }
         PlayerLoadingView(
             label: label,
-            accessibilityLabel: phase == .buffering
-                ? strings.player.bufferingAccessibility
-                : strings.player.preparingAccessibility,
+            accessibilityLabel: phase.accessibilityLabel(strings),
             compact: compact
         )
     }

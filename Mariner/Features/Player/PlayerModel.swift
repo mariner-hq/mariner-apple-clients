@@ -507,6 +507,7 @@ final class PlayerModel {
     }
 
     private func showOfflineUnavailable() {
+        startup.detach()
         loadGeneration += 1
         clearOffer()
         cancelExtras()
@@ -528,7 +529,6 @@ final class PlayerModel {
         nextUp = nil
         resumePromptPosition = nil
         didFinish = false
-        startup.reset()
         pendingStartPlan = nil
         pendingStartClient = nil
         pendingStartDuration = 0

@@ -2207,7 +2207,7 @@ struct MacPartyLiveModelTests {
         }
         try await host.settle()
         let snapshot = host.accessibilitySnapshot()
-        #expect(snapshot.contains(strings.player.preparingAccessibility))
+        #expect(snapshot.contains(strings.player.starting))
         #expect(snapshot.contains(strings.common.close))
         #expect(!snapshot.contains(strings.player.mute))
         #expect(!snapshot.contains(strings.player.volume))

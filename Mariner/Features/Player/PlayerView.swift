@@ -260,18 +260,21 @@ struct PlayerView: View {
         .accessibilityElement(children: .combine)
     }
 
-    private func handleKey(_ press: KeyPress) -> KeyPress.Result {
-        let context = PlayerKeyboardMap.Context(
-            isReady: model.phase == .ready,
+    var keyboardContext: PlayerKeyboardMap.Context {
+        PlayerKeyboardMap.Context(
+            isReady: model.presentationPhase == .ready,
             hasModalPresentation: showsSettings || showsVolumePopover,
             hasActiveSkipMarker: model.activeSkipMarker != nil,
             isPictureInPictureSupported: pip.isSupported
         )
+    }
+
+    private func handleKey(_ press: KeyPress) -> KeyPress.Result {
         guard let shortcut = PlayerKeyboardMap.guardedShortcut(
             for: press.key,
             characters: press.characters,
             modifiers: press.modifiers,
-            context: context
+            context: keyboardContext
         ) else { return .ignored }
         switch shortcut {
         case .togglePlayback:

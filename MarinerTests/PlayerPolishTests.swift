@@ -485,6 +485,14 @@ struct HostedPlayerPolishRenderingTests {
                 let snapshot = try host.snapshot()
                 #expect(snapshot.hasVisibleContent)
                 #expect(model.presentationPhase == phase, "\(stage): first frame still pending")
+                var context = view.keyboardContext
+                context.hasActiveSkipMarker = true
+                context.isPictureInPictureSupported = true
+                for key in [KeyEquivalent.leftArrow, .rightArrow, .space, "s", "p"] {
+                    #expect(PlayerKeyboardMap.guardedShortcut(
+                        for: key, characters: String(key.character), modifiers: [], context: context
+                    ) == nil, "\(stage): early shortcut \(key)")
+                }
                 #expect(host.sliderCount() == 0, "\(stage): premature transport controls")
                 Attachment.record(snapshot.pngData, named: "startup-\(locale.rawValue)-\(stage).png")
             }

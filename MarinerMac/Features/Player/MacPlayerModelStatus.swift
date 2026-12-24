@@ -6,8 +6,12 @@ extension MacPlayerModel {
         phase == .ready && startup.awaitsOutput(for: engine) ? .loading : phase
     }
 
+    var loadingPhase: MacPlayerLoadingPhase {
+        plan != nil || engine.hasPlayerItem ? .starting : .preparing
+    }
+
     func observeDisplay(_ layer: AVPlayerLayer) {
-        guard let avPlayer else { return }
+        guard !engine.isTornDown, let avPlayer else { return }
         startup.observe(layer, generation: engine.presentationGeneration, on: avPlayer) { [weak self] in
             self?.checkPlaybackOutput()
         }

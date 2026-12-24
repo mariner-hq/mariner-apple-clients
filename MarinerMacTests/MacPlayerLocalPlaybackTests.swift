@@ -1573,6 +1573,65 @@ struct MacPlayerSystemAndInputTests {
 @Suite("Mac player real local AVPlayer", .serialized, .timeLimit(.minutes(2)))
 @MainActor
 struct MacPlayerLocalPlaybackTests {
+    @Test("Real video waits for a new display layer across replacement and unavailable teardown")
+    func firstFrameReplacement() async throws {
+        let urls = try await StartupVideoFixture.writePair()
+        defer { urls.forEach { try? FileManager.default.removeItem(at: $0) } }
+        let model = MacPlayerModel()
+        defer { model.tearDown() }
+        let player = try #require(model.avPlayer)
+        func hostSurface() -> MacPartyHost<MacPlayerSurfaceView> {
+            MacPartyHost(
+                root: MacPlayerSurfaceView(player: player, pictureInPicture: nil) { layer in
+                    model.observeDisplay(layer)
+                },
+                size: CGSize(width: 320, height: 180)
+            )
+        }
+        let first = hostSurface()
+        await model.loadOffline(
+            item: MediaItem(id: "first", libraryId: "downloads", title: "First", favorited: false),
+            localURL: urls[0]
+        )
+        try await macPlayerWait("initial video output", timeout: .seconds(10)) {
+            model.startup.hasOutput && model.presentationPhase == .ready
+        }
+        let previous = try #require(player.currentItem)
+        first.tearDown()
+        await model.loadOffline(
+            item: MediaItem(id: "second", libraryId: "downloads", title: "Second", favorited: false),
+            localURL: urls[1]
+        )
+        #expect(player.currentItem !== previous)
+        #expect(!model.startup.hasOutput)
+        #expect(model.presentationPhase == .loading)
+        let session = MacPlayerSession(
+            request: .online(try #require(model.item)),
+            windowController: MacPlayerWindowController(),
+            model: model,
+            pictureInPicture: MacPictureInPictureController(isSupported: false)
+        )
+        defer { session.finish() }
+        try #require(session.minimize())
+        let second = MacPartyHost(
+            root: MacMiniPlayerView(playback: session, onExpand: {}, onClose: {}),
+            size: CGSize(width: 760, height: 150)
+        )
+        defer { second.tearDown() }
+        try await macPlayerWait("replacement video output", timeout: .seconds(10)) {
+            model.startup.hasOutput && model.presentationPhase == .ready
+        }
+        try #require(session.expand())
+        let expanded = hostSurface()
+        defer { expanded.tearDown() }
+        #expect(model.presentationPhase == .ready)
+        model.showOfflineUnavailable()
+        #expect(!model.startup.hasOutput)
+        #expect(model.presentationPhase == .unavailable(AppLanguage.strings.player.offlineCopyUnavailable))
+        model.tearDown()
+        #expect(!model.startup.hasOutput)
+    }
+
     private func writeSilence(to url: URL, seconds: Double = 4) throws {
         let sampleRate = 16_000.0
         let format = try #require(AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 1))

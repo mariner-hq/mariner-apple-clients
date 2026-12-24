@@ -12,6 +12,14 @@ enum MacPlayerShortcut: Equatable, Sendable {
     case skipMarker
     case toggleFullScreen
     case close
+
+    func isAvailable(in phase: MacPlayerModel.Phase) -> Bool {
+        switch self {
+        case .close, .toggleFullScreen: true
+        case .togglePlayback, .seekBackward, .seekForward, .volumeUp, .volumeDown,
+             .toggleMute, .togglePictureInPicture, .skipMarker: phase == .ready
+        }
+    }
 }
 
 /// Pure macOS key mapping for player shortcuts. Modified keys other than Shift

@@ -56,7 +56,7 @@ struct MacMiniPlayerView: View {
         if let title = playback.displayTitle {
             return title
         }
-        switch model.phase {
+        switch model.presentationPhase {
         case .failed, .unavailable:
             return strings.player.couldNotPlay
         default:
@@ -65,7 +65,7 @@ struct MacMiniPlayerView: View {
     }
 
     private var contextText: String? {
-        switch model.phase {
+        switch model.presentationPhase {
         case let .failed(message), let .unavailable(message):
             return message
         default:
@@ -74,8 +74,7 @@ struct MacMiniPlayerView: View {
     }
 
     private var isReady: Bool {
-        if case .ready = model.phase { return true }
-        return false
+        model.presentationPhase == .ready
     }
 
     private var canSkip: Bool {
@@ -237,7 +236,7 @@ struct MacMiniPlayerView: View {
 
     @ViewBuilder
     private var playbackControl: some View {
-        switch model.phase {
+        switch model.presentationPhase {
         case .ready:
             let label = model.isPlaying ? strings.common.pause : strings.common.play
             Button {
@@ -256,7 +255,18 @@ struct MacMiniPlayerView: View {
                     .scaledToFit()
                     .frame(width: 22, height: 22)
             }
-            .accessibilityLabel(strings.player.preparingAccessibility)
+            .background {
+                // A video minimized before the first frame still needs a
+                // display layer to establish output. Never attach PiP here.
+                if let player = model.avPlayer, model.resumePromptPosition == nil {
+                    MacPlayerSurfaceView(player: player, pictureInPicture: nil) { layer in
+                        model.observeDisplay(layer)
+                    }
+                    .clipShape(Circle())
+                    .accessibilityHidden(true)
+                }
+            }
+            .accessibilityLabel(model.loadingPhase.accessibilityLabel(strings))
         case .failed, .unavailable:
             statusSlot {
                 Image(systemName: "exclamationmark.triangle.fill")
