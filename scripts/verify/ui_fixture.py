@@ -5,6 +5,7 @@ import io
 import json
 import math
 import os
+import plistlib
 import queue
 import re
 import secrets
@@ -3234,7 +3235,7 @@ def _ps_owned_group_members(pgid):
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
             text=True,
-            timeout=2.0,
+            timeout=5.0,
             check=False,
         )
     except (OSError, subprocess.SubprocessError) as error:
@@ -3539,6 +3540,102 @@ def require_owned_simulator(udid, owned_udid):
     return udid
 
 
+SIMCTL_UDID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+
+
+def parse_simctl_devices(output):
+    """Strictly parse simctl list devices JSON and return every device entry."""
+    if not isinstance(output, str):
+        raise RuntimeError("simctl list devices output must be text")
+    try:
+        payload = json.loads(output)
+    except (TypeError, ValueError) as error:
+        raise RuntimeError(f"simctl list devices returned invalid JSON: {error}") from error
+    if not isinstance(payload, dict):
+        raise RuntimeError("simctl list devices output must be an object")
+    devices_by_runtime = payload.get("devices")
+    if not isinstance(devices_by_runtime, dict):
+        raise RuntimeError("simctl list devices output is missing a devices object")
+    entries = []
+    seen = set()
+    for runtime_id, runtime_devices in devices_by_runtime.items():
+        if not isinstance(runtime_id, str) or not runtime_id.strip():
+            raise RuntimeError("simctl list devices contains an invalid runtime key")
+        if not isinstance(runtime_devices, list):
+            raise RuntimeError(
+                f"simctl list devices runtime {runtime_id!r} is not an array"
+            )
+        for entry in runtime_devices:
+            if not isinstance(entry, dict):
+                raise RuntimeError(
+                    f"simctl list devices runtime {runtime_id!r} contains a non-object"
+                )
+            udid = entry.get("udid")
+            if not isinstance(udid, str) or not SIMCTL_UDID_PATTERN.fullmatch(udid):
+                raise RuntimeError(
+                    f"simctl list devices runtime {runtime_id!r} has an invalid UDID"
+                )
+            if udid in seen:
+                raise RuntimeError(f"simctl list devices contains duplicate UDID {udid}")
+            seen.add(udid)
+            entries.append(entry)
+    return entries
+
+
+def parse_simctl_listapps(output, *, timeout=DEFAULT_SIMCTL_TIMEOUT):
+    """Parse simctl listapps structured output and return installed app map."""
+    if not isinstance(output, str):
+        raise RuntimeError("simctl listapps output must be text")
+    text_value = output.strip()
+    if not text_value:
+        raise RuntimeError("simctl listapps produced no output")
+    payload = None
+    try:
+        payload = json.loads(text_value)
+    except (TypeError, ValueError):
+        try:
+            payload = plistlib.loads(text_value.encode("utf-8"))
+        except Exception:
+            payload = None
+    if payload is None and text_value.startswith("{") and "=" in text_value:
+        try:
+            completed = subprocess.run(
+                ["plutil", "-convert", "json", "-o", "-", "--", "-"],
+                input=text_value,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                timeout=timeout,
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError) as error:
+            raise RuntimeError(
+                f"could not parse simctl listapps output: {error}"
+            ) from error
+        if completed.returncode != 0:
+            detail = (completed.stderr or "").strip()
+            raise RuntimeError(
+                "could not parse simctl listapps output"
+                + (f": {detail}" if detail else "")
+            )
+        try:
+            payload = json.loads(completed.stdout)
+        except (TypeError, ValueError) as error:
+            raise RuntimeError(
+                f"simctl listapps conversion returned invalid JSON: {error}"
+            ) from error
+    if not isinstance(payload, dict):
+        raise RuntimeError("simctl listapps output must be a structured object")
+    for bundle_id, info in payload.items():
+        if not isinstance(bundle_id, str) or not bundle_id.strip():
+            raise RuntimeError("simctl listapps contains an invalid bundle identifier")
+        if not isinstance(info, dict):
+            raise RuntimeError(
+                f"simctl listapps entry {bundle_id} is not a structured object"
+            )
+    return payload
+
+
 def delete_owned_simulator_report(udid, owned_udid, *, timeout=None):
     require_owned_simulator(udid, owned_udid)
     limit = DEFAULT_SIMCTL_TIMEOUT if timeout is None else float(timeout)
@@ -3584,16 +3681,10 @@ def delete_owned_simulator_report(udid, owned_udid, *, timeout=None):
             "error": "cleanup deadline exceeded before deletion verification",
         }
     try:
-        payload = json.loads(
+        devices = parse_simctl_devices(
             simctl("list", "devices", "-j", timeout=max(0.05, verify_timeout))
         )
-        devices = payload.get("devices", {})
-        present = any(
-            isinstance(device, dict) and device.get("udid") == udid
-            for entries in devices.values()
-            if isinstance(entries, list)
-            for device in entries
-        )
+        present = any(device.get("udid") == udid for device in devices)
     except Exception as error:
         return {
             "udid": udid,
@@ -3818,17 +3909,7 @@ def enumerate_journeys(base_command, environment, *, cancel_event=None,
         return journeys
 
 
-APP_ABSENCE_MARKERS = (
-    "no such file or directory",
-    "not installed",
-    "application is not installed",
-    "no such application",
-)
-
-
-def _simctl_app_absence_proven(output):
-    text = (output or "").lower()
-    return any(marker in text for marker in APP_ABSENCE_MARKERS)
+APP_BUNDLE_ID = "com.marinerhq.mariner"
 
 
 def reset_disposable_app_state(udid, owned_udid, *, cancel_event=None,
@@ -3845,22 +3926,18 @@ def reset_disposable_app_state(udid, owned_udid, *, cancel_event=None,
             raise RunCancelled("UI run cancelled during simulator reset")
 
     check_cancel()
-    devices = json.loads(
+    devices = parse_simctl_devices(
         simctl(
             "list",
             "devices",
             "-j",
+            timeout=simctl_timeout,
             cancel_event=cancel_event,
             process_registry=process_registry,
             terminate_grace=terminate_grace,
         )
-    ).get("devices", {})
-    if not any(
-        device.get("udid") == udid
-        for entries in devices.values()
-        if isinstance(entries, list)
-        for device in entries
-    ):
+    )
+    if not any(device.get("udid") == udid for device in devices):
         raise RuntimeError("Owned disposable simulator no longer exists")
 
     def run_reset_command(args, *, label, require_success):
@@ -3891,45 +3968,45 @@ def reset_disposable_app_state(udid, owned_udid, *, cancel_event=None,
             raise RuntimeError(message)
         return result
 
+    def installed_applications(label):
+        result = run_reset_command(
+            ["listapps", udid],
+            label=label,
+            require_success=True,
+        )
+        try:
+            return parse_simctl_listapps(result.output, timeout=simctl_timeout)
+        except RuntimeError as error:
+            raise RuntimeError(f"{label} failed: {error}") from error
+
     # Xcode can shut down a destination it booted for test-without-building.
-    # Both app-container lookup and Keychain reset require a running device.
+    # Both listapps and Keychain reset require a running device.
     run_reset_command(
         ["bootstatus", udid, "-b"],
         label="Simulator bootstatus",
         require_success=True,
     )
     run_reset_command(
-        ["terminate", udid, "com.marinerhq.mariner"],
+        ["terminate", udid, APP_BUNDLE_ID],
         label="Simulator app terminate",
         require_success=False,
     )
-    container = run_reset_command(
-        ["get_app_container", udid, "com.marinerhq.mariner", "app"],
-        label="Simulator app container lookup",
-        require_success=False,
+    installed = installed_applications(
+        "Simulator app listapps before reset"
     )
-    absence = container
-    if container.returncode == 0:
+    if APP_BUNDLE_ID in installed:
         run_reset_command(
-            ["uninstall", udid, "com.marinerhq.mariner"],
+            ["uninstall", udid, APP_BUNDLE_ID],
             label="Simulator app uninstall",
             require_success=True,
         )
-        absence = run_reset_command(
-            ["get_app_container", udid, "com.marinerhq.mariner", "app"],
-            label="Simulator app absence verification",
-            require_success=False,
+        installed = installed_applications(
+            "Simulator app listapps after uninstall"
         )
-    if absence.returncode == 0:
+    if APP_BUNDLE_ID in installed:
         raise RuntimeError(
-            "Simulator reset could not remove the installed app container"
+            "Simulator reset could not remove the installed app"
         )
-    if not _simctl_app_absence_proven(absence.output):
-        detail = (absence.output or "").strip()
-        message = "Simulator reset could not prove app absence"
-        if detail:
-            message += f": {detail}"
-        raise RuntimeError(message)
     run_reset_command(
         ["keychain", udid, "reset"],
         label="Simulator keychain reset",
@@ -4093,6 +4170,22 @@ def _append_missing_journey_records(lanes, partition_id, run_evidence_dir,
 
 def run(cancel_event=None):
     repository_root = Path.cwd().resolve()
+    receipt_path = parse_run_receipt_path(os.environ)
+    receipt_run_id = (
+        os.environ.get(RECEIPT_RUN_ID_ENV)
+        if receipt_path is not None
+        else None
+    )
+    if receipt_path is not None:
+        try:
+            write_run_receipt_atomic(
+                receipt_path, receipt_run_id, False, [], []
+            )
+        except OSError as error:
+            raise RuntimeError(
+                f"Unable to invalidate stale UI run receipt {receipt_path}: "
+                f"{error}"
+            ) from error
     ui_partition.clear_stale_canonical_partition_report(
         os.environ, root=repository_root
     )
@@ -4130,12 +4223,6 @@ def run(cancel_event=None):
     command_terminate_grace = min(
         TERMINATE_GRACE_SECONDS, max(0.05, cleanup_grace / 6.0)
     )
-    receipt_path = parse_run_receipt_path(os.environ)
-    receipt_run_id = (
-        os.environ.get(RECEIPT_RUN_ID_ENV)
-        if receipt_path is not None
-        else None
-    )
     registry_journeys = sorted(JOURNEY_ACCOUNTS)
     partition_config = ui_partition.parse_partition_config(
         os.environ, registry_journeys, root=repository_root
@@ -4172,6 +4259,8 @@ def run(cancel_event=None):
             "fixture_thread": None,
             "control_thread": None,
             "udid": None,
+            "simulator_generation": 0,
+            "retired_simulators": [],
             "environment": None,
             "output_stream": None,
             "records": [],
@@ -4193,6 +4282,8 @@ def run(cancel_event=None):
             "thread": None,
         })
     owned_simulators = []
+    owned_simulators_lock = threading.Lock()
+    reconciliation_unresolved = []
     active_children = ActiveChildren()
     stack = ExitStack()
     build_seconds = 0.0
@@ -4200,13 +4291,141 @@ def run(cancel_event=None):
     enumerated = set()
     full_union_verified = False
 
+    def register_owned_simulator(lane, udid):
+        with owned_simulators_lock:
+            if any(existing == udid for _, existing in owned_simulators):
+                raise RuntimeError(
+                    f"simctl produced duplicate simulator UDID: {udid}"
+                )
+            owned_simulators.append((lane, udid))
+
+    def unregister_owned_simulator(udid):
+        with owned_simulators_lock:
+            owned_simulators[:] = [
+                (lane, existing)
+                for lane, existing in owned_simulators
+                if existing != udid
+            ]
+
+    def owned_simulators_snapshot():
+        with owned_simulators_lock:
+            return list(owned_simulators)
+
+    def lane_environment_for(lane):
+        environment = dict(
+            os.environ,
+            TEST_RUNNER_MARINER_FIXTURE_DEVICE=lane["udid"],
+            TEST_RUNNER_MARINER_FIXTURE_PORT=str(lane["fixture"].server_port),
+        )
+        environment.pop("TEST_RUNNER_MARINER_FIXTURE_CONTROL_PORT", None)
+        if lane.get("control") is not None:
+            environment["TEST_RUNNER_MARINER_FIXTURE_CONTROL_PORT"] = str(
+                lane["control"].server_port
+            )
+        return environment
+
+    def reconcile_created_simulator(lane, lane_name):
+        try:
+            devices = parse_simctl_devices(
+                simctl(
+                    "list",
+                    "devices",
+                    "-j",
+                    timeout=simctl_timeout,
+                    process_registry=active_children,
+                    terminate_grace=command_terminate_grace,
+                )
+            )
+        except Exception as error:
+            with owned_simulators_lock:
+                reconciliation_unresolved.append(
+                    f"unreconciled simulator create {lane_name}: {error}"
+                )
+            return None
+        matches = [device for device in devices if device.get("name") == lane_name]
+        if not matches:
+            return None
+        if len(matches) > 1:
+            with owned_simulators_lock:
+                reconciliation_unresolved.append(
+                    f"ambiguous simulator reconciliation for {lane_name}: "
+                    f"{len(matches)} matches"
+                )
+            return None
+        udid = matches[0]["udid"]
+        try:
+            register_owned_simulator(lane, udid)
+        except Exception as error:
+            with owned_simulators_lock:
+                reconciliation_unresolved.append(
+                    f"cannot adopt reconciled simulator {udid} for {lane_name}: {error}"
+                )
+            return None
+        lane["udid"] = udid
+        print(
+            f"Reconciled committed disposable simulator: {udid} "
+            f"(lane {lane['lane']})",
+            flush=True,
+        )
+        return udid
+
+    def create_simulator_for_lane(lane, phone, runtime):
+        generation = lane.get("simulator_generation", 0) + 1
+        lane["simulator_generation"] = generation
+        lane_name = (
+            f"Mariner UI {run_id} lane {lane['lane'] + 1} g{generation}"
+        )
+        try:
+            owned_udid = simctl(
+                "create",
+                lane_name,
+                phone["identifier"],
+                runtime["identifier"],
+                timeout=simctl_timeout,
+                cancel_event=stop_event,
+                process_registry=active_children,
+                terminate_grace=command_terminate_grace,
+            )
+        except BaseException:
+            reconcile_created_simulator(lane, lane_name)
+            raise
+        if not isinstance(owned_udid, str) or not owned_udid.strip():
+            reconcile_created_simulator(lane, lane_name)
+            raise RuntimeError("simctl create returned no simulator UDID")
+        owned_udid = owned_udid.strip()
+        if not SIMCTL_UDID_PATTERN.fullmatch(owned_udid):
+            reconcile_created_simulator(lane, lane_name)
+            raise RuntimeError(
+                f"simctl create returned an invalid simulator UDID: {owned_udid!r}"
+            )
+        register_owned_simulator(lane, owned_udid)
+        lane["udid"] = owned_udid
+        device_label = phone.get("name", phone["identifier"])
+        if len(lanes) == 1:
+            print(
+                f"Owned disposable simulator: {owned_udid} "
+                f"({device_label}, {runtime['name']})",
+                flush=True,
+            )
+        else:
+            print(
+                f"Owned disposable simulator (lane {lane['lane']}): "
+                f"{owned_udid} ({device_label}, {runtime['name']})",
+                flush=True,
+            )
+        if lane.get("fixture") is not None:
+            lane["environment"] = lane_environment_for(lane)
+        return owned_udid
+
     def stop_lane_servers(deadline=None):
         def stop_one(lane):
             unresolved = []
             control = lane.get("control")
-            if control is not None and not lane["control_stopped"]:
-                control.shutdown()
-                control.server_close()
+            if control is not None:
+                if not lane["control_stopped"]:
+                    control.shutdown()
+                    control.server_close()
+                    lane["control_stopped"] = True
                 control_thread = lane.get("control_thread")
                 if control_thread is not None and not _join_thread_bounded(
                     control_thread, deadline
@@ -4214,10 +4433,11 @@ def run(cancel_event=None):
                     unresolved.append(
                         f"lane {lane['lane']} control server thread"
                     )
-                lane["control_stopped"] = True
             fixture = lane.get("fixture")
-            if fixture is not None and not lane["fixture_stopped"]:
-                fixture.shutdown()
+            if fixture is not None:
+                if not lane["fixture_stopped"]:
+                    fixture.shutdown()
+                    lane["fixture_stopped"] = True
                 fixture_thread = lane.get("fixture_thread")
                 if fixture_thread is not None and not _join_thread_bounded(
                     fixture_thread, deadline
@@ -4225,7 +4445,6 @@ def run(cancel_event=None):
                     unresolved.append(
                         f"lane {lane['lane']} fixture server thread"
                     )
-                lane["fixture_stopped"] = True
             return unresolved
 
         if deadline is None:
@@ -4253,7 +4472,6 @@ def run(cancel_event=None):
 
     derived_data = ".build/DerivedDataUI"
     evidence = None
-    evidence_written = False
     xcresult_validation_seconds = 0.0
 
     def build_evidence_document(*, status, failures, complete, total_seconds,
@@ -4357,6 +4575,7 @@ def run(cancel_event=None):
     core_error = None
     cleanup_failure = None
     shared_cleanup_deadline = None
+    pending_publication = None
     try:
         if stop_event.is_set():
             raise RunCancelled("UI run cancelled before start")
@@ -4365,6 +4584,7 @@ def run(cancel_event=None):
                 "list",
                 "runtimes",
                 "-j",
+                timeout=simctl_timeout,
                 cancel_event=stop_event,
                 process_registry=active_children,
                 terminate_grace=command_terminate_grace,
@@ -4379,43 +4599,8 @@ def run(cancel_event=None):
             d for d in runtime["supportedDeviceTypes"]
             if (d["name"] == model if model else d["productFamily"] == "iPhone")
         )
-        device_label = phone.get("name", phone["identifier"])
         for lane in lanes:
-            lane_name = (
-                "Mariner UI"
-                if len(lanes) == 1
-                else f"Mariner UI lane {lane['lane'] + 1}"
-            )
-            owned_udid = simctl(
-                "create",
-                lane_name,
-                phone["identifier"],
-                runtime["identifier"],
-                cancel_event=stop_event,
-                process_registry=active_children,
-                terminate_grace=command_terminate_grace,
-            )
-            if not isinstance(owned_udid, str) or not owned_udid.strip():
-                raise RuntimeError("simctl create returned no simulator UDID")
-            owned_udid = owned_udid.strip()
-            if any(existing == owned_udid for _, existing in owned_simulators):
-                raise RuntimeError(
-                    f"simctl created duplicate simulator UDID: {owned_udid}"
-                )
-            lane["udid"] = owned_udid
-            owned_simulators.append((lane, owned_udid))
-            if len(lanes) == 1:
-                print(
-                    f"Owned disposable simulator: {owned_udid} "
-                    f"({device_label}, {runtime['name']})",
-                    flush=True,
-                )
-            else:
-                print(
-                    f"Owned disposable simulator (lane {lane['lane']}): "
-                    f"{owned_udid} ({device_label}, {runtime['name']})",
-                    flush=True,
-                )
+            create_simulator_for_lane(lane, phone, runtime)
             if stop_event.is_set():
                 raise RunCancelled("UI run cancelled during simulator create")
         derived_data = os.getenv("MARINER_UI_DERIVED_DATA") or (
@@ -4459,17 +4644,7 @@ def run(cancel_event=None):
                 control_thread.start()
                 lane["control"] = control
                 lane["control_thread"] = control_thread
-            environment = dict(
-                os.environ,
-                TEST_RUNNER_MARINER_FIXTURE_DEVICE=lane["udid"],
-                TEST_RUNNER_MARINER_FIXTURE_PORT=str(fixture.server_port),
-            )
-            environment.pop("TEST_RUNNER_MARINER_FIXTURE_CONTROL_PORT", None)
-            if lane["control"] is not None:
-                environment["TEST_RUNNER_MARINER_FIXTURE_CONTROL_PORT"] = str(
-                    lane["control"].server_port
-                )
-            lane["environment"] = environment
+            lane["environment"] = lane_environment_for(lane)
 
         def base_command_for(udid):
             return [
@@ -4754,6 +4929,41 @@ def run(cancel_event=None):
                     if cancelled:
                         lane["cancelled"] = True
                         break
+                    if status == "timed_out":
+                        if stop_event.is_set():
+                            lane["cancelled"] = True
+                            break
+                        old_udid = lane["udid"]
+                        retirement = delete_owned_simulator_report(
+                            old_udid,
+                            owned_udid=old_udid,
+                            timeout=simctl_timeout,
+                        )
+                        if not retirement["deleted"]:
+                            lane["failures"].append(
+                                "timed-out simulator retirement failed after "
+                                f"{journey}: {retirement['error']}"
+                            )
+                            break
+                        unregister_owned_simulator(old_udid)
+                        lane["retired_simulators"].append(old_udid)
+                        print(
+                            f"Deleted timed-out disposable simulator: {old_udid}",
+                            flush=True,
+                        )
+                        if order + 1 < len(lane["journeys"]):
+                            try:
+                                create_simulator_for_lane(lane, phone, runtime)
+                                lane["environment"] = lane_environment_for(lane)
+                            except RunCancelled:
+                                lane["cancelled"] = True
+                                break
+                            except Exception as error:
+                                lane["failures"].append(
+                                    "fresh simulator create failed after "
+                                    f"{journey} timeout: {error}"
+                                )
+                                break
             except Exception as error:
                 lane["failures"].append(
                     f"lane {lane['lane']} unexpected error: {error}"
@@ -4806,10 +5016,23 @@ def run(cancel_event=None):
         ):
             raise RunCancelled("UI run cancelled with lanes still active")
 
+        pre_verify_stop_errors = []
+        if shared_cleanup_deadline is None:
+            shared_cleanup_deadline = time.monotonic() + cleanup_grace
+        pre_verify_deadline = min(
+            shared_cleanup_deadline,
+            time.monotonic() + max(0.05, cleanup_grace * 0.5),
+        )
+        try:
+            pre_verify_stop_errors = stop_lane_servers(pre_verify_deadline)
+        except Exception as error:
+            pre_verify_stop_errors = [f"fixture server shutdown failed: {error}"]
+
         for lane in lanes:
             planned = lane["journeys"]
             complete_lane = (
-                not lane["failures"]
+                not pre_verify_stop_errors
+                and not lane["failures"]
                 and not lane["cancelled"]
                 and len(lane["records"]) == len(planned)
                 and all(record["status"] == "passed" for record in lane["records"])
@@ -4829,7 +5052,11 @@ def run(cancel_event=None):
                     )
             else:
                 lane["fixture_verified"] = False
-                if lane["failures"] or lane["cancelled"]:
+                if pre_verify_stop_errors:
+                    lane["fixture_error"] = (
+                        "fixture server shutdown did not complete before verification"
+                    )
+                elif lane["failures"] or lane["cancelled"]:
                     lane["fixture_error"] = "skipped due to journey failures"
                 else:
                     lane["fixture_error"] = "lane did not complete all journeys"
@@ -4853,6 +5080,7 @@ def run(cancel_event=None):
         failures = []
         for lane in lanes:
             failures.extend(lane["failures"])
+        failures.extend(pre_verify_stop_errors)
         if stop_event.is_set() and not any(
             lane["cancelled"] or lane["records"] for lane in lanes
         ):
@@ -4987,69 +5215,47 @@ def run(cancel_event=None):
                 evidence["status"] = status
                 evidence["complete"] = False
                 evidence["failures"] = list(failures)
-        try:
-            ui_evidence.write_evidence(evidence_path, evidence)
-            evidence_written = True
-        except OSError as error:
-            raise RuntimeError(
-                f"Unable to write UI evidence {evidence_path}: {error}"
-            ) from error
-        print(f"UI evidence: {_display_path(evidence_path)}", flush=True)
-        if not failures:
-            if partition_config is not None:
-                selected_for_report = list(partition_config["journeys"])
-                executed_set = {
-                    journey for lane in lanes for journey in lane["executed"]
-                }
-                passed_set = {
-                    journey for lane in lanes for journey in lane["passed"]
-                }
-                executed_ordered = [
+        if failures:
+            raise RuntimeError("UI journeys failed: " + "; ".join(failures))
+        report_pending = None
+        if partition_config is not None:
+            selected_for_report = list(partition_config["journeys"])
+            executed_set = {
+                journey for lane in lanes for journey in lane["executed"]
+            }
+            passed_set = {
+                journey for lane in lanes for journey in lane["passed"]
+            }
+            report_pending = {
+                "report_path": partition_config["report_path"],
+                "selected": selected_for_report,
+                "executed": [
                     journey
                     for journey in selected_for_report
                     if journey in executed_set
-                ]
-                passed_ordered = [
+                ],
+                "passed": [
                     journey
                     for journey in selected_for_report
                     if journey in passed_set
-                ]
-                ui_partition.write_partition_report(
-                    partition_config["report_path"],
-                    partition_config,
-                    selected_for_report,
-                    executed_ordered,
-                    passed_ordered,
-                    sorted(enumerated),
-                    full_union_verified,
-                    root=repository_root,
-                )
-                print(
-                    f"UI partition report: "
-                    f"{_display_path(partition_config['report_path'])}",
-                    flush=True,
-                )
-            if not timings_info.get("disabled"):
-                durations = {
-                    record["journey"]: record["elapsed_seconds"]
-                    for lane in lanes
-                    for record in lane["records"]
-                    if record["status"] == "passed"
-                }
-                if durations:
-                    try:
-                        ui_scheduler.write_history(
-                            timings_info.get("path"),
-                            durations,
-                            known_journeys=expected_journeys,
-                        )
-                    except Exception as error:
-                        print(
-                            f"Note: could not update UI timing history: {error}",
-                            flush=True,
-                        )
-        if failures:
-            raise RuntimeError("UI journeys failed: " + "; ".join(failures))
+                ],
+                "enumerated": sorted(enumerated),
+                "full_union_verified": full_union_verified,
+            }
+        history_pending = None
+        if not timings_info.get("disabled"):
+            durations = {
+                record["journey"]: record["elapsed_seconds"]
+                for lane in lanes
+                for record in lane["records"]
+                if record["status"] == "passed"
+            }
+            if durations:
+                history_pending = durations
+        pending_publication = {
+            "report": report_pending,
+            "history": history_pending,
+        }
     except BaseException as error:
         core_error = error
     finally:
@@ -5092,8 +5298,14 @@ def run(cancel_event=None):
             stack.close()
         except Exception as error:
             cleanup_errors.append(f"fixture close failed: {error}")
+        with owned_simulators_lock:
+            reconciliation_issues = list(reconciliation_unresolved)
+            owned_snapshot = list(owned_simulators)
+        for issue in reconciliation_issues:
+            cleanup_errors.append(issue)
+            unresolved_simulators.append(issue)
         simulator_reports = cleanup_simulators_parallel(
-            owned_simulators, cleanup_deadline, simctl_timeout
+            owned_snapshot, cleanup_deadline, simctl_timeout
         )
         for report in simulator_reports:
             lane = report["lane"]
@@ -5129,7 +5341,7 @@ def run(cancel_event=None):
             )
             if entry not in unresolved_children:
                 unresolved_children.append(entry)
-        if core_error is not None and not evidence_written and evidence is None:
+        if core_error is not None and evidence is None:
             failure_message = str(core_error).strip() or core_error.__class__.__name__
             failure_status = (
                 "cancelled" if cancelled_before_cleanup else "failed"
@@ -5179,9 +5391,160 @@ def run(cancel_event=None):
                 process_overhead_seconds=failure_overhead,
                 xcresult_validation=0.0,
             )
+        if (
+            core_error is not None
+            and evidence is not None
+            and evidence.get("status") == "passed"
+        ):
+            evidence["status"] = "failed"
+            evidence["complete"] = False
+            evidence["failures"] = list(evidence.get("failures", [])) + [
+                str(core_error)
+            ]
+        published_successfully = False
+        if evidence is not None and evidence.get("status") == "passed":
+            if (
+                core_error is not None
+                or unresolved_children
+                or unresolved_simulators
+                or cleanup_errors
+            ):
+                details = list(cleanup_errors)
+                for child in unresolved_children:
+                    details.append(f"unresolved child {child}")
+                for udid in unresolved_simulators:
+                    details.append(f"unresolved simulator {udid}")
+                evidence["status"] = "failed"
+                evidence["complete"] = False
+                evidence["failures"] = list(evidence.get("failures", [])) + [
+                    "UI cleanup failed before publishing passing evidence: "
+                    + "; ".join(details or ["cleanup not confirmed"])
+                ]
+            else:
+                publication_failure = None
+                if receipt_path is not None:
+                    try:
+                        write_run_receipt_atomic(
+                            receipt_path, receipt_run_id, True, [], []
+                        )
+                    except OSError as error:
+                        publication_failure = (
+                            "run receipt write failed before publishing passing "
+                            f"evidence: {error}"
+                        )
+                evidence_file_written = False
+                if publication_failure is None:
+                    try:
+                        ui_evidence.write_evidence(evidence_path, evidence)
+                        evidence_file_written = True
+                    except OSError as error:
+                        publication_failure = (
+                            f"Unable to write UI evidence {evidence_path}: {error}"
+                        )
+                report_written = False
+                report_pending = (
+                    pending_publication.get("report")
+                    if pending_publication is not None
+                    else None
+                )
+                if publication_failure is None and report_pending is not None:
+                    try:
+                        ui_partition.write_partition_report(
+                            report_pending["report_path"],
+                            partition_config,
+                            report_pending["selected"],
+                            report_pending["executed"],
+                            report_pending["passed"],
+                            report_pending["enumerated"],
+                            report_pending["full_union_verified"],
+                            root=repository_root,
+                        )
+                        report_written = True
+                    except Exception as error:
+                        publication_failure = (
+                            f"Unable to write UI partition report: {error}"
+                        )
+                if publication_failure is None:
+                    published_successfully = True
+                    print(
+                        f"UI evidence: {_display_path(evidence_path)}",
+                        flush=True,
+                    )
+                    if report_written:
+                        print(
+                            "UI partition report: "
+                            f"{_display_path(report_pending['report_path'])}",
+                            flush=True,
+                        )
+                    history_pending = (
+                        pending_publication.get("history")
+                        if pending_publication is not None
+                        else None
+                    )
+                    if history_pending:
+                        try:
+                            ui_scheduler.write_history(
+                                timings_info.get("path"),
+                                history_pending,
+                                known_journeys=expected_journeys,
+                            )
+                        except Exception as error:
+                            print(
+                                "Note: could not update UI timing history: "
+                                f"{error}",
+                                flush=True,
+                            )
+                else:
+                    cleanup_errors.append(publication_failure)
+                    if evidence_file_written:
+                        try:
+                            Path(evidence_path).unlink()
+                        except OSError:
+                            pass
+                    if report_pending is not None:
+                        try:
+                            ui_partition.remove_stale_report(
+                                report_pending["report_path"],
+                                root=repository_root,
+                                lane_id=partition_config["id"],
+                            )
+                        except Exception as error:
+                            cleanup_errors.append(
+                                "could not remove UI partition report after "
+                                f"publication failure: {error}"
+                            )
+                    if receipt_path is not None:
+                        try:
+                            write_run_receipt_atomic(
+                                receipt_path,
+                                receipt_run_id,
+                                False,
+                                unresolved_children,
+                                unresolved_simulators,
+                            )
+                        except OSError as error:
+                            cleanup_errors.append(
+                                f"run receipt write failed: {error}"
+                            )
+                    evidence["status"] = "failed"
+                    evidence["complete"] = False
+                    evidence["failures"] = list(evidence.get("failures", [])) + [
+                        publication_failure
+                    ]
+        if evidence is not None and not published_successfully:
+            if evidence.get("status") == "passed":
+                evidence["status"] = "failed"
+                evidence["complete"] = False
+                evidence["failures"] = list(evidence.get("failures", [])) + [
+                    "passing evidence was not published"
+                ]
+            failures_list = list(evidence.get("failures", []))
+            for error_text in cleanup_errors:
+                if not any(error_text in item for item in failures_list):
+                    failures_list.append(f"cleanup: {error_text}")
+            evidence["failures"] = failures_list
             try:
                 ui_evidence.write_evidence(evidence_path, evidence)
-                evidence_written = True
                 print(
                     f"UI evidence: {_display_path(evidence_path)}",
                     flush=True,
@@ -5190,37 +5553,48 @@ def run(cancel_event=None):
                 cleanup_errors.append(
                     f"Unable to write UI evidence {evidence_path}: {error}"
                 )
-        if (
-            (unresolved_children or unresolved_simulators or cleanup_errors)
-            and partition_config is not None
-        ):
-            try:
-                ui_partition.remove_stale_report(
-                    partition_config["report_path"],
-                    root=repository_root,
-                    lane_id=partition_config["id"],
-                )
-            except Exception as error:
-                cleanup_errors.append(
-                    f"could not remove partition report after cleanup failure: {error}"
-                )
+            if partition_config is not None:
+                try:
+                    ui_partition.remove_stale_report(
+                        partition_config["report_path"],
+                        root=repository_root,
+                        lane_id=partition_config["id"],
+                    )
+                except Exception as error:
+                    cleanup_errors.append(
+                        "could not remove partition report after failure: "
+                        f"{error}"
+                    )
         cleanup_confirmed = (
             not unresolved_children
             and not unresolved_simulators
             and not cleanup_errors
         )
-        if receipt_path is not None:
-            try:
-                write_run_receipt_atomic(
-                    receipt_path,
-                    receipt_run_id,
-                    cleanup_confirmed,
-                    unresolved_children,
-                    unresolved_simulators,
-                )
-            except OSError as error:
-                cleanup_errors.append(f"run receipt write failed: {error}")
-                cleanup_confirmed = False
+        if not published_successfully:
+            if receipt_path is not None:
+                try:
+                    write_run_receipt_atomic(
+                        receipt_path,
+                        receipt_run_id,
+                        cleanup_confirmed,
+                        unresolved_children,
+                        unresolved_simulators,
+                    )
+                except OSError as error:
+                    cleanup_errors.append(f"run receipt write failed: {error}")
+                    cleanup_confirmed = False
+        elif not cleanup_confirmed:
+            if receipt_path is not None:
+                try:
+                    write_run_receipt_atomic(
+                        receipt_path,
+                        receipt_run_id,
+                        False,
+                        unresolved_children,
+                        unresolved_simulators,
+                    )
+                except OSError as error:
+                    cleanup_errors.append(f"run receipt write failed: {error}")
         _restore_cancel_handlers(previous_handlers)
         if not cleanup_confirmed:
             details = list(cleanup_errors)
