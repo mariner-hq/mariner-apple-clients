@@ -181,15 +181,9 @@ struct MacPlayerPolishTests {
             allowsMotion: true
         )
         #expect(animation != nil)
-        #expect(
-            MacPlayerLoadingMark.pulseAnimation(reduceMotion: true, allowsMotion: true) == nil
-        )
-        #expect(
-            MacPlayerLoadingMark.pulseAnimation(reduceMotion: false, allowsMotion: false) == nil
-        )
-        #expect(
-            MacPlayerLoadingMark.pulseAnimation(reduceMotion: false, allowsMotion: true) != nil
-        )
+        #expect(!PlayerLoadingView.moves(reduceMotion: true, allowsMotion: true))
+        #expect(!PlayerLoadingView.moves(reduceMotion: false, allowsMotion: false))
+        #expect(PlayerLoadingView.moves(reduceMotion: false, allowsMotion: true))
     }
 
     @Test("chrome visibility timer reveals on interaction, throttles pointer activity and stops when pinned")
@@ -228,6 +222,29 @@ struct MacPlayerPolishTests {
         #expect(!chrome.isHidden)
         try await Task.sleep(for: .milliseconds(80))
         #expect(!chrome.isHidden)
+    }
+
+    @Test("Solo playback waits for output, yields to pause and distinguishes rebuffering")
+    func continuousStartup() async throws {
+        let (model, _) = try await macPolishSoloFixture(playing: false)
+        defer { model.tearDown() }
+        #expect(model.phase == .ready)
+        #expect(model.presentationPhase == .loading)
+        await model.engine.handle(.timeControl(.waitingToPlay))
+        #expect(model.presentationPhase == .loading)
+        await model.engine.handle(.timeControl(.playing))
+        #expect(model.presentationPhase == .loading)
+        model.togglePlayback()
+        await model.engine.handle(.timeControl(.paused))
+        #expect(model.presentationPhase == .ready)
+        model.togglePlayback()
+        #expect(model.presentationPhase == .loading)
+        await model.engine.handle(.timeControl(.playing))
+        model.startup.update(playing: model.isPlaying, buffering: model.isBuffering, outputReady: true)
+        #expect(model.presentationPhase == .ready)
+        await model.engine.handle(.timeControl(.waitingToPlay))
+        #expect(model.isBuffering)
+        #expect(model.presentationPhase == .ready)
     }
 
     @Test("branded loading mark localizes preparing and buffering in English and Arabic RTL easy reading")

@@ -37,15 +37,13 @@ struct MacPlayerSurfaceView: NSViewRepresentable {
     let player: AVPlayer
     let pictureInPicture: MacPictureInPictureController?
 
-    init(player: AVPlayer, pictureInPicture: MacPictureInPictureController? = nil) {
-        self.player = player
-        self.pictureInPicture = pictureInPicture
-    }
+    var onLayerReady: ((AVPlayerLayer) -> Void)?
 
     func makeNSView(context: Context) -> MacPlayerSurfaceNSView {
         let view = MacPlayerSurfaceNSView()
         view.setPlayer(player)
         if let layer = view.playerLayer {
+            onLayerReady?(layer)
             pictureInPicture?.attach(layer: layer)
         }
         return view

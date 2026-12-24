@@ -75,6 +75,7 @@ final class MacPlayerModel {
     var audioState: PlaybackAudioState { engine.audioState }
 
     @ObservationIgnored let engine: PlaybackEngine
+    let startup = PlayerStartup()
     @ObservationIgnored private let playbackPlayer: any PlaybackPlayer
     @ObservationIgnored let subtitleSession: PlayerSubtitleSession
     @ObservationIgnored let burnInController: SubtitleBurnInController
@@ -269,6 +270,7 @@ final class MacPlayerModel {
 
     private func prepare(itemId: String) async -> Int? {
         guard !Task.isCancelled, !engine.isTornDown else { return nil }
+        startup.reset()
         loadGeneration += 1
         let generation = loadGeneration
         cancelExtras()
@@ -386,6 +388,7 @@ final class MacPlayerModel {
             }
         } else if engine.didFallBackToHLS || plan?.mode == .hls {
             let generation = loadGeneration
+            startup.resetOutput()
             do {
                 try await engine.retryWithFreshHLS()
                 guard isCurrent(generation) else { return }
@@ -579,6 +582,7 @@ final class MacPlayerModel {
     @discardableResult
     func tearDown() -> Task<Void, Never>? {
         guard !engine.isTornDown else { return nil }
+        startup.detach()
         loadGeneration += 1
         clearOffer()
         cancelExtras()
@@ -600,10 +604,6 @@ final class MacPlayerModel {
     }
 
     // MARK: - Transport
-
-    func togglePlayback() {
-        engine.togglePlayback()
-    }
 
     func skip(by seconds: Double) async {
         await seek(to: position + seconds)
@@ -695,6 +695,7 @@ final class MacPlayerModel {
     // MARK: - Callbacks
 
     private func presentationChanged() {
+        checkPlaybackOutput()
         if engine.didFallBackToHLS, plan?.mode == .direct {
             plan = PlaybackPlan(mode: .hls, reason: .playbackError)
         }

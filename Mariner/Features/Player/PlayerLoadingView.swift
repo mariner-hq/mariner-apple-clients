@@ -1,11 +1,8 @@
 import MarinerKit
 import SwiftUI
 
-/// Branded single loading indicator shared by solo and party players for
-/// initial preparation and buffering. The Port Light horizon sits on a dark
-/// media backing surface with a subtle beacon glow that stays still when
-/// Reduce Motion or the active theme suppresses motion. Callers provide the
-/// localized visible/accessibility copy.
+/// A fixed Port Light and an orbiting bearing, as in the web player. Derive
+/// the angle from time so rebuilding the overlay never restarts the orbit.
 struct PlayerLoadingView: View {
     let label: String
     let accessibilityLabel: String
@@ -15,61 +12,69 @@ struct PlayerLoadingView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
-    private var markSize: CGFloat { compact ? 34 : 54 }
-    private var allowsMotion: Bool {
-        layout.motion.allowsMotion && !reduceMotion
-    }
-
-    private var surfaceFill: Color {
-        reduceTransparency ? MarinerPalette.mediaControlBacking : MarinerPalette.mediaControlBacking.opacity(0.88)
+    private var diameter: CGFloat { compact ? 64 : 104 }
+    private var backing: Color {
+        MarinerPalette.mediaControlBacking.opacity(reduceTransparency ? 1 : 0.78)
     }
 
     var body: some View {
-        VStack(spacing: compact ? MarinerSpacing.xs : MarinerSpacing.sm) {
+        let moving = Self.moves(reduceMotion: reduceMotion, allowsMotion: layout.motion.allowsMotion)
+        VStack(spacing: MarinerSpacing.sm) {
             ZStack {
-                TimelineView(.animation(minimumInterval: 1.0 / 24.0, paused: !allowsMotion)) { context in
-                    let seconds = context.date.timeIntervalSinceReferenceDate
-                    let pulse = allowsMotion ? (sin(seconds * 1.5) + 1) / 2 : 0.35
-                    Circle()
-                        .fill(
-                            RadialGradient(
-                                colors: [
-                                    MarinerPalette.accent.opacity(0.24 + 0.16 * pulse),
-                                    MarinerPalette.accent.opacity(0),
-                                ],
-                                center: .center,
-                                startRadius: 0,
-                                endRadius: markSize * 1.25
-                            )
-                        )
-                        .frame(width: markSize * 2.6, height: markSize * 2.6)
-                        .scaleEffect(0.94 + 0.10 * pulse)
+                Circle().stroke(MarinerPalette.accent.opacity(0.24), lineWidth: diameter * 0.04)
+                if moving {
+                    TimelineView(.animation(minimumInterval: 1.0 / 60)) { context in
+                        let time = context.date.timeIntervalSinceReferenceDate
+                        bearing.rotationEffect(.degrees(Self.angle(at: time)))
+                    }
+                } else {
+                    bearing.rotationEffect(.degrees(-180))
                 }
-                PortLightHorizon(markSize: markSize)
-                    .marinerThemeContext(.marinerDark)
-                    .frame(width: markSize * 3.2)
+                Image("PortLight")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: diameter * 0.53, height: diameter * 0.53)
             }
-            .frame(width: markSize * 3.3)
-            Text(label)
-                .font(compact ? MarinerTypography.captionSemibold : MarinerTypography.subheadline)
-                .foregroundStyle(MarinerPalette.onMedia)
-                .multilineTextAlignment(.center)
-                .lineLimit(compact ? 2 : nil)
-                .minimumScaleFactor(compact ? 0.8 : 1)
-                .fixedSize(horizontal: false, vertical: true)
+            .frame(width: diameter, height: diameter)
+            .padding(diameter * 0.15)
+            .background(backing, in: Circle())
+            .environment(\.layoutDirection, .leftToRight)
+            .marinerThemeContext(.marinerDark)
+
+            if !moving {
+                Text(label)
+                    .font(compact ? MarinerTypography.captionSemibold : MarinerTypography.subheadline)
+                    .foregroundStyle(MarinerPalette.onMedia)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, MarinerSpacing.sm)
+                    .padding(.vertical, MarinerSpacing.xs)
+                    .background(backing, in: RoundedRectangle(cornerRadius: MarinerRadius.medium))
+            }
         }
-        .padding(.horizontal, compact ? MarinerSpacing.sm : MarinerSpacing.lg)
-        .padding(.vertical, compact ? MarinerSpacing.xs : MarinerSpacing.md)
-        .background(
-            RoundedRectangle(cornerRadius: MarinerRadius.large, style: .continuous)
-                .fill(surfaceFill)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: MarinerRadius.large, style: .continuous)
-                .stroke(MarinerPalette.onMedia.opacity(0.14), lineWidth: 1)
-        )
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityLabel)
         .allowsHitTesting(false)
+    }
+
+    private var bearing: some View {
+        ZStack {
+            Circle()
+                .trim(from: 0, to: 0.31)
+                .stroke(style: StrokeStyle(lineWidth: diameter * 0.045, lineCap: .round))
+            Circle()
+                .frame(width: diameter * 0.075, height: diameter * 0.075)
+                .offset(x: diameter / 2)
+                .rotationEffect(.degrees(130))
+        }
+        .foregroundStyle(MarinerPalette.accent)
+    }
+
+    static func moves(reduceMotion: Bool, allowsMotion: Bool) -> Bool {
+        allowsMotion && !reduceMotion
+    }
+
+    static func angle(at seconds: TimeInterval) -> Double {
+        seconds.truncatingRemainder(dividingBy: 1.35) / 1.35 * 360
     }
 }

@@ -21,6 +21,7 @@
 		09579A0BAD475B3F5894DF7F /* MacPreferenceRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 547568DD2334B972AF99BCDF /* MacPreferenceRow.swift */; };
 		0A04C6EF09F4A81306684133 /* MacAccountActions.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE813E180295FB3959A32FE0 /* MacAccountActions.swift */; };
 		0B1C9FDBBCEB07BC1D78360F /* MacAccountPreferencesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC4D1A8CD27FB6FA0417DAFA /* MacAccountPreferencesTests.swift */; };
+		0BAB01D369238C411DE1AFFB /* PlayerLoadingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F331F645C728A1D9BEB83E68 /* PlayerLoadingView.swift */; };
 		0E51E94F8C581A1E24740165 /* MacPartyChatView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 42152FB39328C9880379BDB7 /* MacPartyChatView.swift */; };
 		0E6FDB435573BA6DCA11FA8E /* MacPlayerPolishTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B9263DAB8B42CD136348B474 /* MacPlayerPolishTests.swift */; };
 		0E7362BF97FF8951DD118789 /* MacDownloadsAuthorization.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F5A877BF120120E16EA6975 /* MacDownloadsAuthorization.swift */; };
@@ -33,6 +34,7 @@
 		1502F9F08CDF13D08706E78F /* MacPartyLivePlayerModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C2519BCF74EE3774204BECB /* MacPartyLivePlayerModel.swift */; };
 		157AE6EF8F0E62458D7B7244 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 22249A3FD64EC3E859BDB37C /* InfoPlist.strings */; };
 		15C9D5C0A4159476809C85F8 /* FavoritesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4BDBE735395A7B9EA5E36BCD /* FavoritesView.swift */; };
+		166F28B9EDE7D233642B183F /* PlayerStartup.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE0A95CEA357DACF2A124417 /* PlayerStartup.swift */; };
 		18E58DB42579E277DED53DD3 /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D12A655BF4D7CAA590C4AD5 /* RootView.swift */; };
 		19E2D26478A9B6C5F142664E /* PersonDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7F88F8EC610C9640AD64845 /* PersonDetailView.swift */; };
 		19EFC50E3016BF9AEFEC4858 /* MacPartyLivePlayerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8E1F3776D04D640B256F5511 /* MacPartyLivePlayerView.swift */; };
@@ -300,6 +302,7 @@
 		FDD448011F88518E6CA35019 /* AppRoute.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000F0B3166D0D97DCAEECA62 /* AppRoute.swift */; };
 		FDE7DAF060E280DFBCF07FAC /* MacMiniPlayerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2084C41124A5B9378E03E0F /* MacMiniPlayerTests.swift */; };
 		FFBE8EEFC02F74E81C7FA14A /* MacPartyRenderingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 69427E511D315715767DF4D2 /* MacPartyRenderingTests.swift */; };
+		FFE47124FD823ACB9531B66E /* PlayerStartup.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE0A95CEA357DACF2A124417 /* PlayerStartup.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -610,6 +613,7 @@
 		ECAE8774EB48549EF6FA0BC4 /* fr */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = fr; path = fr.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		ECFD6A3E226719668518987C /* TrickplayPreviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrickplayPreviewView.swift; sourceTree = "<group>"; };
 		EDCBF560C60A548532E78FD3 /* MacPartyShellTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacPartyShellTests.swift; sourceTree = "<group>"; };
+		EE0A95CEA357DACF2A124417 /* PlayerStartup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerStartup.swift; sourceTree = "<group>"; };
 		EE834721B8BFB5320ED36E3F /* MacLibraryBrowseScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacLibraryBrowseScreen.swift; sourceTree = "<group>"; };
 		EF66A1E5E3097E98189C4D37 /* MacCollectionNetworkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacCollectionNetworkTests.swift; sourceTree = "<group>"; };
 		EFA54B607A050A76CD110C0C /* PlayerStartupFenceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerStartupFenceTests.swift; sourceTree = "<group>"; };
@@ -975,6 +979,7 @@
 				929C5B8499F542B68A9B76FB /* PlayerRouteLauncher.swift */,
 				860B9FD4FD793A99552AC305 /* PlayerSession.swift */,
 				5DCBCEE173FCDFE4B5D0DF09 /* PlayerSettingsSheet.swift */,
+				EE0A95CEA357DACF2A124417 /* PlayerStartup.swift */,
 				01AD418A209FFD3A3D6EC22B /* PlayerSubtitleSettingsComponents.swift */,
 				B1938E72810099B1C33BEA81 /* PlayerSubtitleSettingsSection.swift */,
 				BE15E3804F647CC38F09AAB6 /* PlayerSurfaceView.swift */,
@@ -1679,6 +1684,8 @@
 				1C588800C5CCCD325A384069 /* MacWelcomeTourView.swift in Sources */,
 				8C98EC88794CCD51E609D173 /* MacWindowMetrics.swift in Sources */,
 				FC36539610635ABF988E2AC6 /* MarinerMacApp.swift in Sources */,
+				0BAB01D369238C411DE1AFFB /* PlayerLoadingView.swift in Sources */,
+				FFE47124FD823ACB9531B66E /* PlayerStartup.swift in Sources */,
 				A836873B90B317FC0644661A /* SessionWarningBanner.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -1768,6 +1775,7 @@
 				588BE2B393FB10032B7AFD32 /* PlayerRouteLauncher.swift in Sources */,
 				2C6E532569F0781670AAA993 /* PlayerSession.swift in Sources */,
 				07BFC40610E2D74BEF1C57C3 /* PlayerSettingsSheet.swift in Sources */,
+				166F28B9EDE7D233642B183F /* PlayerStartup.swift in Sources */,
 				4A08047ACA6ABB3B3E96467B /* PlayerSubtitleSettingsComponents.swift in Sources */,
 				39F02DC1FB4AA5269CCFA57A /* PlayerSubtitleSettingsSection.swift in Sources */,
 				22D820256E7DE2AA26FA8039 /* PlayerSurfaceView.swift in Sources */,

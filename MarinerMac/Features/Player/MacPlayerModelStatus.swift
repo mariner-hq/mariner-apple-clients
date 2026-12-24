@@ -1,6 +1,38 @@
+import AVFoundation
 import MarinerKit
 
 extension MacPlayerModel {
+    var presentationPhase: Phase {
+        phase == .ready && startup.awaitsOutput(for: engine) ? .loading : phase
+    }
+
+    func observeDisplay(_ layer: AVPlayerLayer) {
+        guard let avPlayer else { return }
+        startup.observe(layer, generation: engine.presentationGeneration, on: avPlayer) { [weak self] in
+            self?.checkPlaybackOutput()
+        }
+        checkPlaybackOutput()
+    }
+
+    func checkPlaybackOutput() {
+        guard let avPlayer else { return }
+        startup.checkOutput(for: engine, on: avPlayer)
+    }
+
+    func togglePlayback() {
+        guard engine.phase == .ready else { return }
+        setPlaying(!isPlaying)
+    }
+
+    private func setPlaying(_ play: Bool) {
+        startup.pausedByViewer = !play
+        if play {
+            engine.play()
+        } else {
+            engine.pause()
+        }
+    }
+
     var didFallBackToHLS: Bool { engine.didFallBackToHLS }
 
     var modeLabel: String? {
@@ -20,8 +52,8 @@ extension MacPlayerModel {
 
     func configureSystemIntegration() {
         systemIntegration?.start(
-            onPlay: { [weak self] in self?.engine.play() },
-            onPause: { [weak self] in self?.engine.pause() },
+            onPlay: { [weak self] in self?.setPlaying(true) },
+            onPause: { [weak self] in self?.setPlaying(false) },
             onToggle: { [weak self] in self?.togglePlayback() },
             onSeek: { [weak self] target in await self?.seek(to: target) }
         )

@@ -86,6 +86,8 @@ targets:
           - Resources/Info.plist
           - Resources/MarinerMac.entitlements
       - path: Mariner/Design/SessionWarningBanner.swift
+      - path: Mariner/Features/Player/PlayerLoadingView.swift
+      - path: Mariner/Features/Player/PlayerStartup.swift
     dependencies:
       - package: MarinerKit
         product: MarinerKit

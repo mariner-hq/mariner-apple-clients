@@ -27,10 +27,12 @@ struct MacPlayerView: View {
         ZStack {
             MarinerPalette.surfaceContainerLowest
             if let avPlayer = model.avPlayer {
-                MacPlayerSurfaceView(player: avPlayer, pictureInPicture: pictureInPicture)
+                MacPlayerSurfaceView(player: avPlayer, pictureInPicture: pictureInPicture) { layer in
+                    model.observeDisplay(layer)
+                }
             }
 
-            switch model.phase {
+            switch model.presentationPhase {
             case .idle, .loading:
                 if let resumePosition = model.resumePromptPosition {
                     playbackPanel {
@@ -312,15 +314,27 @@ struct MacPlayerView: View {
     }
 
     private var initialLoadingOverlay: some View {
-        VStack(spacing: MarinerSpacing.md) {
-            MacPlayerLoadingMark(phase: model.plan == nil ? .preparing : .starting)
-            Button(strings.player.closePlayer, action: close)
-                .buttonStyle(MacLibrarySecondaryButtonStyle())
-                .keyboardShortcut(.cancelAction)
-        }
-        .padding(layout.density.detailSpacing)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .accessibilityElement(children: .contain)
+        MacPlayerLoadingMark(phase: .preparing)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(MarinerPalette.mediaControlBacking)
+            .overlay(alignment: .topLeading) {
+                HStack(spacing: layout.density.rowSpacing) {
+                    Button(action: close) {
+                        Image(systemName: "xmark")
+                    }
+                    .keyboardShortcut(.cancelAction)
+                    .accessibilityLabel(strings.player.closePlayer)
+                    .help(strings.player.closePlayer)
+                    Button(action: minimize) {
+                        Image(systemName: "rectangle.compress.vertical")
+                    }
+                    .accessibilityLabel(strings.player.minimizePlayer)
+                    .help(strings.player.minimizePlayer)
+                }
+                .buttonStyle(MacPlayerChromeIconButtonStyle(fill: MarinerPalette.onMedia.opacity(0.14), size: 44))
+                .padding(layout.density.detailSpacing)
+            }
+            .accessibilityElement(children: .contain)
     }
 
     private var bufferingOverlay: some View {

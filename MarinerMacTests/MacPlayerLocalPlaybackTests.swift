@@ -1611,6 +1611,9 @@ struct MacPlayerLocalPlaybackTests {
             model.phase == .ready
         }
         #expect(model.phase == .ready)
+        try await macPlayerWait("audio-only output clears startup without a video layer") {
+            model.startup.hasOutput && model.presentationPhase == .ready
+        }
         #expect(model.duration > 3.5)
         #expect(model.isOfflinePlayback)
         let player = try #require(model.avPlayer)

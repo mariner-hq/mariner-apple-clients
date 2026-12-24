@@ -480,14 +480,15 @@ struct HostedPlayerPolishRenderingTests {
                 size: size
             )
             defer { host.tearDown() }
-            func capture(_ stage: String) async throws {
+            func capture(_ stage: String, phase: PlayerModel.Phase = .loading) async throws {
                 try await host.settle()
                 let snapshot = try host.snapshot()
                 #expect(snapshot.hasVisibleContent)
+                #expect(model.presentationPhase == phase, "\(stage): first frame still pending")
                 #expect(host.sliderCount() == 0, "\(stage): premature transport controls")
                 Attachment.record(snapshot.pngData, named: "startup-\(locale.rawValue)-\(stage).png")
             }
-            try await capture("preparing")
+            try await capture("preparing", phase: .idle)
             await model.loadOffline(
                 item: MediaItem(id: "m1", libraryId: "downloads", title: "Offline", favorited: false),
                 localURL: URL(fileURLWithPath: "/fixture.mp4")
@@ -575,7 +576,43 @@ struct HostedPlayerPolishRenderingTests {
         #expect(hashes["player-solo-compact-en.png"] != hashes["player-solo-compact-ar.png"])
     }
 
-    @Test("shared loading mark renders localized on the dark surface without spinners")
+    @Test("The bright bearing moves around Port Light during startup and buffering")
+    func loadingMotion() async throws {
+        for (compact, motion) in [(false, MarinerMotionMode.full), (true, .full), (false, .reduced)] {
+            let strings = AppStrings.english.player
+            let label = compact ? strings.bufferingAccessibility : strings.preparingAccessibility
+            let content = PlayerLoadingView(label: label, accessibilityLabel: label, compact: compact)
+                .environment(\.marinerLayout, MarinerThemeLayout(motion: motion))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(MarinerPalette.surfaceContainerLowest)
+            let host = HostedRenderHost(
+                root: HostedRenderHarness.prepared(content, locale: .en),
+                size: CGSize(width: 320, height: 320)
+            )
+            defer { host.tearDown() }
+            try await host.settle()
+            let first = try host.snapshot()
+            try await host.settle(milliseconds: 200)
+            let second = try host.snapshot()
+            Attachment.record(first.pngData, named: "orbit-\(motion)-\(compact)-first.png")
+            Attachment.record(second.pngData, named: "orbit-\(motion)-\(compact)-second.png")
+            let before = first.rgbaPixels()
+            let after = second.rgbaPixels()
+            try #require(before.count == after.count)
+            // A dim glow behind a stationary logo is not progress motion.
+            let moved = stride(from: 1, to: before.count, by: 4).filter {
+                abs(Int(before[$0]) - Int(after[$0])) > 80
+            }
+            if motion == .reduced {
+                #expect(before == after)
+                #expect(first.hasVisibleContent)
+            } else {
+                #expect(moved.count > 60, "compact: \(compact)")
+            }
+        }
+    }
+
+    @Test("shared loading mark renders localized on the dark surface without system spinners")
     func loadingMarkRendering() async throws {
         for locale in AppLocale.allCases {
             let strings = AppStrings.forLocale(locale)
