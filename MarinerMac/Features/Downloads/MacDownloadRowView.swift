@@ -134,7 +134,7 @@ struct MacDownloadRowView: View {
     private var leadingArtwork: some View {
         if let client, let artPath = model.artPath {
             ZStack(alignment: .bottomLeading) {
-                MacArtwork(client: client, path: artPath)
+                MacArtwork(client: client, path: artPath, rendition: .thumbnail)
                     .frame(width: 52, height: 78)
                     .clipShape(
                         RoundedRectangle(

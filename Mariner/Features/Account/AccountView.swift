@@ -387,6 +387,9 @@ struct AccountView: View {
             let unlocked = await account.unlockRestrictedContent(pin: code, client: session.client)
             if unlocked {
                 pin = ""
+                if store.isCurrent(session.client) {
+                    store.itemEnrichment?.invalidateCache(for: session.client)
+                }
             } else if account.pinError != nil {
                 showPinPrompt = true
             }

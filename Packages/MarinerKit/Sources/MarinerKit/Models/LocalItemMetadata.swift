@@ -17,6 +17,24 @@ public extension MediaItem {
 /// download or local-only Continue Watching card. It keeps only the fields
 /// needed for card identity, art and honest resume metadata instead of
 /// retaining the full item-detail response (credits, trailers, companies).
+/// One gate for exact-ID metadata demand shared by Home, Downloads and
+/// preparation surfaces on iOS, iPad and Mac.
+public enum LocalItemDemandPolicy {
+    public static func allows(
+        isCurrentViewer: Bool,
+        isSurfaceVisible: Bool,
+        isSceneActive: Bool,
+        isPlayerObstructed: Bool,
+        isSheetObstructed: Bool
+    ) -> Bool {
+        isCurrentViewer
+            && isSurfaceVisible
+            && isSceneActive
+            && !isPlayerObstructed
+            && !isSheetObstructed
+    }
+}
+
 public struct LocalItemMetadata: Sendable, Equatable, Hashable, Identifiable {
     public let id: String
     public let libraryId: String
@@ -131,31 +149,37 @@ public struct LocalItemMetadata: Sendable, Equatable, Hashable, Identifiable {
 }
 
 public extension HomeResponse {
-    /// Finds an existing current-session media item by exact identity across
-    /// the already loaded video feed rows. Used to reuse present metadata
-    /// without a new request.
-    func mediaItem(id: String) -> MediaItem? {
-        for item in continueWatching where item.id == id { return item }
-        for item in upNext where item.id == id { return item }
-        for item in favorites where item.id == id { return item }
-        for entry in featured {
+    /// Builds one exact-ID index from the already loaded video feed. HomeStore
+    /// keeps it per feed revision so visible rows, download transfer updates
+    /// and local Continue Watching cards never rescan the feed linearly.
+    func localItemMetadataIndex() -> [String: LocalItemMetadata] {
+        let video = videoFeed
+        var index: [String: LocalItemMetadata] = [:]
+        func insert(_ item: MediaItem) {
+            guard !item.id.isEmpty, index[item.id] == nil else { return }
+            index[item.id] = LocalItemMetadata(item: item)
+        }
+        for item in video.continueWatching { insert(item) }
+        for item in video.upNext { insert(item) }
+        for item in video.favorites { insert(item) }
+        for entry in video.featured {
             switch entry {
             case let .movie(item), let .music(item):
-                if item.id == id { return item }
+                insert(item)
             case .tv:
                 continue
             }
         }
-        for row in recentlyAdded {
+        for row in video.recentlyAdded {
             for entry in row.recentlyAdded {
                 switch entry {
                 case let .movie(item), let .music(item):
-                    if item.id == id { return item }
+                    insert(item)
                 case .tv:
                     continue
                 }
             }
         }
-        return nil
+        return index
     }
 }

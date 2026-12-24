@@ -45,14 +45,6 @@ enum HomeContinueWatchingCopy {
     }
 }
 
-private struct HomeContinueWatchingEnrichmentRequest: Equatable {
-    let entryID: String
-    let namespace: UUID
-    let localOnly: Bool
-    let needsMetadata: Bool
-    let refreshRevision: UInt64
-}
-
 extension HomeContinueWatchingEntry {
     var homePlayRoute: AppRoute? {
         if let playDownloadID {
@@ -75,7 +67,6 @@ extension HomeContinueWatchingEntry {
 struct HomeContinueWatchingCard: View {
     @MarinerStrings private var strings
     @Environment(HomeStore.self) private var home: HomeStore?
-    @Environment(SessionStore.self) private var sessionStore: SessionStore?
     let entry: HomeContinueWatchingEntry
     let client: MarinerClient
     @Environment(\.marinerLayout) private var layout
@@ -95,16 +86,6 @@ struct HomeContinueWatchingCard: View {
 
     private var artPath: String? {
         entry.artworkPath
-    }
-
-    private var enrichmentRequest: HomeContinueWatchingEnrichmentRequest {
-        HomeContinueWatchingEnrichmentRequest(
-            entryID: entry.id,
-            namespace: client.cacheNamespace,
-            localOnly: entry.isLocalOnly,
-            needsMetadata: entry.isLocalOnly && !entry.canOpenDetails,
-            refreshRevision: sessionStore?.itemEnrichment?.refreshRevision ?? 0
-        )
     }
 
     private var playbackValue: String {
@@ -150,21 +131,11 @@ struct HomeContinueWatchingCard: View {
             }
         }
         .frame(width: width, alignment: .leading)
-        .task(id: enrichmentRequest) {
-            guard entry.isLocalOnly,
-                  sessionStore?.isCurrent(client) == true,
-                  let enrichment = sessionStore?.itemEnrichment
-            else { return }
-            if !enrichmentRequest.needsMetadata,
-               enrichment.item(for: entry.id) == nil,
-               !enrichment.isMetadataUnavailable(for: entry.id) {
-                return
-            }
-            await enrichment.enrich(itemID: entry.id, client: client)
-            if enrichment.authExpired, sessionStore?.isCurrent(client) == true {
-                sessionStore?.handleUnauthorized(for: client)
-            }
-        }
+        .localItemMetadataDemand(
+            itemID: entry.id,
+            client: client,
+            enabled: entry.isLocalOnly
+        )
     }
 
     private var cardContent: some View {

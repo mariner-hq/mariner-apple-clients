@@ -21,6 +21,7 @@ enum MacLibraryHomeFeed {
         metadataRevision: UInt64
     ) async {
         guard sessionStore.isCurrent(client) else { return }
+        sessionStore.itemEnrichment?.invalidateCache(for: client)
         await home.load(client: client, metadataRevision: metadataRevision)
     }
 

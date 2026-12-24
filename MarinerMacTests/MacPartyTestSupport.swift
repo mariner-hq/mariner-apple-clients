@@ -83,7 +83,8 @@ enum MacSyntheticSessionFactory {
     static func makeStore(
         persistence: any SessionPersistence,
         session: URLSession,
-        userAgent: String = MarinerClient.defaultUserAgent
+        userAgent: String = MarinerClient.defaultUserAgent,
+        enrichmentPolicy: LocalItemEnrichmentStore.Policy = .standard
     ) -> SessionStore {
         _ = macSyntheticSessionCleanupRegistration
         let identifier = UUID().uuidString
@@ -103,7 +104,8 @@ enum MacSyntheticSessionFactory {
             persistence: persistence,
             session: session,
             userAgent: userAgent,
-            offline: offline
+            offline: offline,
+            enrichmentPolicy: enrichmentPolicy
         )
     }
 }
@@ -377,7 +379,8 @@ func macPartyMakeSession(
     stub: MacPartyStubSession,
     user: User = macPartyUser(),
     token: String = "party-token",
-    deviceToken: String? = "party-device"
+    deviceToken: String? = "party-device",
+    enrichmentPolicy: LocalItemEnrichmentStore.Policy = .standard
 ) throws -> (SessionStore, SessionStore.Session) {
     let baseURL = try #require(URL(string: macPartyBaseURLString))
     let persistence = InMemorySessionPersistence(
@@ -391,7 +394,8 @@ func macPartyMakeSession(
     let store = MacSyntheticSessionFactory.makeStore(
         persistence: persistence,
         session: stub.session,
-        userAgent: "MarinerMacPartyTests/1.0"
+        userAgent: "MarinerMacPartyTests/1.0",
+        enrichmentPolicy: enrichmentPolicy
     )
     let active = try #require(store.currentSession)
     return (store, active)

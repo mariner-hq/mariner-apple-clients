@@ -543,8 +543,7 @@ struct MacHomeTests {
             showsRating: false,
             showsSpotlight: true,
             localContinueWatching: local,
-            localLibraryItems: [:],
-            unavailableLocalItemIDs: ["film"]
+            localLibraryItems: [:]
         )
         let missingCard = try #require(missing.continueWatching.first)
         #expect(missingCard.title == "Local File")

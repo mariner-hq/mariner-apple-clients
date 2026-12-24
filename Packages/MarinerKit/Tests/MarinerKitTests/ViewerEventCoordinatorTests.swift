@@ -19,6 +19,7 @@ private final class ViewerCoordinatorHarness {
     let devices = DevicesStore()
     let downloads: DownloadsStore
     let partyDiscovery: PartyDiscoveryStore
+    let itemEnrichment = LocalItemEnrichmentStore()
     let source = ViewerTestSource()
     let partyEligible = CoordinatorFlag(true)
     var unauthorizedCalls = 0
@@ -109,6 +110,7 @@ private final class ViewerCoordinatorHarness {
             activity: activity,
             partyDiscovery: partyDiscovery,
             devices: devices,
+            itemEnrichment: itemEnrichment,
             source: source,
             policy: ViewerReconnectPolicy(initialDelay: 0, maxDelay: 0, maxAttempts: 2, maxJitter: 0),
             sleep: { _ in },
@@ -199,6 +201,36 @@ struct ViewerEventCoordinatorTests {
         #expect(harness.count("/api/v1/activity-feed") == 2)
         #expect(harness.count("/api/v1/parties") == 2)
         #expect(harness.count("/api/v1/me/devices") == 2)
+        await harness.stop()
+    }
+
+    @Test("reconnect rearms enrichment demand and metadata updates invalidate cached metadata")
+    func reconnectRearmsEnrichment() async {
+        let harness = ViewerCoordinatorHarness()
+        defer { harness.cleanup() }
+        harness.itemEnrichment.seed(
+            LocalItemMetadata(id: "m1", title: "Cached"),
+            client: harness.client
+        )
+        await harness.loadAll()
+        let initialRevision = harness.itemEnrichment.demandRevision
+        await harness.start()
+        await drainMainActor()
+        await harness.coordinator?.waitForPendingRefreshes()
+        #expect(harness.itemEnrichment.demandRevision == initialRevision)
+        #expect(harness.itemEnrichment.staleItemCount == 0)
+
+        await harness.openReconnect()
+        await drainMainActor()
+        await harness.coordinator?.waitForPendingRefreshes()
+        #expect(harness.itemEnrichment.demandRevision > initialRevision)
+        #expect(harness.itemEnrichment.staleItemCount == 1)
+
+        harness.source.send(.server("item.metadata_updated"))
+        await drainMainActor()
+        await harness.coordinator?.waitForPendingRefreshes()
+        #expect(harness.itemEnrichment.cachedItemCount == 0)
+        #expect(harness.itemEnrichment.staleItemCount == 0)
         await harness.stop()
     }
 

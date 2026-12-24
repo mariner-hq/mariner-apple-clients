@@ -1,13 +1,6 @@
 import MarinerKit
 import SwiftUI
 
-struct DownloadRowEnrichmentRequest: Equatable {
-    let itemID: String
-    let namespace: UUID
-    let active: Bool
-    let refreshRevision: UInt64
-}
-
 /// Portrait row artwork for a server preparation or saved offline copy. Art
 /// resolves through the shared authenticated artwork cache; preparation and
 /// device status icons stay overlaid so status never depends on colour or art.

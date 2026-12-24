@@ -76,6 +76,7 @@ public final class SessionStore {
     private let persistence: any SessionPersistence
     private let urlSession: URLSession
     private let userAgent: String
+    private let enrichmentPolicy: LocalItemEnrichmentStore.Policy
     @ObservationIgnored private var pendingValidation: UUID?
     @ObservationIgnored private var loginAttempt: UUID?
     @ObservationIgnored private var unsavedSessionID: UUID?
@@ -114,12 +115,14 @@ public final class SessionStore {
         persistence: any SessionPersistence,
         session: URLSession,
         userAgent: String = MarinerClient.defaultUserAgent,
-        offline: SessionDownloads
+        offline: SessionDownloads,
+        enrichmentPolicy: LocalItemEnrichmentStore.Policy = .standard
     ) {
         self.offline = offline
         self.persistence = persistence
         self.urlSession = session
         self.userAgent = userAgent
+        self.enrichmentPolicy = enrichmentPolicy
 
         if let saved = persistence.load() {
             let client = MarinerClient(
@@ -140,11 +143,30 @@ public final class SessionStore {
             )
             pendingValidation = client.cacheNamespace
             downloads = currentSession.map(offline.open)
-            itemEnrichment = currentSession.map {
-                LocalItemEnrichmentStore(namespace: $0.id)
+            if let active = currentSession {
+                let enrichment = LocalItemEnrichmentStore(
+                    namespace: active.id,
+                    policy: enrichmentPolicy
+                )
+                itemEnrichment = enrichment
+                configureItemEnrichment(enrichment, session: active)
             }
         } else {
             self.state = .signedOut
+        }
+    }
+
+    private func configureItemEnrichment(
+        _ enrichment: LocalItemEnrichmentStore,
+        session active: Session
+    ) {
+        let sessionID = active.id
+        enrichment.onUnauthorized = { [weak self] namespace in
+            guard let self, namespace == sessionID,
+                  let current = self.currentSession,
+                  current.id == namespace
+            else { return }
+            self.handleUnauthorized(for: current.client)
         }
     }
 
@@ -368,7 +390,12 @@ public final class SessionStore {
             user: user,
             client: active.client
         )
+        let accessChanged = active.user.profile.kind != profile.kind
+            || active.user.profile.maxContentRating != profile.maxContentRating
         state = .signedIn(updated)
+        if accessChanged {
+            itemEnrichment?.invalidateCache(for: active.client)
+        }
         do {
             try save(updated)
             markPersisted(updated)
@@ -501,8 +528,17 @@ public final class SessionStore {
         downloads?.invalidate()
         itemEnrichment?.invalidate()
         downloads = next.map(offline.open)
-        itemEnrichment = next.map { LocalItemEnrichmentStore(namespace: $0.id) }
+        let nextEnrichment = next.map {
+            LocalItemEnrichmentStore(
+                namespace: $0.id,
+                policy: enrichmentPolicy
+            )
+        }
+        itemEnrichment = nextEnrichment
         state = next.map(State.signedIn) ?? .signedOut
+        if let next, let enrichment = nextEnrichment {
+            configureItemEnrichment(enrichment, session: next)
+        }
         onSessionChange?(previous, next)
     }
 }

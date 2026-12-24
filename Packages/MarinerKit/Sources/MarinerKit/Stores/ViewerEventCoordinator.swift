@@ -82,6 +82,7 @@ public final class ViewerEventCoordinator {
     private let activity: ActivityStore
     private let partyDiscovery: PartyDiscoveryStore
     private let devices: DevicesStore
+    private let itemEnrichment: LocalItemEnrichmentStore?
     private let source: any ViewerEventSource
     private let policy: ViewerReconnectPolicy
     private let sleep: ViewerEventStream.Sleeper
@@ -113,6 +114,7 @@ public final class ViewerEventCoordinator {
         activity: ActivityStore,
         partyDiscovery: PartyDiscoveryStore,
         devices: DevicesStore,
+        itemEnrichment: LocalItemEnrichmentStore? = nil,
         source: (any ViewerEventSource)? = nil,
         policy: ViewerReconnectPolicy = .standard,
         sleep: @escaping ViewerEventStream.Sleeper = { delay in
@@ -129,6 +131,7 @@ public final class ViewerEventCoordinator {
         self.activity = activity
         self.partyDiscovery = partyDiscovery
         self.devices = devices
+        self.itemEnrichment = itemEnrichment
         self.source = source ?? ClientViewerEventSource(client: client)
         self.policy = policy
         self.sleep = sleep
@@ -261,6 +264,10 @@ public final class ViewerEventCoordinator {
             if name == "scan.completed" || name == "library.scanned" {
                 requestHomeRefresh()
             }
+            if name == "item.metadata_updated" {
+                itemEnrichment?.invalidateCache(for: client)
+                requestHomeRefresh()
+            }
             if ViewerEvent.activityRefreshNames.contains(name) {
                 requestActivityRefresh()
             }
@@ -284,6 +291,8 @@ public final class ViewerEventCoordinator {
     }
 
     private func refreshForReconnect(includeParty: Bool = true) {
+        guard canRefresh, !Task.isCancelled else { return }
+        itemEnrichment?.refresh(client: client)
         requestDownloadsRefresh()
         requestHomeRefresh()
         requestActivityRefresh()

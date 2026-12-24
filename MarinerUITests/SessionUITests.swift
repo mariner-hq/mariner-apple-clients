@@ -1272,6 +1272,11 @@ final class SessionUITests: XCTestCase {
         reveal(arabicPlay, in: app, maxSwipes: 40)
         requireElement(arabicPlay)
         capture("Downloads Arabic RTL Actions")
+        _ = try fixtureControl(
+            "/control/home",
+            body: ["hidden_item_ids": ["6", "7", "8", "10", "11"]]
+        )
+        defer { _ = try? fixtureControl("/control/home", body: ["hidden_item_ids": []]) }
         app.terminate()
         launchEnglish(app)
         let restoredMore = tabButtons(app)["More"].firstMatch
@@ -1300,7 +1305,6 @@ final class SessionUITests: XCTestCase {
         assertMiniPlayerControls(in: app, title: "Interstellar", containTime: offlinePausedTime)
         capture("Offline Mini Player")
         select(tabButtons(app)["Home"].firstMatch)
-        requireHomeResume(in: app, label: "Resume, Interstellar")
         assertMiniPlayerControls(in: app, title: "Interstellar", containTime: offlinePausedTime)
         select(tabButtons(app)["Libraries"].firstMatch)
         requireElement(app.buttons.containing(NSPredicate(format: "label CONTAINS 'Cinema'")).firstMatch)
@@ -1331,12 +1335,34 @@ final class SessionUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Expand player, Interstellar"].exists)
         XCTAssertFalse(app.buttons["Close player"].exists)
 
+        select(tabButtons(app)["Home"].firstMatch)
+        let identityDetails = app.buttons["home.continueWatching.details.6"]
+        let identityPlay = app.buttons["home.continueWatching.play.6"]
+        XCTAssertTrue(identityDetails.waitForExistence(timeout: 15), "\(identityDetails)")
+        XCTAssertTrue(identityPlay.exists, "\(identityPlay)")
+        XCTAssertEqual(identityDetails.label, "Open Interstellar details")
+        XCTAssertEqual(identityPlay.label, "Resume, Interstellar")
+        reveal(identityDetails, in: app, maxSwipes: 6)
+        XCTAssertTrue(identityDetails.isHittable)
+        XCTAssertTrue(identityPlay.isHittable)
+        XCTAssertNotEqual(identityDetails.frame, identityPlay.frame)
+        identityDetails.tap()
+        requireElement(app.buttons["Play Interstellar"])
         app.navigationBars.buttons.firstMatch.tap()
-        let reopenAfterPlayback = app.buttons["Downloads"]
-        reveal(reopenAfterPlayback, in: app, maxSwipes: 20)
-        reopenAfterPlayback.tap()
+        reveal(identityPlay, in: app, maxSwipes: 6)
+        identityPlay.tap()
+        let identityClose = app.buttons["Close player"]
+        XCTAssertTrue(identityClose.waitForExistence(timeout: 15), "\(identityClose)")
+        identityClose.tap()
+        XCTAssertFalse(app.buttons["Close player"].exists)
+        select(tabButtons(app)["More"].firstMatch)
+
         let cancelArrival = app.buttons["Cancel preparation, Arrival"]
-        reveal(cancelArrival, in: app, maxSwipes: 20)
+        for _ in 0..<3 {
+            if cancelArrival.exists && cancelArrival.isHittable { break }
+            app.swipeDown()
+        }
+        reveal(cancelArrival, in: app, maxSwipes: 4)
         cancelArrival.tap()
         let retryArrival = app.buttons["Retry, Arrival"]
         waitUntil(10) { retryArrival.exists }

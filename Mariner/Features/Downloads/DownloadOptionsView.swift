@@ -14,6 +14,9 @@ struct DownloadOptionsView: View {
     @Environment(\.locale) private var locale
     @Environment(SessionStore.self) private var session
     @Environment(DownloadsStore.self) private var store
+    @Environment(PlayerSession.self) private var player: PlayerSession?
+    @Environment(\.localItemShellObstructed) private var shellObstructed
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.marinerLayout) private var layout
     @State private var optionsStore = DownloadOptionsStore()
     @State private var selection = DownloadOptionsSelection()
@@ -41,11 +44,29 @@ struct DownloadOptionsView: View {
         return store.items.first { $0.id == requestedCopy.id && $0.mediaItemId == itemId }
     }
 
+    private var suppliedMetadata: LocalItemMetadata? {
+        guard let item, item.id == itemId else { return nil }
+        return LocalItemMetadata(item: item)
+    }
+
     private var metadata: LocalItemMetadata? {
-        if let item, item.id == itemId {
-            return LocalItemMetadata(item: item)
+        let fallback = suppliedMetadata
+        if let enrichment = session.itemEnrichment {
+            return enrichment.metadata(for: itemId, fallback: fallback)
         }
-        return session.itemEnrichment?.item(for: itemId)
+        return fallback
+    }
+
+    private var demandAllowed: Bool {
+        LocalItemDemandPolicy.allows(
+            isCurrentViewer: session.isCurrent(client)
+                && !store.isInvalidated
+                && !store.authExpired,
+            isSurfaceVisible: true,
+            isSceneActive: scenePhase == .active,
+            isPlayerObstructed: player?.isFullPlayerPresented == true || shellObstructed,
+            isSheetObstructed: optionsStore.originalFileURL != nil
+        )
     }
 
     private var resolvedTitle: String? {
@@ -73,6 +94,7 @@ struct DownloadOptionsView: View {
                 }
                 .padding(layout.density.screenMargin)
             }
+            .localItemMetadataDemand(itemID: itemId, client: client)
             .scrollIndicators(.hidden)
             .marinerScreenBackground()
             .navigationTitle(strings.downloads.dialogTitle)
@@ -94,6 +116,7 @@ struct DownloadOptionsView: View {
                 }
             }
         }
+        .environment(\.localItemDemandAllowed, demandAllowed)
         .sheet(
             isPresented: Binding(
                 get: { !store.isInvalidated && optionsStore.originalFileURL != nil },
@@ -118,14 +141,8 @@ struct DownloadOptionsView: View {
             await load()
         }
         .task(id: itemId) {
-            if let item, item.id == itemId {
+            if let item, item.id == itemId, session.isCurrent(client) {
                 session.itemEnrichment?.seed(item, client: client)
-            }
-            guard session.isCurrent(client), let enrichment = session.itemEnrichment else { return }
-            await enrichment.enrich(itemID: itemId, client: client)
-            if enrichment.authExpired {
-                session.handleUnauthorized(for: client)
-                dismiss()
             }
         }
         .onDisappear {
@@ -145,12 +162,6 @@ struct DownloadOptionsView: View {
         }
         .onChange(of: optionsStore.authExpired) { _, expired in
             if expired {
-                session.handleUnauthorized(for: client)
-                dismiss()
-            }
-        }
-        .onChange(of: session.itemEnrichment?.authExpired) { _, expired in
-            if expired == true {
                 session.handleUnauthorized(for: client)
                 dismiss()
             }

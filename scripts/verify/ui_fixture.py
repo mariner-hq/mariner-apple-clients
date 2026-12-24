@@ -869,6 +869,41 @@ class ViewerOnboardingControl:
             )
 
 
+class HomeFeedControl:
+    """Focused per-run Home feed switches for identity journeys."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._hidden_item_ids = []
+        self._was_hidden = False
+
+    def configure(self, *, hidden_item_ids=None):
+        if hidden_item_ids is not None:
+            if not isinstance(hidden_item_ids, list) or not all(
+                isinstance(item, str) and item for item in hidden_item_ids
+            ):
+                raise ValueError("hidden_item_ids must be a list of non-empty strings")
+            with self._lock:
+                self._hidden_item_ids = list(dict.fromkeys(hidden_item_ids))
+                if self._hidden_item_ids:
+                    self._was_hidden = True
+
+    def hidden_item_ids(self):
+        with self._lock:
+            return frozenset(self._hidden_item_ids)
+
+    def was_hidden(self):
+        with self._lock:
+            return self._was_hidden
+
+    def snapshot(self):
+        with self._lock:
+            return dict(
+                hidden_item_ids=list(self._hidden_item_ids),
+                was_hidden=self._was_hidden,
+            )
+
+
 class ControlServer(HTTPServer):
     allow_reuse_address = True
 
@@ -882,6 +917,7 @@ class Fixture(HTTPServer):
         super().__init__(("127.0.0.1", 0), Handler)
         self.accounts = accounts()
         self.viewer_control = ViewerOnboardingControl()
+        self.home_control = HomeFeedControl()
         self.assets = playback_assets(selected_journeys)
         self.party_media = {}
         if pattern := self.assets.get("pattern.mp4"):
@@ -1175,12 +1211,28 @@ class Fixture(HTTPServer):
                 ("delete", "d3", 204),
             ], "download actions")
             equal(set(state["download_file_requests"]), {"d3"}, "download file requests")
+            allowed_ui_reads = {
+                "/api/v1/items/6",
+                "/api/v1/items/6/technical-info",
+            }
+            exact_reads = [
+                path for method, path in account.request_log
+                if method == "GET" and path == "/api/v1/items/6"
+            ]
+            home_control = getattr(self, "home_control", None)
+            if home_control is not None and home_control.was_hidden():
+                equal(
+                    exact_reads[:1],
+                    ["/api/v1/items/6"],
+                    "Home exact-ID enrichment read",
+                )
             playback_network = [
                 (method, path) for method, path in account.request_log
-                if path == "/api/v1/items/6"
-                or path.startswith("/api/v1/items/6/")
-                or path.startswith("/api/v1/hls/")
+                if path.startswith("/api/v1/hls/")
                 or path.endswith("/playback-state")
+                or ((path == "/api/v1/items/6"
+                     or path.startswith("/api/v1/items/6/"))
+                    and path not in allowed_ui_reads)
             ]
             equal(playback_network, [], "offline playback network requests")
             equal(self.account_media.get("downloader", set()), set(),
@@ -2304,7 +2356,8 @@ class Handler(BaseHTTPRequestHandler):
             if account.username == "library":
                 return self.reply(library_home_feed(self.server.library_movies))
             if account.username != "viewer" or account.home_requests > 1:
-                movies = self.server.movies
+                hidden = self.server.home_control.hidden_item_ids()
+                movies = [movie for movie in self.server.movies if movie["id"] not in hidden]
                 library = dict(id="films", name="Cinema", type="movie", path="/films",
                                scan_status="idle", item_count=len(movies))
                 entries = [dict(kind="movie", item=item) for item in movies]
@@ -2677,6 +2730,13 @@ class ControlHandler(BaseHTTPRequestHandler):
                 return self.send_error(400, "offline must be a boolean")
             control.configure(offline=body["offline"])
             return self.reply_json(control.snapshot())
+        if self.path == "/control/home":
+            home_control = self.server.fixture.home_control
+            try:
+                home_control.configure(hidden_item_ids=body.get("hidden_item_ids", []))
+            except ValueError as error:
+                return self.send_error(400, str(error))
+            return self.reply_json(home_control.snapshot())
         if self.path == "/control/onboarding":
             if "tour_completed" in body and not isinstance(body["tour_completed"], bool):
                 return self.send_error(400, "tour_completed must be a boolean")
@@ -3161,7 +3221,7 @@ def run():
             }
             control = None
             control_thread = None
-            if "viewer" in selected_usernames:
+            if selected_usernames & {"viewer", "downloader"}:
                 control = ControlServer(("127.0.0.1", 0), ControlHandler, server)
                 control_thread = threading.Thread(
                     target=control.serve_forever, daemon=True

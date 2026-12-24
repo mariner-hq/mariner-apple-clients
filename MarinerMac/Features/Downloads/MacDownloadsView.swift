@@ -1,13 +1,6 @@
 import MarinerKit
 import SwiftUI
 
-private struct MacDownloadRowEnrichmentRequest: Equatable {
-    let itemID: String
-    let namespace: UUID
-    let active: Bool
-    let refreshRevision: UInt64
-}
-
 /// Signed-in macOS downloads manager. It observes the one account-scoped
 /// DownloadsStore owned by SessionStore, distinguishes server preparation from
 /// validated local availability, and routes offline playback through the
@@ -21,10 +14,13 @@ struct MacDownloadsView: View {
     @Environment(SessionStore.self) private var sessionStore
     @Environment(\.macPlayOffline) private var playOffline
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.macPlayerPresented) private var playerPresented
+    @Environment(\.macSheetPresented) private var sheetPresented
     @Environment(\.marinerLayout) private var layout
     @Environment(\.locale) private var locale
     @State private var pendingDeletion: DownloadItem?
     @State private var deletingId: String?
+    @State private var isVisible = false
 
     init(
         session: SessionStore.Session,
@@ -64,26 +60,28 @@ struct MacDownloadsView: View {
                 populatedContent
             }
         }
+        .environment(\.localItemDemandAllowed, demandAllowed)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(MarinerPalette.background)
         .navigationTitle(strings.downloads.title)
+        .onAppear { isVisible = true }
+        .onDisappear { isVisible = false }
         .task {
             guard sessionStore.isCurrent(session.client) else { return }
             downloads.startMonitoring(client: session.client)
             await downloads.load(client: session.client)
         }
         .onChange(of: refreshRevision) { _, _ in
-            if sessionStore.isCurrent(session.client) {
-                sessionStore.itemEnrichment?.refresh(client: session.client)
-            }
+            refreshDemand()
             reload(refresh: true)
         }
         .onChange(of: scenePhase) { _, phase in
             guard phase == .active else { return }
-            if sessionStore.isCurrent(session.client) {
-                sessionStore.itemEnrichment?.refresh(client: session.client)
-            }
+            refreshDemand()
             reload(refresh: true)
+        }
+        .onChange(of: downloads.listingRecoveryRevision) { _, _ in
+            refreshDemand()
         }
         .onChange(of: downloads.authExpired) { _, expired in
             if expired {
@@ -93,10 +91,6 @@ struct MacDownloadsView: View {
                     client: session.client
                 )
             }
-        }
-        .onChange(of: sessionStore.itemEnrichment?.authExpired) { _, expired in
-            guard expired == true, sessionStore.isCurrent(session.client) else { return }
-            sessionStore.handleUnauthorized(for: session.client)
         }
         .alert(
             strings.downloadDeleteTitle(pendingDeletion?.title ?? ""),
@@ -158,23 +152,13 @@ struct MacDownloadsView: View {
     }
 
     private func row(for download: DownloadItem) -> some View {
-        let localFile = downloads.localURL(
-            for: download.mediaItemId,
-            downloadID: download.id
-        )
-        let model = MacDownloadRowModel(
+        MacDownloadRowContainer(
+            session: session,
+            downloads: downloads,
             download: download,
-            isSaved: downloads.isSaved(download),
-            isBusy: downloads.busyIds.contains(download.id) || deletingId == download.id,
-            hasLocalFile: localFile != nil,
-            localTransfer: downloads.localTransfers[download.id],
-            playbackValidation: downloads.playbackValidationState(for: download),
-            hasPlayHandler: playOffline != nil,
-            metadata: existingMetadata(for: download.mediaItemId)
-        )
-        return MacDownloadRowView(
-            model: model,
+            home: home,
             isDeleting: deletingId == download.id,
+            hasPlayHandler: playOffline != nil,
             onPlay: {
                 _ = MacDownloadPlayback.play(
                     download: download,
@@ -187,47 +171,28 @@ struct MacDownloadsView: View {
             onCancel: { cancel(download) },
             onRetry: { retry(download) },
             onCheckAgain: { retryPlaybackCheck(download) },
-            onDelete: { pendingDeletion = download },
-            client: session.client
+            onDelete: { pendingDeletion = download }
         )
-        .task(id: downloads.localCopyToken(for: download)) {
-            await downloads.validatePlaybackIfNeeded(for: download)
-        }
-        .task(id: MacDownloadRowEnrichmentRequest(
-            itemID: download.mediaItemId,
-            namespace: session.client.cacheNamespace,
-            active: scenePhase == .active,
-            refreshRevision: sessionStore.itemEnrichment?.refreshRevision ?? 0
-        )) {
-            await enrichMetadata(for: download)
-        }
     }
 
-    private func homeFeedItem(for itemID: String) -> MediaItem? {
-        guard case let .loaded(feed) = home?.state else { return nil }
-        return feed.mediaItem(id: itemID)
+    private var demandAllowed: Bool {
+        LocalItemDemandPolicy.allows(
+            isCurrentViewer: sessionStore.isCurrent(session.client)
+                && !downloads.isInvalidated
+                && !downloads.authExpired,
+            isSurfaceVisible: isVisible,
+            isSceneActive: scenePhase == .active,
+            isPlayerObstructed: playerPresented,
+            isSheetObstructed: sheetPresented || pendingDeletion != nil
+        )
     }
 
-    private func existingMetadata(for itemID: String) -> LocalItemMetadata? {
-        if let stored = sessionStore.itemEnrichment?.item(for: itemID) { return stored }
-        if sessionStore.itemEnrichment?.isMetadataUnavailable(for: itemID) == true { return nil }
-        return homeFeedItem(for: itemID).map(LocalItemMetadata.init(item:))
-    }
-
-    private func enrichMetadata(for download: DownloadItem) async {
-        guard scenePhase == .active,
-              sessionStore.isCurrent(session.client),
-              let enrichment = sessionStore.itemEnrichment
+    private func refreshDemand() {
+        guard sessionStore.isCurrent(session.client),
+              !downloads.isInvalidated,
+              !downloads.authExpired
         else { return }
-        if enrichment.item(for: download.mediaItemId) == nil,
-           !enrichment.isMetadataUnavailable(for: download.mediaItemId),
-           let fallback = homeFeedItem(for: download.mediaItemId) {
-            enrichment.seed(fallback, client: session.client)
-        }
-        await enrichment.enrich(itemID: download.mediaItemId, client: session.client)
-        if enrichment.authExpired, sessionStore.isCurrent(session.client) {
-            sessionStore.handleUnauthorized(for: session.client)
-        }
+        sessionStore.itemEnrichment?.refresh(client: session.client)
     }
 
     private func reload(refresh: Bool) {

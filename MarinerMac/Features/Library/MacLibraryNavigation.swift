@@ -240,6 +240,7 @@ enum MacViewerEvents {
             activity: activity,
             partyDiscovery: partyDiscovery,
             devices: devices,
+            itemEnrichment: sessionStore.itemEnrichment,
             source: configuration.source,
             policy: configuration.policy,
             sleep: configuration.sleep,

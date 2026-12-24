@@ -161,24 +161,15 @@ struct MacHomeFeedSnapshot: Equatable {
         showsRating: Bool,
         showsSpotlight: Bool,
         localContinueWatching: HomeLocalContinueWatchingResolution = .empty,
-        localLibraryItems: [String: LocalItemMetadata] = [:],
-        unavailableLocalItemIDs: Set<String> = []
+        localLibraryItems: [String: LocalItemMetadata] = [:]
     ) {
         let video = feed.videoFeed
         let selection = video.spotlight(at: date)
         self.selection = selection
-        var resolvedLibraryItems = localLibraryItems
-        for local in localContinueWatching.inProgress
-            where resolvedLibraryItems[local.itemID] == nil
-                && !unavailableLocalItemIDs.contains(local.itemID) {
-            if let item = video.mediaItem(id: local.itemID) {
-                resolvedLibraryItems[local.itemID] = LocalItemMetadata(item: item)
-            }
-        }
         let mergedContinueWatching = HomeContinueWatching.resolve(
             server: video.continueWatching.map { HomeServerContinueWatchingEvent(item: $0) },
             local: localContinueWatching,
-            libraryItems: resolvedLibraryItems
+            libraryItems: localLibraryItems
         )
         let spotlight = showsSpotlight && video.hasLibraries && video.hasItems
             ? MacHomeFormatting.spotlight(

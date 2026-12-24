@@ -3,43 +3,74 @@ import Observation
 
 /// Account-scoped, demand-driven exact-ID metadata enrichment for local
 /// downloads and local-only Continue Watching entries. It fetches only the
-/// item IDs visible cards and rows ask for, projects the response to compact
-/// card metadata, bounds retained entries and concurrent requests, dedupes
-/// in-flight work with shared cancellation, and fences every publication by
-/// session namespace, generation and invalidation.
+/// item IDs visible demand asks for, projects the response to compact card
+/// metadata, bounds retained and stale entries and concurrent requests, dedupes
+/// in-flight work with shared cancellation, expires negative suppression with
+/// one-shot timers, and fences every publication by session namespace,
+/// generation and invalidation. A current-session 401 fails closed, clears all
+/// cached successes and notifies the session owner through one callback.
 @MainActor
 @Observable
 public final class LocalItemEnrichmentStore {
+    struct Policy: Sendable, Equatable {
+        var maxRetainedItems: Int
+        var maxStaleItems: Int
+        var negativeTTL: Duration
+        var staleTTL: Duration
+
+        init(
+            maxRetainedItems: Int = 128,
+            maxStaleItems: Int = 32,
+            negativeTTL: Duration = .seconds(30),
+            staleTTL: Duration = .seconds(60)
+        ) {
+            self.maxRetainedItems = max(1, maxRetainedItems)
+            self.maxStaleItems = max(1, maxStaleItems)
+            self.negativeTTL = max(.zero, negativeTTL)
+            self.staleTTL = max(.zero, staleTTL)
+        }
+
+        static let standard = Policy()
+    }
+
     /// Maximum network requests in flight at once.
     static let maxConcurrentFetches = 3
-    static let defaultMaxRetainedItems = 128
-    static let defaultNegativeTTL: Duration = .seconds(30)
 
-    /// Successful compact metadata keyed by the exact requested item ID.
-    public private(set) var items: [String: LocalItemMetadata] = [:]
-    /// Set when an enrichment request returns 401 for the bound session.
-    public private(set) var authExpired = false
-    /// Advances on explicit refresh so visible cards and rows can rerun their
-    /// demand tasks without bulk loading every saved title.
-    public private(set) var refreshRevision: UInt64 = 0
+    /// Observable positive metadata, keyed by the exact requested ID.
+    private(set) var items: [String: LocalItemMetadata] = [:]
+    /// Observable negative suppression, cleared by refresh or expiry.
+    private(set) var unavailableIDs: Set<String> = []
+    /// Advances whenever visible demand should re-evaluate: explicit refresh,
+    /// recovery, negative/stale expiry or access/metadata invalidation.
+    public private(set) var demandRevision: UInt64 = 0
     /// Terminal for a session-owned store, like `DownloadsStore`.
     public private(set) var isInvalidated = false
+    /// Fail-closed state after a current-session 401 until SessionStore retires
+    /// this store.
+    private(set) var isSessionRejected = false
+
+    public var isUsable: Bool {
+        !isInvalidated && !isSessionRejected
+    }
+
+    var cachedItemCount: Int { items.count }
+    var staleItemCount: Int { staleIDs.count }
+    var queuedRequestCount: Int { queue.count }
+    var activeRequestCount: Int { running.count }
 
     private var namespace: UUID?
+    @ObservationIgnored var onUnauthorized: (@MainActor (UUID) -> Void)?
     @ObservationIgnored private var generation: UInt64 = 0
-    @ObservationIgnored private let maxRetainedItems: Int
-    @ObservationIgnored private let negativeTTL: Duration
-    @ObservationIgnored private let clock: @MainActor () -> ContinuousClock.Instant
-    @ObservationIgnored private var negative: [String: NegativeEntry] = [:]
+    @ObservationIgnored private let policy: Policy
+    @ObservationIgnored private let sleep: @Sendable (Duration) async throws -> Void
     @ObservationIgnored private var staleIDs: Set<String> = []
     @ObservationIgnored private var accessOrder: [String] = []
+    @ObservationIgnored private var negativeOrder: [String] = []
     @ObservationIgnored private var jobs: [String: EnrichmentJob] = [:]
     @ObservationIgnored private var queue: [EnrichmentJob] = []
     @ObservationIgnored private var running: [UUID: Task<Void, Never>] = [:]
-
-    private struct NegativeEntry {
-        let expiresAt: ContinuousClock.Instant
-    }
+    @ObservationIgnored private var negativeExpiryTasks: [String: Task<Void, Never>] = [:]
+    @ObservationIgnored private var staleExpiryTasks: [String: Task<Void, Never>] = [:]
 
     private enum FetchOutcome: Sendable {
         case success(LocalItemMetadata)
@@ -90,53 +121,55 @@ public final class LocalItemEnrichmentStore {
 
     init(
         namespace: UUID?,
-        maxRetainedItems: Int = LocalItemEnrichmentStore.defaultMaxRetainedItems,
-        negativeTTL: Duration = LocalItemEnrichmentStore.defaultNegativeTTL,
-        clock: @escaping @MainActor () -> ContinuousClock.Instant = { ContinuousClock.now }
+        policy: Policy = .standard,
+        sleep: @escaping @Sendable (Duration) async throws -> Void = {
+            try await Task.sleep(for: $0)
+        }
     ) {
         self.namespace = namespace
-        self.maxRetainedItems = max(1, maxRetainedItems)
-        self.negativeTTL = negativeTTL
-        self.clock = clock
+        self.policy = policy
+        self.sleep = sleep
+    }
+
+    isolated deinit {
+        invalidate()
     }
 
     // MARK: - Reads
 
-    /// Exact-ID lookup. Returns only a server-derived metadata projection for
-    /// the same identity; never a fabricated record.
-    public func item(for itemID: String) -> LocalItemMetadata? {
-        guard !isInvalidated, !itemID.isEmpty,
-              let item = items[itemID], item.id == itemID
-        else { return nil }
-        touch(itemID)
-        return item
-    }
-
-    /// True while a recent denied/missing response suppresses a repeat fetch.
-    public func isMetadataUnavailable(for itemID: String) -> Bool {
-        guard !isInvalidated else { return false }
-        pruneExpiredNegatives()
-        return negative[itemID] != nil
+    /// Exact-ID display lookup used by local cards, Downloads rows and
+    /// preparation surfaces. A verified cached success wins; active negative
+    /// suppression fails closed even when a feed fallback exists; otherwise the
+    /// current-session feed fallback may render while demand verifies it.
+    public func metadata(
+        for itemID: String,
+        fallback: LocalItemMetadata? = nil
+    ) -> LocalItemMetadata? {
+        guard isUsable, !itemID.isEmpty else { return nil }
+        if unavailableIDs.contains(itemID) { return nil }
+        if let item = items[itemID], item.id == itemID {
+            touch(itemID)
+            return item
+        }
+        guard let fallback, fallback.id == itemID else { return nil }
+        return fallback
     }
 
     // MARK: - Demand-driven enrichment
 
-    /// Requests exact-ID metadata for one visible card or row. Cached fresh
-    /// entries return immediately; in-flight requests are shared; bounded
-    /// concurrency applies across every caller of this store.
+    /// Requests exact-ID metadata for one visible card, row or preparation
+    /// surface. Cached fresh entries return immediately; in-flight requests are
+    /// shared; bounded concurrency applies across every caller of this store.
     @discardableResult
-    public func enrich(itemID: String, client: MarinerClient) async -> LocalItemMetadata? {
-        guard !itemID.isEmpty, !isInvalidated, !Task.isCancelled else { return nil }
+    public func demand(itemID: String, client: MarinerClient) async -> LocalItemMetadata? {
+        guard !itemID.isEmpty, isUsable, !Task.isCancelled else { return nil }
         bindIfNeeded(to: client)
-        guard namespace == client.cacheNamespace else { return nil }
-        pruneExpiredNegatives()
-        if items[itemID] != nil {
-            if !staleIDs.contains(itemID) {
-                touch(itemID)
-                return items[itemID]
-            }
-        } else if negative[itemID] != nil {
-            return nil
+        guard namespace == client.cacheNamespace, isUsable else { return nil }
+        if unavailableIDs.contains(itemID) { return nil }
+        if let cached = items[itemID], cached.id == itemID,
+           !staleIDs.contains(itemID) {
+            touch(itemID)
+            return cached
         }
 
         let job: EnrichmentJob
@@ -166,66 +199,47 @@ public final class LocalItemEnrichmentStore {
         }
     }
 
-    /// Seeds compact metadata already present in the current session (for
-    /// example from a loaded Home feed or a detail response) to avoid a
-    /// redundant exact-ID request.
+    /// Seeds compact metadata from an exact item response already loaded in the
+    /// current session (item detail or download options) to avoid a redundant
+    /// exact-ID request.
     public func seed(_ item: MediaItem, client: MarinerClient) {
         seed(LocalItemMetadata(item: item), client: client)
     }
 
     public func seed(_ metadata: LocalItemMetadata, client: MarinerClient) {
-        guard !metadata.id.isEmpty, !isInvalidated else { return }
+        guard !metadata.id.isEmpty, isUsable else { return }
         bindIfNeeded(to: client)
-        guard namespace == client.cacheNamespace else { return }
+        guard namespace == client.cacheNamespace, isUsable else { return }
         store(metadata)
     }
 
-    /// Reuses matching media items already present in the current Home feed
-    /// for the exact requested IDs without retaining the rest of the feed.
-    public func seed(
-        feed: HomeResponse,
-        matching itemIDs: [String],
-        client: MarinerClient
-    ) {
-        guard !isInvalidated, !itemIDs.isEmpty else { return }
-        bindIfNeeded(to: client)
-        guard namespace == client.cacheNamespace else { return }
-        var seen = Set<String>()
-        for itemID in itemIDs where !itemID.isEmpty && seen.insert(itemID).inserted {
-            if let item = feed.mediaItem(id: itemID) {
-                store(LocalItemMetadata(item: item))
-            }
-        }
-    }
-
-    /// Marks cached entries stale and clears negative suppression so visible
-    /// cards and rows refresh through their existing demand tasks. This does
-    /// not start bulk requests by itself.
+    /// Rearms visible demand after explicit refresh, foreground, reconnect or
+    /// Home/Downloads recovery: active negative entries clear, cached positives
+    /// become bounded stale entries and visible demand tasks re-evaluate. No
+    /// network request starts here; hidden demand stays idle.
     public func refresh(client: MarinerClient) {
-        guard !isInvalidated else { return }
+        guard isUsable else { return }
         bindIfNeeded(to: client)
-        guard namespace == client.cacheNamespace else { return }
-        refreshRevision &+= 1
-        negative.removeAll()
-        staleIDs.formUnion(items.keys)
+        guard namespace == client.cacheNamespace, isUsable else { return }
+        clearNegatives()
+        markAllItemsStale()
+        demandRevision &+= 1
     }
 
-    /// Explicitly refreshes one exact ID, clearing any cached success or
-    /// negative entry first. A denied refresh removes a previously cached
-    /// success; a transient refresh keeps it visible.
-    public func refresh(itemID: String, client: MarinerClient) async {
-        guard !itemID.isEmpty, !isInvalidated else { return }
+    /// Clears all cached successes, negative entries and in-flight work after
+    /// an access or localized-metadata change (profile restriction, PIN
+    /// unlock, language change, metadata invalidation). Visible demand rearms.
+    public func invalidateCache(for client: MarinerClient) {
+        guard isUsable else { return }
         bindIfNeeded(to: client)
-        guard namespace == client.cacheNamespace else { return }
-        negative.removeValue(forKey: itemID)
-        staleIDs.insert(itemID)
-        await enrich(itemID: itemID, client: client)
+        guard namespace == client.cacheNamespace, isUsable else { return }
+        resetCacheState()
     }
 
     public func invalidate() {
         guard !isInvalidated else { return }
         isInvalidated = true
-        resetState()
+        resetCacheState()
         namespace = nil
     }
 
@@ -233,13 +247,38 @@ public final class LocalItemEnrichmentStore {
 
     private func bindIfNeeded(to client: MarinerClient) {
         guard namespace != client.cacheNamespace else { return }
-        resetState()
+        resetCacheState()
         namespace = client.cacheNamespace
     }
 
-    private func resetState() {
+    private func resetCacheState() {
         generation &+= 1
-        refreshRevision &+= 1
+        demandRevision &+= 1
+        cancelJobsAndTimers()
+        items.removeAll()
+        unavailableIDs.removeAll()
+        staleIDs.removeAll()
+        accessOrder.removeAll()
+        negativeOrder.removeAll()
+    }
+
+    private func rejectSession() {
+        guard !isSessionRejected else { return }
+        isSessionRejected = true
+        generation &+= 1
+        demandRevision &+= 1
+        cancelJobsAndTimers()
+        items.removeAll()
+        unavailableIDs.removeAll()
+        staleIDs.removeAll()
+        accessOrder.removeAll()
+        negativeOrder.removeAll()
+        if let namespace {
+            onUnauthorized?(namespace)
+        }
+    }
+
+    private func cancelJobsAndTimers() {
         let activeJobs = Array(jobs.values)
         jobs.removeAll()
         queue.removeAll()
@@ -251,11 +290,14 @@ public final class LocalItemEnrichmentStore {
             for waiter in waiters { waiter.resume(nil) }
         }
         for task in running.values { task.cancel() }
-        items.removeAll()
-        negative.removeAll()
-        staleIDs.removeAll()
-        accessOrder.removeAll()
-        authExpired = false
+        cancelAllTimers()
+    }
+
+    private func cancelAllTimers() {
+        for task in negativeExpiryTasks.values { task.cancel() }
+        for task in staleExpiryTasks.values { task.cancel() }
+        negativeExpiryTasks.removeAll()
+        staleExpiryTasks.removeAll()
     }
 
     private func start(_ job: EnrichmentJob) {
@@ -294,6 +336,7 @@ public final class LocalItemEnrichmentStore {
         }
         let current = !job.isCancelled
             && !isInvalidated
+            && !isSessionRejected
             && self.generation == generation
             && self.namespace == namespace
         var resolution = current ? items[job.id] : nil
@@ -311,13 +354,20 @@ public final class LocalItemEnrichmentStore {
                 markUnavailable(job.id)
                 resolution = nil
             case .unauthorized:
-                authExpired = true
-                staleIDs.remove(job.id)
+                resolution = nil
             case .transient:
-                staleIDs.remove(job.id)
+                break
             case .cancelled:
                 resolution = nil
             }
+        }
+        if current, case .unauthorized = outcome {
+            let waiters = Array(job.waiters.values)
+            job.waiters.removeAll()
+            for waiter in waiters { waiter.resume(nil) }
+            rejectSession()
+            pump()
+            return
         }
         let waiters = Array(job.waiters.values)
         job.waiters.removeAll()
@@ -326,6 +376,7 @@ public final class LocalItemEnrichmentStore {
     }
 
     private func pump() {
+        guard isUsable else { return }
         while running.count < Self.maxConcurrentFetches, !queue.isEmpty {
             let next = queue.removeFirst()
             guard !next.isCancelled, jobs[next.id] === next else { continue }
@@ -342,7 +393,13 @@ public final class LocalItemEnrichmentStore {
         job.isCancelled = true
         jobs[job.id] = nil
         if let task = job.task {
+            if let token = job.token {
+                running.removeValue(forKey: token)
+                job.token = nil
+            }
+            job.task = nil
             task.cancel()
+            pump()
         } else {
             queue.removeAll { $0 === job }
         }
@@ -377,20 +434,26 @@ public final class LocalItemEnrichmentStore {
         }
     }
 
-    // MARK: - Bounded cache helpers
+    // MARK: - Bounded positive, stale and negative state
 
     private func store(_ metadata: LocalItemMetadata) {
         items[metadata.id] = metadata
-        negative.removeValue(forKey: metadata.id)
-        staleIDs.remove(metadata.id)
+        clearNegative(metadata.id)
+        clearStale(metadata.id)
         touch(metadata.id)
-        while items.count > maxRetainedItems, let oldest = accessOrder.first {
+        while items.count > policy.maxRetainedItems, let oldest = accessOrder.first {
             accessOrder.removeFirst()
             if oldest != metadata.id {
-                items.removeValue(forKey: oldest)
-                staleIDs.remove(oldest)
+                removeItem(oldest)
             }
         }
+    }
+
+    private func removeItem(_ itemID: String) {
+        items.removeValue(forKey: itemID)
+        staleIDs.remove(itemID)
+        accessOrder.removeAll { $0 == itemID }
+        cancelStaleTimer(itemID)
     }
 
     private func touch(_ itemID: String) {
@@ -398,27 +461,112 @@ public final class LocalItemEnrichmentStore {
         accessOrder.append(itemID)
     }
 
-    private func markUnavailable(_ itemID: String) {
-        items.removeValue(forKey: itemID)
-        staleIDs.remove(itemID)
-        accessOrder.removeAll { $0 == itemID }
-        negative[itemID] = NegativeEntry(
-            expiresAt: clock().advanced(by: negativeTTL)
-        )
-        boundNegativeCache()
-    }
-
-    private func pruneExpiredNegatives() {
-        guard !negative.isEmpty else { return }
-        let now = clock()
-        negative = negative.filter { $0.value.expiresAt > now }
-    }
-
-    private func boundNegativeCache() {
-        pruneExpiredNegatives()
-        while negative.count > maxRetainedItems,
-              let oldest = negative.min(by: { $0.value.expiresAt < $1.value.expiresAt })?.key {
-            negative.removeValue(forKey: oldest)
+    private func markAllItemsStale() {
+        let ordered = accessOrder.filter { items[$0] != nil }
+        let keepIDs = Set(ordered.suffix(min(ordered.count, policy.maxStaleItems)))
+        for itemID in Array(items.keys) where !keepIDs.contains(itemID) {
+            removeItem(itemID)
         }
+        for itemID in items.keys.sorted() {
+            markStale(itemID)
+        }
+    }
+
+    private func markStale(_ itemID: String) {
+        guard items[itemID] != nil else { return }
+        staleIDs.insert(itemID)
+        cancelStaleTimer(itemID)
+        let generation = self.generation
+        let namespace = self.namespace
+        let sleep = self.sleep
+        let duration = policy.staleTTL
+        staleExpiryTasks[itemID] = Task { @MainActor [weak self] in
+            do {
+                try await sleep(duration)
+            } catch {
+                return
+            }
+            guard let self else { return }
+            self.expireStale(itemID, generation: generation, namespace: namespace)
+        }
+    }
+
+    private func clearStale(_ itemID: String) {
+        staleIDs.remove(itemID)
+        cancelStaleTimer(itemID)
+    }
+
+    private func cancelStaleTimer(_ itemID: String) {
+        staleExpiryTasks.removeValue(forKey: itemID)?.cancel()
+    }
+
+    private func expireStale(_ itemID: String, generation: UInt64, namespace: UUID?) {
+        guard isUsable, self.generation == generation,
+              self.namespace == namespace,
+              staleIDs.remove(itemID) != nil
+        else { return }
+        staleExpiryTasks.removeValue(forKey: itemID)
+        items.removeValue(forKey: itemID)
+        accessOrder.removeAll { $0 == itemID }
+        demandRevision &+= 1
+    }
+
+    private func markUnavailable(_ itemID: String) {
+        removeItem(itemID)
+        if !unavailableIDs.contains(itemID) {
+            negativeOrder.removeAll { $0 == itemID }
+            negativeOrder.append(itemID)
+        }
+        unavailableIDs.insert(itemID)
+        boundNegativeState()
+        scheduleNegativeExpiry(itemID)
+    }
+
+    private func clearNegatives() {
+        for task in negativeExpiryTasks.values { task.cancel() }
+        negativeExpiryTasks.removeAll()
+        unavailableIDs.removeAll()
+        negativeOrder.removeAll()
+    }
+
+    private func clearNegative(_ itemID: String) {
+        guard unavailableIDs.remove(itemID) != nil else { return }
+        negativeOrder.removeAll { $0 == itemID }
+        negativeExpiryTasks.removeValue(forKey: itemID)?.cancel()
+    }
+
+    private func boundNegativeState() {
+        while unavailableIDs.count > policy.maxRetainedItems, let oldest = negativeOrder.first {
+            negativeOrder.removeFirst()
+            unavailableIDs.remove(oldest)
+            negativeExpiryTasks.removeValue(forKey: oldest)?.cancel()
+        }
+    }
+
+    private func scheduleNegativeExpiry(_ itemID: String) {
+        negativeExpiryTasks.removeValue(forKey: itemID)?.cancel()
+        let generation = self.generation
+        let namespace = self.namespace
+        let sleep = self.sleep
+        let duration = policy.negativeTTL
+        negativeExpiryTasks[itemID] = Task { @MainActor [weak self] in
+            do {
+                try await sleep(duration)
+            } catch {
+                return
+            }
+            guard let self else { return }
+            self.expireNegative(itemID, generation: generation, namespace: namespace)
+        }
+    }
+
+    private func expireNegative(_ itemID: String, generation: UInt64, namespace: UUID?) {
+        guard isUsable, self.generation == generation,
+              self.namespace == namespace,
+              unavailableIDs.remove(itemID) != nil
+        else { return }
+        negativeOrder.removeAll { $0 == itemID }
+        negativeExpiryTasks.removeValue(forKey: itemID)
+        demandRevision &+= 1
     }
 }

@@ -11,6 +11,9 @@ public final class DownloadsStore {
     public private(set) var isRefreshing = false
     public var errorMessage: String? { operationError ?? listingErrorMessage }
     public private(set) var listingErrorMessage: String?
+    /// Advances only when a failed listing read recovers, so views can rearm
+    /// enrichment demand without reacting to every active-download poll.
+    public private(set) var listingRecoveryRevision: UInt64 = 0
     private var operationError: String?
     public private(set) var authExpired = false
     public private(set) var downloadingIds: Set<String> = []
@@ -350,11 +353,15 @@ public final class DownloadsStore {
         operationError = nil
         await restoreLocalCopies()
         let version = revision
+        let recoveredListing = listingErrorMessage != nil
         do {
             let records = try await request { try await client.downloads() }
             guard !isInvalidated, !Task.isCancelled, version == revision else { return }
             // Only a current listing resolves its error, independent of local failures.
             listingErrorMessage = nil
+            if recoveredListing {
+                listingRecoveryRevision &+= 1
+            }
             var seen = Set<String>()
             remote = records.filter { accepts($0) && seen.insert($0.id).inserted }
             publish()

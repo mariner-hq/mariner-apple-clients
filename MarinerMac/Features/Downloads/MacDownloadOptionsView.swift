@@ -373,7 +373,7 @@ struct MacDownloadOptionsView: View {
     }
 
     private func artworkThumbnail(width: CGFloat = 52, height: CGFloat = 78) -> some View {
-        MacArtwork(client: session.client, path: item.cardArtworkPath)
+        MacArtwork(client: session.client, path: item.cardArtworkPath, rendition: .thumbnail)
             .frame(width: width, height: height)
             .clipShape(
                 RoundedRectangle(cornerRadius: MarinerRadius.small, style: .continuous)

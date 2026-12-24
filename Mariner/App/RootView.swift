@@ -109,6 +109,10 @@ struct MainTabView: View {
             }
         }
         .environment(player)
+        .environment(
+            \.localItemShellObstructed,
+            player.isFullPlayerPresented || onboarding.shouldShowTour
+        )
         .animation(
             layout.motion.animation(.easeOut(duration: 0.2), reduceMotion: reduceMotion),
             value: player.presentation
@@ -141,6 +145,7 @@ struct MainTabView: View {
                 activity: activity,
                 partyDiscovery: partyDiscovery,
                 devices: devices,
+                itemEnrichment: store.itemEnrichment,
                 isPartyEligible: { [weak themeStore] in
                     guard let themeStore else { return false }
                     return PartyDiscoveryPolicy.shellEligible(
@@ -184,6 +189,9 @@ struct MainTabView: View {
             await partyDiscovery.refreshForShellForeground(client: session.client)
         }
         .task(id: language.metadataRevision) {
+            if store.isCurrent(session.client) {
+                store.itemEnrichment?.invalidateCache(for: session.client)
+            }
             await home.load(client: session.client, metadataRevision: language.metadataRevision)
         }
         .task {

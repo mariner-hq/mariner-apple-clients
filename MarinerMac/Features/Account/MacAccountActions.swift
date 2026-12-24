@@ -187,7 +187,10 @@ enum MacAccountActions {
             return expiry
         }
         guard store.isCurrent(client) else { return .ignored }
-        if unlocked { return .applied }
+        if unlocked {
+            store.itemEnrichment?.invalidateCache(for: client)
+            return .applied
+        }
         if let message = account.pinError {
             return .failed(message)
         }

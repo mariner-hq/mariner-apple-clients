@@ -114,17 +114,8 @@ struct MacHomeContinueWatchingRow: View {
     }
 }
 
-private struct MacHomeCardEnrichmentRequest: Equatable {
-    let entryID: String
-    let namespace: UUID
-    let localOnly: Bool
-    let needsMetadata: Bool
-    let refreshRevision: UInt64
-}
-
 struct MacHomeWideCard: View {
     @Environment(HomeStore.self) private var home: HomeStore?
-    @Environment(SessionStore.self) private var sessionStore: SessionStore?
     @MarinerStrings private var strings
     let data: MacHomeWideCardData
     let client: MarinerClient
@@ -168,16 +159,6 @@ struct MacHomeWideCard: View {
 
     private var progressValue: String? {
         data.progress.map { MacHomeFormatting.percentText($0, locale: locale) }
-    }
-
-    private var enrichmentRequest: MacHomeCardEnrichmentRequest {
-        MacHomeCardEnrichmentRequest(
-            entryID: data.id,
-            namespace: client.cacheNamespace,
-            localOnly: data.isLocalOnly,
-            needsMetadata: data.isLocalOnly && !data.opensDetails,
-            refreshRevision: sessionStore?.itemEnrichment?.refreshRevision ?? 0
-        )
     }
 
     var body: some View {
@@ -253,21 +234,11 @@ struct MacHomeWideCard: View {
                 }
             }
         }
-        .task(id: enrichmentRequest) {
-            guard data.isLocalOnly,
-                  sessionStore?.isCurrent(client) == true,
-                  let enrichment = sessionStore?.itemEnrichment
-            else { return }
-            if !enrichmentRequest.needsMetadata,
-               enrichment.item(for: data.id) == nil,
-               !enrichment.isMetadataUnavailable(for: data.id) {
-                return
-            }
-            await enrichment.enrich(itemID: data.id, client: client)
-            if enrichment.authExpired, sessionStore?.isCurrent(client) == true {
-                sessionStore?.handleUnauthorized(for: client)
-            }
-        }
+        .localItemMetadataDemand(
+            itemID: data.id,
+            client: client,
+            enabled: data.isLocalOnly
+        )
     }
 
     private var playbackValue: String? {

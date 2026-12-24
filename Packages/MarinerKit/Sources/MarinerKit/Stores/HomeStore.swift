@@ -42,7 +42,14 @@ public final class HomeStore {
 
     public private(set) var state: State = .idle
     public private(set) var feedRevision: UInt64 = 0
+    @ObservationIgnored private var localItemIndex: [String: LocalItemMetadata] = [:]
     private var resumePreference: HomeResumePreference?
+
+    /// O(1) exact-ID metadata from the current loaded video feed revision.
+    public func localItemMetadata(for itemID: String) -> LocalItemMetadata? {
+        guard case .loaded = state, !itemID.isEmpty else { return nil }
+        return localItemIndex[itemID].flatMap { $0.id == itemID ? $0 : nil }
+    }
 
     public func applyResumePreference(_ preference: HomeResumePreference, client: MarinerClient) {
         guard preference.namespace == client.cacheNamespace else { return }
@@ -87,6 +94,7 @@ public final class HomeStore {
         let outcome = await StoreOperation.cancellable { try await client.home() }
         guard loadState.finishRequest(id) else { return }
         if let feed = outcome?.applyPrimary(to: &loadState) {
+            localItemIndex = feed.localItemMetadataIndex()
             state = .loaded(feed)
             feedRevision &+= 1
             refreshError = nil

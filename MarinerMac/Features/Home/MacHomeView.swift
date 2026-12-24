@@ -19,6 +19,7 @@ struct MacHomeView: View {
     @Environment(DownloadsStore.self) private var downloads: DownloadsStore?
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.macSheetPresented) private var sheetPresented
+    @Environment(\.macPlayerPresented) private var playerPresented
     @Environment(\.marinerLayout) private var layout
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.marinerShowsRatingText) private var showsRating
@@ -64,6 +65,16 @@ struct MacHomeView: View {
         )
     }
 
+    private var demandAllowed: Bool {
+        LocalItemDemandPolicy.allows(
+            isCurrentViewer: isCurrentViewer,
+            isSurfaceVisible: isVisible,
+            isSceneActive: scenePhase == .active,
+            isPlayerObstructed: playerPresented,
+            isSheetObstructed: sheetPresented
+        )
+    }
+
     private var pollsPartyDiscovery: Bool {
         guard let partyDiscovery else { return false }
         return PartyDiscoveryPolicy.homePolling(
@@ -97,6 +108,7 @@ struct MacHomeView: View {
             .coordinateSpace(name: MacHomeViewport.coordinateSpaceName)
             .environment(\.macHomeViewportHeight, proxy.size.height)
             .environment(store)
+            .environment(\.localItemDemandAllowed, demandAllowed)
         }
         .background(MarinerPalette.background.ignoresSafeArea())
         .task(id: pollsPartyDiscovery) {
@@ -116,14 +128,9 @@ struct MacHomeView: View {
             guard phase == .active, isCurrentViewer else { return }
             sessionStore?.itemEnrichment?.refresh(client: session.client)
         }
-        .onChange(of: store.feedRevision) { previous, _ in
-            guard previous > 0, isCurrentViewer else { return }
+        .onChange(of: store.feedRevision) { _, _ in
+            guard isCurrentViewer else { return }
             sessionStore?.itemEnrichment?.refresh(client: session.client)
-        }
-        .onChange(of: sessionStore?.itemEnrichment?.authExpired) { _, expired in
-            if expired == true, sessionStore?.isCurrent(session.client) == true {
-                sessionStore?.handleUnauthorized(for: session.client)
-            }
         }
     }
 
@@ -157,16 +164,18 @@ struct MacHomeView: View {
     }
 
     private var localLibraryItems: [String: LocalItemMetadata] {
-        sessionStore?.itemEnrichment?.items ?? [:]
-    }
-
-    private var unavailableLocalItemIDs: Set<String> {
-        guard let store = sessionStore?.itemEnrichment else { return [] }
-        return Set(
-            localContinueWatching.resolution.inProgress
-                .map(\.itemID)
-                .filter { store.isMetadataUnavailable(for: $0) }
-        )
+        var result: [String: LocalItemMetadata] = [:]
+        for local in localContinueWatching.resolution.inProgress {
+            let fallback = store.localItemMetadata(for: local.itemID)
+            if let enrichment = sessionStore?.itemEnrichment {
+                if let metadata = enrichment.metadata(for: local.itemID, fallback: fallback) {
+                    result[local.itemID] = metadata
+                }
+            } else if let fallback {
+                result[local.itemID] = fallback
+            }
+        }
+        return result
     }
 
     private var localCards: [MacHomeWideCardData] {
@@ -226,8 +235,7 @@ struct MacHomeView: View {
             showsRating: effectiveShowsRating,
             showsSpotlight: layout.hero.showsSpotlight,
             localContinueWatching: isCurrentViewer ? localContinueWatching.resolution : .empty,
-            localLibraryItems: isCurrentViewer ? localLibraryItems : [:],
-            unavailableLocalItemIDs: isCurrentViewer ? unavailableLocalItemIDs : []
+            localLibraryItems: isCurrentViewer ? localLibraryItems : [:]
         )
         return MacHomeLoadedContent(
             snapshot: snapshot,

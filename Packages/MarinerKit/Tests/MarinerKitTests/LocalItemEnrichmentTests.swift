@@ -32,7 +32,7 @@ private func enrichmentItemJSON(
     if let backdrop { fields.append(#""backdrop_url":"\#(backdrop)""#) }
     if let episodeNumber { fields.append(#""episode_number":\#(episodeNumber)"#) }
     if let seasonNumber { fields.append(#""season_number":\#(seasonNumber)"#) }
-    if let showTitle { fields.append(#""show_title":"\#(showTitle)""#) }
+    if let showTitle { fields.append(#""show_title":"\#(showTitle)"#) }
     if let missingSince { fields.append(#""missing_since":\#(missingSince)"#) }
     return "{" + fields.joined(separator: ",") + "}"
 }
@@ -116,9 +116,10 @@ struct LocalItemEnrichmentStoreTests {
         defer { stub.invalidate() }
         let client = enrichmentClient(stub)
         let store = LocalItemEnrichmentStore()
+        defer { store.invalidate() }
 
-        let first = Task { await store.enrich(itemID: "m-1", client: client) }
-        let second = Task { await store.enrich(itemID: "m-1", client: client) }
+        let first = Task { await store.demand(itemID: "m-1", client: client) }
+        let second = Task { await store.demand(itemID: "m-1", client: client) }
         try await enrichmentWaitUntil { await gate.startedIDs == ["m-1"] }
         await gate.releaseAll()
         _ = await first.value
@@ -129,20 +130,81 @@ struct LocalItemEnrichmentStoreTests {
         #expect(request.httpMethod == "GET")
         #expect(request.url?.path == "/api/v1/items/m-1")
         #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer token")
-        #expect(store.items.count == 1)
-        let item = try #require(store.item(for: "m-1"))
+        #expect(store.cachedItemCount == 1)
+        let item = try #require(store.metadata(for: "m-1"))
         #expect(item.id == "m-1")
         #expect(item.displayTitle == "Harbor")
         #expect(item.cardArtworkPath == "/api/v1/items/m-1/images/poster")
         #expect(item.wideArtworkPath == "/api/v1/items/m-1/images/backdrop")
-        #expect(store.item(for: "m-other") == nil)
+        #expect(store.metadata(for: "m-other") == nil)
 
-        await store.enrich(itemID: "m-1", client: client)
+        await store.demand(itemID: "m-1", client: client)
         #expect(log.requests.count == 1)
     }
 
-    @Test("concurrency is bounded and queued requests complete as slots free")
-    func boundedConcurrency() async throws {
+    @Test("real original and prepared downloads share one exact-ID deduped demand")
+    func originalAndPreparedDedupe() async throws {
+        let original = try #require(
+            DownloadItem.localOriginal(
+                itemId: "m-shared",
+                title: "Original",
+                original: DownloadOriginal(
+                    filename: "film.mkv",
+                    sizeBytes: 100,
+                    contentType: "video/x-matroska",
+                    audioCodec: nil,
+                    container: "mkv",
+                    durationSeconds: 3600,
+                    videoCodec: "hevc"
+                ),
+                userID: "u1",
+                createdAt: Date(timeIntervalSince1970: 100)
+            )
+        )
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        let prepared = try decoder.decode(
+            DownloadItem.self,
+            from: Data("""
+            {"id":"d-prepared","user_id":"u1","media_item_id":"m-shared","title":"Prepared",
+             "status":"preparing","tier_name":"720p","container":"mp4","video_codec":"h264",
+             "audio_codec":"aac","estimated_bytes":100,"created_at":100}
+            """.utf8)
+        )
+        #expect(original.mediaItemId == prepared.mediaItemId)
+        let gate = EnrichmentGate()
+        let log = RequestLog()
+        let stub = StubSession { request in
+            log.append(request)
+            var response = MockURLProtocol.Stub(
+                json: enrichmentItemJSON(
+                    id: "m-shared",
+                    title: "Shared Title",
+                    poster: "/api/v1/items/m-shared/images/poster"
+                )
+            )
+            response.beforeDelivery = { await gate.wait("m-shared") }
+            return response
+        }
+        defer { stub.invalidate() }
+        let client = enrichmentClient(stub)
+        let store = LocalItemEnrichmentStore()
+        defer { store.invalidate() }
+
+        let first = Task { await store.demand(itemID: original.mediaItemId, client: client) }
+        let second = Task { await store.demand(itemID: prepared.mediaItemId, client: client) }
+        try await enrichmentWaitUntil { await gate.startedIDs == ["m-shared"] }
+        await gate.releaseAll()
+        _ = await first.value
+        _ = await second.value
+
+        #expect(log.requests.count == 1)
+        #expect(store.metadata(for: original.mediaItemId)?.displayTitle == "Shared Title")
+        #expect(store.metadata(for: prepared.mediaItemId)?.displayTitle == "Shared Title")
+    }
+
+    @Test("concurrency is bounded and queued demand cancellation never reaches the network")
+    func boundedConcurrencyAndQueuedCancellation() async throws {
         let gate = EnrichmentGate()
         let log = RequestLog()
         let stub = StubSession { request in
@@ -155,22 +217,28 @@ struct LocalItemEnrichmentStoreTests {
         defer { stub.invalidate() }
         let client = enrichmentClient(stub)
         let store = LocalItemEnrichmentStore()
-        let ids = (1...6).map { "m-\($0)" }
+        defer { store.invalidate() }
+        let ids = ["m-1", "m-2", "m-3"]
 
         let tasks = ids.map { id in
-            Task { await store.enrich(itemID: id, client: client) }
+            Task { await store.demand(itemID: id, client: client) }
         }
         try await enrichmentWaitUntil { await gate.startedIDs.count == 3 }
         #expect(await gate.maxActiveCount == LocalItemEnrichmentStore.maxConcurrentFetches)
-        let initial = await gate.startedIDs
-        #expect(Set(initial).count == 3)
+        #expect(Set(await gate.startedIDs) == Set(ids))
+
+        let queued = Task { await store.demand(itemID: "m-queued", client: client) }
+        try await enrichmentWaitUntil { store.queuedRequestCount == 1 }
+        queued.cancel()
+        _ = await queued.value
+        #expect(store.queuedRequestCount == 0)
 
         await gate.releaseAll()
         for task in tasks { _ = await task.value }
-        #expect(log.requests.count == 6)
-        #expect(Set(store.items.keys) == Set(ids))
-        #expect(await gate.maxActiveCount <= LocalItemEnrichmentStore.maxConcurrentFetches)
-        #expect(Set(await gate.startedIDs) == Set(ids))
+        #expect(log.requests.count == 3)
+        #expect(!(await gate.startedIDs).contains("m-queued"))
+        #expect(store.metadata(for: "m-queued") == nil)
+        #expect(store.cachedItemCount == 3)
     }
 
     @Test("cancelling one waiter keeps the shared fetch for the other waiter")
@@ -186,16 +254,17 @@ struct LocalItemEnrichmentStoreTests {
         defer { stub.invalidate() }
         let client = enrichmentClient(stub)
         let store = LocalItemEnrichmentStore()
+        defer { store.invalidate() }
 
-        let first = Task { await store.enrich(itemID: "m-shared", client: client) }
-        let second = Task { await store.enrich(itemID: "m-shared", client: client) }
+        let first = Task { await store.demand(itemID: "m-shared", client: client) }
+        let second = Task { await store.demand(itemID: "m-shared", client: client) }
         try await enrichmentWaitUntil { await gate.startedIDs == ["m-shared"] }
         first.cancel()
         _ = await first.value
         #expect(log.requests.count == 1)
         await gate.release("m-shared")
         _ = await second.value
-        #expect(store.item(for: "m-shared")?.id == "m-shared")
+        #expect(store.metadata(for: "m-shared")?.id == "m-shared")
         #expect(log.requests.count == 1)
     }
 
@@ -212,23 +281,64 @@ struct LocalItemEnrichmentStoreTests {
         defer { stub.invalidate() }
         let client = enrichmentClient(stub)
         let store = LocalItemEnrichmentStore()
+        defer { store.invalidate() }
 
-        let task = Task { await store.enrich(itemID: "m-cancel", client: client) }
+        let task = Task { await store.demand(itemID: "m-cancel", client: client) }
         try await enrichmentWaitUntil { await gate.startedIDs == ["m-cancel"] }
         task.cancel()
         _ = await task.value
         await gate.releaseAll()
         try await Task.sleep(for: .milliseconds(80))
-        #expect(store.items.isEmpty)
+        #expect(store.cachedItemCount == 0)
         #expect(log.requests.count == 1)
 
-        await store.enrich(itemID: "m-cancel", client: client)
-        #expect(store.item(for: "m-cancel")?.id == "m-cancel")
+        await store.demand(itemID: "m-cancel", client: client)
+        #expect(store.metadata(for: "m-cancel")?.id == "m-cancel")
         #expect(log.requests.count == 2)
     }
 
-    @Test("deleted, restricted and malformed items use a short negative cache then recover")
-    func permanentFailuresAndRecovery() async throws {
+    @Test("cancelling the last waiter frees its slot and pumps queued visible demand")
+    func cancellationFreesSlotForQueuedDemand() async throws {
+        let gate = EnrichmentGate()
+        let log = RequestLog()
+        let stub = StubSession { request in
+            log.append(request)
+            let id = request.url?.lastPathComponent ?? "unknown"
+            var response = MockURLProtocol.Stub(json: enrichmentItemJSON(id: id))
+            response.beforeDelivery = { await gate.wait(id) }
+            return response
+        }
+        defer { stub.invalidate() }
+        let client = enrichmentClient(stub)
+        let store = LocalItemEnrichmentStore()
+        defer { store.invalidate() }
+        let ids = ["m-1", "m-2", "m-3"]
+        let tasks = ids.map { id in
+            Task { await store.demand(itemID: id, client: client) }
+        }
+        try await enrichmentWaitUntil { await gate.startedIDs.count == 3 }
+        let queued = Task { await store.demand(itemID: "m-queued", client: client) }
+        try await enrichmentWaitUntil { store.queuedRequestCount == 1 }
+
+        tasks[0].cancel()
+        _ = await tasks[0].value
+        try await enrichmentWaitUntil { await gate.startedIDs.contains("m-queued") }
+        #expect(log.requests.count == 4)
+        #expect(store.queuedRequestCount == 0)
+        #expect(store.activeRequestCount == LocalItemEnrichmentStore.maxConcurrentFetches)
+
+        await gate.releaseAll()
+        for task in tasks.dropFirst() { _ = await task.value }
+        _ = await queued.value
+        #expect(store.metadata(for: "m-1") == nil)
+        #expect(store.metadata(for: "m-2")?.id == "m-2")
+        #expect(store.metadata(for: "m-3")?.id == "m-3")
+        #expect(store.metadata(for: "m-queued")?.id == "m-queued")
+        #expect(store.cachedItemCount == 3)
+    }
+
+    @Test("denied and deleted responses suppress feed fallback, expire, and rearm visible demand")
+    func negativeCacheExpiryAndFallbackSuppression() async throws {
         for status in [400, 403, 404, 422] {
             let stub = StubSession { _ in
                 MockURLProtocol.Stub(
@@ -238,111 +348,92 @@ struct LocalItemEnrichmentStoreTests {
             }
             defer { stub.invalidate() }
             let client = enrichmentClient(stub)
-            var now = ContinuousClock.now
             let store = LocalItemEnrichmentStore(
                 namespace: nil,
-                negativeTTL: .seconds(30),
-                clock: { now }
+                policy: .init(negativeTTL: .milliseconds(40))
             )
-            await store.enrich(itemID: "m-gone", client: client)
-            #expect(store.items.isEmpty)
-            #expect(store.isMetadataUnavailable(for: "m-gone"))
-            await store.enrich(itemID: "m-gone", client: client)
-            #expect(store.items.isEmpty)
-
-            now = now.advanced(by: .seconds(31))
-            #expect(!store.isMetadataUnavailable(for: "m-gone"))
+            defer { store.invalidate() }
+            let fallback = LocalItemMetadata(id: "m-gone", title: "Feed Title")
+            await store.demand(itemID: "m-gone", client: client)
+            #expect(store.metadata(for: "m-gone", fallback: fallback) == nil)
+            #expect(store.unavailableIDs.contains("m-gone"))
+            let revision = store.demandRevision
+            try await enrichmentWaitUntil {
+                store.unavailableIDs.isEmpty && store.demandRevision > revision
+            }
+            #expect(store.metadata(for: "m-gone", fallback: fallback) == fallback)
         }
 
-        let log = RequestLog()
-        let stub = StubSession { request in
-            log.append(request)
-            return MockURLProtocol.Stub(
-                status: 404,
-                json: #"{"code":"not_found","message":"missing"}"#
-            )
-        }
-        defer { stub.invalidate() }
-        let client = enrichmentClient(stub)
-        var now = ContinuousClock.now
-        let store = LocalItemEnrichmentStore(
-            namespace: nil,
-            negativeTTL: .seconds(30),
-            clock: { now }
-        )
-        await store.enrich(itemID: "m-gone", client: client)
-        await store.enrich(itemID: "m-gone", client: client)
-        #expect(log.requests.count == 1)
-        #expect(store.item(for: "m-gone") == nil)
-
-        now = now.advanced(by: .seconds(31))
-        stub.setHandler { request in
-            log.append(request)
-            return MockURLProtocol.Stub(json: enrichmentItemJSON(id: "m-gone", title: "Back"))
-        }
-        await store.enrich(itemID: "m-gone", client: client)
-        #expect(log.requests.count == 2)
-        #expect(store.item(for: "m-gone")?.displayTitle == "Back")
-    }
-
-    @Test("a mismatched response identity is never published or reused")
-    func mismatchedIdentityRejected() async throws {
-        let log = RequestLog()
-        let stub = StubSession { request in
-            log.append(request)
-            return MockURLProtocol.Stub(json: enrichmentItemJSON(id: "m-other", title: "Wrong"))
-        }
-        defer { stub.invalidate() }
-        let client = enrichmentClient(stub)
-        let store = LocalItemEnrichmentStore()
-        await store.enrich(itemID: "m-requested", client: client)
-        #expect(store.items.isEmpty)
-        #expect(store.item(for: "m-requested") == nil)
-        #expect(store.item(for: "m-other") == nil)
-        #expect(store.isMetadataUnavailable(for: "m-requested"))
-        await store.enrich(itemID: "m-requested", client: client)
-        #expect(log.requests.count == 1)
-    }
-
-    @Test("transient failures are not cached and retry on the next demand")
-    func transientRetry() async throws {
         let log = RequestLog()
         let stub = StubSession { request in
             log.append(request)
             if log.requests.count == 1 {
                 return MockURLProtocol.Stub(
-                    status: 503,
-                    json: #"{"code":"unavailable","message":"busy"}"#
+                    status: 404,
+                    json: #"{"code":"not_found","message":"missing"}"#
                 )
+            }
+            return MockURLProtocol.Stub(json: enrichmentItemJSON(id: "m-restored", title: "Restored"))
+        }
+        defer { stub.invalidate() }
+        let client = enrichmentClient(stub)
+        let store = LocalItemEnrichmentStore(
+            namespace: nil,
+            policy: .init(negativeTTL: .milliseconds(40))
+        )
+        defer { store.invalidate() }
+        let fallback = LocalItemMetadata(id: "m-restored", title: "Fallback")
+        await store.demand(itemID: "m-restored", client: client)
+        #expect(store.metadata(for: "m-restored", fallback: fallback) == nil)
+        let expiryRevision = store.demandRevision
+        try await enrichmentWaitUntil {
+            store.unavailableIDs.isEmpty && store.demandRevision > expiryRevision
+        }
+        #expect(store.metadata(for: "m-restored", fallback: fallback) == fallback)
+        await store.demand(itemID: "m-restored", client: client)
+        #expect(log.requests.count == 2)
+        #expect(store.metadata(for: "m-restored", fallback: fallback)?.displayTitle == "Restored")
+    }
+
+    @Test("mismatched identity and malformed responses never fabricate metadata")
+    func mismatchedAndMalformedResponses() async throws {
+        let mismatchLog = RequestLog()
+        let mismatchStub = StubSession { request in
+            mismatchLog.append(request)
+            return MockURLProtocol.Stub(json: enrichmentItemJSON(id: "m-other", title: "Wrong"))
+        }
+        defer { mismatchStub.invalidate() }
+        let mismatchClient = enrichmentClient(mismatchStub)
+        let mismatchStore = LocalItemEnrichmentStore()
+        defer { mismatchStore.invalidate() }
+        await mismatchStore.demand(itemID: "m-requested", client: mismatchClient)
+        #expect(mismatchStore.cachedItemCount == 0)
+        #expect(mismatchStore.metadata(for: "m-requested") == nil)
+        #expect(mismatchStore.metadata(for: "m-other") == nil)
+        #expect(mismatchStore.unavailableIDs.contains("m-requested"))
+        await mismatchStore.demand(itemID: "m-requested", client: mismatchClient)
+        #expect(mismatchLog.requests.count == 1)
+
+        let log = RequestLog()
+        let stub = StubSession { request in
+            log.append(request)
+            if log.requests.count == 1 {
+                return MockURLProtocol.Stub(json: "{malformed")
             }
             return MockURLProtocol.Stub(json: enrichmentItemJSON(id: "m-retry", title: "Recovered"))
         }
         defer { stub.invalidate() }
         let client = enrichmentClient(stub)
         let store = LocalItemEnrichmentStore()
-        await store.enrich(itemID: "m-retry", client: client)
-        #expect(store.item(for: "m-retry") == nil)
-        #expect(!store.isMetadataUnavailable(for: "m-retry"))
-        await store.enrich(itemID: "m-retry", client: client)
+        defer { store.invalidate() }
+        let fallback = LocalItemMetadata(id: "m-retry", title: "Fallback")
+        await store.demand(itemID: "m-retry", client: client)
+        #expect(store.cachedItemCount == 0)
+        #expect(!store.unavailableIDs.contains("m-retry"))
+        #expect(store.metadata(for: "m-retry", fallback: fallback) == fallback)
+        await store.demand(itemID: "m-retry", client: client)
         #expect(log.requests.count == 2)
-        #expect(store.item(for: "m-retry")?.displayTitle == "Recovered")
-    }
-
-    @Test("a current 401 marks session expiry without caching metadata")
-    func unauthorizedMarksExpiry() async throws {
-        let stub = StubSession { _ in
-            MockURLProtocol.Stub(status: 401, json: #"{"code":"unauthorized","message":"expired"}"#)
-        }
-        defer { stub.invalidate() }
-        let client = enrichmentClient(stub)
-        let store = LocalItemEnrichmentStore()
-        await store.enrich(itemID: "m-1", client: client)
-        #expect(store.authExpired)
-        #expect(store.items.isEmpty)
-        #expect(!store.isMetadataUnavailable(for: "m-1"))
-        store.invalidate()
-        #expect(store.isInvalidated)
-        #expect(!store.authExpired)
+        #expect(store.metadata(for: "m-retry", fallback: fallback)?.displayTitle == "Recovered")
     }
 
     @Test("refresh clears stale success on denied refresh and keeps it on transient failure")
@@ -362,15 +453,18 @@ struct LocalItemEnrichmentStoreTests {
         defer { stub.invalidate() }
         let client = enrichmentClient(stub)
         let store = LocalItemEnrichmentStore()
-        await store.enrich(itemID: "m-1", client: client)
-        #expect(store.item(for: "m-1")?.displayTitle == "Original")
-        let revision = store.refreshRevision
+        defer { store.invalidate() }
+        await store.demand(itemID: "m-1", client: client)
+        #expect(store.metadata(for: "m-1")?.displayTitle == "Original")
+        let revision = store.demandRevision
 
         store.refresh(client: client)
-        #expect(store.refreshRevision == revision + 1)
-        await store.enrich(itemID: "m-1", client: client)
+        #expect(store.demandRevision == revision + 1)
+        #expect(store.staleItemCount == 1)
+        await store.demand(itemID: "m-1", client: client)
         #expect(log.requests.count == 2)
-        #expect(store.item(for: "m-1")?.displayTitle == "Updated")
+        #expect(store.metadata(for: "m-1")?.displayTitle == "Updated")
+        #expect(store.staleItemCount == 0)
 
         store.refresh(client: client)
         stub.setHandler { request in
@@ -380,10 +474,10 @@ struct LocalItemEnrichmentStoreTests {
                 json: #"{"code":"unavailable","message":"busy"}"#
             )
         }
-        await store.enrich(itemID: "m-1", client: client)
+        await store.demand(itemID: "m-1", client: client)
         #expect(log.requests.count == 3)
-        #expect(store.item(for: "m-1")?.displayTitle == "Updated")
-        #expect(!store.isMetadataUnavailable(for: "m-1"))
+        #expect(store.metadata(for: "m-1")?.displayTitle == "Updated")
+        #expect(store.staleItemCount == 1)
 
         store.refresh(client: client)
         stub.setHandler { request in
@@ -393,96 +487,185 @@ struct LocalItemEnrichmentStoreTests {
                 json: #"{"code":"not_found","message":"missing"}"#
             )
         }
-        await store.enrich(itemID: "m-1", client: client)
+        let fallback = LocalItemMetadata(id: "m-1", title: "Feed Stale")
+        await store.demand(itemID: "m-1", client: client)
         #expect(log.requests.count == 4)
-        #expect(store.item(for: "m-1") == nil)
-        #expect(store.isMetadataUnavailable(for: "m-1"))
+        #expect(store.cachedItemCount == 0)
+        #expect(store.metadata(for: "m-1", fallback: fallback) == nil)
+        #expect(store.unavailableIDs.contains("m-1"))
     }
 
-    @Test("explicit item refresh bypasses a negative entry")
-    func explicitItemRefresh() async throws {
+    @Test("stale positive entries are bounded and expire back into demand")
+    func stalePositiveBoundsAndExpiry() async throws {
+        let stub = StubSession { _ in
+            Issue.record("Seeded metadata must not issue a network request")
+            return MockURLProtocol.Stub(status: 500)
+        }
+        defer { stub.invalidate() }
+        let client = enrichmentClient(stub)
+        let store = LocalItemEnrichmentStore(
+            namespace: nil,
+            policy: .init(
+                maxRetainedItems: 4,
+                maxStaleItems: 2,
+                staleTTL: .milliseconds(50)
+            )
+        )
+        defer { store.invalidate() }
+        for id in ["m-1", "m-2", "m-3", "m-4"] {
+            store.seed(
+                LocalItemMetadata(id: id, title: id),
+                client: client
+            )
+        }
+        #expect(store.cachedItemCount == 4)
+        store.refresh(client: client)
+        #expect(store.staleItemCount == 2)
+        #expect(store.cachedItemCount == 2)
+        #expect(store.metadata(for: "m-1") == nil)
+        #expect(store.metadata(for: "m-2") == nil)
+        #expect(store.metadata(for: "m-3")?.id == "m-3")
+        #expect(store.metadata(for: "m-4")?.id == "m-4")
+        let revision = store.demandRevision
+        try await enrichmentWaitUntil {
+            store.cachedItemCount == 0 && store.demandRevision > revision
+        }
+        #expect(store.staleItemCount == 0)
+    }
+
+    @Test("access invalidation clears cached success and fences a late result")
+    func invalidationFencesLateSuccess() async throws {
+        let gate = EnrichmentGate()
         let log = RequestLog()
         let stub = StubSession { request in
             log.append(request)
-            if log.requests.count == 1 {
-                return MockURLProtocol.Stub(
-                    status: 404,
-                    json: #"{"code":"not_found","message":"missing"}"#
-                )
-            }
-            return MockURLProtocol.Stub(json: enrichmentItemJSON(id: "m-restored", title: "Restored"))
+            var response = MockURLProtocol.Stub(
+                json: enrichmentItemJSON(id: "m-late", title: "Late")
+            )
+            response.beforeDelivery = { await gate.wait("m-late") }
+            return response
         }
         defer { stub.invalidate() }
         let client = enrichmentClient(stub)
         let store = LocalItemEnrichmentStore()
-        await store.enrich(itemID: "m-restored", client: client)
-        #expect(store.item(for: "m-restored") == nil)
-        await store.refresh(itemID: "m-restored", client: client)
-        #expect(log.requests.count == 2)
-        #expect(store.item(for: "m-restored")?.displayTitle == "Restored")
+        defer { store.invalidate() }
+        store.seed(LocalItemMetadata(id: "m-cached", title: "Cached"), client: client)
+        #expect(store.metadata(for: "m-cached")?.displayTitle == "Cached")
+        let task = Task { await store.demand(itemID: "m-late", client: client) }
+        try await enrichmentWaitUntil { await gate.startedIDs == ["m-late"] }
+        let revision = store.demandRevision
+        store.invalidateCache(for: client)
+        #expect(store.demandRevision > revision)
+        #expect(store.cachedItemCount == 0)
+        #expect(store.metadata(for: "m-cached") == nil)
+        await gate.releaseAll()
+        _ = await task.value
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(store.cachedItemCount == 0)
+        #expect(store.metadata(for: "m-late") == nil)
+        #expect(log.requests.count == 1)
     }
 
-    @Test("switching accounts clears metadata and fences late results and stale 401s")
-    func accountIsolation() async throws {
-        let gate = EnrichmentGate()
-        let logA = RequestLog()
-        let stubA = StubSession { request in
-            logA.append(request)
-            var response = MockURLProtocol.Stub(json: enrichmentItemJSON(id: "m-1", title: "Alpha"))
-            response.beforeDelivery = { await gate.wait("alpha") }
+    @Test("current-session 401 fails closed, clears cached success and routes once through session store")
+    func unauthorizedFailClosedAndCentralRoute() async throws {
+        let auth = #"{"token":"token","user":{"id":"u1","username":"viewer","is_admin":false,"profile":{"id":"p1","display_name":"Viewer","kind":"standard"}}}"#
+        let stub = StubSession { request in
+            if request.url?.path == "/api/v1/items/m-1" {
+                return MockURLProtocol.Stub(
+                    status: 401,
+                    json: #"{"code":"unauthorized","message":"expired"}"#
+                )
+            }
+            return MockURLProtocol.Stub(json: auth)
+        }
+        defer { stub.invalidate() }
+        let persistence = InMemorySessionPersistence(
+            initial: PersistedSession(
+                serverURL: URL(string: "http://mariner.test:7797")!,
+                token: "token",
+                deviceToken: nil,
+                user: User(
+                    id: "u1",
+                    username: "viewer",
+                    isAdmin: false,
+                    profile: UserProfile(id: "p1", displayName: "Viewer", kind: "standard")
+                )
+            )
+        )
+        let sessionStore = SessionStore(
+            persistence: persistence,
+            session: stub.session
+        )
+        let active = try #require(sessionStore.currentSession)
+        let enrichment = try #require(sessionStore.itemEnrichment)
+        enrichment.seed(LocalItemMetadata(id: "m-1", title: "Cached"), client: active.client)
+        #expect(enrichment.metadata(for: "m-1")?.displayTitle == "Cached")
+        let fallback = LocalItemMetadata(id: "m-1", title: "Feed")
+        enrichment.refresh(client: active.client)
+        await enrichment.demand(itemID: "m-1", client: active.client)
+        #expect(enrichment.isSessionRejected)
+        #expect(enrichment.cachedItemCount == 0)
+        #expect(enrichment.metadata(for: "m-1", fallback: fallback) == nil)
+        #expect(sessionStore.currentSession == nil)
+        #expect(sessionStore.itemEnrichment == nil)
+        await enrichment.demand(itemID: "m-1", client: active.client)
+        #expect(enrichment.cachedItemCount == 0)
+    }
+
+    @Test("late success and late 401 after invalidation are ignored without routing")
+    func lateResultsAfterSignOutLikeInvalidation() async throws {
+        let successGate = EnrichmentGate()
+        let successStub = StubSession { _ in
+            var response = MockURLProtocol.Stub(
+                json: enrichmentItemJSON(id: "m-late", title: "Late")
+            )
+            response.beforeDelivery = { await successGate.wait("late") }
             return response
         }
-        let stubB = StubSession { request in
-            MockURLProtocol.Stub(json: enrichmentItemJSON(id: "m-1", title: "Beta"))
-        }
-        defer {
-            stubA.invalidate()
-            stubB.invalidate()
-        }
-        let clientA = enrichmentClient(stubA)
-        let clientB = enrichmentClient(stubB)
-        let store = LocalItemEnrichmentStore()
-        let stale = Task { await store.enrich(itemID: "m-1", client: clientA) }
-        try await enrichmentWaitUntil { await gate.startedIDs == ["alpha"] }
-        await store.enrich(itemID: "m-1", client: clientB)
-        #expect(store.item(for: "m-1")?.displayTitle == "Beta")
-        await gate.releaseAll()
-        _ = await stale.value
-        try await Task.sleep(for: .milliseconds(50))
-        #expect(store.item(for: "m-1")?.displayTitle == "Beta")
-        #expect(logA.requests.count == 1)
-        #expect(!store.authExpired)
-
-        let gate401 = EnrichmentGate()
-        let stub401 = StubSession { _ in
+        let unauthorizedGate = EnrichmentGate()
+        let unauthorizedStub = StubSession { _ in
             var response = MockURLProtocol.Stub(
                 status: 401,
                 json: #"{"code":"unauthorized","message":"expired"}"#
             )
-            response.beforeDelivery = { await gate401.wait("unauthorized") }
+            response.beforeDelivery = { await unauthorizedGate.wait("unauthorized") }
             return response
         }
-        let stubFresh = StubSession { _ in
-            MockURLProtocol.Stub(json: enrichmentItemJSON(id: "m-2", title: "Fresh"))
-        }
         defer {
-            stub401.invalidate()
-            stubFresh.invalidate()
+            successStub.invalidate()
+            unauthorizedStub.invalidate()
         }
-        let stale401 = Task {
-            await store.enrich(itemID: "m-2", client: enrichmentClient(stub401))
-        }
-        try await enrichmentWaitUntil { await gate401.startedIDs == ["unauthorized"] }
-        await store.enrich(itemID: "m-2", client: enrichmentClient(stubFresh))
-        await gate401.releaseAll()
-        _ = await stale401.value
+        let client = enrichmentClient(successStub)
+        let store = LocalItemEnrichmentStore()
+        var unauthorizedCalls = 0
+        store.onUnauthorized = { _ in unauthorizedCalls += 1 }
+        let late = Task { await store.demand(itemID: "m-late", client: client) }
+        try await enrichmentWaitUntil { await successGate.startedIDs == ["late"] }
+        store.invalidate()
+        await successGate.releaseAll()
+        _ = await late.value
         try await Task.sleep(for: .milliseconds(50))
-        #expect(store.item(for: "m-2")?.displayTitle == "Fresh")
-        #expect(!store.authExpired)
+        #expect(store.cachedItemCount == 0)
+        #expect(unauthorizedCalls == 0)
+
+        let store2 = LocalItemEnrichmentStore()
+        store2.onUnauthorized = { _ in unauthorizedCalls += 1 }
+        let late401 = Task {
+            await store2.demand(itemID: "m-401", client: enrichmentClient(unauthorizedStub))
+        }
+        try await enrichmentWaitUntil {
+            await unauthorizedGate.startedIDs == ["unauthorized"]
+        }
+        store2.invalidate()
+        await unauthorizedGate.releaseAll()
+        _ = await late401.value
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(unauthorizedCalls == 0)
+        #expect(store2.cachedItemCount == 0)
     }
 
-    @Test("session store owns one enrichment cache per login and retires it on replacement and expiry")
-    func sessionOwnedLifecycle() async throws {
+    @Test("session-owned cache retires on replacement/expiry and invalidates on access changes")
+    func sessionOwnedLifecycleAndAccessInvalidation() async throws {
         let auth = #"{"token":"token","user":{"id":"u1","username":"viewer","is_admin":false,"profile":{"id":"p1","display_name":"Viewer","kind":"standard"}}}"#
         let stub = StubSession { _ in MockURLProtocol.Stub(json: auth) }
         defer { stub.invalidate() }
@@ -502,8 +685,55 @@ struct LocalItemEnrichmentStoreTests {
             LocalItemMetadata(id: "m1", title: "First Account"),
             client: firstSession.client
         )
-        #expect(first.item(for: "m1")?.displayTitle == "First Account")
+        #expect(first.metadata(for: "m1")?.displayTitle == "First Account")
 
+        var profile = firstSession.user.profile
+        #expect(
+            store.updateProfile(
+                UserProfile(
+                    id: profile.id,
+                    displayName: "Renamed",
+                    kind: profile.kind,
+                    avatarKey: profile.avatarKey,
+                    maxContentRating: profile.maxContentRating,
+                    themeId: profile.themeId
+                ),
+                for: firstSession.client
+            )
+        )
+        #expect(first.metadata(for: "m1")?.displayTitle == "First Account")
+        profile = UserProfile(
+            id: profile.id,
+            displayName: "Renamed",
+            kind: profile.kind,
+            avatarKey: profile.avatarKey,
+            maxContentRating: "PG-13",
+            themeId: profile.themeId
+        )
+        #expect(store.updateProfile(profile, for: firstSession.client))
+        #expect(first.cachedItemCount == 0)
+        #expect(first.metadata(for: "m1") == nil)
+        first.seed(
+            LocalItemMetadata(id: "m1", title: "First Account"),
+            client: firstSession.client
+        )
+        profile = UserProfile(
+            id: profile.id,
+            displayName: "Renamed",
+            kind: "kid",
+            avatarKey: profile.avatarKey,
+            maxContentRating: profile.maxContentRating,
+            themeId: profile.themeId
+        )
+        #expect(store.updateProfile(profile, for: firstSession.client))
+        #expect(first.cachedItemCount == 0)
+        #expect(first.metadata(for: "m1") == nil)
+
+        let updatedSession = try #require(store.currentSession)
+        first.seed(
+            LocalItemMetadata(id: "m1", title: "First Account"),
+            client: updatedSession.client
+        )
         try await store.signIn(
             serverAddress: "server.test",
             username: "viewer",
@@ -512,8 +742,8 @@ struct LocalItemEnrichmentStoreTests {
         let second = try #require(store.itemEnrichment)
         #expect(first.isInvalidated)
         #expect(second !== first)
-        #expect(first.item(for: "m1") == nil)
-        #expect(second.item(for: "m1") == nil)
+        #expect(first.metadata(for: "m1") == nil)
+        #expect(second.metadata(for: "m1") == nil)
         let secondSession = try #require(store.currentSession)
         store.handleUnauthorized(for: firstSession.client)
         #expect(!second.isInvalidated)
@@ -523,7 +753,7 @@ struct LocalItemEnrichmentStoreTests {
         #expect(store.itemEnrichment == nil)
     }
 
-    @Test("seed reuses matching current-session metadata without bulk retention or network")
+    @Test("seed reuses exact current-session metadata without network and bounded retention evicts old entries")
     func seedReuseAndBoundedRetention() async throws {
         let stub = StubSession { _ in
             Issue.record("Seeded metadata must not issue a network request")
@@ -531,22 +761,18 @@ struct LocalItemEnrichmentStoreTests {
         }
         defer { stub.invalidate() }
         let client = enrichmentClient(stub)
-        let film = MediaItem(
+        let store = LocalItemEnrichmentStore()
+        defer { store.invalidate() }
+        let item = MediaItem(
             id: "m-seed",
             libraryId: "movies",
             title: "Seeded Film",
             posterUrl: "/poster.jpg"
         )
-        let other = MediaItem(id: "m-other", libraryId: "movies", title: "Other")
-        let feed = HomeResponse(favorites: [film, other])
-        let store = LocalItemEnrichmentStore()
-        store.seed(feed: feed, matching: ["m-seed"], client: client)
-        #expect(store.item(for: "m-seed")?.displayTitle == "Seeded Film")
-        #expect(store.item(for: "m-other") == nil)
-        #expect(feed.mediaItem(id: "m-seed")?.id == "m-seed")
-        #expect(feed.mediaItem(id: "missing") == nil)
-        await store.enrich(itemID: "m-seed", client: client)
-        #expect(store.item(for: "m-seed")?.displayTitle == "Seeded Film")
+        store.seed(item, client: client)
+        #expect(store.metadata(for: "m-seed")?.displayTitle == "Seeded Film")
+        await store.demand(itemID: "m-seed", client: client)
+        #expect(store.metadata(for: "m-seed")?.displayTitle == "Seeded Film")
 
         let boundedLog = RequestLog()
         let boundedStub = StubSession { request in
@@ -556,18 +782,80 @@ struct LocalItemEnrichmentStoreTests {
         }
         defer { boundedStub.invalidate() }
         let boundedClient = enrichmentClient(boundedStub)
-        let bounded = LocalItemEnrichmentStore(namespace: nil, maxRetainedItems: 2)
+        let bounded = LocalItemEnrichmentStore(
+            namespace: nil,
+            policy: .init(maxRetainedItems: 2)
+        )
+        defer { bounded.invalidate() }
         for id in ["m-1", "m-2", "m-3"] {
-            await bounded.enrich(itemID: id, client: boundedClient)
+            await bounded.demand(itemID: id, client: boundedClient)
         }
-        #expect(bounded.items.count == 2)
-        #expect(bounded.item(for: "m-1") == nil)
-        #expect(bounded.item(for: "m-2")?.id == "m-2")
-        await bounded.enrich(itemID: "m-1", client: boundedClient)
+        #expect(bounded.cachedItemCount == 2)
+        #expect(bounded.metadata(for: "m-1") == nil)
+        #expect(bounded.metadata(for: "m-2")?.id == "m-2")
+        await bounded.demand(itemID: "m-1", client: boundedClient)
         #expect(boundedLog.requests.count == 4)
-        #expect(bounded.items.count == 2)
-        #expect(bounded.item(for: "m-1")?.id == "m-1")
-        #expect(bounded.item(for: "m-2")?.id == "m-2")
+        #expect(bounded.cachedItemCount == 2)
+        #expect(bounded.metadata(for: "m-1")?.id == "m-1")
+        #expect(bounded.metadata(for: "m-2")?.id == "m-2")
+    }
+
+    @Test("demand policy gates current viewer, surface visibility, scene, player and sheets")
+    func demandPolicy() {
+        #expect(
+            LocalItemDemandPolicy.allows(
+                isCurrentViewer: true,
+                isSurfaceVisible: true,
+                isSceneActive: true,
+                isPlayerObstructed: false,
+                isSheetObstructed: false
+            )
+        )
+        #expect(
+            !LocalItemDemandPolicy.allows(
+                isCurrentViewer: false,
+                isSurfaceVisible: true,
+                isSceneActive: true,
+                isPlayerObstructed: false,
+                isSheetObstructed: false
+            )
+        )
+        #expect(
+            !LocalItemDemandPolicy.allows(
+                isCurrentViewer: true,
+                isSurfaceVisible: false,
+                isSceneActive: true,
+                isPlayerObstructed: false,
+                isSheetObstructed: false
+            )
+        )
+        #expect(
+            !LocalItemDemandPolicy.allows(
+                isCurrentViewer: true,
+                isSurfaceVisible: true,
+                isSceneActive: false,
+                isPlayerObstructed: false,
+                isSheetObstructed: false
+            )
+        )
+        #expect(
+            !LocalItemDemandPolicy.allows(
+                isCurrentViewer: true,
+                isSurfaceVisible: true,
+                isSceneActive: true,
+                isPlayerObstructed: true,
+                isSheetObstructed: false
+            )
+        )
+        #expect(
+            !LocalItemDemandPolicy.allows(
+                isCurrentViewer: true,
+                isSurfaceVisible: true,
+                isSceneActive: true,
+                isPlayerObstructed: false,
+                isSheetObstructed: true
+            )
+        )
     }
 }
 
@@ -682,14 +970,6 @@ struct LocalItemMetadataTests {
         #expect(rejected.displayTitle == "Local File Title")
         #expect(rejected.artworkPath == nil)
         #expect(rejected.playbackTarget == .local(itemID: "m1", downloadID: "d-original"))
-
-        let missingMetadata = LocalItemMetadata(id: "m1", posterUrl: "/poster.jpg")
-        let missingEntry = HomeContinueWatchingEntry(
-            localResume: resume,
-            libraryItem: missingMetadata
-        )
-        #expect(missingEntry.canOpenDetails)
-        #expect(missingEntry.posterUrlForLocalCard == "/poster.jpg")
     }
 
     @Test("resolve attaches exact library metadata only to local-only entries")
@@ -809,58 +1089,31 @@ struct LocalItemMetadataTests {
         #expect(evicted.progressFraction == 0.2)
     }
 
-    @Test("original and prepared downloads share exact media identity lookup")
-    func originalAndPreparedIdentity() throws {
-        let original = try #require(
-            DownloadItem.localOriginal(
-                itemId: "m-original",
-                title: "Local Original",
-                original: DownloadOriginal(
-                    filename: "film.mkv",
-                    sizeBytes: 100,
-                    contentType: "video/x-matroska",
-                    audioCodec: nil,
-                    container: "mkv",
-                    durationSeconds: 3600,
-                    videoCodec: "hevc"
-                ),
-                userID: "u1",
-                createdAt: Date(timeIntervalSince1970: 100)
-            )
+    @Test("feed index resolves exact video metadata in one revision pass")
+    func feedMetadataIndex() {
+        let continueItem = MediaItem(id: "m-continue", libraryId: "movies", title: "Continue", posterUrl: "/continue.jpg")
+        let favorite = MediaItem(id: "m-fav", libraryId: "movies", title: "Favorite", posterUrl: "/fav.jpg")
+        let music = MediaItem(id: "m-music", libraryId: "music", title: "Track", posterUrl: "/music.jpg")
+        let featured = MediaItem(id: "m-featured", libraryId: "movies", title: "Featured", posterUrl: "/featured.jpg")
+        let recent = MediaItem(id: "m-recent", libraryId: "movies", title: "Recent", posterUrl: "/recent.jpg")
+        let feed = HomeResponse(
+            libraries: [
+                MediaLibrary(id: "movies", name: "Movies", type: "movie"),
+                MediaLibrary(id: "music", name: "Music", type: "music"),
+            ],
+            featured: [.movie(featured), .music(music)],
+            continueWatching: [continueItem],
+            favorites: [favorite],
+            recentlyAdded: [
+                HomeLibraryRow(library: MediaLibrary(id: "movies", name: "Movies", type: "movie"), recentlyAdded: [.movie(recent)]),
+            ]
         )
-        let decoder = JSONDecoder()
-        decoder.keyDecodingStrategy = .convertFromSnakeCase
-        let prepared = try decoder.decode(
-            DownloadItem.self,
-            from: Data("""
-            {"id":"d-prepared","user_id":"u1","media_item_id":"m-prepared","title":"Prepared",
-             "status":"preparing","tier_name":"720p","container":"mp4","video_codec":"h264",
-             "audio_codec":"aac","estimated_bytes":100,"created_at":100}
-            """.utf8)
-        )
-        #expect(original.isOriginalLocalCopy)
-        #expect(!prepared.isOriginalLocalCopy)
-        let originalMetadata = LocalItemMetadata(
-            id: original.mediaItemId,
-            title: "Original Film",
-            posterUrl: "/original.jpg"
-        )
-        let preparedMetadata = LocalItemMetadata(
-            id: prepared.mediaItemId,
-            title: "Prepared Film",
-            posterUrl: "/prepared.jpg"
-        )
-        #expect(originalMetadata.id == original.mediaItemId)
-        #expect(preparedMetadata.id == prepared.mediaItemId)
-        #expect(originalMetadata.cardArtworkPath == "/original.jpg")
-        #expect(preparedMetadata.cardArtworkPath == "/prepared.jpg")
-    }
-}
-
-private extension HomeContinueWatchingEntry {
-    /// Test-only convenience mirroring the card artwork fallback for an
-    /// untitled exact metadata match.
-    var posterUrlForLocalCard: String? {
-        libraryItem?.cardArtworkPath
+        let index = feed.localItemMetadataIndex()
+        #expect(index["m-continue"]?.displayTitle == "Continue")
+        #expect(index["m-fav"]?.displayTitle == "Favorite")
+        #expect(index["m-featured"]?.displayTitle == "Featured")
+        #expect(index["m-recent"]?.displayTitle == "Recent")
+        #expect(index["m-music"] == nil)
+        #expect(index["missing"] == nil)
     }
 }
