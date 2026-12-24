@@ -5,15 +5,15 @@ import Testing
 private final class SessionSignOutGate: @unchecked Sendable {
     private let lock = NSLock()
     private var opened = false
-    private var waiters: [CheckedContinuation<Void, Never>] = []
-    private var blockedWaiters: [CheckedContinuation<Void, Never>] = []
+    private var waiters: [UUID: CheckedContinuation<Void, Never>] = [:]
+    private var blockedWaiters: [UUID: CheckedContinuation<Void, Never>] = [:]
 
     func open() {
         let pending: [CheckedContinuation<Void, Never>] = lock.withLock {
             opened = true
-            let current = waiters
+            let current = Array(waiters.values)
             waiters.removeAll()
-            let blocked = blockedWaiters
+            let blocked = Array(blockedWaiters.values)
             blockedWaiters.removeAll()
             return current + blocked
         }
@@ -23,35 +23,45 @@ private final class SessionSignOutGate: @unchecked Sendable {
     }
 
     func wait() async {
-        await withCheckedContinuation { continuation in
-            let resumeNow: Bool
-            let blocked: [CheckedContinuation<Void, Never>]
-            (resumeNow, blocked) = lock.withLock {
-                if opened { return (true, []) }
-                waiters.append(continuation)
-                let pending = blockedWaiters
-                blockedWaiters.removeAll()
-                return (false, pending)
+        let id = UUID()
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                let outcome: (resumeNow: Bool, blocked: [CheckedContinuation<Void, Never>]) = lock.withLock {
+                    if opened || Task.isCancelled { return (true, []) }
+                    waiters[id] = continuation
+                    let pending = Array(blockedWaiters.values)
+                    blockedWaiters.removeAll()
+                    return (false, pending)
+                }
+                if outcome.resumeNow {
+                    continuation.resume()
+                }
+                for waiter in outcome.blocked {
+                    waiter.resume()
+                }
             }
-            if resumeNow {
-                continuation.resume()
-            }
-            for waiter in blocked {
-                waiter.resume()
-            }
+        } onCancel: {
+            let continuation = lock.withLock { waiters.removeValue(forKey: id) }
+            continuation?.resume()
         }
     }
 
     func waitForBlockedWaiter() async {
-        await withCheckedContinuation { continuation in
-            let resumeNow = lock.withLock {
-                if opened || !waiters.isEmpty { return true }
-                blockedWaiters.append(continuation)
-                return false
+        let id = UUID()
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                let resumeNow = lock.withLock {
+                    if opened || !waiters.isEmpty || Task.isCancelled { return true }
+                    blockedWaiters[id] = continuation
+                    return false
+                }
+                if resumeNow {
+                    continuation.resume()
+                }
             }
-            if resumeNow {
-                continuation.resume()
-            }
+        } onCancel: {
+            let continuation = lock.withLock { blockedWaiters.removeValue(forKey: id) }
+            continuation?.resume()
         }
     }
 
@@ -73,9 +83,64 @@ private final class SessionSignOutLog: @unchecked Sendable {
     }
 }
 
+private final class SessionSignOutEvent: @unchecked Sendable {
+    private let lock = NSLock()
+    private var signaled = false
+    private var waiters: [UUID: CheckedContinuation<Void, Error>] = [:]
+    private var cancelled: Set<UUID> = []
+
+    func signal() {
+        let resuming: [CheckedContinuation<Void, Error>] = lock.withLock {
+            signaled = true
+            let current = Array(waiters.values)
+            waiters.removeAll()
+            return current
+        }
+        for continuation in resuming {
+            continuation.resume()
+        }
+    }
+
+    func wait() async throws {
+        let id = UUID()
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                let outcome: Int = lock.withLock {
+                    if signaled { return 0 }
+                    if cancelled.remove(id) != nil || Task.isCancelled { return 1 }
+                    waiters[id] = continuation
+                    return 2
+                }
+                switch outcome {
+                case 0:
+                    continuation.resume()
+                case 1:
+                    continuation.resume(throwing: CancellationError())
+                default:
+                    break
+                }
+            }
+        } onCancel: {
+            let continuation: CheckedContinuation<Void, Error>? = lock.withLock {
+                if let existing = waiters.removeValue(forKey: id) {
+                    return existing
+                }
+                if !signaled { cancelled.insert(id) }
+                return nil
+            }
+            continuation?.resume(throwing: CancellationError())
+        }
+    }
+}
+
 /// Controlled monotonic deadline replacement for deterministic sign-out wait tests.
 private final class SessionSignOutDeadlineClock: @unchecked Sendable {
-    private typealias Waiter = (count: Int, continuation: CheckedContinuation<Void, Never>)
+    private struct Waiter {
+        let id: UUID
+        let count: Int
+        let continuation: CheckedContinuation<Void, Never>
+    }
+
     private enum StartOutcome {
         case waiting
         case cancelled
@@ -162,42 +227,73 @@ private final class SessionSignOutDeadlineClock: @unchecked Sendable {
     }
 
     func waitForStart(count: Int = 1) async {
-        await withCheckedContinuation { continuation in
-            let resumeNow = lock.withLock {
-                if started >= count { return true }
-                startWaiters.append((count, continuation))
-                return false
+        let id = UUID()
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                let resumeNow = lock.withLock {
+                    if started >= count || Task.isCancelled { return true }
+                    startWaiters.append(Waiter(id: id, count: count, continuation: continuation))
+                    return false
+                }
+                if resumeNow {
+                    continuation.resume()
+                }
             }
-            if resumeNow {
-                continuation.resume()
-            }
+        } onCancel: {
+            self.removeWaiter(id: id)
         }
     }
 
     func waitForCancellation(count: Int = 1) async {
-        await withCheckedContinuation { continuation in
-            let resumeNow = lock.withLock {
-                if cancelled >= count { return true }
-                cancellationWaiters.append((count, continuation))
-                return false
+        let id = UUID()
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                let resumeNow = lock.withLock {
+                    if cancelled >= count || Task.isCancelled { return true }
+                    cancellationWaiters.append(Waiter(id: id, count: count, continuation: continuation))
+                    return false
+                }
+                if resumeNow {
+                    continuation.resume()
+                }
             }
-            if resumeNow {
-                continuation.resume()
-            }
+        } onCancel: {
+            self.removeWaiter(id: id)
         }
     }
 
     func waitForFinish(count: Int = 1) async {
-        await withCheckedContinuation { continuation in
-            let resumeNow = lock.withLock {
-                if finished >= count { return true }
-                finishWaiters.append((count, continuation))
-                return false
+        let id = UUID()
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                let resumeNow = lock.withLock {
+                    if finished >= count || Task.isCancelled { return true }
+                    finishWaiters.append(Waiter(id: id, count: count, continuation: continuation))
+                    return false
+                }
+                if resumeNow {
+                    continuation.resume()
+                }
             }
-            if resumeNow {
-                continuation.resume()
-            }
+        } onCancel: {
+            self.removeWaiter(id: id)
         }
+    }
+
+    private func removeWaiter(id: UUID) {
+        let continuation: CheckedContinuation<Void, Never>? = lock.withLock {
+            if let index = startWaiters.firstIndex(where: { $0.id == id }) {
+                return startWaiters.remove(at: index).continuation
+            }
+            if let index = cancellationWaiters.firstIndex(where: { $0.id == id }) {
+                return cancellationWaiters.remove(at: index).continuation
+            }
+            if let index = finishWaiters.firstIndex(where: { $0.id == id }) {
+                return finishWaiters.remove(at: index).continuation
+            }
+            return nil
+        }
+        continuation?.resume()
     }
 
     private func resumeStartWaiters() {
@@ -259,7 +355,7 @@ private final class SessionSignOutDeadlineClock: @unchecked Sendable {
 }
 
 @MainActor
-@Suite("Session sign-out ordering")
+@Suite("Session sign-out ordering", .timeLimit(.minutes(1)))
 struct SessionSignOutOrderingTests {
     private func persisted(
         token: String = "old-token",
@@ -279,34 +375,25 @@ struct SessionSignOutOrderingTests {
         )
     }
 
-    private func waitUntil(
-        timeout: Duration = .seconds(2),
-        _ condition: @MainActor () -> Bool
-    ) async throws {
-        let clock = ContinuousClock()
-        let deadline = clock.now.advanced(by: timeout)
-        while clock.now < deadline {
-            if condition() { return }
-            try await Task.sleep(for: .milliseconds(5))
-        }
-        try #require(condition(), "Timed out waiting for condition")
-    }
-
     @Test("sign-out clears local state immediately and orders authenticated release before logout")
     func ordering() async throws {
         let log = RequestLog()
         let order = SessionSignOutLog()
         let gate = SessionSignOutGate()
         let clock = SessionSignOutDeadlineClock()
+        let releaseHandled = SessionSignOutEvent()
+        let logoutHandled = SessionSignOutEvent()
         defer { gate.open() }
         let stub = StubSession { request in
             log.append(request)
             switch request.url?.path {
             case "/api/v1/hls/hls-1":
                 order.append("release")
+                releaseHandled.signal()
                 return .init(status: 204, body: Data())
             case "/api/v1/auth/logout":
                 order.append("logout")
+                logoutHandled.signal()
                 return .init(status: 204, body: Data())
             default:
                 return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
@@ -338,21 +425,18 @@ struct SessionSignOutOrderingTests {
         #expect(teardownSessions == [active.id])
         await clock.waitForStart()
         #expect(clock.timeouts == [.seconds(2)])
-        try await waitUntil { order.values.contains("release") }
+        try await releaseHandled.wait()
         await gate.waitForBlockedWaiter()
         #expect(order.values == ["release"])
         #expect(log.requests.contains { $0.url?.path == "/api/v1/auth/logout" } == false)
         #expect(clock.pendingCount == 1)
 
         gate.open()
-        try await waitUntil { order.values.contains("logout") }
+        try await logoutHandled.wait()
         await clock.waitForCancellation()
         #expect(clock.cancelledCount == 1)
         #expect(clock.finishedCount == 0)
         #expect(order.values == ["release", "cleanup-finished", "logout"])
-        try await waitUntil {
-            log.requests.contains { $0.url?.path == "/api/v1/auth/logout" }
-        }
         let requests = log.requests
         #expect(requests.count == 2)
         #expect(requests.map { $0.url?.path } == [
@@ -370,6 +454,7 @@ struct SessionSignOutOrderingTests {
         let log = RequestLog()
         let order = SessionSignOutLog()
         let clock = SessionSignOutDeadlineClock()
+        let logoutHandled = SessionSignOutEvent()
         let stub = StubSession { request in
             log.append(request)
             switch request.url?.path {
@@ -378,6 +463,7 @@ struct SessionSignOutOrderingTests {
                 return .init(status: 500, json: #"{"code":"server_error","message":"failed"}"#)
             case "/api/v1/auth/logout":
                 order.append("logout-failed")
+                logoutHandled.signal()
                 return .init(status: 503, json: #"{"code":"unavailable","message":"retry"}"#)
             default:
                 return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
@@ -402,7 +488,8 @@ struct SessionSignOutOrderingTests {
         #expect(store.currentSession == nil)
         #expect(persistence.load() == nil)
         #expect(store.notice == nil)
-        try await waitUntil { log.requests.count == 2 }
+        try await logoutHandled.wait()
+        #expect(log.requests.count == 2)
         #expect(order.values == ["release-failed", "cleanup-finished", "logout-failed"])
         await clock.waitForCancellation()
         #expect(clock.cancelledCount == 1)
@@ -419,10 +506,13 @@ struct SessionSignOutOrderingTests {
         let order = SessionSignOutLog()
         let gate = SessionSignOutGate()
         let clock = SessionSignOutDeadlineClock()
+        let logoutHandled = SessionSignOutEvent()
+        let lateCleanupHandled = SessionSignOutEvent()
         let stub = StubSession { request in
             log.append(request)
             if request.url?.path == "/api/v1/auth/logout" {
                 order.append("logout")
+                logoutHandled.signal()
                 return .init(status: 204, body: Data())
             }
             return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
@@ -441,6 +531,7 @@ struct SessionSignOutOrderingTests {
             Task {
                 await gate.wait()
                 order.append("late-cleanup")
+                lateCleanupHandled.signal()
             }
         }
 
@@ -460,9 +551,7 @@ struct SessionSignOutOrderingTests {
 
         clock.fireDeadline()
         await clock.waitForFinish()
-        try await waitUntil {
-            log.requests.contains { $0.url?.path == "/api/v1/auth/logout" }
-        }
+        try await logoutHandled.wait()
         #expect(clock.finishedCount == 1)
         #expect(clock.cancelledCount == 0)
         #expect(gate.isBlocked)
@@ -470,7 +559,8 @@ struct SessionSignOutOrderingTests {
         #expect(order.values == ["logout"])
 
         gate.open()
-        try await waitUntil { order.values == ["logout", "late-cleanup"] }
+        try await lateCleanupHandled.wait()
+        #expect(order.values == ["logout", "late-cleanup"])
         for _ in 0..<3 {
             await Task.yield()
         }
@@ -485,6 +575,7 @@ struct SessionSignOutOrderingTests {
         let order = SessionSignOutLog()
         let gate = SessionSignOutGate()
         let clock = SessionSignOutDeadlineClock()
+        let oldLogoutHandled = SessionSignOutEvent()
         defer { gate.open() }
         let stub = StubSession { request in
             log.append(request)
@@ -499,6 +590,7 @@ struct SessionSignOutOrderingTests {
                 )
             case "/api/v1/auth/logout":
                 order.append("old-logout")
+                oldLogoutHandled.signal()
                 return .init(status: 204, body: Data())
             default:
                 return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
@@ -538,7 +630,7 @@ struct SessionSignOutOrderingTests {
         await gate.waitForBlockedWaiter()
 
         gate.open()
-        try await waitUntil { order.values.contains("old-logout") }
+        try await oldLogoutHandled.wait()
         await clock.waitForCancellation()
         #expect(clock.cancelledCount == 1)
         #expect(clock.finishedCount == 0)

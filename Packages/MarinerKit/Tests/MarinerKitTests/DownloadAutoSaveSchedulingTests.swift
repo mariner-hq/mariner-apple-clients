@@ -1,16 +1,91 @@
 import Foundation
+import Observation
 import Testing
 @testable import MarinerKit
 
-private final class AutoSaveFlag: @unchecked Sendable {
+private final class AutoSaveEvent: @unchecked Sendable {
     private let lock = NSLock()
-    private var marked = false
+    private var signaled = false
+    private var waiters: [UUID: CheckedContinuation<Void, Error>] = [:]
+    private var cancelled: Set<UUID> = []
 
-    func mark() {
-        lock.withLock { marked = true }
+    var isSignaled: Bool { lock.withLock { signaled } }
+
+    func signal() {
+        let resuming: [CheckedContinuation<Void, Error>] = lock.withLock {
+            signaled = true
+            let current = Array(waiters.values)
+            waiters.removeAll()
+            return current
+        }
+        for continuation in resuming {
+            continuation.resume()
+        }
     }
 
-    var isMarked: Bool { lock.withLock { marked } }
+    func wait() async throws {
+        let id = UUID()
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                let outcome: Int = lock.withLock {
+                    if signaled { return 0 }
+                    if cancelled.remove(id) != nil || Task.isCancelled { return 1 }
+                    waiters[id] = continuation
+                    return 2
+                }
+                switch outcome {
+                case 0:
+                    continuation.resume()
+                case 1:
+                    continuation.resume(throwing: CancellationError())
+                default:
+                    break
+                }
+            }
+        } onCancel: {
+            let continuation: CheckedContinuation<Void, Error>? = lock.withLock {
+                if let existing = waiters.removeValue(forKey: id) {
+                    return existing
+                }
+                if !signaled { cancelled.insert(id) }
+                return nil
+            }
+            continuation?.resume(throwing: CancellationError())
+        }
+    }
+}
+
+/// Waits for an observed store change matching `predicate`. Predicates read
+/// only main-actor-observed store state, so no transition can occur between
+/// registering the observation and evaluating it; non-store conditions are
+/// asserted after the wait. Capturing the tracked evaluation closes the gap
+/// between checking the predicate and registering the next observation.
+@MainActor
+private func waitForStoreChange(
+    _ predicate: @escaping @MainActor () -> Bool
+) async throws {
+    while true {
+        try Task.checkCancellation()
+        let change = AutoSaveEvent()
+        let satisfied = withObservationTracking {
+            predicate()
+        } onChange: {
+            change.signal()
+        }
+        if satisfied { return }
+        try await change.wait()
+    }
+}
+
+@MainActor
+private func waitForCompletion(_ task: Task<Void, Never>) async throws {
+    let done = AutoSaveEvent()
+    let waiter = Task {
+        await task.value
+        done.signal()
+    }
+    try await done.wait()
+    await waiter.value
 }
 
 private final class AutoSaveBox<Value: Sendable>: @unchecked Sendable {
@@ -119,21 +194,6 @@ struct DownloadAutoSaveSchedulingTests {
     private let baseURL = URL(string: "https://mariner.test:7797")!
     private let root = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
 
-    private func waitUntil(
-        timeout: Duration = .seconds(2),
-        _ message: String,
-        _ condition: @MainActor () -> Bool
-    ) async throws {
-        let deadline = ContinuousClock.now.advanced(by: timeout)
-        while !condition() {
-            if ContinuousClock.now >= deadline {
-                Issue.record("Timed out waiting for \(message)")
-                return
-            }
-            try await Task.sleep(for: .milliseconds(10))
-        }
-    }
-
     private func listingCount(_ log: RequestLog) -> Int {
         log.requests.filter { $0.url?.path == "/api/v1/downloads" }.count
     }
@@ -196,48 +256,30 @@ struct DownloadAutoSaveSchedulingTests {
             }
         )
 
-        let loadDone = AutoSaveFlag()
+        let loadDone = AutoSaveEvent()
         let load = Task {
             await store.load(client: client)
-            loadDone.mark()
+            loadDone.signal()
         }
-        try await waitUntil(timeout: .seconds(2), "load returns while transfer is gated") {
-            loadDone.isMarked
-        }
-        guard loadDone.isMarked else {
-            gate.open()
-            await load.value
-            try await waitUntil("cleanup save") {
-                store.items.first.map(store.isSaved) ?? false
-            }
-            return
-        }
+        try await loadDone.wait()
         await load.value
         #expect(!store.isLoading)
         #expect(!store.isRefreshing)
         #expect(store.items.first?.title == "Arrival")
-        try await waitUntil("blocked transfer starts with progress") {
+        try await waitForStoreChange {
             store.localTransfers["d1"]?.phase == .saving
                 && store.localTransfers["d1"]?.receivedBytes == 4
-                && recorder.startedIDs == ["d1"]
         }
         #expect(recorder.startedIDs == ["d1"])
         #expect(recorder.peakActive == 1)
         #expect(!store.isSaved(try readyItem(first)))
 
-        let refreshDone = AutoSaveFlag()
+        let refreshDone = AutoSaveEvent()
         let refresh = Task {
             await store.refresh(client: client)
-            refreshDone.mark()
+            refreshDone.signal()
         }
-        try await waitUntil(timeout: .seconds(2), "refresh returns while transfer is gated") {
-            refreshDone.isMarked
-        }
-        guard refreshDone.isMarked else {
-            gate.open()
-            await refresh.value
-            return
-        }
+        try await refreshDone.wait()
         await refresh.value
         #expect(listingCount(log) == 2)
         #expect(store.items.first?.title == "Arrival Updated")
@@ -245,7 +287,7 @@ struct DownloadAutoSaveSchedulingTests {
         #expect(store.localTransfers["d1"]?.phase == .saving)
 
         gate.open()
-        try await waitUntil("automatic save publishes") {
+        try await waitForStoreChange {
             store.items.first.map(store.isSaved) ?? false
         }
         let saved = try #require(store.items.first)
@@ -299,31 +341,21 @@ struct DownloadAutoSaveSchedulingTests {
             }
         )
 
-        let loadDone = AutoSaveFlag()
+        let loadDone = AutoSaveEvent()
         let load = Task {
             await store.load(client: client)
-            loadDone.mark()
+            loadDone.signal()
         }
-        try await waitUntil(timeout: .seconds(2), "load returns while transfer is gated") {
-            loadDone.isMarked
-        }
-        guard loadDone.isMarked else {
-            gate.open()
-            await load.value
-            try await waitUntil("cleanup save") {
-                store.items.first { $0.id == "d1" }.map(store.isSaved) ?? false
-            }
-            return
-        }
+        try await loadDone.wait()
         await load.value
         store.startMonitoring(client: client, interval: .milliseconds(15))
         defer { store.stopMonitoring() }
-        try await waitUntil("blocked transfer starts") {
-            recorder.startedIDs == ["d1"]
+        try await waitForStoreChange {
+            store.localTransfers["d1"]?.phase == .saving
+                && store.localTransfers["d1"]?.receivedBytes == 4
         }
-        try await waitUntil(timeout: .seconds(2), "active poll publishes the updated listing") {
-            listingCount(log) >= 2
-                && store.items.first { $0.id == "d2" }?.progress?.percent == 60
+        try await waitForStoreChange {
+            store.items.first { $0.id == "d2" }?.progress?.percent == 60
                 && !store.isLoading
                 && !store.isRefreshing
         }
@@ -335,7 +367,7 @@ struct DownloadAutoSaveSchedulingTests {
         #expect(!store.isRefreshing)
 
         gate.open()
-        try await waitUntil("automatic save publishes") {
+        try await waitForStoreChange {
             store.items.first { $0.id == "d1" }.map(store.isSaved) ?? false
         }
         #expect(recorder.startedIDs == ["d1"])
@@ -347,11 +379,15 @@ struct DownloadAutoSaveSchedulingTests {
         let hold = DownloadTestGate()
         defer { hold.open() }
         let log = RequestLog()
+        let initialRequest = AutoSaveEvent()
         let preparing = autoSaveItemJSON(status: "preparing", progressPercent: 10, fileSize: nil)
         let stub = StubSession { request in
             log.append(request)
             guard request.url?.path == "/api/v1/downloads" else {
                 return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+            }
+            if log.requests.filter({ $0.url?.path == "/api/v1/downloads" }).count == 1 {
+                initialRequest.signal()
             }
             var response = MockURLProtocol.Stub(json: "[\(preparing)]")
             response.beforeDelivery = { await hold.wait() }
@@ -365,51 +401,36 @@ struct DownloadAutoSaveSchedulingTests {
             automaticallySavesReadyCopies: true
         )
 
-        let initialDone = AutoSaveFlag()
+        let initialDone = AutoSaveEvent()
         let initial = Task {
             await store.load(client: client)
-            initialDone.mark()
+            initialDone.signal()
         }
-        try await waitUntil("initial listing request") {
-            listingCount(log) == 1
-        }
+        try await initialRequest.wait()
         #expect(store.isLoading)
-        let refreshDone = AutoSaveFlag()
+        let refreshDone = AutoSaveEvent()
         let refresh = Task {
             await store.refresh(client: client)
-            refreshDone.mark()
+            refreshDone.signal()
         }
-        let eventDone = AutoSaveFlag()
+        let eventDone = AutoSaveEvent()
         let event = Task {
             await store.refreshIfActive(client: client)
-            eventDone.mark()
+            eventDone.signal()
         }
         try await Task.sleep(for: .milliseconds(60))
-        #expect(!refreshDone.isMarked)
-        #expect(!eventDone.isMarked)
+        #expect(!refreshDone.isSignaled)
+        #expect(!eventDone.isSignaled)
         refresh.cancel()
         event.cancel()
-        try await waitUntil(timeout: .seconds(1), "cancelled refresh waiter returns") {
-            refreshDone.isMarked
-        }
-        try await waitUntil(timeout: .seconds(1), "cancelled event waiter returns") {
-            eventDone.isMarked
-        }
-        guard refreshDone.isMarked, eventDone.isMarked else {
-            hold.open()
-            await initial.value
-            await refresh.value
-            await event.value
-            return
-        }
+        try await refreshDone.wait()
+        try await eventDone.wait()
         #expect(listingCount(log) == 1)
         hold.open()
+        try await initialDone.wait()
         await initial.value
         await refresh.value
         await event.value
-        try await waitUntil("initial sync completes") {
-            !store.isLoading && !store.isRefreshing
-        }
         #expect(listingCount(log) == 1)
         #expect(!store.isLoading)
         #expect(!store.isRefreshing)
@@ -458,31 +479,20 @@ struct DownloadAutoSaveSchedulingTests {
             }
         )
 
-        let loadDone = AutoSaveFlag()
+        let loadDone = AutoSaveEvent()
         let load = Task {
             await store.load(client: client)
-            loadDone.mark()
+            loadDone.signal()
         }
-        try await waitUntil(timeout: .seconds(2), "load returns while first save is gated") {
-            loadDone.isMarked
-        }
-        guard loadDone.isMarked else {
-            gate1.open()
-            gate2.open()
-            gate3.open()
-            await load.value
-            try await waitUntil("cleanup saves") {
-                recorder.finishedIDs.count == 3
-            }
-            return
-        }
+        try await loadDone.wait()
         await load.value
         #expect(!store.isLoading)
         #expect(!store.isRefreshing)
-        try await waitUntil("first automatic save starts") {
-            recorder.startedIDs == ["d1"]
+        try await waitForStoreChange {
+            store.localTransfers["d1"]?.phase == .saving
                 && store.localTransfers["d1"]?.receivedBytes == 1
         }
+        #expect(recorder.startedIDs == ["d1"])
         #expect(store.localTransfers["d1"]?.phase == .saving)
         #expect(store.localTransfers["d1"]?.fraction == 0.5)
         #expect(recorder.peakActive == 1)
@@ -501,9 +511,11 @@ struct DownloadAutoSaveSchedulingTests {
         #expect(store.localTransfers["d1"]?.phase == .saving)
 
         gate1.open()
-        try await waitUntil("second automatic save starts after first completes") {
-            recorder.startedIDs == ["d1", "d2"]
+        try await waitForStoreChange {
+            store.localTransfers["d2"]?.phase == .saving
+                && store.localTransfers["d2"]?.receivedBytes == 1
         }
+        #expect(recorder.startedIDs == ["d1", "d2"])
         #expect(store.isSaved(first))
         #expect(store.localTransfers["d1"] == nil)
         let second = try #require(store.items.first { $0.id == "d2" })
@@ -511,16 +523,19 @@ struct DownloadAutoSaveSchedulingTests {
         #expect(recorder.peakActive == 1)
 
         gate2.open()
-        try await waitUntil("third automatic save starts after second completes") {
-            recorder.startedIDs == ["d1", "d2", "d3"]
+        try await waitForStoreChange {
+            store.localTransfers["d3"]?.phase == .saving
+                && store.localTransfers["d3"]?.receivedBytes == 1
         }
+        #expect(recorder.startedIDs == ["d1", "d2", "d3"])
         #expect(store.isSaved(second))
         #expect(recorder.peakActive == 1)
 
         gate3.open()
-        try await waitUntil("all automatic saves publish") {
-            recorder.finishedIDs == ["d1", "d2", "d3"] && store.localFiles.count == 3
+        try await waitForStoreChange {
+            store.localFiles.count == 3
         }
+        #expect(recorder.finishedIDs == ["d1", "d2", "d3"])
         #expect(recorder.startedIDs == ["d1", "d2", "d3"])
         #expect(recorder.peakActive == 1)
         #expect(store.localTransfers.isEmpty)
@@ -566,7 +581,7 @@ struct DownloadAutoSaveSchedulingTests {
         )
 
         await store.load(client: client)
-        try await waitUntil("automatic save failure publishes") {
+        try await waitForStoreChange {
             store.localTransfers["d1"]?.phase == .failed
         }
         let failureMessage = try #require(store.localTransfers["d1"]?.message)
@@ -637,34 +652,26 @@ struct DownloadAutoSaveSchedulingTests {
             }
         )
 
-        let loadDone = AutoSaveFlag()
+        let loadDone = AutoSaveEvent()
         let load = Task {
             await store.load(client: client)
-            loadDone.mark()
+            loadDone.signal()
         }
-        try await waitUntil(timeout: .seconds(2), "load returns while first save is gated") {
-            loadDone.isMarked
-        }
-        guard loadDone.isMarked else {
-            gate1.open()
-            gate2.open()
-            await load.value
-            try await waitUntil("cleanup saves") {
-                recorder.finishedIDs.count == 2
-            }
-            return
-        }
+        try await loadDone.wait()
         await load.value
-        try await waitUntil("first save starts") {
-            recorder.startedIDs == ["d1"]
-                && store.localTransfers["d1"]?.phase == .saving
+        try await waitForStoreChange {
+            store.localTransfers["d1"]?.phase == .saving
+                && store.localTransfers["d1"]?.receivedBytes == 1
         }
+        #expect(recorder.startedIDs == ["d1"])
         let first = try #require(store.items.first { $0.id == "d1" })
         store.cancelSave(first)
-        try await waitUntil("cancelled save recorded and queue advances") {
+        try await waitForStoreChange {
             store.localTransfers["d1"]?.phase == .cancelled
-                && recorder.startedIDs == ["d1", "d2"]
+                && store.localTransfers["d2"]?.phase == .saving
+                && store.localTransfers["d2"]?.receivedBytes == 1
         }
+        #expect(recorder.startedIDs == ["d1", "d2"])
         #expect(store.localTransfers["d1"]?.message == AppLanguage.strings.downloads.saveCancelled)
         #expect(store.localTransfers["d2"]?.phase == .saving)
         #expect(!store.isSaved(first))
@@ -674,7 +681,7 @@ struct DownloadAutoSaveSchedulingTests {
         #expect(store.localTransfers["d1"]?.phase == .cancelled)
 
         gate2.open()
-        try await waitUntil("second automatic save publishes") {
+        try await waitForStoreChange {
             store.items.first { $0.id == "d2" }.map(store.isSaved) ?? false
         }
         #expect(!store.isSaved(first))
@@ -693,6 +700,8 @@ struct DownloadAutoSaveSchedulingTests {
         let hold = DownloadTestGate()
         defer { hold.open() }
         let recorder = AutoSaveTransferRecorder()
+        let transferStarted = AutoSaveEvent()
+        let deleteRequested = AutoSaveEvent()
         let log = RequestLog()
         let ready = autoSaveItemJSON(id: "d1", media: "m1", fileSize: 8)
         let stub = StubSession { request in
@@ -701,6 +710,7 @@ struct DownloadAutoSaveSchedulingTests {
             case ("GET", "/api/v1/downloads"):
                 return .init(json: "[\(ready)]")
             case ("DELETE", "/api/v1/downloads/d1"):
+                deleteRequested.signal()
                 return .init(status: 204, headers: [:], body: Data())
             default:
                 return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
@@ -715,6 +725,7 @@ struct DownloadAutoSaveSchedulingTests {
             transfer: { [recorder] _, item, destination, _ in
                 recorder.begin(item.id)
                 defer { recorder.end(item.id) }
+                transferStarted.signal()
                 await hold.wait()
                 // Non-cooperative late completion: write bytes and return
                 // even though the store cancelled this transfer.
@@ -722,52 +733,33 @@ struct DownloadAutoSaveSchedulingTests {
             }
         )
 
-        let loadDone = AutoSaveFlag()
+        let loadDone = AutoSaveEvent()
         let load = Task {
             await store.load(client: client)
-            loadDone.mark()
+            loadDone.signal()
         }
-        try await waitUntil(timeout: .seconds(2), "load returns while save is gated") {
-            loadDone.isMarked
-        }
-        guard loadDone.isMarked else {
-            hold.open()
-            await load.value
-            try await waitUntil("cleanup save") {
-                recorder.finishedIDs == ["d1"]
-            }
-            return
-        }
+        try await loadDone.wait()
         await load.value
-        try await waitUntil("automatic save starts") {
-            recorder.startedIDs == ["d1"]
-                && store.localTransfers["d1"]?.phase == .saving
-        }
+        try await transferStarted.wait()
         let item = try #require(store.items.first)
 
-        let deleted = AutoSaveFlag()
+        let deleted = AutoSaveEvent()
         let deletion = Task {
             await store.delete(item, client: client)
-            deleted.mark()
+            deleted.signal()
         }
-        try await waitUntil("delete request sent") {
-            log.requests.contains { $0.httpMethod == "DELETE" && $0.url?.path == "/api/v1/downloads/d1" }
-        }
+        try await deleteRequested.wait()
         try await Task.sleep(for: .milliseconds(50))
-        #expect(!deleted.isMarked)
+        #expect(!deleted.isSignaled)
         hold.open()
-        try await waitUntil(timeout: .seconds(2), "deletion completes") {
-            deleted.isMarked
-        }
+        try await deleted.wait()
         await deletion.value
         #expect(store.items.isEmpty)
         #expect(store.localFiles.isEmpty)
         #expect(store.localTransfers.isEmpty)
         #expect(store.localURL(for: "m1", downloadID: "d1") == nil)
         #expect(!store.isSaved(item))
-        try await waitUntil("late completion cleans staging") {
-            stagingFiles(in: root).isEmpty
-        }
+        #expect(stagingFiles(in: root).isEmpty)
         let leftover = try? FileManager.default.contentsOfDirectory(atPath: root.path)
         #expect(leftover?.filter { $0 != ".staging" } == [])
         let reopened = DownloadsStore(directory: root, userID: "u1")
@@ -781,6 +773,7 @@ struct DownloadAutoSaveSchedulingTests {
         let gate = AutoSaveTransferGate()
         defer { gate.open() }
         let recorder = AutoSaveTransferRecorder()
+        let firstStarted = AutoSaveEvent()
         let listing = [
             autoSaveItemJSON(id: "d1", media: "m1", title: "One", fileSize: 2),
             autoSaveItemJSON(id: "d2", media: "m2", title: "Two", fileSize: 2)
@@ -800,44 +793,36 @@ struct DownloadAutoSaveSchedulingTests {
             transfer: { [recorder] _, item, destination, _ in
                 recorder.begin(item.id)
                 defer { recorder.end(item.id) }
-                if item.id == "d1" { await gate.wait() }
+                if item.id == "d1" {
+                    firstStarted.signal()
+                    await gate.wait()
+                }
                 try Task.checkCancellation()
                 try Data(item.id.utf8).write(to: destination)
             }
         )
 
-        let loadDone = AutoSaveFlag()
+        let loadDone = AutoSaveEvent()
         let load = Task {
             await store.load(client: client)
-            loadDone.mark()
+            loadDone.signal()
         }
-        try await waitUntil(timeout: .seconds(2), "load returns while first save is gated") {
-            loadDone.isMarked
-        }
-        guard loadDone.isMarked else {
-            gate.open()
-            await load.value
-            return
-        }
+        try await loadDone.wait()
         await load.value
-        try await waitUntil("first save starts with second queued") {
-            recorder.startedIDs == ["d1"]
-                && store.automaticSaveQueue.map(\.id) == ["d2"]
-        }
+        try await firstStarted.wait()
+        #expect(recorder.startedIDs == ["d1"])
+        #expect(store.automaticSaveQueue.map(\.id) == ["d2"])
         #expect(store.localTransfers["d1"]?.phase == .saving)
 
+        let drain = store.automaticSaveTask
         store.invalidate()
         #expect(store.isInvalidated)
         #expect(store.automaticSaveQueue.isEmpty)
         #expect(store.automaticSaveAttempts.isEmpty)
         gate.open()
-        try await waitUntil(timeout: .seconds(2), "cancelled transfer finishes") {
-            recorder.finishedIDs == ["d1"]
-        }
-        try await waitUntil("cancelled staging is removed") {
-            stagingFiles(in: root).isEmpty
-        }
-        try await Task.sleep(for: .milliseconds(50))
+        if let drain { try await waitForCompletion(drain) }
+        #expect(recorder.finishedIDs == ["d1"])
+        #expect(stagingFiles(in: root).isEmpty)
         #expect(recorder.startedIDs == ["d1"])
         #expect(store.items.isEmpty)
         #expect(store.localFiles.isEmpty)
@@ -858,6 +843,7 @@ struct DownloadAutoSaveSchedulingTests {
         let hold = DownloadTestGate()
         defer { hold.open() }
         let recorder = AutoSaveTransferRecorder()
+        let started = AutoSaveEvent()
         let ready = autoSaveItemJSON(id: "d1", media: "m1", fileSize: 8)
         let stub = StubSession { request in
             guard request.url?.path == "/api/v1/downloads" else {
@@ -874,34 +860,26 @@ struct DownloadAutoSaveSchedulingTests {
             transfer: { [recorder] _, item, destination, _ in
                 recorder.begin(item.id)
                 defer { recorder.end(item.id) }
+                started.signal()
                 await hold.wait()
                 try Data("late-data".utf8).write(to: destination)
             }
         )
 
-        let loadDone = AutoSaveFlag()
+        let loadDone = AutoSaveEvent()
         let load = Task {
             await store.load(client: client)
-            loadDone.mark()
+            loadDone.signal()
         }
-        try await waitUntil(timeout: .seconds(2), "load returns while save is gated") {
-            loadDone.isMarked
-        }
-        guard loadDone.isMarked else {
-            hold.open()
-            await load.value
-            return
-        }
+        try await loadDone.wait()
         await load.value
         #expect(
             store.localURL(for: "mkeep", downloadID: "keep")?.resolvingSymlinksInPath()
                 == keepCopy.url.resolvingSymlinksInPath()
         )
-        try await waitUntil("automatic save starts") {
-            recorder.startedIDs == ["d1"]
-                && store.localTransfers["d1"]?.phase == .saving
-        }
+        try await started.wait()
 
+        let drain = store.automaticSaveTask
         store.invalidate()
         #expect(store.isInvalidated)
         #expect(store.downloadingIds.isEmpty)
@@ -909,12 +887,9 @@ struct DownloadAutoSaveSchedulingTests {
         #expect(store.localURL(for: "m1", downloadID: "d1") == nil)
         #expect(FileManager.default.fileExists(atPath: keepCopy.url.path))
         hold.open()
-        try await waitUntil(timeout: .seconds(2), "late transfer finishes") {
-            recorder.finishedIDs == ["d1"]
-        }
-        try await waitUntil("late completion discards staging") {
-            stagingFiles(in: root).isEmpty
-        }
+        if let drain { try await waitForCompletion(drain) }
+        #expect(recorder.finishedIDs == ["d1"])
+        #expect(stagingFiles(in: root).isEmpty)
         #expect(store.localURL(for: "m1", downloadID: "d1") == nil)
         #expect(FileManager.default.fileExists(atPath: keepCopy.url.path))
         let reopened = DownloadsStore(directory: root, userID: "u1")
@@ -953,7 +928,7 @@ struct DownloadAutoSaveSchedulingTests {
             }
         )
         await firstStore.load(client: firstClient)
-        try await waitUntil("first automatic save publishes") {
+        try await waitForStoreChange {
             firstStore.items.first.map(firstStore.isSaved) ?? false
         }
         let firstItem = try #require(firstStore.items.first)
@@ -981,7 +956,7 @@ struct DownloadAutoSaveSchedulingTests {
             }
         )
         await secondStore.load(client: secondClient)
-        try await waitUntil("second automatic save publishes") {
+        try await waitForStoreChange {
             secondStore.items.first.map(secondStore.isSaved) ?? false
         }
         let newCopy = try #require(secondStore.localPlaybackCopy(for: "m1", downloadID: "d1"))
