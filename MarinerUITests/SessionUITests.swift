@@ -2665,11 +2665,15 @@ final class SessionUITests: XCTestCase {
         }
         tab.tap()
         if !tab.isSelected {
-            let deadline = Date().addingTimeInterval(5)
-            while Date() < deadline {
-                if tab.isSelected { break }
-                RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+            // A just-dismissed overlay transition can swallow the first tap.
+            RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+            if !tab.isSelected, waitForHittable(tab, timeout: 1) {
+                tab.tap()
             }
+        }
+        let deadline = Date().addingTimeInterval(5)
+        while !tab.isSelected && Date() < deadline {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
         }
         XCTAssertTrue(tab.isSelected, "Tab did not become selected: \(tab)")
     }
