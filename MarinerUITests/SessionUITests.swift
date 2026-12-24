@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 import XCTest
 
 private final class FixtureControlResult: @unchecked Sendable {
@@ -1127,7 +1128,7 @@ final class SessionUITests: XCTestCase {
         reveal(value1, in: app)
         value1.tap()
         value1.typeText("150")
-        RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        waitUntil { (value1.value as? String) == "150" }
         XCTAssertTrue(text(containing: "5 titles match", in: app).exists)
         value1.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 3))
         value1.typeText("90")
@@ -2698,7 +2699,12 @@ final class SessionUITests: XCTestCase {
 
     private func tabButtons(_ app: XCUIApplication) -> XCUIElementQuery {
         // iPad exposes its floating tab items outside the phone's tab bar.
-        app.tabBars.firstMatch.exists ? app.tabBars.buttons : app.descendants(matching: .any)
+        // Device idiom is stable for the run, so no tab bar snapshot is paid
+        // on every lookup and no query handle survives relaunch, rotation or
+        // app replacement.
+        UIDevice.current.userInterfaceIdiom == .pad
+            ? app.descendants(matching: .any)
+            : app.tabBars.buttons
     }
 
     private func ensureSelected(
@@ -2728,10 +2734,10 @@ final class SessionUITests: XCTestCase {
         timeout: TimeInterval = 10
     ) {
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let appButton = app.buttons["Not Now"]
+        let springButton = springboard.buttons["Not Now"]
         func promptButton() -> XCUIElement? {
-            let appButton = app.buttons["Not Now"]
             if appButton.exists { return appButton }
-            let springButton = springboard.buttons["Not Now"]
             if springButton.exists { return springButton }
             return nil
         }
