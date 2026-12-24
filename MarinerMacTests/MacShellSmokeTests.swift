@@ -738,6 +738,16 @@ private func macSmokeAccessibilitySnapshot(identifier: String) -> MacSmokeAccess
     return MacSmokeAccessibilitySnapshot(strings: [])
 }
 
+/// Offscreen hosted test window. AppKit constrains titled windows to the
+/// visible display frame when they are ordered in; keep the requested frame so
+/// fixture geometry does not depend on the host machine's screen size.
+@MainActor
+private final class MacSmokeTestWindow: NSWindow {
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
+        frameRect
+    }
+}
+
 /// Offscreen, alpha-zero hosting window ordered far outside the display so
 /// SwiftUI materializes its accessibility tree. Tests inspect that tree and
 /// render only the hosted view into a bitmap; they never capture the desktop
@@ -760,7 +770,7 @@ private final class MacSmokeHost {
             hosting.sizingOptions = [.minSize]
         }
         hosting.frame = NSRect(origin: .zero, size: size)
-        let window = NSWindow(
+        let window = MacSmokeTestWindow(
             contentRect: NSRect(x: -20000, y: -20000, width: size.width, height: size.height),
             styleMask: styleMask,
             backing: .buffered,
@@ -807,15 +817,47 @@ private final class MacSmokeHost {
         return macSmokeAXPerformAction(window, identifier: identifier, action: action)
     }
 
+    /// Normalize hosted scroll views to overlay scrollers so fixture content
+    /// width does not depend on the host's "Show scroll bars" preference.
+    @discardableResult
+    private func normalizeScrollViews(in view: NSView) -> Bool {
+        var changed = false
+        if let scrollView = view as? NSScrollView,
+           scrollView.scrollerStyle != .overlay {
+            scrollView.scrollerStyle = .overlay
+            changed = true
+        }
+        for subview in view.subviews {
+            if normalizeScrollViews(in: subview) {
+                changed = true
+            }
+        }
+        return changed
+    }
+
+    private func layoutHosting() {
+        normalizeScrollViews(in: hosting)
+        for _ in 0..<2 {
+            hosting.layoutSubtreeIfNeeded()
+            window.contentView?.layoutSubtreeIfNeeded()
+            if !normalizeScrollViews(in: hosting) {
+                break
+            }
+        }
+    }
+
     func layout() {
-        hosting.layoutSubtreeIfNeeded()
-        window.contentView?.layoutSubtreeIfNeeded()
+        layoutHosting()
     }
 
     func layoutWindow() {
+        normalizeScrollViews(in: hosting)
         window.updateConstraintsIfNeeded()
         window.layoutIfNeeded()
         window.contentView?.layoutSubtreeIfNeeded()
+        if normalizeScrollViews(in: hosting) {
+            layoutHosting()
+        }
     }
 
     func bitmap() throws -> MacSmokeBitmap {
