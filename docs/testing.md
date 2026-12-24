@@ -268,6 +268,7 @@ reviewed, not machine-enforced.
   - `PlaybackTimebaseTests` -- HLS/party timebase mapping, unknown-duration clamping and drift tolerance.
   - Locale placeholder parity test -- `%@`/`%d` placeholder sequences match English in all six catalogues.
   - `HomeStore`/`AccountStore`/`SmartPlaylistsStore` tests -- caching, refresh failure, language-driven Home replacement, profile/password/PIN flows, list CRUD and detail paging.
+  - `PaginationRecoveryTests` and `StoreReentryTests` cover cancelled page requests, bounded retries, shared load waiters and reuse of loaded pages. Mac hosted checks exercise scroll visibility, short pages, keyboard retry focus and returning to Favorites after successful and rejected changes.
   - `StoreRequestOwnershipTests` and `CollectionPlaylistOwnershipTests` hold responses behind barriers to verify sorting, filtering, pagination, cancellation, overlapping edits, and session expiry and recovery in either response order.
   - `HomeSpotlightTests` -- playable resume ordering, up-next priority, UTC-day featured rotation and calendar boundaries, unplayable/music filtering, `videoFeed` row filtering and legacy accessors. `ContractTests` checks the availability fields.
   - `PartySSEParserTests` -- split UTF-8, line endings, multiline data, incomplete frames and recovery after malformed or oversized payloads.
@@ -387,9 +388,9 @@ the values, secure field and keyboard survive both rotations before signing
 in. `testPopulatedRotationPreservesNavigation` restores a populated account,
 pushes a movie from Libraries, and asserts the selected tab, navigation stack
 and movie action survive landscape and portrait rotations. `testActivityPaginationFailureAndRetry`
-loads the first 50 of 51 Activity entries, causes page 1 to return a
-non-transient `422`, asserts the inline error keeps the loaded rows and
-replaces Load more, then retries page 1 and asserts the final entry appears
+loads the first 50 of 51 Activity entries without a Load more button, scrolls
+to trigger a next-page request that returns `422`, checks that the inline
+error preserves loaded rows, then taps Load more and checks the final entry appears
 and pagination ends cleanly. `testPasswordChangeRejectionRetainsSession`
 restores an account, submits a wrong current password in Account, and proves
 the fixture's `PUT /api/v1/me/password` `401` is followed by a successful

@@ -188,7 +188,15 @@ Decisions behind this layout are recorded in `.agents/decisions/` (read the
   `@MainActor @Observable` stores in `MarinerKit/Stores` so pagination, stale
   response guards, rollback, account isolation and session-expiry handling are
   tested without UI and reusable on macOS/tvOS. Screens send intents to stores
-  and render state; feature views avoid direct client mutations. `AccountStore`
+  and render state; feature views avoid direct client mutations.
+- `PageFooter` gives each page boundary a stable identity. Visibility triggers
+  the next request, including when a short page leaves the footer onscreen.
+  Request errors, two consecutive batches without new rows or two unexpected
+  cancellations expose **Load more**. Navigation cancellation does not count
+  as a failure. Browse falls back to offsets for cyclic cursors. Reentry
+  reuses loaded pages; explicit reloads, changed queries and confirmed
+  favorite mutations can refresh them. Cast and crew use disclosure controls.
+- `AccountStore`
   exposes stats loading and error channels while preserving loaded stats on
   refresh failures, so the watch stats card renders loading, error, retry and
   empty states instead of disappearing. `PreferencesStore` follows server

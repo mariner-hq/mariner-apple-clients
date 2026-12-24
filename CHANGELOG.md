@@ -8,6 +8,9 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Lists on iPhone, iPad and Mac load the next page automatically and keep
+  loaded pages when returning from details. **Load more** appears for recovery.
+  Mac keyboard navigation can continue across page boundaries.
 - iOS and Mac solo players show a rotating Port Light indicator through first
   output and during buffering, with a static status for Reduce Motion. Mac
   mini-player controls and transport shortcuts respect startup readiness.
