@@ -922,10 +922,43 @@ private final class MacSmokeHost {
         }
     }
 
-    func sidebarScrollerStyles() -> [NSScroller.Style] {
+    func sidebarScrollerMetrics() -> [MacSmokeSidebarScrollerMetrics] {
         var scrollViews: [NSScrollView] = []
         sidebarScrollerViews(in: hosting, into: &scrollViews)
-        return scrollViews.map(\.scrollerStyle)
+        return scrollViews.map { scrollView in
+            let vertical = scrollView.verticalScroller
+            let verticalWidth = vertical?.frame.width ?? 0
+            let verticalFrame = vertical?.frame ?? .zero
+            let verticalVisible = scrollView.hasVerticalScroller
+                && vertical.map {
+                    !$0.isHidden && verticalFrame.width > 0 && verticalFrame.height > 0
+                } == true
+            let gutter = scrollView.scrollerStyle == .legacy && verticalVisible
+                ? verticalWidth
+                : 0
+            return MacSmokeSidebarScrollerMetrics(
+                style: scrollView.scrollerStyle,
+                hasVerticalScroller: scrollView.hasVerticalScroller,
+                verticalVisible: verticalVisible,
+                verticalWidth: verticalWidth,
+                verticalControlSize: vertical?.controlSize,
+                gutter: gutter,
+                reservedGutter: scrollView.bounds.width - scrollView.contentView.frame.width
+            )
+        }
+    }
+
+    func sidebarScrollerDiagnostics() -> String {
+        var scrollViews: [NSScrollView] = []
+        sidebarScrollerViews(in: hosting, into: &scrollViews)
+        let metrics = sidebarScrollerMetrics()
+        let details = scrollViews.enumerated().map { index, scrollView in
+            let frame = scrollView.convert(scrollView.bounds, to: hosting)
+            let vertical = scrollView.verticalScroller
+            let verticalFrame = vertical.map { String(describing: $0.frame) } ?? "nil"
+            return "sidebar[\(index)] frame=\(frame) rawFrame=\(scrollView.frame) bounds=\(scrollView.bounds) metrics=\(metrics) style=\(scrollView.scrollerStyle.rawValue) hasVertical=\(scrollView.hasVerticalScroller) autohide=\(scrollView.autohidesScrollers) content=\(scrollView.contentView.frame) document=\(String(describing: scrollView.documentView?.frame)) vertical=\(String(describing: vertical != nil)) verticalHidden=\(String(describing: vertical?.isHidden)) verticalStyle=\(String(describing: vertical?.scrollerStyle.rawValue)) verticalControl=\(String(describing: vertical?.controlSize.rawValue)) verticalFrame=\(verticalFrame)"
+        }
+        return "preferredStyle=\(NSScroller.preferredScrollerStyle.rawValue) legacyWidth=\(macSmokeLegacyScrollerGutter) \(details.joined(separator: " | "))"
     }
 
     /// Applies only the narrow edge-anchored sidebar scroll view in explicit
@@ -936,9 +969,17 @@ private final class MacSmokeHost {
         var scrollViews: [NSScrollView] = []
         sidebarScrollerViews(in: hosting, into: &scrollViews)
         var changed = false
-        for scrollView in scrollViews where scrollView.scrollerStyle != sidebarScrollerMode.style {
-            scrollView.scrollerStyle = sidebarScrollerMode.style
-            changed = true
+        for scrollView in scrollViews {
+            if scrollView.scrollerStyle != sidebarScrollerMode.style {
+                scrollView.scrollerStyle = sidebarScrollerMode.style
+                changed = true
+            }
+            // Legacy mode must exercise a real visible scroll bar and its
+            // reserved gutter, not just a style flag on a scrollerless view.
+            if sidebarScrollerMode == .legacy, !scrollView.hasVerticalScroller {
+                scrollView.hasVerticalScroller = true
+                changed = true
+            }
         }
         return changed
     }
@@ -1002,7 +1043,7 @@ private final class MacSmokeHost {
     }
 
     func tearDown() {
-        window.orderOut(nil)
+        window.close()
         window.contentView = nil
         hosting.removeFromSuperview()
     }
@@ -1061,19 +1102,48 @@ private func macSmokeAssertRendered(_ bitmap: MacSmokeBitmap, size: CGSize) {
     #expect(bitmap.distinctColors >= 16)
 }
 
+private struct MacSmokeSidebarScrollerMetrics: CustomStringConvertible {
+    let style: NSScroller.Style
+    let hasVerticalScroller: Bool
+    let verticalVisible: Bool
+    let verticalWidth: CGFloat
+    let verticalControlSize: NSControl.ControlSize?
+    let gutter: CGFloat
+    let reservedGutter: CGFloat
+
+    var description: String {
+        "style=\(style.rawValue) hasVertical=\(hasVerticalScroller) verticalVisible=\(verticalVisible) verticalWidth=\(verticalWidth) control=\(String(describing: verticalControlSize?.rawValue)) gutter=\(gutter) reserved=\(reservedGutter)"
+    }
+}
+
+@MainActor
 private var macSmokeLegacyScrollerGutter: CGFloat {
     NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy)
 }
 
 @MainActor
-private func macSmokeAssertSidebarScrollerStyle(
+private func macSmokeAssertSidebarScrollerState(
     _ host: MacSmokeHost,
-    _ expected: NSScroller.Style,
+    expectedStyle: NSScroller.Style,
+    expectedVerticalVisible: Bool,
+    expectedGutter: CGFloat,
     context: String
 ) {
-    let styles = host.sidebarScrollerStyles()
-    #expect(styles.count == 1, "\(context) sidebar scroller count")
-    #expect(styles.first == expected, "\(context) sidebar scroller style")
+    let metrics = host.sidebarScrollerMetrics()
+    #expect(metrics.count == 1, "\(context) sidebar scroller count metrics=\(metrics) \(host.sidebarScrollerDiagnostics())")
+    guard let metric = metrics.first else { return }
+    #expect(metric.style == expectedStyle, "\(context) sidebar scroller style \(metric.description) \(host.sidebarScrollerDiagnostics())")
+    #expect(metric.hasVerticalScroller == expectedVerticalVisible, "\(context) sidebar vertical scroller presence \(metric.description) \(host.sidebarScrollerDiagnostics())")
+    #expect(metric.verticalVisible == expectedVerticalVisible, "\(context) sidebar vertical scroller visibility \(metric.description) \(host.sidebarScrollerDiagnostics())")
+    #expect(metric.gutter == expectedGutter, "\(context) sidebar scroller gutter \(metric.description) \(host.sidebarScrollerDiagnostics())")
+    #expect(abs(metric.reservedGutter - expectedGutter) <= 1, "\(context) sidebar reserved gutter \(metric.description) \(host.sidebarScrollerDiagnostics())")
+    if expectedVerticalVisible {
+        #expect(metric.verticalWidth > 0, "\(context) sidebar visible scroller width \(metric.description)")
+        if let controlSize = metric.verticalControlSize {
+            let measured = NSScroller.scrollerWidth(for: controlSize, scrollerStyle: expectedStyle)
+            #expect(metric.verticalWidth == measured, "\(context) sidebar scroller width matches AppKit \(metric.description) measured=\(measured)")
+        }
+    }
 }
 
 private func macSmokeAssertPopulatedHomeAccessibility(
@@ -1302,7 +1372,8 @@ private func macSmokeAssertSidebarSplit(
     displayName: String,
     expectedWindowWidth: CGFloat,
     sidebarWidth: CGFloat = MacLibraryLayout.sidebarIdealWidth,
-    scrollerGutter: CGFloat = 0
+    scrollerGutter: CGFloat = 0,
+    layoutScale: CGFloat = 1
 ) {
     let nodes = host.accessibilityNodes()
     let window = nodes.first { $0.role == "AXWindow" }
@@ -1328,10 +1399,13 @@ private func macSmokeAssertSidebarSplit(
     #expect(toggle != nil, "\(locale.rawValue) toolbar sidebar toggle")
     guard let window, let home, let welcome, let divider, let toggle else { return }
 
-    #expect(abs(window.frame.width - expectedWindowWidth) <= 1, "\(locale.rawValue) window width")
+    let diagnostics = host.sidebarScrollerDiagnostics()
+    let scaledSidebarWidth = sidebarWidth * layoutScale
+    let expectedRowWidth = (sidebarWidth - 20 - scrollerGutter) * layoutScale
+    #expect(abs(window.frame.width - expectedWindowWidth) <= 1, "\(locale.rawValue) window width \(window.frame) expected \(expectedWindowWidth) \(diagnostics)")
     #expect(
-        abs(home.frame.width - (sidebarWidth - 20 - scrollerGutter)) <= 1,
-        "\(locale.rawValue) sidebar row width follows sidebar width"
+        abs(home.frame.width - expectedRowWidth) <= 1,
+        "\(locale.rawValue) sidebar row width follows sidebar width home=\(home.frame) sidebarWidth=\(sidebarWidth) gutter=\(scrollerGutter) layoutScale=\(layoutScale) \(diagnostics)"
     )
     let isRTL = locale.direction == .rtl
     if isRTL {
@@ -1343,8 +1417,8 @@ private func macSmokeAssertSidebarSplit(
             "\(locale.rawValue) detail sits to the visual left of the sidebar"
         )
         #expect(
-            abs(divider.frame.maxX - (window.frame.maxX - sidebarWidth)) <= 1,
-            "\(locale.rawValue) divider hugs the sidebar trailing edge"
+            abs(divider.frame.maxX - (window.frame.maxX - scaledSidebarWidth)) <= 1,
+            "\(locale.rawValue) divider hugs the sidebar trailing edge divider=\(divider.frame) window=\(window.frame) sidebarWidth=\(sidebarWidth) layoutScale=\(layoutScale) \(diagnostics)"
         )
         #expect(
             nodes.contains { $0.role == "AXButton" && $0.description == strings.libraries.title },
@@ -1367,8 +1441,8 @@ private func macSmokeAssertSidebarSplit(
             "\(locale.rawValue) detail sits to the visual right of the sidebar"
         )
         #expect(
-            abs(divider.frame.minX - (window.frame.minX + sidebarWidth)) <= 1,
-            "\(locale.rawValue) divider hugs the sidebar leading edge"
+            abs(divider.frame.minX - (window.frame.minX + scaledSidebarWidth)) <= 1,
+            "\(locale.rawValue) divider hugs the sidebar leading edge divider=\(divider.frame) window=\(window.frame) sidebarWidth=\(sidebarWidth) layoutScale=\(layoutScale) \(diagnostics)"
         )
     }
     #expect(
@@ -1683,7 +1757,13 @@ struct MacShellSmokeTests {
         }
         try await macSmokeSettle(host)
         host.layoutWindow()
-        macSmokeAssertSidebarScrollerStyle(host, .overlay, context: "live overlay")
+        macSmokeAssertSidebarScrollerState(
+            host,
+            expectedStyle: .overlay,
+            expectedVerticalVisible: false,
+            expectedGutter: 0,
+            context: "live overlay"
+        )
         #expect(host.frameSize.width == desktop.width)
         _ = try host.bitmap()
         let displayName = "Ada Lovelace"
@@ -1733,7 +1813,13 @@ struct MacShellSmokeTests {
                 }
                 try await macSmokeSettle(host)
                 host.layoutWindow()
-                macSmokeAssertSidebarScrollerStyle(host, .overlay, context: "live overlay resized")
+                macSmokeAssertSidebarScrollerState(
+                    host,
+                    expectedStyle: .overlay,
+                    expectedVerticalVisible: false,
+                    expectedGutter: 0,
+                    context: "live overlay resized"
+                )
                 macSmokeAssertSidebarSplit(
                     host: host,
                     strings: stringsAr,
@@ -1796,7 +1882,13 @@ struct MacShellSmokeTests {
                 try await Task.sleep(for: .milliseconds(260))
                 try await macSmokeSettle(host)
                 host.layoutWindow()
-                macSmokeAssertSidebarScrollerStyle(host, .overlay, context: "live overlay restored")
+                macSmokeAssertSidebarScrollerState(
+                    host,
+                    expectedStyle: .overlay,
+                    expectedVerticalVisible: false,
+                    expectedGutter: 0,
+                    context: "live overlay restored"
+                )
                 macSmokeAssertSidebarSplit(
                     host: host,
                     strings: stringsAr,
@@ -1887,8 +1979,10 @@ struct MacShellSmokeTests {
 
     @Test("legacy sidebar scroller mode uses the measured gutter across locales and resized width")
     func legacyScrollerSidebarGeometry() async throws {
+        let legacySize = CGSize(width: desktop.width, height: minimum.height)
+        let preferredScrollerStyle = NSScroller.preferredScrollerStyle
         let harness = try await macSmokeMakeLiveHarness(
-            size: desktop,
+            size: legacySize,
             easyReading: false,
             sidebarScrollerMode: .legacy
         )
@@ -1906,8 +2000,16 @@ struct MacShellSmokeTests {
         try await macSmokeSettle(host)
         host.layoutWindow()
         let legacyGutter = macSmokeLegacyScrollerGutter
-        macSmokeAssertSidebarScrollerStyle(host, .legacy, context: "legacy en")
+        #expect(NSScroller.preferredScrollerStyle == preferredScrollerStyle)
+        macSmokeAssertSidebarScrollerState(
+            host,
+            expectedStyle: .legacy,
+            expectedVerticalVisible: true,
+            expectedGutter: legacyGutter,
+            context: "legacy en"
+        )
         #expect(host.frameSize.width == desktop.width)
+        #expect(host.frameSize.height == minimum.height)
         macSmokeAssertSidebarSplit(
             host: host,
             strings: stringsEn,
@@ -1926,7 +2028,13 @@ struct MacShellSmokeTests {
         }
         try await macSmokeSettle(host)
         host.layoutWindow()
-        macSmokeAssertSidebarScrollerStyle(host, .legacy, context: "legacy resized")
+        macSmokeAssertSidebarScrollerState(
+            host,
+            expectedStyle: .legacy,
+            expectedVerticalVisible: true,
+            expectedGutter: legacyGutter,
+            context: "legacy resized"
+        )
         macSmokeAssertSidebarSplit(
             host: host,
             strings: stringsEn,
@@ -1944,7 +2052,13 @@ struct MacShellSmokeTests {
         }
         try await macSmokeSettle(host)
         host.layoutWindow()
-        macSmokeAssertSidebarScrollerStyle(host, .legacy, context: "legacy restored width")
+        macSmokeAssertSidebarScrollerState(
+            host,
+            expectedStyle: .legacy,
+            expectedVerticalVisible: true,
+            expectedGutter: legacyGutter,
+            context: "legacy restored width"
+        )
         macSmokeAssertSidebarSplit(
             host: host,
             strings: stringsEn,
@@ -1968,7 +2082,13 @@ struct MacShellSmokeTests {
         }
         try await macSmokeSettle(host)
         host.layoutWindow()
-        macSmokeAssertSidebarScrollerStyle(host, .legacy, context: "legacy ar")
+        macSmokeAssertSidebarScrollerState(
+            host,
+            expectedStyle: .legacy,
+            expectedVerticalVisible: true,
+            expectedGutter: legacyGutter,
+            context: "legacy ar"
+        )
         macSmokeAssertSidebarSplit(
             host: host,
             strings: stringsAr,
@@ -2010,7 +2130,13 @@ struct MacShellSmokeTests {
         try await Task.sleep(for: .milliseconds(260))
         try await macSmokeSettle(host)
         host.layoutWindow()
-        macSmokeAssertSidebarScrollerStyle(host, .legacy, context: "legacy ar restored")
+        macSmokeAssertSidebarScrollerState(
+            host,
+            expectedStyle: .legacy,
+            expectedVerticalVisible: true,
+            expectedGutter: legacyGutter,
+            context: "legacy ar restored"
+        )
         macSmokeAssertSidebarSplit(
             host: host,
             strings: stringsAr,
@@ -2019,10 +2145,12 @@ struct MacShellSmokeTests {
             expectedWindowWidth: desktop.width,
             scrollerGutter: legacyGutter
         )
+        #expect(NSScroller.preferredScrollerStyle == preferredScrollerStyle)
     }
 
     @Test("legacy scroller mode keeps constrained Arabic Easy Reading sidebar accessible without clipping")
     func legacyScrollerConstrainedArabicEasyReading() async throws {
+        let preferredScrollerStyle = NSScroller.preferredScrollerStyle
         let harness = try await macSmokeMakeLiveHarness(
             size: minimum,
             easyReading: true,
@@ -2053,16 +2181,28 @@ struct MacShellSmokeTests {
         }
         try await macSmokeSettle(host)
         host.layoutWindow()
-        macSmokeAssertSidebarScrollerStyle(host, .legacy, context: "legacy constrained ar easy")
-        #expect(host.frameSize == minimum)
         let legacyGutter = macSmokeLegacyScrollerGutter
+        let layoutScale = MacAppearancePolicy.layoutScale(
+            systemSize: .large,
+            easyReadingEnabled: true,
+            typeScale: .standard
+        )
+        macSmokeAssertSidebarScrollerState(
+            host,
+            expectedStyle: .legacy,
+            expectedVerticalVisible: true,
+            expectedGutter: legacyGutter,
+            context: "legacy constrained ar easy"
+        )
+        #expect(host.frameSize == minimum)
         macSmokeAssertSidebarSplit(
             host: host,
             strings: stringsAr,
             locale: .ar,
             displayName: displayName,
             expectedWindowWidth: minimum.width,
-            scrollerGutter: legacyGutter
+            scrollerGutter: legacyGutter,
+            layoutScale: layoutScale
         )
         macSmokeAssertPopulatedHomeAccessibility(
             host.accessibilitySnapshot(),
@@ -2078,6 +2218,7 @@ struct MacShellSmokeTests {
         #expect(home.frame.height >= 44, "legacy constrained ar easy home row touch height")
         let bitmap = try host.bitmap()
         macSmokeAssertRendered(bitmap, size: minimum)
+        #expect(NSScroller.preferredScrollerStyle == preferredScrollerStyle)
     }
 
     @Test("real MacRootView lays out at desktop and minimum sizes with Arabic RTL and Easy Reading")
