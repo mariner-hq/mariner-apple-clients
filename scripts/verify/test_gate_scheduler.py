@@ -85,10 +85,11 @@ def stub_gate_source(
     ]
     if env_dump:
         lines.append(
-            f'printf "plan=%s\\nrun_id=%s\\ngate=%s\\n" '
+            f'printf "plan=%s\\nrun_id=%s\\ngate=%s\\nrequire_all=%s\\n" '
             f'"${{MARINER_SHARED_BUILD_PLAN-__UNSET__}}" '
             f'"${{MARINER_VERIFY_RUN_ID-__UNSET__}}" '
-            f'"${{MARINER_VERIFY_GATE-__UNSET__}}" > ".build/env-{name}"'
+            f'"${{MARINER_VERIFY_GATE-__UNSET__}}" '
+            f'"${{MARINER_UI_REQUIRE_ALL-__UNSET__}}" > ".build/env-{name}"'
         )
     if events:
         lines.append(f'python3 -B event.py "{name}" start')
@@ -103,7 +104,8 @@ def stub_gate_source(
     if name == "ui-test" and ui_lease:
         if ui_lease_body is None:
             lines.append(
-                "printf '{\"run_id\":\"%s\",\"cleanup_confirmed\":true}\\n' "
+                "printf '{\"run_id\":\"%s\",\"cleanup_confirmed\":true,"
+                "\"unresolved_children\":[],\"unresolved_simulators\":[]}\\n' "
                 '"$MARINER_VERIFY_RUN_ID" > '
                 '".build/verify-logs/ui-leases/$MARINER_VERIFY_RUN_ID.json"'
             )
@@ -306,18 +308,12 @@ class PolicyAndEnvironmentTests(unittest.TestCase):
         for name in ("ios-test", "ui-test"):
             self.assertIn("macos-test", specs[name].conflicts_with)
         self.assertIn("ui-test", specs["macos-test"].conflicts_with)
-        self.assertLess(specs["project-drift"].priority, specs["ui-test"].priority)
-        for name in (
-            "guards",
-            "kit-test",
-            "coverage",
-            "ios-build",
-            "ios-test",
-            "release-build",
-            "macos-build",
-            "macos-test",
-        ):
-            self.assertLess(specs["ui-test"].priority, specs[name].priority)
+        for name in gate_scheduler.GATE_NAMES:
+            if name != "ui-test":
+                self.assertLessEqual(
+                    specs["ui-test"].priority, specs[name].priority, name
+                )
+        self.assertEqual(specs["ui-test"].priority, 0)
 
     def test_build_default_policy_uses_injected_hardware(self):
         policy = gate_scheduler.build_default_policy(FAKE_HARDWARE)
@@ -377,6 +373,177 @@ class PolicyAndEnvironmentTests(unittest.TestCase):
         self.assertEqual(
             gate_scheduler.spec_map(effective)["ui-test"].cpu, 4
         )
+
+    def test_calibration_knobs_have_conservative_defaults_and_override(self):
+        policy = gate_scheduler.build_default_policy(FAKE_HARDWARE)
+        options = gate_scheduler.RunOptions(
+            root=Path("/tmp/root"),
+            logs=Path("/tmp/root/.build/verify-logs"),
+            gates=("ui-test", "ios-build", "guards"),
+        )
+        effective, _plan = gate_scheduler.effective_policy(
+            policy, options, {"HOME": "/tmp/home"}
+        )
+        calibration = effective.calibration
+        self.assertEqual(
+            calibration["defaults"],
+            {
+                "cpu_capacity": 10,
+                "memory_capacity_mb": 18432,
+                "ui_cpu_per_lane": 2,
+                "ui_memory_mb_per_lane": 4096,
+            },
+        )
+        self.assertEqual(calibration["overrides"], {})
+        self.assertEqual(calibration["gate_budgets"], {})
+        self.assertEqual(effective.cpu_capacity, 10)
+        self.assertEqual(effective.memory_capacity_mb, 18432)
+        ui = gate_scheduler.spec_map(effective)["ui-test"]
+        self.assertEqual((ui.cpu, ui.memory_mb), (4, 8192))
+
+        env = {
+            "HOME": "/tmp/home",
+            "MARINER_VERIFY_CPU_CAPACITY": " 6 ",
+            "MARINER_VERIFY_MEMORY_CAPACITY_MB": "9000",
+            "MARINER_VERIFY_UI_CPU_PER_LANE": " 3 ",
+            "MARINER_VERIFY_UI_MEMORY_MB_PER_LANE": "2500",
+            "MARINER_VERIFY_GATE_BUDGETS": (
+                '{"ios-build":{"cpu":1,"memory_mb":1500,"priority":2},'
+                '"guards":{"priority":9}}'
+            ),
+        }
+        effective, plan = gate_scheduler.effective_policy(policy, options, env)
+        specs = gate_scheduler.spec_map(effective)
+        self.assertEqual(effective.cpu_capacity, 6)
+        self.assertEqual(effective.memory_capacity_mb, 9000)
+        self.assertEqual((specs["ui-test"].cpu, specs["ui-test"].memory_mb), (6, 5000))
+        self.assertEqual(
+            (specs["ios-build"].cpu, specs["ios-build"].memory_mb, specs["ios-build"].priority),
+            (1, 1500, 2),
+        )
+        self.assertEqual(specs["guards"].priority, 9)
+        self.assertEqual(
+            effective.calibration["effective"],
+            {
+                "cpu_capacity": 6,
+                "memory_capacity_mb": 9000,
+                "ui_cpu_per_lane": 3,
+                "ui_memory_mb_per_lane": 2500,
+            },
+        )
+        self.assertEqual(plan.ui_lanes, 2)
+
+        invalid_values = {
+            "MARINER_VERIFY_CPU_CAPACITY": ["", "0", "-1", "1.5", "abc"],
+            "MARINER_VERIFY_MEMORY_CAPACITY_MB": ["0", " "],
+            "MARINER_VERIFY_UI_CPU_PER_LANE": ["0", "x"],
+            "MARINER_VERIFY_UI_MEMORY_MB_PER_LANE": ["-2"],
+            "MARINER_VERIFY_GATE_BUDGETS": [
+                "",
+                "[]",
+                "{",
+                '{"unknown":{"cpu":1}}',
+                '{"guards":{}}',
+                '{"guards":{"cpu":0}}',
+                '{"guards":{"memory_mb":-1}}',
+                '{"guards":{"priority":"x"}}',
+                '{"guards":{"cpu":true}}',
+                '{"guards":{"bogus":1}}',
+                '{"guards":{"cpu":NaN}}',
+            ],
+        }
+        for variable, values in invalid_values.items():
+            for raw in values:
+                with self.subTest(variable=variable, raw=raw), self.assertRaises(
+                    ValueError
+                ):
+                    gate_scheduler.effective_policy(
+                        policy, options, {"HOME": "/tmp/home", variable: raw}
+                    )
+
+    def test_default_ui_model_suffix_resolved_when_xcrun_available(self):
+        policy = gate_scheduler.build_default_policy(FAKE_HARDWARE)
+        options = gate_scheduler.RunOptions(
+            root=Path("/tmp/root"),
+            logs=Path("/tmp/root/.build/verify-logs"),
+            gates=("ui-test",),
+        )
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve() / "root"
+            root.mkdir()
+            bin_dir = Path(temp) / "bin"
+            bin_dir.mkdir()
+            xcrun = bin_dir / "xcrun"
+            xcrun.write_text(
+                "#!/bin/sh\n"
+                "printf '%s\\n' '{\"devicetypes\":["
+                "{\"identifier\":\"com.apple.CoreSimulator.SimDeviceType.iPhone-18-Pro\","
+                "\"name\":\"iPhone 18 Pro\"}]}'\n",
+                encoding="utf-8",
+            )
+            xcrun.chmod(0o755)
+            base_env = schedule_environment(root)
+            base_env["PATH"] = f"{bin_dir}:{base_env.get('PATH', '')}"
+            env = dict(base_env, MARINER_UI_MODEL="iPhone 18 Pro")
+            effective, plan = gate_scheduler.effective_policy(policy, options, env)
+            self.assertEqual(
+                plan.ui_model_identifier,
+                "com.apple.CoreSimulator.SimDeviceType.iPhone-18-Pro",
+            )
+            ui = gate_scheduler.spec_map(effective)["ui-test"]
+            paths = gate_scheduler.resolved_build_paths(ui, root, env, plan)
+            self.assertEqual(
+                paths,
+                [
+                    (root / ".build/DerivedDataUI-"
+                     "com.apple.CoreSimulator.SimDeviceType.iPhone-18-Pro").resolve(
+                        strict=False
+                    )
+                ],
+            )
+            explicit = dict(env, MARINER_UI_DERIVED_DATA="custom-ui-derived")
+            effective, plan = gate_scheduler.effective_policy(
+                policy, options, explicit
+            )
+            self.assertIsNone(plan.ui_model_identifier)
+            ui = gate_scheduler.spec_map(effective)["ui-test"]
+            self.assertEqual(
+                gate_scheduler.resolved_build_paths(ui, root, explicit, plan),
+                [(root / "custom-ui-derived").resolve(strict=False)],
+            )
+            unknown = dict(env, MARINER_UI_MODEL="Unknown Device")
+            effective, plan = gate_scheduler.effective_policy(
+                policy, options, unknown
+            )
+            self.assertIsNone(plan.ui_model_identifier)
+            ui = gate_scheduler.spec_map(effective)["ui-test"]
+            self.assertEqual(
+                gate_scheduler.resolved_build_paths(ui, root, unknown, plan),
+                [(root / ".build/DerivedDataUI").resolve(strict=False)],
+            )
+
+    def test_case_insensitive_path_collision_handling(self):
+        with patch.object(
+            gate_scheduler, "path_case_insensitive", return_value=True
+        ):
+            self.assertTrue(
+                gate_scheduler.paths_overlap(
+                    Path("/tmp/root/.build/DerivedData"),
+                    Path("/tmp/root/.build/deriveddata"),
+                )
+            )
+            self.assertTrue(
+                gate_scheduler.paths_overlap(
+                    Path("/tmp/root/.build"),
+                    Path("/tmp/root/.BUILD/DerivedData"),
+                )
+            )
+            self.assertFalse(
+                gate_scheduler.paths_overlap(
+                    Path("/tmp/root/.build/DerivedData"),
+                    Path("/tmp/root/.build/DerivedDataTests"),
+                )
+            )
 
     def test_effective_policy_opt_in_shared_build_pairs(self):
         policy = gate_scheduler.build_default_policy(FAKE_HARDWARE)
@@ -484,6 +651,8 @@ class PolicyAndEnvironmentTests(unittest.TestCase):
 
             cases = [
                 (".build/DerivedData", ("ui-test", "ios-build"), False),
+                (".build/deriveddata", ("ui-test", "ios-build"), False),
+                (".build/DERIVEDDATATests", ("ui-test", "ios-test"), False),
                 (str(root / ".build/foo/../DerivedDataTests"), ("ui-test", "ios-test"), False),
                 (str(symlink), ("ui-test", "release-build"), False),
                 (".build", ("ui-test", "ios-build"), False),
@@ -793,6 +962,46 @@ class DependencyAndBuildPlanTests(unittest.TestCase):
         )
 
 
+    def test_serial_benchmark_order_rejects_reversed_pair_and_accepts_forward(self):
+        for name in ("ios-build", "ios-test", "macos-build", "macos-test"):
+            write_gate(self.root, name, events=True, env_dump=True)
+        for gates, producer, consumer, options in (
+            (("ios-test", "ios-build"), "ios-build", "ios-test", {"serial": True}),
+            (("ios-test", "ios-build"), "ios-build", "ios-test", {"jobs": 1}),
+            (("macos-test", "macos-build"), "macos-build", "macos-test", {"serial": True}),
+        ):
+            with self.subTest(gates=gates, options=options):
+                code, _out, err = run_inproc(
+                    self.root,
+                    gates,
+                    benchmark_shared_build=True,
+                    **options,
+                )
+                self.assertEqual(code, 2)
+                self.assertIn(
+                    f"serial benchmark mode requires {producer} before {consumer}",
+                    err,
+                )
+                self.assertFalse((self.root / ".build/verify-logs/manifest.json").exists())
+                self.assertFalse((self.root / ".build/test-events.log").exists())
+        code, out, err = run_inproc(
+            self.root,
+            ("ios-build", "ios-test"),
+            benchmark_shared_build=True,
+            serial=True,
+        )
+        self.assertEqual(code, 0, err)
+        self.assertIn("OK -- all selected gates passed.", out)
+        intervals = intervals_from_events(parse_events(self.root))
+        self.assertEqual(
+            [gate for gate, _start, _end in intervals],
+            ["ios-build", "ios-test"],
+        )
+        manifest = read_manifest(self.root)
+        self.assertEqual(manifest["concurrency"]["mode"], "serial")
+        self.assertEqual(manifest["invocation"]["shared_build_plans"], ["ios-debug-sim"])
+
+
 class LogEvidenceAndManifestTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -939,6 +1148,55 @@ class LogEvidenceAndManifestTests(unittest.TestCase):
             self.assertFalse(manifest["cold_warm"]["gates"]["kit-test"]["warm"])
             self.assertTrue(manifest["cold_warm"]["gates"]["coverage"]["warm"])
 
+    def test_manifest_records_calibration_knobs_and_effective_gate_budgets(self):
+        write_gate(self.root, "guards")
+        write_gate(self.root, "ios-build")
+        env = {
+            "MARINER_VERIFY_CPU_CAPACITY": " 7 ",
+            "MARINER_VERIFY_MEMORY_CAPACITY_MB": "7000",
+            "MARINER_VERIFY_UI_CPU_PER_LANE": "3",
+            "MARINER_VERIFY_UI_MEMORY_MB_PER_LANE": "3000",
+            "MARINER_VERIFY_GATE_BUDGETS": (
+                '{"ios-build":{"cpu":1,"memory_mb":1200,"priority":3}}'
+            ),
+        }
+        code, _out, err = run_inproc(
+            self.root, ("guards", "ios-build"), environment=env
+        )
+        self.assertEqual(code, 0, err)
+        manifest = read_manifest(self.root)
+        policy = manifest["resource_policy"]
+        self.assertEqual(policy["calibration"]["effective"]["cpu_capacity"], 7)
+        self.assertEqual(policy["calibration"]["effective"]["memory_capacity_mb"], 7000)
+        self.assertEqual(policy["calibration"]["effective"]["ui_cpu_per_lane"], 3)
+        self.assertEqual(policy["calibration"]["effective"]["ui_memory_mb_per_lane"], 3000)
+        self.assertEqual(policy["gates"]["ios-build"]["cpu"], 1)
+        self.assertEqual(policy["gates"]["ios-build"]["memory_mb"], 1200)
+        self.assertEqual(policy["gates"]["ios-build"]["priority"], 3)
+        self.assertEqual(manifest["gates"][1]["resources"], {"cpu": 1, "memory_mb": 1200})
+
+    def test_cache_snapshot_includes_only_selected_gates(self):
+        write_gate(self.root, "kit-test", sleep=0.02)
+        write_gate(self.root, "ios-build", sleep=0.02)
+        write_gate(self.root, "guards", sleep=0.02)
+        (self.root / ".build/DerivedData").mkdir(parents=True, exist_ok=True)
+        (self.root / ".build/DerivedDataUI").mkdir(parents=True, exist_ok=True)
+        code, _out, err = run_inproc(self.root, ("kit-test",))
+        self.assertEqual(code, 0, err)
+        manifest = read_manifest(self.root)
+        self.assertEqual(list(manifest["cold_warm"]["gates"]), ["kit-test"])
+        self.assertEqual(manifest["cold_warm"]["run_class"], "cold")
+        code, _out, err = run_inproc(self.root, ("ios-build",))
+        self.assertEqual(code, 0, err)
+        manifest = read_manifest(self.root)
+        self.assertEqual(list(manifest["cold_warm"]["gates"]), ["ios-build"])
+        self.assertEqual(manifest["cold_warm"]["run_class"], "warm")
+        code, _out, err = run_inproc(self.root, ("guards",))
+        self.assertEqual(code, 0, err)
+        manifest = read_manifest(self.root)
+        self.assertEqual(list(manifest["cold_warm"]["gates"]), ["guards"])
+        self.assertEqual(manifest["cold_warm"]["run_class"], "not_applicable")
+
     def test_transient_manifest_write_failure_is_sticky_and_fails_closed(self):
         write_gate(self.root, "guards")
         real_write = gate_scheduler.atomic_write_json
@@ -1040,6 +1298,29 @@ class UiLeaseAndInterruptionTests(unittest.TestCase):
                 "\\\"unresolved_simulators\\\":[]}\" > "
                 '".build/verify-logs/ui-leases/$MARINER_VERIFY_RUN_ID.json"'
             ),
+            "missing_arrays": "printf '{\"run_id\":\"%s\",\"cleanup_confirmed\":true}\\n' "
+            '"$MARINER_VERIFY_RUN_ID" > ".build/verify-logs/ui-leases/$MARINER_VERIFY_RUN_ID.json"',
+            "missing_children": "printf '{\"run_id\":\"%s\",\"cleanup_confirmed\":true,"
+            '"unresolved_simulators":[]}\\n\' '
+            '"$MARINER_VERIFY_RUN_ID" > ".build/verify-logs/ui-leases/$MARINER_VERIFY_RUN_ID.json"',
+            "missing_simulators": "printf '{\"run_id\":\"%s\",\"cleanup_confirmed\":true,"
+            '"unresolved_children\":[]}\\n\' '
+            '"$MARINER_VERIFY_RUN_ID" > ".build/verify-logs/ui-leases/$MARINER_VERIFY_RUN_ID.json"',
+            "nonempty_children": (
+                "printf '%s\\n' \"{\\\"run_id\\\":\\\"$MARINER_VERIFY_RUN_ID\\\","
+                "\\\"cleanup_confirmed\\\":true,\\\"unresolved_children\\\":[\\\"pid=1\\\"],"
+                "\\\"unresolved_simulators\\\":[]}\" > "
+                '".build/verify-logs/ui-leases/$MARINER_VERIFY_RUN_ID.json"'
+            ),
+            "nonempty_simulators": (
+                "printf '%s\\n' \"{\\\"run_id\\\":\\\"$MARINER_VERIFY_RUN_ID\\\","
+                "\\\"cleanup_confirmed\\\":true,\\\"unresolved_children\\\":[],"
+                "\\\"unresolved_simulators\\\":[\\\"SIM-1\\\"]}\" > "
+                '".build/verify-logs/ui-leases/$MARINER_VERIFY_RUN_ID.json"'
+            ),
+            "wrong_type": "printf '{\"run_id\":\"%s\",\"cleanup_confirmed\":true,"
+            '"unresolved_children":[],"unresolved_simulators":"none"}\\n\' '
+            '"$MARINER_VERIFY_RUN_ID" > ".build/verify-logs/ui-leases/$MARINER_VERIFY_RUN_ID.json"',
             "malformed": "printf 'not-json' > "
             '".build/verify-logs/ui-leases/$MARINER_VERIFY_RUN_ID.json"',
         }
@@ -1060,6 +1341,15 @@ class UiLeaseAndInterruptionTests(unittest.TestCase):
                 self.assertEqual(ui["status"], "failed")
                 self.assertFalse(ui["ui_lease"]["valid"])
                 self.assertIn("UI cleanup lease", ui["failure_reason"])
+                if label in ("missing_arrays", "missing_children", "missing_simulators"):
+                    self.assertIn(
+                        "must include unresolved_children and unresolved_simulators arrays",
+                        ui["failure_reason"],
+                    )
+                elif label in ("unresolved", "nonempty_children", "nonempty_simulators"):
+                    self.assertIn("unresolved resources", ui["failure_reason"])
+                elif label == "wrong_type":
+                    self.assertIn("must be lists", ui["failure_reason"])
                 self.assertTrue(manifest["cleanup_unconfirmed"])
                 self.assertTrue(manifest["cleanup_failures"])
                 self.assertIn("cleanup unconfirmed", err)
@@ -1073,7 +1363,8 @@ class UiLeaseAndInterruptionTests(unittest.TestCase):
             extra=(
                 "lease=$(ls .build/verify-logs/ui-leases/*.json); "
                 "printf '%s\\n' \"{\\\"run_id\\\":\\\"$MARINER_VERIFY_RUN_ID\\\","
-                '\\"cleanup_confirmed\\":true,\\"extra\\":\\"x\\"}" > "$lease"; '
+                '\\"cleanup_confirmed\\":true,\\"unresolved_children\\":[],'
+                '\\"unresolved_simulators\\":[],\\"extra\\":\\"x\\"}" > "$lease"; '
                 "printf 'guards-log'"
             ),
         )
@@ -1120,7 +1411,7 @@ nested.wait(timeout=2)
 Path(".build/nested-cleanup-done").write_text("done\\n", encoding="utf-8")
 lease = Path(".build/verify-logs/ui-leases") / f"{run_id}.json"
 lease.parent.mkdir(parents=True, exist_ok=True)
-lease.write_text(json.dumps({"run_id": run_id, "cleanup_confirmed": True}) + "\\n", encoding="utf-8")
+lease.write_text(json.dumps({"run_id": run_id, "cleanup_confirmed": True, "unresolved_children": [], "unresolved_simulators": []}) + "\\n", encoding="utf-8")
 sys.exit(1)
 """
         write_executable(self.root / "nested_ui.py", nested_source)
@@ -1385,16 +1676,9 @@ class SchedulerIntegrationTests(unittest.TestCase):
             gate["name"]: gate["started_offset_seconds"]
             for gate in manifest["gates"]
         }
-        for name in (
-            "ios-build",
-            "ios-test",
-            "release-build",
-            "macos-build",
-            "macos-test",
-            "kit-test",
-            "coverage",
-        ):
-            self.assertLess(offsets["ui-test"], offsets[name], name)
+        for name in gate_scheduler.GATE_NAMES:
+            if name != "ui-test":
+                self.assertLessEqual(offsets["ui-test"], offsets[name], name)
         self.assertLess(
             max(intervals["ui-test"][0], intervals["guards"][0]),
             min(intervals["ui-test"][1], intervals["guards"][1]),
@@ -1640,6 +1924,69 @@ class SchedulerIntegrationTests(unittest.TestCase):
                         (root / ".build/verify-logs/manifest.json").exists()
                     )
 
+    def test_direct_full_enforces_exact_gates_selectors_and_require_all(self):
+        self.write_all_stubs(sleep=0.02, events=True, env_dump=True)
+        logs = self.root / ".build/verify-logs"
+        logs.mkdir(parents=True, exist_ok=True)
+        old_log = logs / "guards.log"
+        old_log.write_text("OLD\n", encoding="utf-8")
+        subset = run_scheduler_cli(self.root, ("guards",), ["--full"])
+        self.assertEqual(subset.returncode, 2)
+        self.assertIn("full verification requires the exact gate list", subset.stderr)
+        self.assertEqual(old_log.read_text(encoding="utf-8"), "OLD\n")
+        self.assertNotIn("Gates:", subset.stdout)
+        reordered = run_inproc(
+            self.root, tuple(reversed(gate_scheduler.GATE_NAMES)), full=True
+        )
+        self.assertEqual(reordered[0], 2)
+        self.assertIn("exact gate list", reordered[2])
+        self.assertEqual(old_log.read_text(encoding="utf-8"), "OLD\n")
+        for environment, expected in (
+            ({"MARINER_UI_ONLY_TEST": "x"}, "MARINER_UI_ONLY_TEST"),
+            ({"MARINER_UI_PARTITION": ""}, "MARINER_UI_PARTITION"),
+            ({"MARINER_UI_PARTITIONS_FILE": "x"}, "MARINER_UI_PARTITIONS_FILE"),
+        ):
+            code, _out, err = run_inproc(
+                self.root, gate_scheduler.GATE_NAMES, full=True, environment=environment
+            )
+            self.assertEqual(code, 2)
+            self.assertIn("cannot be narrowed", err)
+            self.assertIn(expected, err)
+        code, _out, err = run_inproc(
+            self.root,
+            gate_scheduler.GATE_NAMES,
+            full=True,
+            only="guards",
+        )
+        self.assertEqual(code, 2)
+        self.assertIn("--only", err)
+        for environment in (
+            {"MARINER_UI_REQUIRE_ALL": " 1 "},
+            {"CI": " true "},
+            {"GITHUB_ACTIONS": "YES"},
+        ):
+            code, _out, err = run_inproc(
+                self.root, ("guards",), environment=environment
+            )
+            self.assertEqual(code, 2)
+            self.assertIn("full verification requires the exact gate list", err)
+        code, _out, err = run_inproc(self.root, ("guards",))
+        self.assertEqual(code, 0, err)
+        self.assertEqual(
+            read_env_dump(self.root, "guards")["require_all"], "__UNSET__"
+        )
+        code, out, err = run_inproc(
+            self.root, gate_scheduler.GATE_NAMES, full=True
+        )
+        self.assertEqual(code, 0, err)
+        self.assertIn("OK -- all selected gates passed.", out)
+        manifest = read_manifest(self.root)
+        self.assertTrue(manifest["invocation"]["full_enforced"])
+        self.assertTrue(manifest["invocation"]["full"])
+        for name in gate_scheduler.GATE_NAMES:
+            env = read_env_dump(self.root, name)
+            self.assertEqual(env["require_all"], "1")
+
     def test_progress_summaries_and_timings(self):
         for name in ("guards", "ios-build", "ios-test"):
             write_gate(self.root, name, sleep=0.15, events=True)
@@ -1782,6 +2129,70 @@ class LockTests(unittest.TestCase):
         self.assertIn("OK -- all selected gates passed.", stdout)
         third = run_scheduler_cli(self.root, ("guards",))
         self.assertEqual(third.returncode, 0, third.stderr)
+
+    def test_inherited_lock_fd_bars_second_run_until_detached_child_closes(self):
+        write_executable(
+            self.root / "hold_lock.py",
+            """import os
+import time
+from pathlib import Path
+
+pid = os.fork()
+if pid == 0:
+    os.setsid()
+    Path(".build/detached-ready").write_text(str(os.getpid()), encoding="utf-8")
+    while not Path(".build/detached-release").exists():
+        time.sleep(0.02)
+    os._exit(0)
+os._exit(0)
+""",
+        )
+        write_executable(
+            self.root / "scripts/verify/guards.sh",
+            "#!/usr/bin/env bash\n"
+            "set -euo pipefail\n"
+            "echo guard-log\n"
+            "python3 -B hold_lock.py\n",
+        )
+        first = run_scheduler_cli(self.root, ("guards",))
+        self.assertEqual(first.returncode, 0, first.stderr)
+        ready = self.root / ".build/detached-ready"
+        self.assertTrue(wait_until(lambda: ready.exists(), timeout=5))
+        detached_pid = int(ready.read_text(encoding="utf-8").strip())
+        log_path = self.root / ".build/verify-logs/guards.log"
+        manifest_path = self.root / ".build/verify-logs/manifest.json"
+        log_before = log_path.read_text(encoding="utf-8")
+        manifest_before = manifest_path.read_text(encoding="utf-8")
+        try:
+            second = run_scheduler_cli(self.root, ("guards",))
+            self.assertEqual(second.returncode, 2, second.stderr)
+            self.assertIn("holds", second.stderr)
+            self.assertEqual(log_path.read_text(encoding="utf-8"), log_before)
+            self.assertEqual(manifest_path.read_text(encoding="utf-8"), manifest_before)
+            self.assertTrue(process_alive(detached_pid))
+            (self.root / ".build/detached-release").write_text(
+                "release\n", encoding="utf-8"
+            )
+            self.assertTrue(
+                wait_until(lambda: not process_alive(detached_pid), timeout=4)
+            )
+            ready.unlink()
+            third = run_scheduler_cli(self.root, ("guards",))
+            self.assertEqual(third.returncode, 0, third.stderr)
+            self.assertTrue(wait_until(lambda: ready.exists(), timeout=5))
+            new_pid = int(ready.read_text(encoding="utf-8").strip())
+            self.assertTrue(
+                wait_until(lambda: not process_alive(new_pid), timeout=4)
+            )
+        finally:
+            (self.root / ".build/detached-release").write_text(
+                "release\n", encoding="utf-8"
+            )
+            if process_alive(detached_pid):
+                try:
+                    os.kill(detached_pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
 
     def test_crash_safe_lock_survives_scheduler_sigkill_until_gate_exits(self):
         started = self.root / ".build/crash-started"
