@@ -21,7 +21,8 @@
 #   --only=a,b            run only the named gates
 #   --skip=a,b            skip the named gates
 #   --serial              sequential fallback: gates run one at a time in selection order
-#   --jobs=N              cap simultaneous gates in the parallel scheduler
+#   --jobs=N              cap simultaneous gates in the parallel scheduler (positive integer)
+#   --benchmark-shared-build  opt-in benchmark sharing for selected complete build/test pairs
 #   --list                print the gates that would run, then exit
 #
 # Gate names: guards, kit-test, coverage, ios-build, ios-test, ui-test, release-build, macos-build, macos-test, project-drift
@@ -36,6 +37,8 @@ ONLY=""
 SKIP=""
 SERIAL=0
 JOBS=""
+JOBS_SET=0
+BENCHMARK_SHARED_BUILD=0
 LIST=0
 
 while [ $# -gt 0 ]; do
@@ -47,12 +50,25 @@ while [ $# -gt 0 ]; do
     --only=*) ONLY="${1#--only=}" ;;
     --skip=*) SKIP="${1#--skip=}" ;;
     --serial) SERIAL=1 ;;
-    --jobs=*) JOBS="${1#--jobs=}" ;;
+    --jobs=*) JOBS="${1#--jobs=}"; JOBS_SET=1 ;;
+    --benchmark-shared-build) BENCHMARK_SHARED_BUILD=1 ;;
     --list) LIST=1 ;;
     *) echo "ERROR: unknown argument: $1" >&2; exit 2 ;;
   esac
   shift
 done
+
+if [ "$JOBS_SET" = "1" ]; then
+  case "$JOBS" in
+    ''|*[!0-9]*) echo "ERROR: --jobs must be a positive integer" >&2; exit 2 ;;
+  esac
+  jobs_number=$((10#$JOBS))
+  if [ "$jobs_number" -lt 1 ]; then
+    echo "ERROR: --jobs must be a positive integer" >&2
+    exit 2
+  fi
+  JOBS="$jobs_number"
+fi
 
 if ! git rev-parse --verify "$BASE^{commit}" >/dev/null 2>&1; then
   echo "ERROR: --base ref '$BASE' is not a commit" >&2
@@ -111,22 +127,29 @@ if [ "$SCOPE" = "docs" ]; then
   HAS_KIT=0; HAS_APP=0; HAS_MAC=0; HAS_PROJECT=0
 fi
 
+normalize_env_flag() {
+  printf '%s' "$1" | LC_ALL=C sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' | LC_ALL=C tr '[:upper:]' '[:lower:]'
+}
+
 # --all and --scope=all are release gates, and CI fails closed too: never let a
 # local journey, partition or partition-report selector silently narrow the UI
 # gate. Internal CI UI partitions use the dedicated standalone ui-test.sh.
 full_fail_closed="$FULL"
-case "${MARINER_UI_REQUIRE_ALL:-}" in
-  1) full_fail_closed=1 ;;
+require_all_normalized="$(normalize_env_flag "${MARINER_UI_REQUIRE_ALL:-}")"
+ci_normalized="$(normalize_env_flag "${CI:-}")"
+github_actions_normalized="$(normalize_env_flag "${GITHUB_ACTIONS:-}")"
+case "$require_all_normalized" in
+  1|true|yes) full_fail_closed=1 ;;
 esac
-case "${CI:-}" in
-  1|[Tt][Rr][Uu][Ee]|[Yy][Ee][Ss]) full_fail_closed=1 ;;
+case "$ci_normalized" in
+  1|true|yes) full_fail_closed=1 ;;
 esac
-case "${GITHUB_ACTIONS:-}" in
-  1|[Tt][Rr][Uu][Ee]|[Yy][Ee][Ss]) full_fail_closed=1 ;;
+case "$github_actions_normalized" in
+  1|true|yes) full_fail_closed=1 ;;
 esac
 if [ "$full_fail_closed" = "1" ]; then
-  if [ "${MARINER_UI_ONLY_TEST+x}" = "x" ] || [ "${MARINER_UI_TESTS+x}" = "x" ] || [ "${MARINER_UI_PARTITION+x}" = "x" ] || [ "${MARINER_UI_PARTITION_REPORT+x}" = "x" ]; then
-    echo "ERROR: full verification cannot be narrowed by MARINER_UI_ONLY_TEST, MARINER_UI_TESTS, MARINER_UI_PARTITION or MARINER_UI_PARTITION_REPORT" >&2
+  if [ "${MARINER_UI_ONLY_TEST+x}" = "x" ] || [ "${MARINER_UI_TESTS+x}" = "x" ] || [ "${MARINER_UI_PARTITION+x}" = "x" ] || [ "${MARINER_UI_PARTITION_REPORT+x}" = "x" ] || [ "${MARINER_UI_PARTITIONS_FILE+x}" = "x" ] || [ -n "$ONLY" ] || [ -n "$SKIP" ]; then
+    echo "ERROR: full verification cannot be narrowed by --only, --skip, MARINER_UI_ONLY_TEST, MARINER_UI_TESTS, MARINER_UI_PARTITION, MARINER_UI_PARTITION_REPORT or MARINER_UI_PARTITIONS_FILE" >&2
     exit 2
   fi
   export MARINER_UI_REQUIRE_ALL=1
@@ -212,7 +235,10 @@ fi
 if [ -n "$JOBS" ]; then
   scheduler_args+=(--jobs "$JOBS")
 fi
+if [ "$BENCHMARK_SHARED_BUILD" = "1" ]; then
+  scheduler_args+=(--benchmark-shared-build)
+fi
 
-MARINER_VERIFY_CHANGED="$CHANGED" \
-  python3 -B "$ROOT/scripts/verify/gate_scheduler.py" \
+export MARINER_VERIFY_CHANGED="$CHANGED"
+exec python3 -B "$ROOT/scripts/verify/gate_scheduler.py" \
   "${scheduler_args[@]}" -- "${gates[@]}"

@@ -2,40 +2,64 @@
 """Resource-limited dependency scheduler for scripts/verify.sh (ADR-008).
 
 scripts/verify.sh owns flag parsing, change scoping and the release-gate UI
-selector guards. This module executes the selected standalone gate scripts,
-captures each gate's output in its own log, enforces resource and lock
-constraints, records monotonic timings and atomically maintains an ignored
-machine-readable manifest.
+selector guards. This module runs the selected standalone gate scripts under
+a crash-safe run lock, bounded resource/lock/dependency rules, checksummed
+per-gate logs, UI cleanup-lease verification and an atomically maintained
+ignored manifest.
 
-The scheduler is deliberately fail-closed: a missing script, missing log,
-unclean child process group, signal exit or unwritable manifest can never be
-reported as a passing gate.
+Fail-closed guarantees:
+- duplicate gate names, derived-data collisions and invalid configuration are
+  rejected before the run lock or any log/manifest mutation;
+- a run lock held for the scheduler lifetime (and inherited by gate children)
+  prevents overlapping runs and survives scheduler crashes;
+- passing gates require fresh regular readable nonempty logs whose SHA-256 and
+  size are rechecked at the final verdict;
+- a failed manifest write is sticky in the final manifest and exit status;
+- signal cancellation (HUP/INT/TERM) waits a bounded grace for gate process
+  groups and nested cleanup before SIGKILL and reports unconfirmed cleanup.
+
+Uncatchable SIGKILL limits: neither shell/Python gate traps nor this scheduler
+can run cleanup when the scheduler itself is killed with SIGKILL (only the
+kernel lock release remains), and a gate killed by SIGKILL after the bounded
+grace cannot run its EXIT traps. Resources owned by such a gate (for example
+disposable simulators) may require separate operator cleanup; the scheduler
+never signals or deletes external resources from lease/receipt files on disk.
 """
 
 from __future__ import annotations
 
 import argparse
 import datetime
+import errno
+import fcntl
 import hashlib
 import json
+import math
 import os
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
 import time
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, TextIO, Tuple
 
 SCHEMA = "mariner.verify.gate-manifest"
 SCHEMA_VERSION = 1
 MANIFEST_NAME = "manifest.json"
+UI_LEASE_DIR = Path(".build/verify-logs/ui-leases")
 DEFAULT_PROGRESS_INTERVAL = 30.0
-DEFAULT_CANCEL_GRACE = 15.0
-SINGLE_SIGTERM_REAP_SECONDS = 5.0
+DEFAULT_CANCEL_GRACE = 40.0
+KILL_REAP_GRACE_SECONDS = 5.0
+LEFTOVER_TERM_GRACE_SECONDS = 2.0
+DEFAULT_UI_LANES = 2
+MAX_UI_LANES = 25
+UI_CPU_PER_LANE = 2
+UI_MEMORY_MB_PER_LANE = 4096
 
 GATE_NAMES = (
     "guards",
@@ -50,41 +74,43 @@ GATE_NAMES = (
     "project-drift",
 )
 
-TERMINAL_STATUSES = ("passed", "failed", "blocked", "cancelled")
+# plan, producer, consumer, pair lock
+SHARED_PLAN_PAIRS = (
+    ("ios-debug-sim", "ios-build", "ios-test", "ios-simulator-debug"),
+    ("mac-debug", "macos-build", "macos-test", "macos-debug"),
+)
+
+TERMINAL_STATUSES = ("passed", "failed", "cancelled")
 
 
 @dataclass(frozen=True)
 class GateSpec:
-    """Static scheduling contract for one standalone gate script."""
-
     name: str
-    # Lower priority starts earlier in parallel mode; selection order breaks ties.
     priority: int
     cpu: int
     memory_mb: int
     locks: Tuple[str, ...] = ()
-    exclusive: bool = False
     depends_on: Tuple[str, ...] = ()
+    conflicts_with: Tuple[str, ...] = ()
     cache_paths: Tuple[str, ...] = ()
 
 
-# Conservative initial weights, recorded in the manifest alongside measured
-# wait4 rusage so they can be recalibrated from real runs. Correctness
-# constraints (locks and the exclusive project-drift gate) do not depend on
-# these estimates.
+# Per-build-gate locks and shared-plan pairing follow the build lane contract.
+# Kit scratch roots are separate, but the historical Kit lock stays until
+# runtime qualification proves concurrent SwiftPM runs safe.
 DEFAULT_GATE_SPECS: Tuple[GateSpec, ...] = (
     GateSpec(
         name="project-drift",
         priority=0,
         cpu=1,
         memory_mb=256,
-        exclusive=True,
     ),
     GateSpec(
         name="ui-test",
         priority=10,
-        cpu=3,
-        memory_mb=6144,
+        cpu=UI_CPU_PER_LANE * DEFAULT_UI_LANES,
+        memory_mb=UI_MEMORY_MB_PER_LANE * DEFAULT_UI_LANES,
+        conflicts_with=("macos-test",),
         cache_paths=(".build/DerivedDataUI",),
     ),
     GateSpec(
@@ -99,7 +125,7 @@ DEFAULT_GATE_SPECS: Tuple[GateSpec, ...] = (
         cpu=2,
         memory_mb=2048,
         locks=("kit_swiftpm",),
-        cache_paths=("Packages/MarinerKit/.build",),
+        cache_paths=(".build/swiftpm/kit-test",),
     ),
     GateSpec(
         name="coverage",
@@ -107,13 +133,14 @@ DEFAULT_GATE_SPECS: Tuple[GateSpec, ...] = (
         cpu=2,
         memory_mb=2560,
         locks=("kit_swiftpm",),
-        cache_paths=("Packages/MarinerKit/.build",),
+        cache_paths=(".build/swiftpm/coverage",),
     ),
     GateSpec(
         name="ios-build",
         priority=40,
         cpu=3,
         memory_mb=4096,
+        locks=("ios-simulator-debug",),
         cache_paths=(".build/DerivedData",),
     ),
     GateSpec(
@@ -121,6 +148,8 @@ DEFAULT_GATE_SPECS: Tuple[GateSpec, ...] = (
         priority=41,
         cpu=3,
         memory_mb=5120,
+        locks=("ios-simulator-debug",),
+        conflicts_with=("macos-test",),
         cache_paths=(".build/DerivedDataTests",),
     ),
     GateSpec(
@@ -128,6 +157,7 @@ DEFAULT_GATE_SPECS: Tuple[GateSpec, ...] = (
         priority=42,
         cpu=3,
         memory_mb=4096,
+        locks=("ios-release-build",),
         cache_paths=(".build/DerivedDataRelease",),
     ),
     GateSpec(
@@ -135,6 +165,7 @@ DEFAULT_GATE_SPECS: Tuple[GateSpec, ...] = (
         priority=43,
         cpu=3,
         memory_mb=3072,
+        locks=("macos-debug",),
         cache_paths=(".build/DerivedDataMac",),
     ),
     GateSpec(
@@ -142,6 +173,8 @@ DEFAULT_GATE_SPECS: Tuple[GateSpec, ...] = (
         priority=44,
         cpu=3,
         memory_mb=4096,
+        locks=("macos-debug",),
+        conflicts_with=("ios-test", "ui-test"),
     ),
 )
 
@@ -156,6 +189,22 @@ class Policy:
 
 
 @dataclass(frozen=True)
+class PlanContext:
+    enabled_plans: Tuple[str, ...] = ()
+    paired_gates: Tuple[str, ...] = ()
+    ui_lanes: Optional[int] = None
+
+    @property
+    def plan_env_text(self) -> str:
+        return ",".join(self.enabled_plans)
+
+    def plan_for_gate(self, gate: str) -> Optional[str]:
+        if not self.enabled_plans or gate not in self.paired_gates:
+            return None
+        return self.plan_env_text
+
+
+@dataclass(frozen=True)
 class RunOptions:
     root: Path
     logs: Path
@@ -167,6 +216,7 @@ class RunOptions:
     full: bool = False
     serial: bool = False
     jobs: Optional[int] = None
+    benchmark_shared_build: bool = False
     progress_interval: float = DEFAULT_PROGRESS_INTERVAL
     cancel_grace: float = DEFAULT_CANCEL_GRACE
     changed_paths: Tuple[str, ...] = ()
@@ -185,32 +235,62 @@ class CancelState:
 
 
 @dataclass
+class LogEvidence:
+    ok: bool = False
+    error: Optional[str] = None
+    regular: bool = False
+    readable: bool = False
+    empty: Optional[bool] = None
+    bytes: Optional[int] = None
+    sha256: Optional[str] = None
+
+    def as_dict(self) -> Dict[str, object]:
+        return {
+            "ok": self.ok,
+            "error": self.error,
+            "regular": self.regular,
+            "readable": self.readable,
+            "empty": self.empty,
+            "bytes": self.bytes,
+            "sha256": self.sha256,
+        }
+
+
+@dataclass
 class Task:
     spec: GateSpec
     index: int
     script: str
     log_path: Path
+    plan_env: Optional[str] = None
     status: str = "pending"
     process: Optional[subprocess.Popen] = None
     log_handle: Optional[object] = None
     pid: Optional[int] = None
     pgid: Optional[int] = None
+    launched: bool = False
     started_offset: Optional[float] = None
     finished_offset: Optional[float] = None
     duration_seconds: Optional[float] = None
     queue_wait_seconds: Optional[float] = None
     started_at: Optional[str] = None
     finished_at: Optional[str] = None
+    leader_reaped: bool = False
     exit_code: Optional[int] = None
     signal_number: Optional[int] = None
     return_code: Optional[int] = None
     rusage: Optional[Dict[str, object]] = None
     failure_reason: Optional[str] = None
-    blocked_by: List[str] = field(default_factory=list)
-    leftover_cleaned: bool = False
-    log_missing: bool = False
-    log_bytes: Optional[int] = None
     preflight_failed: bool = False
+    log: LogEvidence = field(default_factory=LogEvidence)
+    log_final_verified: Optional[bool] = None
+    leftover_detected: bool = False
+    leftover_cleaned: bool = False
+    cleanup_phase: str = "none"
+    cleanup_deadline: Optional[float] = None
+    cleanup_unconfirmed: bool = False
+    cleanup_errors: List[str] = field(default_factory=list)
+    ui_lease: Optional[Dict[str, object]] = None
 
 
 def utc_now() -> str:
@@ -282,44 +362,218 @@ def spec_map(policy: Policy) -> Dict[str, GateSpec]:
     return {spec.name: spec for spec in policy.specs}
 
 
-def resolve_cache_paths(
-    spec: GateSpec, root: Path, environment: Dict[str, str]
-) -> List[Path]:
-    if spec.name == "ui-test" and environment.get("MARINER_UI_DERIVED_DATA"):
-        candidate = Path(environment["MARINER_UI_DERIVED_DATA"]).expanduser()
-        if not candidate.is_absolute():
-            candidate = root / candidate
-        return [candidate]
-    if spec.name == "macos-test":
-        if environment.get("GITHUB_ACTIONS", "").strip().lower() in (
-            "1",
-            "true",
-            "yes",
+def parse_ui_lanes(environment: Dict[str, str]) -> int:
+    raw = environment.get("MARINER_UI_LANES")
+    if raw is None:
+        return DEFAULT_UI_LANES
+    text = str(raw).strip()
+    if not text or not all("0" <= char <= "9" for char in text):
+        raise ValueError(
+            f"Invalid MARINER_UI_LANES: expected a positive integer, got {raw!r}"
+        )
+    requested = int(text)
+    if requested < 1:
+        raise ValueError(
+            f"Invalid MARINER_UI_LANES: expected a positive integer, got {raw!r}"
+        )
+    return min(requested, MAX_UI_LANES)
+
+
+def effective_policy(
+    policy: Policy, options: RunOptions, environment: Dict[str, str]
+) -> Tuple[Policy, PlanContext]:
+    base_specs = spec_map(policy)
+    selected = set(options.gates)
+    active_pairs = []
+    if options.benchmark_shared_build:
+        for plan, producer, consumer, _lock in SHARED_PLAN_PAIRS:
+            if (
+                producer in base_specs
+                and consumer in base_specs
+                and producer in selected
+                and consumer in selected
+            ):
+                active_pairs.append((plan, producer, consumer))
+    enabled_plans = tuple(item[0] for item in active_pairs)
+    paired_gates = tuple(
+        gate for _plan, producer, consumer in active_pairs for gate in (producer, consumer)
+    )
+    ui_lanes: Optional[int] = None
+    if "ui-test" in selected:
+        ui_lanes = parse_ui_lanes(environment)
+    lock_by_plan = {plan: lock for plan, _p, _c, lock in SHARED_PLAN_PAIRS}
+    dependency_by_consumer = {
+        consumer: producer for _plan, producer, consumer in active_pairs
+    }
+    specs: List[GateSpec] = []
+    for spec in policy.specs:
+        updated = spec
+        if spec.name == "ui-test" and ui_lanes is not None:
+            updated = replace(
+                updated,
+                cpu=UI_CPU_PER_LANE * ui_lanes,
+                memory_mb=UI_MEMORY_MB_PER_LANE * ui_lanes,
+            )
+        if (
+            spec.name == "ios-build"
+            and any(plan == "ios-debug-sim" for plan, _p, _c in active_pairs)
         ):
-            return [root / ".build/DerivedDataMacTests"]
-        digest = hashlib.sha256(str(root).encode("utf-8")).hexdigest()[:16]
-        return [
-            Path.home()
-            / "Library/Developer/Xcode/DerivedData"
-            / f"MarinerMacTests-{digest}"
-        ]
-    paths: List[Path] = []
-    for raw in spec.cache_paths:
-        candidate = Path(raw).expanduser()
+            updated = replace(updated, cache_paths=(".build/DerivedDataTests",))
+        if spec.name in dependency_by_consumer:
+            updated = replace(
+                updated,
+                depends_on=tuple(
+                    dict.fromkeys(
+                        updated.depends_on + (dependency_by_consumer[spec.name],)
+                    )
+                ),
+            )
+        for plan, _producer, _consumer in active_pairs:
+            if spec.name in ("ios-build", "ios-test") and plan == "ios-debug-sim":
+                lock = lock_by_plan[plan]
+                updated = replace(
+                    updated, locks=tuple(dict.fromkeys(updated.locks + (lock,)))
+                )
+            if spec.name in ("macos-build", "macos-test") and plan == "mac-debug":
+                lock = lock_by_plan[plan]
+                updated = replace(
+                    updated, locks=tuple(dict.fromkeys(updated.locks + (lock,)))
+                )
+        specs.append(updated)
+    effective = Policy(
+        cpu_capacity=policy.cpu_capacity,
+        memory_capacity_mb=policy.memory_capacity_mb,
+        specs=tuple(specs),
+        max_jobs=policy.max_jobs,
+        hardware=policy.hardware,
+    )
+    return effective, PlanContext(
+        enabled_plans=enabled_plans,
+        paired_gates=paired_gates,
+        ui_lanes=ui_lanes,
+    )
+
+
+def hosted_macos_derived(root: Path, environment: Dict[str, str]) -> Path:
+    # Mirror scripts/verify/macos-{build,test}.sh path selection.
+    if environment.get("GITHUB_ACTIONS") == "true":
+        return root / ".build/DerivedDataMacTests"
+    home_raw = environment.get("HOME")
+    home = Path(home_raw) if home_raw else Path.home()
+    digest = hashlib.sha256(str(root).encode("utf-8")).hexdigest()[:16]
+    return home / "Library/Developer/Xcode/DerivedData" / f"MarinerMacTests-{digest}"
+
+
+def gate_build_paths(
+    spec: GateSpec,
+    root: Path,
+    environment: Dict[str, str],
+    plan: PlanContext,
+) -> List[Path]:
+    name = spec.name
+    if name in ("guards", "project-drift"):
+        return []
+    if name == "kit-test":
+        return [root / ".build/swiftpm/kit-test"]
+    if name == "coverage":
+        return [root / ".build/swiftpm/coverage"]
+    if name == "ui-test":
+        raw = environment.get("MARINER_UI_DERIVED_DATA")
+        if raw:
+            return [Path(raw)]
+        return [root / ".build/DerivedDataUI"]
+    if name == "ios-build":
+        if "ios-debug-sim" in plan.enabled_plans:
+            return [root / ".build/DerivedDataTests"]
+        return [root / ".build/DerivedData"]
+    if name == "ios-test":
+        return [root / ".build/DerivedDataTests"]
+    if name == "release-build":
+        return [root / ".build/DerivedDataRelease"]
+    if name == "macos-build":
+        if "mac-debug" in plan.enabled_plans:
+            return [hosted_macos_derived(root, environment)]
+        return [root / ".build/DerivedDataMac"]
+    if name == "macos-test":
+        return [hosted_macos_derived(root, environment)]
+    return [Path(raw) for raw in spec.cache_paths]
+
+
+def resolved_build_paths(
+    spec: GateSpec,
+    root: Path,
+    environment: Dict[str, str],
+    plan: PlanContext,
+) -> List[Path]:
+    resolved = []
+    for raw in gate_build_paths(spec, root, environment, plan):
+        candidate = raw.expanduser()
         if not candidate.is_absolute():
             candidate = root / candidate
-        paths.append(candidate)
-    return paths
+        try:
+            resolved.append(candidate.resolve(strict=False))
+        except OSError:
+            resolved.append(Path(os.path.abspath(str(candidate))))
+    return resolved
+
+
+def paths_overlap(left: Path, right: Path) -> bool:
+    if left == right:
+        return True
+    try:
+        left.relative_to(right)
+        return True
+    except ValueError:
+        pass
+    try:
+        right.relative_to(left)
+        return True
+    except ValueError:
+        return False
+
+
+def share_lock(left: GateSpec, right: GateSpec) -> bool:
+    return bool(set(left.locks) & set(right.locks))
+
+
+def derived_collisions(
+    policy: Policy,
+    options: RunOptions,
+    root: Path,
+    environment: Dict[str, str],
+    plan: PlanContext,
+) -> List[str]:
+    specs = spec_map(policy)
+    selected = [specs[name] for name in options.gates]
+    resolved = {
+        spec.name: resolved_build_paths(spec, root, environment, plan)
+        for spec in selected
+    }
+    errors: List[str] = []
+    for left_index, left in enumerate(selected):
+        for right in selected[left_index + 1 :]:
+            if share_lock(left, right):
+                continue
+            for left_path in resolved[left.name]:
+                for right_path in resolved[right.name]:
+                    if paths_overlap(left_path, right_path):
+                        errors.append(
+                            f"{left.name} ({left_path}) collides with "
+                            f"{right.name} ({right_path})"
+                        )
+    return errors
 
 
 def cache_snapshot(
-    tasks: Sequence[Task], root: Path, environment: Dict[str, str]
+    policy: Policy,
+    root: Path,
+    environment: Dict[str, str],
+    plan: PlanContext,
 ) -> Dict[str, object]:
     gates: Dict[str, object] = {}
     classifications: List[str] = []
-    for task in tasks:
-        spec = task.spec
-        paths = resolve_cache_paths(spec, root, environment)
+    for spec in policy.specs:
+        paths = resolved_build_paths(spec, root, environment, plan)
         entries = []
         present_flags = []
         for path in paths:
@@ -352,8 +606,8 @@ def cache_snapshot(
         "gates": gates,
         "note": (
             "Cold/warm is inferred from pre-run presence of each gate's build "
-            "or cache paths; kit-test and coverage share the SwiftPM build "
-            "directory and cache presence does not prove incremental reuse. "
+            "or scratch paths; kit-test and coverage use separate SwiftPM "
+            "scratch roots and cache presence does not prove incremental reuse. "
             "Record controlled cold benchmarks separately from warm runs."
         ),
     }
@@ -365,14 +619,112 @@ def usage_error(stream: TextIO, message: str) -> int:
     return 2
 
 
-def truncate_file(path: Path) -> Optional[str]:
+def _lstat_regular(path: Path) -> Tuple[Optional[os.stat_result], Optional[str]]:
+    try:
+        st = os.lstat(path)
+    except FileNotFoundError:
+        return None, "missing"
+    except OSError as error:
+        return None, str(error)
+    if not stat.S_ISREG(st.st_mode):
+        return None, "not a regular file"
+    return st, None
+
+
+def prepare_log_file(path: Path) -> Optional[str]:
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        with open(path, "wb"):
-            pass
-        return None
     except OSError as error:
-        return str(error)
+        return f"cannot create log directory: {error}"
+    st, error = _lstat_regular(path)
+    if error is not None and error != "missing":
+        return f"gate log {error}"
+    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(str(path), flags, 0o644)
+    except OSError as error:
+        return f"cannot open gate log: {error}"
+    try:
+        fst = os.fstat(fd)
+        if not stat.S_ISREG(fst.st_mode):
+            return "gate log is not a regular file"
+    except OSError as error:
+        return f"cannot stat gate log: {error}"
+    finally:
+        os.close(fd)
+    return None
+
+
+def open_log_file(path: Path) -> Tuple[Optional[object], Optional[str]]:
+    flags = os.O_WRONLY | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(str(path), flags)
+    except OSError as error:
+        return None, f"cannot open gate log: {error}"
+    try:
+        fst = os.fstat(fd)
+        if not stat.S_ISREG(fst.st_mode):
+            os.close(fd)
+            return None, "gate log is not a regular file"
+        return os.fdopen(fd, "wb"), None
+    except OSError as error:
+        try:
+            os.close(fd)
+        except OSError:
+            pass
+        return None, f"cannot prepare gate log: {error}"
+
+
+def inspect_log(path: Path) -> LogEvidence:
+    evidence = LogEvidence()
+    st, error = _lstat_regular(path)
+    if error is not None:
+        evidence.error = "gate log missing" if error == "missing" else f"gate log {error}"
+        return evidence
+    evidence.regular = True
+    if st is not None and st.st_size == 0:
+        evidence.empty = True
+        # Still open once so unreadable empty files are classified accurately.
+        try:
+            fd = os.open(str(path), os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+            os.close(fd)
+            evidence.readable = True
+        except OSError as open_error:
+            evidence.error = f"gate log is not readable: {open_error}"
+            return evidence
+        evidence.error = "gate log is empty"
+        return evidence
+    digest = hashlib.sha256()
+    total = 0
+    try:
+        fd = os.open(str(path), os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+        with os.fdopen(fd, "rb") as handle:
+            while True:
+                chunk = handle.read(65536)
+                if not chunk:
+                    break
+                total += len(chunk)
+                digest.update(chunk)
+    except OSError as read_error:
+        evidence.error = f"gate log is not readable: {read_error}"
+        return evidence
+    evidence.readable = True
+    evidence.bytes = total
+    evidence.sha256 = digest.hexdigest()
+    if total == 0:
+        evidence.empty = True
+        evidence.error = "gate log is empty"
+        return evidence
+    evidence.empty = False
+    evidence.ok = True
+    return evidence
+
+
+def read_log_text(path: Path) -> str:
+    try:
+        return path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
 
 
 def atomic_write_json(path: Path, payload: Dict[str, object]) -> None:
@@ -394,26 +746,128 @@ def atomic_write_json(path: Path, payload: Dict[str, object]) -> None:
             pass
 
 
-def process_group_alive(pgid: int) -> bool:
+def acquire_run_lock(lock_path: Path) -> Tuple[Optional[int], Optional[str]]:
+    flags = (
+        os.O_RDWR
+        | os.O_CREAT
+        | getattr(os, "O_NOFOLLOW", 0)
+        | getattr(os, "O_CLOEXEC", 0)
+    )
+    try:
+        fd = os.open(str(lock_path), flags, 0o600)
+    except OSError as error:
+        return None, f"cannot open run lock {lock_path}: {error}"
+    try:
+        fst = os.fstat(fd)
+        if not stat.S_ISREG(fst.st_mode):
+            os.close(fd)
+            return None, f"run lock is not a regular file: {lock_path}"
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        os.ftruncate(fd, 0)
+        os.write(fd, f"pid={os.getpid()}\n".encode("utf-8"))
+        os.fsync(fd)
+        return fd, None
+    except OSError as error:
+        try:
+            os.close(fd)
+        except OSError:
+            pass
+        if error.errno in (errno.EAGAIN, errno.EWOULDBLOCK, errno.EACCES):
+            return None, f"another verification run holds {lock_path}"
+        return None, f"cannot acquire run lock {lock_path}: {error}"
+
+
+def release_run_lock(fd: Optional[int]) -> None:
+    if fd is None:
+        return
+    try:
+        fcntl.flock(fd, fcntl.LOCK_UN)
+    except OSError:
+        pass
+    try:
+        os.close(fd)
+    except OSError:
+        pass
+
+
+def process_group_members(pgid: int) -> List[int]:
+    try:
+        completed = subprocess.run(
+            ["ps", "-axo", "pid=,pgid=,stat="],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            timeout=2.0,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError) as error:
+        raise RuntimeError(f"cannot inspect process group {pgid}: {error}") from error
+    if completed.returncode != 0:
+        raise RuntimeError(
+            f"cannot inspect process group {pgid}: ps exited {completed.returncode}"
+        )
+    members = []
+    for line in completed.stdout.splitlines():
+        parts = line.split()
+        if len(parts) < 3:
+            continue
+        try:
+            pid = int(parts[0])
+            group = int(parts[1])
+        except ValueError:
+            continue
+        if group == pgid and not parts[2].startswith("Z"):
+            members.append(pid)
+    return sorted(set(members))
+
+
+def group_gone(pgid: int) -> Tuple[bool, Optional[str]]:
     try:
         os.killpg(pgid, 0)
-        return True
+        return False, None
     except ProcessLookupError:
-        return False
+        return True, None
     except PermissionError:
-        return True
+        try:
+            return not process_group_members(pgid), None
+        except RuntimeError as error:
+            return False, str(error)
+    except OSError as error:
+        return False, str(error)
 
 
-def signal_process_group(pgid: int, signum: int) -> None:
+def signal_group(pgid: int, signum: int) -> Tuple[bool, Optional[str]]:
     try:
         os.killpg(pgid, signum)
-    except (ProcessLookupError, PermissionError):
-        pass
+        return True, None
+    except ProcessLookupError:
+        return True, None
+    except PermissionError:
+        try:
+            members = process_group_members(pgid)
+        except RuntimeError as error:
+            return False, str(error)
+        if not members:
+            return True, None
+        failures = []
+        for pid in members:
+            try:
+                os.kill(pid, signum)
+            except ProcessLookupError:
+                pass
+            except PermissionError as error:
+                failures.append(f"pid {pid}: {error}")
+            except OSError as error:
+                failures.append(f"pid {pid}: {error}")
+        if failures:
+            return False, "unable to signal owned group members: " + ", ".join(failures)
+        return True, None
+    except OSError as error:
+        return False, str(error)
 
 
 def rusage_to_dict(rusage: object) -> Dict[str, object]:
     max_rss = int(getattr(rusage, "ru_maxrss", 0))
-    # Darwin reports ru_maxrss in bytes; Linux reports kilobytes.
     max_rss_bytes = max_rss if sys.platform == "darwin" else max_rss * 1024
     return {
         "max_rss_bytes": max_rss_bytes,
@@ -432,6 +886,99 @@ def decode_wait_status(status: int) -> Tuple[Optional[int], Optional[int], int]:
     return None, None, -1
 
 
+def gate_env(
+    environment: Dict[str, str],
+    gate: str,
+    run_id: str,
+    plan_env: Optional[str],
+) -> Dict[str, str]:
+    result = dict(environment)
+    result.pop("MARINER_SHARED_BUILD_PLAN", None)
+    result.pop("MARINER_VERIFY_RUN_ID", None)
+    result["MARINER_VERIFY_GATE"] = gate
+    result["MARINER_VERIFY_RUN_ID"] = run_id
+    if plan_env is not None:
+        result["MARINER_SHARED_BUILD_PLAN"] = plan_env
+    return result
+
+
+def ui_lease_path(root: Path, run_id: str) -> Path:
+    return root / UI_LEASE_DIR / f"{run_id}.json"
+
+
+def inspect_ui_lease(path: Path, run_id: str) -> Dict[str, object]:
+    info: Dict[str, object] = {
+        "path": str(path),
+        "present": False,
+        "regular": False,
+        "readable": False,
+        "sha256": None,
+        "bytes": None,
+        "run_id": None,
+        "cleanup_confirmed": False,
+        "unresolved_children": None,
+        "unresolved_simulators": None,
+        "valid": False,
+        "error": None,
+    }
+    st, error = _lstat_regular(path)
+    if error is not None:
+        info["error"] = "lease missing" if error == "missing" else f"lease {error}"
+        return info
+    info["present"] = True
+    info["regular"] = True
+    try:
+        fd = os.open(str(path), os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+        with os.fdopen(fd, "rb") as handle:
+            raw = handle.read()
+    except OSError as read_error:
+        info["error"] = f"lease not readable: {read_error}"
+        return info
+    info["readable"] = True
+    info["bytes"] = len(raw)
+    info["sha256"] = hashlib.sha256(raw).hexdigest()
+    try:
+        payload = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError) as parse_error:
+        info["error"] = f"lease invalid JSON: {parse_error}"
+        return info
+    if not isinstance(payload, dict):
+        info["error"] = "lease JSON must be an object"
+        return info
+    lease_run_id = payload.get("run_id")
+    confirmed = payload.get("cleanup_confirmed")
+    unresolved_children = payload.get("unresolved_children", [])
+    unresolved_simulators = payload.get("unresolved_simulators", [])
+    info["run_id"] = lease_run_id if isinstance(lease_run_id, str) else None
+    info["cleanup_confirmed"] = confirmed is True
+    if isinstance(unresolved_children, list):
+        info["unresolved_children"] = unresolved_children
+    if isinstance(unresolved_simulators, list):
+        info["unresolved_simulators"] = unresolved_simulators
+    if lease_run_id != run_id:
+        info["error"] = "lease run_id does not match this scheduler run"
+        return info
+    if confirmed is not True:
+        detail = "lease cleanup_confirmed is not true"
+        if unresolved_children or unresolved_simulators:
+            detail += (
+                f" (unresolved children={unresolved_children!r}, "
+                f"unresolved simulators={unresolved_simulators!r})"
+            )
+        info["error"] = detail
+        return info
+    if not isinstance(unresolved_children, list) or not isinstance(
+        unresolved_simulators, list
+    ):
+        info["error"] = "lease unresolved resource fields must be lists"
+        return info
+    if unresolved_children or unresolved_simulators:
+        info["error"] = "lease reports unresolved resources despite cleanup_confirmed"
+        return info
+    info["valid"] = True
+    return info
+
+
 def can_start(
     task: Task,
     running: Sequence[Task],
@@ -442,12 +989,12 @@ def can_start(
         return False
     spec = task.spec
     running_specs = [item.spec for item in running]
-    if spec.exclusive and running_specs:
-        return False
-    if any(other.exclusive for other in running_specs):
-        return False
-    # Duplicate selections of one gate must never race the same log or state.
     if any(other.name == spec.name for other in running_specs):
+        return False
+    if any(
+        other.name in spec.conflicts_with or spec.name in other.conflicts_with
+        for other in running_specs
+    ):
         return False
     for lock in spec.locks:
         if any(lock in other.locks for other in running_specs):
@@ -459,17 +1006,7 @@ def can_start(
             return False
         if used_memory + spec.memory_mb > policy.memory_capacity_mb:
             return False
-    # An otherwise idle scheduler may always run one ready gate even on a host
-    # whose resource capacity is smaller than that gate's estimate. This
-    # prevents a host-profile mismatch from deadlocking verification.
     return True
-
-
-def read_log_text(path: Path) -> str:
-    try:
-        return path.read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return ""
 
 
 def write_text(stream: TextIO, text: str) -> None:
@@ -483,50 +1020,49 @@ def format_seconds(value: Optional[float]) -> str:
     return f"{value:.3f}s"
 
 
-def format_progress(
-    tasks: Sequence[Task], now: float, run_started: float
-) -> str:
+def format_progress(tasks: Sequence[Task], now: float, run_started: float) -> str:
     counts: Dict[str, int] = {}
-    for task in tasks:
-        counts[task.status] = counts.get(task.status, 0) + 1
     running_parts = []
     for task in tasks:
+        counts[task.status] = counts.get(task.status, 0) + 1
         if task.status == "running" and task.started_offset is not None:
             elapsed = max(0.0, now - (run_started + task.started_offset))
             running_parts.append(f"{task.spec.name} {elapsed:.1f}s")
     done = sum(
         count for status, count in counts.items() if status in TERMINAL_STATUSES
     )
-    waiting = counts.get("pending", 0)
-    running_text = ", ".join(running_parts) if running_parts else "none"
     return (
         f"[{now - run_started:6.1f}s] progress: {done}/{len(tasks)} done "
         f"({counts.get('passed', 0)} pass, {counts.get('failed', 0)} fail, "
-        f"{counts.get('blocked', 0)} blocked, "
         f"{counts.get('cancelled', 0)} cancelled); "
-        f"running: {running_text}; waiting: {waiting}"
+        f"running: {', '.join(running_parts) if running_parts else 'none'}; "
+        f"waiting: {counts.get('pending', 0)}"
     )
 
 
-def write_manifest(
+def build_manifest_payload(
     *,
-    path: Path,
     options: RunOptions,
     policy: Policy,
+    plan: PlanContext,
     tasks: Sequence[Task],
     run_id: str,
     run_started_mono: float,
     run_started_at: str,
     cache: Dict[str, object],
+    environment: Dict[str, str],
     status: str,
     exit_code: Optional[int],
     interrupted_signal: Optional[int],
     effective_jobs: Optional[int],
     mode: str,
     peak_running: int,
+    manifest_write_failures: Sequence[Dict[str, object]],
+    cleanup_failures: Sequence[Dict[str, object]],
+    evidence_failures: Sequence[Dict[str, object]],
     notes: Sequence[str],
     final: bool,
-) -> None:
+) -> Dict[str, object]:
     now_mono = time.monotonic()
     now_wall = utc_now()
     gate_entries = []
@@ -571,30 +1107,73 @@ def write_manifest(
                 "finished_at": task.finished_at,
                 "log_path": log_relative,
                 "log_exists": task.log_path.is_file(),
-                "log_missing": task.log_missing,
-                "log_bytes": task.log_bytes,
+                "log_bytes": task.log.bytes,
+                "log_sha256": task.log.sha256,
+                "log_evidence": task.log.as_dict(),
+                "log_final_verified": task.log_final_verified,
                 "resources": {
                     "cpu": task.spec.cpu,
                     "memory_mb": task.spec.memory_mb,
                 },
                 "locks": list(task.spec.locks),
-                "exclusive": task.spec.exclusive,
                 "depends_on": list(task.spec.depends_on),
+                "conflicts_with": list(task.spec.conflicts_with),
                 "priority": task.spec.priority,
+                "shared_build_plan": task.plan_env,
+                "ui_lease": task.ui_lease,
                 "rusage": task.rusage,
                 "failure_reason": task.failure_reason,
-                "blocked_by": task.blocked_by,
-                "leftover_processes_cleaned": task.leftover_cleaned,
+                "leftover_detected": task.leftover_detected,
+                "leftover_cleaned": task.leftover_cleaned,
+                "cleanup_unconfirmed": task.cleanup_unconfirmed,
+                "cleanup_errors": list(task.cleanup_errors),
                 "cache": cache["gates"].get(task.spec.name),
             }
         )
     wall = max(0.0, now_mono - run_started_mono)
-    manifest: Dict[str, object] = {
+    manifest_write_failed = bool(manifest_write_failures)
+    effective_status = "failed" if (final and manifest_write_failed and status != "interrupted") else status
+    effective_exit = (
+        2 if (final and manifest_write_failed) else exit_code
+    )
+    notes_full = list(notes) + [
+        "wall_clock_seconds is monotonic elapsed time for the whole scheduler run; "
+        "sum_gate_seconds is the sum of measured monotonic gate durations "
+        "(overlapping gates make the sum exceed wall time).",
+        "Resource caps are host-derived with conservative per-gate estimates; "
+        "ui-test budget scales with MARINER_UI_LANES lanes. Per-gate wait4 rusage "
+        "is recorded so weights can be calibrated from measured runs.",
+        "project-drift is isolated in a temporary mirror and no longer holds an "
+        "exclusive scheduler lock; build gates may overlap it.",
+        "kit-test and coverage use separate SwiftPM scratch roots under "
+        ".build/swiftpm/ but retain the kit_swiftpm lock until runtime qualification.",
+        "macos-test (hosted Mac GUI) conflicts with simulator gates ios-test and "
+        "ui-test pending benchmarks; per-pair build locks serialize build/test pairs.",
+        "Opt-in benchmark sharing sets MARINER_SHARED_BUILD_PLAN only for selected "
+        "complete build/test pairs and always orders the producer before the consumer; "
+        "consumer tests still run after producer failures. MARINER_VERIFY_RUN_ID is "
+        "fresh for every scheduler invocation and shared by all gates in the run.",
+        "UI cleanup lease confirmation at .build/verify-logs/ui-leases/<run_id>.json "
+        "is required to pass, and a missing/invalid lease after cancellation is "
+        "reported as unconfirmed cleanup. It is read only as verification evidence; "
+        "the scheduler never signals or deletes simulator/process resources based on "
+        "disk receipts or lease files.",
+        "Gate process groups receive SIGTERM with bounded grace (default 40s, UI "
+        "targets 35s) then SIGKILL; nested UI sessions clean their own owned groups. "
+        "SIGKILL cannot be caught: a scheduler or gate killed with SIGKILL cannot run "
+        "cleanup traps and its external resources may need operator cleanup. Leftover "
+        "process groups are failed closed and never reported cleaned without confirmation.",
+        "A crash-safe flock at .build/verify-scheduler.lock is acquired before any "
+        "log or manifest mutation and inherited by gate children so a crashed "
+        "scheduler cannot overlap an orphan gate; the kernel releases it when all "
+        "holders exit.",
+    ]
+    return {
         "schema": SCHEMA,
         "schema_version": SCHEMA_VERSION,
         "run_id": run_id,
-        "status": status,
-        "exit_code": exit_code,
+        "status": effective_status,
+        "exit_code": effective_exit,
         "interrupted": interrupted_signal is not None,
         "interrupt_signal": signal_name(interrupted_signal),
         "started_at": run_started_at,
@@ -610,30 +1189,44 @@ def write_manifest(
             "full": options.full,
             "serial": options.serial,
             "jobs": options.jobs,
+            "benchmark_shared_build": options.benchmark_shared_build,
+            "shared_build_plans": list(plan.enabled_plans),
+            "shared_build_plan_env": plan.plan_env_text or None,
+            "ui_lanes": plan.ui_lanes,
             "changed_paths": list(options.changed_paths),
         },
-        "selection": {
-            "order": [task.spec.name for task in tasks],
-            "count": len(tasks),
-        },
+        "selection": {"order": [task.spec.name for task in tasks], "count": len(tasks)},
         "concurrency": {
             "mode": mode,
             "max_jobs": effective_jobs,
             "cpu_capacity": policy.cpu_capacity,
             "memory_capacity_mb": policy.memory_capacity_mb,
             "peak_running_gates": peak_running,
+            "cancel_grace_seconds": options.cancel_grace,
         },
         "resource_policy": {
             "cpu_unit": "vCPU share",
             "memory_unit": "MiB",
+            "ui_lanes": plan.ui_lanes,
+            "ui_cpu_per_lane": UI_CPU_PER_LANE,
+            "ui_memory_mb_per_lane": UI_MEMORY_MB_PER_LANE,
             "gates": {
                 spec.name: {
                     "priority": spec.priority,
                     "cpu": spec.cpu,
                     "memory_mb": spec.memory_mb,
                     "locks": list(spec.locks),
-                    "exclusive": spec.exclusive,
                     "depends_on": list(spec.depends_on),
+                    "conflicts_with": list(spec.conflicts_with),
+                    "cache_paths": [
+                        str(path)
+                        for path in resolved_build_paths(
+                            spec,
+                            options.root.resolve(),
+                            environment,
+                            plan,
+                        )
+                    ],
                 }
                 for spec in policy.specs
             },
@@ -646,28 +1239,20 @@ def write_manifest(
         },
         "cold_warm": cache,
         "gates": gate_entries,
-        "notes": list(notes)
-        + [
-            "wall_clock_seconds is monotonic elapsed time for the whole scheduler run; "
-            "sum_gate_seconds is the sum of measured monotonic gate durations "
-            "(overlapping gates make the sum exceed wall time).",
-            "Resource caps are host-derived with initial per-gate estimates; "
-            "per-gate wait4 rusage is recorded so weights can be calibrated from "
-            "measured runs.",
-            "project-drift regenerates Mariner.xcodeproj in place and is scheduled "
-            "exclusively against every other gate.",
-            "kit-test and coverage share Packages/MarinerKit/.build and serialize "
-            "on the kit_swiftpm lock.",
-            "xcodebuild gates assume distinct DerivedData paths and each gate owns "
-            "and deletes only its disposable simulator; shared DerivedData or build "
-            "artifacts require an explicit scheduler lock or depends_on edge.",
-            "Gate process groups are owned by the scheduler and terminated with "
-            "SIGTERM then SIGKILL after the cancellation grace; shell EXIT traps "
-            "can delete owned simulators and temporary artifacts, and leftover "
-            "processes after a normal exit fail the gate closed.",
-        ],
+        "manifest_write_failed": manifest_write_failed,
+        "manifest_write_failures": list(manifest_write_failures),
+        "cleanup_failures": list(cleanup_failures),
+        "cleanup_unconfirmed": bool(cleanup_failures),
+        "evidence_failures": list(evidence_failures),
+        "evidence_verified": bool(
+            final
+            and effective_status == "passed"
+            and not evidence_failures
+            and not manifest_write_failures
+            and not cleanup_failures
+        ),
+        "notes": notes_full,
     }
-    atomic_write_json(path, manifest)
 
 
 def print_timings(
@@ -686,6 +1271,98 @@ def print_timings(
     )
 
 
+def _positive_float_env(
+    environment: Dict[str, str], name: str, default: float
+) -> float:
+    raw = environment.get(name)
+    if raw is None:
+        return default
+    text = raw.strip()
+    if not text:
+        raise ValueError(f"{name} must be a positive number")
+    try:
+        value = float(text)
+    except ValueError as error:
+        raise ValueError(f"{name} must be a positive number") from error
+    if not math.isfinite(value) or value <= 0:
+        raise ValueError(f"{name} must be a positive number")
+    return value
+
+
+def _parse_jobs(text: str) -> int:
+    stripped = text.strip()
+    if not stripped or not all("0" <= char <= "9" for char in stripped):
+        raise argparse.ArgumentTypeError("must be a positive integer")
+    value = int(stripped)
+    if value < 1:
+        raise argparse.ArgumentTypeError("must be a positive integer")
+    return value
+
+
+def parse_cli(
+    argv: Optional[Sequence[str]] = None,
+    environment: Optional[Dict[str, str]] = None,
+) -> Tuple[RunOptions, CancelState]:
+    env = os.environ if environment is None else environment
+    parser = argparse.ArgumentParser(
+        description="Resource-limited dependency scheduler for scripts/verify.sh"
+    )
+    parser.add_argument("--root", required=True)
+    parser.add_argument("--logs", required=True)
+    parser.add_argument("--base", default="HEAD")
+    parser.add_argument("--scope", default="auto")
+    parser.add_argument("--only", default="")
+    parser.add_argument("--skip", default="")
+    parser.add_argument("--full", action="store_true")
+    parser.add_argument("--serial", action="store_true")
+    parser.add_argument("--jobs", type=_parse_jobs, default=None)
+    parser.add_argument("--benchmark-shared-build", action="store_true")
+    parser.add_argument(
+        "--progress-interval",
+        type=float,
+        default=_positive_float_env(
+            env, "MARINER_VERIFY_PROGRESS_INTERVAL", DEFAULT_PROGRESS_INTERVAL
+        ),
+    )
+    parser.add_argument(
+        "--cancel-grace",
+        type=float,
+        default=_positive_float_env(
+            env, "MARINER_VERIFY_CANCEL_GRACE", DEFAULT_CANCEL_GRACE
+        ),
+    )
+    parser.add_argument("gates", nargs="+")
+    args = parser.parse_args(argv)
+    if not math.isfinite(args.progress_interval) or args.progress_interval <= 0:
+        parser.error("--progress-interval must be a positive number")
+    if not math.isfinite(args.cancel_grace) or args.cancel_grace <= 0:
+        parser.error("--cancel-grace must be a positive number")
+    changed_raw = env.get("MARINER_VERIFY_CHANGED", "")
+    changed_paths = tuple(
+        line.rstrip("\r") for line in changed_raw.splitlines() if line.rstrip("\r")
+    )
+    options = RunOptions(
+        root=Path(args.root),
+        logs=Path(args.logs),
+        gates=tuple(args.gates),
+        base=args.base,
+        scope=args.scope,
+        only=args.only,
+        skip=args.skip,
+        full=args.full,
+        serial=args.serial,
+        jobs=args.jobs,
+        benchmark_shared_build=args.benchmark_shared_build,
+        progress_interval=args.progress_interval,
+        cancel_grace=args.cancel_grace,
+        changed_paths=changed_paths,
+    )
+    cancel_state = CancelState()
+    for signum in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
+        signal.signal(signum, cancel_state.request)
+    return options, cancel_state
+
+
 def run_schedule(
     options: RunOptions,
     policy: Policy,
@@ -697,12 +1374,24 @@ def run_schedule(
     out = out if out is not None else sys.stdout
     err = err if err is not None else sys.stderr
     cancel_state = cancel_state if cancel_state is not None else CancelState()
-    environment = dict(os.environ if environment is None else environment)
+    env = dict(os.environ if environment is None else environment)
     started_mono = time.monotonic()
     started_at = utc_now()
 
+    # Validation before any lock, log or manifest mutation.
     if not options.gates:
         return usage_error(err, "no gates selected for scheduling")
+    if len(set(options.gates)) != len(options.gates):
+        seen = set()
+        duplicates = []
+        for gate in options.gates:
+            if gate in seen and gate not in duplicates:
+                duplicates.append(gate)
+            seen.add(gate)
+        return usage_error(
+            err,
+            "duplicate gate name(s) not allowed: " + ", ".join(sorted(duplicates)),
+        )
     specs = spec_map(policy)
     for gate in options.gates:
         if gate not in specs:
@@ -711,35 +1400,104 @@ def run_schedule(
                 "unknown gate "
                 f"'{gate}'; valid gates: {' '.join(spec.name for spec in policy.specs)}",
             )
+    if options.jobs is not None and (
+        not isinstance(options.jobs, int)
+        or isinstance(options.jobs, bool)
+        or options.jobs < 1
+    ):
+        return usage_error(err, "--jobs must be a positive integer")
+    if not (options.progress_interval > 0 and math.isfinite(options.progress_interval)):
+        return usage_error(err, "--progress-interval must be a positive number")
+    if not (options.cancel_grace > 0 and math.isfinite(options.cancel_grace)):
+        return usage_error(err, "--cancel-grace must be a positive number")
+    root = options.root.resolve()
+    try:
+        effective, plan = effective_policy(policy, options, env)
+    except ValueError as error:
+        return usage_error(err, str(error))
+    collisions = derived_collisions(effective, options, root, env, plan)
+    if collisions:
+        return usage_error(
+            err,
+            "canonical DerivedData/build path collision between selected gates: "
+            + "; ".join(collisions),
+        )
 
     effective_jobs: Optional[int]
     if options.serial:
         effective_jobs = 1
     else:
-        effective_jobs = options.jobs if options.jobs is not None else policy.max_jobs
-    if effective_jobs is not None and effective_jobs < 1:
-        return usage_error(err, "--jobs must be a positive integer")
+        effective_jobs = options.jobs if options.jobs is not None else effective.max_jobs
     mode = "serial" if effective_jobs == 1 else "parallel"
 
-    root = options.root.resolve()
     logs = options.logs if options.logs.is_absolute() else root / options.logs
     manifest_path = (
-        options.manifest_path
-        if options.manifest_path is not None
-        else logs / MANIFEST_NAME
+        options.manifest_path if options.manifest_path is not None else logs / MANIFEST_NAME
     )
     if not manifest_path.is_absolute():
         manifest_path = root / manifest_path
-
+    # The crash-safe checkout lock is acquired before any log/manifest mutation
+    # (and before creating the logs directory), so overlapping runs fail without
+    # touching another run's evidence.
     try:
-        logs.mkdir(parents=True, exist_ok=True)
+        (root / ".build").mkdir(parents=True, exist_ok=True)
+    except OSError as error:
+        return usage_error(err, f"cannot initialize .build directory: {error}")
+    lock_fd, lock_error = acquire_run_lock(root / ".build" / "verify-scheduler.lock")
+    if lock_fd is None:
+        return usage_error(err, lock_error or "unable to acquire run lock")
+    try:
+        try:
+            logs.mkdir(parents=True, exist_ok=True)
+        except OSError as error:
+            return usage_error(err, f"cannot initialize log directory {logs}: {error}")
+        return _execute_run(
+            options=options,
+            policy=effective,
+            plan=plan,
+            root=root,
+            logs=logs,
+            manifest_path=manifest_path,
+            lock_fd=lock_fd,
+            mode=mode,
+            effective_jobs=effective_jobs,
+            cancel_state=cancel_state,
+            out=out,
+            err=err,
+            environment=env,
+            started_mono=started_mono,
+            started_at=started_at,
+        )
+    finally:
+        release_run_lock(lock_fd)
+
+
+def _execute_run(
+    *,
+    options: RunOptions,
+    policy: Policy,
+    plan: PlanContext,
+    root: Path,
+    logs: Path,
+    manifest_path: Path,
+    lock_fd: int,
+    mode: str,
+    effective_jobs: Optional[int],
+    cancel_state: CancelState,
+    out: TextIO,
+    err: TextIO,
+    environment: Dict[str, str],
+    started_mono: float,
+    started_at: str,
+) -> int:
+    try:
         if manifest_path.exists():
             manifest_path.unlink()
     except OSError as error:
-        return usage_error(
-            err, f"cannot initialize log/manifest directory {logs}: {error}"
-        )
+        return usage_error(err, f"cannot clear old manifest {manifest_path}: {error}")
 
+    specs = spec_map(policy)
+    run_id = "run-" + uuid.uuid4().hex
     tasks: List[Task] = []
     for index, gate in enumerate(options.gates):
         spec = specs[gate]
@@ -749,10 +1507,10 @@ def run_schedule(
                 index=index,
                 script=f"scripts/verify/{gate}.sh",
                 log_path=logs / f"{gate}.log",
+                plan_env=plan.plan_for_gate(gate),
             )
         )
-    cache = cache_snapshot(tasks, root, environment)
-    run_id = uuid.uuid4().hex
+    cache = cache_snapshot(policy, root, environment, plan)
     notes: List[str] = []
     if mode == "serial":
         notes.append(
@@ -760,69 +1518,115 @@ def run_schedule(
         )
     else:
         notes.append(
-            "Parallel mode prioritizes ui-test on the critical path after the "
-            "short exclusive project-drift gate, then fills bounded resource slots."
+            "Parallel mode prioritizes ui-test on the critical path, starts the "
+            "isolated project-drift gate without blocking builds, and fills bounded "
+            "resource slots respecting locks, conflicts and dependencies."
         )
 
-    # Truncate every selected log before anything runs so stale evidence from a
-    # previous run can never survive a cancelled or not-started gate.
+    # UI lease for this exact run must never be stale evidence.
+    ui_selected = any(task.spec.name == "ui-test" for task in tasks)
+    ui_lease_file = ui_lease_path(root, run_id)
+    if ui_selected:
+        try:
+            if ui_lease_file.exists() or ui_lease_file.is_symlink():
+                os.unlink(ui_lease_file)
+        except OSError as error:
+            return usage_error(
+                err, f"cannot clear stale UI cleanup lease {ui_lease_file}: {error}"
+            )
+
     for task in tasks:
-        error = truncate_file(task.log_path)
+        error = prepare_log_file(task.log_path)
         if error is not None:
             task.status = "failed"
             task.preflight_failed = True
-            task.failure_reason = f"cannot prepare gate log: {error}"
+            task.failure_reason = error
             task.duration_seconds = 0.0
             task.finished_offset = 0.0
             task.finished_at = utc_now()
 
     running: List[Task] = []
     peak_running = 0
+    manifest_write_failures: List[Dict[str, object]] = []
+    cleanup_failures: List[Dict[str, object]] = []
+    evidence_failures: List[Dict[str, object]] = []
     manifest_failed = False
     progress_interval = options.progress_interval
-    next_progress = started_mono + progress_interval if progress_interval > 0 else None
+    next_progress = started_mono + progress_interval
+    cancel_mode = False
+    cancel_signal: Optional[int] = None
     cancel_started: Optional[float] = None
-    cancel_phase = "none"
-    cancelled_by_signal: Optional[int] = None
+    cancel_term_deadline: Optional[float] = None
+    cancel_kill_started: Optional[float] = None
+    cancel_kill_deadline: Optional[float] = None
+    kill_wait_seconds = min(
+        KILL_REAP_GRACE_SECONDS, max(0.2, options.cancel_grace)
+    )
 
     def snapshot(
         status: str,
         exit_code: Optional[int],
         interrupted_signal: Optional[int],
         final: bool,
-        extra_notes: Sequence[str] = (),
     ) -> None:
-        write_manifest(
-            path=manifest_path,
+        payload = build_manifest_payload(
             options=options,
             policy=policy,
+            plan=plan,
             tasks=tasks,
             run_id=run_id,
             run_started_mono=started_mono,
             run_started_at=started_at,
             cache=cache,
+            environment=environment,
             status=status,
             exit_code=exit_code,
             interrupted_signal=interrupted_signal,
             effective_jobs=effective_jobs,
             mode=mode,
             peak_running=peak_running,
-            notes=notes + list(extra_notes),
+            manifest_write_failures=manifest_write_failures,
+            cleanup_failures=cleanup_failures,
+            evidence_failures=evidence_failures,
+            notes=notes,
             final=final,
         )
+        atomic_write_json(manifest_path, payload)
 
     def update_manifest(
         status: str,
         exit_code: Optional[int],
         interrupted_signal: Optional[int],
         final: bool,
-        extra_notes: Sequence[str] = (),
     ) -> None:
         nonlocal manifest_failed
         try:
-            snapshot(status, exit_code, interrupted_signal, final, extra_notes)
+            snapshot(status, exit_code, interrupted_signal, final)
+            return
         except (OSError, ValueError, TypeError) as error:
             manifest_failed = True
+            manifest_write_failures.append(
+                {
+                    "at": utc_now(),
+                    "error": str(error),
+                    "attempted_status": status,
+                }
+            )
+            write_text(
+                err, f"ERROR: cannot write manifest {manifest_path}: {error}\n"
+            )
+        # One immediate retry lets a transient failure become sticky in the
+        # manifest itself; persistent failure still exits nonzero below.
+        try:
+            snapshot(status, exit_code, interrupted_signal, final)
+        except (OSError, ValueError, TypeError) as error:
+            manifest_write_failures.append(
+                {
+                    "at": utc_now(),
+                    "error": str(error),
+                    "attempted_status": status,
+                }
+            )
             write_text(
                 err, f"ERROR: cannot write manifest {manifest_path}: {error}\n"
             )
@@ -830,9 +1634,51 @@ def run_schedule(
     try:
         snapshot("running", None, None, False)
     except (OSError, ValueError, TypeError) as error:
-        return usage_error(err, f"cannot write manifest {manifest_path}: {error}")
+        manifest_failed = True
+        manifest_write_failures.append(
+            {"at": utc_now(), "error": str(error), "attempted_status": "running"}
+        )
+        write_text(err, f"ERROR: cannot write manifest {manifest_path}: {error}\n")
+        try:
+            snapshot("failed", 2, None, True)
+        except (OSError, ValueError, TypeError) as retry_error:
+            manifest_write_failures.append(
+                {"at": utc_now(), "error": str(retry_error), "attempted_status": "failed"}
+            )
+            write_text(
+                err,
+                f"ERROR: cannot write manifest {manifest_path}: {retry_error}\n",
+            )
+        return 2
 
-    def finish_task(task: Task, status: str, reason: Optional[str] = None) -> None:
+    def add_reason(task: Task, reason: str) -> None:
+        if not reason:
+            return
+        if task.failure_reason:
+            if reason not in task.failure_reason:
+                task.failure_reason = f"{task.failure_reason}; {reason}"
+        else:
+            task.failure_reason = reason
+
+    def record_cleanup_failure(task: Task, phase: str, reason: str) -> None:
+        task.cleanup_unconfirmed = True
+        if reason not in task.cleanup_errors:
+            task.cleanup_errors.append(reason)
+        cleanup_failures.append(
+            {
+                "gate": task.spec.name,
+                "pgid": task.pgid,
+                "phase": phase,
+                "reason": reason,
+            }
+        )
+        write_text(
+            err,
+            f"ERROR: cleanup unconfirmed for {task.spec.name} "
+            f"(pgid {task.pgid}, {phase}): {reason}\n",
+        )
+
+    def finalize_task(task: Task, status: str, reason: Optional[str] = None) -> None:
         if task.log_handle is not None:
             try:
                 task.log_handle.close()
@@ -848,38 +1694,41 @@ def run_schedule(
                 task.duration_seconds = 0.0
             task.finished_at = utc_now()
         task.status = status
-        if reason is not None:
-            if task.failure_reason and reason not in task.failure_reason:
-                task.failure_reason = f"{task.failure_reason}; {reason}"
-            elif not task.failure_reason:
-                task.failure_reason = reason
-        task.log_missing = not task.log_path.is_file()
-        if task.log_missing:
-            missing_reason = "gate log missing after gate finished"
-            if task.failure_reason and missing_reason not in task.failure_reason:
-                task.failure_reason = f"{task.failure_reason}; {missing_reason}"
-            elif not task.failure_reason:
-                task.failure_reason = missing_reason
-            if task.status == "passed":
-                task.status = "failed"
+        if reason:
+            add_reason(task, reason)
+        if not task.preflight_failed and task.started_offset is not None:
+            task.log = inspect_log(task.log_path)
+            if not task.log.ok:
+                add_reason(task, task.log.error or "gate log evidence invalid")
+                if task.status == "passed":
+                    task.status = "failed"
+        if task.spec.name == "ui-test" and task.launched:
+            lease = inspect_ui_lease(ui_lease_file, run_id)
+            task.ui_lease = lease
+            if not lease["valid"]:
+                lease_error = str(lease.get("error") or "invalid UI cleanup lease")
+                add_reason(task, f"UI cleanup unconfirmed: {lease_error}")
+                if task.status == "passed":
+                    task.status = "failed"
+                if task.status == "cancelled":
+                    record_cleanup_failure(task, "ui-lease", lease_error)
+                else:
+                    task.cleanup_unconfirmed = True
+                    record_cleanup_failure(task, "ui-lease", lease_error)
+        if task.status == "passed":
+            write_text(out, f"PASS  {task.spec.name}\n")
+        elif task.status == "failed":
+            report_failure(task)
         else:
-            try:
-                task.log_bytes = task.log_path.stat().st_size
-            except OSError:
-                task.log_bytes = None
+            write_text(
+                err, f"CANCELLED {task.spec.name} (log: {task.log_path})\n"
+            )
 
     def report_failure(task: Task) -> None:
-        if task.blocked_by:
+        if task.preflight_failed:
             write_text(
                 err,
-                f"FAIL  {task.spec.name} "
-                f"(blocked by {', '.join(task.blocked_by)}; log: {task.log_path})\n",
-            )
-        elif task.preflight_failed:
-            write_text(
-                err,
-                f"FAIL  {task.spec.name} "
-                f"(log unavailable: {task.failure_reason})\n",
+                f"FAIL  {task.spec.name} (log unavailable: {task.failure_reason})\n",
             )
         else:
             write_text(err, f"FAIL  {task.spec.name} (log: {task.log_path})\n")
@@ -888,18 +1737,9 @@ def run_schedule(
             if text:
                 write_text(err, text if text.endswith("\n") else text + "\n")
 
-    def terminate_gate_group(pgid: int, grace: float) -> None:
-        signal_process_group(pgid, signal.SIGTERM)
-        deadline = time.monotonic() + max(0.0, grace)
-        while process_group_alive(pgid) and time.monotonic() < deadline:
-            time.sleep(0.02)
-        if process_group_alive(pgid):
-            signal_process_group(pgid, signal.SIGKILL)
-            kill_deadline = time.monotonic() + SINGLE_SIGTERM_REAP_SECONDS
-            while process_group_alive(pgid) and time.monotonic() < kill_deadline:
-                time.sleep(0.02)
-
-    def spawn_failure(task: Task, reason: str, write_to_log: bool = False) -> bool:
+    def spawn_failure(
+        task: Task, reason: str, write_to_log: bool = False
+    ) -> bool:
         task.started_offset = time.monotonic() - started_mono
         task.queue_wait_seconds = task.started_offset
         task.started_at = utc_now()
@@ -908,8 +1748,7 @@ def run_schedule(
                 task.log_path.write_text(reason + "\n", encoding="utf-8")
             except OSError:
                 pass
-        finish_task(task, "failed", reason)
-        report_failure(task)
+        finalize_task(task, "failed", reason)
         return False
 
     def spawn_task(task: Task) -> bool:
@@ -920,10 +1759,9 @@ def run_schedule(
                 f"missing gate script: {task.script}",
                 write_to_log=True,
             )
-        try:
-            log_handle = open(task.log_path, "wb")
-        except OSError as error:
-            return spawn_failure(task, f"cannot open gate log: {error}")
+        log_handle, error = open_log_file(task.log_path)
+        if log_handle is None:
+            return spawn_failure(task, error or "cannot open gate log")
         bash = (
             shutil.which("bash", path=environment.get("PATH"))
             or shutil.which("bash")
@@ -936,12 +1774,13 @@ def run_schedule(
             process = subprocess.Popen(
                 [bash, task.script],
                 cwd=str(root),
-                env=gate_env(environment, task.spec.name),
+                env=gate_env(environment, task.spec.name, run_id, task.plan_env),
                 stdin=subprocess.DEVNULL,
                 stdout=log_handle,
                 stderr=subprocess.STDOUT,
                 start_new_session=True,
                 close_fds=True,
+                pass_fds=(lock_fd,),
             )
         except OSError as error:
             log_handle.close()
@@ -954,91 +1793,154 @@ def run_schedule(
         task.status = "running"
         task.pid = process.pid
         task.pgid = process.pid
+        task.launched = True
         running.append(task)
         return True
 
-    def reap_running(cancelling: bool) -> int:
-        completed_count = 0
+    def reap_leaders() -> int:
+        reaped = 0
         for task in list(running):
-            if task.process is None or task.pid is None:
-                running.remove(task)
+            if task.leader_reaped or task.process is None or task.pid is None:
                 continue
             try:
                 pid, raw_status, usage = os.wait4(task.pid, os.WNOHANG)
             except InterruptedError:
                 continue
-            except ChildProcessError:
-                running.remove(task)
-                completed_count += 1
+            except ChildProcessError as error:
+                task.leader_reaped = True
+                task.return_code = None
                 if task.process is not None:
                     task.process.returncode = 1
-                finish_task(task, "failed", "could not collect child exit status")
-                report_failure(task)
+                add_reason(task, f"could not collect child exit status: {error}")
+                running.remove(task)
+                finalize_task(task, "cancelled" if cancel_mode else "failed")
+                reaped += 1
                 continue
             if pid == 0:
                 continue
             exit_code, signum, return_code = decode_wait_status(raw_status)
+            task.leader_reaped = True
             task.exit_code = exit_code
             task.signal_number = signum
             task.return_code = return_code
             task.rusage = rusage_to_dict(usage) if usage is not None else None
             if task.process is not None:
                 task.process.returncode = return_code
-            running.remove(task)
-            completed_count += 1
-            leftover = False
-            if task.pgid is not None and process_group_alive(task.pgid):
-                leftover = True
-                deadline = time.monotonic() + 0.05
-                while (
-                    process_group_alive(task.pgid)
-                    and time.monotonic() < deadline
-                ):
-                    time.sleep(0.01)
-            if leftover and task.pgid is not None:
-                terminate_gate_group(task.pgid, min(2.0, options.cancel_grace))
-                task.leftover_cleaned = True
-            if cancelling:
-                reason = "verification interrupted"
-                if task.failure_reason:
-                    reason = f"{task.failure_reason}; {reason}"
-                finish_task(task, "cancelled", reason)
-                write_text(
-                    err, f"CANCELLED {task.spec.name} (log: {task.log_path})\n"
-                )
-            elif return_code == 0 and not leftover:
-                finish_task(task, "passed")
-                if task.status == "passed":
-                    write_text(out, f"PASS  {task.spec.name}\n")
-                else:
-                    report_failure(task)
-            else:
-                reasons = []
-                if return_code != 0:
-                    if task.signal_number is not None:
-                        reasons.append(
-                            f"gate terminated by {signal_name(task.signal_number)}"
-                        )
-                    else:
-                        reasons.append(
-                            f"gate exited with status {task.return_code}"
-                        )
-                if leftover and task.leftover_cleaned:
-                    reasons.append(
-                        "gate left processes in its process group after exit; cleaned up"
-                    )
-                finish_task(task, "failed", "; ".join(reasons) or "gate failed")
-                report_failure(task)
-        return completed_count
+            reaped += 1
+        return reaped
 
-    def poll_cancel(cancel_signal: int) -> None:
-        nonlocal cancel_started, cancel_phase, cancelled_by_signal
-        cancelled_by_signal = cancel_signal
-        cancel_started = time.monotonic()
-        cancel_phase = "terminating"
-        for task in running:
-            if task.pgid is not None:
-                signal_process_group(task.pgid, signal.SIGTERM)
+    def finish_confirmed(task: Task, cancelling: bool) -> None:
+        if cancelling:
+            finalize_task(task, "cancelled", "verification interrupted")
+            return
+        if task.return_code == 0 and not task.leftover_detected:
+            finalize_task(task, "passed")
+            return
+        reasons = []
+        if task.return_code != 0:
+            if task.signal_number is not None:
+                reasons.append(
+                    f"gate terminated by {signal_name(task.signal_number)}"
+                )
+            elif task.return_code is not None:
+                reasons.append(f"gate exited with status {task.return_code}")
+            else:
+                reasons.append("gate exit status unavailable")
+        if task.leftover_detected:
+            if task.leftover_cleaned:
+                reasons.append(
+                    "gate left processes in its process group after exit; cleaned up"
+                )
+            else:
+                reasons.append(
+                    "gate left processes in its process group after exit; cleanup unconfirmed"
+                )
+        finalize_task(task, "failed", "; ".join(reasons) or "gate failed")
+
+    def check_running(now: float) -> None:
+        for task in list(running):
+            if not task.leader_reaped:
+                if cancel_mode and cancel_kill_started is not None:
+                    if now >= (cancel_kill_deadline or now):
+                        record_cleanup_failure(
+                            task,
+                            "cancel-sigkill",
+                            "child leader did not exit after SIGKILL",
+                        )
+                        running.remove(task)
+                        finalize_task(task, "cancelled", "verification interrupted")
+                continue
+            if task.pgid is None:
+                running.remove(task)
+                finish_confirmed(task, cancel_mode)
+                continue
+            gone, gone_error = group_gone(task.pgid)
+            if gone:
+                if task.leftover_detected:
+                    task.leftover_cleaned = (
+                        not task.cleanup_errors and not task.cleanup_unconfirmed
+                    )
+                    if not task.leftover_cleaned and not task.cleanup_unconfirmed:
+                        record_cleanup_failure(
+                            task,
+                            "leftover",
+                            "leftover cleanup could not be confirmed cleanly: "
+                            + "; ".join(task.cleanup_errors or ["signal error"]),
+                        )
+                running.remove(task)
+                finish_confirmed(task, cancel_mode)
+                continue
+            if gone_error and gone_error not in task.cleanup_errors:
+                task.cleanup_errors.append(gone_error)
+            if cancel_mode:
+                if cancel_kill_started is not None and now >= (
+                    cancel_kill_deadline or now
+                ):
+                    record_cleanup_failure(
+                        task,
+                        "cancel-sigkill",
+                        "process group did not disappear after SIGKILL"
+                        + (f" ({'; '.join(task.cleanup_errors)})" if task.cleanup_errors else ""),
+                    )
+                    running.remove(task)
+                    finalize_task(task, "cancelled", "verification interrupted")
+                continue
+            # Normal completion left processes in the gate's own group.
+            if not task.leftover_detected:
+                task.leftover_detected = True
+                task.cleanup_phase = "leftover-term"
+                task.cleanup_deadline = now + min(
+                    LEFTOVER_TERM_GRACE_SECONDS, options.cancel_grace
+                )
+                ok, signal_error = signal_group(task.pgid, signal.SIGTERM)
+                if not ok and signal_error:
+                    task.cleanup_errors.append(signal_error)
+            elif task.cleanup_phase == "leftover-term":
+                if now >= (task.cleanup_deadline or now):
+                    ok, signal_error = signal_group(task.pgid, signal.SIGKILL)
+                    if not ok and signal_error:
+                        task.cleanup_errors.append(signal_error)
+                    task.cleanup_phase = "leftover-kill"
+                    task.cleanup_deadline = now + kill_wait_seconds
+            elif task.cleanup_phase == "leftover-kill":
+                if now >= (task.cleanup_deadline or now):
+                    reason = "gate leftover process group cleanup unconfirmed"
+                    if task.cleanup_errors:
+                        reason += ": " + "; ".join(task.cleanup_errors)
+                    record_cleanup_failure(task, "leftover-sigkill", reason)
+                    task.leftover_cleaned = False
+                    running.remove(task)
+                    finish_confirmed(task, False)
+
+    def send_cancel_signal(signum: int, phase: str) -> None:
+        for task in list(running):
+            if task.pgid is None:
+                continue
+            ok, signal_error = signal_group(task.pgid, signum)
+            if not ok and signal_error:
+                if signal_error not in task.cleanup_errors:
+                    task.cleanup_errors.append(signal_error)
+                record_cleanup_failure(task, phase, signal_error)
 
     try:
         for task in tasks:
@@ -1047,82 +1949,15 @@ def run_schedule(
         update_manifest("running", None, None, False)
 
         while True:
-            cancelling = cancel_phase in ("terminating", "escalated")
-            completed = reap_running(cancelling=cancelling)
-            if completed:
-                update_manifest("running", None, None, False)
-
-            if cancel_state.signal_number is not None and cancel_phase == "none":
-                poll_cancel(cancel_state.signal_number)
-                if not running:
-                    cancel_phase = "drained"
-            elif (
-                cancel_phase == "terminating"
-                and cancel_state.requests >= 2
-            ):
-                for task in running:
-                    if task.pgid is not None:
-                        signal_process_group(task.pgid, signal.SIGKILL)
-                cancel_phase = "escalated"
-
-            if cancel_phase == "terminating":
-                if not running:
-                    cancel_phase = "drained"
-                else:
-                    elapsed = time.monotonic() - (cancel_started or 0.0)
-                    if elapsed >= max(0.0, options.cancel_grace):
-                        for task in running:
-                            if task.pgid is not None:
-                                signal_process_group(task.pgid, signal.SIGKILL)
-                        cancel_phase = "escalated"
-                    else:
-                        if (
-                            next_progress is not None
-                            and time.monotonic() >= next_progress
-                        ):
-                            write_text(
-                                out,
-                                format_progress(tasks, time.monotonic(), started_mono)
-                                + "\n",
-                            )
-                            next_progress = time.monotonic() + progress_interval
-                        time.sleep(
-                            min(
-                                0.05,
-                                max(0.0, options.cancel_grace - elapsed),
-                            )
-                        )
-                        continue
-
-            if cancel_phase == "escalated":
-                reap_running(cancelling=True)
-                if not running:
-                    cancel_phase = "drained"
-                else:
-                    elapsed = time.monotonic() - (cancel_started or 0.0)
-                    if elapsed > options.cancel_grace + SINGLE_SIGTERM_REAP_SECONDS:
-                        for task in list(running):
-                            task.failure_reason = (
-                                "child did not exit after SIGKILL; status not collected"
-                            )
-                            task.exit_code = None
-                            task.return_code = None
-                            if task.process is not None:
-                                task.process.returncode = -9
-                            running.remove(task)
-                            finish_task(task, "cancelled", task.failure_reason)
-                        cancel_phase = "drained"
-                    else:
-                        time.sleep(0.02)
-                        continue
-
-            if cancel_phase == "drained":
-                now = time.monotonic()
+            now = time.monotonic()
+            if cancel_state.signal_number is not None and not cancel_mode:
+                cancel_mode = True
+                cancel_signal = cancel_state.signal_number
+                cancel_started = now
+                cancel_term_deadline = now + options.cancel_grace
                 for task in tasks:
                     if task.status == "pending":
                         task.status = "cancelled"
-                        task.started_offset = None
-                        task.queue_wait_seconds = None
                         task.duration_seconds = 0.0
                         task.finished_offset = now - started_mono
                         task.finished_at = utc_now()
@@ -1132,164 +1967,190 @@ def run_schedule(
                         write_text(
                             err, f"CANCELLED {task.spec.name} (not started)\n"
                         )
-                for task in list(running):
-                    task.status = "cancelled"
-                    running.remove(task)
-                exit_code = 128 + (cancelled_by_signal or signal.SIGTERM)
-                update_manifest(
-                    "interrupted", exit_code, cancelled_by_signal, True
-                )
-                write_text(
-                    err,
-                    f"Verification interrupted by {signal_name(cancelled_by_signal)}.\n",
-                )
-                print_timings(tasks, started_mono, str(cache["run_class"]), out)
-                if manifest_failed:
-                    return 2
-                return exit_code
+                send_cancel_signal(signal.SIGTERM, "cancel-term")
+                update_manifest("running", None, None, False)
 
-            if cancel_phase == "none":
-                now = time.monotonic()
-                if next_progress is not None and now >= next_progress:
-                    write_text(
-                        out, format_progress(tasks, now, started_mono) + "\n"
-                    )
-                    next_progress = now + progress_interval
-
-                # Mark blocked tasks once a dependency terminated without passing.
-                status_by_name: Dict[str, List[str]] = {}
-                for item in tasks:
-                    status_by_name.setdefault(item.spec.name, []).append(item.status)
-                changed = False
-                for task in tasks:
-                    if task.status != "pending":
-                        continue
-                    for dependency in task.spec.depends_on:
-                        dep_statuses = status_by_name.get(dependency, [])
-                        if dep_statuses and all(
-                            status in ("failed", "blocked", "cancelled")
-                            for status in dep_statuses
-                        ):
-                            task.status = "blocked"
-                            task.blocked_by = [dependency]
-                            task.failure_reason = f"dependency failed: {dependency}"
-                            task.duration_seconds = 0.0
-                            task.finished_offset = time.monotonic() - started_mono
-                            task.finished_at = utc_now()
-                            changed = True
-                            report_failure(task)
-                            break
-                if changed:
+            if cancel_mode:
+                if cancel_state.requests >= 2 and cancel_kill_started is None:
+                    cancel_kill_started = now
+                    cancel_kill_deadline = now + kill_wait_seconds
+                    send_cancel_signal(signal.SIGKILL, "cancel-sigkill")
                     update_manifest("running", None, None, False)
-
-                pending = [task for task in tasks if task.status == "pending"]
-
-                def ready(task: Task) -> bool:
-                    for dep in task.spec.depends_on:
-                        dep_tasks = [
-                            item for item in tasks if item.spec.name == dep
-                        ]
-                        if not dep_tasks or any(
-                            item.status != "passed" for item in dep_tasks
-                        ):
-                            return False
-                    return True
-
-                ready_pending = [task for task in pending if ready(task)]
-                if mode == "serial":
-                    ready_pending.sort(key=lambda item: item.index)
-                else:
-                    ready_pending.sort(
-                        key=lambda item: (item.spec.priority, item.index)
-                    )
-                started_any = False
-                if ready_pending:
-                    exclusive_pending = [
-                        task for task in ready_pending if task.spec.exclusive
-                    ]
-                    if exclusive_pending:
-                        candidate = exclusive_pending[0]
-                        if can_start(
-                            candidate, running, policy, effective_jobs
-                        ):
-                            if spawn_task(candidate):
-                                started_any = True
-                            else:
-                                update_manifest("running", None, None, False)
-                        # While an exclusive gate waits for running gates to
-                        # drain, start nothing new so the tree drains safely.
-                    else:
-                        for candidate in ready_pending:
-                            if can_start(
-                                candidate, running, policy, effective_jobs
-                            ):
-                                if spawn_task(candidate):
-                                    started_any = True
-                                    peak_running = max(
-                                        peak_running, len(running)
-                                    )
-                                    if (
-                                        effective_jobs is not None
-                                        and len(running) >= effective_jobs
-                                    ):
-                                        break
-                                else:
-                                    update_manifest("running", None, None, False)
-                if started_any:
-                    peak_running = max(peak_running, len(running))
-                    update_manifest("running", None, None, False)
-                    if any(task.status == "pending" for task in tasks):
-                        continue
-                if not running and all(
-                    task.status in TERMINAL_STATUSES for task in tasks
+                elif (
+                    cancel_kill_started is None
+                    and cancel_term_deadline is not None
+                    and now >= cancel_term_deadline
                 ):
-                    break
-                if not running and not started_any:
-                    for task in tasks:
-                        if task.status == "pending":
-                            task.status = "blocked"
-                            task.failure_reason = "no runnable dependency path"
-                            task.blocked_by = list(task.spec.depends_on)
-                            task.duration_seconds = 0.0
-                            task.finished_offset = time.monotonic() - started_mono
-                            task.finished_at = utc_now()
-                            report_failure(task)
+                    cancel_kill_started = now
+                    cancel_kill_deadline = now + kill_wait_seconds
+                    send_cancel_signal(signal.SIGKILL, "cancel-sigkill")
                     update_manifest("running", None, None, False)
-                    break
 
+            reaped = reap_leaders()
+            check_running(now)
+            if reaped:
+                update_manifest("running", None, None, False)
+
+            if cancel_mode:
+                if next_progress is not None and time.monotonic() >= next_progress:
+                    write_text(
+                        out,
+                        format_progress(tasks, time.monotonic(), started_mono) + "\n",
+                    )
+                    next_progress = time.monotonic() + progress_interval
+                if not running:
+                    exit_code = 128 + (cancel_signal or signal.SIGTERM)
+                    update_manifest(
+                        "interrupted", exit_code, cancel_signal, True
+                    )
+                    write_text(
+                        err,
+                        "Verification interrupted by "
+                        f"{signal_name(cancel_signal)}.\n",
+                    )
+                    print_timings(
+                        tasks, started_mono, str(cache["run_class"]), out
+                    )
+                    if manifest_failed:
+                        return 2
+                    return exit_code
+                time.sleep(0.02)
+                continue
+
+            if next_progress is not None and time.monotonic() >= next_progress:
+                write_text(
+                    out,
+                    format_progress(tasks, time.monotonic(), started_mono) + "\n",
+                )
+                next_progress = time.monotonic() + progress_interval
+
+            pending = [task for task in tasks if task.status == "pending"]
+
+            def ready(task: Task) -> bool:
+                for dependency in task.spec.depends_on:
+                    dep_tasks = [
+                        item for item in tasks if item.spec.name == dependency
+                    ]
+                    if not dep_tasks or any(
+                        item.status not in TERMINAL_STATUSES for item in dep_tasks
+                    ):
+                        return False
+                return True
+
+            ready_pending = [task for task in pending if ready(task)]
+            if mode == "serial":
+                ready_pending.sort(key=lambda item: item.index)
+            else:
+                ready_pending.sort(
+                    key=lambda item: (item.spec.priority, item.index)
+                )
+            started_any = False
+            for candidate in ready_pending:
+                if can_start(candidate, running, policy, effective_jobs):
+                    if spawn_task(candidate):
+                        started_any = True
+                        peak_running = max(peak_running, len(running))
+                        if (
+                            effective_jobs is not None
+                            and len(running) >= effective_jobs
+                        ):
+                            break
+                    else:
+                        update_manifest("running", None, None, False)
+            if started_any:
+                update_manifest("running", None, None, False)
+                if any(task.status == "pending" for task in tasks):
+                    continue
+            if not running and all(
+                task.status in TERMINAL_STATUSES for task in tasks
+            ):
+                break
+            if not running and not started_any:
+                for task in tasks:
+                    if task.status == "pending":
+                        reason = "no runnable dependency path"
+                        if task.spec.depends_on:
+                            reason += ": " + ", ".join(task.spec.depends_on)
+                        task.status = "failed"
+                        task.failure_reason = reason
+                        task.duration_seconds = 0.0
+                        task.finished_offset = time.monotonic() - started_mono
+                        task.finished_at = utc_now()
+                        report_failure(task)
+                update_manifest("running", None, None, False)
+                break
             time.sleep(0.02)
 
-        # Re-check final evidence: another gate must not be able to delete a
-        # passing gate's log after that gate finished and still leave a green run.
-        final_evidence_changed = False
+        # Final evidence: re-read every passing gate log (and UI cleanup lease)
+        # and require the exact same SHA-256/size recorded at completion.
+        changed = False
         for task in tasks:
             if task.status not in TERMINAL_STATUSES:
                 task.status = "failed"
-                task.failure_reason = "gate did not reach a terminal state"
-                task.log_missing = not task.log_path.is_file()
-                final_evidence_changed = True
+                add_reason(task, "gate did not reach a terminal state")
+                evidence_failures.append(
+                    {"gate": task.spec.name, "reason": "non-terminal gate state"}
+                )
+                changed = True
                 report_failure(task)
-            elif task.status == "passed" and not task.log_path.is_file():
+                continue
+            if task.log.sha256 is not None:
+                final_log = inspect_log(task.log_path)
+                task.log_final_verified = bool(
+                    final_log.ok
+                    and final_log.bytes == task.log.bytes
+                    and final_log.sha256 == task.log.sha256
+                )
+                if not task.log_final_verified:
+                    reason = (
+                        "gate log missing or changed after completion: "
+                        f"{final_log.error or 'SHA-256/size changed'}"
+                    )
+                    evidence_failures.append(
+                        {"gate": task.spec.name, "reason": reason}
+                    )
+                    add_reason(task, reason)
+                    if task.status == "passed":
+                        task.status = "failed"
+                        changed = True
+                        report_failure(task)
+            elif task.status == "passed":
+                reason = "passing gate has no recorded log evidence"
+                evidence_failures.append({"gate": task.spec.name, "reason": reason})
+                add_reason(task, reason)
                 task.status = "failed"
-                task.log_missing = True
-                missing_reason = "gate log missing at final evidence check"
-                if task.failure_reason:
-                    task.failure_reason = f"{task.failure_reason}; {missing_reason}"
-                else:
-                    task.failure_reason = missing_reason
-                final_evidence_changed = True
+                changed = True
                 report_failure(task)
-        if final_evidence_changed:
+            if task.spec.name == "ui-test" and task.launched:
+                final_lease = inspect_ui_lease(ui_lease_file, run_id)
+                stored = task.ui_lease or {}
+                consistent = bool(
+                    final_lease["valid"]
+                    and final_lease.get("sha256") == stored.get("sha256")
+                    and final_lease.get("bytes") == stored.get("bytes")
+                )
+                if not consistent:
+                    reason = "UI cleanup lease changed or became invalid at final verdict"
+                    evidence_failures.append(
+                        {"gate": task.spec.name, "reason": reason}
+                    )
+                    add_reason(task, reason)
+                    if task.status == "passed":
+                        task.status = "failed"
+                        changed = True
+                        report_failure(task)
+        if changed:
             update_manifest("running", None, None, False)
         all_passed = all(task.status == "passed" for task in tasks)
-        final_status = "passed" if all_passed else "failed"
         final_exit = 0 if all_passed else 1
+        final_status = "passed" if all_passed else "failed"
         update_manifest(final_status, final_exit, None, True)
         print_timings(tasks, started_mono, str(cache["run_class"]), out)
         if manifest_failed:
             write_text(
                 err,
-                f"ERROR: verification manifest could not be written: {manifest_path}\n",
+                f"ERROR: verification manifest write failed; failing closed "
+                f"({manifest_path})\n",
             )
             return 2
         write_text(out, "\n")
@@ -1299,23 +2160,32 @@ def run_schedule(
         write_text(err, "Verification failed.\n")
         return 1
     except BaseException as error:
+        now = time.monotonic()
         for task in list(running):
             if task.pgid is not None:
-                signal_process_group(task.pgid, signal.SIGTERM)
-        deadline = time.monotonic() + max(0.5, options.cancel_grace)
+                ok, signal_error = signal_group(task.pgid, signal.SIGTERM)
+                if not ok and signal_error:
+                    task.cleanup_errors.append(signal_error)
+        deadline = now + min(options.cancel_grace, 5.0)
         while running and time.monotonic() < deadline:
-            reap_running(cancelling=True)
+            reap_leaders()
+            check_running(time.monotonic())
             time.sleep(0.02)
         for task in list(running):
             if task.pgid is not None:
-                signal_process_group(task.pgid, signal.SIGKILL)
+                ok, signal_error = signal_group(task.pgid, signal.SIGKILL)
+                if not ok and signal_error:
+                    task.cleanup_errors.append(signal_error)
+        kill_deadline = time.monotonic() + kill_wait_seconds
+        while running and time.monotonic() < kill_deadline:
+            reap_leaders()
+            check_running(time.monotonic())
+            time.sleep(0.02)
         for task in list(running):
-            try:
-                if task.process is not None:
-                    task.process.wait(timeout=2)
-            except Exception:
-                pass
-            finish_task(task, "failed", f"scheduler error: {error}")
+            reason = f"scheduler error cleanup unconfirmed: {error}"
+            record_cleanup_failure(task, "scheduler-error", reason)
+            running.remove(task)
+            finalize_task(task, "failed", f"scheduler error: {error}")
         now = time.monotonic()
         for task in tasks:
             if task.status == "pending":
@@ -1335,89 +2205,13 @@ def run_schedule(
         return 2
 
 
-def gate_env(environment: Dict[str, str], gate: str) -> Dict[str, str]:
-    result = dict(environment)
-    result["MARINER_VERIFY_GATE"] = gate
-    return result
-
-
-def math_isfinite_positive(value: float) -> bool:
-    try:
-        return value > 0 and value != float("inf") and value == value
-    except (TypeError, ValueError):
-        return False
-
-
-def parse_cli(argv: Optional[Sequence[str]] = None) -> Tuple[RunOptions, CancelState]:
-    parser = argparse.ArgumentParser(
-        description="Resource-limited dependency scheduler for scripts/verify.sh"
-    )
-    parser.add_argument("--root", required=True)
-    parser.add_argument("--logs", required=True)
-    parser.add_argument("--base", default="HEAD")
-    parser.add_argument("--scope", default="auto")
-    parser.add_argument("--only", default="")
-    parser.add_argument("--skip", default="")
-    parser.add_argument("--full", action="store_true")
-    parser.add_argument("--serial", action="store_true")
-    parser.add_argument("--jobs", type=int, default=None)
-    parser.add_argument(
-        "--progress-interval",
-        type=float,
-        default=float(
-            os.environ.get(
-                "MARINER_VERIFY_PROGRESS_INTERVAL",
-                str(DEFAULT_PROGRESS_INTERVAL),
-            )
-        ),
-    )
-    parser.add_argument(
-        "--cancel-grace",
-        type=float,
-        default=float(
-            os.environ.get(
-                "MARINER_VERIFY_CANCEL_GRACE", str(DEFAULT_CANCEL_GRACE)
-            )
-        ),
-    )
-    parser.add_argument("gates", nargs="+")
-    args = parser.parse_args(argv)
-    if args.jobs is not None and args.jobs < 1:
-        parser.error("--jobs must be a positive integer")
-    if not math_isfinite_positive(args.progress_interval):
-        parser.error("--progress-interval must be a positive number")
-    if not math_isfinite_positive(args.cancel_grace):
-        parser.error("--cancel-grace must be a positive number")
-    changed_raw = os.environ.get("MARINER_VERIFY_CHANGED", "")
-    changed_paths = tuple(line for line in changed_raw.splitlines() if line)
-    options = RunOptions(
-        root=Path(args.root),
-        logs=Path(args.logs),
-        gates=tuple(args.gates),
-        base=args.base,
-        scope=args.scope,
-        only=args.only,
-        skip=args.skip,
-        full=args.full,
-        serial=args.serial,
-        jobs=args.jobs,
-        progress_interval=args.progress_interval,
-        cancel_grace=args.cancel_grace,
-        changed_paths=changed_paths,
-    )
-    cancel_state = CancelState()
-    for signum in (signal.SIGINT, signal.SIGTERM):
-        signal.signal(signum, cancel_state.request)
-    return options, cancel_state
-
-
 def main(argv: Optional[Sequence[str]] = None) -> int:
     try:
         options, cancel_state = parse_cli(argv)
     except SystemExit as error:
         code = error.code
         return int(code) if isinstance(code, int) else 2
-    except ValueError as error:
+    except (ValueError, argparse.ArgumentTypeError) as error:
         write_text(sys.stderr, f"ERROR: {error}\n")
         return 2
     policy = build_default_policy()
