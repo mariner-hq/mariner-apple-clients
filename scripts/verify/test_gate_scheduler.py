@@ -1697,6 +1697,7 @@ class SchedulerIntegrationTests(unittest.TestCase):
             for simulator_gate in ("ui-test", "ios-test"):
                 disjoint(kit_gate, simulator_gate)
         disjoint("ios-build", "ios-test")
+        disjoint("ios-test", "ui-test")
         disjoint("macos-build", "macos-test")
         disjoint("macos-test", "ios-test")
         disjoint("macos-test", "ui-test")

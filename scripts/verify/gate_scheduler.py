@@ -109,14 +109,15 @@ class GateSpec:
 # Kit scratch roots are separate, but kit_swiftpm serializes the fast SwiftPM
 # phases and both conflict with simulator gates ui-test and ios-test after
 # full two-lane runs showed host contention failures. Kit phases get earlier
-# parallel priority so they finish before ui-test starts.
+# parallel priority so they finish before ui-test starts. Keep the hosted
+# iOS tests off the UI lanes: another simulator boot can starve both suites.
 DEFAULT_GATE_SPECS: Tuple[GateSpec, ...] = (
     GateSpec(
         name="ui-test",
         priority=2,
         cpu=UI_CPU_PER_LANE * DEFAULT_UI_LANES,
         memory_mb=UI_MEMORY_MB_PER_LANE * DEFAULT_UI_LANES,
-        conflicts_with=("macos-test", "kit-test", "coverage"),
+        conflicts_with=("macos-test", "kit-test", "coverage", "ios-test"),
         cache_paths=(".build/DerivedDataUI",),
     ),
     GateSpec(
@@ -163,7 +164,7 @@ DEFAULT_GATE_SPECS: Tuple[GateSpec, ...] = (
         cpu=3,
         memory_mb=5120,
         locks=("ios-simulator-debug",),
-        conflicts_with=("macos-test", "kit-test", "coverage"),
+        conflicts_with=("macos-test", "kit-test", "coverage", "ui-test"),
         cache_paths=(".build/DerivedDataTests",),
     ),
     GateSpec(

@@ -1801,10 +1801,10 @@ struct HomeOfflineDownloadsHostedTests {
                 && fixture.store.itemEnrichment?.metadata(for: "local-film")?.displayTitle
                     == "Library Film"
         }
-        try await homeTestWaitUntil {
+        try await homeTestWaitUntil(label: "verified local poster rendered") {
             paths.count("/api/v1/items/local-film/images/poster") >= 1
+                && ((try? host.snapshot()).map(homeTestMagentaPixelCount) ?? 0) > 0
         }
-        try await host.settle(milliseconds: 160)
         let verifiedSnapshot = try host.snapshot()
         #expect(verifiedSnapshot.hasVisibleContent)
         #expect(homeTestMagentaPixelCount(verifiedSnapshot) > 0)

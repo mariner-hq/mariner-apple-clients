@@ -50,6 +50,8 @@ guards gate runs this suite alongside the other harness regression tests.
 Parallel scheduling prioritizes `kit-test` and `coverage` before simulator
 tests. They run one at a time and never overlap `ios-test` or `ui-test`:
 simulator load can cause time-sensitive transport checks to fail. The
+hosted iOS tests and UI journeys also run separately so the hosted test
+simulator does not compete with UI launches and accessibility audits. The
 scheduler budgets up to eight logical CPU shares and 75% of host memory.
 These estimates control admission, not OS resource limits. `--jobs=N`
 can further restrict concurrency. Serial mode preserves the selected order.
