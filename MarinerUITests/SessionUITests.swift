@@ -1955,10 +1955,12 @@ final class SessionUITests: XCTestCase {
         XCTAssertTrue(opening.isSelected)
         XCTAssertEqual(opening.value as? String, "Current chapter")
         let relay = app.buttons["Relay, 0:20"]
-        requireElement(relay)
         let docking = app.buttons["Docking, 0:40"]
+        // Opening can sit at the viewport edge with later rows still lazy.
         reveal(docking, in: app, maxSwipes: 16)
         requireElement(docking)
+        requireElement(relay)
+        XCTAssertTrue(relay.isHittable)
         capture("Playback Settings")
         relay.tap()
         XCTAssertTrue(waitUntilGone(app.navigationBars["Playback settings"], timeout: 5))
@@ -2661,7 +2663,7 @@ final class SessionUITests: XCTestCase {
         // Sign Out is the last control. Fling toward the footer, then use
         // ordinary swipes for any remaining distance on taller layouts.
         if !signOut.isHittable {
-            app.swipeUp(velocity: .fast)
+            app.swipeUp(velocity: XCUIGestureVelocity(rawValue: 6_500))
             reveal(signOut, in: app, maxSwipes: 9)
         }
         XCTAssertEqual(signOut.label, "Sign out")
