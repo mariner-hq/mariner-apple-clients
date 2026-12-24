@@ -181,6 +181,13 @@ class SelectionTests(unittest.TestCase):
 
 
 class JourneyOutputTests(unittest.TestCase):
+    def test_failed_duration_is_measurable_but_never_a_pass(self):
+        failed = passed_output("testExample").replace("passed", "failed")
+        self.assertEqual(ui_evidence.journey_duration("testExample", failed), 1.234)
+        self.assertIsNotNone(ui_fixture.validate_journey_output("testExample", 0, failed))
+        for output in ("", failed + failed, passed_output("testOther")):
+            self.assertIsNone(ui_evidence.journey_duration("testExample", output))
+
     def test_accepts_only_exact_single_passed_journey(self):
         output = passed_output("testExample")
         self.assertIsNone(
@@ -2765,6 +2772,8 @@ class LaneIsolationTests(unittest.TestCase):
                 },
             )
             self.assertTrue(any("testErrorRecovery" in item for item in evidence["failures"]))
+            self.assertEqual(evidence["timing"]["unattributed_seconds"], 0.1)
+            self.assertEqual(evidence["timing"]["process_overhead_seconds"], 0.266)
             verified = {
                 lane["journeys"][0]: lane["verified"]
                 for lane in evidence["fixture"]["lanes"]

@@ -4935,6 +4935,7 @@ def _run_body(cancel_event, stop_event, signal_received):
                 "total_seconds": round(total_seconds, 3),
                 "critical_path_seconds": round(critical_path_seconds, 3),
                 "process_overhead_seconds": round(process_overhead_seconds, 3),
+                "unattributed_seconds": round(unattributed_seconds, 3),
                 "xcresult_validation_seconds": round(xcresult_validation, 3),
                 "width": len(lanes),
                 "lane_elapsed_seconds": [
@@ -5228,7 +5229,9 @@ def _run_body(cancel_event, stop_event, signal_received):
                     output = result.output or ""
                     timed_out = bool(result.timed_out)
                     cancelled = bool(getattr(result, "cancelled", False))
-                    xctest_seconds = None
+                    xctest_seconds = ui_evidence.journey_duration(journey, output)
+                    if xctest_seconds is not None:
+                        lane["xctest_seconds"] += xctest_seconds
                     if cancelled:
                         status = "cancelled"
                         problem = (
@@ -5250,15 +5253,6 @@ def _run_body(cancel_event, stop_event, signal_received):
                             lane["failures"].append(f"{journey}: {problem}")
                         else:
                             status = "passed"
-                            duration = re.search(
-                                rf"Test Case '-\[MarinerUITests\.SessionUITests "
-                                rf"{re.escape(journey)}\]' passed "
-                                r"\((\d+(?:\.\d+)?) seconds\)\.",
-                                output,
-                            )
-                            if duration:
-                                xctest_seconds = float(duration.group(1))
-                                lane["xctest_seconds"] += xctest_seconds
                     bundle_present = bundle_path.is_dir()
                     if status == "passed" and not bundle_present:
                         status = "failed"
@@ -5695,14 +5689,13 @@ def _run_body(cancel_event, stop_event, signal_received):
     records_all = [
         record for lane in lanes for record in lane["records"]
     ]
+    # A timeout without an XCTest summary cannot be attributed to startup.
     process_overhead_seconds = sum(
-        float(record["elapsed_seconds"])
-        - (
-            float(record["xctest_seconds"])
-            if record["xctest_seconds"] is not None
-            else 0.0
-        )
-        for record in records_all
+        max(0.0, record["elapsed_seconds"] - record["xctest_seconds"])
+        for record in records_all if record["xctest_seconds"] is not None
+    )
+    unattributed_seconds = max(
+        0.0, invocations_seconds - xctest_seconds - process_overhead_seconds
     )
     if len(lanes) == 1:
         print(

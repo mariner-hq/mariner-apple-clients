@@ -368,6 +368,10 @@ library harness creates a fresh iPhone with private Keychain and defaults
 per lane, binds separate ephemeral ports on `127.0.0.1`, and verifies device
 deletion on exit. `MARINER_UI_LANES` defaults to two. The harness builds
 and enumerates once per job and checks each result bundle with `xcresulttool`.
+UI evidence counts completed XCTest durations for both passes and failures.
+`process_overhead_seconds` measures invocation time outside those cases.
+`unattributed_seconds` covers invocations without a usable duration, such as
+timeouts. These totals sum work across lanes, not elapsed wall time.
 Only this gate uses ad hoc simulator signing to exercise Keychain restore
 without a developer team or provisioning profile (ADR-000).
 No existing simulator is erased. Test-only viewer credentials and per-run

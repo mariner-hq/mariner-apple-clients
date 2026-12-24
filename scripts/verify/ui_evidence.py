@@ -69,6 +69,18 @@ def manifest_digest(manifest):
     return payload_digest(manifest)
 
 
+def journey_duration(journey, output):
+    """Measure one finished case independently of whether it passed."""
+    records = re.findall(
+        r"Test Case '-\[MarinerUITests\.SessionUITests (test\w+)\]' "
+        r"(?:passed|failed) \((\d+(?:\.\d+)?) seconds\)\.",
+        output,
+    )
+    if len(records) != 1 or records[0][0] != journey:
+        return None
+    return float(records[0][1])
+
+
 def validate_journey_output(journey, returncode, output):
     """Accept exactly one passed test record and no extra or skipped output."""
     if returncode != 0:
