@@ -632,11 +632,18 @@ final class MacHostedAXHost<Content: View> {
         return macHostedAXFrame(window)
     }
 
-    func frame(label: String, role: String? = nil) -> CGRect? {
+    func frame(label: String, role: String? = nil, identifier: String? = nil) -> CGRect? {
         guard let window = applicationWindow(),
-              let element = macHostedAXFind(window, label: label, role: role)
+              let element = macHostedAXFind(window, label: label, role: role, identifier: identifier)
         else { return nil }
         return macHostedAXFrame(element)
+    }
+
+    func value(label: String, identifier: String) -> String? {
+        guard let window = applicationWindow(),
+              let element = macHostedAXFind(window, label: label, identifier: identifier)
+        else { return nil }
+        return macHostedAXAttribute(element, kAXValueAttribute) as? String
     }
 
     func frame(containing text: String) -> CGRect? {

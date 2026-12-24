@@ -144,12 +144,10 @@ struct MacDetailJourneyTests {
         let client = MarinerClient(baseURL: try #require(URL(string: macDetailBaseURLString)))
         let cast = (1...9).map { CastSummary(id: "c\($0)", personId: "p\($0)", name: "Actor \($0)") }
         let crew = (1...7).map { CrewSummary(id: "j\($0)", personId: "p\($0)", name: "Crew \($0)", job: "Editor") }
-        for locale in [AppLocale.en, .ar] {
+        for locale in AppLocale.allCases {
             let detail = AppStrings.forLocale(locale).detail
-            let moreCast = "\(detail.showMore), \(detail.cast)"
-            let lessCast = "\(detail.showLess), \(detail.cast)"
-            let moreCrew = "\(detail.showMore), \(detail.crew)"
-            let lessCrew = "\(detail.showLess), \(detail.crew)"
+            let castHeader = "credits.cast.header"
+            let crewHeader = "credits.crew.header"
             let host = MacHostedAXHost(
                 root: CreditDisclosureFixture(cast: cast, crew: crew, client: client)
                     .environment(\.locale, locale.foundationLocale)
@@ -164,20 +162,55 @@ struct MacDetailJourneyTests {
                     return snapshot.contains("Actor 8") && snapshot.contains("Crew 6")
                         && snapshot.contains("Actor 9") == castExpanded
                         && snapshot.contains("Crew 7") == crewExpanded
-                        && snapshot.contains(castExpanded ? lessCast : moreCast)
-                        && snapshot.contains(crewExpanded ? lessCrew : moreCrew)
+                        && snapshot.contains("credits.cast.footer") == castExpanded
+                        && snapshot.contains("credits.crew.footer") == crewExpanded
+                        && host.value(label: castExpanded ? detail.showLess : detail.showMore,
+                                      identifier: castHeader) == detail.cast
+                        && host.value(label: crewExpanded ? detail.showLess : detail.showMore,
+                                      identifier: crewHeader) == detail.crew
                 }
             }
             try await verify(castExpanded: false, crewExpanded: false)
-            try #require(host.press(label: moreCast))
+            let frame = try #require(host.frame(label: detail.showMore, identifier: castHeader))
+            #expect(frame.height >= 44)
+            try #require(host.press(label: detail.showMore, identifier: castHeader))
             try await verify(castExpanded: true, crewExpanded: false)
-            try #require(host.press(label: moreCrew))
+            try #require(host.press(label: detail.showMore, identifier: crewHeader))
             try await verify(castExpanded: true, crewExpanded: true)
-            try #require(host.press(label: lessCast))
+            try #require(host.press(label: detail.showLess, identifier: "credits.cast.footer"))
+            try await verify(castExpanded: false, crewExpanded: true)
+            try #require(host.press(label: detail.showLess, identifier: crewHeader))
+            try await verify(castExpanded: false, crewExpanded: false)
+            try #require(host.press(label: detail.showMore, identifier: crewHeader))
             try await verify(castExpanded: false, crewExpanded: true)
             try #require(host.press(label: "Switch title"))
             try await verify(castExpanded: false, crewExpanded: false)
         }
+    }
+
+    @Test("Narrow credits at the billing limits have no disclosure and wrap within the available width")
+    func creditBoundaries() async throws {
+        let client = MarinerClient(baseURL: try #require(URL(string: macDetailBaseURLString)))
+        let cast = (1...8).map { CastSummary(id: "c\($0)", personId: "p\($0)", name: "Actor \($0)") }
+        let crew = (1...6).map {
+            CrewSummary(id: "j\($0)", personId: "p\($0)", name: "Crew \($0)", job: "Assistant sound editor")
+        }
+        let host = MacHostedAXHost(
+            root: MacLibraryCreditsSection(itemID: "one", cast: cast, crew: crew, client: client)
+                .modifier(MacEasyReadingModifier(enabled: true)),
+            size: CGSize(width: 210, height: 3000)
+        )
+        defer { host.tearDown() }
+        try await macHostedAXWait("last billed credits") {
+            let snapshot = host.accessibilitySnapshot()
+            return snapshot.contains("Crew 6") && snapshot.contains("Actor 8")
+        }
+        let snapshot = host.accessibilitySnapshot()
+        #expect(!snapshot.contains("credits.cast.header"))
+        #expect(!snapshot.contains("credits.crew.header"))
+        let role = try #require(host.frame(containing: "Assistant sound editor"))
+        #expect(role.width <= 210)
+        #expect(role.height > 44)
     }
 
     private struct CreditDisclosureFixture: View {

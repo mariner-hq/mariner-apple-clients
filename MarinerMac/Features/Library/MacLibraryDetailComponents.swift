@@ -503,7 +503,6 @@ struct MacLibraryCreditCard: View {
                 .stroke(MarinerPalette.outlineVariant.opacity(0.35), lineWidth: 1)
         )
         .accessibilityElement(children: .combine)
-        .accessibilityLabel([name, role?.trimmedNonEmpty].compactMap { $0 }.joined(separator: ", "))
     }
 }
 
@@ -605,9 +604,12 @@ struct MacLibraryCreditsSection: View {
     let crew: [CrewSummary]
     let client: MarinerClient
     @Environment(\.marinerLayout) private var layout
+    @ScaledMetric(relativeTo: .subheadline) private var cardWidth: CGFloat = 220
+    @State private var singleColumn = false
 
     private var columns: [GridItem] {
-        [GridItem(.adaptive(minimum: 220), spacing: layout.density.rowSpacing, alignment: .top)]
+        let size: GridItem.Size = singleColumn ? .flexible(minimum: 0) : .adaptive(minimum: cardWidth)
+        return [GridItem(size, spacing: layout.density.rowSpacing, alignment: .top)]
     }
 
     var body: some View {
@@ -615,6 +617,7 @@ struct MacLibraryCreditsSection: View {
             VStack(alignment: .leading, spacing: layout.density.detailSpacing) {
                 if !cast.isEmpty {
                     MacCreditDisclosure(
+                        identifier: "cast",
                         title: strings.detail.cast,
                         canExpand: CreditSectionPolicy.showsCastToggle(count: cast.count)
                     ) { expanded in
@@ -632,6 +635,7 @@ struct MacLibraryCreditsSection: View {
                 }
                 if !crew.isEmpty {
                     MacCreditDisclosure(
+                        identifier: "crew",
                         title: strings.detail.crew,
                         canExpand: CreditSectionPolicy.showsCrewToggle(count: crew.count)
                     ) { expanded in
@@ -649,32 +653,57 @@ struct MacLibraryCreditsSection: View {
                 }
             }
             .id(itemID)
+            .padding(.horizontal, singleColumn ? MarinerSpacing.xs : 0)
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+            .onGeometryChange(for: Bool.self) { [cardWidth] proxy in
+                proxy.size.width < cardWidth
+            } action: { narrow in
+                singleColumn = narrow
+            }
         }
     }
 }
 
 private struct MacCreditDisclosure<Content: View>: View {
     @MarinerStrings private var strings
+    let identifier: String
     let title: String
     let canExpand: Bool
     @ViewBuilder let content: (Bool) -> Content
     @State private var expanded = false
+    @FocusState private var headerFocused: Bool
+    @AccessibilityFocusState private var headerAccessibilityFocused: Bool
 
     var body: some View {
         MacLibraryDetailSection(title: title) {
             if canExpand {
-                let action = expanded ? strings.detail.showLess : strings.detail.showMore
-                Button {
-                    expanded.toggle()
-                } label: {
-                    Label(action, systemImage: expanded ? "chevron.up" : "chevron.down")
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .buttonStyle(.bordered)
-                .accessibilityLabel(Text(verbatim: "\(action), \(title)"))
+                disclosureButton(atEnd: false)
+                    .focused($headerFocused)
+                    .accessibilityFocused($headerAccessibilityFocused)
             }
-            content(expanded)
+            content(expanded && canExpand)
+            if canExpand && expanded {
+                disclosureButton(atEnd: true)
+            }
         }
+    }
+
+    private func disclosureButton(atEnd: Bool) -> some View {
+        let action = expanded ? strings.detail.showLess : strings.detail.showMore
+        return Button {
+            if atEnd {
+                headerFocused = true
+                headerAccessibilityFocused = true
+            }
+            expanded.toggle()
+        } label: {
+            Label(action, systemImage: expanded ? "chevron.up" : "chevron.down")
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .buttonStyle(MacLibrarySecondaryButtonStyle())
+        .accessibilityLabel(Text(verbatim: action))
+        .accessibilityValue(Text(verbatim: title))
+        .accessibilityIdentifier("credits.\(identifier).\(atEnd ? "footer" : "header")")
     }
 }
 
