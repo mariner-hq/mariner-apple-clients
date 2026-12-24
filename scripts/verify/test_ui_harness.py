@@ -55,6 +55,7 @@ def clean_environment(**values):
         "MARINER_UI_PARTITIONS_FILE",
         "MARINER_UI_TIMINGS_FILE",
         "MARINER_UI_EVIDENCE_ROOT",
+        "MARINER_UI_PREBOOT",
     ):
         env.pop(key, None)
     env.update(values)
@@ -2297,6 +2298,11 @@ class FakeUiRuntime:
         self.verify_error = None
         self.shutdown_error = None
         self.build_factory = None
+        self.enumerate_hook = None
+        self.preboot_factory = None
+        self.preboot_calls = []
+        self.reset_hook = None
+        self.delete_hook = None
         self.fail_deletes = False
         self.simctl_calls = []
         self.events = []
@@ -2348,6 +2354,8 @@ class FakeUiRuntime:
             self.build_calls.append(command)
         if command[:3] == ["xcrun", "simctl", "delete"]:
             self.delete_calls.append(command)
+            if self.delete_hook is not None:
+                self.delete_hook(command)
             if self.fail_deletes:
                 return subprocess.CompletedProcess(
                     command, 7, stderr="delete failed"
@@ -2357,11 +2365,15 @@ class FakeUiRuntime:
     def fake_enumerate(self, base_command, environment, **kwargs):
         self.enumerate_calls.append((list(base_command), dict(environment)))
         self.events.append("enumerate")
+        if self.enumerate_hook is not None:
+            self.enumerate_hook()
         return set(JOURNEYS)
 
     def fake_reset(self, udid, owned_udid=None, **kwargs):
         self.reset_calls.append((udid, owned_udid))
         self.events.append("reset")
+        if self.reset_hook is not None:
+            self.reset_hook(udid, owned_udid)
 
     def fake_xcresult_validation(self, bundle_path, expected_journeys, *,
                                  timeout=ui_evidence.DEFAULT_XCRESULT_TIMEOUT,
@@ -2377,6 +2389,21 @@ class FakeUiRuntime:
 
     def fake_bounded(self, command, **kwargs):
         command = list(command)
+        if command[:3] == ["xcrun", "simctl", "bootstatus"]:
+            context = {
+                "command": command,
+                "udid": command[3],
+                "env": dict(kwargs.get("env") or {}),
+                "label": kwargs["label"],
+                "timeout": kwargs["timeout"],
+                "cancel_event": kwargs.get("cancel_event"),
+                "process_registry": kwargs.get("process_registry"),
+            }
+            self.preboot_calls.append(context)
+            self.events.append("preboot:" + command[3])
+            if self.preboot_factory is not None:
+                return self.preboot_factory(context)
+            return ui_fixture.CommandResult(0, "Prebooted\n", False, 0.01, None)
         if "build-for-testing" in command:
             self.build_calls.append(command)
             self.events.append("build")
@@ -2385,6 +2412,8 @@ class FakeUiRuntime:
             return ui_fixture.CommandResult(0, "Build succeeded\n", False, 0.05, None)
         if command[:3] == ["xcrun", "simctl", "delete"]:
             self.delete_calls.append(command)
+            if self.delete_hook is not None:
+                self.delete_hook(command)
             if self.fail_deletes:
                 return ui_fixture.CommandResult(
                     7, "delete failed\n", False, 0.01, None
@@ -2781,6 +2810,442 @@ class LaneIsolationTests(unittest.TestCase):
             self.assertEqual(len(evidence["journeys"]), len(selected))
             self.assertTrue(all(record["status"] == "cancelled" for record in evidence["journeys"]))
             self.assertTrue(all(record["problem"] for record in evidence["journeys"]))
+
+
+class SecondaryPrebootTests(unittest.TestCase):
+    def test_preboot_disabled_by_default_and_skipped_without_lane_one(self):
+        selected = list(JOURNEYS[:2])
+        with tempfile.TemporaryDirectory() as temp:
+            env = temp_ui_environment(
+                temp,
+                MARINER_UI_LANES="2",
+                MARINER_UI_TESTS=",".join(selected),
+            )
+            runtime = FakeUiRuntime()
+            with patch.dict(
+                os.environ, env, clear=True
+            ), runtime, contextlib.redirect_stdout(io.StringIO()):
+                ui_fixture.run()
+            self.assertEqual(runtime.preboot_calls, [])
+            evidence = ui_evidence.load_evidence(
+                find_evidence_files(os.path.join(temp, "evidence"))[0]
+            )
+            timing = evidence["timing"]
+            self.assertIs(timing["preboot_enabled"], False)
+            self.assertEqual(timing["preboot_seconds"], 0.0)
+            preboot = timing["preboot"]
+            self.assertEqual(preboot["status"], "disabled")
+            self.assertIs(preboot["eligible"], False)
+            self.assertEqual(preboot["skip_reason"], "disabled")
+            self.assertEqual(preboot["duration_seconds"], 0.0)
+            self.assertIsNone(preboot["started_offset_seconds"])
+            self.assertIsNone(preboot["finished_offset_seconds"])
+            self.assertEqual(len(runtime.reset_calls), len(selected))
+            self.assertEqual(
+                sorted(call[-1] for call in runtime.delete_calls),
+                sorted(runtime.simulators),
+            )
+
+        with tempfile.TemporaryDirectory() as temp:
+            env = temp_ui_environment(
+                temp,
+                MARINER_UI_LANES="1",
+                MARINER_UI_TESTS=JOURNEYS[0],
+                MARINER_UI_PREBOOT="1",
+            )
+            runtime = FakeUiRuntime()
+            with patch.dict(
+                os.environ, env, clear=True
+            ), runtime, contextlib.redirect_stdout(io.StringIO()):
+                ui_fixture.run()
+            self.assertEqual(runtime.preboot_calls, [])
+            evidence = ui_evidence.load_evidence(
+                find_evidence_files(os.path.join(temp, "evidence"))[0]
+            )
+            self.assertIs(evidence["timing"]["preboot_enabled"], True)
+            preboot = evidence["timing"]["preboot"]
+            self.assertIs(preboot["eligible"], False)
+            self.assertEqual(preboot["status"], "skipped")
+            self.assertIn("no owned secondary lane", preboot["skip_reason"])
+            self.assertEqual(
+                runtime.reset_calls, [("OWNED-SIM-1", "OWNED-SIM-1")]
+            )
+
+    def test_preboot_runs_one_bounded_lane_one_worker_during_build_and_enumeration(self):
+        selected = list(JOURNEYS[:2])
+        started = threading.Event()
+        release = threading.Event()
+        finished = threading.Event()
+        order = []
+
+        def preboot_factory(context):
+            order.append("preboot-start")
+            started.set()
+            if not release.wait(timeout=2):
+                raise AssertionError("enumeration did not release preboot")
+            time.sleep(0.02)
+            order.append("preboot-end")
+            finished.set()
+            return ui_fixture.CommandResult(0, "booted\n", False, 0.02, None)
+
+        def build_factory(command, kwargs):
+            order.append("build-start")
+            if not started.wait(timeout=2):
+                raise AssertionError("preboot did not start during build")
+            time.sleep(0.03)
+            order.append("build-end")
+            return ui_fixture.CommandResult(
+                0, "Build succeeded\n", False, 0.03, None
+            )
+
+        def enumerate_hook():
+            order.append("enumeration-start")
+            release.set()
+            if not finished.wait(timeout=2):
+                raise AssertionError("preboot did not finish during enumeration")
+            order.append("enumeration-end")
+
+        with tempfile.TemporaryDirectory() as temp:
+            env = temp_ui_environment(
+                temp,
+                MARINER_UI_LANES="2",
+                MARINER_UI_TESTS=",".join(selected),
+                MARINER_UI_PREBOOT="1",
+                MARINER_UI_SIMCTL_TIMEOUT="7.5",
+            )
+            runtime = FakeUiRuntime()
+            runtime.preboot_factory = preboot_factory
+            runtime.build_factory = build_factory
+            runtime.enumerate_hook = enumerate_hook
+            runtime.reset_hook = lambda udid, owned: order.append(
+                f"reset:{udid}"
+            )
+            runtime.delete_hook = lambda command: order.append(
+                f"delete:{command[-1]}"
+            )
+            stream = io.StringIO()
+            with patch.dict(
+                os.environ, env, clear=True
+            ), runtime, contextlib.redirect_stdout(stream):
+                ui_fixture.run()
+
+            self.assertEqual(len(runtime.preboot_calls), 1)
+            call = runtime.preboot_calls[0]
+            self.assertEqual(
+                call["command"],
+                ["xcrun", "simctl", "bootstatus", "OWNED-SIM-2", "-b"],
+            )
+            self.assertEqual(call["udid"], "OWNED-SIM-2")
+            self.assertEqual(call["timeout"], 7.5)
+            self.assertEqual(call["label"], "Simulator preboot (lane 1)")
+            self.assertIsNotNone(call["cancel_event"])
+            self.assertIsNotNone(call["process_registry"])
+            self.assertEqual(call["env"].get("MARINER_UI_PREBOOT"), "1")
+            self.assertLess(
+                order.index("preboot-start"), order.index("build-end")
+            )
+            self.assertLess(
+                order.index("build-end"), order.index("enumeration-start")
+            )
+            self.assertLess(
+                order.index("preboot-end"), order.index("enumeration-end")
+            )
+            self.assertLess(
+                order.index("preboot-end"), order.index("reset:OWNED-SIM-2")
+            )
+            self.assertEqual(len(runtime.reset_calls), len(selected))
+            self.assertEqual(
+                sorted(udid for udid, _ in runtime.reset_calls),
+                sorted(runtime.simulators),
+            )
+            self.assertEqual(
+                sorted(call[-1] for call in runtime.delete_calls),
+                sorted(runtime.simulators),
+            )
+            self.assertTrue(all(fixture.closed for fixture in runtime.fixtures))
+
+            evidence = ui_evidence.load_evidence(
+                find_evidence_files(os.path.join(temp, "evidence"))[0]
+            )
+            manifest = ui_fixture.current_manifest(list(JOURNEYS))
+            with patch.object(
+                ui_evidence,
+                "validate_xcresult_bundle",
+                side_effect=fake_xcresult_validation,
+            ):
+                ui_evidence.validate_run_evidence(
+                    evidence,
+                    manifest,
+                    require_passed=True,
+                    require_complete=True,
+                    root=temp,
+                    require_files=True,
+                )
+            timing = evidence["timing"]
+            self.assertIs(timing["preboot_enabled"], True)
+            self.assertEqual(timing["preboot_seconds"], timing["preboot"]["duration_seconds"])
+            preboot = timing["preboot"]
+            self.assertEqual(preboot["status"], "completed")
+            self.assertIs(preboot["eligible"], True)
+            self.assertEqual(preboot["lane"], 1)
+            self.assertEqual(preboot["udid"], "OWNED-SIM-2")
+            self.assertEqual(preboot["returncode"], 0)
+            self.assertIs(preboot["timed_out"], False)
+            self.assertIs(preboot["cancelled"], False)
+            self.assertIsNone(preboot["error"])
+            self.assertEqual(preboot["output_tail"], "booted")
+            self.assertGreater(preboot["duration_seconds"], 0.0)
+            self.assertGreater(preboot["build_overlap_seconds"], 0.0)
+            self.assertGreater(preboot["enumeration_overlap_seconds"], 0.0)
+            self.assertGreaterEqual(
+                preboot["finished_offset_seconds"],
+                preboot["started_offset_seconds"],
+            )
+            self.assertIn(
+                "Prebooting owned secondary simulator (lane 1): OWNED-SIM-2",
+                stream.getvalue(),
+            )
+
+    def test_preboot_targets_only_lane_one_with_third_lane(self):
+        selected = list(JOURNEYS[:3])
+        with tempfile.TemporaryDirectory() as temp:
+            env = temp_ui_environment(
+                temp,
+                MARINER_UI_LANES="3",
+                MARINER_UI_TESTS=",".join(selected),
+                MARINER_UI_PREBOOT="1",
+            )
+            runtime = FakeUiRuntime()
+            with patch.dict(
+                os.environ, env, clear=True
+            ), runtime, contextlib.redirect_stdout(io.StringIO()):
+                ui_fixture.run()
+            self.assertEqual(len(runtime.simulators), 3)
+            self.assertEqual(len(runtime.preboot_calls), 1)
+            self.assertEqual(runtime.preboot_calls[0]["udid"], "OWNED-SIM-2")
+            self.assertEqual(
+                sorted(udid for udid, _ in runtime.reset_calls),
+                sorted(runtime.simulators),
+            )
+            self.assertEqual(
+                sorted(call[-1] for call in runtime.delete_calls),
+                sorted(runtime.simulators),
+            )
+            evidence = ui_evidence.load_evidence(
+                find_evidence_files(os.path.join(temp, "evidence"))[0]
+            )
+            preboot = evidence["timing"]["preboot"]
+            self.assertEqual(preboot["lane"], 1)
+            self.assertEqual(preboot["udid"], "OWNED-SIM-2")
+            self.assertEqual(preboot["status"], "completed")
+
+    def test_preboot_failure_and_timeout_are_diagnostic_with_reset_fallback(self):
+        selected = list(JOURNEYS[:2])
+        cases = [
+            (
+                "timeout",
+                ui_fixture.CommandResult(
+                    1,
+                    "bootstatus stalled\n",
+                    True,
+                    0.02,
+                    "Simulator preboot (lane 1) timed out after 60s",
+                ),
+                "timed_out",
+                True,
+                False,
+                "timed out",
+                "stalled",
+            ),
+            (
+                "nonzero",
+                ui_fixture.CommandResult(
+                    2, "bootstatus refused\n", False, 0.01, None
+                ),
+                "failed",
+                False,
+                False,
+                "exited with status 2",
+                "refused",
+            ),
+        ]
+        for label, result, status, timed_out, cancelled, error_text, tail in cases:
+            with self.subTest(label=label), tempfile.TemporaryDirectory() as temp:
+                env = temp_ui_environment(
+                    temp,
+                    MARINER_UI_LANES="2",
+                    MARINER_UI_TESTS=",".join(selected),
+                    MARINER_UI_PREBOOT="1",
+                )
+                runtime = FakeUiRuntime()
+                runtime.preboot_factory = lambda context, result=result: result
+                with patch.dict(
+                    os.environ, env, clear=True
+                ), runtime, contextlib.redirect_stdout(io.StringIO()):
+                    ui_fixture.run()
+                self.assertEqual(len(runtime.preboot_calls), 1)
+                self.assertEqual(len(runtime.reset_calls), len(selected))
+                self.assertEqual(
+                    sorted(udid for udid, _ in runtime.reset_calls),
+                    sorted(runtime.simulators),
+                )
+                self.assertEqual(
+                    sorted(call[-1] for call in runtime.delete_calls),
+                    sorted(runtime.simulators),
+                )
+                evidence = ui_evidence.load_evidence(
+                    find_evidence_files(os.path.join(temp, "evidence"))[0]
+                )
+                self.assertEqual(evidence["status"], "passed")
+                preboot = evidence["timing"]["preboot"]
+                self.assertEqual(preboot["status"], status)
+                self.assertIs(preboot["timed_out"], timed_out)
+                self.assertIs(preboot["cancelled"], cancelled)
+                self.assertEqual(preboot["returncode"], result.returncode)
+                self.assertIn(error_text, preboot["error"])
+                self.assertIn(tail, preboot["output_tail"])
+
+    def test_preboot_joins_on_build_cancellation_before_teardown(self):
+        selected = list(JOURNEYS[:2])
+        cancel = threading.Event()
+        order = []
+        runtime = FakeUiRuntime()
+
+        def preboot_factory(context):
+            order.append("preboot-start")
+            if not context["cancel_event"].wait(timeout=2):
+                raise AssertionError("cancel was not delivered to preboot")
+            time.sleep(0.03)
+            order.append("preboot-end")
+            return ui_fixture.CommandResult(
+                1,
+                "",
+                False,
+                0.03,
+                "Simulator preboot (lane 1) was cancelled",
+                cancelled=True,
+            )
+
+        def build_factory(command, kwargs):
+            order.append("build-cancel")
+            cancel.set()
+            return ui_fixture.CommandResult(
+                1,
+                "",
+                False,
+                0.01,
+                "UI test build was cancelled",
+                cancelled=True,
+            )
+
+        runtime.preboot_factory = preboot_factory
+        runtime.build_factory = build_factory
+        runtime.reset_hook = lambda udid, owned: order.append(f"reset:{udid}")
+        runtime.delete_hook = lambda command: order.append(
+            f"delete:{command[-1]}"
+        )
+        with tempfile.TemporaryDirectory() as temp:
+            env = temp_ui_environment(
+                temp,
+                MARINER_UI_LANES="2",
+                MARINER_UI_TESTS=",".join(selected),
+                MARINER_UI_PREBOOT="1",
+            )
+            with patch.dict(
+                os.environ, env, clear=True
+            ), runtime, contextlib.redirect_stdout(io.StringIO()):
+                with self.assertRaisesRegex(RuntimeError, "cancelled during build"):
+                    ui_fixture.run(cancel_event=cancel)
+            self.assertEqual(len(runtime.preboot_calls), 1)
+            self.assertIn("preboot-end", order)
+            self.assertNotIn("reset:OWNED-SIM-1", order)
+            self.assertNotIn("reset:OWNED-SIM-2", order)
+            self.assertLess(
+                order.index("preboot-end"), order.index("delete:OWNED-SIM-1")
+            )
+            self.assertLess(
+                order.index("preboot-end"), order.index("delete:OWNED-SIM-2")
+            )
+            self.assertEqual(
+                sorted(call[-1] for call in runtime.delete_calls),
+                sorted(runtime.simulators),
+            )
+            evidence = ui_evidence.load_evidence(
+                find_evidence_files(os.path.join(temp, "evidence"))[0]
+            )
+            self.assertEqual(evidence["status"], "cancelled")
+            self.assertFalse(evidence["complete"])
+            preboot = evidence["timing"]["preboot"]
+            self.assertEqual(preboot["status"], "cancelled")
+            self.assertIs(preboot["cancelled"], True)
+            self.assertIs(preboot["timed_out"], False)
+            self.assertIn("cancelled", preboot["error"])
+            self.assertTrue(
+                any("cancelled" in item for item in evidence["failures"])
+            )
+
+    def test_preboot_teardown_join_is_bounded_when_worker_ignores_cancel(self):
+        selected = list(JOURNEYS[:2])
+        cancel = threading.Event()
+        started = threading.Event()
+        release = threading.Event()
+        finished = threading.Event()
+        runtime = FakeUiRuntime()
+
+        def preboot_factory(context):
+            started.set()
+            release.wait(timeout=5)
+            finished.set()
+            return ui_fixture.CommandResult(0, "", False, 0.01, None)
+
+        def build_factory(command, kwargs):
+            if not started.wait(timeout=2):
+                raise AssertionError("preboot did not start before build cancel")
+            cancel.set()
+            return ui_fixture.CommandResult(
+                1,
+                "",
+                False,
+                0.01,
+                "UI test build was cancelled",
+                cancelled=True,
+            )
+
+        runtime.preboot_factory = preboot_factory
+        runtime.build_factory = build_factory
+        with tempfile.TemporaryDirectory() as temp:
+            env = temp_ui_environment(
+                temp,
+                MARINER_UI_LANES="2",
+                MARINER_UI_TESTS=",".join(selected),
+                MARINER_UI_PREBOOT="1",
+                MARINER_UI_CLEANUP_GRACE="0.8",
+            )
+            before = time.monotonic()
+            try:
+                with patch.dict(
+                    os.environ, env, clear=True
+                ), runtime, contextlib.redirect_stdout(io.StringIO()):
+                    with self.assertRaisesRegex(
+                        RuntimeError, "simulator preboot worker"
+                    ):
+                        ui_fixture.run(cancel_event=cancel)
+                elapsed = time.monotonic() - before
+                self.assertLess(elapsed, 3.0)
+                self.assertEqual(
+                    sorted(call[-1] for call in runtime.delete_calls),
+                    sorted(runtime.simulators),
+                )
+                evidence = ui_evidence.load_evidence(
+                    find_evidence_files(os.path.join(temp, "evidence"))[0]
+                )
+                self.assertEqual(evidence["status"], "cancelled")
+                preboot = evidence["timing"]["preboot"]
+                self.assertEqual(preboot["status"], "running")
+                self.assertIsNone(preboot["finished_offset_seconds"])
+            finally:
+                release.set()
+                self.assertTrue(finished.wait(timeout=2))
 
 
 class PartitionRunTests(unittest.TestCase):

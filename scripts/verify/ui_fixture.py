@@ -4252,6 +4252,188 @@ def _append_missing_journey_records(lanes, partition_id, run_evidence_dir,
             })
 
 
+PREBOOT_ENV = "MARINER_UI_PREBOOT"
+PREBOOT_LANE_INDEX = 1
+PREBOOT_OUTPUT_TAIL_CHARS = 512
+
+
+def preboot_requested(environment=None):
+    """Return whether the opt-in secondary-lane preboot is enabled."""
+    environment = os.environ if environment is None else environment
+    return str(environment.get(PREBOOT_ENV, "")).strip() == "1"
+
+
+class SecondaryLanePreboot:
+    """Opt-in bounded preboot for the owned lane 1 simulator.
+
+    One background worker boots lane 1 while build and enumeration run on
+    lane 0. Lane 1 joins it before its first reset; teardown cancels and joins
+    it before touching any owned resource.
+    """
+
+    def __init__(self, enabled, process_registry, timeout, terminate_grace,
+                 run_started):
+        self.enabled = bool(enabled)
+        self.process_registry = process_registry
+        self.timeout = float(timeout)
+        self.terminate_grace = float(terminate_grace)
+        self.run_started = run_started
+        self.cancel = threading.Event()
+        self.thread = self.lane = self.udid = None
+        self.started = self.finished = None
+        self.windows = {}
+        self.diag = {
+            "eligible": False,
+            "lane": None,
+            "udid": None,
+            "status": "pending" if self.enabled else "disabled",
+            "skip_reason": None if self.enabled else "disabled",
+            "returncode": None,
+            "timed_out": False,
+            "cancelled": False,
+            "error": None,
+            "output_tail": "",
+        }
+
+    def start(self, lanes):
+        if not self.enabled:
+            return
+        lane = next((
+            lane for lane in lanes
+            if lane.get("lane") == PREBOOT_LANE_INDEX and lane.get("udid")
+        ), None)
+        if lane is None:
+            self.diag.update(
+                status="skipped", skip_reason="no owned secondary lane"
+            )
+            return
+        self.lane, self.udid = lane["lane"], lane["udid"]
+        self.started = max(0.0, time.monotonic() - self.run_started)
+        self.diag.update(
+            eligible=True, lane=self.lane, udid=self.udid, status="running"
+        )
+        worker = threading.Thread(
+            target=self._worker, name="ui-secondary-preboot", daemon=True
+        )
+        try:
+            worker.start()
+        except BaseException as error:
+            self._finish(
+                "failed", str(error).strip() or error.__class__.__name__
+            )
+            return
+        self.thread = worker
+        print(
+            f"Prebooting owned secondary simulator "
+            f"(lane {self.lane}): {self.udid}",
+            flush=True,
+        )
+
+    def _finish(self, status, error=None, result=None, output_tail=""):
+        self.finished = max(0.0, time.monotonic() - self.run_started)
+        self.diag.update(
+            status=status,
+            error=error,
+            returncode=None if result is None else result.returncode,
+            timed_out=status == "timed_out",
+            cancelled=status == "cancelled",
+            output_tail=output_tail[-PREBOOT_OUTPUT_TAIL_CHARS:],
+        )
+
+    def _worker(self):
+        output = io.StringIO()
+        try:
+            result = run_bounded_command(
+                ["xcrun", "simctl", "bootstatus", self.udid, "-b"],
+                env=os.environ,
+                label=f"Simulator preboot (lane {self.lane})",
+                timeout=self.timeout,
+                progress_interval=max(self.timeout * 2.0, 3600.0),
+                terminate_grace=self.terminate_grace,
+                output_stream=output,
+                cancel_event=self.cancel,
+                process_registry=self.process_registry,
+            )
+            tail = (result.output or output.getvalue() or "").strip()
+            if result.cancelled or self.cancel.is_set():
+                status = "cancelled"
+                error = result.problem or "Simulator preboot was cancelled"
+            elif result.timed_out:
+                status = "timed_out"
+                error = result.problem or (
+                    f"Simulator preboot timed out after {self.timeout:g}s"
+                )
+            elif result.returncode:
+                status = "failed"
+                error = f"Simulator preboot exited with status {result.returncode}"
+                if tail:
+                    error += f": {tail}"
+            else:
+                status, error = "completed", None
+            self._finish(status, error, result, tail)
+        except BaseException as error:
+            self._finish(
+                "failed",
+                str(error).strip() or error.__class__.__name__,
+                output_tail=output.getvalue(),
+            )
+
+    def record_window(self, name, started, finished):
+        if self.enabled:
+            self.windows[name] = (
+                started - self.run_started,
+                finished - self.run_started,
+            )
+
+    def join_for_lane(self, lane):
+        if self.thread is None or lane.get("lane") != self.lane:
+            return True
+        self.thread.join(
+            timeout=max(0.05, self.timeout + self.terminate_grace + 5.0)
+        )
+        return not self.thread.is_alive()
+
+    def join_before_teardown(self, deadline):
+        if self.thread is None:
+            return True
+        self.cancel.set()
+        self.thread.join(timeout=max(0.0, deadline - time.monotonic()))
+        return not self.thread.is_alive()
+
+    def _overlap(self, name):
+        window = self.windows.get(name)
+        if window is None or self.started is None or self.finished is None:
+            return 0.0
+        seconds = min(self.finished, window[1]) - max(self.started, window[0])
+        return round(max(0.0, seconds), 3)
+
+    def timing_evidence(self):
+        diag = dict(self.diag)
+        if self.enabled and self.thread is None and diag["status"] == "pending":
+            diag.update(
+                status="skipped", skip_reason="not started before exit"
+            )
+        duration = 0.0
+        if self.started is not None and self.finished is not None:
+            duration = round(max(0.0, self.finished - self.started), 3)
+        diag.update(
+            duration_seconds=duration,
+            started_offset_seconds=(
+                None if self.started is None else round(self.started, 3)
+            ),
+            finished_offset_seconds=(
+                None if self.finished is None else round(self.finished, 3)
+            ),
+            build_overlap_seconds=self._overlap("build"),
+            enumeration_overlap_seconds=self._overlap("enumeration"),
+        )
+        return {
+            "preboot_enabled": self.enabled,
+            "preboot_seconds": duration,
+            "preboot": diag,
+        }
+
+
 def run(cancel_event=None):
     stop_event = cancel_event if cancel_event is not None else threading.Event()
     signal_received = []
@@ -4381,6 +4563,13 @@ def _run_body(cancel_event, stop_event, signal_received):
     enumeration_seconds = 0.0
     enumerated = set()
     full_union_verified = False
+    preboot = SecondaryLanePreboot(
+        preboot_requested(os.environ),
+        active_children,
+        simctl_timeout,
+        command_terminate_grace,
+        run_started,
+    )
 
     def register_owned_simulator(lane, udid):
         with owned_simulators_lock:
@@ -4671,6 +4860,7 @@ def _run_body(cancel_event, stop_event, signal_received):
                 "lane_xctest_seconds": [
                     round(lane["xctest_seconds"], 3) for lane in lanes
                 ],
+                **preboot.timing_evidence(),
             },
         }
 
@@ -4710,6 +4900,7 @@ def _run_body(cancel_event, stop_event, signal_received):
             create_simulator_for_lane(lane, phone, runtime)
             if stop_event.is_set():
                 raise RunCancelled("UI run cancelled during simulator create")
+        preboot.start(lanes)
         derived_data = os.getenv("MARINER_UI_DERIVED_DATA") or (
             ".build/DerivedDataUI" + ("-" + phone["identifier"] if model else "")
         )
@@ -4799,6 +4990,7 @@ def _run_body(cancel_event, stop_event, signal_received):
             process_registry=active_children,
         )
         build_seconds = time.monotonic() - build_started
+        preboot.record_window("build", build_started, build_started + build_seconds)
         if build_result.cancelled or stop_event.is_set():
             raise RunCancelled("UI run cancelled during build")
         if build_result.timed_out:
@@ -4819,6 +5011,9 @@ def _run_body(cancel_event, stop_event, signal_received):
             process_registry=active_children,
         )
         enumeration_seconds = time.monotonic() - enum_started
+        preboot.record_window(
+            "enumeration", enum_started, enum_started + enumeration_seconds
+        )
         if stop_event.is_set():
             raise RunCancelled("UI run cancelled during enumeration")
         expected_set = set(expected_journeys)
@@ -4857,6 +5052,11 @@ def _run_body(cancel_event, stop_event, signal_received):
             lane["started_offset"] = time.monotonic() - run_started
             server = lane["fixture"]
             try:
+                if not preboot.join_for_lane(lane):
+                    raise RuntimeError(
+                        "simulator preboot did not join before "
+                        f"lane {lane['lane']} reset"
+                    )
                 for order, journey in enumerate(lane["journeys"]):
                     if stop_event.is_set():
                         lane["cancelled"] = True
@@ -5153,6 +5353,8 @@ def _run_body(cancel_event, stop_event, signal_received):
         unresolved_simulators = []
         cleanup_errors = []
         pre_verify_stop_errors = []
+        if not preboot.join_before_teardown(phase1_deadline):
+            unresolved_children.append("simulator preboot worker")
         if core_error is not None and (
             isinstance(core_error, RunCancelled)
             or stop_event.is_set()
