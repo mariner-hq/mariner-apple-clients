@@ -5,10 +5,12 @@ import Observation
 /// downloads and local-only Continue Watching entries. It fetches only the
 /// item IDs visible demand asks for, projects the response to compact card
 /// metadata, bounds retained and stale entries and concurrent requests, dedupes
-/// in-flight work with shared cancellation, expires negative suppression with
-/// one-shot timers, and fences every publication by session namespace,
-/// generation and invalidation. A current-session 401 fails closed, clears all
-/// cached successes and notifies the session owner through one callback.
+/// in-flight work with shared cancellation, backs off bounded transient
+/// failures without global revision churn, expires negative retry suppression
+/// with one-shot timers while keeping denied or mismatched IDs fail closed, and
+/// fences every publication by session namespace, generation and invalidation.
+/// A current-session 401 fails closed, clears all cached successes and notifies
+/// the session owner through one callback.
 @MainActor
 @Observable
 public final class LocalItemEnrichmentStore {
@@ -17,31 +19,47 @@ public final class LocalItemEnrichmentStore {
         var maxStaleItems: Int
         var negativeTTL: Duration
         var staleTTL: Duration
+        var maxTransientAttempts: Int
+        var transientRetryBaseDelay: Duration
+        var transientRetryMaxDelay: Duration
 
         init(
             maxRetainedItems: Int = 128,
             maxStaleItems: Int = 32,
             negativeTTL: Duration = .seconds(30),
-            staleTTL: Duration = .seconds(60)
+            staleTTL: Duration = .seconds(60),
+            maxTransientAttempts: Int = 3,
+            transientRetryBaseDelay: Duration = .seconds(1),
+            transientRetryMaxDelay: Duration = .seconds(8)
         ) {
             self.maxRetainedItems = max(1, maxRetainedItems)
             self.maxStaleItems = max(1, maxStaleItems)
             self.negativeTTL = max(.zero, negativeTTL)
             self.staleTTL = max(.zero, staleTTL)
+            self.maxTransientAttempts = max(1, maxTransientAttempts)
+            self.transientRetryBaseDelay = max(.zero, transientRetryBaseDelay)
+            self.transientRetryMaxDelay = max(
+                self.transientRetryBaseDelay,
+                transientRetryMaxDelay
+            )
         }
 
         static let standard = Policy()
     }
 
-    /// Maximum network requests in flight at once.
+    /// Maximum network requests in flight at once. Canceled transports remain
+    /// counted until their transport task exits, so noncooperative handlers
+    /// cannot widen the window.
     static let maxConcurrentFetches = 3
 
     /// Observable positive metadata, keyed by the exact requested ID.
     private(set) var items: [String: LocalItemMetadata] = [:]
-    /// Observable negative suppression, cleared by refresh or expiry.
+    /// Observable denial suppression, kept fail closed across refresh, retry
+    /// expiry, stale/seed summaries and positive cache eviction until an exact
+    /// verified success. Bounded by the retention policy.
     private(set) var unavailableIDs: Set<String> = []
     /// Advances whenever visible demand should re-evaluate: explicit refresh,
-    /// recovery, negative/stale expiry or access/metadata invalidation.
+    /// recovery, retry expiry or access/metadata invalidation.
     public private(set) var demandRevision: UInt64 = 0
     /// Terminal for a session-owned store, like `DownloadsStore`.
     public private(set) var isInvalidated = false
@@ -63,9 +81,11 @@ public final class LocalItemEnrichmentStore {
     @ObservationIgnored private var generation: UInt64 = 0
     @ObservationIgnored private let policy: Policy
     @ObservationIgnored private let sleep: @Sendable (Duration) async throws -> Void
+    @ObservationIgnored private var fallbackSuppressedAll = false
     @ObservationIgnored private var staleIDs: Set<String> = []
     @ObservationIgnored private var accessOrder: [String] = []
     @ObservationIgnored private var negativeOrder: [String] = []
+    @ObservationIgnored private var retryBlockedIDs: Set<String> = []
     @ObservationIgnored private var jobs: [String: EnrichmentJob] = [:]
     @ObservationIgnored private var queue: [EnrichmentJob] = []
     @ObservationIgnored private var running: [UUID: Task<Void, Never>] = [:]
@@ -101,8 +121,11 @@ public final class LocalItemEnrichmentStore {
         let id: String
         let client: MarinerClient
         var waiters: [UUID: EnrichmentWaiter] = [:]
+        var attempts = 0
         var task: Task<Void, Never>?
         var token: UUID?
+        var retryTask: Task<Void, Never>?
+        var retryToken: UUID?
         var isCancelled = false
 
         init(id: String, client: MarinerClient) {
@@ -138,9 +161,10 @@ public final class LocalItemEnrichmentStore {
     // MARK: - Reads
 
     /// Exact-ID display lookup used by local cards, Downloads rows and
-    /// preparation surfaces. A verified cached success wins; active negative
-    /// suppression fails closed even when a feed fallback exists; otherwise the
-    /// current-session feed fallback may render while demand verifies it.
+    /// preparation surfaces. A verified cached success wins; active denial
+    /// suppression or a store-wide fallback invalidation fails closed even when
+    /// a feed fallback or summary seed exists; otherwise the current-session
+    /// feed fallback may render while demand verifies it.
     public func metadata(
         for itemID: String,
         fallback: LocalItemMetadata? = nil
@@ -151,7 +175,9 @@ public final class LocalItemEnrichmentStore {
             touch(itemID)
             return item
         }
-        guard let fallback, fallback.id == itemID else { return nil }
+        guard !fallbackSuppressedAll, let fallback, fallback.id == itemID else {
+            return nil
+        }
         return fallback
     }
 
@@ -160,12 +186,15 @@ public final class LocalItemEnrichmentStore {
     /// Requests exact-ID metadata for one visible card, row or preparation
     /// surface. Cached fresh entries return immediately; in-flight requests are
     /// shared; bounded concurrency applies across every caller of this store.
+    /// Transient failures retry with bounded backoff while this visible demand
+    /// remains active; cancellation stops the retry and resumes promptly.
     @discardableResult
     public func demand(itemID: String, client: MarinerClient) async -> LocalItemMetadata? {
-        guard !itemID.isEmpty, isUsable, !Task.isCancelled else { return nil }
-        bindIfNeeded(to: client)
-        guard namespace == client.cacheNamespace, isUsable else { return nil }
-        if unavailableIDs.contains(itemID) { return nil }
+        guard !itemID.isEmpty, isUsable, !Task.isCancelled,
+              bindIfNeeded(to: client)
+        else { return nil }
+        guard isUsable else { return nil }
+        if retryBlockedIDs.contains(itemID) { return nil }
         if let cached = items[itemID], cached.id == itemID,
            !staleIDs.contains(itemID) {
             touch(itemID)
@@ -199,80 +228,83 @@ public final class LocalItemEnrichmentStore {
         }
     }
 
-    /// Seeds compact metadata from an exact item response already loaded in the
+    /// Seeds compact metadata from an item response already loaded in the
     /// current session (item detail or download options) to avoid a redundant
-    /// exact-ID request.
+    /// exact-ID request. Seeded summaries are never authoritative: they cannot
+    /// clear denial suppression or a store-wide fallback invalidation, and are
+    /// ignored while either is active.
     public func seed(_ item: MediaItem, client: MarinerClient) {
         seed(LocalItemMetadata(item: item), client: client)
     }
 
     public func seed(_ metadata: LocalItemMetadata, client: MarinerClient) {
-        guard !metadata.id.isEmpty, isUsable else { return }
-        bindIfNeeded(to: client)
-        guard namespace == client.cacheNamespace, isUsable else { return }
+        guard !metadata.id.isEmpty, isUsable, bindIfNeeded(to: client),
+              isUsable
+        else { return }
+        guard !unavailableIDs.contains(metadata.id),
+              !fallbackSuppressedAll
+        else { return }
         store(metadata)
     }
 
     /// Rearms visible demand after explicit refresh, foreground, reconnect or
-    /// Home/Downloads recovery: active negative entries clear, cached positives
-    /// become bounded stale entries and visible demand tasks re-evaluate. No
+    /// Home/Downloads recovery: cached positives become bounded stale entries,
+    /// denial suppression stays fail closed, retry waits clear so visible
+    /// demand may verify again, and one revision bump re-evaluates tasks. No
     /// network request starts here; hidden demand stays idle.
     public func refresh(client: MarinerClient) {
-        guard isUsable else { return }
-        bindIfNeeded(to: client)
-        guard namespace == client.cacheNamespace, isUsable else { return }
-        clearNegatives()
+        guard isUsable, bindIfNeeded(to: client), isUsable else { return }
+        clearRetryBlocks()
         markAllItemsStale()
         demandRevision &+= 1
     }
 
-    /// Clears all cached successes, negative entries and in-flight work after
-    /// an access or localized-metadata change (profile restriction, PIN
-    /// unlock, language change, metadata invalidation). Visible demand rearms.
+    /// Clears cached successes, stale state, retry waits and in-flight work
+    /// after an access or localized-metadata change (profile restriction, PIN
+    /// unlock, language change, metadata invalidation). Denial suppression
+    /// stays fail closed while visible demand re-verifies. Visible demand
+    /// rearms through the incremented revision.
     public func invalidateCache(for client: MarinerClient) {
-        guard isUsable else { return }
-        bindIfNeeded(to: client)
-        guard namespace == client.cacheNamespace, isUsable else { return }
-        resetCacheState()
+        guard isUsable, bindIfNeeded(to: client), isUsable else { return }
+        resetCacheState(clearSuppression: false)
     }
 
     public func invalidate() {
         guard !isInvalidated else { return }
         isInvalidated = true
-        resetCacheState()
+        resetCacheState(clearSuppression: true)
         namespace = nil
     }
 
     // MARK: - Scheduler
 
-    private func bindIfNeeded(to client: MarinerClient) {
-        guard namespace != client.cacheNamespace else { return }
-        resetCacheState()
+    private func bindIfNeeded(to client: MarinerClient) -> Bool {
+        if let namespace {
+            return namespace == client.cacheNamespace
+        }
         namespace = client.cacheNamespace
+        return true
     }
 
-    private func resetCacheState() {
+    private func resetCacheState(clearSuppression: Bool) {
         generation &+= 1
         demandRevision &+= 1
         cancelJobsAndTimers()
         items.removeAll()
-        unavailableIDs.removeAll()
         staleIDs.removeAll()
         accessOrder.removeAll()
-        negativeOrder.removeAll()
+        retryBlockedIDs.removeAll()
+        if clearSuppression {
+            unavailableIDs.removeAll()
+            negativeOrder.removeAll()
+            fallbackSuppressedAll = false
+        }
     }
 
     private func rejectSession() {
         guard !isSessionRejected else { return }
         isSessionRejected = true
-        generation &+= 1
-        demandRevision &+= 1
-        cancelJobsAndTimers()
-        items.removeAll()
-        unavailableIDs.removeAll()
-        staleIDs.removeAll()
-        accessOrder.removeAll()
-        negativeOrder.removeAll()
+        resetCacheState(clearSuppression: true)
         if let namespace {
             onUnauthorized?(namespace)
         }
@@ -284,12 +316,17 @@ public final class LocalItemEnrichmentStore {
         queue.removeAll()
         for job in activeJobs {
             job.isCancelled = true
+            job.retryTask?.cancel()
+            job.retryTask = nil
+            job.retryToken = nil
             let waiters = Array(job.waiters.values)
             job.waiters.removeAll()
-            job.task?.cancel()
             for waiter in waiters { waiter.resume(nil) }
+            // A noncooperative transport may keep running after the job is
+            // canceled. Leave its `running` token until `finish` observes the
+            // transport exit so the actual concurrency window stays bounded.
+            job.task = nil
         }
-        for task in running.values { task.cancel() }
         cancelAllTimers()
     }
 
@@ -306,7 +343,9 @@ public final class LocalItemEnrichmentStore {
         let itemID = job.id
         let generation = self.generation
         let namespace = self.namespace
+        job.attempts += 1
         job.token = token
+        job.retryToken = nil
         let task = Task { @MainActor [weak self] in
             let outcome = await Self.fetch(itemID: itemID, client: client)
             self?.finish(
@@ -331,48 +370,135 @@ public final class LocalItemEnrichmentStore {
         running.removeValue(forKey: token)
         job.task = nil
         job.token = nil
-        if jobs[job.id] === job {
-            jobs[job.id] = nil
-        }
+        let jobWasCurrent = jobs[job.id] === job
         let current = !job.isCancelled
+            && jobWasCurrent
             && !isInvalidated
             && !isSessionRejected
             && self.generation == generation
             && self.namespace == namespace
-        var resolution = current ? items[job.id] : nil
-        if current {
-            switch outcome {
-            case let .success(metadata):
-                if metadata.id == job.id {
-                    store(metadata)
-                    resolution = metadata
-                } else {
-                    markUnavailable(job.id)
-                    resolution = nil
-                }
-            case .unavailable, .invalidIdentity:
-                markUnavailable(job.id)
-                resolution = nil
-            case .unauthorized:
-                resolution = nil
-            case .transient:
-                break
-            case .cancelled:
-                resolution = nil
-            }
-        }
-        if current, case .unauthorized = outcome {
-            let waiters = Array(job.waiters.values)
-            job.waiters.removeAll()
-            for waiter in waiters { waiter.resume(nil) }
-            rejectSession()
+        guard current else {
+            if jobWasCurrent { jobs[job.id] = nil }
+            resolve(job, with: nil)
             pump()
             return
         }
+
+        switch outcome {
+        case let .success(metadata):
+            jobs[job.id] = nil
+            if metadata.id == job.id {
+                clearSuppression(job.id)
+                store(metadata)
+                resolve(job, with: metadata)
+            } else {
+                markUnavailable(job.id)
+                resolve(job, with: nil)
+            }
+            pump()
+        case .unavailable, .invalidIdentity:
+            jobs[job.id] = nil
+            markUnavailable(job.id)
+            resolve(job, with: nil)
+            pump()
+        case .unauthorized:
+            jobs[job.id] = nil
+            resolve(job, with: nil)
+            rejectSession()
+            pump()
+        case .transient:
+            if job.waiters.isEmpty {
+                jobs[job.id] = nil
+                pump()
+                return
+            }
+            if job.attempts < policy.maxTransientAttempts {
+                scheduleRetry(
+                    job,
+                    generation: generation,
+                    namespace: namespace,
+                    attempt: job.attempts
+                )
+                pump()
+            } else {
+                jobs[job.id] = nil
+                resolve(job, with: nil)
+                pump()
+            }
+        case .cancelled:
+            jobs[job.id] = nil
+            resolve(job, with: nil)
+            pump()
+        }
+    }
+
+    private func resolve(_ job: EnrichmentJob, with value: LocalItemMetadata?) {
         let waiters = Array(job.waiters.values)
         job.waiters.removeAll()
-        for waiter in waiters { waiter.resume(resolution) }
-        pump()
+        for waiter in waiters { waiter.resume(value) }
+    }
+
+    private func transientRetryDelay(afterAttempt attempt: Int) -> Duration {
+        let exponent = min(max(attempt - 1, 0), 8)
+        let multiplier = Int64(1 << exponent)
+        let components = policy.transientRetryBaseDelay.components
+        let seconds = components.seconds * multiplier
+        let attoseconds = components.attoseconds * multiplier
+        let scaled = Duration(
+            secondsComponent: seconds,
+            attosecondsComponent: attoseconds
+        )
+        return min(scaled, policy.transientRetryMaxDelay)
+    }
+
+    private func scheduleRetry(
+        _ job: EnrichmentJob,
+        generation: UInt64,
+        namespace: UUID?,
+        attempt: Int
+    ) {
+        job.retryTask?.cancel()
+        let retryToken = UUID()
+        job.retryToken = retryToken
+        let delay = transientRetryDelay(afterAttempt: attempt)
+        let sleep = self.sleep
+        job.retryTask = Task { @MainActor [weak self, weak job] in
+            do {
+                try await sleep(delay)
+            } catch {
+                return
+            }
+            guard let self, let job else { return }
+            self.retryReady(
+                job,
+                retryToken: retryToken,
+                generation: generation,
+                namespace: namespace
+            )
+        }
+    }
+
+    private func retryReady(
+        _ job: EnrichmentJob,
+        retryToken: UUID,
+        generation: UInt64,
+        namespace: UUID?
+    ) {
+        guard jobs[job.id] === job,
+              !job.isCancelled,
+              job.retryToken == retryToken,
+              !job.waiters.isEmpty,
+              isUsable,
+              self.generation == generation,
+              self.namespace == namespace
+        else { return }
+        job.retryTask = nil
+        job.retryToken = nil
+        if running.count < Self.maxConcurrentFetches {
+            start(job)
+        } else {
+            queue.append(job)
+        }
     }
 
     private func pump() {
@@ -392,16 +518,17 @@ public final class LocalItemEnrichmentStore {
         else { return }
         job.isCancelled = true
         jobs[job.id] = nil
-        if let task = job.task {
-            if let token = job.token {
-                running.removeValue(forKey: token)
-                job.token = nil
-            }
+        job.retryTask?.cancel()
+        job.retryTask = nil
+        job.retryToken = nil
+        if job.task != nil {
             job.task = nil
-            task.cancel()
-            pump()
+            // Keep the transport token in `running` until `finish` runs. A
+            // noncooperative handler can outlive cancellation, so its slot is
+            // not reused until the transport actually exits.
         } else {
             queue.removeAll { $0 === job }
+            pump()
         }
     }
 
@@ -434,11 +561,10 @@ public final class LocalItemEnrichmentStore {
         }
     }
 
-    // MARK: - Bounded positive, stale and negative state
+    // MARK: - Bounded positive, stale and suppression state
 
     private func store(_ metadata: LocalItemMetadata) {
         items[metadata.id] = metadata
-        clearNegative(metadata.id)
         clearStale(metadata.id)
         touch(metadata.id)
         while items.count > policy.maxRetainedItems, let oldest = accessOrder.first {
@@ -518,29 +644,30 @@ public final class LocalItemEnrichmentStore {
             negativeOrder.append(itemID)
         }
         unavailableIDs.insert(itemID)
-        boundNegativeState()
+        retryBlockedIDs.insert(itemID)
+        if unavailableIDs.count > policy.maxRetainedItems {
+            // Bounded generation invalidation: do not grow an unbounded deny
+            // list or silently forget an old denial. Invalidate the bounded
+            // cache and require verified exact success for all fallbacks and
+            // seeds for the rest of this store's life.
+            resetCacheState(clearSuppression: true)
+            fallbackSuppressedAll = true
+            return
+        }
         scheduleNegativeExpiry(itemID)
     }
 
-    private func clearNegatives() {
-        for task in negativeExpiryTasks.values { task.cancel() }
-        negativeExpiryTasks.removeAll()
-        unavailableIDs.removeAll()
-        negativeOrder.removeAll()
-    }
-
-    private func clearNegative(_ itemID: String) {
+    private func clearSuppression(_ itemID: String) {
         guard unavailableIDs.remove(itemID) != nil else { return }
         negativeOrder.removeAll { $0 == itemID }
+        retryBlockedIDs.remove(itemID)
         negativeExpiryTasks.removeValue(forKey: itemID)?.cancel()
     }
 
-    private func boundNegativeState() {
-        while unavailableIDs.count > policy.maxRetainedItems, let oldest = negativeOrder.first {
-            negativeOrder.removeFirst()
-            unavailableIDs.remove(oldest)
-            negativeExpiryTasks.removeValue(forKey: oldest)?.cancel()
-        }
+    private func clearRetryBlocks() {
+        for task in negativeExpiryTasks.values { task.cancel() }
+        negativeExpiryTasks.removeAll()
+        retryBlockedIDs.removeAll()
     }
 
     private func scheduleNegativeExpiry(_ itemID: String) {
@@ -563,9 +690,8 @@ public final class LocalItemEnrichmentStore {
     private func expireNegative(_ itemID: String, generation: UInt64, namespace: UUID?) {
         guard isUsable, self.generation == generation,
               self.namespace == namespace,
-              unavailableIDs.remove(itemID) != nil
+              retryBlockedIDs.remove(itemID) != nil
         else { return }
-        negativeOrder.removeAll { $0 == itemID }
         negativeExpiryTasks.removeValue(forKey: itemID)
         demandRevision &+= 1
     }

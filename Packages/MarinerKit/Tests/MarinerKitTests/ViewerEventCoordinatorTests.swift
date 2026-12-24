@@ -234,6 +234,81 @@ struct ViewerEventCoordinatorTests {
         await harness.stop()
     }
 
+    @Test("scan and library events invalidate stale Home index and local enrichment before refresh")
+    func scanEventsInvalidateDerivedMetadata() async throws {
+        let harness = ViewerCoordinatorHarness()
+        defer { harness.cleanup() }
+        harness.itemEnrichment.seed(
+            LocalItemMetadata(id: "m1", title: "Cached"),
+            client: harness.client
+        )
+        await harness.loadAll()
+        #expect(harness.home.localItemMetadata(for: "base")?.displayTitle == "Film")
+        let initialRevision = harness.itemEnrichment.demandRevision
+        await harness.start()
+
+        let scanBarrier = ResponseBarrier()
+        harness.setHandler { request in
+            if request.url?.path == "/api/v1/home" {
+                return scanBarrier.hold(.init(json: ViewerCoordinatorHarness.feed("fresh")))
+            }
+            return ViewerCoordinatorHarness.route(request)
+        }
+        harness.source.send(.server("scan.completed"))
+        await scanBarrier.waitForRequest()
+        await drainMainActor()
+        #expect(harness.home.localItemMetadata(for: "base") == nil)
+        #expect(harness.itemEnrichment.cachedItemCount == 0)
+        #expect(harness.itemEnrichment.demandRevision > initialRevision)
+        scanBarrier.release()
+        await drainMainActor()
+        await harness.coordinator?.waitForPendingRefreshes()
+        #expect(harness.home.localItemMetadata(for: "fresh")?.displayTitle == "Film")
+
+        harness.itemEnrichment.seed(
+            LocalItemMetadata(id: "m2", title: "Cached Again"),
+            client: harness.client
+        )
+        let libraryBarrier = ResponseBarrier()
+        harness.setHandler { request in
+            if request.url?.path == "/api/v1/home" {
+                return libraryBarrier.hold(.init(json: ViewerCoordinatorHarness.feed("rescanned")))
+            }
+            return ViewerCoordinatorHarness.route(request)
+        }
+        harness.source.send(.server("library.scanned"))
+        await libraryBarrier.waitForRequest()
+        await drainMainActor()
+        #expect(harness.home.localItemMetadata(for: "fresh") == nil)
+        #expect(harness.itemEnrichment.cachedItemCount == 0)
+        libraryBarrier.release()
+        await drainMainActor()
+        await harness.coordinator?.waitForPendingRefreshes()
+        #expect(harness.home.localItemMetadata(for: "rescanned")?.displayTitle == "Film")
+
+        harness.itemEnrichment.seed(
+            LocalItemMetadata(id: "m3", title: "Cached Metadata"),
+            client: harness.client
+        )
+        let metadataBarrier = ResponseBarrier()
+        harness.setHandler { request in
+            if request.url?.path == "/api/v1/home" {
+                return metadataBarrier.hold(.init(json: ViewerCoordinatorHarness.feed("metadata")))
+            }
+            return ViewerCoordinatorHarness.route(request)
+        }
+        harness.source.send(.server("item.metadata_updated"))
+        await metadataBarrier.waitForRequest()
+        await drainMainActor()
+        #expect(harness.home.localItemMetadata(for: "rescanned") == nil)
+        #expect(harness.itemEnrichment.cachedItemCount == 0)
+        metadataBarrier.release()
+        await drainMainActor()
+        await harness.coordinator?.waitForPendingRefreshes()
+        #expect(harness.home.localItemMetadata(for: "metadata")?.displayTitle == "Film")
+        await harness.stop()
+    }
+
     @Test("lifecycle resume keeps shell-owned party refresh but in-run reconnect refreshes party")
     func lifecycleResumePartyOwnership() async {
         let harness = ViewerCoordinatorHarness()

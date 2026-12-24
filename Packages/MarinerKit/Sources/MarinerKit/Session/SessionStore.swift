@@ -260,7 +260,13 @@ public final class SessionStore {
                 user: user,
                 client: current.client
             )
+            let accessChanged = current.user.profile.id != user.profile.id
+                || current.user.profile.kind != user.profile.kind
+                || current.user.profile.maxContentRating != user.profile.maxContentRating
             state = .signedIn(refreshed)
+            if accessChanged {
+                invalidateDerivedMetadata(for: current.client)
+            }
             do {
                 try save(refreshed)
                 markPersisted(refreshed)
@@ -394,7 +400,7 @@ public final class SessionStore {
             || active.user.profile.maxContentRating != profile.maxContentRating
         state = .signedIn(updated)
         if accessChanged {
-            itemEnrichment?.invalidateCache(for: active.client)
+            invalidateDerivedMetadata(for: active.client)
         }
         do {
             try save(updated)
@@ -405,6 +411,19 @@ public final class SessionStore {
             MarinerLog.session.error("Updating the persisted profile failed")
         }
         return true
+    }
+
+    private func invalidateDerivedMetadata(for client: MarinerClient) {
+        itemEnrichment?.invalidateCache(for: client)
+        let scope = client.cacheNamespace.uuidString
+        NotificationCenter.default.post(
+            name: .homeLocalItemMetadataDidInvalidate,
+            object: scope
+        )
+        NotificationCenter.default.post(
+            name: .homeFeedDidChange,
+            object: scope
+        )
     }
 
     public func clearNotice() {

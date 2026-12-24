@@ -297,8 +297,8 @@ struct LocalItemEnrichmentStoreTests {
         #expect(log.requests.count == 2)
     }
 
-    @Test("cancelling the last waiter frees its slot and pumps queued visible demand")
-    func cancellationFreesSlotForQueuedDemand() async throws {
+    @Test("canceling the last waiter keeps its transport counted until it exits")
+    func cancellationKeepsTransportCountedUntilExit() async throws {
         let gate = EnrichmentGate()
         let log = RequestLog()
         let stub = StubSession { request in
@@ -322,10 +322,16 @@ struct LocalItemEnrichmentStoreTests {
 
         tasks[0].cancel()
         _ = await tasks[0].value
+        try await Task.sleep(for: .milliseconds(80))
+        #expect(await gate.startedIDs.count == 3)
+        #expect(store.queuedRequestCount == 1)
+        #expect(store.activeRequestCount == LocalItemEnrichmentStore.maxConcurrentFetches)
+
+        await gate.release("m-1")
         try await enrichmentWaitUntil { await gate.startedIDs.contains("m-queued") }
         #expect(log.requests.count == 4)
         #expect(store.queuedRequestCount == 0)
-        #expect(store.activeRequestCount == LocalItemEnrichmentStore.maxConcurrentFetches)
+        #expect(await gate.maxActiveCount <= LocalItemEnrichmentStore.maxConcurrentFetches)
 
         await gate.releaseAll()
         for task in tasks.dropFirst() { _ = await task.value }
@@ -337,13 +343,20 @@ struct LocalItemEnrichmentStoreTests {
         #expect(store.cachedItemCount == 3)
     }
 
-    @Test("denied and deleted responses suppress feed fallback, expire, and rearm visible demand")
+    @Test("denied responses keep fallback suppressed across expiry until exact success")
     func negativeCacheExpiryAndFallbackSuppression() async throws {
         for status in [400, 403, 404, 422] {
-            let stub = StubSession { _ in
-                MockURLProtocol.Stub(
-                    status: status,
-                    json: #"{"code":"not_found","message":"missing"}"#
+            let log = RequestLog()
+            let stub = StubSession { request in
+                log.append(request)
+                if log.requests.count == 1 {
+                    return MockURLProtocol.Stub(
+                        status: status,
+                        json: #"{"code":"not_found","message":"missing"}"#
+                    )
+                }
+                return MockURLProtocol.Stub(
+                    json: enrichmentItemJSON(id: "m-gone", title: "Restored")
                 )
             }
             defer { stub.invalidate() }
@@ -359,40 +372,17 @@ struct LocalItemEnrichmentStoreTests {
             #expect(store.unavailableIDs.contains("m-gone"))
             let revision = store.demandRevision
             try await enrichmentWaitUntil {
-                store.unavailableIDs.isEmpty && store.demandRevision > revision
+                store.demandRevision > revision
             }
-            #expect(store.metadata(for: "m-gone", fallback: fallback) == fallback)
-        }
+            #expect(store.unavailableIDs.contains("m-gone"))
+            #expect(store.metadata(for: "m-gone", fallback: fallback) == nil)
 
-        let log = RequestLog()
-        let stub = StubSession { request in
-            log.append(request)
-            if log.requests.count == 1 {
-                return MockURLProtocol.Stub(
-                    status: 404,
-                    json: #"{"code":"not_found","message":"missing"}"#
-                )
-            }
-            return MockURLProtocol.Stub(json: enrichmentItemJSON(id: "m-restored", title: "Restored"))
+            let restored = await store.demand(itemID: "m-gone", client: client)
+            #expect(log.requests.count == 2)
+            #expect(restored?.displayTitle == "Restored")
+            #expect(store.metadata(for: "m-gone", fallback: fallback)?.displayTitle == "Restored")
+            #expect(!store.unavailableIDs.contains("m-gone"))
         }
-        defer { stub.invalidate() }
-        let client = enrichmentClient(stub)
-        let store = LocalItemEnrichmentStore(
-            namespace: nil,
-            policy: .init(negativeTTL: .milliseconds(40))
-        )
-        defer { store.invalidate() }
-        let fallback = LocalItemMetadata(id: "m-restored", title: "Fallback")
-        await store.demand(itemID: "m-restored", client: client)
-        #expect(store.metadata(for: "m-restored", fallback: fallback) == nil)
-        let expiryRevision = store.demandRevision
-        try await enrichmentWaitUntil {
-            store.unavailableIDs.isEmpty && store.demandRevision > expiryRevision
-        }
-        #expect(store.metadata(for: "m-restored", fallback: fallback) == fallback)
-        await store.demand(itemID: "m-restored", client: client)
-        #expect(log.requests.count == 2)
-        #expect(store.metadata(for: "m-restored", fallback: fallback)?.displayTitle == "Restored")
     }
 
     @Test("mismatched identity and malformed responses never fabricate metadata")
@@ -424,10 +414,14 @@ struct LocalItemEnrichmentStoreTests {
         }
         defer { stub.invalidate() }
         let client = enrichmentClient(stub)
-        let store = LocalItemEnrichmentStore()
+        let store = LocalItemEnrichmentStore(
+            namespace: nil,
+            policy: .init(maxTransientAttempts: 1)
+        )
         defer { store.invalidate() }
         let fallback = LocalItemMetadata(id: "m-retry", title: "Fallback")
         await store.demand(itemID: "m-retry", client: client)
+        #expect(log.requests.count == 1)
         #expect(store.cachedItemCount == 0)
         #expect(!store.unavailableIDs.contains("m-retry"))
         #expect(store.metadata(for: "m-retry", fallback: fallback) == fallback)
@@ -452,7 +446,10 @@ struct LocalItemEnrichmentStoreTests {
         }
         defer { stub.invalidate() }
         let client = enrichmentClient(stub)
-        let store = LocalItemEnrichmentStore()
+        let store = LocalItemEnrichmentStore(
+            namespace: nil,
+            policy: .init(maxTransientAttempts: 1)
+        )
         defer { store.invalidate() }
         await store.demand(itemID: "m-1", client: client)
         #expect(store.metadata(for: "m-1")?.displayTitle == "Original")

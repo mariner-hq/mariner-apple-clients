@@ -7,6 +7,8 @@ public extension Notification.Name {
     /// Posted after mutations that can change Home rows (favorites, resume position).
     static let homeFeedDidChange = Notification.Name("mariner.homeFeedDidChange")
     static let homeResumePreferenceDidChange = Notification.Name("mariner.homeResumePreferenceDidChange")
+    /// Posted when account access changes invalidate derived Home metadata.
+    static let homeLocalItemMetadataDidInvalidate = Notification.Name("mariner.homeLocalItemMetadataDidInvalidate")
 }
 
 /// A presentation hint from existing registry reads and confirmed edits.
@@ -43,12 +45,32 @@ public final class HomeStore {
     public private(set) var state: State = .idle
     public private(set) var feedRevision: UInt64 = 0
     @ObservationIgnored private var localItemIndex: [String: LocalItemMetadata] = [:]
+    @ObservationIgnored private var localItemGeneration: UInt64 = 0
+    @ObservationIgnored private var loadedNamespace: UUID?
+    @ObservationIgnored private var metadataObserver: NSObjectProtocol?
     private var resumePreference: HomeResumePreference?
 
     /// O(1) exact-ID metadata from the current loaded video feed revision.
     public func localItemMetadata(for itemID: String) -> LocalItemMetadata? {
         guard case .loaded = state, !itemID.isEmpty else { return nil }
         return localItemIndex[itemID].flatMap { $0.id == itemID ? $0 : nil }
+    }
+
+    /// Clears the derived feed metadata index so stale fallback summaries are
+    /// unavailable until a fresh feed revision loads. The loaded feed rows stay
+    /// intact for retry/error presentation.
+    public func invalidateLocalItemMetadata() {
+        localItemGeneration &+= 1
+        localItemIndex.removeAll()
+    }
+
+    private func invalidateLocalItemMetadata(for scope: String?) {
+        if let scope {
+            guard let loadedNamespace,
+                  scope == loadedNamespace.uuidString
+            else { return }
+        }
+        invalidateLocalItemMetadata()
     }
 
     public func applyResumePreference(_ preference: HomeResumePreference, client: MarinerClient) {
@@ -71,7 +93,24 @@ public final class HomeStore {
     public var authExpired: Bool { loadState.authExpired }
     private var loadState = StoreLoadState()
 
-    public init() {}
+    public init() {
+        metadataObserver = NotificationCenter.default.addObserver(
+            forName: .homeLocalItemMetadataDidInvalidate,
+            object: nil,
+            queue: .main
+        ) { [weak self] notification in
+            let scope = notification.object as? String
+            MainActor.assumeIsolated {
+                self?.invalidateLocalItemMetadata(for: scope)
+            }
+        }
+    }
+
+    isolated deinit {
+        if let metadataObserver {
+            NotificationCenter.default.removeObserver(metadataObserver)
+        }
+    }
 
     public func load(client: MarinerClient, metadataRevision revision: UInt64) async {
         guard !Task.isCancelled else { return }
@@ -84,6 +123,9 @@ public final class HomeStore {
         if !force, case .loaded = state { return }
         if !force, loadState.isLoading { return }
         guard let id = loadState.startRequest() else { return }
+        let indexGeneration = localItemGeneration
+        let namespace = client.cacheNamespace
+        loadedNamespace = namespace
         var keepsLoadedFeed = false
         switch state {
         case .idle, .failed: state = .loading
@@ -94,7 +136,11 @@ public final class HomeStore {
         let outcome = await StoreOperation.cancellable { try await client.home() }
         guard loadState.finishRequest(id) else { return }
         if let feed = outcome?.applyPrimary(to: &loadState) {
-            localItemIndex = feed.localItemMetadataIndex()
+            if localItemGeneration == indexGeneration {
+                localItemIndex = feed.localItemMetadataIndex()
+            } else {
+                localItemIndex.removeAll()
+            }
             state = .loaded(feed)
             feedRevision &+= 1
             refreshError = nil

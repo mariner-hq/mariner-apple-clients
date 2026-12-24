@@ -262,9 +262,12 @@ public final class ViewerEventCoordinator {
             break
         case let .server(name):
             if name == "scan.completed" || name == "library.scanned" {
+                home.invalidateLocalItemMetadata()
+                itemEnrichment?.invalidateCache(for: client)
                 requestHomeRefresh()
             }
             if name == "item.metadata_updated" {
+                home.invalidateLocalItemMetadata()
                 itemEnrichment?.invalidateCache(for: client)
                 requestHomeRefresh()
             }
