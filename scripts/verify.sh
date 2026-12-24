@@ -20,7 +20,8 @@
 #   --base=<ref>          diff against <ref> instead of HEAD
 #   --only=a,b            run only the named gates
 #   --skip=a,b            skip the named gates
-#   --serial              accepted for compatibility (gates run sequentially)
+#   --serial              sequential fallback: gates run one at a time in selection order
+#   --jobs=N              cap simultaneous gates in the parallel scheduler
 #   --list                print the gates that would run, then exit
 #
 # Gate names: guards, kit-test, coverage, ios-build, ios-test, ui-test, release-build, macos-build, macos-test, project-drift
@@ -33,6 +34,8 @@ SCOPE=""
 BASE="HEAD"
 ONLY=""
 SKIP=""
+SERIAL=0
+JOBS=""
 LIST=0
 
 while [ $# -gt 0 ]; do
@@ -43,7 +46,8 @@ while [ $# -gt 0 ]; do
     --base=*) BASE="${1#--base=}" ;;
     --only=*) ONLY="${1#--only=}" ;;
     --skip=*) SKIP="${1#--skip=}" ;;
-    --serial|--jobs=*) ;;
+    --serial) SERIAL=1 ;;
+    --jobs=*) JOBS="${1#--jobs=}" ;;
     --list) LIST=1 ;;
     *) echo "ERROR: unknown argument: $1" >&2; exit 2 ;;
   esac
@@ -107,11 +111,22 @@ if [ "$SCOPE" = "docs" ]; then
   HAS_KIT=0; HAS_APP=0; HAS_MAC=0; HAS_PROJECT=0
 fi
 
-# --all and --scope=all are release gates: never let a local journey selector
-# silently narrow the UI gate. Explicit --only/--skip flags remain explicit.
-if [ "$FULL" = "1" ]; then
-  if [ "${MARINER_UI_ONLY_TEST+x}" = "x" ] || [ "${MARINER_UI_TESTS+x}" = "x" ]; then
-    echo "ERROR: full verification cannot be narrowed by MARINER_UI_ONLY_TEST or MARINER_UI_TESTS" >&2
+# --all and --scope=all are release gates, and CI fails closed too: never let a
+# local journey, partition or partition-report selector silently narrow the UI
+# gate. Internal CI UI partitions use the dedicated standalone ui-test.sh.
+full_fail_closed="$FULL"
+case "${MARINER_UI_REQUIRE_ALL:-}" in
+  1) full_fail_closed=1 ;;
+esac
+case "${CI:-}" in
+  1|[Tt][Rr][Uu][Ee]|[Yy][Ee][Ss]) full_fail_closed=1 ;;
+esac
+case "${GITHUB_ACTIONS:-}" in
+  1|[Tt][Rr][Uu][Ee]|[Yy][Ee][Ss]) full_fail_closed=1 ;;
+esac
+if [ "$full_fail_closed" = "1" ]; then
+  if [ "${MARINER_UI_ONLY_TEST+x}" = "x" ] || [ "${MARINER_UI_TESTS+x}" = "x" ] || [ "${MARINER_UI_PARTITION+x}" = "x" ] || [ "${MARINER_UI_PARTITION_REPORT+x}" = "x" ]; then
+    echo "ERROR: full verification cannot be narrowed by MARINER_UI_ONLY_TEST, MARINER_UI_TESTS, MARINER_UI_PARTITION or MARINER_UI_PARTITION_REPORT" >&2
     exit 2
   fi
   export MARINER_UI_REQUIRE_ALL=1
@@ -178,21 +193,26 @@ if [ "$LIST" = "1" ]; then
   exit 0
 fi
 
-fail=0
-for gate in "${gates[@]}"; do
-  log="$LOGS/$gate.log"
-  if bash "scripts/verify/$gate.sh" >"$log" 2>&1; then
-    echo "PASS  $gate"
-  else
-    echo "FAIL  $gate (log: $log)" >&2
-    cat "$log" >&2
-    fail=1
-  fi
-done
+require_file "scripts/verify/gate_scheduler.py"
 
-echo ""
-if [ "$fail" -ne 0 ]; then
-  echo "Verification failed." >&2
-  exit 1
+scheduler_args=(
+  --root "$ROOT"
+  --logs "$LOGS"
+  --base "$BASE"
+  --scope "${SCOPE:-auto}"
+  --only "$ONLY"
+  --skip "$SKIP"
+)
+if [ "$FULL" = "1" ]; then
+  scheduler_args+=(--full)
 fi
-echo "OK -- all selected gates passed."
+if [ "$SERIAL" = "1" ]; then
+  scheduler_args+=(--serial)
+fi
+if [ -n "$JOBS" ]; then
+  scheduler_args+=(--jobs "$JOBS")
+fi
+
+MARINER_VERIFY_CHANGED="$CHANGED" \
+  python3 -B "$ROOT/scripts/verify/gate_scheduler.py" \
+  "${scheduler_args[@]}" -- "${gates[@]}"
