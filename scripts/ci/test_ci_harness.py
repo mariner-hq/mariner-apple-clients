@@ -112,7 +112,10 @@ def ui_script(partitions, enumerated):
         + "\n".join(cases)
         + "\n  *) echo 'unknown partition' >&2; exit 2 ;;\n"
         "esac\n"
+        "partitions_file=\"${MARINER_UI_PARTITIONS_FILE:?}\"\n"
+        "test -f \"$partitions_file\"\n"
         "mkdir -p .build/DerivedDataUI/Logs/Test/Fake.xcresult\n"
+        "printf '%s\\n' \"$partitions_file\" > .build/ui-partitions-file-env\n"
         "printf 'bundle\\n' > .build/DerivedDataUI/Logs/Test/Fake.xcresult/Info.plist\n"
         "report=\"${MARINER_UI_PARTITION_REPORT:?}\"\n"
         "tmp=\"${report}.tmp\"\n"
@@ -260,6 +263,13 @@ class ManifestTests(FixtureMixin, unittest.TestCase):
         resolved, ordered = verify_manifest.resolve_lanes(manifest)
         self.assertEqual(sorted(resolved), sorted(ordered))
         self.assertEqual(len(ordered), len(set(ordered)))
+        self.assertEqual(
+            manifest["ui"]["partitions_file_env"],
+            verify_manifest.UI_PARTITIONS_FILE_ENV,
+        )
+        self.assertEqual(
+            manifest["ui"]["manifest"], "scripts/ci/ui_partitions.json"
+        )
         gates = sorted(
             {lane["gate"] for lane in resolved.values() if lane["gate"]}
         )
@@ -356,6 +366,10 @@ class ManifestTests(FixtureMixin, unittest.TestCase):
         bad_env = copy.deepcopy(base)
         bad_env["ui"]["partition_env"] = "MARINER_UI_TESTS"
         expect_load_error("env", bad_env)
+
+        bad_partitions_env = copy.deepcopy(base)
+        bad_partitions_env["ui"]["partitions_file_env"] = "MARINER_UI_TESTS"
+        expect_load_error("partitions-env", bad_partitions_env)
 
         bad_order = copy.deepcopy(base)
         bad_order["lane_order"] = bad_order["lane_order"][:-1]
@@ -456,6 +470,11 @@ class ManifestTests(FixtureMixin, unittest.TestCase):
         for broken in (
             workflow.replace("if: always()", "if: false"),
             workflow + "\n# MARINER_UI_TESTS=testAlpha\n",
+            workflow
+            + "\n# MARINER_UI_PARTITIONS_FILE=scripts/ci/ui_partitions.json\n",
+            workflow.replace(
+                "  lane:\n    name: ${{ matrix.id }}\n", "  lane:\n"
+            ),
             workflow.replace("contents: read", "contents: write"),
         ):
             path = self.temp / ("workflow-" + sha256_bytes(broken.encode()) + ".yml")
@@ -468,6 +487,22 @@ class ManifestTests(FixtureMixin, unittest.TestCase):
                     "scripts/ci/verify_manifest.json",
                     str(path),
                 )
+
+    def test_json_parser_rejects_nonfinite_numbers(self):
+        for text in (
+            '{"x": NaN}',
+            '{"x": Infinity}',
+            '{"x": -Infinity}',
+            '{"x": 1e999}',
+        ):
+            with self.subTest(text=text), self.assertRaises(
+                verify_manifest.ManifestError
+            ):
+                verify_manifest.parse_json_strict(text, "fixture")
+        self.assertEqual(
+            verify_manifest.parse_json_strict('{"x": 1.5}', "fixture"),
+            {"x": 1.5},
+        )
 
     def test_plan_requires_matching_revision_run_and_attempt(self):
         env = fixture_env(self.root, self.head)
@@ -564,6 +599,11 @@ class RunLaneTests(FixtureMixin, unittest.TestCase):
         report = json.loads(report_path.read_text(encoding="utf-8"))
         self.assertEqual(report["partition"], "ui-02")
         self.assertTrue(report["full_union_verified"])
+        pinned_file = self.root / ".build/ui-partitions-file-env"
+        self.assertEqual(
+            pinned_file.read_text(encoding="utf-8").strip(),
+            str(self.root.resolve() / "scripts/ci/ui_partitions.json"),
+        )
 
         write_executable(
             self.root / "scripts/verify/ui-test.sh",
@@ -627,6 +667,7 @@ class RunLaneTests(FixtureMixin, unittest.TestCase):
             {"MARINER_UI_REQUIRE_ALL": "1"},
             {"MARINER_UI_PARTITION": "ui-01"},
             {"MARINER_UI_PARTITION_REPORT": "/tmp/x"},
+            {"MARINER_UI_PARTITIONS_FILE": "scripts/ci/ui_partitions.json"},
         ):
             env = fixture_env(self.root, self.head, extra=extra)
             env["LANE_ID"] = "guards"
@@ -652,13 +693,44 @@ class RunLaneTests(FixtureMixin, unittest.TestCase):
             run_lane.run_lane("scripts/ci/verify_manifest.json")
         self.assertFalse(marker.exists())
 
-        for key in ("MARINER_UI_PARTITION", "MARINER_UI_PARTITION_REPORT"):
+        for key in (
+            "MARINER_UI_PARTITION",
+            "MARINER_UI_PARTITION_REPORT",
+            "MARINER_UI_PARTITIONS_FILE",
+        ):
             env = fixture_env(self.root, self.head, extra={key: "preset"})
             env["LANE_ID"] = "ui-01"
             with patch.dict(os.environ, env, clear=True), chdir(
                 self.root
             ), self.assertRaises(verify_manifest.ManifestError):
                 run_lane.run_lane("scripts/ci/verify_manifest.json")
+
+    def test_nonfinite_duration_and_json_writing_rejected(self):
+        class FakeElapsed:
+            def __init__(self, value):
+                self.value = value
+
+            def __sub__(self, other):
+                return self
+
+            def total_seconds(self):
+                return self.value
+
+        for value in (float("nan"), float("inf"), float("-inf")):
+            target = self.root / "nonfinite.json"
+            with self.assertRaises(ValueError):
+                run_lane.atomic_write_json(
+                    target, {"duration_seconds": value}
+                )
+            self.assertFalse(target.exists())
+            with self.assertRaises(RuntimeError):
+                run_lane.elapsed_seconds(0, FakeElapsed(value))
+        for value in (-1.0, -0.001):
+            with self.assertRaises(RuntimeError):
+                run_lane.elapsed_seconds(0, FakeElapsed(value))
+        self.assertEqual(
+            run_lane.elapsed_seconds(0, FakeElapsed(1.25)), 1.25
+        )
 
 
 class AggregateMixin(FixtureMixin):
@@ -804,6 +876,231 @@ class AggregateTests(AggregateMixin, unittest.TestCase):
             f"OK - {len(ordered)} isolated CI lanes passed", output.getvalue()
         )
         self.assertEqual(output.getvalue().count("PASS  "), len(ordered))
+
+    def test_nested_verify_logs_evidence_is_retained_and_ignored(self):
+        manifest, context, needs, download, _resolved, _ordered = (
+            self.build_evidence_tree()
+        )
+        nested = (
+            download
+            / "verify-evidence-4242-3-ui-01"
+            / "verify-logs"
+            / "ui-evidence"
+            / "4242"
+            / "evidence.json"
+        )
+        nested.parent.mkdir(parents=True)
+        nested_payload = {
+            "schema": 1,
+            "kind": "mariner-ui-evidence",
+            "run_id": "4242",
+            "status": "passed",
+            "note": "nested UI harness log evidence",
+        }
+        nested.write_text(
+            json.dumps(nested_payload, sort_keys=True) + "\n",
+            encoding="utf-8",
+        )
+        guard_nested = (
+            download
+            / "verify-evidence-4242-3-guards"
+            / "verify-logs"
+            / "ui-evidence"
+            / "4242"
+            / "evidence.json"
+        )
+        guard_nested.parent.mkdir(parents=True)
+        guard_nested.write_bytes(nested.read_bytes())
+        self.assertEqual(
+            self.errors_for(manifest, context, needs, download), []
+        )
+        env = fixture_env(self.root, self.head)
+        env["NEEDS_JSON"] = json.dumps(needs)
+        output = io.StringIO()
+        with patch.dict(os.environ, env, clear=True), chdir(self.root), contextlib.redirect_stdout(output):
+            result = aggregate_evidence.run_aggregate(
+                "scripts/ci/verify_manifest.json", ".build/ci-download"
+            )
+        self.assertEqual(result, 0)
+        self.assertTrue(nested.is_file())
+        self.assertEqual(
+            json.loads(nested.read_text(encoding="utf-8")), nested_payload
+        )
+        self.assertTrue(guard_nested.is_file())
+
+    def test_duplicate_ci_evidence_rejected(self):
+        manifest, context, needs, download, _resolved, _ordered = (
+            self.build_evidence_tree()
+        )
+        duplicate = (
+            download
+            / "verify-evidence-4242-3-guards"
+            / "ci-evidence"
+            / "guards"
+            / "nested"
+            / "evidence.json"
+        )
+        duplicate.parent.mkdir(parents=True)
+        duplicate.write_text(
+            self.evidence_path(download, "guards").read_text(encoding="utf-8"),
+            encoding="utf-8",
+        )
+        errors = self.errors_for(manifest, context, needs, download)
+        self.assertTrue(
+            any("duplicate CI evidence files" in e for e in errors), errors
+        )
+        self.assertTrue(
+            any("duplicate or unexpected CI evidence path" in e for e in errors),
+            errors,
+        )
+
+        manifest, context, needs, download, _resolved, _ordered = (
+            self.build_evidence_tree()
+        )
+        sibling = (
+            download
+            / "verify-evidence-4242-3-guards"
+            / "ci-evidence"
+            / "other"
+            / "evidence.json"
+        )
+        sibling.parent.mkdir(parents=True)
+        sibling.write_text(
+            self.evidence_path(download, "guards").read_text(encoding="utf-8"),
+            encoding="utf-8",
+        )
+        errors = self.errors_for(manifest, context, needs, download)
+        self.assertTrue(
+            any("duplicate or unexpected CI evidence path" in e for e in errors),
+            errors,
+        )
+
+    def test_reported_lane_ids_are_verified_and_duplicates_rejected(self):
+        manifest, context, needs, download, _resolved, _ordered = (
+            self.build_evidence_tree()
+        )
+        self.mutate_evidence(
+            download, "kit-test", lambda e: e.update(lane_id="guards")
+        )
+        errors = self.errors_for(manifest, context, needs, download)
+        self.assertTrue(
+            any("kit-test: evidence lane_id mismatch" in e for e in errors),
+            errors,
+        )
+        self.assertTrue(
+            any("duplicate reported lane_id guards" in e for e in errors),
+            errors,
+        )
+
+        manifest, context, needs, download, _resolved, _ordered = (
+            self.build_evidence_tree()
+        )
+        self.mutate_evidence(
+            download, "guards", lambda e: e.update(lane_id=None)
+        )
+        errors = self.errors_for(manifest, context, needs, download)
+        self.assertTrue(
+            any("guards: evidence lane_id mismatch" in e for e in errors),
+            errors,
+        )
+
+    def test_nonfinite_json_and_duration_rejected(self):
+        manifest, context, needs, download, resolved, _ordered = (
+            self.build_evidence_tree()
+        )
+        path = self.evidence_path(download, "guards")
+        text = path.read_text(encoding="utf-8").replace(
+            '"duration_seconds": 5.0',
+            '"duration_seconds": NaN',
+            1,
+        )
+        path.write_text(text, encoding="utf-8")
+        errors = self.errors_for(manifest, context, needs, download)
+        self.assertTrue(any("invalid JSON constant" in e for e in errors), errors)
+        self.assertTrue(any("NaN" in e for e in errors), errors)
+
+        for token in ("Infinity", "-Infinity", "1e999"):
+            manifest, context, needs, download, _resolved, _ordered = (
+                self.build_evidence_tree()
+            )
+            path = self.evidence_path(download, "guards")
+            text = path.read_text(encoding="utf-8").replace(
+                '"duration_seconds": 5.0',
+                f'"duration_seconds": {token}',
+                1,
+            )
+            path.write_text(text, encoding="utf-8")
+            errors = self.errors_for(manifest, context, needs, download)
+            self.assertTrue(errors, token)
+
+        manifest, context, needs, download, resolved, _ordered = (
+            self.build_evidence_tree()
+        )
+        path = self.evidence_path(download, "guards")
+        evidence = verify_manifest.load_json_strict(path, "fixture")
+        artifact = download / "verify-evidence-4242-3-guards"
+        lane = resolved["guards"]
+        live = verify_manifest.discover_ui_journeys(self.root)
+        for value in (float("nan"), float("inf"), float("-inf")):
+            mutated = dict(evidence)
+            mutated["duration_seconds"] = value
+            lane_errors = aggregate_evidence._validate_evidence(
+                mutated, artifact, lane, manifest, context, live
+            )
+            self.assertTrue(
+                any("invalid duration_seconds" in e for e in lane_errors),
+                lane_errors,
+            )
+
+    def test_missing_evidence_rerun_all_jobs_guidance_and_same_attempt(self):
+        manifest, context, needs, download, _resolved, _ordered = (
+            self.build_evidence_tree()
+        )
+        shutil.rmtree(download / "verify-evidence-4242-3-guards")
+        errors = self.errors_for(manifest, context, needs, download)
+        self.assertTrue(
+            any("Re-run all jobs" in e and "same-attempt" in e for e in errors),
+            errors,
+        )
+        env = fixture_env(self.root, self.head)
+        env["NEEDS_JSON"] = json.dumps(needs)
+        stderr = io.StringIO()
+        with patch.dict(os.environ, env, clear=True), chdir(self.root), contextlib.redirect_stderr(stderr):
+            result = aggregate_evidence.run_aggregate(
+                "scripts/ci/verify_manifest.json", ".build/ci-download"
+            )
+        self.assertEqual(result, 1)
+        self.assertIn("Re-run all jobs", stderr.getvalue())
+
+        manifest, context, needs, download, _resolved, _ordered = (
+            self.build_evidence_tree()
+        )
+        (download / "verify-evidence-4242-3-kit-test/ci-evidence/kit-test/evidence.json").unlink()
+        errors = self.errors_for(manifest, context, needs, download)
+        self.assertTrue(
+            any("kit-test: missing CI evidence.json" in e for e in errors),
+            errors,
+        )
+        self.assertTrue(
+            any("Re-run all jobs" in e for e in errors), errors
+        )
+
+        manifest, context, needs, download, _resolved, _ordered = (
+            self.build_evidence_tree()
+        )
+        old_artifact = download / "verify-evidence-4242-3-kit-test"
+        new_artifact = download / "verify-evidence-4242-4-kit-test"
+        old_artifact.rename(new_artifact)
+        errors = self.errors_for(manifest, context, needs, download)
+        self.assertTrue(
+            any("unexpected evidence artifact" in e for e in errors), errors
+        )
+        self.assertTrue(
+            any("kit-test: missing evidence" in e for e in errors), errors
+        )
+        self.assertTrue(
+            any("Re-run all jobs" in e for e in errors), errors
+        )
 
     def test_missing_duplicate_skipped_and_partial_evidence_fail(self):
         manifest, context, needs, download, _resolved, _ordered = (
@@ -1073,6 +1370,7 @@ class AggregateTests(AggregateMixin, unittest.TestCase):
             manifest, context, needs, self.root / "missing-download"
         )
         self.assertTrue(any("missing evidence download" in e for e in errors))
+        self.assertTrue(any("Re-run all jobs" in e for e in errors))
 
 
 class WorkflowInvariantTests(unittest.TestCase):
@@ -1133,6 +1431,9 @@ class WorkflowInvariantTests(unittest.TestCase):
             "matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}",
             self.workflow,
         )
+        self.assertIn(
+            "  lane:\n    name: ${{ matrix.id }}\n", self.workflow
+        )
         self.assertIn("      LANE_ID: ${{ matrix.id }}\n", self.workflow)
         self.assertIn(
             "        if: matrix.setup == 'apple'\n"
@@ -1159,6 +1460,8 @@ class WorkflowInvariantTests(unittest.TestCase):
             "        if: always() && matrix.diagnostics == 'true'\n",
             self.workflow,
         )
+        self.assertIn("path: ${{ matrix.diagnostics_path }}", self.workflow)
+        self.assertIn("            .build/verify-logs/\n", self.workflow)
         verify_job = self.workflow.split("\n  verify:\n", 1)[1]
         self.assertIn(
             "pattern: verify-evidence-${{ github.run_id }}-${{ github.run_attempt }}-*",
@@ -1221,6 +1524,7 @@ class WorkflowInvariantTests(unittest.TestCase):
             self.assertNotIn("MARINER_UI_ONLY_TEST", text)
             self.assertNotIn("MARINER_UI_TESTS", text)
             self.assertNotIn("MARINER_UI_REQUIRE_ALL", text)
+            self.assertNotIn("MARINER_UI_PARTITIONS_FILE", text)
             self.assertNotIn("scripts/verify.sh --all", text)
             self.assertNotIn("--only=", text)
             self.assertNotIn("--skip=", text)
@@ -1261,6 +1565,14 @@ class WorkflowInvariantTests(unittest.TestCase):
         partitions = manifest["ui"]["partitions"]
         self.assertTrue(1 <= len(partitions) <= 5)
         self.assertEqual(len(partitions), 4)
+        self.assertEqual(
+            manifest["ui"]["manifest_path"].resolve(),
+            (ROOT / "scripts/ci/ui_partitions.json").resolve(),
+        )
+        self.assertEqual(
+            manifest["ui"]["partitions_file_env"],
+            verify_manifest.UI_PARTITIONS_FILE_ENV,
+        )
         journeys = [
             journey
             for partition in partitions

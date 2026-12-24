@@ -36,6 +36,7 @@ jobs:
         run: python3 -B scripts/ci/verify_manifest.py plan --manifest scripts/ci/verify_manifest.json
 
   lane:
+    name: ${{ matrix.id }}
     needs: plan
     runs-on: ${{ matrix.runner }}
     timeout-minutes: ${{ matrix.timeout_minutes }}

@@ -5,6 +5,7 @@ import datetime
 import fnmatch
 import hashlib
 import json
+import math
 import os
 from pathlib import Path, PurePosixPath
 import shutil
@@ -34,12 +35,31 @@ def atomic_write_json(path, payload):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_name(path.name + ".tmp")
-    text = json.dumps(payload, indent=2, sort_keys=True) + "\n"
+    text = json.dumps(
+        payload, indent=2, sort_keys=True, allow_nan=False
+    ) + "\n"
     with open(temporary, "w", encoding="utf-8") as handle:
         handle.write(text)
         handle.flush()
         os.fsync(handle.fileno())
     os.replace(temporary, path)
+
+
+def elapsed_seconds(started_at, completed_at):
+    try:
+        duration = (completed_at - started_at).total_seconds()
+    except (AttributeError, TypeError, OverflowError) as error:
+        raise RuntimeError(f"cannot compute lane duration: {error}") from error
+    if (
+        isinstance(duration, bool)
+        or not isinstance(duration, (int, float))
+        or not math.isfinite(duration)
+        or duration < 0
+    ):
+        raise RuntimeError(
+            "lane duration must be a finite non-negative number of seconds"
+        )
+    return duration
 
 
 def _hash_file(path):
@@ -131,13 +151,17 @@ def build_evidence(manifest, lane, context, started_at):
 
 def _check_environment(lane):
     root = Path.cwd().resolve()
-    for key in SELECTOR_ENV_KEYS:
+    for key in SELECTOR_ENV_KEYS + (verify_manifest.UI_PARTITIONS_FILE_ENV,):
         if key in os.environ:
             raise verify_manifest.ManifestError(
-                f"CI cannot run with selector {key} set"
+                f"CI cannot run with {key} set"
             )
     if lane["kind"] == "ui-partition":
-        for key in (lane["partition_env"], lane["report_env"]):
+        for key in (
+            lane["partition_env"],
+            lane["partitions_file_env"],
+            lane["report_env"],
+        ):
             if key in os.environ:
                 raise verify_manifest.ManifestError(
                     f"CI runner must own {key}; it must not be preset"
@@ -145,6 +169,7 @@ def _check_environment(lane):
     else:
         for key in (
             verify_manifest.UI_PARTITION_ENV,
+            verify_manifest.UI_PARTITIONS_FILE_ENV,
             verify_manifest.UI_REPORT_ENV,
         ):
             if key in os.environ:
@@ -158,10 +183,11 @@ def _check_environment(lane):
 
 def _child_environment(root, lane):
     env = dict(os.environ)
-    for key in SELECTOR_ENV_KEYS:
+    for key in SELECTOR_ENV_KEYS + (verify_manifest.UI_PARTITIONS_FILE_ENV,):
         env.pop(key, None)
     if lane["kind"] == "ui-partition":
         env[lane["partition_env"]] = lane["id"]
+        env[lane["partitions_file_env"]] = lane["partitions_file"]
         env[lane["report_env"]] = str(root / lane["report_path"])
     return env
 
@@ -240,7 +266,7 @@ def run_lane(manifest_path):
                 exit_code = process.wait()
 
     completed_at = utc_now()
-    duration = (completed_at - started_at).total_seconds()
+    duration = elapsed_seconds(started_at, completed_at)
     status = "passed" if exit_code == 0 else "failed"
     if exit_code == 0 and error_message is None:
         try:

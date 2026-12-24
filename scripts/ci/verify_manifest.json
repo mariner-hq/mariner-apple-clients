@@ -6,6 +6,7 @@
     "runner": "xcode-27",
     "timeout_minutes": 45,
     "partition_env": "MARINER_UI_PARTITION",
+    "partitions_file_env": "MARINER_UI_PARTITIONS_FILE",
     "report_env": "MARINER_UI_PARTITION_REPORT"
   },
   "lanes": [

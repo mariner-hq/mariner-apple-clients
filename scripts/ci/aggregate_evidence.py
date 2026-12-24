@@ -5,6 +5,7 @@ import datetime
 import fnmatch
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import sys
@@ -43,6 +44,11 @@ REQUIRED_EVIDENCE_KEYS = {
 ALLOWED_EVIDENCE_KEYS = REQUIRED_EVIDENCE_KEYS | {"error"}
 EVIDENCE_ARTIFACT_PREFIX = "verify-evidence-"
 TIMESTAMP_FORMAT = "%Y-%m-%dT%H:%M:%S.%fZ"
+RERUN_ALL_GUIDANCE = (
+    'missing lane evidence: use "Re-run all jobs" for this workflow run to '
+    "regenerate complete same-attempt evidence; do not use Re-run failed jobs "
+    "or evidence from another attempt"
+)
 
 
 def parse_timestamp(value, label):
@@ -205,6 +211,7 @@ def _validate_evidence(evidence, artifact, lane, manifest, context, live_journey
     if (
         isinstance(duration, bool)
         or not isinstance(duration, (int, float))
+        or not math.isfinite(duration)
         or duration < 0
     ):
         errors.append(f"lane {lane['id']}: invalid duration_seconds")
@@ -288,7 +295,8 @@ def validate_evidence_tree(download_dir, manifest, context, needs):
     download_dir = Path(download_dir)
     if download_dir.is_symlink() or not download_dir.is_dir():
         return errors + [
-            "missing evidence download directory; all lanes are missing"
+            "missing evidence download directory; all lanes are missing",
+            RERUN_ALL_GUIDANCE,
         ]
     top_entries = sorted(download_dir.iterdir())
     if not top_entries:
@@ -304,8 +312,8 @@ def validate_evidence_tree(download_dir, manifest, context, needs):
     expected_artifacts = {
         artifact_prefix + lane_id: lane_id for lane_id in ordered_ids
     }
-    seen_lanes = {}
-    evidence_paths = {}
+    present_lanes = set()
+    reported_lanes = {}
     for artifact in top_entries:
         if artifact.is_symlink() or not artifact.is_dir():
             errors.append(f"unexpected entry in evidence download: {artifact.name}")
@@ -314,33 +322,43 @@ def validate_evidence_tree(download_dir, manifest, context, needs):
             errors.append(f"unexpected evidence artifact: {artifact.name}")
             continue
         lane_id = expected_artifacts[artifact.name]
-        expected_evidence = (
-            artifact / "ci-evidence" / lane_id / "evidence.json"
-        )
+        ci_dir = artifact / "ci-evidence"
+        expected_evidence = ci_dir / lane_id / "evidence.json"
+        if ci_dir.is_symlink():
+            errors.append(f"lane {lane_id}: ci-evidence must not be a symlink")
+            continue
+        if not ci_dir.is_dir():
+            errors.append(f"lane {lane_id}: missing ci-evidence directory")
+            continue
+        if expected_evidence.is_symlink():
+            errors.append(f"lane {lane_id}: evidence file must not be a symlink")
+            continue
         all_evidence = []
-        for path in sorted(artifact.rglob("evidence.json")):
+        for path in sorted(ci_dir.rglob("evidence.json")):
             if path.is_symlink():
                 errors.append(
                     f"lane {lane_id}: evidence file must not be a symlink"
                 )
                 continue
             all_evidence.append(path)
-        if not all_evidence:
-            errors.append(f"lane {lane_id}: missing evidence.json")
-            continue
-        for path in all_evidence:
-            if path.relative_to(artifact) != Path(
-                "ci-evidence", lane_id, "evidence.json"
-            ):
-                errors.append(
-                    f"lane {lane_id}: unexpected evidence path {path.relative_to(artifact)}"
-                )
+        unexpected_evidence = [
+            path
+            for path in all_evidence
+            if path.relative_to(ci_dir) != Path(lane_id, "evidence.json")
+        ]
+        for path in unexpected_evidence:
+            errors.append(
+                f"lane {lane_id}: duplicate or unexpected CI evidence path "
+                f"{path.relative_to(artifact)}"
+            )
         if len(all_evidence) > 1:
             errors.append(
-                f"lane {lane_id}: duplicate evidence files in artifact"
+                f"lane {lane_id}: duplicate CI evidence files in artifact"
             )
         if not expected_evidence.is_file():
+            errors.append(f"lane {lane_id}: missing CI evidence.json")
             continue
+        present_lanes.add(lane_id)
         try:
             evidence = verify_manifest.load_json_strict(
                 expected_evidence, f"evidence for {lane_id}"
@@ -348,30 +366,35 @@ def validate_evidence_tree(download_dir, manifest, context, needs):
         except verify_manifest.ManifestError as error:
             errors.append(f"lane {lane_id}: {error}")
             continue
-        reported_lane = evidence.get("lane_id") if isinstance(evidence, dict) else None
-        if reported_lane in seen_lanes:
-            errors.append(
-                f"lane {lane_id}: duplicate evidence for lane {reported_lane}"
-            )
-        seen_lanes[lane_id] = seen_lanes.get(lane_id, 0) + 1
-        evidence_paths[lane_id] = expected_evidence
+        reported_lane = (
+            evidence.get("lane_id") if isinstance(evidence, dict) else None
+        )
+        if isinstance(reported_lane, str):
+            if reported_lane in reported_lanes:
+                errors.append(
+                    f"lane {lane_id}: duplicate reported lane_id "
+                    f"{reported_lane} (already reported by "
+                    f"{reported_lanes[reported_lane]})"
+                )
+            else:
+                reported_lanes[reported_lane] = lane_id
         errors.extend(
             _validate_evidence(
-                evidence, artifact, resolved[lane_id], manifest, context, live_journeys
+                evidence,
+                artifact,
+                resolved[lane_id],
+                manifest,
+                context,
+                live_journeys,
             )
         )
-    if len(seen_lanes) != len(set(seen_lanes)):
-        errors.append("duplicate lane evidence detected")
-    for lane_id in ordered_ids:
-        if lane_id not in seen_lanes:
-            errors.append(f"lane {lane_id}: missing evidence")
-    for lane_id in sorted(set(seen_lanes) - set(ordered_ids)):
-        errors.append(f"unexpected lane evidence: {lane_id}")
-    if len(seen_lanes) != len(ordered_ids):
-        errors.append(
-            f"expected {len(ordered_ids)} lane evidence records, "
-            f"found {len(seen_lanes)}"
-        )
+    missing_lanes = [
+        lane_id for lane_id in ordered_ids if lane_id not in present_lanes
+    ]
+    for lane_id in missing_lanes:
+        errors.append(f"lane {lane_id}: missing evidence")
+    if missing_lanes:
+        errors.append(RERUN_ALL_GUIDANCE)
     return errors
 
 

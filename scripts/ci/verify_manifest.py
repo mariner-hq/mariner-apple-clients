@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import math
 import os
 from pathlib import Path, PurePosixPath
 import re
@@ -33,6 +34,7 @@ RUNNER_UBUNTU = "ubuntu-latest"
 MAX_PARALLEL_LIMIT = 5
 UI_PARTITION_ENV = "MARINER_UI_PARTITION"
 UI_REPORT_ENV = "MARINER_UI_PARTITION_REPORT"
+UI_PARTITIONS_FILE_ENV = "MARINER_UI_PARTITIONS_FILE"
 UI_MANIFEST_KEY = "ui"
 WORKFLOW_NAME = "Verify"
 
@@ -68,9 +70,25 @@ def _object_no_duplicates(pairs):
     return result
 
 
+def _reject_json_constant(value):
+    _fail(f"invalid JSON constant: {value}")
+
+
+def _parse_json_float(value):
+    number = float(value)
+    if not math.isfinite(number):
+        _fail(f"non-finite JSON number: {value}")
+    return number
+
+
 def parse_json_strict(text, label):
     try:
-        return json.loads(text, object_pairs_hook=_object_no_duplicates)
+        return json.loads(
+            text,
+            object_pairs_hook=_object_no_duplicates,
+            parse_constant=_reject_json_constant,
+            parse_float=_parse_json_float,
+        )
     except ManifestError:
         raise
     except (UnicodeDecodeError, ValueError) as error:
@@ -175,6 +193,7 @@ def load_manifest(manifest_path, root):
             "runner",
             "timeout_minutes",
             "partition_env",
+            "partitions_file_env",
             "report_env",
         ),
     )
@@ -185,6 +204,10 @@ def load_manifest(manifest_path, root):
     )
     if ui["partition_env"] != UI_PARTITION_ENV:
         _fail(f"ui.partition_env must be {UI_PARTITION_ENV}")
+    if ui["partitions_file_env"] != UI_PARTITIONS_FILE_ENV:
+        _fail(
+            f"ui.partitions_file_env must be {UI_PARTITIONS_FILE_ENV}"
+        )
     if ui["report_env"] != UI_REPORT_ENV:
         _fail(f"ui.report_env must be {UI_REPORT_ENV}")
     ui_manifest_path = safe_relative_path(root, ui["manifest"], "ui.manifest")
@@ -300,6 +323,7 @@ def load_manifest(manifest_path, root):
             "runner": ui["runner"],
             "timeout_minutes": ui_timeout,
             "partition_env": ui["partition_env"],
+            "partitions_file_env": ui["partitions_file_env"],
             "report_env": ui["report_env"],
             "partitions": tuple(partitions),
         },
@@ -365,6 +389,10 @@ def resolve_lanes(manifest):
                     "timeout_minutes": manifest["ui"]["timeout_minutes"],
                     "command": ["bash", "scripts/verify/ui-test.sh"],
                     "partition_env": manifest["ui"]["partition_env"],
+                    "partitions_file_env": manifest["ui"][
+                        "partitions_file_env"
+                    ],
+                    "partitions_file": str(manifest["ui"]["manifest_path"]),
                     "report_env": manifest["ui"]["report_env"],
                     "report_path": f".build/ci-evidence/{lane_id}/ui_partition_report.json",
                     "result_bundle_patterns": _result_patterns(
@@ -395,6 +423,8 @@ def resolve_lanes(manifest):
             "timeout_minutes": fixed["timeout_minutes"],
             "command": command,
             "partition_env": None,
+            "partitions_file_env": None,
+            "partitions_file": None,
             "report_env": None,
             "report_path": None,
             "result_bundle_patterns": _result_patterns(item, kind),
@@ -572,6 +602,7 @@ def validate_workflow_wiring(root, workflow_path):
         "python3 -B scripts/ci/verify_manifest.py plan --manifest scripts/ci/verify_manifest.json",
         "python3 -B scripts/ci/run_lane.py --manifest scripts/ci/verify_manifest.json",
         "python3 -B scripts/ci/aggregate_evidence.py --manifest scripts/ci/verify_manifest.json --download-dir .build/ci-download",
+        "  lane:\n    name: ${{ matrix.id }}\n",
         "verify-evidence-",
         "verify-diagnostics-",
         "retention-days: 14",
@@ -599,6 +630,7 @@ def validate_workflow_wiring(root, workflow_path):
         "MARINER_UI_ONLY_TEST",
         "MARINER_UI_TESTS",
         "MARINER_UI_REQUIRE_ALL",
+        "MARINER_UI_PARTITIONS_FILE",
         "scripts/release/release.py signed",
         "scripts/release/release.py export",
         "scripts/release/release.py testflight",
