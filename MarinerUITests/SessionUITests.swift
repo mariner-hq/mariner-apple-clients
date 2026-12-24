@@ -258,7 +258,7 @@ final class SessionUITests: XCTestCase {
         requireElement(text(containing: "بالحساب نفسه على هذا الخادم فقط", in: app))
         requireSignOutAction("تسجيل الخروج", in: app)
         cancelConfirmation("إلغاء", in: app)
-        XCTAssertTrue(arabicConfirmTitle.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(waitUntilGone(arabicConfirmTitle, timeout: 5))
         XCTAssertTrue(app.staticTexts["Restored Viewer"].exists)
         XCTAssertFalse(app.buttons["اتصال"].exists)
         reveal(signOut, in: app, maxSwipes: 10)
@@ -352,7 +352,7 @@ final class SessionUITests: XCTestCase {
         XCTAssertEqual(fields.server.value as? String, context.address)
         XCTAssertEqual(fields.username.value as? String, "rotator")
         // The keyboard can finish rotating after the window reaches landscape.
-        XCTAssertTrue(fields.password.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertTrue(waitForHittable(fields.password, timeout: 5))
         XCTAssertTrue(app.keyboards.firstMatch.exists)
         capture("Sign In Landscape")
 
@@ -449,7 +449,7 @@ final class SessionUITests: XCTestCase {
         let started = clock.now
         coverTap.tap()
         XCTAssertTrue(
-            loading.waitForExistence(timeout: 4),
+            waitUntilExists(loading, timeout: 4),
             "one coordinate tap should reveal the pushed loading destination while browse is held"
         )
         let elapsed = started.duration(to: clock.now)
@@ -460,13 +460,13 @@ final class SessionUITests: XCTestCase {
             format: "[ui-timing] library cover coordinate tap through XCTest wait to loading label: %.3f s (upper bound)",
             elapsedSeconds
         ))
-        XCTAssertTrue(app.navigationBars["Cinema"].waitForExistence(timeout: 2))
+        XCTAssertTrue(waitUntilExists(app.navigationBars["Cinema"], timeout: 2))
         let back = app.navigationBars.buttons.firstMatch
         requireElement(back)
         capture("Library Loading")
 
         back.tap()
-        XCTAssertTrue(loading.waitForNonExistence(timeout: 4))
+        XCTAssertTrue(waitUntilGone(loading, timeout: 4))
         requireElement(cover)
         XCTAssertTrue(libraries.isSelected)
         XCTAssertFalse(app.navigationBars["Cinema"].exists)
@@ -553,7 +553,7 @@ final class SessionUITests: XCTestCase {
         let pause = app.buttons["Pause"]
         // Initial AVFoundation configuration can outlast an ordinary UI
         // transition, especially for the first HLS asset on a fresh device.
-        XCTAssertTrue(pause.waitForExistence(timeout: 30))
+        XCTAssertTrue(waitUntilExists(pause, timeout: 30))
         pause.tap()
         requireElement(app.staticTexts["Playback mode: \(mode)"])
         requireElement(app.staticTexts["1:00"])
@@ -604,9 +604,9 @@ final class SessionUITests: XCTestCase {
             XCTAssertTrue(play.isEnabled && play.isHittable)
             play.tap()
             let miniPause = app.buttons["Pause"]
-            XCTAssertTrue(miniPause.waitForExistence(timeout: 5))
+            XCTAssertTrue(waitUntilExists(miniPause, timeout: 5))
             miniPause.tap()
-            XCTAssertTrue(app.buttons["Play"].waitForExistence(timeout: 5))
+            XCTAssertTrue(waitUntilExists(app.buttons["Play"], timeout: 5))
             let beforeSkip = try XCTUnwrap(miniPlayerTimeline(in: app, title: "Interstellar"))
             let forwardAgain = app.buttons["Go forward 10 seconds"]
             requireElement(forwardAgain)
@@ -637,7 +637,7 @@ final class SessionUITests: XCTestCase {
             XCTAssertTrue(replace.isHittable)
             replace.tap()
             let replacementPause = app.buttons["Pause"]
-            XCTAssertTrue(replacementPause.waitForExistence(timeout: 30))
+            XCTAssertTrue(waitUntilExists(replacementPause, timeout: 30))
             replacementPause.tap()
             requireElement(app.staticTexts["Playback mode: Direct play"])
             requireElement(app.staticTexts["1:00"])
@@ -1210,9 +1210,10 @@ final class SessionUITests: XCTestCase {
         reveal(downloads, in: app)
         downloads.tap()
         requireElement(app.buttons["Cancel preparation, Arrival"])
-        requireElement(text(containing: rejectedRequest, in: app))
+        let refreshError = text(containing: rejectedRequest, in: app)
+        requireElement(refreshError)
         capture("Downloads Refresh Error")
-        XCTAssertTrue(text(containing: rejectedRequest, in: app).waitForNonExistence(timeout: 15))
+        XCTAssertTrue(waitUntilGone(refreshError, timeout: 15))
         requireElement(text(containing: "Preparing on the server", in: app))
         requireElement(text(containing: "720P", in: app))
         requireElement(text(containing: "MP4 · H264", in: app))
@@ -1366,12 +1367,12 @@ final class SessionUITests: XCTestCase {
         // The player can leave the accessibility tree before its dismissal
         // animation releases hit testing. Wait for the underlying tab first.
         let moreAfterPlayback = tabButtons(app)["More"].firstMatch
-        XCTAssertTrue(moreAfterPlayback.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertTrue(waitForHittable(moreAfterPlayback, timeout: 5))
         select(moreAfterPlayback)
 
         let cancelArrival = app.buttons["Cancel preparation, Arrival"]
         for _ in 0..<3 {
-            if cancelArrival.exists && cancelArrival.isHittable { break }
+            if cancelArrival.isHittable { break }
             app.swipeDown()
         }
         reveal(cancelArrival, in: app, maxSwipes: 4)
@@ -1475,7 +1476,7 @@ final class SessionUITests: XCTestCase {
         requireElement(closeOptions)
         waitUntil(10) { closeOptions.isHittable }
         closeOptions.tap()
-        XCTAssertTrue(app.navigationBars["Download this title"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(waitUntilGone(app.navigationBars["Download this title"], timeout: 5))
         app.navigationBars.buttons.firstMatch.tap()
         let dune = app.buttons.containing(NSPredicate(format: "label CONTAINS 'Dune: Part Two'")).firstMatch
         requireElement(dune)
@@ -1529,7 +1530,7 @@ final class SessionUITests: XCTestCase {
         requireElement(closeOptions)
         waitUntil(10) { closeOptions.isHittable }
         closeOptions.tap()
-        XCTAssertTrue(app.navigationBars["Download this title"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(waitUntilGone(app.navigationBars["Download this title"], timeout: 5))
         XCTAssertFalse(queued.exists)
         signOutAndVerify(app: app, context: context)
     }
@@ -1575,15 +1576,16 @@ final class SessionUITests: XCTestCase {
         requireElement(preferForced)
         XCTAssertEqual(preferForced.value as? String, "0")
         preferForced.tap()
-        requireElement(text(containing: rejectedRequest, in: app))
+        let rejectionMessage = text(containing: rejectedRequest, in: app)
+        requireElement(rejectionMessage)
         waitUntil { (preferForced.value as? String) == "0" }
         capture("Preference Rolled Back")
         preferForced.tap()
         waitUntil { (preferForced.value as? String) == "1" && preferForced.isEnabled }
-        XCTAssertTrue(text(containing: rejectedRequest, in: app).waitForNonExistence(timeout: 5))
+        XCTAssertTrue(waitUntilGone(rejectionMessage, timeout: 5))
         let reset = app.buttons["Reset Next-up prompt delay to default"]
         for _ in 0..<20 {
-            if reset.exists && reset.isHittable { break }
+            if reset.isHittable { break }
             app.swipeDown()
         }
         reveal(reset, in: app, maxSwipes: 16)
@@ -1593,7 +1595,7 @@ final class SessionUITests: XCTestCase {
         waitUntil { (resetSlider.value as? String) == "8 sec" }
         capture("Preferences Reset")
         app.navigationBars.buttons.firstMatch.tap()
-        XCTAssertTrue(app.navigationBars["Preferences"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(waitUntilGone(app.navigationBars["Preferences"], timeout: 5))
         signOutAndVerify(app: app, context: context)
     }
 
@@ -1734,7 +1736,7 @@ final class SessionUITests: XCTestCase {
             return saveStableSince.duration(to: .now) >= .milliseconds(800)
         }
         save.tap()
-        XCTAssertTrue(alert.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(waitUntilGone(alert, timeout: 5))
         requireElement(text(containing: "My Phone", in: app))
         waitUntil { !text(containing: "Pixel 9", in: app).exists }
         let myPhoneMenu = app.buttons["Device actions for My Phone"]
@@ -1810,7 +1812,7 @@ final class SessionUITests: XCTestCase {
         // before opening the settings destination.
         for _ in 0..<12 {
             let preferences = app.buttons["Preferences"]
-            if preferences.exists && preferences.isHittable { break }
+            if preferences.isHittable { break }
             app.swipeDown()
         }
         let preferences = app.buttons["Preferences"]
@@ -1899,7 +1901,7 @@ final class SessionUITests: XCTestCase {
         let play = requireHomeResume(in: app)
         play.tap()
         let pause = app.buttons["Pause"]
-        XCTAssertTrue(pause.waitForExistence(timeout: 30))
+        XCTAssertTrue(waitUntilExists(pause, timeout: 30))
         pause.tap()
         requireElement(app.staticTexts["Playback mode: Adaptive stream"])
         requireElement(app.staticTexts["1:00"])
@@ -1952,7 +1954,7 @@ final class SessionUITests: XCTestCase {
         requireElement(docking)
         capture("Playback Settings")
         relay.tap()
-        XCTAssertTrue(app.navigationBars["Playback settings"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(waitUntilGone(app.navigationBars["Playback settings"], timeout: 5))
         let sought = app.staticTexts.matching(NSPredicate(format: "label MATCHES '0:2[0-9]'")).firstMatch
         requireElement(sought)
         requireElement(text(containing: "Orbital approach confirmed.", in: app))
@@ -1983,7 +1985,7 @@ final class SessionUITests: XCTestCase {
         XCTAssertTrue(relayAgain.isSelected)
         capture("Playback Settings Persisted")
         app.buttons["Close"].firstMatch.tap()
-        XCTAssertTrue(app.navigationBars["Playback settings"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(waitUntilGone(app.navigationBars["Playback settings"], timeout: 5))
         let closePlayer = app.buttons["Close player"]
         requireElement(closePlayer)
         closePlayer.tap()
@@ -2019,12 +2021,12 @@ final class SessionUITests: XCTestCase {
         joinLive.tap()
         // Joining a live room intentionally auto-enters the live player.
         let pause = app.buttons["Pause"]
-        XCTAssertTrue(pause.waitForExistence(timeout: 30), "Live party playback did not become ready")
+        XCTAssertTrue(waitUntilExists(pause, timeout: 30), "Live party playback did not become ready")
         requireElement(app.buttons["Leave the watch-together session"])
         capture("Party Live Member")
         pause.tap()
         XCTAssertTrue(
-            app.staticTexts["You're no longer in this party"].waitForExistence(timeout: 25),
+            waitUntilExists(app.staticTexts["You're no longer in this party"], timeout: 25),
             "Live party membership loss did not arrive"
         )
         requireElement(app.buttons["Close"])
@@ -2062,7 +2064,7 @@ final class SessionUITests: XCTestCase {
         start.tap()
         // Starting the lobby live also auto-enters the live player.
         let leavePlayer = app.buttons["Leave the watch-together session"]
-        XCTAssertTrue(leavePlayer.waitForExistence(timeout: 30), "Rehearsal live playback did not become ready")
+        XCTAssertTrue(waitUntilExists(leavePlayer, timeout: 30), "Rehearsal live playback did not become ready")
         requireElement(app.buttons["Pause"])
         capture("Party Started Live")
         leavePlayer.tap()
@@ -2125,13 +2127,58 @@ final class SessionUITests: XCTestCase {
         ensureSelected(home)
     }
 
-    private func waitUntil(_ timeout: TimeInterval = 8, _ condition: () -> Bool) {
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
-            if condition() { return }
-            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+    private let pollInterval: TimeInterval = 0.05
+
+    private func pumpRunLoop(_ interval: TimeInterval? = nil) {
+        RunLoop.current.run(until: Date().addingTimeInterval(interval ?? pollInterval))
+    }
+
+    // Poll with a short, fixed cadence instead of XCTest's ~1s wait timer so
+    // already-ready controls resolve immediately while the caller's exact
+    // timeout still bounds real readiness. Deadlines use a monotonic clock.
+    private func poll(timeout: TimeInterval, until condition: () -> Bool) -> Bool {
+        if condition() { return true }
+        let clock = ContinuousClock()
+        let deadline = clock.now + .seconds(timeout)
+        var interval = pollInterval
+        while clock.now < deadline {
+            let remaining = clock.now.duration(to: deadline)
+            let components = remaining.components
+            let remainingSeconds = Double(components.seconds)
+                + Double(components.attoseconds) / 1_000_000_000_000_000_000
+            if remainingSeconds > 0 {
+                pumpRunLoop(min(interval, remainingSeconds))
+            }
+            if condition() { return true }
+            // Back off after the first fast checks so long waits do not
+            // hammer the accessibility hierarchy on a busy simulator.
+            interval = min(interval * 1.5, 0.25)
         }
-        XCTAssertTrue(condition(), "Condition did not become true in time")
+        return condition()
+    }
+
+    @discardableResult
+    private func waitUntilExists(_ element: XCUIElement, timeout: TimeInterval = 8) -> Bool {
+        poll(timeout: timeout) { element.exists }
+    }
+
+    @discardableResult
+    private func waitUntilGone(_ element: XCUIElement, timeout: TimeInterval = 8) -> Bool {
+        poll(timeout: timeout) { !element.exists }
+    }
+
+    private func waitUntil(
+        _ timeout: TimeInterval = 8,
+        file: StaticString = #filePath,
+        line: UInt = #line,
+        _ condition: () -> Bool
+    ) {
+        XCTAssertTrue(
+            poll(timeout: timeout, until: condition),
+            "Condition did not become true in time",
+            file: file,
+            line: line
+        )
     }
 
     private func waitForElement(
@@ -2140,23 +2187,19 @@ final class SessionUITests: XCTestCase {
         file: StaticString = #filePath,
         line: UInt = #line
     ) {
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
-            if element.exists { return }
-            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
-        }
-        XCTAssertTrue(element.exists, "\(element)", file: file, line: line)
+        XCTAssertTrue(
+            poll(timeout: timeout, until: { element.exists }),
+            "\(element)",
+            file: file,
+            line: line
+        )
     }
 
     // Poll at 50ms so present controls do not pay XCTest's ~1s wait gap.
+    // isHittable alone resolves one snapshot; pairing it with exists doubles
+    // accessibility queries on busy simulators.
     private func waitForHittable(_ element: XCUIElement, timeout: TimeInterval) -> Bool {
-        if element.exists && element.isHittable { return true }
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
-            if element.exists && element.isHittable { return true }
-            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
-        }
-        return element.exists && element.isHittable
+        poll(timeout: timeout) { element.isHittable }
     }
 
     private func tapTab(
@@ -2165,13 +2208,9 @@ final class SessionUITests: XCTestCase {
         file: StaticString = #filePath,
         line: UInt = #line
     ) {
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
-            if tab.exists && tab.isHittable {
-                tab.tap()
-                return
-            }
-            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+        if poll(timeout: timeout, until: { tab.isHittable }) {
+            tab.tap()
+            return
         }
         XCTFail("Tab did not become hittable: \(tab)", file: file, line: line)
     }
@@ -2282,14 +2321,15 @@ final class SessionUITests: XCTestCase {
         timeout: TimeInterval = 5
     ) -> XCUIElement? {
         let sheetButton = app.sheets.buttons[label]
-        if sheetButton.waitForExistence(timeout: timeout), sheetButton.isHittable {
-            return sheetButton
-        }
         let button = app.buttons[label]
-        if button.waitForExistence(timeout: 1), button.isHittable {
-            return button
+        let clock = ContinuousClock()
+        let deadline = clock.now + .seconds(timeout)
+        while true {
+            if sheetButton.isHittable { return sheetButton }
+            if button.isHittable { return button }
+            if clock.now >= deadline { return nil }
+            pumpRunLoop()
         }
-        return nil
     }
 
     // The iPad popover may expose its actions directly under the app. Exclude
@@ -2311,29 +2351,47 @@ final class SessionUITests: XCTestCase {
         return action
     }
 
-    private func cancelConfirmation(_ label: String, in app: XCUIApplication) {
+    private func cancelConfirmation(
+        _ label: String,
+        in app: XCUIApplication,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
         let sheetButton = app.sheets.buttons[label]
-        if sheetButton.waitForExistence(timeout: 1), sheetButton.isHittable {
-            sheetButton.tap()
-            return
-        }
         let button = app.buttons[label]
-        if button.exists && button.isHittable {
-            button.tap()
-            return
-        }
         let dismissRegion = app.otherElements["PopoverDismissRegion"]
-        if dismissRegion.waitForExistence(timeout: 3) {
-            XCTAssertTrue(dismissRegion.isHittable)
+        func dismissViaRegion() -> Bool {
+            guard dismissRegion.exists else { return false }
+            XCTAssertTrue(dismissRegion.isHittable, file: file, line: line)
             dismissRegion.tap()
-            return
+            return true
         }
-        XCTFail("Missing confirmation cancellation: \(label)")
+        let clock = ContinuousClock()
+        let deadline = clock.now + .seconds(4)
+        while clock.now < deadline {
+            if sheetButton.isHittable {
+                sheetButton.tap()
+                return
+            }
+            if button.isHittable {
+                button.tap()
+                return
+            }
+            if dismissViaRegion() { return }
+            pumpRunLoop()
+        }
+        if dismissViaRegion() { return }
+        XCTFail("Missing confirmation cancellation: \(label)", file: file, line: line)
     }
 
-    private func tapConfirmation(_ label: String, in app: XCUIApplication) {
+    private func tapConfirmation(
+        _ label: String,
+        in app: XCUIApplication,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
         if label == "Cancel" {
-            cancelConfirmation(label, in: app)
+            cancelConfirmation(label, in: app, file: file, line: line)
             return
         }
         if let button = confirmationButton(label, in: app) {
@@ -2343,11 +2401,11 @@ final class SessionUITests: XCTestCase {
         let buttons = app.buttons
             .matching(NSPredicate(format: "label == %@", label))
             .allElementsBoundByIndex
-        if let button = buttons.first(where: { $0.exists && $0.isHittable }) {
+        if let button = buttons.first(where: { $0.isHittable }) {
             button.tap()
             return
         }
-        XCTFail("Missing confirmation button: \(label)")
+        XCTFail("Missing confirmation button: \(label)", file: file, line: line)
     }
 
     private func markFixturePhase(_ name: String) throws {
@@ -2507,7 +2565,7 @@ final class SessionUITests: XCTestCase {
         requireElement(text(containing: "with the same account on this server", in: app))
         requireSignOutAction("Sign out", in: app)
         cancelConfirmation("Cancel", in: app)
-        XCTAssertTrue(confirmTitle.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(waitUntilGone(confirmTitle, timeout: 5))
         XCTAssertFalse(app.buttons["Connect"].exists)
         reveal(signOut, in: app, maxSwipes: 10)
         XCTAssertTrue(signOut.isHittable)
@@ -2568,12 +2626,18 @@ final class SessionUITests: XCTestCase {
         )
     }
 
-    private func reveal(_ element: XCUIElement, in app: XCUIApplication, maxSwipes: Int = 12) {
+    private func reveal(
+        _ element: XCUIElement,
+        in app: XCUIApplication,
+        maxSwipes: Int = 12,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
         for _ in 0..<maxSwipes {
-            if element.exists && element.isHittable { return }
+            if element.isHittable { return }
             app.swipeUp()
         }
-        XCTAssertTrue(element.exists && element.isHittable, "\(element)")
+        XCTAssertTrue(element.isHittable, "\(element)", file: file, line: line)
     }
 
     private func dismissShareSheet(in app: XCUIApplication) {
@@ -2585,8 +2649,8 @@ final class SessionUITests: XCTestCase {
             } else {
                 app.coordinate(withNormalizedOffset: CGVector(dx: 0.91, dy: 0.125)).tap()
             }
-            if close.waitForNonExistence(timeout: 2) { return }
-            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+            if waitUntilGone(close, timeout: 2) { return }
+            pumpRunLoop(0.5)
         }
         app.swipeDown(velocity: .fast)
     }
@@ -2596,17 +2660,25 @@ final class SessionUITests: XCTestCase {
         app.tabBars.firstMatch.exists ? app.tabBars.buttons : app.descendants(matching: .any)
     }
 
-    private func ensureSelected(_ tab: XCUIElement) {
+    private func ensureSelected(
+        _ tab: XCUIElement,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
         if !tab.isSelected {
-            select(tab)
+            select(tab, file: file, line: line)
         }
     }
 
-    private func dismissStrongPasswordOffer(in app: XCUIApplication) {
+    private func dismissStrongPasswordOffer(
+        in app: XCUIApplication,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
         let offer = app.buttons["Fill Strong Password"]
-        if offer.waitForExistence(timeout: 3) {
+        if waitUntilExists(offer, timeout: 3) {
             app.buttons["Close"].firstMatch.tap()
-            XCTAssertTrue(offer.waitForNonExistence(timeout: 5))
+            XCTAssertTrue(waitUntilGone(offer, timeout: 5), file: file, line: line)
         }
     }
 
@@ -2622,14 +2694,15 @@ final class SessionUITests: XCTestCase {
             if springButton.exists { return springButton }
             return nil
         }
-        let deadline = Date().addingTimeInterval(timeout)
+        let clock = ContinuousClock()
+        let deadline = clock.now + .seconds(timeout)
         var appeared = false
-        while Date() < deadline {
+        while clock.now < deadline {
             if promptButton() != nil {
                 appeared = true
                 break
             }
-            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+            pumpRunLoop()
         }
         guard appeared else { return }
         // A rejected attempt and the successful sign-in can queue more than one
@@ -2642,7 +2715,7 @@ final class SessionUITests: XCTestCase {
             } else {
                 notNow.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
             }
-            if notNow.waitForNonExistence(timeout: 4) { continue }
+            if waitUntilGone(notNow, timeout: 4) { continue }
         }
     }
 
@@ -2659,26 +2732,39 @@ final class SessionUITests: XCTestCase {
         add(attachment)
     }
 
-    private func select(_ tab: XCUIElement) {
+    private func select(
+        _ tab: XCUIElement,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
         // Fast-path an already-ready tab, then poll only until selection lands.
         if !tab.isHittable {
-            guard tab.wait(for: \.isHittable, toEqual: true, timeout: 5) else {
-                XCTFail("Tab did not become available: \(tab)")
+            guard waitForHittable(tab, timeout: 5) else {
+                XCTFail("Tab did not become available: \(tab)", file: file, line: line)
                 return
             }
         }
         tab.tap()
-        let deadline = Date().addingTimeInterval(5)
-        while !tab.isSelected && Date() < deadline {
-            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
-        }
-        XCTAssertTrue(tab.isSelected, "Tab did not become selected: \(tab)")
+        XCTAssertTrue(
+            poll(timeout: 5, until: { tab.isSelected }),
+            "Tab did not become selected: \(tab)",
+            file: file,
+            line: line
+        )
     }
 
-    private func requireElement(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
-        // Avoid XCTest's ~1s first poll when the element is already present.
-        if element.exists { return }
-        XCTAssertTrue(element.waitForExistence(timeout: 10), "\(element)", file: file, line: line)
+    private func requireElement(
+        _ element: XCUIElement,
+        timeout: TimeInterval = 10,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        XCTAssertTrue(
+            poll(timeout: timeout, until: { element.exists }),
+            "\(element)",
+            file: file,
+            line: line
+        )
     }
 
     private func audit(_ app: XCUIApplication) throws {
