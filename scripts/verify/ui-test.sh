@@ -5,10 +5,21 @@ ensure_xcode
 
 log="$LOGS/ui-test-xcodebuild.log"
 status=0
+child_pid=""
+forward_signal() {
+  if [ -n "${child_pid:-}" ]; then
+    kill -TERM "$child_pid" 2>/dev/null || true
+    wait "$child_pid" 2>/dev/null || true
+  fi
+}
+trap forward_signal INT TERM HUP
 if [ -t 1 ]; then
   python3 scripts/verify/ui_fixture.py 2>&1 | tee "$log" || status=$?
 else
-  python3 scripts/verify/ui_fixture.py >"$log" 2>&1 || status=$?
+  python3 scripts/verify/ui_fixture.py >"$log" 2>&1 &
+  child_pid=$!
+  wait "$child_pid" || status=$?
+  child_pid=""
 fi
 if [ "$status" -ne 0 ]; then
   if [ ! -t 1 ]; then

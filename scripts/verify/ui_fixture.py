@@ -1,6 +1,7 @@
 """Run MarinerUITests with a disposable iPhone and a loopback-only Mariner fixture."""
 import copy
 import hashlib
+import io
 import json
 import math
 import os
@@ -26,6 +27,32 @@ import ui_partition
 import ui_scheduler
 
 validate_journey_output = ui_evidence.validate_journey_output
+
+SINGLE_JOURNEY_ENV = "MARINER_UI_ONLY_TEST"
+GROUP_JOURNEYS_ENV = "MARINER_UI_TESTS"
+FULL_RUN_ENV = "MARINER_UI_REQUIRE_ALL"
+JOURNEY_TIMEOUT_ENV = "MARINER_UI_JOURNEY_TIMEOUT"
+DEFAULT_JOURNEY_TIMEOUT = 240.0
+BUILD_TIMEOUT_ENV = "MARINER_UI_BUILD_TIMEOUT"
+DEFAULT_BUILD_TIMEOUT = 600.0
+ENUMERATION_TIMEOUT_ENV = "MARINER_UI_ENUMERATION_TIMEOUT"
+DEFAULT_ENUMERATION_TIMEOUT = 300.0
+SIMCTL_TIMEOUT_ENV = "MARINER_UI_SIMCTL_TIMEOUT"
+DEFAULT_SIMCTL_TIMEOUT = 60.0
+CLEANUP_GRACE_ENV = "MARINER_UI_CLEANUP_GRACE"
+CLEANUP_GRACE_SECONDS = 35.0
+DEFAULT_CLEANUP_GRACE = CLEANUP_GRACE_SECONDS
+RECEIPT_RUN_ID_ENV = "MARINER_VERIFY_RUN_ID"
+RECEIPT_DIRECTORY = Path(".build/verify-logs/ui-leases")
+SAFE_RUN_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+JOURNEY_PROGRESS_INTERVAL = 30.0
+TERMINATE_GRACE_SECONDS = 5.0
+
+
+class RunCancelled(RuntimeError):
+    """Raised when a cancellation signal or cancel event stops the run."""
+
+
 
 LIBRARY_ITEM_COUNT = 1250
 LIBRARY_PAGE_LIMIT = 40
@@ -738,8 +765,41 @@ def playback_asset_requirements(selected_journeys=None):
     )
 
 
-def playback_assets(selected_journeys=None):
+def playback_assets(selected_journeys=None, *, cancel_event=None,
+                    process_registry=None,
+                    terminate_grace=TERMINATE_GRACE_SECONDS):
     needs_direct, needs_hls = playback_asset_requirements(selected_journeys)
+
+    def generate(args):
+        if cancel_event is not None and cancel_event.is_set():
+            raise RunCancelled("UI run cancelled during playback fixture generation")
+        result = run_bounded_command(
+            args,
+            env=os.environ,
+            label="Playback fixture generation",
+            timeout=90.0,
+            progress_interval=3600.0,
+            terminate_grace=terminate_grace,
+            output_stream=io.StringIO(),
+            cancel_event=cancel_event,
+            process_registry=process_registry,
+        )
+        if result.cancelled or (
+            cancel_event is not None and cancel_event.is_set()
+        ):
+            raise RunCancelled("UI run cancelled during playback fixture generation")
+        if result.timed_out:
+            raise RuntimeError("Playback fixture generation timed out after 90s")
+        if result.returncode != 0:
+            detail = (result.output or "").strip()
+            message = (
+                "Playback fixture generation failed with status "
+                f"{result.returncode}"
+            )
+            if detail:
+                message += f": {detail}"
+            raise RuntimeError(message)
+
     assets = {}
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder)
@@ -747,10 +807,10 @@ def playback_assets(selected_journeys=None):
                    "scripts/verify/PlaybackFixture.swift"]
         if needs_direct:
             path = root / "pattern.mp4"
-            subprocess.run([*command, str(path)], check=True, timeout=90)
+            generate([*command, str(path)])
             assets["pattern.mp4"] = ("video/mp4", path.read_bytes())
         if needs_hls:
-            subprocess.run([*command, folder, "--hls"], check=True, timeout=90)
+            generate([*command, folder, "--hls"])
             playlist = "application/vnd.apple.mpegurl"
             assets["master.m3u8"] = (playlist, (
                 "#EXTM3U\n#EXT-X-VERSION:7\n"
@@ -2911,8 +2971,60 @@ class ControlHandler(BaseHTTPRequestHandler):
         self.send_error(404)
 
 
-def simctl(*args):
-    return subprocess.check_output(["xcrun", "simctl", *args], text=True).strip()
+def simctl(*args, timeout=None, cancel_event=None, process_registry=None,
+           terminate_grace=TERMINATE_GRACE_SECONDS):
+    command = ["xcrun", "simctl", *args]
+    command_timeout = DEFAULT_SIMCTL_TIMEOUT if timeout is None else timeout
+    label = " ".join(str(part) for part in args[:2]) or "command"
+    if cancel_event is not None:
+        if cancel_event.is_set():
+            raise RunCancelled("UI run cancelled during simctl " + label)
+        result = run_bounded_command(
+            command,
+            env=os.environ,
+            label=f"simctl {label}",
+            timeout=command_timeout,
+            progress_interval=max(command_timeout * 2.0, 3600.0),
+            terminate_grace=terminate_grace,
+            output_stream=io.StringIO(),
+            cancel_event=cancel_event,
+            process_registry=process_registry,
+        )
+        if result.cancelled or cancel_event.is_set():
+            raise RunCancelled("UI run cancelled during simctl " + label)
+        if result.timed_out:
+            raise RuntimeError(
+                f"simctl {label} timed out after {command_timeout:g}s"
+            )
+        if result.returncode != 0:
+            detail = (result.output or "").strip()
+            message = f"simctl {label} exited with status {result.returncode}"
+            if detail:
+                message += f": {detail}"
+            raise RuntimeError(message)
+        return (result.output or "").strip()
+    try:
+        completed = subprocess.run(
+            command,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            timeout=command_timeout,
+            check=False,
+        )
+    except subprocess.TimeoutExpired as error:
+        raise RuntimeError(
+            f"simctl {label} timed out after {command_timeout:g}s"
+        ) from error
+    except OSError as error:
+        raise RuntimeError(f"simctl {label} failed to start: {error}") from error
+    if completed.returncode != 0:
+        detail = (completed.stderr or completed.stdout or "").strip()
+        message = f"simctl {label} exited with status {completed.returncode}"
+        if detail:
+            message += f": {detail}"
+        raise RuntimeError(message)
+    return completed.stdout.strip()
 
 
 def journey_test_names():
@@ -2947,15 +3059,6 @@ def extract_enumerated_tests(payload):
     return names
 
 
-SINGLE_JOURNEY_ENV = "MARINER_UI_ONLY_TEST"
-GROUP_JOURNEYS_ENV = "MARINER_UI_TESTS"
-FULL_RUN_ENV = "MARINER_UI_REQUIRE_ALL"
-JOURNEY_TIMEOUT_ENV = "MARINER_UI_JOURNEY_TIMEOUT"
-DEFAULT_JOURNEY_TIMEOUT = 240.0
-JOURNEY_PROGRESS_INTERVAL = 30.0
-TERMINATE_GRACE_SECONDS = 5.0
-
-
 class Selection:
     def __init__(self, journeys, full):
         self.journeys = list(journeys)
@@ -2971,6 +3074,26 @@ class CommandResult:
         self.elapsed = elapsed
         self.problem = problem
         self.cancelled = cancelled
+
+
+class ActiveChildren:
+    """In-memory registry of child processes owned by this run."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._entries = {}
+
+    def register(self, process, label):
+        with self._lock:
+            self._entries[id(process)] = (process, label)
+
+    def unregister(self, process):
+        with self._lock:
+            self._entries.pop(id(process), None)
+
+    def snapshot(self):
+        with self._lock:
+            return list(self._entries.values())
 
 
 def full_run_required(environment):
@@ -3030,21 +3153,77 @@ def resolve_selection(known_journeys, environment):
     return Selection(parts, False)
 
 
-def parse_journey_timeout(environment):
-    raw = environment.get(JOURNEY_TIMEOUT_ENV)
+def _parse_positive_timeout_environment(environment, name, default):
+    raw = environment.get(name)
     if raw is None:
-        return DEFAULT_JOURNEY_TIMEOUT
+        return default
     try:
-        timeout = float(raw.strip())
+        timeout = float(str(raw).strip())
     except (TypeError, ValueError):
         raise RuntimeError(
-            f"Invalid {JOURNEY_TIMEOUT_ENV}: expected positive seconds, got {raw!r}"
+            f"Invalid {name}: expected positive seconds, got {raw!r}"
         )
     if not math.isfinite(timeout) or timeout <= 0:
         raise RuntimeError(
-            f"Invalid {JOURNEY_TIMEOUT_ENV}: expected positive seconds, got {raw!r}"
+            f"Invalid {name}: expected positive seconds, got {raw!r}"
         )
     return timeout
+
+
+def parse_journey_timeout(environment):
+    return _parse_positive_timeout_environment(
+        environment, JOURNEY_TIMEOUT_ENV, DEFAULT_JOURNEY_TIMEOUT
+    )
+
+
+def parse_run_receipt_path(environment):
+    if RECEIPT_RUN_ID_ENV not in environment:
+        return None
+    raw = environment.get(RECEIPT_RUN_ID_ENV)
+    if (
+        not isinstance(raw, str)
+        or ".." in raw
+        or not SAFE_RUN_ID_PATTERN.fullmatch(raw)
+    ):
+        raise RuntimeError(
+            f"Invalid {RECEIPT_RUN_ID_ENV}: expected a safe basename, got {raw!r}"
+        )
+    return RECEIPT_DIRECTORY / f"{raw}.json"
+
+
+def write_run_receipt_atomic(path, run_id, cleanup_confirmed,
+                             unresolved_children, unresolved_simulators):
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "run_id": run_id,
+        "cleanup_confirmed": bool(cleanup_confirmed),
+        "unresolved_children": list(unresolved_children),
+        "unresolved_simulators": list(unresolved_simulators),
+    }
+    handle = tempfile.NamedTemporaryFile(
+        "w",
+        encoding="utf-8",
+        dir=str(target.parent),
+        prefix=target.name + ".",
+        suffix=".tmp",
+        delete=False,
+    )
+    temporary = handle.name
+    try:
+        with handle:
+            json.dump(payload, handle, indent=2, sort_keys=True)
+            handle.write("\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, target)
+    except Exception:
+        try:
+            os.unlink(temporary)
+        except OSError:
+            pass
+        raise
+    return payload
 
 
 def _ps_owned_group_members(pgid):
@@ -3160,11 +3339,11 @@ def _owned_group_gone(process, pgid):
 
 
 def terminate_owned_process_group(process, grace):
-    if process.poll() is not None:
-        return
     pgid = process.pid
     if not isinstance(pgid, int) or pgid <= 0:
         raise RuntimeError(f"Invalid owned UI process group: {pgid!r}")
+    if process.poll() is not None and _owned_group_gone(process, pgid):
+        return
     _signal_owned_group(process, pgid, signal.SIGTERM)
     deadline = time.monotonic() + grace
     while time.monotonic() < deadline:
@@ -3198,7 +3377,7 @@ def terminate_owned_process_group(process, grace):
 
 def run_bounded_command(command, *, env, label, timeout, progress_interval,
                         terminate_grace=TERMINATE_GRACE_SECONDS, output_stream=None,
-                        cancel_event=None):
+                        cancel_event=None, process_registry=None):
     if output_stream is None:
         output_stream = sys.stdout
 
@@ -3214,6 +3393,8 @@ def run_bounded_command(command, *, env, label, timeout, progress_interval,
         bufsize=1,
         start_new_session=True,
     )
+    if process_registry is not None:
+        process_registry.register(process, label)
     lines = queue.Queue()
 
     def read_output():
@@ -3225,94 +3406,131 @@ def run_bounded_command(command, *, env, label, timeout, progress_interval,
 
     reader = threading.Thread(target=read_output, daemon=True)
     reader.start()
-    started = time.monotonic()
-    deadline = started + timeout
-    next_progress = started + progress_interval
-    parts = []
-    timed_out = False
-    cancelled = False
-    while True:
-        now = time.monotonic()
-        if process.poll() is not None:
-            drain_deadline = time.monotonic() + 1.0
-            while time.monotonic() < drain_deadline:
-                try:
-                    item = lines.get(timeout=0.05)
-                except queue.Empty:
-                    if not reader.is_alive():
+    try:
+        started = time.monotonic()
+        deadline = started + timeout
+        next_progress = started + progress_interval
+        parts = []
+        timed_out = False
+        cancelled = False
+        while True:
+            now = time.monotonic()
+            if process.poll() is not None:
+                drain_deadline = time.monotonic() + 1.0
+                while time.monotonic() < drain_deadline:
+                    try:
+                        item = lines.get(timeout=0.05)
+                    except queue.Empty:
+                        if not reader.is_alive():
+                            break
+                        continue
+                    if item is None:
                         break
-                    continue
+                    parts.append(item)
+                    emit(item)
+                break
+            if cancel_event is not None and cancel_event.is_set():
+                cancelled = True
+                break
+            if now >= deadline:
+                timed_out = True
+                break
+            if now >= next_progress:
+                emit(
+                    f"--- {label} still running: {now - started:.1f}s elapsed "
+                    f"(timeout {timeout:g}s) ---\n"
+                )
+                next_progress = now + progress_interval
+            wait = min(0.05, max(0.0, deadline - now),
+                       max(0.0, next_progress - now))
+            try:
+                item = lines.get(timeout=wait)
+            except queue.Empty:
+                continue
+            if item is None:
+                continue
+            parts.append(item)
+            emit(item)
+        if not timed_out and not cancelled:
+            try:
+                process.wait(timeout=1.0)
+            except subprocess.TimeoutExpired:
+                pass
+        if timed_out or cancelled:
+            try:
+                terminate_owned_process_group(process, terminate_grace)
+            except BaseException:
+                try:
+                    emit(f"ERROR: {label} cleanup failed\n")
+                except Exception:
+                    pass
+                raise
+            reader.join(timeout=1.0)
+            while True:
+                try:
+                    item = lines.get_nowait()
+                except queue.Empty:
+                    break
                 if item is None:
                     break
                 parts.append(item)
                 emit(item)
-            break
-        if cancel_event is not None and cancel_event.is_set():
-            cancelled = True
-            break
-        if now >= deadline:
-            timed_out = True
-            break
-        if now >= next_progress:
-            emit(
-                f"--- {label} still running: {now - started:.1f}s elapsed "
-                f"(timeout {timeout:g}s) ---\n"
-            )
-            next_progress = now + progress_interval
-        wait = min(0.05, max(0.0, deadline - now), max(0.0, next_progress - now))
-        try:
-            item = lines.get(timeout=wait)
-        except queue.Empty:
-            continue
-        if item is None:
-            continue
-        parts.append(item)
-        emit(item)
-    if not timed_out and not cancelled:
-        try:
-            process.wait(timeout=1.0)
-        except subprocess.TimeoutExpired:
-            pass
-    if timed_out or cancelled:
-        try:
-            terminate_owned_process_group(process, terminate_grace)
-        except RuntimeError as error:
-            emit(f"ERROR: {label} cleanup failed: {error}\n")
-            raise
-        reader.join(timeout=1.0)
-        while True:
             try:
-                item = lines.get_nowait()
-            except queue.Empty:
-                break
-            if item is None:
-                break
-            parts.append(item)
-            emit(item)
-        try:
-            process.stdout.close()
-        except OSError:
-            pass
-        elapsed = time.monotonic() - started
-        if cancelled:
-            problem = f"{label} was cancelled"
+                process.stdout.close()
+            except (OSError, ValueError):
+                pass
+            elapsed = time.monotonic() - started
+            if cancelled:
+                problem = f"{label} was cancelled"
+                emit(f"ERROR: {problem}; terminated owned process group\n")
+                return CommandResult(
+                    process.returncode, "".join(parts), False, elapsed, problem,
+                    cancelled=True,
+                )
+            problem = f"{label} timed out after {timeout:g}s"
             emit(f"ERROR: {problem}; terminated owned process group\n")
             return CommandResult(
-                process.returncode, "".join(parts), False, elapsed, problem,
-                cancelled=True,
+                process.returncode, "".join(parts), True, elapsed, problem,
+                cancelled=False,
             )
-        problem = f"{label} timed out after {timeout:g}s"
-        emit(f"ERROR: {problem}; terminated owned process group\n")
-        return CommandResult(
-            process.returncode, "".join(parts), True, elapsed, problem,
-            cancelled=False,
+        try:
+            process.stdout.close()
+        except (OSError, ValueError):
+            pass
+        elapsed = time.monotonic() - started
+        return CommandResult(process.returncode, "".join(parts), False, elapsed, None)
+    finally:
+        cleanup_error = None
+        try:
+            if process.poll() is None or not _owned_group_gone(process, process.pid):
+                terminate_owned_process_group(process, terminate_grace)
+        except BaseException as error:
+            cleanup_error = error
+        try:
+            process.stdout.close()
+        except (OSError, ValueError):
+            pass
+        group_gone = False
+        if cleanup_error is None:
+            try:
+                group_gone = _owned_group_gone(process, process.pid)
+            except BaseException as error:
+                cleanup_error = error
+        confirmed = (
+            cleanup_error is None
+            and process.poll() is not None
+            and group_gone
         )
-    try:
-        process.stdout.close()
-    except OSError:
-        pass
-    elapsed = time.monotonic() - started
-    return CommandResult(process.returncode, "".join(parts), False, elapsed, None)
+        if process_registry is not None and confirmed:
+            process_registry.unregister(process)
+        if cleanup_error is not None:
+            try:
+                emit(f"ERROR: {label} cleanup failed: {cleanup_error}\n")
+            except Exception:
+                pass
+            raise RuntimeError(
+                f"{label} cleanup failed: {cleanup_error}"
+            ) from cleanup_error
 
 
 def require_owned_simulator(udid, owned_udid):
@@ -3321,14 +3539,197 @@ def require_owned_simulator(udid, owned_udid):
     return udid
 
 
-def delete_owned_simulator(udid, owned_udid):
+def delete_owned_simulator_report(udid, owned_udid, *, timeout=None):
     require_owned_simulator(udid, owned_udid)
-    subprocess.run(
-        ["xcrun", "simctl", "delete", udid],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        check=False,
+    limit = DEFAULT_SIMCTL_TIMEOUT if timeout is None else float(timeout)
+    if not math.isfinite(limit) or limit <= 0:
+        return {
+            "udid": udid,
+            "deleted": False,
+            "error": "cleanup deadline exceeded before simulator delete",
+        }
+    operation_deadline = time.monotonic() + limit
+    try:
+        completed = subprocess.run(
+            ["xcrun", "simctl", "delete", udid],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            text=True,
+            check=False,
+            timeout=limit,
+        )
+    except subprocess.TimeoutExpired:
+        return {
+            "udid": udid,
+            "deleted": False,
+            "error": f"simctl delete timed out after {limit:g}s",
+        }
+    except OSError as error:
+        return {
+            "udid": udid,
+            "deleted": False,
+            "error": f"simctl delete failed to start: {error}",
+        }
+    if completed.returncode != 0:
+        detail = (completed.stderr or "").strip()
+        message = f"simctl delete exited with status {completed.returncode}"
+        if detail:
+            message += f": {detail}"
+        return {"udid": udid, "deleted": False, "error": message}
+    verify_timeout = operation_deadline - time.monotonic()
+    if verify_timeout <= 0:
+        return {
+            "udid": udid,
+            "deleted": False,
+            "error": "cleanup deadline exceeded before deletion verification",
+        }
+    try:
+        payload = json.loads(
+            simctl("list", "devices", "-j", timeout=max(0.05, verify_timeout))
+        )
+        devices = payload.get("devices", {})
+        present = any(
+            isinstance(device, dict) and device.get("udid") == udid
+            for entries in devices.values()
+            if isinstance(entries, list)
+            for device in entries
+        )
+    except Exception as error:
+        return {
+            "udid": udid,
+            "deleted": False,
+            "error": f"could not verify simulator deletion: {error}",
+        }
+    if present:
+        return {
+            "udid": udid,
+            "deleted": False,
+            "error": "simulator still listed after delete",
+        }
+    return {"udid": udid, "deleted": True, "error": None}
+
+
+def delete_owned_simulator(udid, owned_udid, *, timeout=None):
+    return delete_owned_simulator_report(
+        udid, owned_udid, timeout=timeout
+    )["deleted"]
+
+
+def _run_cleanup_tasks(tasks, deadline):
+    results = [None] * len(tasks)
+    threads = []
+
+    def runner(index, task):
+        try:
+            results[index] = ("ok", task())
+        except BaseException as error:  # pragma: no cover - collected as text
+            results[index] = ("error", str(error))
+
+    for index, task in enumerate(tasks):
+        thread = threading.Thread(
+            target=runner,
+            args=(index, task),
+            name=f"ui-cleanup-{index}",
+            daemon=True,
+        )
+        thread.start()
+        threads.append(thread)
+    for thread in threads:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        thread.join(timeout=remaining)
+    alive = [thread.is_alive() for thread in threads]
+    return results, alive
+
+
+def cleanup_active_children_parallel(active_children, deadline, terminate_grace):
+    snapshot = active_children.snapshot()
+    if not snapshot:
+        return []
+
+    def task_for(process, label):
+        def task():
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise RuntimeError("cleanup deadline exceeded")
+            grace = min(terminate_grace, max(0.05, remaining / 2.0))
+            terminate_owned_process_group(process, grace)
+            if process.poll() is None:
+                raise RuntimeError("owned child process still alive")
+            active_children.unregister(process)
+            return None
+        return task
+
+    results, alive = _run_cleanup_tasks(
+        [task_for(process, label) for process, label in snapshot],
+        deadline,
     )
+    unresolved = []
+    for index, (process, label) in enumerate(snapshot):
+        result = results[index]
+        if alive[index]:
+            reason = "cleanup deadline exceeded"
+        elif result is None:
+            reason = "cleanup did not run"
+        elif result[0] == "ok" and process.poll() is not None:
+            continue
+        else:
+            reason = str(result[1]) if result[0] == "error" else "process still alive"
+        unresolved.append(
+            f"pid={getattr(process, 'pid', '?')} "
+            f"pgid={getattr(process, 'pid', '?')} label={label} reason={reason}"
+        )
+    return unresolved
+
+
+def cleanup_simulators_parallel(owned_simulators, deadline, simctl_timeout):
+    if not owned_simulators:
+        return []
+
+    def task_for(udid):
+        def task():
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise RuntimeError("cleanup deadline exceeded")
+            limit = max(0.05, min(simctl_timeout, remaining - 0.05))
+            return delete_owned_simulator_report(
+                udid, owned_udid=udid, timeout=limit
+            )
+        return task
+
+    results, alive = _run_cleanup_tasks(
+        [task_for(udid) for _, udid in owned_simulators],
+        deadline,
+    )
+    reports = []
+    for index, (lane, udid) in enumerate(owned_simulators):
+        if alive[index]:
+            report = {
+                "lane": lane,
+                "udid": udid,
+                "deleted": False,
+                "error": "cleanup deadline exceeded",
+            }
+        elif results[index] is None:
+            report = {
+                "lane": lane,
+                "udid": udid,
+                "deleted": False,
+                "error": "cleanup did not run",
+            }
+        elif results[index][0] == "error":
+            report = {
+                "lane": lane,
+                "udid": udid,
+                "deleted": False,
+                "error": str(results[index][1]),
+            }
+        else:
+            report = dict(results[index][1])
+            report["lane"] = lane
+        reports.append(report)
+    return reports
 
 
 def verify_harness_helpers():
@@ -3369,10 +3770,13 @@ def verify_harness_helpers():
         raise RuntimeError("UI harness behavioral self-checks failed")
 
 
-def enumerate_journeys(base_command, environment):
+def enumerate_journeys(base_command, environment, *, cancel_event=None,
+                       timeout=DEFAULT_ENUMERATION_TIMEOUT,
+                       terminate_grace=TERMINATE_GRACE_SECONDS,
+                       process_registry=None):
     with tempfile.TemporaryDirectory() as directory:
         output_path = Path(directory) / "enumeration.json"
-        result = subprocess.run(
+        result = run_bounded_command(
             [
                 *base_command,
                 "-enumerate-tests",
@@ -3385,12 +3789,22 @@ def enumerate_journeys(base_command, environment):
                 "test-without-building",
             ],
             env=environment,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
+            label="UI test enumeration",
+            timeout=timeout,
+            progress_interval=JOURNEY_PROGRESS_INTERVAL,
+            terminate_grace=terminate_grace,
+            output_stream=sys.stdout,
+            cancel_event=cancel_event,
+            process_registry=process_registry,
         )
-        if result.stdout:
-            print(result.stdout, end="", flush=True)
+        if result.cancelled or (
+            cancel_event is not None and cancel_event.is_set()
+        ):
+            raise RunCancelled("UI run cancelled during test enumeration")
+        if result.timed_out:
+            raise RuntimeError(
+                f"UI test enumeration timed out after {timeout:g}s"
+            )
         if result.returncode != 0:
             raise RuntimeError(
                 f"Xcode test enumeration failed with status {result.returncode}"
@@ -3404,42 +3818,136 @@ def enumerate_journeys(base_command, environment):
         return journeys
 
 
-def reset_disposable_app_state(udid, owned_udid):
+APP_ABSENCE_MARKERS = (
+    "no such file or directory",
+    "not installed",
+    "application is not installed",
+    "no such application",
+)
+
+
+def _simctl_app_absence_proven(output):
+    text = (output or "").lower()
+    return any(marker in text for marker in APP_ABSENCE_MARKERS)
+
+
+def reset_disposable_app_state(udid, owned_udid, *, cancel_event=None,
+                               simctl_timeout=DEFAULT_SIMCTL_TIMEOUT,
+                               terminate_grace=TERMINATE_GRACE_SECONDS,
+                               process_registry=None):
     # Each independent journey starts with an empty app container and a
     # private, cleared Keychain on this run's disposable simulator. This
     # preserves exact fixture logout counts and never runs an extra sign-out.
     require_owned_simulator(udid, owned_udid)
-    devices = json.loads(simctl("list", "devices", "-j")).get("devices", {})
-    if not any(device.get("udid") == udid
-               for entries in devices.values() for device in entries):
+
+    def check_cancel():
+        if cancel_event is not None and cancel_event.is_set():
+            raise RunCancelled("UI run cancelled during simulator reset")
+
+    check_cancel()
+    devices = json.loads(
+        simctl(
+            "list",
+            "devices",
+            "-j",
+            cancel_event=cancel_event,
+            process_registry=process_registry,
+            terminate_grace=terminate_grace,
+        )
+    ).get("devices", {})
+    if not any(
+        device.get("udid") == udid
+        for entries in devices.values()
+        if isinstance(entries, list)
+        for device in entries
+    ):
         raise RuntimeError("Owned disposable simulator no longer exists")
+
+    def run_reset_command(args, *, label, require_success):
+        check_cancel()
+        result = run_bounded_command(
+            ["xcrun", "simctl", *args],
+            env=os.environ,
+            label=label,
+            timeout=simctl_timeout,
+            progress_interval=max(simctl_timeout * 2.0, 3600.0),
+            terminate_grace=terminate_grace,
+            output_stream=io.StringIO(),
+            cancel_event=cancel_event,
+            process_registry=process_registry,
+        )
+        if result.cancelled or (
+            cancel_event is not None and cancel_event.is_set()
+        ):
+            raise RunCancelled("UI run cancelled during simulator reset")
+        if result.timed_out:
+            raise RuntimeError(f"{label} timed out after {simctl_timeout:g}s")
+        check_cancel()
+        if require_success and result.returncode != 0:
+            detail = (result.output or "").strip()
+            message = f"{label} exited with status {result.returncode}"
+            if detail:
+                message += f": {detail}"
+            raise RuntimeError(message)
+        return result
+
     # Xcode can shut down a destination it booted for test-without-building.
     # Both app-container lookup and Keychain reset require a running device.
-    subprocess.run(
-        ["xcrun", "simctl", "bootstatus", udid, "-b"], check=True, timeout=180
+    run_reset_command(
+        ["bootstatus", udid, "-b"],
+        label="Simulator bootstatus",
+        require_success=True,
     )
-    subprocess.run(
-        ["xcrun", "simctl", "terminate", udid, "com.marinerhq.mariner"],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        check=False,
+    run_reset_command(
+        ["terminate", udid, "com.marinerhq.mariner"],
+        label="Simulator app terminate",
+        require_success=False,
     )
-    container = subprocess.run(
-        ["xcrun", "simctl", "get_app_container", udid, "com.marinerhq.mariner", "app"],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        check=False,
+    container = run_reset_command(
+        ["get_app_container", udid, "com.marinerhq.mariner", "app"],
+        label="Simulator app container lookup",
+        require_success=False,
     )
+    absence = container
     if container.returncode == 0:
-        uninstall = subprocess.run(
-            ["xcrun", "simctl", "uninstall", udid, "com.marinerhq.mariner"],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            check=False,
+        run_reset_command(
+            ["uninstall", udid, "com.marinerhq.mariner"],
+            label="Simulator app uninstall",
+            require_success=True,
         )
-        if uninstall.returncode != 0:
-            raise RuntimeError("Uninstall failed for the installed app on the owned disposable simulator")
-    simctl("keychain", udid, "reset")
+        absence = run_reset_command(
+            ["get_app_container", udid, "com.marinerhq.mariner", "app"],
+            label="Simulator app absence verification",
+            require_success=False,
+        )
+    if absence.returncode == 0:
+        raise RuntimeError(
+            "Simulator reset could not remove the installed app container"
+        )
+    if not _simctl_app_absence_proven(absence.output):
+        detail = (absence.output or "").strip()
+        message = "Simulator reset could not prove app absence"
+        if detail:
+            message += f": {detail}"
+        raise RuntimeError(message)
+    run_reset_command(
+        ["keychain", udid, "reset"],
+        label="Simulator keychain reset",
+        require_success=True,
+    )
+
+
+def _join_thread_bounded(thread, deadline, max_wait=5.0):
+    if thread is None:
+        return True
+    if deadline is None:
+        thread.join(timeout=max_wait)
+    else:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return not thread.is_alive()
+        thread.join(timeout=min(max_wait, remaining))
+    return not thread.is_alive()
 
 
 class PrefixedStream:
@@ -3476,7 +3984,7 @@ def _install_cancel_handlers(stop_event, signal_received):
         signal_received.append(signum)
         stop_event.set()
 
-    for signum in (signal.SIGINT, signal.SIGTERM):
+    for signum in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
         try:
             previous[signum] = signal.getsignal(signum)
             signal.signal(signum, handler)
@@ -3533,6 +4041,27 @@ def run(cancel_event=None):
         )
     selection = resolve_selection(expected_journeys, os.environ)
     timeout = parse_journey_timeout(os.environ)
+    build_timeout = _parse_positive_timeout_environment(
+        os.environ, BUILD_TIMEOUT_ENV, DEFAULT_BUILD_TIMEOUT
+    )
+    enumeration_timeout = _parse_positive_timeout_environment(
+        os.environ, ENUMERATION_TIMEOUT_ENV, DEFAULT_ENUMERATION_TIMEOUT
+    )
+    simctl_timeout = _parse_positive_timeout_environment(
+        os.environ, SIMCTL_TIMEOUT_ENV, DEFAULT_SIMCTL_TIMEOUT
+    )
+    cleanup_grace = _parse_positive_timeout_environment(
+        os.environ, CLEANUP_GRACE_ENV, DEFAULT_CLEANUP_GRACE
+    )
+    command_terminate_grace = min(
+        TERMINATE_GRACE_SECONDS, max(0.05, cleanup_grace / 6.0)
+    )
+    receipt_path = parse_run_receipt_path(os.environ)
+    receipt_run_id = (
+        os.environ.get(RECEIPT_RUN_ID_ENV)
+        if receipt_path is not None
+        else None
+    )
     registry_journeys = sorted(JOURNEY_ACCOUNTS)
     raw_partition = os.environ.get(ui_partition.PARTITION_ENV)
     raw_partition_report = os.environ.get(ui_partition.REPORT_ENV, "").strip()
@@ -3599,34 +4128,80 @@ def run(cancel_event=None):
             "thread": None,
         })
     owned_simulators = []
+    active_children = ActiveChildren()
     stack = ExitStack()
     build_seconds = 0.0
     enumeration_seconds = 0.0
     enumerated = set()
     full_union_verified = False
 
-    def stop_lane_servers():
-        for lane in lanes:
+    def stop_lane_servers(deadline=None):
+        def stop_one(lane):
+            unresolved = []
             control = lane.get("control")
             if control is not None and not lane["control_stopped"]:
                 control.shutdown()
                 control.server_close()
                 control_thread = lane.get("control_thread")
-                if control_thread is not None:
-                    control_thread.join(timeout=5)
+                if control_thread is not None and not _join_thread_bounded(
+                    control_thread, deadline
+                ):
+                    unresolved.append(
+                        f"lane {lane['lane']} control server thread"
+                    )
                 lane["control_stopped"] = True
             fixture = lane.get("fixture")
             if fixture is not None and not lane["fixture_stopped"]:
                 fixture.shutdown()
                 fixture_thread = lane.get("fixture_thread")
-                if fixture_thread is not None:
-                    fixture_thread.join(timeout=5)
+                if fixture_thread is not None and not _join_thread_bounded(
+                    fixture_thread, deadline
+                ):
+                    unresolved.append(
+                        f"lane {lane['lane']} fixture server thread"
+                    )
                 lane["fixture_stopped"] = True
+            return unresolved
 
+        if deadline is None:
+            unresolved = []
+            for lane in lanes:
+                unresolved.extend(stop_one(lane))
+            return unresolved
+        results, alive = _run_cleanup_tasks(
+            [lambda lane=lane: stop_one(lane) for lane in lanes],
+            deadline,
+        )
+        unresolved = []
+        for index, lane in enumerate(lanes):
+            if alive[index]:
+                unresolved.append(f"lane {lane['lane']} server shutdown")
+            elif results[index] is None:
+                unresolved.append(f"lane {lane['lane']} server shutdown")
+            elif results[index][0] == "error":
+                unresolved.append(
+                    f"lane {lane['lane']} server shutdown: {results[index][1]}"
+                )
+            else:
+                unresolved.extend(results[index][1])
+        return unresolved
+
+    core_error = None
+    cleanup_failure = None
+    shared_cleanup_deadline = None
     try:
         if stop_event.is_set():
-            raise RuntimeError("UI run cancelled before start")
-        runtimes = json.loads(simctl("list", "runtimes", "-j"))["runtimes"]
+            raise RunCancelled("UI run cancelled before start")
+        runtimes = json.loads(
+            simctl(
+                "list",
+                "runtimes",
+                "-j",
+                cancel_event=stop_event,
+                process_registry=active_children,
+                terminate_grace=command_terminate_grace,
+            )
+        )["runtimes"]
         runtime = max(
             (r for r in runtimes if r["isAvailable"] and r["name"].startswith("iOS ")),
             key=lambda r: tuple(map(int, r["version"].split("."))),
@@ -3644,7 +4219,13 @@ def run(cancel_event=None):
                 else f"Mariner UI lane {lane['lane'] + 1}"
             )
             owned_udid = simctl(
-                "create", lane_name, phone["identifier"], runtime["identifier"]
+                "create",
+                lane_name,
+                phone["identifier"],
+                runtime["identifier"],
+                cancel_event=stop_event,
+                process_registry=active_children,
+                terminate_grace=command_terminate_grace,
             )
             if not isinstance(owned_udid, str) or not owned_udid.strip():
                 raise RuntimeError("simctl create returned no simulator UDID")
@@ -3667,28 +4248,23 @@ def run(cancel_event=None):
                     f"{owned_udid} ({device_label}, {runtime['name']})",
                     flush=True,
                 )
+            if stop_event.is_set():
+                raise RunCancelled("UI run cancelled during simulator create")
         derived_data = os.getenv("MARINER_UI_DERIVED_DATA") or (
             ".build/DerivedDataUI" + ("-" + phone["identifier"] if model else "")
         )
-        shared_assets = None
-        if len(lanes) > 1:
-            shared_assets = playback_assets(
-                [journey for lane in lanes for journey in lane["journeys"]]
-            )
-
-        def construct_fixture(journeys, assets):
-            if assets is None:
-                return Fixture(journeys)
-            try:
-                return Fixture(journeys, assets=assets)
-            except TypeError as error:
-                if "assets" not in str(error):
-                    raise
-                return Fixture(journeys)
+        shared_assets = playback_assets(
+            [journey for lane in lanes for journey in lane["journeys"]],
+            cancel_event=stop_event,
+            process_registry=active_children,
+            terminate_grace=command_terminate_grace,
+        )
+        if stop_event.is_set():
+            raise RunCancelled("UI run cancelled during playback fixture generation")
 
         for lane in lanes:
-            if len(lanes) > 1:
-                fixture = construct_fixture(lane["journeys"], shared_assets)
+            if len(lanes) > 1 or shared_assets:
+                fixture = Fixture(lane["journeys"], assets=shared_assets)
             else:
                 fixture = Fixture(lane["journeys"])
             fixture = stack.enter_context(fixture)
@@ -3761,19 +4337,40 @@ def run(cancel_event=None):
         base_command = base_command_for(lanes[0]["udid"])
         build_environment = lanes[0]["environment"]
         build_started = time.monotonic()
-        subprocess.run(
+        build_result = run_bounded_command(
             [*base_command, "build-for-testing"],
-            check=True,
             env=build_environment,
+            label="UI test build",
+            timeout=build_timeout,
+            progress_interval=JOURNEY_PROGRESS_INTERVAL,
+            terminate_grace=command_terminate_grace,
+            output_stream=sys.stdout,
+            cancel_event=stop_event,
+            process_registry=active_children,
         )
         build_seconds = time.monotonic() - build_started
-        if stop_event.is_set():
-            raise RuntimeError("UI run cancelled during build")
+        if build_result.cancelled or stop_event.is_set():
+            raise RunCancelled("UI run cancelled during build")
+        if build_result.timed_out:
+            raise RuntimeError(
+                f"UI test build timed out after {build_timeout:g}s"
+            )
+        if build_result.returncode != 0:
+            raise RuntimeError(
+                f"UI test build failed with status {build_result.returncode}"
+            )
         enum_started = time.monotonic()
-        enumerated = enumerate_journeys(base_command, build_environment)
+        enumerated = enumerate_journeys(
+            base_command,
+            build_environment,
+            cancel_event=stop_event,
+            timeout=enumeration_timeout,
+            terminate_grace=command_terminate_grace,
+            process_registry=active_children,
+        )
         enumeration_seconds = time.monotonic() - enum_started
         if stop_event.is_set():
-            raise RuntimeError("UI run cancelled during enumeration")
+            raise RunCancelled("UI run cancelled during enumeration")
         expected_set = set(expected_journeys)
         if enumerated != expected_set:
             missing = sorted(expected_set - enumerated)
@@ -3809,28 +4406,33 @@ def run(cancel_event=None):
             # harness cannot reset between methods inside XCTest.
             lane["started_offset"] = time.monotonic() - run_started
             server = lane["fixture"]
-            first_journey = True
             try:
                 for order, journey in enumerate(lane["journeys"]):
                     if stop_event.is_set():
                         lane["cancelled"] = True
                         break
-                    if not first_journey:
-                        reset_started = time.monotonic()
-                        try:
-                            reset_disposable_app_state(
-                                lane["udid"], owned_udid=lane["udid"]
-                            )
-                        except Exception as error:
-                            lane["failures"].append(
-                                f"simulator reset failed before {journey}: {error}"
-                            )
-                            break
-                        lane["resets_seconds"] += time.monotonic() - reset_started
-                        if stop_event.is_set():
-                            lane["cancelled"] = True
-                            break
-                    first_journey = False
+                    reset_started = time.monotonic()
+                    try:
+                        reset_disposable_app_state(
+                            lane["udid"],
+                            owned_udid=lane["udid"],
+                            cancel_event=stop_event,
+                            simctl_timeout=simctl_timeout,
+                            terminate_grace=command_terminate_grace,
+                            process_registry=active_children,
+                        )
+                    except RunCancelled:
+                        lane["cancelled"] = True
+                        break
+                    except Exception as error:
+                        lane["failures"].append(
+                            f"simulator reset failed before {journey}: {error}"
+                        )
+                        break
+                    lane["resets_seconds"] += time.monotonic() - reset_started
+                    if stop_event.is_set():
+                        lane["cancelled"] = True
+                        break
                     if len(lanes) == 1:
                         print(
                             f"=== UI journey {journey} "
@@ -3863,8 +4465,10 @@ def run(cancel_event=None):
                             label=f"UI journey {journey}",
                             timeout=timeout,
                             progress_interval=JOURNEY_PROGRESS_INTERVAL,
+                            terminate_grace=command_terminate_grace,
                             output_stream=lane["output_stream"],
                             cancel_event=stop_event,
+                            process_registry=active_children,
                         )
                     except Exception as error:
                         lane["failures"].append(f"{journey}: {error}")
@@ -4011,10 +4615,29 @@ def run(cancel_event=None):
             threads.append(lane["thread"])
         for thread in threads:
             thread.start()
+        lane_join_deadline = None
         for thread in threads:
-            thread.join()
+            while thread.is_alive():
+                if stop_event.is_set():
+                    if shared_cleanup_deadline is None:
+                        shared_cleanup_deadline = time.monotonic() + cleanup_grace
+                        lane_join_deadline = time.monotonic() + max(
+                            0.05, cleanup_grace * 0.5
+                        )
+                    remaining = lane_join_deadline - time.monotonic()
+                    if remaining <= 0:
+                        break
+                    thread.join(timeout=min(0.1, remaining))
+                else:
+                    thread.join(timeout=0.1)
+            if thread.is_alive():
+                break
+        if any(
+            lane.get("thread") is not None and lane["thread"].is_alive()
+            for lane in lanes
+        ):
+            raise RunCancelled("UI run cancelled with lanes still active")
 
-        stop_lane_servers()
         for lane in lanes:
             planned = lane["journeys"]
             complete_lane = (
@@ -4071,6 +4694,8 @@ def run(cancel_event=None):
                 "UI run interrupted by signal "
                 + ", ".join(sorted({str(signum) for signum in signal_received}))
             )
+        if stop_event.is_set() and not failures:
+            failures.append("UI run cancelled")
         all_record_journeys = [
             record["journey"] for lane in lanes for record in lane["records"]
         ]
@@ -4301,23 +4926,124 @@ def run(cancel_event=None):
                         )
         if failures:
             raise RuntimeError("UI journeys failed: " + "; ".join(failures))
+    except BaseException as error:
+        core_error = error
     finally:
-        stop_lane_servers()
-        stack.close()
-        for lane, owned_udid in owned_simulators:
-            delete_owned_simulator(owned_udid, owned_udid=owned_udid)
-            if len(lanes) == 1:
-                print(
-                    f"Deleted owned disposable simulator: {owned_udid}",
-                    flush=True,
-                )
+        cleanup_deadline = (
+            shared_cleanup_deadline
+            if shared_cleanup_deadline is not None
+            else time.monotonic() + cleanup_grace
+        )
+        remaining_cleanup = max(0.0, cleanup_deadline - time.monotonic())
+        phase1_deadline = min(
+            cleanup_deadline,
+            time.monotonic() + max(0.05, remaining_cleanup * 0.5),
+        )
+        unresolved_children = []
+        unresolved_simulators = []
+        cleanup_errors = []
+        stop_event.set()
+        for lane in lanes:
+            thread = lane.get("thread")
+            if thread is not None and not _join_thread_bounded(
+                thread, phase1_deadline
+            ):
+                unresolved_children.append(f"lane {lane['lane']} thread")
+        unresolved_children.extend(
+            cleanup_active_children_parallel(
+                active_children,
+                phase1_deadline,
+                command_terminate_grace,
+            )
+        )
+        try:
+            unresolved_children.extend(stop_lane_servers(phase1_deadline))
+        except Exception as error:
+            cleanup_errors.append(f"server shutdown failed: {error}")
+        try:
+            stack.close()
+        except Exception as error:
+            cleanup_errors.append(f"fixture close failed: {error}")
+        simulator_reports = cleanup_simulators_parallel(
+            owned_simulators, cleanup_deadline, simctl_timeout
+        )
+        for report in simulator_reports:
+            lane = report["lane"]
+            owned_udid = report["udid"]
+            if report["deleted"]:
+                if len(lanes) == 1:
+                    print(
+                        f"Deleted owned disposable simulator: {owned_udid}",
+                        flush=True,
+                    )
+                else:
+                    print(
+                        "Deleted owned disposable simulator "
+                        f"(lane {lane['lane']}): {owned_udid}",
+                        flush=True,
+                    )
             else:
+                unresolved_simulators.append(owned_udid)
+                cleanup_errors.append(
+                    f"owned simulator {owned_udid} not deleted: {report['error']}"
+                )
                 print(
-                    f"Deleted owned disposable simulator (lane {lane['lane']}): "
-                    f"{owned_udid}",
+                    f"ERROR: unresolved disposable simulator {owned_udid}: "
+                    f"{report['error']}",
+                    file=sys.stderr,
                     flush=True,
                 )
+        for process, label in active_children.snapshot():
+            entry = (
+                f"pid={getattr(process, 'pid', '?')} "
+                f"pgid={getattr(process, 'pid', '?')} label={label} "
+                "reason=still owned"
+            )
+            if entry not in unresolved_children:
+                unresolved_children.append(entry)
+        if (
+            (unresolved_children or unresolved_simulators or cleanup_errors)
+            and partition_config is not None
+        ):
+            try:
+                ui_partition.remove_stale_report(partition_config["report_path"])
+            except Exception as error:
+                cleanup_errors.append(
+                    f"could not remove partition report after cleanup failure: {error}"
+                )
+        cleanup_confirmed = (
+            not unresolved_children
+            and not unresolved_simulators
+            and not cleanup_errors
+        )
+        if receipt_path is not None:
+            try:
+                write_run_receipt_atomic(
+                    receipt_path,
+                    receipt_run_id,
+                    cleanup_confirmed,
+                    unresolved_children,
+                    unresolved_simulators,
+                )
+            except OSError as error:
+                cleanup_errors.append(f"run receipt write failed: {error}")
+                cleanup_confirmed = False
         _restore_cancel_handlers(previous_handlers)
+        if not cleanup_confirmed:
+            details = list(cleanup_errors)
+            for child in unresolved_children:
+                details.append(f"unresolved child {child}")
+            for udid in unresolved_simulators:
+                details.append(f"unresolved simulator {udid}")
+            cleanup_failure = "UI cleanup failed: " + "; ".join(details)
+    if cleanup_failure is not None:
+        if core_error is not None:
+            raise RuntimeError(
+                f"{core_error}; {cleanup_failure}"
+            ) from core_error
+        raise RuntimeError(cleanup_failure)
+    if core_error is not None:
+        raise core_error
 
 
 if __name__ == "__main__":
