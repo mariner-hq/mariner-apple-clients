@@ -226,6 +226,10 @@ bash scripts/verify.sh --list --scope=app
 bash scripts/verify.sh --list --scope=mac
 ```
 
+Use one scheduler per checkout. It runs Kit tests and coverage separately
+from simulator tests to avoid timing failures under load. `--jobs=2` caps
+concurrent gates; it does not set the number of UI simulator lanes.
+
 The gates are separate scripts you can run alone:
 
 - `scripts/verify/guards.sh` -- ADR format/index/enforcement checks plus all

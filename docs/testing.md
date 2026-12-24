@@ -47,12 +47,12 @@ The ADR guards scan files in bounded batches to reduce process startup costs.
 exclusions against fixtures, including violations in the last batch. The
 guards gate runs this suite alongside the other harness regression tests.
 
-For measured local calibration, `MARINER_VERIFY_CPU_CAPACITY` and
-`MARINER_VERIFY_MEMORY_CAPACITY_MB` set scheduling budgets;
-`MARINER_VERIFY_UI_CPU_PER_LANE` and `MARINER_VERIFY_UI_MEMORY_MB_PER_LANE`
-set simulator estimates. `MARINER_VERIFY_GATE_BUDGETS` accepts a JSON object
-keyed by gate name with positive integer `cpu` and `memory_mb` estimates.
-These estimates control admission, not OS resource limits.
+Parallel scheduling prioritizes `kit-test` and `coverage` before simulator
+tests. They run one at a time and never overlap `ios-test` or `ui-test`:
+simulator load can cause time-sensitive transport checks to fail. The
+scheduler budgets up to eight logical CPU shares and 75% of host memory.
+These estimates control admission, not OS resource limits. `--jobs=N`
+can further restrict concurrency. Serial mode preserves the selected order.
 
 The scheduler allows 40 seconds by default for UI teardown after cancellation.
 The matching `ui-leases/<run_id>.json` under the log directory must confirm

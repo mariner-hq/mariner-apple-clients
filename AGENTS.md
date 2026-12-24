@@ -82,7 +82,8 @@ Commands:
 
 - Verify (auto-scoped): `bash scripts/verify.sh`
 - Full gate: `bash scripts/verify.sh --all` (guards + kit-test + coverage + ios-build + ios-test + ui-test + release-build + macos-build + macos-test + project-drift)
-- Use one scheduler per checkout. `--jobs=2` caps concurrent gates; use
+- Use one scheduler per checkout. Keep Kit tests and coverage separate from
+  simulator tests, including standalone runs. `--jobs=2` caps concurrent gates; use
   `MARINER_UI_LANES=1 bash scripts/verify.sh --all --serial` for serial diagnosis.
   Check `.build/verify-logs/manifest.json` and individual gate logs.
 - Kit tests: `swift test --package-path Packages/MarinerKit`
