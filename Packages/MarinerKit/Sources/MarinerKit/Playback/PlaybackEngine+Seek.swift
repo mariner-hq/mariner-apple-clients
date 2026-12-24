@@ -133,18 +133,22 @@ extension PlaybackEngine {
         speculativePlaybackConfirmationTask = nil
         if clearTarget {
             speculativePlaybackTarget = nil
+            speculativePlaybackBaseline = nil
         }
     }
 
     func noteSpeculativePlaybackProgress(_ contentSeconds: Double) {
-        guard let target = speculativePlaybackTarget else { return }
-        if contentSeconds > target + Self.speculativeProgressAdvanceThreshold {
+        guard let baseline = speculativePlaybackBaseline else { return }
+        if contentSeconds > baseline + Self.speculativeProgressAdvanceThreshold {
             cancelSpeculativePlaybackConfirmation(clearTarget: true)
         }
     }
 
     func scheduleSpeculativePlaybackConfirmationIfNeeded() {
-        guard let target = speculativePlaybackTarget else { return }
+        guard let target = speculativePlaybackTarget,
+              speculativePlaybackBaseline != nil,
+              speculativePlaybackConfirmationTask == nil
+        else { return }
         guard !tornDown, source?.kind == .hls, phase == .ready, player.hasItem,
               shouldPlayWhenReady, !interrupted, !localPlaybackHold, !didReachEnd
         else { return }
@@ -178,13 +182,15 @@ extension PlaybackEngine {
     ) async {
         guard token == speculativePlaybackConfirmationToken else { return }
         speculativePlaybackConfirmationTask = nil
-        guard speculativePlaybackTarget == target else { return }
+        guard speculativePlaybackTarget == target,
+              let baseline = speculativePlaybackBaseline
+        else { return }
         let actualPlayerSeconds = player.currentTimeSeconds
         if actualPlayerSeconds.isFinite {
             let content = clampedPosition(
                 timebase.contentTime(fromPlayerSeconds: actualPlayerSeconds)
             )
-            if content > target + Self.speculativeProgressAdvanceThreshold {
+            if content > baseline + Self.speculativeProgressAdvanceThreshold {
                 cancelSpeculativePlaybackConfirmation(clearTarget: true)
                 return
             }
@@ -195,10 +201,10 @@ extension PlaybackEngine {
               shouldPlayWhenReady, !interrupted, !localPlaybackHold, !didReachEnd
         else { return }
         cancelSpeculativePlaybackConfirmation(clearTarget: true)
-        let anchor = hlsRestartAnchor(for: target)
+        let anchor = hlsRestartAnchor(for: baseline)
         await waitForHlsRestart(
             at: anchor,
-            previousContent: target,
+            previousContent: baseline,
             playerBeforeContent: nil
         )
     }
@@ -337,6 +343,19 @@ extension PlaybackEngine {
         }
     }
 
+    private func reconcileCancelledNativeSeek(
+        speculative: Bool,
+        previousContent: Double
+    ) {
+        if speculative {
+            clearSeekLandingFence()
+            position = clampedPosition(previousContent)
+            onPresentationChanged?()
+        } else {
+            reconcileNativeSeekPosition()
+        }
+    }
+
     private func performHlsSeek(
         to target: Double,
         token: Int,
@@ -367,8 +386,11 @@ extension PlaybackEngine {
             }
             guard claimNativeSeekCompletion(token: token) else { return }
             guard !tornDown else { return }
-            guard !Task.isCancelled else {
-                reconcileNativeSeekPosition()
+            if Task.isCancelled {
+                reconcileCancelledNativeSeek(
+                    speculative: speculative,
+                    previousContent: previousContent
+                )
                 return
             }
             switch outcome {
@@ -379,17 +401,27 @@ extension PlaybackEngine {
                 }
                 if speculative {
                     let actualPlayerSeconds = player.currentTimeSeconds
-                    if actualPlayerSeconds.isFinite,
-                       abs(actualPlayerSeconds - mediaTarget) > seekLandingTolerance {
-                        let anchor = hlsRestartAnchor(for: clamped)
-                        await waitForHlsRestart(
-                            at: anchor,
-                            previousContent: previousContent,
-                            playerBeforeContent: playerBeforeContent
+                    let landedBaseline: Double
+                    if actualPlayerSeconds.isFinite {
+                        if abs(actualPlayerSeconds - mediaTarget) > seekLandingTolerance {
+                            let anchor = hlsRestartAnchor(for: clamped)
+                            await waitForHlsRestart(
+                                at: anchor,
+                                previousContent: previousContent,
+                                playerBeforeContent: playerBeforeContent
+                            )
+                            return
+                        }
+                        landedBaseline = clampedPosition(
+                            timebase.contentTime(
+                                fromPlayerSeconds: actualPlayerSeconds
+                            )
                         )
-                        return
+                    } else {
+                        landedBaseline = clamped
                     }
                     speculativePlaybackTarget = clamped
+                    speculativePlaybackBaseline = landedBaseline
                     scheduleSpeculativePlaybackConfirmationIfNeeded()
                 }
                 return
@@ -415,13 +447,10 @@ extension PlaybackEngine {
                     reconcileNativeSeekPosition()
                     return
                 }
-                if speculative {
-                    clearSeekLandingFence()
-                    position = clampedPosition(previousContent)
-                    onPresentationChanged?()
-                } else {
-                    reconcileNativeSeekPosition()
-                }
+                reconcileCancelledNativeSeek(
+                    speculative: speculative,
+                    previousContent: previousContent
+                )
                 return
             }
         }

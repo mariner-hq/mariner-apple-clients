@@ -44,6 +44,7 @@ final class FakePlaybackPlayer: PlaybackPlayer {
     var audioLoadSuspension: PlaybackSuspension?
     var seekablePlayerSeconds: ClosedRange<Double>?
     var loadedPlayerSeconds: ClosedRange<Double>?
+    var seekLandingOffset: Double = 0
     var seekCompletionResults: [Bool] = []
     var installed: [(url: URL, headers: [String: String])] = []
     var playCalls = 0
@@ -127,6 +128,9 @@ final class FakePlaybackPlayer: PlaybackPlayer {
     func seekAndReportCompletion(toSeconds seconds: Double) async -> Bool {
         guard !seekCompletionResults.isEmpty else {
             await seek(toSeconds: seconds)
+            if seekLandingOffset != 0 {
+                currentTimeSeconds = seconds + seekLandingOffset
+            }
             return true
         }
         let result = seekCompletionResults.removeFirst()

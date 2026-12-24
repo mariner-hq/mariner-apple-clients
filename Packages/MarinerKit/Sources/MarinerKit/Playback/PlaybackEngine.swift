@@ -85,6 +85,7 @@ public final class PlaybackEngine {
     @ObservationIgnored var seekPlayerBeforeContentSeconds: Double?
     @ObservationIgnored var pendingSpeculativeSeek: SpeculativeSeekWaiter?
     @ObservationIgnored var speculativePlaybackTarget: Double?
+    @ObservationIgnored var speculativePlaybackBaseline: Double?
     @ObservationIgnored var speculativePlaybackConfirmationTask: Task<Void, Never>?
     @ObservationIgnored var speculativePlaybackConfirmationToken = 0
 
@@ -215,6 +216,7 @@ public final class PlaybackEngine {
         burnSwitchGeneration += 1
         isBurnSwitchInFlight = false
         requestedBurnSubtitleTrackId = nil
+        reconcilePendingSpeculativeSeekForProgress()
         clearSeekLandingFence()
         let release = detach(endSession: endSession)
         await release?.value
@@ -432,17 +434,35 @@ public final class PlaybackEngine {
 
     private func applyTimeControl(_ status: PlaybackPlayerTimeControlStatus) {
         guard !interrupted || status == .paused else { return }
+        let hasSpeculativeIntent = pendingSpeculativeSeek != nil
+            || speculativePlaybackTarget != nil
         switch status {
         case .playing:
             isPlaying = true
             isBuffering = false
             transition(.itemReady)
+            if hasSpeculativeIntent {
+                if !interrupted, !localPlaybackHold {
+                    shouldPlayWhenReady = true
+                }
+                scheduleSpeculativePlaybackConfirmationIfNeeded()
+            }
         case .waitingToPlay:
             isPlaying = true
             isBuffering = true
+            if hasSpeculativeIntent {
+                if !interrupted, !localPlaybackHold {
+                    shouldPlayWhenReady = true
+                }
+                scheduleSpeculativePlaybackConfirmationIfNeeded()
+            }
         case .paused:
             isPlaying = false
             isBuffering = false
+            if hasSpeculativeIntent {
+                shouldPlayWhenReady = false
+                cancelSpeculativePlaybackConfirmation(clearTarget: false)
+            }
         }
         onPresentationChanged?()
     }

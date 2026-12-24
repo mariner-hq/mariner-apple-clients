@@ -575,6 +575,360 @@ struct PlaybackSeekTests {
         #expect(player.playCalls == playCallsBefore)
     }
 
+    @Test("speculative confirmation requires advancement past the landed baseline")
+    func speculativeProgressRequiresAdvancementPastLandedBaseline() async throws {
+        let (engine, player, service) = makeEngine(recordsProgress: true)
+        try await startHLS(
+            engine,
+            resume: 60,
+            session: hlsSession(id: "hls-landed-offset", startSeconds: 60),
+            service: service,
+            player: player
+        )
+        player.seekablePlayerSeconds = 0...72
+        player.loadedPlayerSeconds = 0...89.917
+        player.seekLandingOffset = 0.5
+        let progressGate = PlaybackSuspension()
+        var progressStarted = false
+        engine.speculativeProgressSleep = { _ in
+            progressStarted = true
+            await progressGate.suspend()
+        }
+        service.startResults = [
+            .success(hlsSession(id: "hls-landed-offset-next", startSeconds: 135.5)),
+        ]
+        await engine.seek(toContentSeconds: 135)
+        for _ in 0..<50 where !progressStarted {
+            await Task.yield()
+        }
+        #expect(progressStarted)
+        #expect(engine.position == 135)
+
+        await engine.handle(.timeMoved(75.5))
+        #expect(engine.position == 135.5)
+        for _ in 0..<20 {
+            await Task.yield()
+        }
+        #expect(engine.speculativePlaybackTarget == 135)
+        #expect(service.startCalls.count == 1)
+
+        progressGate.resume()
+        for _ in 0..<100 where service.startCalls.count < 2 {
+            await Task.yield()
+        }
+        #expect(service.startCalls.map(\.startSeconds) == [60, 135.5])
+        #expect(service.endCalls.map(\.sessionId) == ["hls-landed-offset"])
+        #expect(engine.currentSessionId == "hls-landed-offset-next")
+        #expect(engine.windowStart == 135.5)
+        #expect(engine.position == 135.5)
+        #expect(engine.phase == .loading)
+    }
+
+    @Test("external pause before speculative landing suspends intent and resume restarts confirmation")
+    func speculativeExternalPauseBeforeLanding() async throws {
+        let (engine, player, service) = makeEngine(recordsProgress: true)
+        try await startHLS(
+            engine,
+            resume: 60,
+            session: hlsSession(id: "hls-external-pause-pending", startSeconds: 60),
+            service: service,
+            player: player
+        )
+        #expect(engine.isPlaying)
+        player.seekablePlayerSeconds = 0...72
+        player.loadedPlayerSeconds = 0...89.917
+        let seekGate = PlaybackSuspension()
+        player.seekSuspension = seekGate
+        let progressGate = PlaybackSuspension()
+        var progressStarted = false
+        engine.speculativeProgressSleep = { _ in
+            progressStarted = true
+            await progressGate.suspend()
+        }
+        var seekFinished = false
+        _ = Task {
+            await engine.seek(toContentSeconds: 135)
+            seekFinished = true
+        }
+        await seekGate.waitUntilSuspended()
+
+        await engine.handle(.timeControl(.paused))
+        #expect(!engine.isPlaying)
+        #expect(!engine.shouldPlayWhenReady)
+
+        seekGate.resume()
+        for _ in 0..<100 where !seekFinished {
+            await Task.yield()
+        }
+        #expect(seekFinished)
+        for _ in 0..<20 {
+            await Task.yield()
+        }
+        #expect(!progressStarted)
+        #expect(service.startCalls.count == 1)
+        #expect(service.endCalls.isEmpty)
+        #expect(engine.currentSessionId == "hls-external-pause-pending")
+        #expect(engine.position == 135)
+        #expect(!engine.isPlaying)
+        #expect(player.playCalls == 1)
+
+        service.startResults = [
+            .success(hlsSession(id: "hls-external-pause-pending-next", startSeconds: 135)),
+        ]
+        await engine.handle(.timeControl(.playing))
+        #expect(engine.isPlaying)
+        #expect(engine.shouldPlayWhenReady)
+        for _ in 0..<50 where !progressStarted {
+            await Task.yield()
+        }
+        #expect(progressStarted)
+        progressGate.resume()
+        for _ in 0..<100 where service.startCalls.count < 2 {
+            await Task.yield()
+        }
+        #expect(service.startCalls.map(\.startSeconds) == [60, 135])
+        #expect(engine.currentSessionId == "hls-external-pause-pending-next")
+        await engine.handle(.itemStatus(.readyToPlay, message: nil))
+        #expect(engine.phase == .ready)
+        #expect(player.playCalls == 2)
+    }
+
+    @Test("external pause after speculative landing suspends confirmation and resume restarts it")
+    func speculativeExternalPauseAfterLanding() async throws {
+        let (engine, player, service) = makeEngine(recordsProgress: true)
+        try await startHLS(
+            engine,
+            resume: 60,
+            session: hlsSession(id: "hls-external-pause-landed", startSeconds: 60),
+            service: service,
+            player: player
+        )
+        player.seekablePlayerSeconds = 0...72
+        player.loadedPlayerSeconds = 0...89.917
+        let progressGates = [PlaybackSuspension(), PlaybackSuspension()]
+        var progressSleepIndex = 0
+        engine.speculativeProgressSleep = { _ in
+            let index = progressSleepIndex
+            progressSleepIndex += 1
+            await progressGates[min(index, progressGates.count - 1)].suspend()
+        }
+        await engine.seek(toContentSeconds: 135)
+        for _ in 0..<50 where progressSleepIndex < 1 {
+            await Task.yield()
+        }
+        #expect(progressSleepIndex == 1)
+        #expect(engine.speculativePlaybackTarget == 135)
+
+        await engine.handle(.timeControl(.paused))
+        #expect(!engine.isPlaying)
+        #expect(!engine.shouldPlayWhenReady)
+        #expect(engine.speculativePlaybackConfirmationTask == nil)
+        #expect(engine.speculativePlaybackTarget == 135)
+        progressGates[0].resume()
+        for _ in 0..<20 {
+            await Task.yield()
+        }
+        #expect(service.startCalls.count == 1)
+        #expect(service.endCalls.isEmpty)
+        #expect(engine.currentSessionId == "hls-external-pause-landed")
+
+        service.startResults = [
+            .success(hlsSession(id: "hls-external-pause-landed-next", startSeconds: 135)),
+        ]
+        await engine.handle(.timeControl(.playing))
+        #expect(engine.isPlaying)
+        #expect(engine.shouldPlayWhenReady)
+        for _ in 0..<50 where progressSleepIndex < 2 {
+            await Task.yield()
+        }
+        #expect(progressSleepIndex == 2)
+        progressGates[1].resume()
+        for _ in 0..<100 where service.startCalls.count < 2 {
+            await Task.yield()
+        }
+        #expect(service.startCalls.map(\.startSeconds) == [60, 135])
+        #expect(engine.currentSessionId == "hls-external-pause-landed-next")
+        await engine.handle(.itemStatus(.readyToPlay, message: nil))
+        #expect(engine.phase == .ready)
+        #expect(player.playCalls == 2)
+    }
+
+    @Test("waitingToPlay natural stalls keep speculative confirmation active")
+    func speculativeWaitingToPlayDoesNotSuspendConfirmation() async throws {
+        let (engine, player, service) = makeEngine(recordsProgress: true)
+        try await startHLS(
+            engine,
+            resume: 60,
+            session: hlsSession(id: "hls-waiting-stall", startSeconds: 60),
+            service: service,
+            player: player
+        )
+        player.seekablePlayerSeconds = 0...72
+        player.loadedPlayerSeconds = 0...89.917
+        let progressGate = PlaybackSuspension()
+        var progressStarted = false
+        engine.speculativeProgressSleep = { _ in
+            progressStarted = true
+            await progressGate.suspend()
+        }
+        service.startResults = [
+            .success(hlsSession(id: "hls-waiting-stall-next", startSeconds: 135)),
+        ]
+        await engine.seek(toContentSeconds: 135)
+        for _ in 0..<50 where !progressStarted {
+            await Task.yield()
+        }
+        #expect(progressStarted)
+
+        await engine.handle(.timeControl(.waitingToPlay))
+        #expect(engine.isPlaying)
+        #expect(engine.isBuffering)
+        #expect(engine.shouldPlayWhenReady)
+        #expect(engine.speculativePlaybackTarget == 135)
+        #expect(engine.speculativePlaybackConfirmationTask != nil)
+        progressGate.resume()
+        for _ in 0..<100 where service.startCalls.count < 2 {
+            await Task.yield()
+        }
+        #expect(service.startCalls.map(\.startSeconds) == [60, 135])
+        #expect(engine.currentSessionId == "hls-waiting-stall-next")
+    }
+
+    @Test("cleanup restores prior confirmed progress and fences a pending speculative seek")
+    func cleanupRestoresPendingSpeculativeProgress() async throws {
+        let (engine, player, service) = makeEngine(recordsProgress: true)
+        try await startHLS(
+            engine,
+            resume: 60,
+            session: hlsSession(id: "hls-cleanup-pending", startSeconds: 60),
+            service: service,
+            player: player
+        )
+        player.seekablePlayerSeconds = 0...72
+        player.loadedPlayerSeconds = 0...89.917
+        player.currentTimeSeconds = 5
+        engine.position = 65
+        engine.pause()
+        await engine.handle(.timeControl(.paused))
+        let seekGate = PlaybackSuspension()
+        let timeoutGate = PlaybackSuspension()
+        player.seekSuspension = seekGate
+        engine.speculativeSeekSleep = { _ in await timeoutGate.suspend() }
+        var seekFinished = false
+        let seekTask = Task {
+            await engine.seek(toContentSeconds: 135)
+            seekFinished = true
+        }
+        await seekGate.waitUntilSuspended()
+        #expect(engine.position == 135)
+
+        await engine.cleanup(endSession: true)
+        #expect(engine.position == 65)
+        #expect(engine.pendingSpeculativeSeek == nil)
+        #expect(engine.activeNativeSeekToken == nil)
+        #expect(service.startCalls.count == 1)
+        #expect(service.endCalls.map(\.sessionId) == ["hls-cleanup-pending"])
+        #expect(service.savedStates.isEmpty)
+
+        seekGate.resume()
+        timeoutGate.resume()
+        for _ in 0..<50 where !seekFinished {
+            await Task.yield()
+        }
+        await seekTask.value
+        #expect(engine.position == 65)
+        #expect(service.startCalls.count == 1)
+        #expect(service.savedStates.isEmpty)
+    }
+
+    @Test("cleanup fences a landed speculative progress watchdog")
+    func cleanupFencesLandedSpeculativeProgressWatchdog() async throws {
+        let (engine, player, service) = makeEngine(recordsProgress: true)
+        try await startHLS(
+            engine,
+            resume: 60,
+            session: hlsSession(id: "hls-cleanup-landed", startSeconds: 60),
+            service: service,
+            player: player
+        )
+        player.seekablePlayerSeconds = 0...72
+        player.loadedPlayerSeconds = 0...89.917
+        let progressGate = PlaybackSuspension()
+        var progressStarted = false
+        engine.speculativeProgressSleep = { _ in
+            progressStarted = true
+            await progressGate.suspend()
+        }
+        await engine.seek(toContentSeconds: 135)
+        for _ in 0..<50 where !progressStarted {
+            await Task.yield()
+        }
+        #expect(progressStarted)
+
+        await engine.cleanup(endSession: true)
+        #expect(engine.speculativePlaybackTarget == nil)
+        #expect(engine.speculativePlaybackBaseline == nil)
+        #expect(engine.speculativePlaybackConfirmationTask == nil)
+        #expect(service.endCalls.map(\.sessionId) == ["hls-cleanup-landed"])
+
+        progressGate.resume()
+        for _ in 0..<20 {
+            await Task.yield()
+        }
+        #expect(service.startCalls.count == 1)
+        #expect(service.endCalls.count == 1)
+        #expect(engine.currentSessionId == nil)
+        #expect(engine.sourceKind == nil)
+    }
+
+    @Test("replacement fences an old-source speculative progress watchdog")
+    func replacementFencesOldSourceProgressWatchdog() async throws {
+        let (engine, player, service) = makeEngine(recordsProgress: true)
+        try await startHLS(
+            engine,
+            resume: 60,
+            session: hlsSession(id: "hls-old-source-watchdog", startSeconds: 60),
+            service: service,
+            player: player
+        )
+        player.seekablePlayerSeconds = 0...72
+        player.loadedPlayerSeconds = 0...89.917
+        let progressGate = PlaybackSuspension()
+        var progressStarted = false
+        engine.speculativeProgressSleep = { _ in
+            progressStarted = true
+            await progressGate.suspend()
+        }
+        await engine.seek(toContentSeconds: 135)
+        for _ in 0..<50 where !progressStarted {
+            await Task.yield()
+        }
+        #expect(progressStarted)
+
+        await engine.prepareForLoad(itemId: "m2")
+        service.startResults = [
+            .success(hlsSession(id: "hls-new-source", startSeconds: 0)),
+        ]
+        try await engine.startHls(
+            itemId: "m2",
+            resume: 0,
+            knownDuration: 600,
+            volume: nil
+        )
+        #expect(engine.currentSessionId == "hls-new-source")
+        #expect(engine.speculativePlaybackTarget == nil)
+        #expect(engine.speculativePlaybackConfirmationTask == nil)
+
+        progressGate.resume()
+        for _ in 0..<20 {
+            await Task.yield()
+        }
+        #expect(engine.currentSessionId == "hls-new-source")
+        #expect(service.startCalls.map(\.itemId) == ["m1", "m2"])
+        #expect(service.endCalls.map(\.sessionId) == ["hls-old-source-watchdog"])
+        #expect(engine.position == 0)
+    }
+
     @Test("playing speculative seek without advancing ticks falls back once")
     func speculativePlayingSeekWithoutProgressFallsBackOnce() async throws {
         let (engine, player, service) = makeEngine(recordsProgress: true)
@@ -1039,7 +1393,6 @@ struct PlaybackSeekTests {
         let playCallsBefore = player.playCalls
         let seekGate = PlaybackSuspension()
         player.seekSuspension = seekGate
-        player.seekCompletionResults = [false]
         var seekFinished = false
         let seekTask = Task {
             await engine.seek(toContentSeconds: 135)
