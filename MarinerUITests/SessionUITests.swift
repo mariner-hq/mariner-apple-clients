@@ -1245,7 +1245,6 @@ final class SessionUITests: XCTestCase {
         let playOffline = app.buttons["Play offline, Interstellar"]
         waitUntil(20) { playOffline.exists }
         reveal(playOffline, in: app, maxSwipes: 20)
-        requireElement(playOffline)
         requireElement(text(containing: "Saved on this device", in: app))
         capture("Downloads Manager Saved")
 
@@ -1266,11 +1265,9 @@ final class SessionUITests: XCTestCase {
         ).firstMatch
         let arabicSaved = app.staticTexts["محفوظ على هذا الجهاز"]
         reveal(arabicSaved, in: app, maxSwipes: 40)
-        requireElement(arabicSaved)
         requireElement(app.staticTexts["جاهز على الخادم"])
         capture("Downloads Arabic RTL Large Text")
         reveal(arabicPlay, in: app, maxSwipes: 40)
-        requireElement(arabicPlay)
         capture("Downloads Arabic RTL Actions")
         _ = try fixtureControl(
             "/control/home",
@@ -1290,7 +1287,7 @@ final class SessionUITests: XCTestCase {
         try markFixturePhase("offline_playback")
         restoredPlay.tap()
         let offlinePause = app.buttons["Pause"]
-        XCTAssertTrue(offlinePause.waitForExistence(timeout: 15))
+        waitForElement(offlinePause, timeout: 15)
         offlinePause.tap()
         requireElement(app.staticTexts["1:00"])
         let offlineForward = app.buttons["Go forward 10 seconds"]
@@ -1320,9 +1317,9 @@ final class SessionUITests: XCTestCase {
         try markFixturePhase("offline_resume")
         offlinePlay.tap()
         let offlineResumePause = app.buttons["Pause"]
-        XCTAssertTrue(offlineResumePause.waitForExistence(timeout: 5))
+        waitForElement(offlineResumePause, timeout: 5)
         offlineResumePause.tap()
-        XCTAssertTrue(app.buttons["Play"].waitForExistence(timeout: 5))
+        waitForElement(app.buttons["Play"], timeout: 5)
         let offlineExpand = app.buttons["Expand player, Interstellar"]
         requireElement(offlineExpand)
         let offlineResumedTime = miniPlayerCurrentTime(in: app, title: "Interstellar") ?? offlinePausedTime
@@ -1342,7 +1339,7 @@ final class SessionUITests: XCTestCase {
         select(tabButtons(app)["Home"].firstMatch)
         let identityDetails = app.buttons["home.continueWatching.details.6"]
         let identityPlay = app.buttons["home.continueWatching.play.6"]
-        XCTAssertTrue(identityDetails.waitForExistence(timeout: 15), "\(identityDetails)")
+        waitForElement(identityDetails, timeout: 15)
         XCTAssertTrue(identityPlay.exists, "\(identityPlay)")
         XCTAssertEqual(identityDetails.label, "Open Interstellar details")
         XCTAssertEqual(identityPlay.label, "Resume, Interstellar")
@@ -1359,10 +1356,10 @@ final class SessionUITests: XCTestCase {
         try markFixturePhase("local_resume")
         identityPlay.tap()
         let identityPause = app.buttons["Pause"]
-        XCTAssertTrue(identityPause.waitForExistence(timeout: 15), "\(identityPause)")
+        waitForElement(identityPause, timeout: 15)
         requireElement(app.staticTexts["Interstellar"])
         let identityClose = app.buttons["Close player"]
-        XCTAssertTrue(identityClose.waitForExistence(timeout: 15), "\(identityClose)")
+        waitForElement(identityClose, timeout: 15)
         identityClose.tap()
         XCTAssertFalse(app.buttons["Close player"].exists)
         try markFixturePhase("post_local_resume")
@@ -2147,6 +2144,17 @@ final class SessionUITests: XCTestCase {
         XCTAssertTrue(element.exists, "\(element)", file: file, line: line)
     }
 
+    // Poll at 50ms so present controls do not pay XCTest's ~1s wait gap.
+    private func waitForHittable(_ element: XCUIElement, timeout: TimeInterval) -> Bool {
+        if element.exists && element.isHittable { return true }
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if element.exists && element.isHittable { return true }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+        }
+        return element.exists && element.isHittable
+    }
+
     private func tapTab(
         _ tab: XCUIElement,
         timeout: TimeInterval = 8,
@@ -2191,9 +2199,11 @@ final class SessionUITests: XCTestCase {
         line: UInt = #line
     ) {
         let expand = app.buttons["Expand player, \(title)"]
-        XCTAssertTrue(expand.waitForExistence(timeout: 5), "\(expand)", file: file, line: line)
-        XCTAssertTrue(expand.isHittable, file: file, line: line)
-        XCTAssertGreaterThanOrEqual(expand.frame.height, 44, file: file, line: line)
+        waitForElement(expand, timeout: 5, file: file, line: line)
+        let expandHittable = expand.isHittable
+        let expandFrame = expand.frame
+        XCTAssertTrue(expandHittable, file: file, line: line)
+        XCTAssertGreaterThanOrEqual(expandFrame.height, 44, file: file, line: line)
         if let containTime {
             let value = (expand.value as? String) ?? ""
             XCTAssertTrue(
@@ -2204,41 +2214,57 @@ final class SessionUITests: XCTestCase {
             )
         }
         let close = app.buttons["Close player"]
-        XCTAssertTrue(close.exists && close.isHittable && close.isEnabled, file: file, line: line)
-        XCTAssertGreaterThanOrEqual(close.frame.height, 44, file: file, line: line)
-        XCTAssertGreaterThanOrEqual(close.frame.width, 44, file: file, line: line)
+        let closeExists = close.exists
+        let closeHittable = closeExists && close.isHittable
+        let closeEnabled = closeExists && close.isEnabled
+        XCTAssertTrue(closeExists && closeHittable && closeEnabled, file: file, line: line)
+        let closeFrame = closeExists ? close.frame : .zero
+        XCTAssertGreaterThanOrEqual(closeFrame.height, 44, file: file, line: line)
+        XCTAssertGreaterThanOrEqual(closeFrame.width, 44, file: file, line: line)
         let play = app.buttons["Play"]
-        let transport = play.exists ? play : app.buttons["Pause"]
+        let playExists = play.exists
+        let transport = playExists ? play : app.buttons["Pause"]
+        let transportExists = playExists || transport.exists
+        let transportHittable = transportExists && transport.isHittable
+        let transportEnabled = transportExists && transport.isEnabled
         XCTAssertTrue(
-            transport.exists && transport.isHittable && transport.isEnabled,
+            transportExists && transportHittable && transportEnabled,
             file: file,
             line: line
         )
-        XCTAssertGreaterThanOrEqual(transport.frame.height, 44, file: file, line: line)
-        XCTAssertGreaterThanOrEqual(transport.frame.width, 44, file: file, line: line)
+        let transportFrame = transportExists ? transport.frame : .zero
+        XCTAssertGreaterThanOrEqual(transportFrame.height, 44, file: file, line: line)
+        XCTAssertGreaterThanOrEqual(transportFrame.width, 44, file: file, line: line)
         let window = appWindowFrame(in: app)
         if window.width >= 375 {
             for label in ["Go back 10 seconds", "Go forward 10 seconds"] {
                 let button = app.buttons[label]
+                let exists = button.exists
+                let hittable = exists && button.isHittable
+                let enabled = exists && button.isEnabled
                 XCTAssertTrue(
-                    button.exists && button.isHittable && button.isEnabled,
+                    exists && hittable && enabled,
                     "\(label)",
                     file: file,
                     line: line
                 )
-                XCTAssertGreaterThanOrEqual(button.frame.height, 44, file: file, line: line)
-                XCTAssertGreaterThanOrEqual(button.frame.width, 44, file: file, line: line)
+                let frame = exists ? button.frame : .zero
+                XCTAssertGreaterThanOrEqual(frame.height, 44, file: file, line: line)
+                XCTAssertGreaterThanOrEqual(frame.width, 44, file: file, line: line)
             }
         }
-        XCTAssertLessThanOrEqual(expand.frame.maxY, window.maxY + 1, file: file, line: line)
+        XCTAssertLessThanOrEqual(expandFrame.maxY, window.maxY + 1, file: file, line: line)
         let tabBar = app.tabBars.firstMatch
-        if tabBar.exists, tabBar.frame.height > 0, tabBar.frame.minY > window.midY {
-            XCTAssertLessThanOrEqual(
-                expand.frame.maxY,
-                tabBar.frame.minY + 1,
-                file: file,
-                line: line
-            )
+        if tabBar.exists {
+            let tabBarFrame = tabBar.frame
+            if tabBarFrame.height > 0, tabBarFrame.minY > window.midY {
+                XCTAssertLessThanOrEqual(
+                    expandFrame.maxY,
+                    tabBarFrame.minY + 1,
+                    file: file,
+                    line: line
+                )
+            }
         }
     }
 
@@ -2274,9 +2300,7 @@ final class SessionUITests: XCTestCase {
         let action = app.buttons.matching(
             NSPredicate(format: "label == %@ AND identifier != %@", label, "account.requestSignOut")
         ).element
-        guard action.waitForExistence(timeout: 5),
-              action.wait(for: \.isHittable, toEqual: true, timeout: 5)
-        else {
+        guard waitForHittable(action, timeout: 10) else {
             XCTFail("Missing sign-out confirmation action: \(label)", file: file, line: line)
             return nil
         }
@@ -2632,15 +2656,27 @@ final class SessionUITests: XCTestCase {
     }
 
     private func select(_ tab: XCUIElement) {
-        guard tab.wait(for: \.isHittable, toEqual: true, timeout: 5) else {
-            XCTFail("Tab did not become available: \(tab)")
-            return
+        // Fast-path an already-ready tab, then poll only until selection lands.
+        if !tab.isHittable {
+            guard tab.wait(for: \.isHittable, toEqual: true, timeout: 5) else {
+                XCTFail("Tab did not become available: \(tab)")
+                return
+            }
         }
         tab.tap()
-        XCTAssertTrue(tab.wait(for: \.isSelected, toEqual: true, timeout: 5))
+        if !tab.isSelected {
+            let deadline = Date().addingTimeInterval(5)
+            while Date() < deadline {
+                if tab.isSelected { break }
+                RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+            }
+        }
+        XCTAssertTrue(tab.isSelected, "Tab did not become selected: \(tab)")
     }
 
     private func requireElement(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        // Avoid XCTest's ~1s first poll when the element is already present.
+        if element.exists { return }
         XCTAssertTrue(element.waitForExistence(timeout: 10), "\(element)", file: file, line: line)
     }
 
