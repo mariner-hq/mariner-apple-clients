@@ -119,7 +119,14 @@ struct SmartPlaylistRuleModelTests {
     @Test("invalid Mariner score 150 omits the preview filter and 90 compiles the exact valid filter")
     func previewFilterDropsOutOfRangeMarinerScore() throws {
         var draft = SmartPlaylistDraft(nil)
-        draft.addClause(toGroup: draft.rootGroupID, field: .marinerScore)
+        // Match the editor journey: remove the starter group before adding the score.
+        guard case let .group(root) = draft.root.kind else {
+            Issue.record("Expected a root group in the new playlist")
+            return
+        }
+        let starter = try #require(root.children.first?.id)
+        draft.removeNode(id: starter)
+        draft.addClause(toGroup: root.id, field: .marinerScore)
         let clauseID = try #require(lastClauseID(in: draft))
         draft.updateClause(
             id: clauseID,

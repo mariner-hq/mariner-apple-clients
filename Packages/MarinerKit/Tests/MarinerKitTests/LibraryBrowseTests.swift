@@ -297,7 +297,7 @@ struct CompoundBrowseRequestTests {
         await store.load(client: mariner)
         #expect(store.items.map(\.id) == ["f1", "f2"])
         #expect(store.hasMore)
-        var first = try body(of: try #require(log.requests.first))
+        let first = try body(of: try #require(log.requests.first))
         #expect(first["sorts"] as? [String] == ["rating_desc", "year_asc"])
         #expect(first["offset"] == nil)
         #expect(first["filter"] == nil)

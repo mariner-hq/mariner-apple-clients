@@ -1352,7 +1352,7 @@ struct PlayerSubtitleSessionTests {
         await discovery.waitUntilSuspended()
         #expect(session.discoveryState == .loading)
         discovery.resume()
-        await task.value
+        #expect(await task.value == .loaded)
         #expect(session.discoveryState == .loaded)
 
         let cueSuspension = PlaybackSuspension()
