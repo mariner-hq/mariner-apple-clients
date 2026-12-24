@@ -30,10 +30,16 @@ EVENT_HELPER = """import sys
 import time
 from pathlib import Path
 
+name = sys.argv[1]
+seconds = float(sys.argv[2]) if len(sys.argv) > 2 else 0.0
 path = Path(".build/test-events.log")
 path.parent.mkdir(parents=True, exist_ok=True)
 with path.open("a", encoding="utf-8") as handle:
-    handle.write(f"{time.time():.6f} {sys.argv[1]} {sys.argv[2]}\\n")
+    handle.write(f"{time.time():.6f} {name} start\\n")
+    handle.flush()
+    if seconds > 0:
+        time.sleep(seconds)
+    handle.write(f"{time.time():.6f} {name} end\\n")
 """
 
 
@@ -81,7 +87,6 @@ def stub_gate_source(
     lines = [
         "#!/usr/bin/env bash",
         "set -euo pipefail",
-        "mkdir -p .build/verify-logs/ui-leases",
     ]
     if env_dump:
         lines.append(
@@ -91,13 +96,13 @@ def stub_gate_source(
             f'"${{MARINER_VERIFY_GATE-__UNSET__}}" '
             f'"${{MARINER_UI_REQUIRE_ALL-__UNSET__}}" > ".build/env-{name}"'
         )
-    if events:
-        lines.append(f'python3 -B event.py "{name}" start')
     if pre_extra:
         lines.append(pre_extra)
     if echo:
         lines.append(f'echo "log:{name}:start"')
-    if sleep:
+    if events:
+        lines.append(f'python3 -B event.py "{name}" {sleep}')
+    elif sleep:
         lines.append(f"sleep {sleep}")
     if extra:
         lines.append(extra)
@@ -113,8 +118,6 @@ def stub_gate_source(
             lines.append(ui_lease_body)
     if echo:
         lines.append(f'echo "log:{name}:end"')
-    if events:
-        lines.append(f'python3 -B event.py "{name}" end')
     lines.append(f"exit {exit_code}")
     return "\n".join(lines) + "\n"
 
@@ -129,6 +132,7 @@ def make_schedule_root(parent, *, with_scheduler=False):
     root = Path(parent) / "root"
     (root / "scripts/verify").mkdir(parents=True)
     (root / "home").mkdir()
+    (root / ".build/verify-logs/ui-leases").mkdir(parents=True)
     write_event_helper(root)
     if with_scheduler:
         shutil.copy2(
@@ -627,7 +631,7 @@ class PolicyAndEnvironmentTests(unittest.TestCase):
         policy = gate_scheduler.build_default_policy(FAKE_HARDWARE)
         with tempfile.TemporaryDirectory() as temp:
             root = make_schedule_root(temp)
-            (root / ".build").mkdir()
+            (root / ".build").mkdir(exist_ok=True)
             (root / ".build/DerivedDataRelease").mkdir()
             symlink = root / "ui-link"
             symlink.symlink_to(root / ".build/DerivedDataRelease")
@@ -781,7 +785,7 @@ class DependencyAndBuildPlanTests(unittest.TestCase):
     def test_dependency_orders_before_start_and_consumer_runs_after_producer_failure(self):
         write_gate(self.root, "a", exit_code=4, events=True)
         write_gate(self.root, "b", events=True)
-        write_gate(self.root, "c", events=True)
+        write_gate(self.root, "c")
         code, out, err = run_inproc(
             self.root, ("b", "c", "a"), policy=self.policy
         )
@@ -867,14 +871,13 @@ class DependencyAndBuildPlanTests(unittest.TestCase):
     def test_benchmark_pair_success_writes_and_consumes_matching_receipt(self):
         shared = self.root / ".build/DerivedDataTests"
         receipt = shared / ".mariner-gate-receipt-ios-build"
+        shared.mkdir(parents=True, exist_ok=True)
         write_gate(
             self.root,
             "ios-build",
             exit_code=0,
-            events=True,
             env_dump=True,
             extra=(
-                f"mkdir -p '{shared}'; "
                 "printf 'gate=ios-build\\nrun=%s\\n' \"$MARINER_VERIFY_RUN_ID\" > "
                 f"'{receipt}'"
             ),
@@ -882,7 +885,6 @@ class DependencyAndBuildPlanTests(unittest.TestCase):
         write_gate(
             self.root,
             "ios-test",
-            events=True,
             env_dump=True,
             extra=(
                 f"if [ -f '{receipt}' ] && grep -qx \"run=$MARINER_VERIFY_RUN_ID\" '{receipt}'; then "
@@ -914,13 +916,13 @@ class DependencyAndBuildPlanTests(unittest.TestCase):
         ).hexdigest()[:16]
         hosted = self.root / "home/Library/Developer/Xcode/DerivedData" / f"MarinerMacTests-{hosted_hash}"
         receipt = hosted / ".mariner-gate-receipt-macos-build"
+        hosted.mkdir(parents=True, exist_ok=True)
         write_gate(
             self.root,
             "macos-build",
             events=True,
             env_dump=True,
             extra=(
-                f"mkdir -p '{hosted}'; "
                 "printf 'gate=macos-build\\nrun=%s\\n' \"$MARINER_VERIFY_RUN_ID\" > "
                 f"'{receipt}'"
             ),
@@ -963,8 +965,10 @@ class DependencyAndBuildPlanTests(unittest.TestCase):
 
 
     def test_serial_benchmark_order_rejects_reversed_pair_and_accepts_forward(self):
-        for name in ("ios-build", "ios-test", "macos-build", "macos-test"):
+        for name in ("ios-build", "ios-test"):
             write_gate(self.root, name, events=True, env_dump=True)
+        for name in ("macos-build", "macos-test"):
+            write_gate(self.root, name, env_dump=True)
         for gates, producer, consumer, options in (
             (("ios-test", "ios-build"), "ios-build", "ios-test", {"serial": True}),
             (("ios-test", "ios-build"), "ios-build", "ios-test", {"jobs": 1}),
@@ -1038,15 +1042,15 @@ class LogEvidenceAndManifestTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root = make_schedule_root(temp)
             logs = root / ".build/verify-logs"
-            logs.mkdir(parents=True)
+            logs.mkdir(parents=True, exist_ok=True)
             target = root / "stale-target"
             target.write_text("STALE\n", encoding="utf-8")
             (logs / "guards.log").symlink_to(target)
-            write_gate(root, "guards", events=True)
+            write_gate(root, "guards", env_dump=True)
             code, _out, err = run_inproc(root, ("guards",))
             self.assertEqual(code, 1)
             self.assertEqual(target.read_text(encoding="utf-8"), "STALE\n")
-            self.assertFalse((root / ".build/test-events.log").exists())
+            self.assertFalse((root / ".build/env-guards").exists())
             gate = gate_entry(read_manifest(root), "guards")
             self.assertEqual(gate["status"], "failed")
             self.assertIn("not a regular file", gate["failure_reason"])
@@ -1054,7 +1058,7 @@ class LogEvidenceAndManifestTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root = make_schedule_root(temp)
             logs = root / ".build/verify-logs"
-            logs.mkdir(parents=True)
+            logs.mkdir(parents=True, exist_ok=True)
             (logs / "guards.log").write_text("STALE PASS\n", encoding="utf-8")
             write_gate(root, "guards", echo=False, extra=":", ui_lease=False)
             code, _out, _err = run_inproc(root, ("guards",))
@@ -1129,10 +1133,9 @@ class LogEvidenceAndManifestTests(unittest.TestCase):
             write_gate(
                 root,
                 "kit-test",
-                sleep=0.05,
                 extra="mkdir -p .build/swiftpm/kit-test",
             )
-            write_gate(root, "coverage", sleep=0.05)
+            write_gate(root, "coverage")
             code, _out, err = run_inproc(root, ("kit-test", "coverage"))
             self.assertEqual(code, 0, err)
             manifest = read_manifest(root)
@@ -1176,9 +1179,9 @@ class LogEvidenceAndManifestTests(unittest.TestCase):
         self.assertEqual(manifest["gates"][1]["resources"], {"cpu": 1, "memory_mb": 1200})
 
     def test_cache_snapshot_includes_only_selected_gates(self):
-        write_gate(self.root, "kit-test", sleep=0.02)
-        write_gate(self.root, "ios-build", sleep=0.02)
-        write_gate(self.root, "guards", sleep=0.02)
+        write_gate(self.root, "kit-test")
+        write_gate(self.root, "ios-build")
+        write_gate(self.root, "guards")
         (self.root / ".build/DerivedData").mkdir(parents=True, exist_ok=True)
         (self.root / ".build/DerivedDataUI").mkdir(parents=True, exist_ok=True)
         code, _out, err = run_inproc(self.root, ("kit-test",))
@@ -1472,9 +1475,9 @@ sys.exit(1)
             "ui-test",
             ui_lease=False,
             extra=(
-                "trap 'sleep 0.05; exit 0' TERM; "
+                "trap 'exit 0' TERM; "
                 "echo started > .build/ui-started; "
-                "while true; do sleep 1; done"
+                "sleep 30 & wait $!"
             ),
         )
         process = subprocess.Popen(
@@ -1535,7 +1538,7 @@ sys.exit(1)
                     extra=(
                         f'trap \'echo cleaned >> "{cleanup}"\' EXIT; '
                         f'echo started > "{started}"; '
-                        "while true; do sleep 1; done"
+                        "sleep 30 & wait $!"
                     ),
                 )
                 process = subprocess.Popen(
@@ -1595,7 +1598,7 @@ sys.exit(1)
                 "trap '' TERM; "
                 f'sleep 60 & echo $! > "{child_file}"; '
                 f'echo started > "{started}"; '
-                "while true; do sleep 1; done"
+                "sleep 60"
             ),
         )
         process = subprocess.Popen(
@@ -1645,6 +1648,10 @@ class SchedulerIntegrationTests(unittest.TestCase):
 
     def write_all_stubs(self, **kwargs):
         for name in gate_scheduler.GATE_NAMES:
+            write_gate(self.root, name, **kwargs)
+
+    def write_stubs(self, names, **kwargs):
+        for name in names:
             write_gate(self.root, name, **kwargs)
 
     def test_overlaps_locks_conflicts_priority_and_non_interleaved_logs(self):
@@ -1836,11 +1843,20 @@ class SchedulerIntegrationTests(unittest.TestCase):
                 pass
 
     def test_benchmark_full_run_plan_env_only_for_paired_gates_and_fresh_run_ids(self):
-        self.write_all_stubs(sleep=0.03, events=True, env_dump=True)
-        # Parent-provided plan/run id must be scrubbed in default mode.
+        representative = (
+            "guards",
+            "ios-build",
+            "ios-test",
+            "macos-build",
+            "macos-test",
+        )
+        self.write_stubs(representative, env_dump=True)
+        # Parent-provided plan/run id must be scrubbed in default mode. The
+        # representative set covers both pairs plus a non-pair gate; the
+        # all-gate run is covered by the overlap and verify --all tests.
         code, _out, err = run_inproc(
             self.root,
-            gate_scheduler.GATE_NAMES,
+            representative,
             environment={
                 "MARINER_SHARED_BUILD_PLAN": "ios-debug-sim,mac-debug",
                 "MARINER_VERIFY_RUN_ID": "stale-parent",
@@ -1851,7 +1867,7 @@ class SchedulerIntegrationTests(unittest.TestCase):
         manifest = read_manifest(self.root)
         first_run_id = manifest["run_id"]
         self.assertRegex(first_run_id, r"^[A-Za-z0-9._-]+$")
-        for name in gate_scheduler.GATE_NAMES:
+        for name in representative:
             env = read_env_dump(self.root, name)
             self.assertEqual(env["plan"], "__UNSET__")
             self.assertEqual(env["run_id"], first_run_id)
@@ -1861,7 +1877,7 @@ class SchedulerIntegrationTests(unittest.TestCase):
 
         code, _out, err = run_inproc(
             self.root,
-            ("ios-build", "ios-test", "macos-build", "macos-test", "guards"),
+            representative,
             benchmark_shared_build=True,
             cancel_grace=1.0,
         )
@@ -1925,7 +1941,7 @@ class SchedulerIntegrationTests(unittest.TestCase):
                     )
 
     def test_direct_full_enforces_exact_gates_selectors_and_require_all(self):
-        self.write_all_stubs(sleep=0.02, events=True, env_dump=True)
+        self.write_all_stubs(env_dump=True)
         logs = self.root / ".build/verify-logs"
         logs.mkdir(parents=True, exist_ok=True)
         old_log = logs / "guards.log"
@@ -1989,7 +2005,7 @@ class SchedulerIntegrationTests(unittest.TestCase):
 
     def test_progress_summaries_and_timings(self):
         for name in ("guards", "ios-build", "ios-test"):
-            write_gate(self.root, name, sleep=0.15, events=True)
+            write_gate(self.root, name, sleep=0.15)
         code, out, err = run_inproc(
             self.root,
             ("guards", "ios-build", "ios-test"),
@@ -2006,26 +2022,26 @@ class SchedulerIntegrationTests(unittest.TestCase):
 
     def test_duplicate_gate_rejected_before_log_or_manifest_mutation(self):
         logs = self.root / ".build/verify-logs"
-        logs.mkdir(parents=True)
+        logs.mkdir(parents=True, exist_ok=True)
         old_log = logs / "guards.log"
         old_log.write_text("OLD LOG CONTENT\n", encoding="utf-8")
         old_manifest = logs / "manifest.json"
         old_manifest.write_text('{"old": true}\n', encoding="utf-8")
-        write_gate(self.root, "guards", events=True)
+        write_gate(self.root, "guards", env_dump=True)
         code, out, err = run_inproc(self.root, ("guards", "guards"))
         self.assertEqual(code, 2)
         self.assertIn("duplicate gate", err)
         self.assertNotIn("OK -- all selected gates passed.", out)
         self.assertEqual(old_log.read_text(encoding="utf-8"), "OLD LOG CONTENT\n")
         self.assertEqual(old_manifest.read_text(encoding="utf-8"), '{"old": true}\n')
-        self.assertFalse((self.root / ".build/test-events.log").exists())
+        self.assertFalse((self.root / ".build/env-guards").exists())
 
     def test_derived_collision_and_invalid_lane_env_rejected_before_mutation(self):
         logs = self.root / ".build/verify-logs"
-        logs.mkdir(parents=True)
+        logs.mkdir(parents=True, exist_ok=True)
         old_log = logs / "guards.log"
         old_log.write_text("OLD\n", encoding="utf-8")
-        write_gate(self.root, "guards", events=True)
+        write_gate(self.root, "guards", env_dump=True)
         write_gate(self.root, "ios-build")
         write_gate(self.root, "ui-test")
         code, _out, err = run_inproc(
@@ -2037,7 +2053,7 @@ class SchedulerIntegrationTests(unittest.TestCase):
         self.assertIn("collision", err.lower())
         self.assertEqual(old_log.read_text(encoding="utf-8"), "OLD\n")
         self.assertFalse((logs / "manifest.json").exists())
-        self.assertFalse((self.root / ".build/test-events.log").exists())
+        self.assertFalse((self.root / ".build/env-guards").exists())
         code, _out, err = run_inproc(
             self.root,
             ("guards", "ui-test"),
@@ -2062,7 +2078,7 @@ class LockTests(unittest.TestCase):
             "guards",
             pre_extra=f'echo first > "{started}"',
             extra=(
-                f'while [ ! -f "{release}" ]; do sleep 0.02; done'
+                f'while [ ! -f "{release}" ]; do sleep 0.1; done'
             ),
         )
         env = schedule_environment(self.root)
@@ -2206,7 +2222,7 @@ os._exit(0)
                 f"echo $$ > \"{child_pid_file}\""
             ),
             extra=(
-                f'while [ ! -f "{release}" ]; do sleep 0.02; done'
+                f'while [ ! -f "{release}" ]; do sleep 0.1; done'
             ),
         )
         env = schedule_environment(self.root)
@@ -2263,12 +2279,12 @@ class VerifyScriptIntegrationTests(unittest.TestCase):
         shutil.copy2(ROOT / "scripts/verify.sh", self.root / "scripts/verify.sh")
         shutil.copy2(VERIFY / "lib.sh", verify / "lib.sh")
         shutil.copy2(VERIFY / "gate_scheduler.py", verify / "gate_scheduler.py")
-        (self.root / ".build").mkdir()
+        (self.root / ".build/verify-logs/ui-leases").mkdir(parents=True)
         (self.root / "home").mkdir()
         (self.root / ".gitignore").write_text(".build/\n", encoding="utf-8")
         write_event_helper(self.root)
         for name in gate_scheduler.GATE_NAMES:
-            write_gate(self.root, name, sleep=0.03, events=True, env_dump=True)
+            write_gate(self.root, name, env_dump=True)
         subprocess.run(["git", "init", "-q"], cwd=self.root, check=True)
         subprocess.run(["git", "add", "."], cwd=self.root, check=True)
         subprocess.run(
@@ -2388,7 +2404,7 @@ class VerifyScriptIntegrationTests(unittest.TestCase):
 
     def test_empty_and_invalid_jobs_rejected_before_scheduler_or_logs(self):
         logs = self.root / ".build/verify-logs"
-        logs.mkdir(parents=True)
+        logs.mkdir(parents=True, exist_ok=True)
         old_log = logs / "guards.log"
         old_log.write_text("OLD\n", encoding="utf-8")
         for value in ("", " ", " 2", "0", "-1", "abc", "1.5", "+2"):
@@ -2422,7 +2438,7 @@ class VerifyScriptIntegrationTests(unittest.TestCase):
         self.assertIn("PASS  guards", stdout)
         parent_pid = int((self.root / ".build/verify-parent.pid").read_text().strip())
         self.assertEqual(parent_pid, process.pid)
-        write_gate(self.root, "guards", sleep=0.03, events=True, env_dump=True)
+        write_gate(self.root, "guards", env_dump=True)
 
         result = self.run_verify(
             ["--only=guards"],
@@ -2455,6 +2471,8 @@ class VerifyScriptIntegrationTests(unittest.TestCase):
         self.assertTrue(gate_entry(manifest, "ui-test")["ui_lease"]["valid"])
 
     def test_verify_sh_serial_and_benchmark_flag_options(self):
+        for name in ("ios-build", "guards"):
+            write_gate(self.root, name, events=True, env_dump=True)
         result = self.run_verify(["--only=ios-build,guards", "--serial"])
         self.assertEqual(result.returncode, 0, result.stderr)
         manifest = read_manifest(self.root)
@@ -2462,6 +2480,8 @@ class VerifyScriptIntegrationTests(unittest.TestCase):
         intervals = intervals_from_events(parse_events(self.root))
         self.assertEqual([gate for gate, _s, _e in intervals], ["ios-build", "guards"])
 
+        for name in ("ios-build", "guards"):
+            write_gate(self.root, name, env_dump=True)
         result = self.run_verify(
             [
                 "--only=ios-build,ios-test,macos-build,macos-test,guards",
@@ -2483,21 +2503,19 @@ class VerifyScriptIntegrationTests(unittest.TestCase):
         self.assertEqual(read_env_dump(self.root, "guards")["plan"], "__UNSET__")
 
     def test_verify_sh_collects_failures_and_duplicate_rejection_preserves_logs(self):
-        result = self.run_verify(["--only=guards,kit-test", "--jobs=2"])
-        self.assertEqual(result.returncode, 0, result.stderr)
-        manifest = read_manifest(self.root)
-        self.assertEqual(manifest["invocation"]["jobs"], 2)
-        self.assertEqual(manifest["selection"]["order"], ["guards", "kit-test"])
         (self.root / "docs").mkdir()
         (self.root / "docs/note.md").write_text("changed\n", encoding="utf-8")
         try:
-            result = self.run_verify(["--only=guards,kit-test"])
+            result = self.run_verify(["--only=guards,kit-test", "--jobs=2"])
         finally:
             (self.root / "docs/note.md").unlink()
             (self.root / "docs").rmdir()
         self.assertEqual(result.returncode, 0, result.stderr)
+        manifest = read_manifest(self.root)
+        self.assertEqual(manifest["invocation"]["jobs"], 2)
+        self.assertEqual(manifest["selection"]["order"], ["guards", "kit-test"])
         self.assertEqual(
-            read_manifest(self.root)["invocation"]["changed_paths"], ["docs/note.md"]
+            manifest["invocation"]["changed_paths"], ["docs/note.md"]
         )
         write_gate(self.root, "kit-test", exit_code=9, extra='echo "kit exploded"')
         result = self.run_verify(["--only=guards,kit-test"])
