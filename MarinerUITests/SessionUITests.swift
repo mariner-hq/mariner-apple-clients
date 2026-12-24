@@ -910,11 +910,10 @@ final class SessionUITests: XCTestCase {
         let zoe = app.buttons.containing(NSPredicate(format: "label CONTAINS 'Zoe Director'")).firstMatch
         let ben = app.buttons.containing(NSPredicate(format: "label CONTAINS 'Ben Actor'")).firstMatch
         waitUntil { ben.exists && zoe.exists && ben.frame.minY <= zoe.frame.minY }
+        guard let listToggle = requireUniqueHittableButton("List", in: app) else { return }
         capture("People Grid")
-        let listToggle = app.buttons["List"]
-        requireElement(listToggle)
         listToggle.tap()
-        requireElement(app.buttons["Grid"])
+        guard requireUniqueHittableButton("Grid", in: app) != nil else { return }
         requireElement(text(containing: "Zoe Director", in: app))
         capture("People List")
         signOutAndVerify(app: app, context: context)
@@ -936,20 +935,19 @@ final class SessionUITests: XCTestCase {
         requireElement(app.staticTexts["5 credits"])
         requireElement(app.staticTexts["Credits"])
         let filters = app.buttons["Filters"]
-        let listToggle = app.buttons["List"]
         let sort = app.buttons["Sort titles"]
         requireElement(filters)
-        requireElement(listToggle)
+        guard let listToggle = requireUniqueHittableButton("List", in: app) else { return }
         requireElement(sort)
         let dune = app.buttons.containing(NSPredicate(format: "label CONTAINS 'Dune: Part Two'")).firstMatch
         let interstellar = app.buttons.containing(NSPredicate(format: "label CONTAINS 'Interstellar'")).firstMatch
         requireElement(dune)
         requireElement(interstellar)
         listToggle.tap()
-        requireElement(app.buttons["Grid"])
+        guard let gridToggle = requireUniqueHittableButton("Grid", in: app) else { return }
         capture("Person Credits List")
-        app.buttons["Grid"].tap()
-        requireElement(app.buttons["List"])
+        gridToggle.tap()
+        guard requireUniqueHittableButton("List", in: app) != nil else { return }
         sort.tap()
         let titleDesc = app.buttons["Title Z-A"]
         requireElement(titleDesc)
@@ -1063,12 +1061,11 @@ final class SessionUITests: XCTestCase {
         capture("Collection Filtered Empty")
         app.buttons["Clear all"].tap()
         requireElement(text(containing: "2 items", in: app))
-        let detailList = app.buttons["List"]
-        requireElement(detailList)
+        guard let detailList = requireUniqueHittableButton("List", in: app) else { return }
         detailList.tap()
-        requireElement(app.buttons["Grid"])
+        guard let detailGrid = requireUniqueHittableButton("Grid", in: app) else { return }
         capture("Collection Detail List")
-        app.buttons["Grid"].tap()
+        detailGrid.tap()
         let removeDune = app.buttons["Remove Dune: Part Two"]
         requireElement(removeDune)
         removeDune.tap()
@@ -1184,11 +1181,12 @@ final class SessionUITests: XCTestCase {
         requireElement(app.staticTexts["Mariner score at least 90 or Genre is any of Science Fiction"])
         requireElement(text(containing: "This list updates itself as your library changes", in: app))
         requireElement(app.staticTexts["2 items"])
-        let listToggle = app.buttons["List"]
-        requireElement(listToggle)
+        let detailBar = app.navigationBars["Late Night"]
+        requireElement(detailBar)
+        guard let listToggle = requireUniqueHittableButton("List", in: detailBar) else { return }
         capture("Smart Playlist Detail")
         listToggle.tap()
-        requireElement(app.buttons["Grid"])
+        guard requireUniqueHittableButton("Grid", in: detailBar) != nil else { return }
         capture("Smart Playlist List")
         let menu = app.buttons["Late Night"]
         requireElement(menu)
@@ -2203,6 +2201,51 @@ final class SessionUITests: XCTestCase {
     // accessibility queries on busy simulators.
     private func waitForHittable(_ element: XCUIElement, timeout: TimeInterval) -> Bool {
         poll(timeout: timeout) { element.isHittable }
+    }
+
+    // Require exactly one hittable control matching the label or identifier
+    // inside the container. Transient duplicate toolbar items during a push
+    // transition are awaited until exactly one remains; persistent duplicates
+    // fail with every matching element's frame, hittability and enabled state.
+    private func requireUniqueHittableButton(
+        _ label: String,
+        in container: XCUIElement,
+        timeout: TimeInterval = 8,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) -> XCUIElement? {
+        let query = container.buttons.matching(
+            NSPredicate(format: "label == %@ OR identifier == %@", label, label)
+        )
+        let clock = ContinuousClock()
+        let deadline = clock.now + .seconds(timeout)
+        var interval = pollInterval
+        var matches: [XCUIElement] = []
+        while true {
+            matches = query.allElementsBoundByIndex
+            if matches.count == 1, matches[0].isHittable {
+                return matches[0]
+            }
+            if clock.now >= deadline { break }
+            let remaining = clock.now.duration(to: deadline)
+            let components = remaining.components
+            let remainingSeconds = Double(components.seconds)
+                + Double(components.attoseconds) / 1_000_000_000_000_000_000
+            if remainingSeconds > 0 {
+                pumpRunLoop(min(interval, remainingSeconds))
+            }
+            interval = min(interval * 1.5, 0.25)
+        }
+        let evidence = matches.enumerated().map { index, match in
+            let frame = match.frame
+            return "match \(index + 1): label='\(match.label)' identifier='\(match.identifier)' frame=\(frame) hittable=\(match.isHittable) enabled=\(match.isEnabled)"
+        }.joined(separator: "; ")
+        XCTFail(
+            "Expected exactly one hittable \(label) control in \(container), found \(matches.count) [\(evidence)]",
+            file: file,
+            line: line
+        )
+        return nil
     }
 
     // Wait for a moving modal control to stop moving before tapping it.
