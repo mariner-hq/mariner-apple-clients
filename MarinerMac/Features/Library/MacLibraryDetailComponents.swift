@@ -596,9 +596,11 @@ struct MacLibraryGenresSection: View {
     }
 }
 
-/// Read-only cast and crew cards reused by item and show detail.
+/// A separate disclosure per grid keeps the control in reach even when
+/// expanding a long list. Changing the title resets both disclosures.
 struct MacLibraryCreditsSection: View {
     @MarinerStrings private var strings
+    let itemID: String
     let cast: [CastSummary]
     let crew: [CrewSummary]
     let client: MarinerClient
@@ -612,9 +614,12 @@ struct MacLibraryCreditsSection: View {
         if !cast.isEmpty || !crew.isEmpty {
             VStack(alignment: .leading, spacing: layout.density.detailSpacing) {
                 if !cast.isEmpty {
-                    MacLibraryDetailSection(title: strings.detail.cast) {
+                    MacCreditDisclosure(
+                        title: strings.detail.cast,
+                        canExpand: CreditSectionPolicy.showsCastToggle(count: cast.count)
+                    ) { expanded in
                         LazyVGrid(columns: columns, spacing: layout.density.rowSpacing) {
-                            ForEach(cast) { member in
+                            ForEach(CreditSectionPolicy.visibleCast(cast, expanded: expanded)) { member in
                                 MacLibraryCreditCard(
                                     name: member.name,
                                     role: member.characterName,
@@ -626,9 +631,12 @@ struct MacLibraryCreditsSection: View {
                     }
                 }
                 if !crew.isEmpty {
-                    MacLibraryDetailSection(title: strings.detail.crew) {
+                    MacCreditDisclosure(
+                        title: strings.detail.crew,
+                        canExpand: CreditSectionPolicy.showsCrewToggle(count: crew.count)
+                    ) { expanded in
                         LazyVGrid(columns: columns, spacing: layout.density.rowSpacing) {
-                            ForEach(crew) { member in
+                            ForEach(CreditSectionPolicy.visibleCrew(crew, expanded: expanded)) { member in
                                 MacLibraryCreditCard(
                                     name: member.name,
                                     role: member.job,
@@ -640,6 +648,32 @@ struct MacLibraryCreditsSection: View {
                     }
                 }
             }
+            .id(itemID)
+        }
+    }
+}
+
+private struct MacCreditDisclosure<Content: View>: View {
+    @MarinerStrings private var strings
+    let title: String
+    let canExpand: Bool
+    @ViewBuilder let content: (Bool) -> Content
+    @State private var expanded = false
+
+    var body: some View {
+        MacLibraryDetailSection(title: title) {
+            if canExpand {
+                let action = expanded ? strings.detail.showLess : strings.detail.showMore
+                Button {
+                    expanded.toggle()
+                } label: {
+                    Label(action, systemImage: expanded ? "chevron.up" : "chevron.down")
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .buttonStyle(.bordered)
+                .accessibilityLabel(Text(verbatim: "\(action), \(title)"))
+            }
+            content(expanded)
         }
     }
 }

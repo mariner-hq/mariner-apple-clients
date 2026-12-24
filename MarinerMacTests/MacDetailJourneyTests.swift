@@ -139,6 +139,61 @@ private struct MacDetailNotificationProbe: View {
 struct MacDetailJourneyTests {
     private let hostSize = CGSize(width: 1180, height: 1000)
 
+    @Test("Credit disclosures independently reveal the last billed people and reset for a new title")
+    func creditDisclosures() async throws {
+        let client = MarinerClient(baseURL: try #require(URL(string: macDetailBaseURLString)))
+        let cast = (1...9).map { CastSummary(id: "c\($0)", personId: "p\($0)", name: "Actor \($0)") }
+        let crew = (1...7).map { CrewSummary(id: "j\($0)", personId: "p\($0)", name: "Crew \($0)", job: "Editor") }
+        for locale in [AppLocale.en, .ar] {
+            let detail = AppStrings.forLocale(locale).detail
+            let moreCast = "\(detail.showMore), \(detail.cast)"
+            let lessCast = "\(detail.showLess), \(detail.cast)"
+            let moreCrew = "\(detail.showMore), \(detail.crew)"
+            let lessCrew = "\(detail.showLess), \(detail.crew)"
+            let host = MacHostedAXHost(
+                root: CreditDisclosureFixture(cast: cast, crew: crew, client: client)
+                    .environment(\.locale, locale.foundationLocale)
+                    .environment(\.layoutDirection, locale == .ar ? .rightToLeft : .leftToRight)
+                    .modifier(MacEasyReadingModifier(enabled: locale == .ar)),
+                size: hostSize
+            )
+            defer { host.tearDown() }
+            func verify(castExpanded: Bool, crewExpanded: Bool) async throws {
+                try await macHostedAXWait("\(locale.rawValue): cast \(castExpanded), crew \(crewExpanded)") {
+                    let snapshot = host.accessibilitySnapshot()
+                    return snapshot.contains("Actor 8") && snapshot.contains("Crew 6")
+                        && snapshot.contains("Actor 9") == castExpanded
+                        && snapshot.contains("Crew 7") == crewExpanded
+                        && snapshot.contains(castExpanded ? lessCast : moreCast)
+                        && snapshot.contains(crewExpanded ? lessCrew : moreCrew)
+                }
+            }
+            try await verify(castExpanded: false, crewExpanded: false)
+            try #require(host.press(label: moreCast))
+            try await verify(castExpanded: true, crewExpanded: false)
+            try #require(host.press(label: moreCrew))
+            try await verify(castExpanded: true, crewExpanded: true)
+            try #require(host.press(label: lessCast))
+            try await verify(castExpanded: false, crewExpanded: true)
+            try #require(host.press(label: "Switch title"))
+            try await verify(castExpanded: false, crewExpanded: false)
+        }
+    }
+
+    private struct CreditDisclosureFixture: View {
+        let cast: [CastSummary]
+        let crew: [CrewSummary]
+        let client: MarinerClient
+        @State private var titleID = "first"
+
+        var body: some View {
+            VStack {
+                Button("Switch title") { titleID = "second" }
+                MacLibraryCreditsSection(itemID: titleID, cast: cast, crew: crew, client: client)
+            }
+        }
+    }
+
     @Test("item detail offers Play, Download and favorites with refresh and rollback")
     func itemDetailActionsAndFavorites() async throws {
         let log = MacDetailRequestLog()

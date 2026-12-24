@@ -122,6 +122,7 @@ struct MacSeasonDetailView: View {
             MacLibraryTrailersSection(trailers: detail.trailers)
 
             MacLibraryCreditsSection(
+                itemID: seasonId,
                 cast: detail.cast,
                 crew: detail.crew,
                 client: session.client

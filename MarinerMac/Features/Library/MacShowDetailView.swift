@@ -161,6 +161,7 @@ struct MacShowDetailView: View {
             }
 
             MacLibraryCreditsSection(
+                itemID: showId,
                 cast: detail.cast,
                 crew: detail.crew,
                 client: session.client

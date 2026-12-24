@@ -245,6 +245,7 @@ struct MacItemDetailView: View {
             }
 
             MacLibraryCreditsSection(
+                itemID: item.id,
                 cast: item.cast ?? [],
                 crew: item.crew ?? [],
                 client: session.client
