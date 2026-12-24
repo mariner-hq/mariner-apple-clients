@@ -2202,6 +2202,47 @@ final class SessionUITests: XCTestCase {
         poll(timeout: timeout) { element.isHittable }
     }
 
+    // Wait for a moving modal control to stop moving before tapping it.
+    // An in-flight presentation can report hittable while the tap still lands
+    // on the wrong coordinates.
+    private func waitForStableHittable(
+        _ element: XCUIElement,
+        stableFor: TimeInterval = 0.3,
+        timeout: TimeInterval = 5
+    ) -> Bool {
+        let clock = ContinuousClock()
+        let deadline = clock.now + .seconds(timeout)
+        var lastFrame = CGRect.null
+        var stableSince: ContinuousClock.Instant?
+        while clock.now < deadline {
+            if element.isHittable {
+                let frame = element.frame
+                if frame.width > 0, frame.height > 0 {
+                    if frame == lastFrame {
+                        if let stableSince {
+                            if stableSince.duration(to: .now) >= .seconds(stableFor) {
+                                return true
+                            }
+                        } else {
+                            stableSince = .now
+                        }
+                    } else {
+                        lastFrame = frame
+                        stableSince = .now
+                    }
+                } else {
+                    lastFrame = .null
+                    stableSince = nil
+                }
+            } else {
+                lastFrame = .null
+                stableSince = nil
+            }
+            pumpRunLoop()
+        }
+        return element.isHittable
+    }
+
     private func tapTab(
         _ tab: XCUIElement,
         timeout: TimeInterval = 8,
@@ -2711,6 +2752,11 @@ final class SessionUITests: XCTestCase {
         for _ in 0..<3 {
             guard let notNow = promptButton() else { return }
             if notNow.isHittable {
+                // The sheet can report hittable while its presentation
+                // animation is still moving; wait for a stable frame so the
+                // tap lands instead of being swallowed.
+                _ = waitForStableHittable(notNow, stableFor: 0.3, timeout: 2)
+                guard notNow.isHittable else { continue }
                 notNow.tap()
             } else {
                 notNow.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
