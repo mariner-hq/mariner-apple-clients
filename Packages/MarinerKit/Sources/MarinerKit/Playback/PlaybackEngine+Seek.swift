@@ -102,9 +102,89 @@ extension PlaybackEngine {
     }
 
     private func beginSeek() -> Int {
+        retirePendingSpeculativeSeek(.cancelled)
         seekGeneration &+= 1
         activeNativeSeekToken = nil
         return seekGeneration
+    }
+
+    func retirePendingSpeculativeSeek(
+        _ outcome: SpeculativeNativeSeekOutcome = .cancelled
+    ) {
+        let pending = pendingSpeculativeSeek
+        pendingSpeculativeSeek = nil
+        pending?.finish(outcome)
+    }
+
+    func cancelPendingSpeculativeSeek() {
+        guard pendingSpeculativeSeek != nil else { return }
+        retirePendingSpeculativeSeek(.cancelled)
+        activeNativeSeekToken = nil
+        clearSeekLandingFence()
+    }
+
+    /// A teardown or item replacement must record the media position the
+    /// viewer actually had before an unresolved speculative seek, never the
+    /// speculative target AVPlayer may report while the seek is unfinished.
+    func reconcilePendingSpeculativeSeekForProgress() {
+        guard pendingSpeculativeSeek != nil else { return }
+        let previous = seekPreviousContentSeconds
+        retirePendingSpeculativeSeek(.cancelled)
+        activeNativeSeekToken = nil
+        clearSeekLandingFence()
+        if let previous, previous.isFinite {
+            position = clampedPosition(previous)
+            return
+        }
+        let seconds = player.currentTimeSeconds
+        if seconds.isFinite {
+            position = clampedPosition(
+                timebase.contentTime(fromPlayerSeconds: seconds)
+            )
+        }
+    }
+
+    private func speculativeNativeSeek(
+        toPlayerSeconds seconds: Double
+    ) async -> SpeculativeNativeSeekOutcome {
+        guard !Task.isCancelled else { return .cancelled }
+        let waiter = SpeculativeSeekWaiter()
+        let previous = pendingSpeculativeSeek
+        pendingSpeculativeSeek = waiter
+        previous?.finish(.cancelled)
+        let seekTask = Task { @MainActor [weak self] in
+            guard let self else {
+                waiter.finish(.cancelled)
+                return
+            }
+            let landed = await self.player.seekAndReportCompletion(
+                toSeconds: max(0, seconds)
+            )
+            waiter.finish(landed ? .landed : .rejected)
+        }
+        let sleep = speculativeSeekSleep
+        let timeout = speculativeSeekTimeout
+        let timeoutTask = Task { @MainActor in
+            do {
+                try await sleep(timeout)
+            } catch {
+                return
+            }
+            guard !Task.isCancelled else { return }
+            waiter.finish(.timedOut)
+        }
+        waiter.attach(seekTask: seekTask, timeoutTask: timeoutTask)
+        let outcome = await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                waiter.install(continuation)
+            }
+        } onCancel: {
+            waiter.finish(.cancelled)
+        }
+        if pendingSpeculativeSeek === waiter {
+            pendingSpeculativeSeek = nil
+        }
+        return outcome
     }
 
     private func seekDuringHlsRestart(to target: Double) async {
@@ -189,6 +269,7 @@ extension PlaybackEngine {
         let canSeekNatively = clamped >= windowStart
             && player.isPlayerTimeSeekable(mediaTarget)
         if canSeekNatively {
+            let speculative = player.isPlayerTimeSpeculativelySeekable(mediaTarget)
             position = clamped
             beginSeekLandingFence(
                 target: clamped,
@@ -197,20 +278,36 @@ extension PlaybackEngine {
             )
             onPresentationChanged?()
             activeNativeSeekToken = token
-            let landed = await player.seekAndReportCompletion(toSeconds: mediaTarget)
+            let outcome: SpeculativeNativeSeekOutcome
+            if speculative {
+                outcome = await speculativeNativeSeek(toPlayerSeconds: mediaTarget)
+            } else {
+                let landed = await player.seekAndReportCompletion(toSeconds: mediaTarget)
+                outcome = landed ? .landed : .rejected
+            }
             guard claimNativeSeekCompletion(token: token) else { return }
             guard !tornDown else { return }
             guard !Task.isCancelled else {
                 reconcileNativeSeekPosition()
                 return
             }
-            guard landed else {
+            switch outcome {
+            case .landed:
                 guard source?.kind == .hls else {
                     reconcileNativeSeekPosition()
                     return
                 }
-                // The transcoded window may have changed while AVPlayer sought.
-                // Re-anchor instead of leaving the progress bar ahead of the media.
+                return
+            case .timedOut, .rejected:
+                guard source?.kind == .hls else {
+                    reconcileNativeSeekPosition()
+                    return
+                }
+                guard phase == .loading || phase == .ready else { return }
+                // The transcoded window may have changed, or a speculative
+                // buffered seek did not land. Re-anchor once through the
+                // existing fresh-reader path instead of leaving the bar ahead
+                // of the media.
                 let anchor = hlsRestartAnchor(for: clamped)
                 await waitForHlsRestart(
                     at: anchor,
@@ -218,12 +315,14 @@ extension PlaybackEngine {
                     playerBeforeContent: playerBeforeContent
                 )
                 return
-            }
-            guard source?.kind == .hls else {
+            case .cancelled:
+                guard source?.kind == .hls else {
+                    reconcileNativeSeekPosition()
+                    return
+                }
                 reconcileNativeSeekPosition()
                 return
             }
-            return
         }
         let anchor = hlsRestartAnchor(for: clamped)
         await waitForHlsRestart(

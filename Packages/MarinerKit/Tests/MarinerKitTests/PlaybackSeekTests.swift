@@ -174,6 +174,409 @@ struct PlaybackSeekTests {
         #expect(engine.position == 20.25)
     }
 
+    @Test("speculative HLS seek timeout retires its token and falls back once while paused")
+    func speculativeSeekTimeoutFallsBackWhilePaused() async throws {
+        let (engine, player, service) = makeEngine(recordsProgress: true)
+        try await startHLS(
+            engine,
+            resume: 60,
+            session: hlsSession(id: "hls-speculative-timeout", startSeconds: 60),
+            service: service,
+            player: player
+        )
+        player.seekablePlayerSeconds = 0...72
+        player.loadedPlayerSeconds = 0...89.917
+        engine.pause()
+        await engine.handle(.timeControl(.paused))
+        let playCallsBefore = player.playCalls
+        let seekGate = PlaybackSuspension()
+        let timeoutGate = PlaybackSuspension()
+        player.seekSuspension = seekGate
+        var timeoutStarted = false
+        engine.speculativeSeekSleep = { _ in
+            timeoutStarted = true
+            await timeoutGate.suspend()
+        }
+        service.startResults = [
+            .success(hlsSession(id: "hls-speculative-timeout-next", startSeconds: 135)),
+        ]
+        var seekFinished = false
+        let seekTask = Task {
+            await engine.seek(toContentSeconds: 135)
+            seekFinished = true
+        }
+        await seekGate.waitUntilSuspended()
+        #expect(engine.activeNativeSeekToken != nil)
+        for _ in 0..<50 where !timeoutStarted {
+            await Task.yield()
+        }
+        #expect(timeoutStarted)
+        timeoutGate.resume()
+        for _ in 0..<100 where !seekFinished {
+            await Task.yield()
+        }
+        #expect(seekFinished)
+        #expect(engine.activeNativeSeekToken == nil)
+        #expect(engine.pendingSpeculativeSeek == nil)
+        #expect(service.startCalls.map(\.startSeconds) == [60, 135])
+        #expect(service.endCalls.map(\.sessionId) == ["hls-speculative-timeout"])
+        #expect(engine.currentSessionId == "hls-speculative-timeout-next")
+        #expect(engine.windowStart == 135)
+        #expect(engine.position == 135)
+        #expect(!engine.isPlaying)
+        #expect(player.playCalls == playCallsBefore)
+        #expect(service.savedStates.isEmpty)
+
+        seekGate.resume()
+        await seekTask.value
+        timeoutGate.resume()
+        #expect(engine.currentSessionId == "hls-speculative-timeout-next")
+        #expect(service.startCalls.count == 2)
+        #expect(service.endCalls.count == 1)
+        #expect(engine.position == 135)
+        await engine.handle(.itemStatus(.readyToPlay, message: nil))
+        #expect(engine.phase == .ready)
+        #expect(!engine.isPlaying)
+        #expect(player.playCalls == playCallsBefore)
+        await engine.handle(.timeMoved(0.25))
+        #expect(engine.position == 135.25)
+        #expect(service.savedStates.last?.position == 135.25)
+    }
+
+    @Test("speculative HLS seek timeout resumes playing after one fresh-reader fallback")
+    func speculativeSeekTimeoutFallsBackWhilePlaying() async throws {
+        let (engine, player, service) = makeEngine(recordsProgress: true)
+        try await startHLS(
+            engine,
+            resume: 60,
+            session: hlsSession(id: "hls-playing-timeout", startSeconds: 60),
+            service: service,
+            player: player
+        )
+        #expect(engine.isPlaying)
+        player.seekablePlayerSeconds = 0...72
+        player.loadedPlayerSeconds = 0...89.917
+        let playCallsBefore = player.playCalls
+        let seekGate = PlaybackSuspension()
+        let timeoutGate = PlaybackSuspension()
+        player.seekSuspension = seekGate
+        var timeoutStarted = false
+        engine.speculativeSeekSleep = { _ in
+            timeoutStarted = true
+            await timeoutGate.suspend()
+        }
+        service.startResults = [
+            .success(hlsSession(id: "hls-playing-timeout-next", startSeconds: 135)),
+        ]
+        var seekFinished = false
+        let seekTask = Task {
+            await engine.seek(toContentSeconds: 135)
+            seekFinished = true
+        }
+        await seekGate.waitUntilSuspended()
+        for _ in 0..<50 where !timeoutStarted {
+            await Task.yield()
+        }
+        #expect(timeoutStarted)
+        timeoutGate.resume()
+        for _ in 0..<100 where !seekFinished {
+            await Task.yield()
+        }
+        #expect(seekFinished)
+        #expect(engine.activeNativeSeekToken == nil)
+        #expect(engine.pendingSpeculativeSeek == nil)
+        #expect(service.startCalls.map(\.startSeconds) == [60, 135])
+        #expect(service.endCalls.map(\.sessionId) == ["hls-playing-timeout"])
+        #expect(engine.currentSessionId == "hls-playing-timeout-next")
+        #expect(engine.windowStart == 135)
+        #expect(engine.position == 135)
+        #expect(engine.phase == .loading)
+        #expect(player.playCalls == playCallsBefore)
+        #expect(service.savedStates.isEmpty)
+
+        seekGate.resume()
+        await seekTask.value
+        timeoutGate.resume()
+        await engine.handle(.itemStatus(.readyToPlay, message: nil))
+        #expect(engine.phase == .ready)
+        #expect(player.playCalls == playCallsBefore + 1)
+        await engine.handle(.timeControl(.playing))
+        #expect(engine.isPlaying)
+        await engine.handle(.timeMoved(0.25))
+        #expect(engine.position == 135.25)
+        #expect(service.savedStates.last?.position == 135.25)
+    }
+
+    @Test("speculative HLS seek rejection falls back once through a fresh reader")
+    func speculativeSeekRejectionFallsBackOnce() async throws {
+        let (engine, player, service) = makeEngine(recordsProgress: true)
+        try await startHLS(
+            engine,
+            resume: 60,
+            session: hlsSession(id: "hls-rejected", startSeconds: 60),
+            service: service,
+            player: player
+        )
+        player.seekablePlayerSeconds = 0...72
+        player.loadedPlayerSeconds = 0...89.917
+        engine.pause()
+        await engine.handle(.timeControl(.paused))
+        let playCallsBefore = player.playCalls
+        player.seekCompletionResults = [false]
+        service.startResults = [
+            .success(hlsSession(id: "hls-rejected-next", startSeconds: 135)),
+        ]
+
+        await engine.seek(toContentSeconds: 135)
+
+        #expect(service.startCalls.map(\.startSeconds) == [60, 135])
+        #expect(service.startCalls.last?.clientSessionId != service.startCalls.first?.clientSessionId)
+        #expect(service.endCalls.map(\.sessionId) == ["hls-rejected"])
+        #expect(engine.currentSessionId == "hls-rejected-next")
+        #expect(engine.windowStart == 135)
+        #expect(engine.position == 135)
+        #expect(engine.activeNativeSeekToken == nil)
+        #expect(engine.pendingSpeculativeSeek == nil)
+        #expect(!engine.isPlaying)
+        #expect(player.playCalls == playCallsBefore)
+        #expect(service.savedStates.isEmpty)
+    }
+
+    @Test("superseding a speculative seek fences its stale timeout and late callback")
+    func speculativeSeekSupersessionFencesStaleCompletion() async throws {
+        let (engine, player, service) = makeEngine(recordsProgress: true)
+        try await startHLS(
+            engine,
+            resume: 60,
+            session: hlsSession(id: "hls-superseded", startSeconds: 60),
+            service: service,
+            player: player
+        )
+        player.seekablePlayerSeconds = 0...72
+        player.loadedPlayerSeconds = 0...89.917
+        engine.pause()
+        await engine.handle(.timeControl(.paused))
+        let firstGate = PlaybackSuspension()
+        let secondGate = PlaybackSuspension()
+        player.seekSuspensionsByCall = [0: firstGate, 1: secondGate]
+        let timeoutGates = [PlaybackSuspension(), PlaybackSuspension()]
+        var timeoutGateIndex = 0
+        engine.speculativeSeekSleep = { _ in
+            let index = timeoutGateIndex
+            timeoutGateIndex += 1
+            await timeoutGates[min(index, timeoutGates.count - 1)].suspend()
+        }
+        var firstFinished = false
+        let first = Task {
+            await engine.seek(toContentSeconds: 135)
+            firstFinished = true
+        }
+        await firstGate.waitUntilSuspended()
+        for _ in 0..<50 where timeoutGateIndex < 1 {
+            await Task.yield()
+        }
+        #expect(timeoutGateIndex == 1)
+
+        let second = Task { await engine.seek(toContentSeconds: 72) }
+        await secondGate.waitUntilSuspended()
+        for _ in 0..<50 where !firstFinished {
+            await Task.yield()
+        }
+        #expect(firstFinished)
+        #expect(engine.activeNativeSeekToken != nil)
+        #expect(engine.pendingSpeculativeSeek == nil)
+        #expect(service.startCalls.count == 1)
+        #expect(service.endCalls.isEmpty)
+        #expect(engine.position == 72)
+
+        timeoutGates[0].resume()
+        firstGate.resume()
+        await first.value
+        for _ in 0..<20 {
+            await Task.yield()
+        }
+        #expect(engine.activeNativeSeekToken != nil)
+        #expect(service.startCalls.count == 1)
+        #expect(service.endCalls.isEmpty)
+        #expect(engine.position == 72)
+        #expect(engine.currentSessionId == "hls-superseded")
+
+        secondGate.resume()
+        await second.value
+        #expect(engine.activeNativeSeekToken == nil)
+        #expect(engine.pendingSpeculativeSeek == nil)
+        #expect(service.startCalls.count == 1)
+        #expect(service.endCalls.isEmpty)
+        #expect(engine.currentSessionId == "hls-superseded")
+        #expect(engine.position == 72)
+        #expect(!engine.isPlaying)
+    }
+
+    @Test("teardown during a speculative seek retires only its owned pending seek")
+    func speculativeSeekTeardownRetiresOwnedPendingSeek() async throws {
+        let (engine, player, service) = makeEngine(recordsProgress: true)
+        try await startHLS(
+            engine,
+            resume: 60,
+            session: hlsSession(id: "hls-teardown-speculative", startSeconds: 60),
+            service: service,
+            player: player
+        )
+        player.seekablePlayerSeconds = 0...72
+        player.loadedPlayerSeconds = 0...89.917
+        player.currentTimeSeconds = 5
+        engine.position = 65
+        engine.pause()
+        await engine.handle(.timeControl(.paused))
+        let playCallsBefore = player.playCalls
+        let seekGate = PlaybackSuspension()
+        let timeoutGate = PlaybackSuspension()
+        player.seekSuspension = seekGate
+        engine.speculativeSeekSleep = { _ in await timeoutGate.suspend() }
+        var seekFinished = false
+        let seekTask = Task {
+            await engine.seek(toContentSeconds: 135)
+            seekFinished = true
+        }
+        await seekGate.waitUntilSuspended()
+        #expect(engine.activeNativeSeekToken != nil)
+        #expect(engine.position == 135)
+
+        let teardown = engine.tearDown()
+        #expect(teardown != nil)
+        await teardown?.value
+
+        #expect(engine.isTornDown)
+        #expect(engine.activeNativeSeekToken == nil)
+        #expect(engine.pendingSpeculativeSeek == nil)
+        #expect(service.startCalls.count == 1)
+        #expect(service.endCalls.map(\.sessionId) == ["hls-teardown-speculative"])
+        #expect(!player.hasItem)
+        #expect(player.playCalls == playCallsBefore)
+        #expect(service.savedStates.map(\.position) == [65])
+
+        seekGate.resume()
+        timeoutGate.resume()
+        for _ in 0..<50 where !seekFinished {
+            await Task.yield()
+        }
+        #expect(seekFinished)
+        await seekTask.value
+        #expect(service.startCalls.count == 1)
+        #expect(service.endCalls.count == 1)
+        #expect(player.playCalls == playCallsBefore)
+        #expect(service.savedStates.map(\.position) == [65])
+    }
+
+    @Test("replacement during a speculative seek saves actual progress without fallback")
+    func speculativeSeekReplacementSavesActualProgress() async throws {
+        let (engine, player, service) = makeEngine(recordsProgress: true)
+        try await startHLS(
+            engine,
+            resume: 60,
+            session: hlsSession(id: "hls-replaced-speculative", startSeconds: 60),
+            service: service,
+            player: player
+        )
+        player.seekablePlayerSeconds = 0...72
+        player.loadedPlayerSeconds = 0...89.917
+        player.currentTimeSeconds = 5
+        engine.position = 65
+        engine.pause()
+        await engine.handle(.timeControl(.paused))
+        let playCallsBefore = player.playCalls
+        let seekGate = PlaybackSuspension()
+        let timeoutGate = PlaybackSuspension()
+        player.seekSuspension = seekGate
+        engine.speculativeSeekSleep = { _ in await timeoutGate.suspend() }
+        var seekFinished = false
+        let seekTask = Task {
+            await engine.seek(toContentSeconds: 135)
+            seekFinished = true
+        }
+        await seekGate.waitUntilSuspended()
+        #expect(engine.position == 135)
+
+        await engine.prepareForLoad(itemId: "m2")
+
+        #expect(engine.itemId == "m2")
+        #expect(engine.activeNativeSeekToken == nil)
+        #expect(engine.pendingSpeculativeSeek == nil)
+        #expect(service.startCalls.count == 1)
+        #expect(service.endCalls.map(\.sessionId) == ["hls-replaced-speculative"])
+        #expect(service.savedStates.map(\.position) == [65])
+        #expect(engine.position == 0)
+        #expect(player.playCalls == playCallsBefore)
+
+        seekGate.resume()
+        timeoutGate.resume()
+        for _ in 0..<50 where !seekFinished {
+            await Task.yield()
+        }
+        #expect(seekFinished)
+        await seekTask.value
+        #expect(service.startCalls.count == 1)
+        #expect(service.endCalls.count == 1)
+        #expect(service.savedStates.map(\.position) == [65])
+        #expect(player.playCalls == playCallsBefore)
+    }
+
+    @Test("cancelling a speculative seek reconciles ticks without fallback or unintended play")
+    func speculativeSeekCancellationReconcilesWithoutFallback() async throws {
+        let (engine, player, service) = makeEngine(recordsProgress: true)
+        try await startHLS(
+            engine,
+            resume: 60,
+            session: hlsSession(id: "hls-cancelled-speculative", startSeconds: 60),
+            service: service,
+            player: player
+        )
+        player.seekablePlayerSeconds = 0...72
+        player.loadedPlayerSeconds = 0...89.917
+        await engine.handle(.timeMoved(5))
+        #expect(engine.position == 65)
+        player.currentTimeSeconds = 5
+        engine.pause()
+        await engine.handle(.timeControl(.paused))
+        let playCallsBefore = player.playCalls
+        let seekGate = PlaybackSuspension()
+        player.seekSuspension = seekGate
+        player.seekCompletionResults = [false]
+        var seekFinished = false
+        let seekTask = Task {
+            await engine.seek(toContentSeconds: 135)
+            seekFinished = true
+        }
+        await seekGate.waitUntilSuspended()
+        #expect(engine.activeNativeSeekToken != nil)
+        #expect(engine.position == 135)
+
+        seekTask.cancel()
+        for _ in 0..<100 where !seekFinished {
+            await Task.yield()
+        }
+        #expect(seekFinished)
+        #expect(engine.activeNativeSeekToken == nil)
+        #expect(engine.pendingSpeculativeSeek == nil)
+        #expect(engine.position == 65)
+        #expect(service.startCalls.count == 1)
+        #expect(service.endCalls.isEmpty)
+        #expect(!engine.isPlaying)
+        #expect(player.playCalls == playCallsBefore)
+        #expect(service.savedStates.map(\.position) == [65])
+
+        await engine.handle(.timeMoved(10.25))
+        #expect(engine.position == 70.25)
+        #expect(service.savedStates.map(\.position) == [65, 70.25])
+
+        seekGate.resume()
+        await seekTask.value
+        #expect(engine.position == 70.25)
+        #expect(service.startCalls.count == 1)
+        #expect(service.endCalls.isEmpty)
+        #expect(player.playCalls == playCallsBefore)
+    }
+
     @Test("live HLS buffered seeks stay on the reader and keep the content anchor")
     func liveHoldbackBufferedSeekKeepsAnchor() async throws {
         let (engine, player, service) = makeEngine(recordsProgress: true)
@@ -187,26 +590,26 @@ struct PlaybackSeekTests {
         await engine.handle(.timeMoved(5))
         #expect(engine.position == 65)
 
-        player.seekablePlayerSeconds = 0...30
-        player.loadedPlayerSeconds = 0...47.88
+        player.seekablePlayerSeconds = 0...72
+        player.loadedPlayerSeconds = 0...89.917
         engine.pause()
         await engine.handle(.timeControl(.paused))
         let playCallsBefore = player.playCalls
 
-        await engine.seek(toContentSeconds: 100)
-        #expect(player.seekCalls == [40])
+        await engine.seek(toContentSeconds: 135)
+        #expect(player.seekCalls == [75])
         #expect(service.startCalls.count == 1)
         #expect(service.endCalls.isEmpty)
         #expect(engine.currentSessionId == "hls-resumed-live")
         #expect(engine.windowStart == 60)
-        #expect(engine.position == 100)
+        #expect(engine.position == 135)
         #expect(engine.phase == .ready)
         #expect(!engine.isPlaying)
         #expect(player.playCalls == playCallsBefore)
 
-        await engine.handle(.timeMoved(40.25))
-        #expect(engine.position == 100.25)
-        #expect(service.savedStates.last?.position == 100.25)
+        await engine.handle(.timeMoved(75.25))
+        #expect(engine.position == 135.25)
+        #expect(service.savedStates.last?.position == 135.25)
 
         service.startResults = [
             .success(hlsSession(id: "hls-resumed-live-next", startSeconds: 300)),

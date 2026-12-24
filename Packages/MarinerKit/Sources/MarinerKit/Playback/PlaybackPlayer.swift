@@ -55,6 +55,7 @@ public protocol PlaybackPlayer: AnyObject {
     func seek(toSeconds seconds: Double) async
     func seekNow(toSeconds seconds: Double)
     func isPlayerTimeSeekable(_ seconds: Double) -> Bool
+    func isPlayerTimeSpeculativelySeekable(_ seconds: Double) -> Bool
     func seekAndReportCompletion(toSeconds seconds: Double) async -> Bool
     func setVolume(_ volume: Float)
     func setPlaybackRate(_ rate: Double)
@@ -84,6 +85,10 @@ public extension PlaybackPlayer {
     /// Existing conformers that can seek their whole installed item keep the
     /// previous native seek behavior.
     func isPlayerTimeSeekable(_ seconds: Double) -> Bool { true }
+
+    /// Existing conformers never classify a target as a speculative
+    /// loaded-only seek.
+    func isPlayerTimeSpeculativelySeekable(_ seconds: Double) -> Bool { false }
 
     /// Existing conformers only report completion for their implicit success;
     /// AVPlaybackPlayer reports AVPlayer's finished flag.
@@ -252,24 +257,40 @@ public final class AVPlaybackPlayer: PlaybackPlayer {
         )
     }
 
-    /// Margin kept below the end of an AVPlayer loaded range when using it as
-    /// an HLS native-seek bound. A live playlist's advertised last segment can
-    /// end slightly before its playlist duration, and a seek into that sliver
-    /// waits for media instead of completing.
+    /// Margin kept away from the speculative live-edge frontier. AVPlayer's
+    /// live seekable range holds back three target durations, but seeking
+    /// closer than two target durations to the loaded edge can complete while
+    /// leaving playback waiting to minimize stalls. The same margin also stays
+    /// clear of an advertised loaded edge that can precede decodable media.
     static let bufferedSeekSafetyMargin: Double = 0.5
 
+    enum NativeSeekability: Equatable, Sendable {
+        case none
+        case nominal
+        case speculative
+    }
+
     /// The engine consults this before planning an HLS native seek instead of
-    /// re-minting a fresh reader. AVPlayer holds HLS live `seekableTimeRanges`
-    /// three target durations behind the encoded playlist edge, even though
-    /// native seeks inside the loaded range complete promptly. Direct and
-    /// offline assets keep their existing seekable-range behavior.
+    /// re-minting a fresh reader. Nominal targets stay on AVPlayer's seekable
+    /// ranges. Forward contiguous buffered ranges are speculative, bounded to
+    /// the live playback frontier, and the engine bounds their completion.
+    /// Direct and offline assets keep their existing seekable behavior.
     public func isPlayerTimeSeekable(_ seconds: Double) -> Bool {
         guard let item = player.currentItem else { return false }
-        return Self.isSeekable(
+        return Self.nativeSeekability(
             seconds: seconds,
             seekableRanges: item.seekableTimeRanges,
             loadedRanges: item.loadedTimeRanges
-        )
+        ) != .none
+    }
+
+    public func isPlayerTimeSpeculativelySeekable(_ seconds: Double) -> Bool {
+        guard let item = player.currentItem else { return false }
+        return Self.nativeSeekability(
+            seconds: seconds,
+            seekableRanges: item.seekableTimeRanges,
+            loadedRanges: item.loadedTimeRanges
+        ) == .speculative
     }
 
     static func isSeekable(
@@ -277,56 +298,104 @@ public final class AVPlaybackPlayer: PlaybackPlayer {
         seekableRanges: [NSValue],
         loadedRanges: [NSValue]
     ) -> Bool {
-        guard seconds.isFinite, seconds >= 0 else { return false }
+        nativeSeekability(
+            seconds: seconds,
+            seekableRanges: seekableRanges,
+            loadedRanges: loadedRanges
+        ) != .none
+    }
+
+    static func isSpeculativelySeekable(
+        seconds: Double,
+        seekableRanges: [NSValue],
+        loadedRanges: [NSValue]
+    ) -> Bool {
+        nativeSeekability(
+            seconds: seconds,
+            seekableRanges: seekableRanges,
+            loadedRanges: loadedRanges
+        ) == .speculative
+    }
+
+    static func nativeSeekability(
+        seconds: Double,
+        seekableRanges: [NSValue],
+        loadedRanges: [NSValue]
+    ) -> NativeSeekability {
+        guard seconds.isFinite, seconds >= 0 else { return .none }
         let tolerance = 0.001
-        if seekableRanges.contains(where: { value in
-            contains(
-                seconds,
-                in: value,
-                upperInset: 0,
-                upperTolerance: tolerance,
-                tolerance: tolerance
-            )
-        }) {
-            return true
+        let seekable = validRanges(seekableRanges)
+        if seekable.contains(where: { contains(seconds, in: $0, upperTolerance: tolerance, tolerance: tolerance) }) {
+            return .nominal
         }
-        return loadedRanges.contains(where: { value in
-            contains(
-                seconds,
-                in: value,
-                upperInset: Self.bufferedSeekSafetyMargin,
-                upperTolerance: 0,
-                tolerance: tolerance
-            )
-        })
+        guard let nominalUpper = seekable.map(\.end).max(), nominalUpper > tolerance else {
+            return .none
+        }
+        guard seconds > nominalUpper + tolerance else { return .none }
+
+        let loaded = validRanges(loadedRanges).sorted { $0.start < $1.start }
+        var reach = nominalUpper
+        for range in loaded {
+            if range.start > reach + tolerance { break }
+            if range.end > reach { reach = range.end }
+        }
+        guard reach > nominalUpper + tolerance else { return .none }
+        guard seconds <= reach - Self.bufferedSeekSafetyMargin else { return .none }
+
+        let targetDurationEstimate = (reach - nominalUpper) / 3
+        let speculativeUpper = nominalUpper
+            + targetDurationEstimate
+            - Self.bufferedSeekSafetyMargin
+        guard seconds <= speculativeUpper else { return .none }
+        return .speculative
+    }
+
+    private struct TimeRange {
+        let start: Double
+        let end: Double
+    }
+
+    private static func validRanges(_ values: [NSValue]) -> [TimeRange] {
+        values.compactMap { value in
+            let range = value.timeRangeValue
+            let start = range.start.seconds
+            let end = CMTimeRangeGetEnd(range).seconds
+            guard start.isFinite, end.isFinite, end >= start else { return nil }
+            return TimeRange(start: start, end: end)
+        }
     }
 
     private static func contains(
         _ seconds: Double,
-        in value: NSValue,
-        upperInset: Double,
+        in range: TimeRange,
         upperTolerance: Double,
         tolerance: Double
     ) -> Bool {
-        let range = value.timeRangeValue
-        let start = range.start.seconds
-        let end = CMTimeRangeGetEnd(range).seconds
-        guard start.isFinite, end.isFinite else { return false }
-        return seconds >= start - tolerance
-            && seconds <= end - upperInset + upperTolerance
+        seconds >= range.start - tolerance
+            && seconds <= range.end + upperTolerance
     }
 
     public func seekAndReportCompletion(toSeconds seconds: Double) async -> Bool {
-        guard seconds.isFinite, seconds >= 0 else { return false }
+        guard seconds.isFinite, seconds >= 0, !Task.isCancelled else { return false }
         let time = CMTime(seconds: seconds, preferredTimescale: 600)
-        return await withCheckedContinuation { continuation in
-            player.seek(
-                to: time,
-                toleranceBefore: .zero,
-                toleranceAfter: .zero
-            ) { finished in
-                continuation.resume(returning: finished)
+        let completion = NativeSeekCompletion()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                completion.install(continuation)
+                guard !Task.isCancelled else {
+                    completion.finish(false)
+                    return
+                }
+                player.seek(
+                    to: time,
+                    toleranceBefore: .zero,
+                    toleranceAfter: .zero
+                ) { finished in
+                    completion.finish(finished)
+                }
             }
+        } onCancel: {
+            completion.finish(false)
         }
     }
 

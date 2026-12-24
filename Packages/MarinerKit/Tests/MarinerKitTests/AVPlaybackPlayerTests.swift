@@ -52,24 +52,38 @@ struct AVPlaybackPlayerTests {
         )
     }
 
-    @Test("Live HLS buffered ranges stay seekable outside the held-back seekable range")
+    @Test("Live HLS buffered ranges stay seekable only in the contiguous playback frontier")
     func liveHLSBufferedRangeSeekability() {
-        let heldBack = player(seekable: [(0, 30)], loaded: [(0, 47.88)])
-        #expect(heldBack.isPlayerTimeSeekable(40))
-        #expect(heldBack.isPlayerTimeSeekable(47.3))
-        #expect(!heldBack.isPlayerTimeSeekable(47.4))
-        #expect(!heldBack.isPlayerTimeSeekable(49))
+        let heldBack = player(seekable: [(0, 72)], loaded: [(0, 89.917)])
+        let loadedEnd = CMTime(seconds: 89.917, preferredTimescale: 600).seconds
+        let frontier = 72 + (loadedEnd - 72) / 3 - AVPlaybackPlayer.bufferedSeekSafetyMargin
+        #expect(heldBack.isPlayerTimeSeekable(72))
+        #expect(!heldBack.isPlayerTimeSpeculativelySeekable(72))
+        #expect(heldBack.isPlayerTimeSeekable(75))
+        #expect(heldBack.isPlayerTimeSpeculativelySeekable(75))
+        #expect(heldBack.isPlayerTimeSeekable(frontier))
+        #expect(!heldBack.isPlayerTimeSeekable(frontier + 0.001))
+        #expect(!heldBack.isPlayerTimeSeekable(78))
+        #expect(!heldBack.isPlayerTimeSeekable(89.817))
+        #expect(!heldBack.isPlayerTimeSeekable(90.117))
 
         let starting = player(seekable: [(0, 0)], loaded: [(0, 17.92)])
-        #expect(starting.isPlayerTimeSeekable(11.84))
-        #expect(starting.isPlayerTimeSeekable(17.3))
+        #expect(starting.isPlayerTimeSeekable(0))
+        #expect(!starting.isPlayerTimeSeekable(11.84))
+        #expect(!starting.isPlayerTimeSeekable(17.3))
         #expect(!starting.isPlayerTimeSeekable(17.5))
         #expect(!starting.isPlayerTimeSeekable(-0.1))
         #expect(!starting.isPlayerTimeSeekable(.nan))
 
         let split = player(seekable: [(0, 30)], loaded: [(30, 47.92)])
+        let splitLoadedEnd = CMTime(seconds: 47.92, preferredTimescale: 600).seconds
+        let splitFrontier = 30
+            + (splitLoadedEnd - 30) / 3
+            - AVPlaybackPlayer.bufferedSeekSafetyMargin
         #expect(split.isPlayerTimeSeekable(10))
-        #expect(split.isPlayerTimeSeekable(40))
+        #expect(split.isPlayerTimeSeekable(splitFrontier))
+        #expect(!split.isPlayerTimeSeekable(splitFrontier + 0.001))
+        #expect(!split.isPlayerTimeSeekable(40))
 
         let invalid = NSValue(timeRange: CMTimeRange(start: .invalid, duration: .zero))
         let malformed = AVPlaybackPlayer(
@@ -77,6 +91,58 @@ struct AVPlaybackPlayerTests {
             includesFailureDetails: false
         )
         #expect(!malformed.isPlayerTimeSeekable(1))
+    }
+
+    @Test("Loaded-only seekability rejects stale behind-window media, gaps and short ranges")
+    func liveHLSSpeculativeRangeDefenses() {
+        let behind = player(seekable: [(10, 30)], loaded: [(0, 30)])
+        #expect(behind.isPlayerTimeSeekable(20))
+        #expect(!behind.isPlayerTimeSeekable(5))
+        #expect(!behind.isPlayerTimeSpeculativelySeekable(5))
+        #expect(!behind.isPlayerTimeSeekable(30.5))
+
+        let gap = player(seekable: [(0, 30)], loaded: [(0, 30), (33, 36)])
+        #expect(gap.isPlayerTimeSeekable(30))
+        #expect(!gap.isPlayerTimeSeekable(31.4))
+        #expect(!gap.isPlayerTimeSeekable(34))
+        #expect(!gap.isPlayerTimeSpeculativelySeekable(34))
+
+        let contiguous = player(seekable: [(0, 30)], loaded: [(0, 30), (30, 36)])
+        #expect(contiguous.isPlayerTimeSeekable(31.4))
+        #expect(contiguous.isPlayerTimeSpeculativelySeekable(31.4))
+        #expect(!contiguous.isPlayerTimeSpeculativelySeekable(20))
+
+        let shortRange = player(seekable: [(10, 30)], loaded: [(10, 30.2)])
+        #expect(shortRange.isPlayerTimeSeekable(29.9))
+        #expect(shortRange.isPlayerTimeSeekable(30))
+        #expect(!shortRange.isPlayerTimeSeekable(30.1))
+    }
+
+    @Test("Native seek completion is single-shot across cancellation and late callbacks")
+    func nativeSeekCompletionSingleShot() async {
+        let early = NativeSeekCompletion()
+        early.finish(true)
+        let earlyResult: Bool = await withCheckedContinuation { continuation in
+            early.install(continuation)
+        }
+        #expect(earlyResult)
+        early.finish(false)
+
+        let cancelled = NativeSeekCompletion()
+        let task = Task { () -> Bool in
+            await withTaskCancellationHandler {
+                await withCheckedContinuation { continuation in
+                    cancelled.install(continuation)
+                }
+            } onCancel: {
+                cancelled.finish(false)
+            }
+        }
+        await Task.yield()
+        task.cancel()
+        let result = await task.value
+        #expect(!result)
+        cancelled.finish(true)
     }
 
     // Generate a seekable four-second PCM file. Closing the writer finalizes

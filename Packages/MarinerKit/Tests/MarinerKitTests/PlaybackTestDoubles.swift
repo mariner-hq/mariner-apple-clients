@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import Testing
 @testable import MarinerKit
@@ -96,22 +97,28 @@ final class FakePlaybackPlayer: PlaybackPlayer {
         currentTimeSeconds = seconds
     }
 
+    private func rangeValue(_ range: ClosedRange<Double>) -> NSValue {
+        NSValue(timeRange: CMTimeRange(
+            start: CMTime(seconds: range.lowerBound, preferredTimescale: 600),
+            end: CMTime(seconds: range.upperBound, preferredTimescale: 600)
+        ))
+    }
+
+    private func seekability(_ seconds: Double) -> AVPlaybackPlayer.NativeSeekability {
+        guard seekablePlayerSeconds != nil || loadedPlayerSeconds != nil else { return .nominal }
+        return AVPlaybackPlayer.nativeSeekability(
+            seconds: seconds,
+            seekableRanges: seekablePlayerSeconds.map { [rangeValue($0)] } ?? [],
+            loadedRanges: loadedPlayerSeconds.map { [rangeValue($0)] } ?? []
+        )
+    }
+
     func isPlayerTimeSeekable(_ seconds: Double) -> Bool {
-        guard seekablePlayerSeconds != nil || loadedPlayerSeconds != nil else { return true }
-        guard seconds.isFinite, seconds >= 0 else { return false }
-        func contains(_ range: ClosedRange<Double>, upperInset: Double) -> Bool {
-            seconds >= range.lowerBound - 0.001
-                && seconds <= range.upperBound - upperInset
-        }
-        if let seekablePlayerSeconds,
-           contains(seekablePlayerSeconds, upperInset: 0) {
-            return true
-        }
-        if let loadedPlayerSeconds,
-           contains(loadedPlayerSeconds, upperInset: AVPlaybackPlayer.bufferedSeekSafetyMargin) {
-            return true
-        }
-        return false
+        seekability(seconds) != .none
+    }
+
+    func isPlayerTimeSpeculativelySeekable(_ seconds: Double) -> Bool {
+        seekability(seconds) == .speculative
     }
 
     func seekAndReportCompletion(toSeconds seconds: Double) async -> Bool {

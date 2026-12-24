@@ -62,11 +62,20 @@ public final class PlaybackEngine {
     @ObservationIgnored var hlsRestartTask: Task<Void, Never>?
     @ObservationIgnored var hlsRestartReleaseTask: Task<Void, Never>?
     @ObservationIgnored var hlsRestartToken = 0
+    /// Speculative native seeks must retire within this bound so their token
+    /// cannot suppress ticks indefinitely. Normal buffered seeks complete in
+    /// milliseconds while an unresolved edge seek can wait without a callback.
+    @ObservationIgnored var speculativeSeekTimeout: Duration = .seconds(2)
+    /// Injectable sleep seam for deterministic speculative seek timeouts.
+    @ObservationIgnored var speculativeSeekSleep: @MainActor (Duration) async throws -> Void = {
+        try await Task.sleep(for: $0)
+    }
     @ObservationIgnored var seekGeneration = 0
     @ObservationIgnored var activeNativeSeekToken: Int?
     @ObservationIgnored var seekLandingContentSeconds: Double?
     @ObservationIgnored var seekPreviousContentSeconds: Double?
     @ObservationIgnored var seekPlayerBeforeContentSeconds: Double?
+    @ObservationIgnored var pendingSpeculativeSeek: SpeculativeSeekWaiter?
 
     /// Identity of the active source plus the restart generation that owns
     /// it. Operations that suspend must revalidate this lease before mutating
@@ -180,6 +189,7 @@ public final class PlaybackEngine {
     public func prepareForLoad(itemId: String) async {
         guard !Task.isCancelled else { return }
         _ = cancelHlsRestart()
+        reconcilePendingSpeculativeSeekForProgress()
         if !tornDown, source != nil, position > 0 {
             _ = recordProgress(final: true)
         }
@@ -224,6 +234,7 @@ public final class PlaybackEngine {
     /// Invalidate before any suspension. A previous DELETE or seek can then
     /// finish without clearing the replacement's state.
     func detach(endSession: Bool = true) -> Task<Void, Never>? {
+        retirePendingSpeculativeSeek(.cancelled)
         sourceGeneration += 1
         seekGeneration &+= 1
         activeNativeSeekToken = nil
@@ -250,6 +261,7 @@ public final class PlaybackEngine {
         burnSwitchGeneration += 1
         isBurnSwitchInFlight = false
         requestedBurnSubtitleTrackId = nil
+        reconcilePendingSpeculativeSeekForProgress()
         clearSeekLandingFence()
         let final = position > 0 ? recordProgress(final: true) : nil
         let release = detach()
@@ -445,6 +457,7 @@ public final class PlaybackEngine {
 
     private func failPlayback(message: String?) {
         if beginDirectFallbackIfNeeded() { return }
+        cancelPendingSpeculativeSeek()
         isPlaying = false
         isBuffering = false
         transition(.fail(message ?? strings.player.playbackFailed))
@@ -641,6 +654,7 @@ public final class PlaybackEngine {
     public func fail(_ error: Error) {
         guard !tornDown else { return }
         if error is CancellationError { return }
+        cancelPendingSpeculativeSeek()
         if let mariner = error as? MarinerError, mariner.isUnauthorized {
             isPlaying = false
             isBuffering = false
@@ -655,6 +669,7 @@ public final class PlaybackEngine {
 
     public func fail(message: String) {
         guard !tornDown else { return }
+        cancelPendingSpeculativeSeek()
         if beginDirectFallbackIfNeeded() { return }
         isPlaying = false
         isBuffering = false
@@ -662,6 +677,7 @@ public final class PlaybackEngine {
     }
 
     public func markAuthExpired() {
+        cancelPendingSpeculativeSeek()
         transition(.authExpired)
     }
 
