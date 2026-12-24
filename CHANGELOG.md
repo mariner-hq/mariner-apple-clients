@@ -8,6 +8,9 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Adaptive playback can reuse already buffered video just beyond the normal
+  seekable window. If the seek fails or playback stalls, the player requests
+  a fresh stream while respecting pause and saved progress.
 - Lists on iPhone, iPad and Mac load the next page automatically and keep
   loaded pages when returning from details. **Load more** appears for recovery.
   Mac keyboard navigation can continue across page boundaries.

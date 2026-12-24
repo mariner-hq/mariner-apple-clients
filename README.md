@@ -64,6 +64,8 @@ exporting shows a clear message and leaves saved copies untouched.
 - Browse movies, shows, collections and favourites. On iPhone, iPad and Mac,
   scroll to the end of a list to load the next page automatically. If loading
   fails or stops making progress, choose **Load more** to retry.
+- On iPhone, iPad and Mac, nearby seeks in adaptive video can reuse buffered
+  footage. Larger jumps may still need the server to prepare a new stream.
 - Stream with adaptive quality, subtitles, chapters, seek previews, compact leading volume controls and auto-hiding chrome. A rotating ring around Port Light signals loading and buffering, with a static status for Reduce Motion. Minimize to an in-app mini-player above the tab bar and keep browsing without restarting playback.
 - Continue watching with Picture in Picture and AirPlay.
 - Download movies and episodes as prepared copies or original files for offline use, with real progress, cancel, retry, saved-copy export through the native share sheet, and offline play after on-device playability validation.

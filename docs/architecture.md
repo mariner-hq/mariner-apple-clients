@@ -646,7 +646,22 @@ logic in `PlaybackPlanner`:
   distinct `client_session_id` for each replacement reader, polls the master playlist until the
   server's lazy transcode answers, plays the playlist, maps content time as
   `player time + session.start_seconds`, and ends the session on close or
-  when seeking before the session window.
+  when replacing the reader for a seek.
+
+For each solo HLS seek, the engine classifies the target once. The public
+`isPlayerTimeSeekable` predicate still reports only AVPlayer's seekable ranges.
+Just ahead of a nonempty seekable window, the engine can also try a native
+seek within the first third of the contiguous buffered extension, less a
+0.5-second margin. This is a conservative estimate, not a server guarantee.
+Gaps and targets outside that window require a new reader.
+
+A buffered-only seek has two seconds to land. When playback is requested,
+the clock then has two seconds to advance more than 0.25 seconds from the
+actual landing position. A rejected, misplaced or stalled seek can trigger
+one fresh reader. External pause suspends the progress check; waiting for
+media does not. Cancellation is scoped to the current item and seek.
+Supersession, failure and teardown preserve confirmed progress, and a late
+callback cannot replace a completed position.
 
 `MarinerClient` scopes the initial media request to the server mount.
 The playback engine drops headers for non-HTTP(S) destinations, including
