@@ -207,12 +207,12 @@ public final class SearchStore {
 
     /// True when this exact query and scope already has a settled response.
     /// Reappearing from a pushed detail can skip its debounce task without
-    /// clearing results or scroll position.
+    /// clearing results, loaded pages or scroll position, including while an
+    /// in-flight page is being appended to those settled results.
     public func isSettled(query: String, scope: SearchScope) -> Bool {
         matches(query: query, scope: scope)
             && results != nil
             && !isLoading
-            && !isLoadingMore
     }
 
     public func search(query: String, scope: SearchScope, client: MarinerClient) async {
@@ -251,8 +251,12 @@ public final class SearchStore {
     }
 
     public func loadMore(scope: SearchScope, client: MarinerClient) async {
-        guard let results, hasMore, scope == activeScope,
-              let id = loadState.startRequest(more: true) else { return }
+        guard !Task.isCancelled, let results, hasMore, scope == activeScope else { return }
+        if pagination.requiresExplicitRetry(state: loadState, hasMore: hasMore) {
+            pagination.beginExplicitRetry()
+        }
+        guard let id = loadState.startRequest(more: true) else { return }
+        let authRevision = loadState.authRevision
         let query = activeQuery
         let offset = pagination.offset
         let outcome = await StoreOperation.cancellable {
@@ -263,21 +267,28 @@ public final class SearchStore {
                 limit: 20
             )
         }
-        if loadState.finishRequest(id), let page = outcome?.applyLoadMore(to: &loadState) {
-            var appended = results.items
-            let visible = visibleItems(page.items, scope: scope)
-            itemMembership.appendUnique(visible, to: &appended) { $0.id }
-            pagination.advance(count: page.items.count, total: page.total, grew: appended.count > results.items.count)
-            var people = results.people
-            peopleMembership.appendUnique(page.people, to: &people) { $0.id }
-            self.results = SearchResponse(
-                items: appended,
-                people: people,
-                suggestion: page.suggestion ?? results.suggestion,
-                total: page.total,
-                offset: 0,
-                limit: results.limit
-            )
+        if loadState.finishRequest(id) {
+            if let outcome {
+                guard let page = outcome.applyLoadMore(to: &loadState) else { return }
+                var appended = results.items
+                let visible = visibleItems(page.items, scope: scope)
+                itemMembership.appendUnique(visible, to: &appended) { $0.id }
+                pagination.advance(count: page.items.count, total: page.total, grew: appended.count > results.items.count)
+                var people = results.people
+                peopleMembership.appendUnique(page.people, to: &people) { $0.id }
+                self.results = SearchResponse(
+                    items: appended,
+                    people: people,
+                    suggestion: page.suggestion ?? results.suggestion,
+                    total: page.total,
+                    offset: 0,
+                    limit: results.limit
+                )
+            } else {
+                pagination.cancelPage(
+                    unexpected: loadState.cancellationIsUnexpected(since: authRevision)
+                )
+            }
         }
     }
 

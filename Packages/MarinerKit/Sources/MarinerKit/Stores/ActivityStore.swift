@@ -30,7 +30,9 @@ public final class ActivityStore {
     private var pagination = StorePagination()
     @ObservationIgnored private var entryMembership = StoreMembership()
     @ObservationIgnored private var boundary: NewestBoundary?
-    @ObservationIgnored private var loadWaiters: [UUID: CheckedContinuation<Void, Never>] = [:]
+    @ObservationIgnored private var loadWaiters = StoreLoadWaiters()
+    @ObservationIgnored var onLoadWaiterRegistered: (() -> Void)?
+    var waitingLoadCount: Int { loadWaiters.count }
 
     public init(perPage: Int = 50) {
         self.perPage = perPage
@@ -49,15 +51,19 @@ public final class ActivityStore {
     }
 
     /// Loads the first page when the shared store has no completed load yet.
-    /// Re-entering the screen after a successful load never repeats requests;
-    /// an immediately reclaimed slot waits for a cancelled load to settle and
-    /// then recovers with a fresh request.
+    /// Re-entering the screen after a successful load never repeats requests.
+    /// Overlapping entries share the active load and its failure or expiry
+    /// outcome; a cancelled waiter returns promptly, and a still-current
+    /// waiter recovers when the initiating request was cancelled. Auth expiry
+    /// is never retried automatically.
     public func loadIfNeeded(client: MarinerClient) async {
-        guard !hasLoaded, !Task.isCancelled else { return }
-        if isLoading {
+        guard !hasLoaded, !authExpired, !Task.isCancelled else { return }
+        while isLoading {
             await waitForActiveLoad()
+            guard !Task.isCancelled, !hasLoaded, !authExpired else { return }
+            if errorMessage != nil, !isLoading { return }
         }
-        guard !hasLoaded, !isLoading, !Task.isCancelled else { return }
+        guard !hasLoaded, !isLoading, !authExpired, !Task.isCancelled else { return }
         await load(client: client)
     }
 
@@ -101,18 +107,34 @@ public final class ActivityStore {
     }
 
     public func loadMore(client: MarinerClient) async {
-        guard hasMore, let id = loadState.startRequest(more: true) else { return }
+        guard !Task.isCancelled, hasMore else { return }
+        if pagination.requiresExplicitRetry(state: loadState, hasMore: hasMore) {
+            pagination.beginExplicitRetry()
+        }
+        guard let id = loadState.startRequest(more: true) else { return }
+        let authRevision = loadState.authRevision
         let nextPage = page + 1
         let outcome = await StoreOperation.cancellable {
             try await client.activityFeed(page: nextPage, perPage: perPage)
         }
-        if loadState.finishRequest(id), let response = outcome?.applyLoadMore(to: &loadState) {
-            updateBoundary(with: response.items)
-            page = nextPage
-            let previousCount = entries.count
-            entryMembership.appendUnique(response.items, to: &entries) { $0.id }
-            pagination.advance(count: response.items.count, total: response.total, grew: entries.count > previousCount)
-            total = response.total
+        if loadState.finishRequest(id) {
+            if let outcome {
+                guard let response = outcome.applyLoadMore(to: &loadState) else { return }
+                updateBoundary(with: response.items)
+                page = nextPage
+                let previousCount = entries.count
+                entryMembership.appendUnique(response.items, to: &entries) { $0.id }
+                pagination.advance(
+                    count: response.items.count,
+                    total: response.total,
+                    grew: entries.count > previousCount
+                )
+                total = response.total
+            } else {
+                pagination.cancelPage(
+                    unexpected: loadState.cancellationIsUnexpected(since: authRevision)
+                )
+            }
         }
     }
 
@@ -146,23 +168,14 @@ public final class ActivityStore {
     }
 
     private func waitForActiveLoad() async {
-        guard isLoading else { return }
-        let waiter = UUID()
-        await withCheckedContinuation { continuation in
-            if isLoading {
-                loadWaiters[waiter] = continuation
-            } else {
-                continuation.resume()
-            }
-        }
+        guard isLoading, !Task.isCancelled else { return }
+        await loadWaiters.wait(
+            whileActive: { [weak self] in self?.isLoading ?? false },
+            onRegister: { [weak self] in self?.onLoadWaiterRegistered?() }
+        )
     }
 
     private func notifyLoadFinished() {
-        guard !loadWaiters.isEmpty else { return }
-        let waiters = loadWaiters
-        loadWaiters.removeAll()
-        for continuation in waiters.values {
-            continuation.resume()
-        }
+        loadWaiters.notifyFinished()
     }
 }

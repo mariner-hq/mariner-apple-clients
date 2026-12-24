@@ -35,7 +35,7 @@ public final class BrowseStore {
     private var listingGeneration: UInt64 = 0
     @ObservationIgnored private var itemMembership = StoreMembership()
     @ObservationIgnored private var consumedCursors: Set<String> = []
-    @ObservationIgnored private var loadWaiters: [UUID: CheckedContinuation<Void, Never>] = [:]
+    @ObservationIgnored private var loadWaiters = StoreLoadWaiters()
     @ObservationIgnored var onLoadWaiterRegistered: (() -> Void)?
     var waitingLoadCount: Int { loadWaiters.count }
 
@@ -206,39 +206,23 @@ public final class BrowseStore {
 
     private func waitForActiveLoad() async {
         guard isLoading, !Task.isCancelled else { return }
-        let waiter = UUID()
-        await withTaskCancellationHandler {
-            await withCheckedContinuation { continuation in
-                if isLoading, !Task.isCancelled {
-                    loadWaiters[waiter] = continuation
-                    onLoadWaiterRegistered?()
-                } else {
-                    continuation.resume()
-                }
-            }
-        } onCancel: {
-            Task { @MainActor in
-                self.cancelWaiter(waiter)
-            }
-        }
-    }
-
-    private func cancelWaiter(_ id: UUID) {
-        guard let continuation = loadWaiters.removeValue(forKey: id) else { return }
-        continuation.resume()
+        await loadWaiters.wait(
+            whileActive: { [weak self] in self?.isLoading ?? false },
+            onRegister: { [weak self] in self?.onLoadWaiterRegistered?() }
+        )
     }
 
     private func notifyLoadFinished() {
-        guard !loadWaiters.isEmpty else { return }
-        let waiters = loadWaiters
-        loadWaiters.removeAll()
-        for continuation in waiters.values {
-            continuation.resume()
-        }
+        loadWaiters.notifyFinished()
     }
 
     public func loadMore(client: MarinerClient) async {
-        guard hasMore, let id = loadState.startRequest(more: true) else { return }
+        guard !Task.isCancelled, hasMore else { return }
+        if pagination.requiresExplicitRetry(state: loadState, hasMore: hasMore) {
+            pagination.beginExplicitRetry()
+        }
+        guard let id = loadState.startRequest(more: true) else { return }
+        let authRevision = loadState.authRevision
 
         let request = BrowseRequest(
             scope: scope,
@@ -249,26 +233,33 @@ public final class BrowseStore {
             filter: effectiveFilter
         )
         let outcome = await StoreOperation.cancellable { try await client.browse(request) }
-        if loadState.finishRequest(id), let page = outcome?.applyLoadMore(to: &loadState) {
-            let previousCount = items.count
-            itemMembership.appendUnique(page.items, to: &items) { $0.id }
-            total = page.total
-            // Keyset pages can overlap. Fall back to the visible boundary
-            // on a cursor cycle, but never consume a cursor on failure.
-            if let cursor = request.cursor { consumedCursors.insert(cursor) }
-            pagination.advance(
-                count: page.items.count,
-                total: total,
-                grew: items.count > previousCount,
-                keysetBoundary: request.cursor == nil ? nil : items.count
-            )
-            if page.items.isEmpty {
-                nextCursor = nil
-                total = min(total, items.count)
-            } else {
-                nextCursor = page.nextCursor?.trimmedNonEmpty.flatMap {
-                    consumedCursors.contains($0) ? nil : $0
+        if loadState.finishRequest(id) {
+            if let outcome {
+                guard let page = outcome.applyLoadMore(to: &loadState) else { return }
+                let previousCount = items.count
+                itemMembership.appendUnique(page.items, to: &items) { $0.id }
+                total = page.total
+                // Keyset pages can overlap. Fall back to the visible boundary
+                // on a cursor cycle, but never consume a cursor on failure.
+                if let cursor = request.cursor { consumedCursors.insert(cursor) }
+                pagination.advance(
+                    count: page.items.count,
+                    total: total,
+                    grew: items.count > previousCount,
+                    keysetBoundary: request.cursor == nil ? nil : items.count
+                )
+                if page.items.isEmpty {
+                    nextCursor = nil
+                    total = min(total, items.count)
+                } else {
+                    nextCursor = page.nextCursor?.trimmedNonEmpty.flatMap {
+                        consumedCursors.contains($0) ? nil : $0
+                    }
                 }
+            } else {
+                pagination.cancelPage(
+                    unexpected: loadState.cancellationIsUnexpected(since: authRevision)
+                )
             }
         }
     }

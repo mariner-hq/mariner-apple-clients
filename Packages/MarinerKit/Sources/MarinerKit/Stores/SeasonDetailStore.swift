@@ -20,8 +20,14 @@ public final class SeasonDetailStore {
 
     private let pageSize: Int
     private var loadedId: String?
+    private var targetSeasonId: String?
+    private var seasonGeneration: UInt64 = 0
+    private var cancellationRevision: UInt64 = 0
     private var pagination = StorePagination()
     @ObservationIgnored private var episodeMembership = StoreMembership()
+    @ObservationIgnored private var loadWaiters = StoreLoadWaiters()
+    @ObservationIgnored var onLoadWaiterRegistered: (() -> Void)?
+    var waitingLoadCount: Int { loadWaiters.count }
 
     public init(pageSize: Int = 20) {
         self.pageSize = pageSize
@@ -42,6 +48,36 @@ public final class SeasonDetailStore {
         episodes.first { $0.missingSince == nil }
     }
 
+    /// Loads a season only when its metadata and episode page have not both
+    /// succeeded for this season id. Empty successful page results are reused;
+    /// overlapping entries share the active metadata or episode load and its
+    /// failure, expiry or cancellation outcome. A metadata success with a
+    /// failed or cancelled episode page recovers by retrying only episodes.
+    /// Explicit `load(..., force: true)` and `retryEpisodes` remain explicit
+    /// reloads.
+    public func loadIfNeeded(seasonId: String, client: MarinerClient) async {
+        guard !Task.isCancelled, !authExpired else { return }
+        if loadedId == seasonId, case .loaded = state, hasLoadedEpisodes { return }
+        let generation = seasonGeneration
+        let cancellationAtStart = cancellationRevision
+        var waited = false
+        while isLoading, targetSeasonId == seasonId {
+            waited = true
+            await waitForActiveLoad()
+            guard !Task.isCancelled, !authExpired, generation == seasonGeneration else { return }
+            if loadedId == seasonId, case .loaded = state, hasLoadedEpisodes { return }
+        }
+        guard !Task.isCancelled, !authExpired, generation == seasonGeneration else { return }
+        if loadedId == seasonId, case .loaded = state {
+            if hasLoadedEpisodes { return }
+            if waited, cancellationRevision == cancellationAtStart { return }
+            await retryEpisodes(client: client)
+            return
+        }
+        if waited, case .failed = state { return }
+        await load(seasonId: seasonId, client: client)
+    }
+
     public func load(seasonId: String, client: MarinerClient, force: Bool = false) async {
         if !force, loadedId == seasonId, case .loaded = state { return }
         let isNewSeason = loadedId != seasonId
@@ -50,6 +86,10 @@ public final class SeasonDetailStore {
         let previousAuthExpired = loadState.authExpired
         let previousLoadMoreError = loadState.loadMoreError
         guard let requestId = loadState.startRequest() else { return }
+        if targetSeasonId != seasonId {
+            targetSeasonId = seasonId
+            seasonGeneration &+= 1
+        }
         if isNewSeason {
             loadedId = seasonId
             episodeMembership.reset()
@@ -68,6 +108,7 @@ public final class SeasonDetailStore {
         guard loadState.owns(requestId) else { return }
         guard let detailOutcome else {
             guard loadState.finishRequest(requestId) else { return }
+            cancellationRevision &+= 1
             if preservesPreviousState {
                 loadState.errorMessage = previousErrorMessage
                 loadState.authExpired = previousAuthExpired
@@ -76,6 +117,7 @@ public final class SeasonDetailStore {
                 state = .idle
                 loadedId = nil
             }
+            notifyLoadFinished()
             return
         }
         if let detail = detailOutcome.applyPrimary(to: &loadState, since: authRevision) {
@@ -84,6 +126,7 @@ public final class SeasonDetailStore {
             }
             guard loadState.finishRequest(requestId) else { return }
             guard let pageOutcome else {
+                cancellationRevision &+= 1
                 if preservesPreviousState {
                     loadState.errorMessage = previousErrorMessage
                     loadState.authExpired = previousAuthExpired
@@ -92,10 +135,12 @@ public final class SeasonDetailStore {
                     state = .idle
                     loadedId = nil
                 }
+                notifyLoadFinished()
                 return
             }
             state = .loaded(detail)
             applyPageOutcome(pageOutcome, since: authRevision)
+            notifyLoadFinished()
         } else {
             guard loadState.finishRequest(requestId) else { return }
             if preservesPreviousState {
@@ -103,6 +148,7 @@ public final class SeasonDetailStore {
             } else if state.value == nil {
                 state = loadState.errorMessage.map(LoadState.failed) ?? .idle
             }
+            notifyLoadFinished()
         }
     }
 
@@ -119,13 +165,21 @@ public final class SeasonDetailStore {
         guard loadState.finishRequest(requestId) else { return }
         guard let outcome else {
             loadState.loadMoreError = previousLoadMoreError
+            cancellationRevision &+= 1
+            notifyLoadFinished()
             return
         }
         applyPageOutcome(outcome, since: authRevision)
+        notifyLoadFinished()
     }
 
     public func loadMore(client: MarinerClient) async {
-        guard hasMore, let seasonId = loadedId, let id = loadState.startRequest(more: true) else { return }
+        guard !Task.isCancelled, hasMore, let seasonId = loadedId else { return }
+        if pagination.requiresExplicitRetry(state: loadState, hasMore: hasMore) {
+            pagination.beginExplicitRetry()
+        }
+        guard let id = loadState.startRequest(more: true) else { return }
+        let authRevision = loadState.authRevision
         let outcome = await StoreOperation.cancellable {
             try await client.seasonItems(
                 id: seasonId,
@@ -133,13 +187,32 @@ public final class SeasonDetailStore {
                 limit: pageSize
             )
         }
-        if loadState.finishRequest(id), let page = outcome?.applyLoadMore(to: &loadState) {
-            let previousCount = episodes.count
-            episodeMembership.appendUnique(page.items, to: &episodes) { $0.id }
-            pagination.advance(count: page.items.count, total: page.total, grew: episodes.count > previousCount)
-            total = page.items.isEmpty ? episodes.count : page.total
-            hasLoadedEpisodes = true
+        if loadState.finishRequest(id) {
+            if let outcome {
+                guard let page = outcome.applyLoadMore(to: &loadState) else { return }
+                let previousCount = episodes.count
+                episodeMembership.appendUnique(page.items, to: &episodes) { $0.id }
+                pagination.advance(count: page.items.count, total: page.total, grew: episodes.count > previousCount)
+                total = page.items.isEmpty ? episodes.count : page.total
+                hasLoadedEpisodes = true
+            } else {
+                pagination.cancelPage(
+                    unexpected: loadState.cancellationIsUnexpected(since: authRevision)
+                )
+            }
         }
+    }
+
+    private func waitForActiveLoad() async {
+        guard isLoading, !Task.isCancelled else { return }
+        await loadWaiters.wait(
+            whileActive: { [weak self] in self?.isLoading ?? false },
+            onRegister: { [weak self] in self?.onLoadWaiterRegistered?() }
+        )
+    }
+
+    private func notifyLoadFinished() {
+        loadWaiters.notifyFinished()
     }
 
     private func applyPageOutcome(

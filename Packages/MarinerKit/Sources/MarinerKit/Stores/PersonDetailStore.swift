@@ -16,6 +16,10 @@ public final class PersonDetailStore {
     private var activePersonId: String?
     private let creditPageSize: Int
     private var creditsStore: BrowseStore?
+    private var identityGeneration: UInt64 = 0
+    @ObservationIgnored private var loadWaiters = StoreLoadWaiters()
+    @ObservationIgnored var onLoadWaiterRegistered: (() -> Void)?
+    var waitingLoadCount: Int { loadWaiters.count }
 
     public init(creditPageSize: Int = 40) {
         self.creditPageSize = creditPageSize
@@ -35,23 +39,58 @@ public final class PersonDetailStore {
     public var creditFilter: BrowseFilter { creditsStore?.filter ?? BrowseFilter() }
     public var hasCreditFilters: Bool { !creditFilter.isEmpty }
 
+    /// Loads the person record only when this store has no successful result
+    /// for the same person. Overlapping entries share the active request;
+    /// failures retry on the next entry while authentication expiry does not.
+    /// Explicit `load` remains a replacement reload.
+    public func loadIfNeeded(personId: String, client: MarinerClient) async {
+        guard !Task.isCancelled, !authExpired else { return }
+        if activePersonId == personId, person != nil { return }
+        let generation = identityGeneration
+        while isLoading, activePersonId == personId {
+            await waitForActiveLoad()
+            guard !Task.isCancelled, !authExpired, generation == identityGeneration else { return }
+            guard activePersonId == personId else { return }
+            if person != nil { return }
+            if errorMessage != nil, !isLoading { return }
+        }
+        guard !Task.isCancelled, !isLoading, !authExpired,
+              generation == identityGeneration else { return }
+        if activePersonId == personId, person != nil { return }
+        await load(personId: personId, client: client)
+    }
+
+    /// Loads the person record and the first credits page independently,
+    /// reusing whichever portion already succeeded for this person and
+    /// retrying only the failed or cancelled portion.
+    public func loadPageIfNeeded(personId: String, client: MarinerClient) async {
+        async let personTask: Void = loadIfNeeded(personId: personId, client: client)
+        async let creditsTask: Void = creditsStore(for: personId).loadIfNeeded(client: client)
+        _ = await (personTask, creditsTask)
+    }
+
     public func load(personId: String, client: MarinerClient) async {
         guard let id = loadState.startRequest() else { return }
         if activePersonId != personId {
             activePersonId = personId
+            identityGeneration &+= 1
             person = nil
         }
         let outcome = await StoreOperation.cancellable { try await client.person(id: personId) }
-        if loadState.finishRequest(id), activePersonId == personId,
-           let value = outcome?.applyPrimary(to: &loadState) {
-            person = value
+        if loadState.finishRequest(id) {
+            if activePersonId == personId,
+               let value = outcome?.applyPrimary(to: &loadState) {
+                person = value
+            }
+            notifyLoadFinished()
         }
     }
 
-    /// Load both the person record and the first credits page concurrently.
+    /// Load both the person record and the first credits page concurrently as
+    /// explicit replacements.
     public func loadPage(personId: String, client: MarinerClient) async {
-        async let personTask = load(personId: personId, client: client)
-        async let creditsTask = loadCredits(personId: personId, client: client)
+        async let personTask: Void = load(personId: personId, client: client)
+        async let creditsTask: Void = loadCredits(personId: personId, client: client)
         _ = await (personTask, creditsTask)
     }
 
@@ -98,5 +137,17 @@ public final class PersonDetailStore {
     private func existingCreditsStore(for personId: String) -> BrowseStore? {
         guard let creditsStore, creditsStore.scope == .person(id: personId) else { return nil }
         return creditsStore
+    }
+
+    private func waitForActiveLoad() async {
+        guard isLoading, !Task.isCancelled else { return }
+        await loadWaiters.wait(
+            whileActive: { [weak self] in self?.isLoading ?? false },
+            onRegister: { [weak self] in self?.onLoadWaiterRegistered?() }
+        )
+    }
+
+    private func notifyLoadFinished() {
+        loadWaiters.notifyFinished()
     }
 }

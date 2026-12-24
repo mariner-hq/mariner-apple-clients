@@ -21,7 +21,11 @@ public final class PeopleStore {
 
     private let pageSize: Int
     private var pagination = StorePagination()
+    private var listingGeneration: UInt64 = 0
     @ObservationIgnored private var peopleMembership = StoreMembership()
+    @ObservationIgnored private var loadWaiters = StoreLoadWaiters()
+    @ObservationIgnored var onLoadWaiterRegistered: (() -> Void)?
+    var waitingLoadCount: Int { loadWaiters.count }
 
     public init(
         sort: PersonSortOption = .credits,
@@ -63,6 +67,27 @@ public final class PeopleStore {
         pagination.hasMore
     }
 
+    /// Loads the first page only when this listing has no completed load yet.
+    /// Re-entering the screen reuses loaded rows, including an empty directory,
+    /// without another request; overlapping entries share the active request
+    /// and its failure, expiry or cancellation outcome. A waiter released by
+    /// cancel returns promptly, and a still-current waiter recovers when the
+    /// initiating request was cancelled. Authentication expiry is never
+    /// retried automatically. Explicit `load` remains a replacement reload.
+    public func loadIfNeeded(client: MarinerClient) async {
+        guard !hasLoaded, !authExpired, !Task.isCancelled else { return }
+        let generation = listingGeneration
+        while isLoading {
+            await waitForActiveLoad()
+            guard !Task.isCancelled, !hasLoaded, !authExpired,
+                  generation == listingGeneration else { return }
+            if errorMessage != nil, !isLoading { return }
+        }
+        guard !hasLoaded, !isLoading, !authExpired, !Task.isCancelled,
+              generation == listingGeneration else { return }
+        await load(client: client)
+    }
+
     public func load(client: MarinerClient) async {
         guard let id = loadState.startRequest() else { return }
         let requestedSort = sort
@@ -75,8 +100,9 @@ public final class PeopleStore {
                 roles: requestedRoles
             )
         }
-        guard loadState.finishRequest(id),
-              sort == requestedSort,
+        guard loadState.finishRequest(id) else { return }
+        defer { notifyLoadFinished() }
+        guard sort == requestedSort,
               roles == requestedRoles,
               let page = outcome?.applyPrimary(to: &loadState) else { return }
         var unique: [Person] = []
@@ -119,6 +145,7 @@ public final class PeopleStore {
     }
 
     private func resetListing() {
+        listingGeneration &+= 1
         peopleMembership.reset()
         people = []
         total = 0
@@ -127,7 +154,12 @@ public final class PeopleStore {
     }
 
     public func loadMore(client: MarinerClient) async {
-        guard hasMore, let id = loadState.startRequest(more: true) else { return }
+        guard !Task.isCancelled, hasMore else { return }
+        if pagination.requiresExplicitRetry(state: loadState, hasMore: hasMore) {
+            pagination.beginExplicitRetry()
+        }
+        guard let id = loadState.startRequest(more: true) else { return }
+        let authRevision = loadState.authRevision
         let requestedSort = sort
         let requestedRoles = roles
         let outcome = await StoreOperation.cancellable {
@@ -138,13 +170,30 @@ public final class PeopleStore {
                 roles: requestedRoles
             )
         }
-        guard loadState.finishRequest(id),
-              sort == requestedSort,
-              roles == requestedRoles,
-              let page = outcome?.applyLoadMore(to: &loadState) else { return }
-        let previousCount = people.count
-        peopleMembership.appendUnique(page.people, to: &people) { $0.id }
-        pagination.advance(count: page.people.count, total: page.total, grew: people.count > previousCount)
-        total = page.people.isEmpty ? people.count : page.total
+        guard loadState.finishRequest(id) else { return }
+        guard sort == requestedSort, roles == requestedRoles else { return }
+        if let outcome {
+            guard let page = outcome.applyLoadMore(to: &loadState) else { return }
+            let previousCount = people.count
+            peopleMembership.appendUnique(page.people, to: &people) { $0.id }
+            pagination.advance(count: page.people.count, total: page.total, grew: people.count > previousCount)
+            total = page.people.isEmpty ? people.count : page.total
+        } else {
+            pagination.cancelPage(
+                unexpected: loadState.cancellationIsUnexpected(since: authRevision)
+            )
+        }
+    }
+
+    private func waitForActiveLoad() async {
+        guard isLoading, !Task.isCancelled else { return }
+        await loadWaiters.wait(
+            whileActive: { [weak self] in self?.isLoading ?? false },
+            onRegister: { [weak self] in self?.onLoadWaiterRegistered?() }
+        )
+    }
+
+    private func notifyLoadFinished() {
+        loadWaiters.notifyFinished()
     }
 }

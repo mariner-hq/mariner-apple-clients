@@ -78,6 +78,60 @@ struct StoreLoadState: Sendable, Equatable {
     mutating func finishMutation() {
         isMutating = false
     }
+
+    /// A page cancellation is unexpected only while the caller still owns the
+    /// task and no authorization change occurred since the request started.
+    /// Intentional task cancellation during navigation or teardown, and auth
+    /// changes, stay quiet and never consume the bounded retry budget.
+    func cancellationIsUnexpected(since authRevision: UInt64) -> Bool {
+        !Task.isCancelled && self.authRevision == authRevision && !authExpired
+    }
+}
+
+/// Cancelable waiters coalesced behind one active store load. Cancelling a
+/// waiter releases only that waiter; the initiating load keeps running, and a
+/// still-current waiter can recover when the initiating task was cancelled.
+@MainActor
+final class StoreLoadWaiters {
+    private var continuations: [UUID: CheckedContinuation<Void, Never>] = [:]
+
+    var count: Int { continuations.count }
+
+    func wait(
+        whileActive isActive: @MainActor () -> Bool,
+        onRegister: @MainActor () -> Void = {}
+    ) async {
+        guard !Task.isCancelled else { return }
+        let waiter = UUID()
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                if isActive(), !Task.isCancelled {
+                    continuations[waiter] = continuation
+                    onRegister()
+                } else {
+                    continuation.resume()
+                }
+            }
+        } onCancel: {
+            Task { @MainActor in
+                self.cancel(waiter)
+            }
+        }
+    }
+
+    private func cancel(_ waiter: UUID) {
+        guard let continuation = continuations.removeValue(forKey: waiter) else { return }
+        continuation.resume()
+    }
+
+    func notifyFinished() {
+        guard !continuations.isEmpty else { return }
+        let pending = continuations
+        continuations.removeAll()
+        for continuation in pending.values {
+            continuation.resume()
+        }
+    }
 }
 
 /// Outcome of a store async operation after mapping errors into the two
@@ -208,12 +262,29 @@ struct StorePagination: Sendable {
     private(set) var hasMore = false
     private var boundary = UUID()
     private var consecutiveEmptyAppends = 0
+    private var consecutiveUnexpectedCancellations = 0
 
     func footer(state: StoreLoadState, hasMore: Bool) -> PageFooter {
         guard hasMore, !state.authExpired, !state.isLoading, state.errorMessage == nil else { return .hidden }
         if let message = state.loadMoreError { return .failed(message) }
-        if !state.isLoadingMore, consecutiveEmptyAppends >= 2 { return .stalled }
+        if !state.isLoadingMore,
+           consecutiveEmptyAppends >= 2 || consecutiveUnexpectedCancellations >= 2 {
+            return .stalled
+        }
         return .automatic(boundary, isLoading: state.isLoadingMore)
+    }
+
+    /// True when the footer currently exposes an explicit retry fallback.
+    func requiresExplicitRetry(state: StoreLoadState, hasMore: Bool) -> Bool {
+        guard hasMore, !state.authExpired, !state.isLoading, state.errorMessage == nil else { return false }
+        if state.loadMoreError != nil { return true }
+        return !state.isLoadingMore
+            && (consecutiveEmptyAppends >= 2 || consecutiveUnexpectedCancellations >= 2)
+    }
+
+    mutating func beginExplicitRetry() {
+        consecutiveEmptyAppends = 0
+        consecutiveUnexpectedCancellations = 0
     }
 
     mutating func replace(count: Int, total: Int) {
@@ -226,8 +297,24 @@ struct StorePagination: Sendable {
     mutating func advance(count: Int, total: Int, grew: Bool, keysetBoundary: Int? = nil) {
         boundary = UUID()
         consecutiveEmptyAppends = grew ? 0 : consecutiveEmptyAppends + 1
+        consecutiveUnexpectedCancellations = 0
         offset = keysetBoundary ?? (offset + count)
         hasMore = count > 0 && offset < total
+    }
+
+    /// An owned page request ended without a page. Re-arming changes the
+    /// automatic footer identity so a visible footer rechecks visibility when
+    /// the screen returns. Only consecutive unexpected transport
+    /// cancellations count toward the bounded fallback button; intentional
+    /// task cancellation on navigation, teardown or an auth change resets the
+    /// streak without publishing an error.
+    mutating func cancelPage(unexpected: Bool) {
+        boundary = UUID()
+        if unexpected {
+            consecutiveUnexpectedCancellations = min(consecutiveUnexpectedCancellations + 1, 2)
+        } else {
+            consecutiveUnexpectedCancellations = 0
+        }
     }
 
     /// Appends elements from `incoming` whose `id` is not already present,
