@@ -1,0 +1,50 @@
+{
+  "schema": 1,
+  "partitions": [
+    {
+      "id": "ui-01",
+      "journeys": [
+        "testDownloadsManagerMetadataAndActions",
+        "testErrorRecovery",
+        "testPersonDetailCreditsToolbarAndFilteredEmpty",
+        "testRestoreExpiryAllowsAnotherAccount",
+        "testThemeEngineDisabledAndLightOverride",
+        "testViewerSession"
+      ]
+    },
+    {
+      "id": "ui-02",
+      "journeys": [
+        "testActivityPaginationFailureAndRetry",
+        "testCollectionsOverviewCRUDAndPicker",
+        "testDevicesRenameMergeAndRevoke",
+        "testFavoritesGenresAndPeopleDirectory",
+        "testPlaybackSettingsChaptersSpeedAndQuality",
+        "testSearchFailureAndRetry"
+      ]
+    },
+    {
+      "id": "ui-03",
+      "journeys": [
+        "testAccessibilityLightRTLCapturesAndAudits",
+        "testDownloadOptionsRecommendationAndErrors",
+        "testLibraryCoverOpensImmediatelyUnderSlowResponse",
+        "testPartyLobbyJoinLivePresenceAndEndedStates",
+        "testPopulatedRotationPreservesNavigation",
+        "testSignInRotationPreservesInputAndKeyboard"
+      ]
+    },
+    {
+      "id": "ui-04",
+      "journeys": [
+        "testAccountPinRejectionAndUnlock",
+        "testAccountProfileAvatarAndStats",
+        "testAdaptivePlaybackAndRotation",
+        "testDirectPlaybackAndRotation",
+        "testPasswordChangeRejectionRetainsSession",
+        "testPreferencesRegistryRollbackAndReset",
+        "testSmartPlaylistEditorAndDetail"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,38 @@
+{
+  "schema": 1,
+  "max_parallel": 5,
+  "ui": {
+    "manifest": "scripts/ci/ui_partitions.json",
+    "runner": "xcode-27",
+    "timeout_minutes": 45,
+    "partition_env": "MARINER_UI_PARTITION",
+    "report_env": "MARINER_UI_PARTITION_REPORT"
+  },
+  "lanes": [
+    {"id": "ios-test", "runner": "xcode-27", "xcodegen": false, "timeout_minutes": 45},
+    {"id": "macos-test", "runner": "xcode-27", "xcodegen": false, "timeout_minutes": 45},
+    {"id": "unsigned-archive", "runner": "xcode-27", "xcodegen": false, "timeout_minutes": 45},
+    {"id": "release-build", "runner": "xcode-27", "xcodegen": false, "timeout_minutes": 35},
+    {"id": "ios-build", "runner": "xcode-27", "xcodegen": false, "timeout_minutes": 30},
+    {"id": "kit-test", "runner": "xcode-27", "xcodegen": false, "timeout_minutes": 30},
+    {"id": "coverage", "runner": "xcode-27", "xcodegen": false, "timeout_minutes": 30},
+    {"id": "macos-build", "runner": "xcode-27", "xcodegen": false, "timeout_minutes": 30},
+    {"id": "guards", "runner": "xcode-27", "xcodegen": false, "timeout_minutes": 15},
+    {"id": "release-tooling", "runner": "ubuntu-latest", "xcodegen": false, "timeout_minutes": 10},
+    {"id": "project-drift", "runner": "xcode-27", "xcodegen": true, "timeout_minutes": 15}
+  ],
+  "lane_order": [
+    "ui",
+    "ios-test",
+    "macos-test",
+    "unsigned-archive",
+    "release-build",
+    "ios-build",
+    "kit-test",
+    "coverage",
+    "macos-build",
+    "guards",
+    "release-tooling",
+    "project-drift"
+  ]
+}

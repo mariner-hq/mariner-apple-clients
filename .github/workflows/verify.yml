@@ -12,45 +12,88 @@ concurrency:
   group: verify-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+env:
+  DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+
 jobs:
-  verify:
-    runs-on: xcode-27
-    timeout-minutes: 120
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      max_parallel: ${{ steps.plan.outputs.max_parallel }}
+      revision: ${{ steps.plan.outputs.revision }}
+      run_id: ${{ steps.plan.outputs.run_id }}
+      run_attempt: ${{ steps.plan.outputs.run_attempt }}
+      manifest_sha256: ${{ steps.plan.outputs.manifest_sha256 }}
+      ui_manifest_sha256: ${{ steps.plan.outputs.ui_manifest_sha256 }}
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-      - name: Check Xcode 27.3 (27C47)
-        run: |
-          xcodebuild -version
-          test "$(xcodebuild -version)" = $'Xcode 27.3\nBuild version 27C47'
-      - name: Install XcodeGen 2.49.1
-        working-directory: ${{ runner.temp }}
-        run: |
-          curl --fail --location --retry 3 -o xcodegen.zip \
-            https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
-          echo '85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  xcodegen.zip' | shasum -a 256 -c -
-          unzip -q xcodegen.zip
-          test "$(xcodegen/bin/xcodegen --version)" = 'Version: 2.49.1'
-          echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
-      - name: Run all verification gates
-        run: bash scripts/verify.sh --all
-      - name: Check release tooling and unsigned archive
-        run: |
-          python3 -B scripts/release/test_release.py
-          python3 scripts/release/release.py unsigned
-      - name: Retain verification diagnostics
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+      - name: Plan isolated verification lanes
+        id: plan
+        run: python3 -B scripts/ci/verify_manifest.py plan --manifest scripts/ci/verify_manifest.json
+
+  lane:
+    needs: plan
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: ${{ matrix.timeout_minutes }}
+    strategy:
+      fail-fast: false
+      max-parallel: ${{ fromJSON(needs.plan.outputs.max_parallel) }}
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    env:
+      LANE_ID: ${{ matrix.id }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
-          name: verify-${{ github.run_id }}-${{ github.run_attempt }}
+          persist-credentials: false
+      - name: Setup Apple CI toolchain
+        if: matrix.setup == 'apple'
+        uses: ./.github/actions/setup-apple-ci
+        with:
+          xcodegen: ${{ matrix.xcodegen }}
+      - name: Run isolated verification lane
+        run: python3 -B scripts/ci/run_lane.py --manifest scripts/ci/verify_manifest.json
+      - name: Upload lane evidence and logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: verify-evidence-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.id }}
           retention-days: 14
           include-hidden-files: true
+          if-no-files-found: error
           path: |
+            .build/ci-evidence/${{ matrix.id }}/
             .build/verify-logs/
-            .build/DerivedDataTests/Logs/Test/*.xcresult/
-            .build/DerivedDataUI/Logs/Test/*.xcresult/
-            .build/DerivedDataMacTests/Logs/Test/*.xcresult/
-            .build/release/unsigned-*/archive.xcresult/
+      - name: Upload lane diagnostics
+        if: always() && matrix.diagnostics == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: verify-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.id }}
+          retention-days: 14
+          include-hidden-files: true
+          if-no-files-found: error
+          path: ${{ matrix.diagnostics_path }}
+
+  verify:
+    name: verify
+    if: always()
+    needs: [plan, lane]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Download lane evidence
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: verify-evidence-${{ github.run_id }}-${{ github.run_attempt }}-*
+          path: .build/ci-download
+          merge-multiple: false
+      - name: Validate lane evidence
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+        run: python3 -B scripts/ci/aggregate_evidence.py --manifest scripts/ci/verify_manifest.json --download-dir .build/ci-download

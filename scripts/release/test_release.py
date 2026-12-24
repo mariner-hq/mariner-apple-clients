@@ -8,6 +8,7 @@ import plistlib
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
@@ -17,6 +18,11 @@ import release
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = ROOT / ".github/workflows/verify.yml"
+ACTION = ROOT / ".github/actions/setup-apple-ci/action.yml"
+MANIFEST_SYS_PATH = str(ROOT / "scripts/ci")
+if MANIFEST_SYS_PATH not in sys.path:
+    sys.path.insert(0, MANIFEST_SYS_PATH)
+import verify_manifest
 
 
 class ReleaseTests(unittest.TestCase):
@@ -116,20 +122,61 @@ def run_summary_helper(contents):
 class WorkflowTests(unittest.TestCase):
     def setUp(self):
         self.workflow = WORKFLOW.read_text()
+        self.action = ACTION.read_text()
+        self.manifest = verify_manifest.load_manifest(
+            "scripts/ci/verify_manifest.json", ROOT
+        )
 
     def test_hosted_full_gates_with_read_only_permissions(self):
-        self.assertIn("runs-on: xcode-27", self.workflow)
+        self.assertIn("runs-on: ${{ matrix.runner }}", self.workflow)
         self.assertNotIn("self-hosted", self.workflow)
         self.assertNotIn("pull_request_target", self.workflow)
+        self.assertNotIn("secrets.", self.workflow)
         self.assertIn("permissions:\n  contents: read\n", self.workflow)
         self.assertNotIn("contents: write", self.workflow)
         self.assertIn("persist-credentials: false", self.workflow)
-        for command in (
-            "bash scripts/verify.sh --all",
-            "python3 -B scripts/release/test_release.py",
-            "python3 scripts/release/release.py unsigned",
+        verify_manifest.validate_repository(
+            self.manifest, workflow_path=".github/workflows/verify.yml"
+        )
+        resolved, ordered = verify_manifest.resolve_lanes(self.manifest)
+        self.assertEqual(
+            sorted(
+                {
+                    lane["gate"]
+                    for lane in resolved.values()
+                    if lane["gate"] is not None
+                }
+            ),
+            sorted(verify_manifest.GATE_NAMES),
+        )
+        self.assertEqual(
+            resolved["release-tooling"]["command"],
+            ["python3", "-B", "scripts/release/test_release.py"],
+        )
+        self.assertEqual(
+            resolved["unsigned-archive"]["command"],
+            ["python3", "scripts/release/release.py", "unsigned"],
+        )
+        for lane_id in ordered:
+            self.assertEqual(
+                resolved[lane_id]["runner"],
+                verify_manifest.RUNNER_UBUNTU
+                if lane_id == "release-tooling"
+                else verify_manifest.RUNNER_XCODE,
+                lane_id,
+            )
+        for needle in (
+            "python3 -B scripts/ci/verify_manifest.py plan --manifest scripts/ci/verify_manifest.json",
+            "python3 -B scripts/ci/run_lane.py --manifest scripts/ci/verify_manifest.json",
+            "python3 -B scripts/ci/aggregate_evidence.py --manifest scripts/ci/verify_manifest.json --download-dir .build/ci-download",
+            "pattern: verify-evidence-${{ github.run_id }}-${{ github.run_attempt }}-*",
         ):
-            self.assertIn(command, self.workflow)
+            self.assertIn(needle, self.workflow)
+        verify_job = self.workflow.split("\n  verify:\n", 1)[1]
+        self.assertNotIn("verify-diagnostics", verify_job)
+        self.assertIn("merge-multiple: false", verify_job)
+        self.assertNotIn("continue-on-error", self.workflow)
+        self.assertEqual(self.workflow.count("if: always()"), 3)
 
     def test_pinned_toolchain_and_actions(self):
         self.assertIn(
@@ -138,31 +185,68 @@ class WorkflowTests(unittest.TestCase):
         )
         self.assertIn(
             "test \"$(xcodebuild -version)\" = $'Xcode 27.3\\nBuild version 27C47'",
-            self.workflow,
+            self.action,
         )
         self.assertIn(
             "https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip",
-            self.workflow,
+            self.action,
         )
         self.assertIn(
             "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  xcodegen.zip",
-            self.workflow,
+            self.action,
         )
         self.assertIn(
             "test \"$(xcodegen/bin/xcodegen --version)\" = 'Version: 2.49.1'",
-            self.workflow,
+            self.action,
         )
-        for action in ("actions/checkout", "actions/upload-artifact"):
+        self.assertIn("uses: ./.github/actions/setup-apple-ci", self.workflow)
+        expected_pins = {
+            "actions/checkout": "d23441a48e516b6c34aea4fa41551a30e30af803",
+            "actions/upload-artifact": "cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+            "actions/download-artifact": "9000827ccba6bdab643e8b6fd33ac0654aef8333",
+        }
+        for action, pin in expected_pins.items():
             match = re.search(
                 r"uses: " + re.escape(action) + r"@([0-9a-f]{40})(?:\s|$)",
                 self.workflow,
             )
             self.assertIsNotNone(match, action)
+            self.assertEqual(match.group(1), pin)
+        for line in self.workflow.splitlines():
+            match = re.search(r"\buses:\s*(\S+)", line)
+            if match is None:
+                continue
+            reference = match.group(1)
+            if reference.startswith("./"):
+                continue
+            self.assertRegex(reference, r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+@[0-9a-f]{40}$")
 
     def test_job_timeout_keeps_full_gates_reachable(self):
-        match = re.search(r"^\s+timeout-minutes:\s+(\d+)\s*$", self.workflow, re.MULTILINE)
-        self.assertIsNotNone(match)
-        self.assertGreaterEqual(int(match.group(1)), 90)
+        self.assertIn("timeout-minutes: ${{ matrix.timeout_minutes }}", self.workflow)
+        self.assertLessEqual(self.manifest["max_parallel"], 5)
+        self.assertEqual(self.manifest["max_parallel"], 5)
+        resolved, ordered = verify_manifest.resolve_lanes(self.manifest)
+        for lane_id in ordered:
+            self.assertGreaterEqual(
+                resolved[lane_id]["timeout_minutes"], 10, lane_id
+            )
+        for lane_id in ("ios-test", "macos-test", "unsigned-archive"):
+            self.assertGreaterEqual(
+                resolved[lane_id]["timeout_minutes"], 45, lane_id
+            )
+        for lane_id in ordered:
+            if resolved[lane_id]["kind"] == "ui-partition":
+                self.assertGreaterEqual(
+                    resolved[lane_id]["timeout_minutes"], 45, lane_id
+                )
+        self.assertRegex(
+            self.workflow,
+            r"(?ms)^  plan:\n(?:(?!^  [A-Za-z0-9_-]+:\n).)*?    timeout-minutes: 10\n",
+        )
+        self.assertRegex(
+            self.workflow,
+            r"(?ms)^  verify:\n(?:(?!^  [A-Za-z0-9_-]+:\n).)*?    timeout-minutes: 15\n",
+        )
 
 
 class SwiftTestingSummaryTests(unittest.TestCase):

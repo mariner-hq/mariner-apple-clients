@@ -1,0 +1,29 @@
+name: Setup Apple CI toolchain
+description: Verify the pinned Xcode build and optionally install pinned XcodeGen.
+inputs:
+  xcodegen:
+    description: Install XcodeGen 2.49.1 when true
+    required: false
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - name: Check Xcode 27.3 (27C47)
+      shell: bash
+      run: |
+        set -euo pipefail
+        test -n "${DEVELOPER_DIR:-}"
+        xcodebuild -version
+        test "$(xcodebuild -version)" = $'Xcode 27.3\nBuild version 27C47'
+    - name: Install XcodeGen 2.49.1
+      if: inputs.xcodegen == 'true'
+      shell: bash
+      run: |
+        set -euo pipefail
+        cd "$RUNNER_TEMP"
+        curl --fail --location --retry 3 -o xcodegen.zip \
+          https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
+        echo '85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  xcodegen.zip' | shasum -a 256 -c -
+        unzip -q -o xcodegen.zip
+        test "$(xcodegen/bin/xcodegen --version)" = 'Version: 2.49.1'
+        echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
