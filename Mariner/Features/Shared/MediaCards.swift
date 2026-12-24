@@ -563,7 +563,6 @@ struct ItemActionMenu: View {
     private struct DownloadRequest: Identifiable {
         let id: String
         let title: String
-        let item: MediaItem?
     }
 
     @MarinerStrings private var strings
@@ -586,8 +585,7 @@ struct ItemActionMenu: View {
                     DownloadOptionsView(
                         itemId: request.id,
                         title: request.title,
-                        client: client,
-                        item: request.item
+                        client: client
                     )
                 }
         }
@@ -646,8 +644,7 @@ struct ItemActionMenu: View {
                 Button {
                     downloadRequest = DownloadRequest(
                         id: item.id,
-                        title: item.displayTitle,
-                        item: item
+                        title: item.displayTitle
                     )
                 } label: {
                     Label(strings.downloads.download, systemImage: "arrow.down.circle")

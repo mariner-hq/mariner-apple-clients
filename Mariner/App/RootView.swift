@@ -55,6 +55,7 @@ struct MainTabView: View {
     @State private var partyDiscovery: PartyDiscoveryStore
     @State private var viewerEvents: ViewerEventCoordinator?
     @State private var player: PlayerSession
+    @State private var sheetGate = LocalItemSheetGate()
     let downloads: DownloadsStore
     @AppStorage("mariner.selectedTab") private var selectedTab = 0
 
@@ -109,9 +110,12 @@ struct MainTabView: View {
             }
         }
         .environment(player)
+        .environment(\.localItemSheetGate, sheetGate)
         .environment(
             \.localItemShellObstructed,
-            player.isFullPlayerPresented || onboarding.shouldShowTour
+            player.isFullPlayerPresented
+                || onboarding.shouldShowTour
+                || sheetGate.isPresented
         )
         .animation(
             layout.motion.animation(.easeOut(duration: 0.2), reduceMotion: reduceMotion),
@@ -350,13 +354,26 @@ struct ShellSearchLink: View {
 struct ShellMenuView: View {
     @MarinerStrings private var strings
     var showsSurface = false
+    private let externalTourReplay: Binding<Bool>?
     @AppStorage("mariner.easyReading") private var easyReading = false
-    @State private var showsTourReplay = false
+    @State private var internalTourReplay = false
+    @State private var sheetOwner = UUID()
+    @Environment(\.localItemSheetGate) private var sheetGate: LocalItemSheetGate?
+
+    init(showsSurface: Bool = false, tourReplayPresented: Binding<Bool>? = nil) {
+        self.showsSurface = showsSurface
+        externalTourReplay = tourReplayPresented
+    }
+
+    private var tourReplayBinding: Binding<Bool> {
+        externalTourReplay ?? $internalTourReplay
+    }
 
     var body: some View {
+        let replayBinding = tourReplayBinding
         Menu {
             Button {
-                showsTourReplay = true
+                replayBinding.wrappedValue = true
             } label: {
                 Label(strings.account.help, systemImage: "compass")
             }
@@ -377,8 +394,17 @@ struct ShellMenuView: View {
                 .contentShape(Rectangle())
         }
         .accessibilityLabel(strings.more.shellMenu)
-        .sheet(isPresented: $showsTourReplay) {
-            WelcomeTourView(onFinish: { showsTourReplay = false })
+        .sheet(isPresented: replayBinding) {
+            WelcomeTourView(onFinish: { replayBinding.wrappedValue = false })
+        }
+        .onAppear {
+            sheetGate?.setPresented(replayBinding.wrappedValue, owner: sheetOwner)
+        }
+        .onChange(of: replayBinding.wrappedValue) { _, presented in
+            sheetGate?.setPresented(presented, owner: sheetOwner)
+        }
+        .onDisappear {
+            sheetGate?.setPresented(false, owner: sheetOwner)
         }
     }
 }
@@ -390,13 +416,31 @@ struct PartyIndicatorView: View {
     @MarinerStrings private var strings
     let client: MarinerClient
     var showsSurface = false
+    private let externalRoomsPresented: Binding<Bool>?
     @Environment(PartyDiscoveryStore.self) private var discovery
-    @State private var showsRooms = false
+    @Environment(\.localItemSheetGate) private var sheetGate: LocalItemSheetGate?
+    @State private var internalRoomsPresented = false
+    @State private var sheetOwner = UUID()
+
+    init(
+        client: MarinerClient,
+        showsSurface: Bool = false,
+        roomsPresented: Binding<Bool>? = nil
+    ) {
+        self.client = client
+        self.showsSurface = showsSurface
+        externalRoomsPresented = roomsPresented
+    }
+
+    private var roomsBinding: Binding<Bool> {
+        externalRoomsPresented ?? $internalRoomsPresented
+    }
 
     var body: some View {
+        let binding = roomsBinding
         if !discovery.activeRooms.isEmpty {
             Button {
-                showsRooms = true
+                binding.wrappedValue = true
             } label: {
                 indicatorLabel
             }
@@ -407,8 +451,17 @@ struct PartyIndicatorView: View {
                     ? strings.partyActiveLiveCount(discovery.activeLiveCount)
                     : ""
             )
-            .sheet(isPresented: $showsRooms) {
+            .sheet(isPresented: binding) {
                 roomSheet
+            }
+            .onAppear {
+                sheetGate?.setPresented(binding.wrappedValue, owner: sheetOwner)
+            }
+            .onChange(of: binding.wrappedValue) { _, presented in
+                sheetGate?.setPresented(presented, owner: sheetOwner)
+            }
+            .onDisappear {
+                sheetGate?.setPresented(false, owner: sheetOwner)
             }
         }
     }
@@ -467,7 +520,7 @@ struct PartyIndicatorView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(strings.common.close) { showsRooms = false }
+                    Button(strings.common.close) { roomsBinding.wrappedValue = false }
                         .frame(minWidth: 44, minHeight: 44)
                         .accessibilityLabel(strings.common.close)
                 }

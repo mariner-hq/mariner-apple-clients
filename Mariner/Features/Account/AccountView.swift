@@ -7,6 +7,7 @@ struct AccountView: View {
     @Environment(SessionStore.self) private var store
     @Environment(ThemeStore.self) private var theme
     @Environment(LanguageStore.self) private var language
+    @Environment(\.localItemSheetGate) private var sheetGate: LocalItemSheetGate?
     @Environment(\.marinerLayout) private var layout
     @State private var themeError: String?
     @State private var isSelectingTheme = false
@@ -21,6 +22,7 @@ struct AccountView: View {
     @State private var pin = ""
     @State private var showAvatarPicker = false
     @State private var showTourReplay = false
+    @State private var helpSheetOwner = UUID()
     @State private var signOutConfirmation = AccountSignOutConfirmation()
 
     private var user: User { session.user }
@@ -209,6 +211,15 @@ struct AccountView: View {
         .accessibilityLabel(strings.account.help)
         .sheet(isPresented: $showTourReplay) {
             WelcomeTourView(onFinish: { showTourReplay = false })
+        }
+        .onAppear {
+            sheetGate?.setPresented(showTourReplay, owner: helpSheetOwner)
+        }
+        .onChange(of: showTourReplay) { _, presented in
+            sheetGate?.setPresented(presented, owner: helpSheetOwner)
+        }
+        .onDisappear {
+            sheetGate?.setPresented(false, owner: helpSheetOwner)
         }
     }
 

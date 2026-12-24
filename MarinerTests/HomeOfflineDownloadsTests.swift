@@ -1,3 +1,4 @@
+import Combine
 import CryptoKit
 import Foundation
 @testable import MarinerKit
@@ -241,12 +242,36 @@ private func homeTestItemJSON(
     return "{" + fields.joined(separator: ",") + "}"
 }
 
-private func homeTestPNGData(size: CGSize = CGSize(width: 16, height: 24)) -> Data {
+private func homeTestPNGData(
+    size: CGSize = CGSize(width: 16, height: 24),
+    red: CGFloat = 0.08,
+    green: CGFloat = 0.54,
+    blue: CGFloat = 0.62
+) -> Data {
     let renderer = UIGraphicsImageRenderer(size: size)
     return renderer.pngData { context in
-        UIColor(red: 0.08, green: 0.54, blue: 0.62, alpha: 1).setFill()
+        UIColor(red: red, green: green, blue: blue, alpha: 1).setFill()
         context.fill(CGRect(origin: .zero, size: size))
     }
+}
+
+@MainActor
+private func homeTestMagentaPixelCount(_ snapshot: RenderSnapshot) -> Int {
+    snapshot.pixelCount { red, green, blue in
+        red > 210 && green < 70 && blue > 140
+    }
+}
+
+private func homeTestAuthJSON(
+    userID: String = "u2",
+    username: String = "bob",
+    displayName: String = "Bob"
+) -> String {
+    """
+    {"token":"home-token-two","user":{"id":"\(userID)","username":"\(username)",
+     "is_admin":false,"profile":{"id":"profile-\(userID)","display_name":"\(displayName)",
+     "kind":"standard"}}}
+    """
 }
 
 private func homeTestDownloadJSON(
@@ -373,8 +398,78 @@ private enum HomeTestFixtureError: Error {
 }
 
 @MainActor
+private final class HomeTestSheetState: ObservableObject {
+    @Published var helpReplayPresented = false
+    @Published var partyRoomsPresented = false
+    @Published var showsDownloads = false
+}
+
+private struct HomeTestSheetControls: View {
+    let client: MarinerClient
+    @ObservedObject var sheets: HomeTestSheetState
+
+    var body: some View {
+        HStack(spacing: 4) {
+            ShellMenuView(tourReplayPresented: $sheets.helpReplayPresented)
+            PartyIndicatorView(client: client, roomsPresented: $sheets.partyRoomsPresented)
+        }
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .padding(.horizontal, 8)
+        .padding(.top, 4)
+    }
+}
+
+private struct HomeTestModalHost: View {
+    let store: HomeStore
+    let client: MarinerClient
+    let sessionStore: SessionStore
+    let downloads: DownloadsStore
+    let player: PlayerSession
+    let discovery: PartyDiscoveryStore
+    let gate: LocalItemSheetGate
+    @ObservedObject var sheets: HomeTestSheetState
+
+    var body: some View {
+        ZStack(alignment: .topTrailing) {
+            HomeView(store: store, client: client, displayName: "Ada")
+            HomeTestSheetControls(client: client, sheets: sheets)
+        }
+        .environment(sessionStore)
+        .environment(downloads)
+        .environment(player)
+        .environment(discovery)
+        .environment(\.localItemSheetGate, gate)
+        .environment(\.localItemShellObstructed, false)
+        .environment(\.scenePhase, .active)
+        .environment(\.viewerNavigation, .full)
+    }
+}
+
+private struct HomeTestDownloadOptionsHost: View {
+    let sessionStore: SessionStore
+    let downloads: DownloadsStore
+    let player: PlayerSession
+    let client: MarinerClient
+    @ObservedObject var state: HomeTestSheetState
+
+    var body: some View {
+        DownloadOptionsView(
+            itemId: "m1",
+            title: "Summary Film",
+            client: client,
+            showsDownloads: $state.showsDownloads
+        )
+        .environment(sessionStore)
+        .environment(downloads)
+        .environment(player)
+        .environment(\.scenePhase, .active)
+    }
+}
+
+@MainActor
 private func homeTestWaitUntil(
     timeout: Duration = .seconds(5),
+    label: String = "",
     _ condition: @MainActor () -> Bool
 ) async throws {
     let clock = ContinuousClock()
@@ -384,11 +479,17 @@ private func homeTestWaitUntil(
         try await Task.sleep(for: .milliseconds(10))
     }
     if condition() { return }
-    throw HomeTestTimeout()
+    throw HomeTestTimeout(label: label)
 }
 
 private struct HomeTestTimeout: Error, CustomStringConvertible {
-    var description: String { "Timed out waiting for Home offline downloads state" }
+    let label: String
+
+    var description: String {
+        label.isEmpty
+            ? "Timed out waiting for Home offline downloads state"
+            : "Timed out waiting for \(label)"
+    }
 }
 
 // MARK: - Route policy
@@ -1077,6 +1178,246 @@ struct HomeOfflineDownloadsHostedTests {
         #expect(paths.count("/api/v1/items/local-film") == 2)
     }
 
+    @Test("Cold production Home-only demand fetches exact metadata and updates the card without Downloads")
+    func productionHomeColdDemandUpdatesCard() async throws {
+        let audio = try MiniPlayerTestSupport.silenceData(seconds: 0.2)
+        let paths = HomeTestRequestPaths()
+        let itemGate = HomeTestBlockingGate()
+        let imageData = homeTestPNGData(red: 0.95, green: 0.08, blue: 0.72)
+        let stub = HomeTestStubSession { request in
+            let path = request.url?.path ?? ""
+            paths.record(path)
+            switch path {
+            case "/api/v1/home":
+                return HomeTestStubResponse(json: homeTestEmptyJSON)
+            case "/api/v1/items/local-film":
+                itemGate.wait()
+                return HomeTestStubResponse(
+                    json: homeTestItemJSON(
+                        title: "Library Film",
+                        poster: "/api/v1/items/local-film/images/poster"
+                    )
+                )
+            case "/api/v1/items/local-film/images/poster":
+                return HomeTestStubResponse(
+                    headers: ["Content-Type": "image/png"],
+                    body: imageData
+                )
+            case "/api/v1/parties":
+                return HomeTestStubResponse(json: "[]")
+            default:
+                return HomeTestStubResponse(
+                    status: 404,
+                    json: #"{"code":"not_found","message":"missing"}"#
+                )
+            }
+        }
+        defer { await stub.invalidate() }
+        let fixture = try HomeTestSessionFixture(stub: stub)
+        defer { fixture.tearDown() }
+        defer { itemGate.release() }
+        #expect(fixture.store.itemEnrichment?.cachedItemCount == 0)
+        try await seedHomeResume(in: fixture, audio: audio)
+        let home = HomeStore()
+        let loader = ArtworkImageLoader(namespace: fixture.session.client.cacheNamespace)
+        let host = makeHost(fixture: fixture, home: home, artworkLoader: loader)
+        defer { host.tearDown() }
+        try await homeTestWaitUntil {
+            if case .loaded = home.state { return true }
+            return false
+        }
+        try await homeTestWaitUntil {
+            paths.count("/api/v1/items/local-film") == 1
+                && fixture.downloads.localPlaybackCopy(
+                    for: "local-film",
+                    downloadID: "selected"
+                ) != nil
+        }
+        try await host.settle(milliseconds: 200)
+        let localSnapshot = try host.snapshot()
+        #expect(localSnapshot.hasVisibleContent)
+        #expect(homeTestMagentaPixelCount(localSnapshot) == 0)
+        #expect(fixture.store.itemEnrichment?.cachedItemCount == 0)
+
+        itemGate.release()
+        try await homeTestWaitUntil {
+            fixture.store.itemEnrichment?.metadata(for: "local-film")?.displayTitle
+                == "Library Film"
+                && paths.count("/api/v1/items/local-film/images/poster") >= 1
+                && ((try? host.snapshot()).map(homeTestMagentaPixelCount) ?? 0) > 0
+        }
+        let enrichedSnapshot = try host.snapshot()
+        #expect(enrichedSnapshot.sha256 != localSnapshot.sha256)
+        #expect(homeTestMagentaPixelCount(enrichedSnapshot) > 0)
+        #expect(paths.count("/api/v1/items/local-film") == 1)
+        #expect(paths.count("/api/v1/downloads") == 0)
+        #expect(fixture.store.itemEnrichment?.cachedItemCount == 1)
+    }
+
+    @Test("Production Home reuses valid exact metadata without redundant demand")
+    func productionHomeReusesValidExactMetadata() async throws {
+        let audio = try MiniPlayerTestSupport.silenceData(seconds: 0.2)
+        let paths = HomeTestRequestPaths()
+        let imageData = homeTestPNGData(red: 0.95, green: 0.08, blue: 0.72)
+        let feedJSON = """
+        {"libraries":[{"id":"movies","name":"Movies","type":"movie","path":"/movies","scan_status":"idle","item_count":1}],
+         "featured":[],"continue_watching":[],"up_next":[],
+         "favorites":[{"id":"local-film","library_id":"movies","title":"Feed Film","year":2021,
+           "favorited":false}],
+         "recently_added":[]}
+        """
+        let stub = HomeTestStubSession { request in
+            let path = request.url?.path ?? ""
+            paths.record(path)
+            switch path {
+            case "/api/v1/home":
+                return HomeTestStubResponse(json: feedJSON)
+            case "/api/v1/items/local-film/images/cached-poster":
+                return HomeTestStubResponse(
+                    headers: ["Content-Type": "image/png"],
+                    body: imageData
+                )
+            case "/api/v1/parties":
+                return HomeTestStubResponse(json: "[]")
+            default:
+                return HomeTestStubResponse(
+                    status: 404,
+                    json: #"{"code":"not_found","message":"missing"}"#
+                )
+            }
+        }
+        defer { await stub.invalidate() }
+        let fixture = try HomeTestSessionFixture(stub: stub)
+        defer { fixture.tearDown() }
+        try await seedHomeResume(in: fixture, audio: audio)
+        let home = HomeStore()
+        await home.load(client: fixture.session.client)
+        guard case .loaded = home.state else {
+            Issue.record("Expected Home feed to load before exact cache reuse")
+            return
+        }
+        fixture.store.itemEnrichment?.seed(
+            LocalItemMetadata(
+                id: "local-film",
+                libraryId: "movies",
+                title: "Cached Film",
+                year: 2021,
+                posterUrl: "/api/v1/items/local-film/images/cached-poster"
+            ),
+            client: fixture.session.client
+        )
+        #expect(fixture.store.itemEnrichment?.cachedItemCount == 1)
+        let loader = ArtworkImageLoader(namespace: fixture.session.client.cacheNamespace)
+        let host = makeHost(fixture: fixture, home: home, artworkLoader: loader)
+        defer { host.tearDown() }
+        try await homeTestWaitUntil {
+            home.localItemMetadata(for: "local-film")?.displayTitle == "Feed Film"
+                && paths.count("/api/v1/items/local-film/images/cached-poster") >= 1
+                && ((try? host.snapshot()).map(homeTestMagentaPixelCount) ?? 0) > 0
+        }
+        try await host.settle(milliseconds: 160)
+        #expect(
+            fixture.store.itemEnrichment?.metadata(
+                for: "local-film",
+                fallback: home.localItemMetadata(for: "local-film")
+            )?.displayTitle == "Cached Film"
+        )
+        #expect(paths.count("/api/v1/items/local-film") == 0)
+        #expect(paths.count("/api/v1/downloads") == 0)
+        #expect(fixture.store.itemEnrichment?.cachedItemCount == 1)
+    }
+
+    @Test("Invalidating Home fallback metadata removes rendered fallback before fresh response")
+    func productionHomeFallbackIndexInvalidation() async throws {
+        let audio = try MiniPlayerTestSupport.silenceData(seconds: 0.2)
+        let paths = HomeTestRequestPaths()
+        let itemGate = HomeTestBlockingGate()
+        let imageData = homeTestPNGData(red: 0.95, green: 0.08, blue: 0.72)
+        let feedJSON = """
+        {"libraries":[{"id":"movies","name":"Movies","type":"movie","path":"/movies","scan_status":"idle","item_count":1}],
+         "featured":[],"continue_watching":[],"up_next":[],
+         "favorites":[{"id":"local-film","library_id":"movies","title":"Feed Film","year":2021,
+           "favorited":false}],
+         "recently_added":[]}
+        """
+        let stub = HomeTestStubSession { request in
+            let path = request.url?.path ?? ""
+            paths.record(path)
+            switch path {
+            case "/api/v1/home":
+                return HomeTestStubResponse(json: feedJSON)
+            case "/api/v1/items/local-film":
+                itemGate.wait()
+                return HomeTestStubResponse(
+                    json: homeTestItemJSON(
+                        title: "Library Film",
+                        poster: "/api/v1/items/local-film/images/poster"
+                    )
+                )
+            case "/api/v1/items/local-film/images/poster":
+                return HomeTestStubResponse(
+                    headers: ["Content-Type": "image/png"],
+                    body: imageData
+                )
+            case "/api/v1/parties":
+                return HomeTestStubResponse(json: "[]")
+            default:
+                return HomeTestStubResponse(
+                    status: 404,
+                    json: #"{"code":"not_found","message":"missing"}"#
+                )
+            }
+        }
+        defer { await stub.invalidate() }
+        let fixture = try HomeTestSessionFixture(stub: stub)
+        defer { fixture.tearDown() }
+        defer { itemGate.release() }
+        try await seedHomeResume(in: fixture, audio: audio)
+        let home = HomeStore()
+        let loader = ArtworkImageLoader(namespace: fixture.session.client.cacheNamespace)
+        let host = makeHost(fixture: fixture, home: home, artworkLoader: loader)
+        defer { host.tearDown() }
+        try await homeTestWaitUntil {
+            if case .loaded = home.state { return true }
+            return false
+        }
+        try await homeTestWaitUntil {
+            home.localItemMetadata(for: "local-film")?.displayTitle == "Feed Film"
+                && paths.count("/api/v1/items/local-film") == 1
+                && fixture.downloads.localPlaybackCopy(
+                    for: "local-film",
+                    downloadID: "selected"
+                ) != nil
+        }
+        try await host.settle(milliseconds: 240)
+        let fallbackSnapshot = try host.snapshot()
+        #expect(fallbackSnapshot.hasVisibleContent)
+
+        home.invalidateLocalItemMetadata()
+        #expect(home.localItemMetadata(for: "local-film") == nil)
+        try await homeTestWaitUntil(label: "Home fallback removal rerendered") {
+            ((try? host.snapshot()).map(\.sha256) ?? fallbackSnapshot.sha256)
+                != fallbackSnapshot.sha256
+        }
+        let invalidatedSnapshot = try host.snapshot()
+        #expect(invalidatedSnapshot.sha256 != fallbackSnapshot.sha256)
+        #expect(paths.count("/api/v1/home") == 1)
+        #expect(paths.count("/api/v1/items/local-film") == 1)
+
+        itemGate.release()
+        try await homeTestWaitUntil {
+            fixture.store.itemEnrichment?.metadata(for: "local-film")?.displayTitle
+                == "Library Film"
+                && ((try? host.snapshot()).map(\.sha256) ?? "") != invalidatedSnapshot.sha256
+        }
+        #expect(
+            fixture.store.itemEnrichment?.metadata(
+                for: "local-film",
+                fallback: home.localItemMetadata(for: "local-film")
+            )?.displayTitle == "Library Film"
+        )
+    }
+
     @Test("Production Home makes zero hidden requests and rearms when the full player closes")
     func productionHomeHiddenDemand() async throws {
         let audio = try MiniPlayerTestSupport.silenceData(seconds: 0.2)
@@ -1179,16 +1520,249 @@ struct HomeOfflineDownloadsHostedTests {
         #expect(inactivePaths.count("/api/v1/items/local-film") == 0)
     }
 
-    @Test("Production Home denied refresh removes verified art and links even with feed fallback")
+    @Test("Production Home pauses demand behind actual Help replay and party room sheets")
+    func productionHomeRealModalSheetsGateDemand() async throws {
+        let audio = try MiniPlayerTestSupport.silenceData(seconds: 0.2)
+        let paths = HomeTestRequestPaths()
+        let homeGate = HomeTestBlockingGate()
+        let partiesJSON = """
+        [{"id":"p1","item_id":"m1","item_title":"Room Film",
+          "poster_url":"/api/v1/items/m1/images/poster","state":"lobby",
+          "seat_count":1,"created_by_name":"Ada"}]
+        """
+        let stub = HomeTestStubSession { request in
+            let path = request.url?.path ?? ""
+            paths.record(path)
+            switch path {
+            case "/api/v1/home":
+                homeGate.wait()
+                return HomeTestStubResponse(json: homeTestEmptyJSON)
+            case "/api/v1/items/local-film":
+                return HomeTestStubResponse(json: homeTestItemJSON())
+            case "/api/v1/parties":
+                return HomeTestStubResponse(json: partiesJSON)
+            default:
+                return HomeTestStubResponse(
+                    status: 404,
+                    json: #"{"code":"not_found","message":"missing"}"#
+                )
+            }
+        }
+        defer { await stub.invalidate() }
+        let fixture = try HomeTestSessionFixture(stub: stub)
+        defer { fixture.tearDown() }
+        defer { homeGate.release() }
+        try await seedHomeResume(in: fixture, audio: audio)
+        let home = HomeStore()
+        let discovery = PartyDiscoveryStore(client: fixture.session.client)
+        await discovery.refresh(client: fixture.session.client)
+        #expect(discovery.activeRooms.count == 1)
+        let gate = LocalItemSheetGate()
+        let sheets = HomeTestSheetState()
+        let root = HostedRenderHarness.prepared(
+            HomeTestModalHost(
+                store: home,
+                client: fixture.session.client,
+                sessionStore: fixture.store,
+                downloads: fixture.downloads,
+                player: fixture.player,
+                discovery: discovery,
+                gate: gate,
+                sheets: sheets
+            ),
+            locale: .en
+        )
+        .frame(width: size.width, height: size.height)
+        let host = HostedRenderHost(root: root, size: size)
+        defer { host.tearDown() }
+        try await homeTestWaitUntil { paths.count("/api/v1/home") == 1 }
+
+        sheets.helpReplayPresented = true
+        try await homeTestWaitUntil { host.hasPresentedContent() && gate.isPresented }
+        try await host.settle(milliseconds: 160)
+        let helpPresented = try #require(try host.presentedSnapshot())
+        #expect(helpPresented.hasVisibleContent)
+        homeGate.release()
+        try await homeTestWaitUntil {
+            if case .loaded = home.state { return true }
+            return false
+        }
+        try await host.settle(milliseconds: 160)
+        try await Task.sleep(for: .milliseconds(240))
+        #expect(paths.count("/api/v1/items/local-film") == 0)
+        #expect(fixture.downloads.localPlaybackCopy(for: "local-film", downloadID: "selected") != nil)
+
+        sheets.helpReplayPresented = false
+        try await homeTestWaitUntil {
+            paths.count("/api/v1/items/local-film") == 1
+                && fixture.store.itemEnrichment?.metadata(for: "local-film")?.displayTitle
+                    == "Library Film"
+        }
+        try await homeTestWaitUntil { !host.hasPresentedContent() }
+        try await host.settle(milliseconds: 160)
+
+        sheets.partyRoomsPresented = true
+        try await homeTestWaitUntil { host.hasPresentedContent() && gate.isPresented }
+        try await host.settle(milliseconds: 160)
+        let roomsPresented = try #require(try host.presentedSnapshot())
+        #expect(roomsPresented.hasVisibleContent)
+        fixture.store.itemEnrichment?.refresh(client: fixture.session.client)
+        try await Task.sleep(for: .milliseconds(240))
+        #expect(paths.count("/api/v1/items/local-film") == 1)
+
+        sheets.partyRoomsPresented = false
+        try await homeTestWaitUntil {
+            paths.count("/api/v1/items/local-film") == 2
+                && fixture.store.itemEnrichment?.metadata(for: "local-film")?.displayTitle
+                    == "Library Film"
+        }
+        try await homeTestWaitUntil { !host.hasPresentedContent() }
+        #expect(!gate.isPresented)
+    }
+
+    @Test("DownloadOptions demand hides behind pushed Downloads and never seeds supplied metadata")
+    func productionDownloadOptionsHidesDemandBehindPush() async throws {
+        let paths = HomeTestRequestPaths()
+        let stub = HomeTestStubSession { request in
+            let path = request.url?.path ?? ""
+            paths.record(path)
+            if path == "/api/v1/items/m1" {
+                if paths.count("/api/v1/items/m1") == 1 {
+                    return HomeTestStubResponse(
+                        status: 404,
+                        json: #"{"code":"not_found","message":"missing"}"#
+                    )
+                }
+                return HomeTestStubResponse(
+                    json: homeTestItemJSON(id: "m1", title: "Verified Film")
+                )
+            }
+            if path == "/api/v1/downloads" {
+                return HomeTestStubResponse(json: "[]")
+            }
+            return HomeTestStubResponse(
+                status: 404,
+                json: #"{"code":"not_found","message":"missing"}"#
+            )
+        }
+        defer { await stub.invalidate() }
+        let fixture = try HomeTestSessionFixture(stub: stub)
+        defer { fixture.tearDown() }
+        let state = HomeTestSheetState()
+        let root = HostedRenderHarness.prepared(
+            HomeTestDownloadOptionsHost(
+                sessionStore: fixture.store,
+                downloads: fixture.downloads,
+                player: fixture.player,
+                client: fixture.session.client,
+                state: state
+            ),
+            locale: .en
+        )
+        .frame(width: size.width, height: size.height)
+        let host = HostedRenderHost(root: root, size: size)
+        defer { host.tearDown() }
+        try await homeTestWaitUntil(label: "initial DownloadOptions demand denied") {
+            paths.count("/api/v1/items/m1") == 1
+                && fixture.store.itemEnrichment?.unavailableIDs.contains("m1") == true
+        }
+        #expect(fixture.store.itemEnrichment?.metadata(for: "m1") == nil)
+
+        state.showsDownloads = true
+        try await host.settle(milliseconds: 240)
+        try await homeTestWaitUntil(label: "Downloads destination pushed") {
+            paths.contains("/api/v1/downloads")
+        }
+        fixture.store.itemEnrichment?.refresh(client: fixture.session.client)
+        try await Task.sleep(for: .milliseconds(240))
+        #expect(paths.count("/api/v1/items/m1") == 1)
+
+        state.showsDownloads = false
+        try await host.settle(milliseconds: 240)
+        try await homeTestWaitUntil(label: "DownloadOptions demand recovered on pop") {
+            paths.count("/api/v1/items/m1") == 2
+                && fixture.store.itemEnrichment?.metadata(for: "m1")?.displayTitle
+                    == "Verified Film"
+        }
+    }
+
+    @Test("Stale detail seed from another account cannot populate current enrichment")
+    func staleDetailSeedDoesNotCrossAccounts() async throws {
+        let paths = HomeTestRequestPaths()
+        let stub = HomeTestStubSession { request in
+            let path = request.url?.path ?? ""
+            paths.record(path)
+            switch path {
+            case "/api/v1/auth/login":
+                return HomeTestStubResponse(
+                    headers: [
+                        "Content-Type": "application/json",
+                        "Set-Cookie": "mariner_device=home-device-two; Path=/",
+                    ],
+                    json: homeTestAuthJSON()
+                )
+            case "/api/v1/auth/logout":
+                return HomeTestStubResponse(status: 204, headers: [:], body: Data())
+            case "/api/v1/items/m1":
+                return HomeTestStubResponse(
+                    json: homeTestItemJSON(id: "m1", title: "Account Film")
+                )
+            case "/api/v1/items/m1/technical-info":
+                return HomeTestStubResponse(json: #"{"probe_state":"pending"}"#)
+            case "/api/v1/parties":
+                return HomeTestStubResponse(json: "[]")
+            default:
+                return HomeTestStubResponse(
+                    status: 404,
+                    json: #"{"code":"not_found","message":"missing"}"#
+                )
+            }
+        }
+        defer { await stub.invalidate() }
+        let fixture = try HomeTestSessionFixture(stub: stub)
+        defer { fixture.tearDown() }
+        let oldClient = fixture.session.client
+        _ = try await fixture.store.signIn(
+            serverAddress: homeTestBaseURL.absoluteString,
+            username: "bob",
+            password: "fixture"
+        )
+        let current = try #require(fixture.store.currentSession)
+        #expect(current.user.id == "u2")
+        #expect(current.client.cacheNamespace != oldClient.cacheNamespace)
+        let currentDownloads = try #require(fixture.store.downloads)
+        let currentEnrichment = try #require(fixture.store.itemEnrichment)
+        let discovery = PartyDiscoveryStore(client: oldClient)
+        defer { fixture.store.signOut() }
+        let root = HostedRenderHarness.prepared(
+            ItemDetailView(itemId: "m1", client: oldClient)
+                .environment(fixture.store)
+                .environment(currentDownloads)
+                .environment(discovery)
+                .environment(\.scenePhase, .active)
+                .environment(\.viewerNavigation, .full),
+            locale: .en
+        )
+        .frame(width: size.width, height: size.height)
+        let host = HostedRenderHost(root: root, size: size)
+        defer { host.tearDown() }
+        try await homeTestWaitUntil { paths.count("/api/v1/items/m1") == 1 }
+        try await host.settle(milliseconds: 160)
+        #expect(currentEnrichment.cachedItemCount == 0)
+        #expect(currentEnrichment.metadata(for: "m1") == nil)
+        #expect(paths.count("/api/v1/items/m1") == 1)
+    }
+
+    @Test("Production Home updates on denial and recovery even after stale feed fallback")
     func productionHomeDeniedRefreshRemovesFeedFallback() async throws {
         let audio = try MiniPlayerTestSupport.silenceData(seconds: 0.2)
         let paths = HomeTestRequestPaths()
-        let imageData = homeTestPNGData()
+        let imageData = homeTestPNGData(red: 0.95, green: 0.08, blue: 0.72)
         let feedJSON = """
         {"libraries":[{"id":"movies","name":"Movies","type":"movie","path":"/movies","scan_status":"idle","item_count":1}],
          "featured":[],"continue_watching":[],"up_next":[],
          "favorites":[{"id":"local-film","library_id":"movies","title":"Feed Film","year":2021,
-           "poster_url":"/api/v1/items/local-film/images/poster","favorited":false}],
+           "favorited":false}],
          "recently_added":[]}
         """
         let stub = HomeTestStubSession { request in
@@ -1217,11 +1791,10 @@ struct HomeOfflineDownloadsHostedTests {
         defer { await stub.invalidate() }
         let fixture = try HomeTestSessionFixture(stub: stub)
         defer { fixture.tearDown() }
-        ArtworkImageLoader.shared.setSession(fixture.session.client.cacheNamespace)
-        defer { ArtworkImageLoader.shared.setSession(nil) }
+        let loader = ArtworkImageLoader(namespace: fixture.session.client.cacheNamespace)
         try await seedHomeResume(in: fixture, audio: audio)
         let home = HomeStore()
-        let host = makeHost(fixture: fixture, home: home)
+        let host = makeHost(fixture: fixture, home: home, artworkLoader: loader)
         defer { host.tearDown() }
         try await homeTestWaitUntil {
             paths.count("/api/v1/items/local-film") == 1
@@ -1233,6 +1806,8 @@ struct HomeOfflineDownloadsHostedTests {
         }
         try await host.settle(milliseconds: 160)
         let verifiedSnapshot = try host.snapshot()
+        #expect(verifiedSnapshot.hasVisibleContent)
+        #expect(homeTestMagentaPixelCount(verifiedSnapshot) > 0)
 
         stub.setHandler { request in
             let path = request.url?.path ?? ""
@@ -1255,7 +1830,9 @@ struct HomeOfflineDownloadsHostedTests {
             paths.count("/api/v1/items/local-film") == 2
                 && fixture.store.itemEnrichment?.unavailableIDs.contains("local-film") == true
         }
-        try await host.settle(milliseconds: 160)
+        try await homeTestWaitUntil {
+            ((try? host.snapshot()).map(homeTestMagentaPixelCount) ?? 1) == 0
+        }
         let deniedSnapshot = try host.snapshot()
         #expect(
             fixture.store.itemEnrichment?.metadata(
@@ -1263,7 +1840,55 @@ struct HomeOfflineDownloadsHostedTests {
                 fallback: home.localItemMetadata(for: "local-film")
             ) == nil
         )
+        #expect(home.localItemMetadata(for: "local-film")?.displayTitle == "Feed Film")
         #expect(deniedSnapshot.sha256 != verifiedSnapshot.sha256)
+        #expect(homeTestMagentaPixelCount(deniedSnapshot) == 0)
+
+        stub.setHandler { request in
+            let path = request.url?.path ?? ""
+            paths.record(path)
+            if path == "/api/v1/home" { return HomeTestStubResponse(json: feedJSON) }
+            if path == "/api/v1/items/local-film" {
+                return HomeTestStubResponse(
+                    json: homeTestItemJSON(
+                        title: "Recovered Film",
+                        poster: "/api/v1/items/local-film/images/poster-two"
+                    )
+                )
+            }
+            if path == "/api/v1/items/local-film/images/poster-two" {
+                return HomeTestStubResponse(
+                    headers: ["Content-Type": "image/png"],
+                    body: imageData
+                )
+            }
+            if path == "/api/v1/parties" { return HomeTestStubResponse(json: "[]") }
+            return HomeTestStubResponse(
+                status: 404,
+                json: #"{"code":"not_found","message":"missing"}"#
+            )
+        }
+        fixture.store.itemEnrichment?.refresh(client: fixture.session.client)
+        try await homeTestWaitUntil {
+            paths.count("/api/v1/items/local-film") == 3
+                && fixture.store.itemEnrichment?.metadata(for: "local-film")?.displayTitle
+                    == "Recovered Film"
+        }
+        try await homeTestWaitUntil {
+            paths.count("/api/v1/items/local-film/images/poster-two") >= 1
+                && ((try? host.snapshot()).map(homeTestMagentaPixelCount) ?? 0) > 0
+        }
+        let recoveredSnapshot = try host.snapshot()
+        #expect(
+            fixture.store.itemEnrichment?.metadata(
+                for: "local-film",
+                fallback: home.localItemMetadata(for: "local-film")
+            )?.displayTitle == "Recovered Film"
+        )
+        #expect(home.localItemMetadata(for: "local-film")?.displayTitle == "Feed Film")
+        #expect(recoveredSnapshot.sha256 != deniedSnapshot.sha256)
+        #expect(recoveredSnapshot.sha256 != verifiedSnapshot.sha256)
+        #expect(homeTestMagentaPixelCount(recoveredSnapshot) > 0)
     }
 
     @Test("Production Home rearms after negative-cache expiry")
@@ -1321,7 +1946,7 @@ struct HomeOfflineDownloadsHostedTests {
     func productionDownloadsDedupeAndDeniedRefresh() async throws {
         let audio = try MiniPlayerTestSupport.silenceData(seconds: 0.2)
         let paths = HomeTestRequestPaths()
-        let imageData = homeTestPNGData()
+        let imageData = homeTestPNGData(red: 0.95, green: 0.08, blue: 0.72)
         let stub = HomeTestStubSession { request in
             let path = request.url?.path ?? ""
             paths.record(path)
@@ -1353,8 +1978,7 @@ struct HomeOfflineDownloadsHostedTests {
         defer { await stub.invalidate() }
         let fixture = try HomeTestSessionFixture(stub: stub)
         defer { fixture.tearDown() }
-        ArtworkImageLoader.shared.setSession(fixture.session.client.cacheNamespace)
-        defer { ArtworkImageLoader.shared.setSession(nil) }
+        let loader = ArtworkImageLoader(namespace: fixture.session.client.cacheNamespace)
         try seedHomeStoredCopy(
             root: fixture.downloads.directory,
             itemID: "m1",
@@ -1364,7 +1988,7 @@ struct HomeOfflineDownloadsHostedTests {
             data: audio
         )
         await fixture.downloads.restoreLocalCopies()
-        let host = makeDownloadsHost(fixture: fixture)
+        let host = makeDownloadsHost(fixture: fixture, artworkLoader: loader)
         defer { host.tearDown() }
         try await homeTestWaitUntil {
             fixture.downloads.items.count == 2
@@ -1376,9 +2000,12 @@ struct HomeOfflineDownloadsHostedTests {
         try await homeTestWaitUntil {
             paths.count("/api/v1/items/m1/images/poster") >= 1
         }
-        try await host.settle(milliseconds: 180)
+        try await homeTestWaitUntil {
+            ((try? host.snapshot()).map(homeTestMagentaPixelCount) ?? 0) > 0
+        }
         let withArt = try host.snapshot()
         #expect(withArt.hasVisibleContent)
+        #expect(homeTestMagentaPixelCount(withArt) > 0)
 
         stub.setHandler { request in
             let path = request.url?.path ?? ""
@@ -1404,9 +2031,12 @@ struct HomeOfflineDownloadsHostedTests {
             paths.count("/api/v1/items/m1") == 2
                 && fixture.store.itemEnrichment?.unavailableIDs.contains("m1") == true
         }
-        try await host.settle(milliseconds: 180)
+        try await homeTestWaitUntil {
+            ((try? host.snapshot()).map(homeTestMagentaPixelCount) ?? 1) == 0
+        }
         let denied = try host.snapshot()
         #expect(denied.sha256 != withArt.sha256)
+        #expect(homeTestMagentaPixelCount(denied) == 0)
         #expect(fixture.store.itemEnrichment?.metadata(for: "m1") == nil)
 
         stub.setHandler { request in
@@ -1430,7 +2060,7 @@ struct HomeOfflineDownloadsHostedTests {
             paths.count("/api/v1/items/m1") == 3
                 && fixture.store.itemEnrichment?.metadata(for: "m1") == nil
         }
-        #expect(fixture.store.itemEnrichment?.unavailableIDs.contains("m1") == false)
+        #expect(fixture.store.itemEnrichment?.unavailableIDs.contains("m1") == true)
 
         stub.setHandler { request in
             let path = request.url?.path ?? ""
@@ -1466,6 +2096,12 @@ struct HomeOfflineDownloadsHostedTests {
                 && fixture.store.itemEnrichment?.metadata(for: "m1")?.displayTitle
                     == "Art Film"
         }
+        try await homeTestWaitUntil {
+            ((try? host.snapshot()).map(homeTestMagentaPixelCount) ?? 0) > 0
+        }
+        let recovered = try host.snapshot()
+        #expect(recovered.sha256 != denied.sha256)
+        #expect(homeTestMagentaPixelCount(recovered) > 0)
     }
 
     @Test("Production Downloads makes zero hidden requests and rearms when visible")
@@ -1557,23 +2193,26 @@ struct HomeOfflineDownloadsHostedTests {
         home: HomeStore? = nil,
         scenePhase: ScenePhase = .active,
         shellObstructed: Bool = false,
-        hostSize: CGSize? = nil
+        hostSize: CGSize? = nil,
+        artworkLoader: ArtworkImageLoader? = nil
     ) -> HostedRenderHost<AnyView> {
         let target = hostSize ?? size
-        let base = DownloadsView(client: fixture.session.client)
-            .environment(fixture.store)
-            .environment(fixture.downloads)
-            .environment(fixture.player)
-            .environment(\.localItemShellObstructed, shellObstructed)
-            .environment(\.scenePhase, scenePhase)
-        let content: AnyView
+        var base = AnyView(
+            DownloadsView(client: fixture.session.client)
+                .environment(fixture.store)
+                .environment(fixture.downloads)
+                .environment(fixture.player)
+                .environment(\.localItemShellObstructed, shellObstructed)
+                .environment(\.scenePhase, scenePhase)
+        )
         if let home {
-            content = AnyView(base.environment(home))
-        } else {
-            content = AnyView(base)
+            base = AnyView(base.environment(home))
+        }
+        if let artworkLoader {
+            base = AnyView(base.environment(\.artworkImageLoader, artworkLoader))
         }
         let root = AnyView(
-            HostedRenderHarness.prepared(content, locale: .en)
+            HostedRenderHarness.prepared(base, locale: .en)
                 .frame(width: target.width, height: target.height)
         )
         return HostedRenderHost(root: root, size: target)
@@ -1585,26 +2224,30 @@ struct HomeOfflineDownloadsHostedTests {
         navigation: MarinerNavSet = .full,
         scenePhase: ScenePhase = .active,
         shellObstructed: Bool = false,
-        hostSize: CGSize? = nil
+        hostSize: CGSize? = nil,
+        artworkLoader: ArtworkImageLoader? = nil
     ) -> HostedRenderHost<AnyView> {
         let target = hostSize ?? size
-        let root = AnyView(
-            HostedRenderHarness.prepared(
-                HomeView(
-                    store: home,
-                    client: fixture.session.client,
-                    displayName: "Ada"
-                )
-                .environment(fixture.store)
-                .environment(fixture.downloads)
-                .environment(fixture.player)
-                .environment(PartyDiscoveryStore(client: fixture.session.client))
-                .environment(\.localItemShellObstructed, shellObstructed)
-                .environment(\.scenePhase, scenePhase)
-                .environment(\.viewerNavigation, navigation),
-                locale: .en
+        var content = AnyView(
+            HomeView(
+                store: home,
+                client: fixture.session.client,
+                displayName: "Ada"
             )
-            .frame(width: target.width, height: target.height)
+            .environment(fixture.store)
+            .environment(fixture.downloads)
+            .environment(fixture.player)
+            .environment(PartyDiscoveryStore(client: fixture.session.client))
+            .environment(\.localItemShellObstructed, shellObstructed)
+            .environment(\.scenePhase, scenePhase)
+            .environment(\.viewerNavigation, navigation)
+        )
+        if let artworkLoader {
+            content = AnyView(content.environment(\.artworkImageLoader, artworkLoader))
+        }
+        let root = AnyView(
+            HostedRenderHarness.prepared(content, locale: .en)
+                .frame(width: target.width, height: target.height)
         )
         return HostedRenderHost(root: root, size: target)
     }

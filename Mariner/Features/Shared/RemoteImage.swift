@@ -6,6 +6,9 @@ import UIKit
 
 extension EnvironmentValues {
     @Entry var artworkRefresh: UInt64 = 0
+    /// Optional account-scoped loader override for hosted rendering; production
+    /// views use the shared loader when unset.
+    @Entry var artworkImageLoader: ArtworkImageLoader?
 }
 
 /// What to render while artwork loads, is absent, or fails.
@@ -364,6 +367,7 @@ struct RemoteImage: View {
     @State private var unavailable: ArtworkKey?
     @State private var retryRevision: UInt64 = 0
     @Environment(\.artworkRefresh) private var artworkRefresh
+    @Environment(\.artworkImageLoader) private var environmentLoader: ArtworkImageLoader?
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.marinerLayout) private var layout
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -430,7 +434,8 @@ struct RemoteImage: View {
         unavailable = nil
         guard let path = rawPath?.trimmedNonEmpty else { return }
         let key = cacheTaskKey
-        let loaded = await ArtworkImageLoader.shared.image(for: key) {
+        let loader = environmentLoader ?? ArtworkImageLoader.shared
+        let loaded = await loader.image(for: key) {
             try await client.fetchImageData(path: path)
         }
         guard !Task.isCancelled else { return }

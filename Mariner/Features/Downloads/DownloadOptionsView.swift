@@ -9,7 +9,6 @@ struct DownloadOptionsView: View {
     let itemId: String
     let title: String
     let client: MarinerClient
-    let item: MediaItem?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.locale) private var locale
     @Environment(SessionStore.self) private var session
@@ -22,19 +21,24 @@ struct DownloadOptionsView: View {
     @State private var selection = DownloadOptionsSelection()
     @State private var showMoreOptions = false
     @State private var requestedCopy: DownloadItem?
-    @State private var showDownloads = false
+    @State private var internalShowDownloads = false
+    private let externalShowDownloads: Binding<Bool>?
     @State private var didStartDownload = false
 
     init(
         itemId: String,
         title: String,
         client: MarinerClient,
-        item: MediaItem? = nil
+        showsDownloads: Binding<Bool>? = nil
     ) {
         self.itemId = itemId
         self.title = title
         self.client = client
-        self.item = item
+        externalShowDownloads = showsDownloads
+    }
+
+    private var showsDownloads: Binding<Bool> {
+        externalShowDownloads ?? $internalShowDownloads
     }
 
     private var originalID: String { DownloadItem.originalID(for: itemId) }
@@ -44,17 +48,9 @@ struct DownloadOptionsView: View {
         return store.items.first { $0.id == requestedCopy.id && $0.mediaItemId == itemId }
     }
 
-    private var suppliedMetadata: LocalItemMetadata? {
-        guard let item, item.id == itemId else { return nil }
-        return LocalItemMetadata(item: item)
-    }
-
     private var metadata: LocalItemMetadata? {
-        let fallback = suppliedMetadata
-        if let enrichment = session.itemEnrichment {
-            return enrichment.metadata(for: itemId, fallback: fallback)
-        }
-        return fallback
+        guard session.isCurrent(client) else { return nil }
+        return session.itemEnrichment?.metadata(for: itemId)
     }
 
     private var demandAllowed: Bool {
@@ -62,7 +58,7 @@ struct DownloadOptionsView: View {
             isCurrentViewer: session.isCurrent(client)
                 && !store.isInvalidated
                 && !store.authExpired,
-            isSurfaceVisible: true,
+            isSurfaceVisible: !showsDownloads.wrappedValue,
             isSceneActive: scenePhase == .active,
             isPlayerObstructed: player?.isFullPlayerPresented == true || shellObstructed,
             isSheetObstructed: optionsStore.originalFileURL != nil
@@ -70,9 +66,7 @@ struct DownloadOptionsView: View {
     }
 
     private var resolvedTitle: String? {
-        title.trimmedNonEmpty
-            ?? item?.displayTitle.trimmedNonEmpty
-            ?? optionsStore.itemTitle?.trimmedNonEmpty
+        title.trimmedNonEmpty ?? optionsStore.itemTitle?.trimmedNonEmpty
     }
 
     private var copyErrorMessage: String? {
@@ -94,15 +88,19 @@ struct DownloadOptionsView: View {
                 }
                 .padding(layout.density.screenMargin)
             }
-            .localItemMetadataDemand(itemID: itemId, client: client)
+            .localItemMetadataDemand(
+                itemID: itemId,
+                client: client,
+                enabled: !showsDownloads.wrappedValue
+            )
             .scrollIndicators(.hidden)
             .marinerScreenBackground()
             .navigationTitle(strings.downloads.dialogTitle)
             .navigationBarTitleDisplayMode(.inline)
-            .navigationDestination(isPresented: $showDownloads) {
+            .navigationDestination(isPresented: showsDownloads) {
                 DownloadsView(client: client)
             }
-            .onChange(of: showDownloads) { _, showing in
+            .onChange(of: showsDownloads.wrappedValue) { _, showing in
                 // Returning after a deletion must not revive the initial receipt.
                 if !showing { requestedCopy = currentCopy }
             }
@@ -139,11 +137,6 @@ struct DownloadOptionsView: View {
         .task {
             await store.restoreLocalCopies()
             await load()
-        }
-        .task(id: itemId) {
-            if let item, item.id == itemId, session.isCurrent(client) {
-                session.itemEnrichment?.seed(item, client: client)
-            }
         }
         .onDisappear {
             optionsStore.discardOriginal()
@@ -358,7 +351,7 @@ struct DownloadOptionsView: View {
             onCancelSave: { item in store.cancelSave(item) },
             onExport: { exportOriginal(original, savedFileURL: savedURL) },
             onCancelExport: { optionsStore.discardOriginal() },
-            onViewDownloads: { showDownloads = true },
+            onViewDownloads: { showsDownloads.wrappedValue = true },
             onClose: { dismiss() }
         )
         .task(id: saved.flatMap { store.localCopyToken(for: $0) }) {
@@ -553,7 +546,7 @@ struct DownloadOptionsView: View {
                 .foregroundStyle(MarinerPalette.textFoam)
                 .fixedSize(horizontal: false, vertical: true)
             Button(strings.downloads.viewDownloads) {
-                showDownloads = true
+                showsDownloads.wrappedValue = true
             }
             .buttonStyle(PrimaryButtonStyle())
             .accessibilityLabel(strings.downloads.viewDownloads)

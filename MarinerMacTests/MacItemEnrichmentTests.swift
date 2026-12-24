@@ -106,6 +106,27 @@ private enum MacIdentityFixtureError: Error {
     case missingDownloads
 }
 
+private final class MacIdentityGate: @unchecked Sendable {
+    private let semaphore = DispatchSemaphore(value: 0)
+    private let lock = NSLock()
+    private var released = false
+
+    func wait() {
+        semaphore.wait()
+    }
+
+    func release() {
+        lock.lock()
+        if released {
+            lock.unlock()
+            return
+        }
+        released = true
+        lock.unlock()
+        semaphore.signal()
+    }
+}
+
 private final class MacIdentityArtworkDecoder: MacArtworkDecoding, @unchecked Sendable {
     private let base = MacArtworkDecoder(maxSourcePixels: 64_000_000)
     private let lock = NSLock()
@@ -369,6 +390,154 @@ struct MacItemEnrichmentHostedTests {
         #expect(recorder.offline.first?.itemID == "local-film")
         #expect(recorder.offline.first?.downloadID == "selected")
         #expect(recorder.opened == [.item("local-film")])
+    }
+
+    @Test("Production Home reuses valid exact metadata without redundant demand")
+    func productionHomeReusesValidExactMetadata() async throws {
+        let fallback = macPartyMovieObject(id: "local-film", title: "Feed Film")
+        let feedJSON = try macIdentityHomeJSON(favorites: [fallback])
+        let log = MacPartyRequestLog()
+        let imageData = macIdentityPNGData()
+        let stub = MacPartyStubSession { request in
+            log.append(request)
+            let path = request.url?.path ?? ""
+            if path == "/api/v1/home" {
+                return .init(json: feedJSON)
+            }
+            if path == "/api/v1/items/local-film/images/cached-poster" {
+                return .init(headers: ["Content-Type": "image/png"], body: imageData)
+            }
+            if path == "/api/v1/parties" {
+                return .init(json: "[]")
+            }
+            return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+        }
+        defer { await stub.invalidate() }
+        let (sessionStore, session) = try macPartyMakeSession(stub: stub)
+        try await macIdentitySeedResume(sessionStore: sessionStore)
+        let home = HomeStore()
+        await home.load(client: session.client)
+        #expect(home.localItemMetadata(for: "local-film")?.displayTitle == "Feed Film")
+        sessionStore.itemEnrichment?.seed(
+            LocalItemMetadata(
+                id: "local-film",
+                libraryId: "movies",
+                title: "Cached Film",
+                year: 2021,
+                posterUrl: "/api/v1/items/local-film/images/cached-poster"
+            ),
+            client: session.client
+        )
+        #expect(sessionStore.itemEnrichment?.cachedItemCount == 1)
+        let presentation = MacIdentityPresentation()
+        let artworkLoader = MacArtworkLoader(namespace: session.client.cacheNamespace)
+        let recorder = MacIdentityActionRecorder()
+        let host = MacPartyHost(
+            root: MacIdentityHomeHost(
+                home: home,
+                session: session,
+                sessionStore: sessionStore,
+                presentation: presentation,
+                artworkLoader: artworkLoader,
+                recorder: recorder
+            ),
+            size: hostSize
+        )
+        defer {
+            host.tearDown()
+            sessionStore.downloads?.stopMonitoring()
+        }
+        try await macPartyWait("cached exact metadata rendered without demand") {
+            log.count(path: "/api/v1/items/local-film/images/cached-poster") >= 1
+                && sessionStore.itemEnrichment?.metadata(for: "local-film")?.displayTitle
+                    == "Cached Film"
+        }
+        try await host.settle()
+        let rendered = try host.bitmap()
+        #expect(rendered.distinctColors > 2)
+        #expect(log.count(path: "/api/v1/items/local-film") == 0)
+        #expect(sessionStore.itemEnrichment?.metadata(for: "local-film")?.displayTitle == "Cached Film")
+        #expect(sessionStore.itemEnrichment?.cachedItemCount == 1)
+    }
+
+    @Test("Invalidating Home fallback metadata removes rendered fallback before fresh response")
+    func productionHomeFallbackIndexInvalidation() async throws {
+        let fallback = macPartyMovieObject(id: "local-film", title: "Feed Film")
+        let feedJSON = try macIdentityHomeJSON(favorites: [fallback])
+        let log = MacPartyRequestLog()
+        let gate = MacIdentityGate()
+        let stub = MacPartyStubSession { request in
+            log.append(request)
+            let path = request.url?.path ?? ""
+            if path == "/api/v1/home" {
+                return .init(json: feedJSON)
+            }
+            if path == "/api/v1/items/local-film" {
+                gate.wait()
+                return .init(json: macIdentityItemJSON())
+            }
+            if path == "/api/v1/parties" {
+                return .init(json: "[]")
+            }
+            return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+        }
+        defer { await stub.invalidate() }
+        defer { gate.release() }
+        let (sessionStore, session) = try macPartyMakeSession(stub: stub)
+        try await macIdentitySeedResume(sessionStore: sessionStore)
+        let home = HomeStore()
+        await home.load(client: session.client)
+        let presentation = MacIdentityPresentation()
+        let artworkLoader = MacArtworkLoader(namespace: session.client.cacheNamespace)
+        let recorder = MacIdentityActionRecorder()
+        let host = MacPartyHost(
+            root: MacIdentityHomeHost(
+                home: home,
+                session: session,
+                sessionStore: sessionStore,
+                presentation: presentation,
+                artworkLoader: artworkLoader,
+                recorder: recorder
+            ),
+            size: hostSize
+        )
+        defer {
+            host.tearDown()
+            sessionStore.downloads?.stopMonitoring()
+        }
+        try await macPartyWait("fallback metadata renders while exact request waits") {
+            log.count(path: "/api/v1/items/local-film") == 1
+                && home.localItemMetadata(for: "local-film")?.displayTitle == "Feed Film"
+        }
+        var fallbackBitmap = try host.bitmap()
+        for _ in 0..<20 {
+            try await Task.sleep(for: .milliseconds(50))
+            try await host.settle()
+            let next = try host.bitmap()
+            guard next.png != fallbackBitmap.png else { break }
+            fallbackBitmap = next
+        }
+
+        home.invalidateLocalItemMetadata()
+        #expect(home.localItemMetadata(for: "local-film") == nil)
+        try await macPartyWait("invalidated fallback leaves rendered card") {
+            let next = try? host.bitmap()
+            return next?.png != fallbackBitmap.png
+        }
+        try await host.settle()
+        let invalidatedBitmap = try host.bitmap()
+        #expect(invalidatedBitmap.png != fallbackBitmap.png)
+        #expect(log.count(path: "/api/v1/home") == 1)
+        #expect(log.count(path: "/api/v1/items/local-film") == 1)
+
+        gate.release()
+        try await macPartyWait("exact metadata restores card after invalidation") {
+            let next = try? host.bitmap()
+            return sessionStore.itemEnrichment?.metadata(for: "local-film")?.displayTitle
+                == "Library Film"
+                && next?.png != invalidatedBitmap.png
+        }
+        #expect(log.count(path: "/api/v1/items/local-film") == 1)
     }
 
     @Test("Production Home makes zero hidden requests behind player, sheet or inactive scene")
@@ -670,6 +839,47 @@ struct MacItemEnrichmentHostedTests {
         let denied = try host.bitmap()
         #expect(denied.png != withArt.png)
         #expect(downloads.items.count == 2)
+    }
+
+    @Test("DownloadOptions does not seed summary metadata on open")
+    func downloadOptionsDoesNotSeedSummaryMetadata() async throws {
+        let log = MacPartyRequestLog()
+        let stub = MacPartyStubSession { request in
+            log.append(request)
+            return .init(status: 404, json: #"{"code":"not_found","message":"missing"}"#)
+        }
+        defer { await stub.invalidate() }
+        let (sessionStore, session) = try macPartyMakeSession(stub: stub)
+        let downloads = try #require(sessionStore.downloads)
+        let item = MediaItem(
+            id: "m1",
+            libraryId: "movies",
+            title: "Summary Film",
+            posterUrl: "/api/v1/items/m1/images/poster"
+        )
+        let artworkLoader = MacArtworkLoader(namespace: session.client.cacheNamespace)
+        let host = MacPartyHost(
+            root: MacDownloadOptionsView(item: item, session: session, downloads: downloads)
+                .environment(sessionStore)
+                .environment(\.macArtworkLoader, artworkLoader)
+                .environment(\.marinerLayout, MarinerThemeLayout())
+                .environment(\.locale, Locale(identifier: "en"))
+                .marinerThemeContext(.marinerDark)
+                .frame(width: 560, height: 760),
+            size: CGSize(width: 560, height: 760)
+        )
+        defer {
+            host.tearDown()
+            downloads.stopMonitoring()
+            downloads.invalidate()
+        }
+        try await macPartyWait("download options request starts") {
+            log.count(path: "/api/v1/items/m1/download/options") == 1
+        }
+        try await host.settle()
+        #expect(sessionStore.itemEnrichment?.cachedItemCount == 0)
+        #expect(sessionStore.itemEnrichment?.metadata(for: "m1") == nil)
+        #expect(log.count(path: "/api/v1/items/m1") == 0)
     }
 
     @Test("Production Downloads makes zero hidden requests behind player, sheet or inactive scene")

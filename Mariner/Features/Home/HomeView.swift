@@ -50,6 +50,7 @@ struct HomeView: View {
     @Environment(ThemeStore.self) private var theme: ThemeStore?
     @Environment(PlayerSession.self) private var player: PlayerSession?
     @Environment(\.localItemShellObstructed) private var shellObstructed
+    @Environment(\.localItemSheetGate) private var shellSheetGate: LocalItemSheetGate?
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.viewerNavigation) private var navigation
     @Environment(\.marinerLayout) private var layout
@@ -69,7 +70,7 @@ struct HomeView: View {
             fullNavigation: navigation == .full,
             showsSpotlight: layout.hero.showsSpotlight,
             authExpired: partyDiscovery.authExpired,
-            sheetPresented: partyDestination != nil,
+            sheetPresented: partyDestination != nil || shellSheetGate?.isPresented == true,
             layoutReady: theme?.isBootSettled ?? true
         )
     }
@@ -118,7 +119,7 @@ struct HomeView: View {
             isSurfaceVisible: isVisible && selectedTab == 0,
             isSceneActive: scenePhase == .active,
             isPlayerObstructed: player?.isFullPlayerPresented == true || shellObstructed,
-            isSheetObstructed: partyDestination != nil
+            isSheetObstructed: partyDestination != nil || shellSheetGate?.isPresented == true
         )
     }
 

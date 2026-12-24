@@ -56,7 +56,6 @@ struct MacDownloadOptionsView: View {
         .frame(minWidth: 520, idealWidth: 560, minHeight: 420, idealHeight: 520)
         .background(MarinerPalette.background)
         .task(id: item.id) {
-            sessionStore.itemEnrichment?.seed(item, client: session.client)
             await load()
         }
         .onChange(of: optionsStore.authExpired) { _, expired in

@@ -79,6 +79,7 @@ struct MacItemDetailView: View {
         }
         .task(id: store.state.value?.id) {
             guard let item = store.state.value,
+                  item.id == itemId,
                   sessionStore.isCurrent(session.client)
             else { return }
             sessionStore.itemEnrichment?.seed(item, client: session.client)
