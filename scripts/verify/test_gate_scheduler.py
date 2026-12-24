@@ -25,6 +25,13 @@ FAKE_HARDWARE = {
     "performance_cores": 4,
     "memory_bytes": 24 * 1024**3,
 }
+REMOVED_TUNING_ENV = {
+    "MARINER_VERIFY_CPU_CAPACITY": "6",
+    "MARINER_VERIFY_MEMORY_CAPACITY_MB": "9000",
+    "MARINER_VERIFY_UI_CPU_PER_LANE": "3",
+    "MARINER_VERIFY_UI_MEMORY_MB_PER_LANE": "2500",
+    "MARINER_VERIFY_GATE_BUDGETS": '{"ios-build":{"cpu":1,"memory_mb":1200}}',
+}
 
 EVENT_HELPER = """import sys
 import time
@@ -64,7 +71,9 @@ def write_event_helper(root):
 
 def deterministic_policy(specs=gate_scheduler.DEFAULT_GATE_SPECS):
     return gate_scheduler.Policy(
-        cpu_capacity=FAKE_HARDWARE["logical_cpus"],
+        cpu_capacity=min(
+            FAKE_HARDWARE["logical_cpus"], gate_scheduler.CPU_SHARE_CAP
+        ),
         memory_capacity_mb=FAKE_HARDWARE["memory_bytes"] // (1024 * 1024) * 3 // 4,
         specs=specs,
         hardware=dict(FAKE_HARDWARE),
@@ -321,9 +330,17 @@ class PolicyAndEnvironmentTests(unittest.TestCase):
 
     def test_build_default_policy_uses_injected_hardware(self):
         policy = gate_scheduler.build_default_policy(FAKE_HARDWARE)
-        self.assertEqual(policy.cpu_capacity, 10)
+        self.assertEqual(policy.cpu_capacity, 8)
         self.assertEqual(policy.memory_capacity_mb, 18432)
         self.assertEqual(policy.hardware["performance_cores"], 4)
+        large = gate_scheduler.build_default_policy(
+            {
+                "logical_cpus": 16,
+                "performance_cores": 8,
+                "memory_bytes": 32 * 1024**3,
+            }
+        )
+        self.assertEqual(large.cpu_capacity, 8)
         small = gate_scheduler.build_default_policy(
             {
                 "logical_cpus": 4,
@@ -378,92 +395,60 @@ class PolicyAndEnvironmentTests(unittest.TestCase):
             gate_scheduler.spec_map(effective)["ui-test"].cpu, 4
         )
 
-    def test_calibration_knobs_have_conservative_defaults_and_override(self):
+    def test_fixed_eight_share_policy_limits_heavy_gates_and_ignores_removed_knobs(self):
         policy = gate_scheduler.build_default_policy(FAKE_HARDWARE)
         options = gate_scheduler.RunOptions(
             root=Path("/tmp/root"),
             logs=Path("/tmp/root/.build/verify-logs"),
             gates=("ui-test", "ios-build", "guards"),
         )
-        effective, _plan = gate_scheduler.effective_policy(
-            policy, options, {"HOME": "/tmp/home"}
-        )
-        calibration = effective.calibration
-        self.assertEqual(
-            calibration["defaults"],
-            {
-                "cpu_capacity": 10,
-                "memory_capacity_mb": 18432,
-                "ui_cpu_per_lane": 2,
-                "ui_memory_mb_per_lane": 4096,
-            },
-        )
-        self.assertEqual(calibration["overrides"], {})
-        self.assertEqual(calibration["gate_budgets"], {})
-        self.assertEqual(effective.cpu_capacity, 10)
-        self.assertEqual(effective.memory_capacity_mb, 18432)
-        ui = gate_scheduler.spec_map(effective)["ui-test"]
-        self.assertEqual((ui.cpu, ui.memory_mb), (4, 8192))
-
-        env = {
-            "HOME": "/tmp/home",
-            "MARINER_VERIFY_CPU_CAPACITY": " 6 ",
-            "MARINER_VERIFY_MEMORY_CAPACITY_MB": "9000",
-            "MARINER_VERIFY_UI_CPU_PER_LANE": " 3 ",
-            "MARINER_VERIFY_UI_MEMORY_MB_PER_LANE": "2500",
-            "MARINER_VERIFY_GATE_BUDGETS": (
-                '{"ios-build":{"cpu":1,"memory_mb":1500,"priority":2},'
-                '"guards":{"priority":9}}'
-            ),
-        }
+        env = dict(REMOVED_TUNING_ENV, HOME="/tmp/home")
         effective, plan = gate_scheduler.effective_policy(policy, options, env)
         specs = gate_scheduler.spec_map(effective)
-        self.assertEqual(effective.cpu_capacity, 6)
-        self.assertEqual(effective.memory_capacity_mb, 9000)
-        self.assertEqual((specs["ui-test"].cpu, specs["ui-test"].memory_mb), (6, 5000))
-        self.assertEqual(
-            (specs["ios-build"].cpu, specs["ios-build"].memory_mb, specs["ios-build"].priority),
-            (1, 1500, 2),
-        )
-        self.assertEqual(specs["guards"].priority, 9)
-        self.assertEqual(
-            effective.calibration["effective"],
-            {
-                "cpu_capacity": 6,
-                "memory_capacity_mb": 9000,
-                "ui_cpu_per_lane": 3,
-                "ui_memory_mb_per_lane": 2500,
-            },
-        )
+        self.assertEqual(effective.cpu_capacity, 8)
+        self.assertEqual(effective.memory_capacity_mb, 18432)
         self.assertEqual(plan.ui_lanes, 2)
+        self.assertEqual(
+            (specs["ui-test"].cpu, specs["ui-test"].memory_mb), (4, 8192)
+        )
+        self.assertEqual(
+            (specs["ios-build"].cpu, specs["ios-build"].memory_mb), (3, 4096)
+        )
+        self.assertEqual(specs["ios-build"].priority, 40)
+        self.assertFalse(hasattr(effective, "calibration"))
 
-        invalid_values = {
-            "MARINER_VERIFY_CPU_CAPACITY": ["", "0", "-1", "1.5", "abc"],
-            "MARINER_VERIFY_MEMORY_CAPACITY_MB": ["0", " "],
-            "MARINER_VERIFY_UI_CPU_PER_LANE": ["0", "x"],
-            "MARINER_VERIFY_UI_MEMORY_MB_PER_LANE": ["-2"],
-            "MARINER_VERIFY_GATE_BUDGETS": [
-                "",
-                "[]",
-                "{",
-                '{"unknown":{"cpu":1}}',
-                '{"guards":{}}',
-                '{"guards":{"cpu":0}}',
-                '{"guards":{"memory_mb":-1}}',
-                '{"guards":{"priority":"x"}}',
-                '{"guards":{"cpu":true}}',
-                '{"guards":{"bogus":1}}',
-                '{"guards":{"cpu":NaN}}',
-            ],
-        }
-        for variable, values in invalid_values.items():
-            for raw in values:
-                with self.subTest(variable=variable, raw=raw), self.assertRaises(
-                    ValueError
-                ):
-                    gate_scheduler.effective_policy(
-                        policy, options, {"HOME": "/tmp/home", variable: raw}
-                    )
+        def task(name):
+            return gate_scheduler.Task(
+                spec=specs[name],
+                index=0,
+                script=f"scripts/verify/{name}.sh",
+                log_path=Path("/tmp") / f"{name}.log",
+            )
+
+        ui_guards = [task("ui-test"), task("guards")]
+        self.assertTrue(
+            gate_scheduler.can_start(task("ios-build"), ui_guards, effective, None)
+        )
+        ui_heavy = [task("ui-test"), task("guards"), task("ios-build")]
+        self.assertFalse(
+            gate_scheduler.can_start(task("macos-build"), ui_heavy, effective, None)
+        )
+        self.assertFalse(
+            gate_scheduler.can_start(task("release-build"), ui_heavy, effective, None)
+        )
+        self.assertFalse(
+            gate_scheduler.can_start(task("kit-test"), ui_heavy, effective, None)
+        )
+        two_heavy = [task("ios-build"), task("macos-build")]
+        self.assertTrue(
+            gate_scheduler.can_start(task("kit-test"), two_heavy, effective, None)
+        )
+        self.assertFalse(
+            gate_scheduler.can_start(task("release-build"), two_heavy, effective, None)
+        )
+        self.assertEqual(gate_scheduler.CPU_SHARE_CAP, 8)
+        self.assertFalse(hasattr(gate_scheduler, "parse_positive_int_env"))
+        self.assertFalse(hasattr(gate_scheduler, "parse_gate_budgets"))
 
     def test_default_ui_model_suffix_resolved_when_xcrun_available(self):
         policy = gate_scheduler.build_default_policy(FAKE_HARDWARE)
@@ -1151,32 +1136,32 @@ class LogEvidenceAndManifestTests(unittest.TestCase):
             self.assertFalse(manifest["cold_warm"]["gates"]["kit-test"]["warm"])
             self.assertTrue(manifest["cold_warm"]["gates"]["coverage"]["warm"])
 
-    def test_manifest_records_calibration_knobs_and_effective_gate_budgets(self):
+    def test_manifest_records_fixed_resources_without_redundant_policy_table(self):
         write_gate(self.root, "guards")
         write_gate(self.root, "ios-build")
-        env = {
-            "MARINER_VERIFY_CPU_CAPACITY": " 7 ",
-            "MARINER_VERIFY_MEMORY_CAPACITY_MB": "7000",
-            "MARINER_VERIFY_UI_CPU_PER_LANE": "3",
-            "MARINER_VERIFY_UI_MEMORY_MB_PER_LANE": "3000",
-            "MARINER_VERIFY_GATE_BUDGETS": (
-                '{"ios-build":{"cpu":1,"memory_mb":1200,"priority":3}}'
-            ),
-        }
+        env = dict(REMOVED_TUNING_ENV, HOME=str(self.root / "home"))
         code, _out, err = run_inproc(
             self.root, ("guards", "ios-build"), environment=env
         )
         self.assertEqual(code, 0, err)
         manifest = read_manifest(self.root)
-        policy = manifest["resource_policy"]
-        self.assertEqual(policy["calibration"]["effective"]["cpu_capacity"], 7)
-        self.assertEqual(policy["calibration"]["effective"]["memory_capacity_mb"], 7000)
-        self.assertEqual(policy["calibration"]["effective"]["ui_cpu_per_lane"], 3)
-        self.assertEqual(policy["calibration"]["effective"]["ui_memory_mb_per_lane"], 3000)
-        self.assertEqual(policy["gates"]["ios-build"]["cpu"], 1)
-        self.assertEqual(policy["gates"]["ios-build"]["memory_mb"], 1200)
-        self.assertEqual(policy["gates"]["ios-build"]["priority"], 3)
-        self.assertEqual(manifest["gates"][1]["resources"], {"cpu": 1, "memory_mb": 1200})
+        self.assertEqual(manifest["concurrency"]["cpu_capacity"], 8)
+        self.assertEqual(manifest["concurrency"]["memory_capacity_mb"], 18432)
+        self.assertEqual(
+            manifest["resource_policy"],
+            {"cpu_unit": "vCPU share", "memory_unit": "MiB"},
+        )
+        self.assertNotIn("calibration", manifest["resource_policy"])
+        by_name = {gate["name"]: gate for gate in manifest["gates"]}
+        self.assertEqual(manifest["selection"]["order"], ["guards", "ios-build"])
+        self.assertEqual(
+            by_name["guards"]["resources"], {"cpu": 1, "memory_mb": 256}
+        )
+        self.assertEqual(
+            by_name["ios-build"]["resources"], {"cpu": 3, "memory_mb": 4096}
+        )
+        self.assertEqual(by_name["ios-build"]["priority"], 40)
+        self.assertIn("ios-simulator-debug", by_name["ios-build"]["locks"])
 
     def test_cache_snapshot_includes_only_selected_gates(self):
         write_gate(self.root, "kit-test")

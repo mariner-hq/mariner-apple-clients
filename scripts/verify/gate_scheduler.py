@@ -60,11 +60,9 @@ DEFAULT_UI_LANES = 2
 MAX_UI_LANES = 25
 UI_CPU_PER_LANE = 2
 UI_MEMORY_MB_PER_LANE = 4096
-CPU_CAPACITY_ENV = "MARINER_VERIFY_CPU_CAPACITY"
-MEMORY_CAPACITY_ENV = "MARINER_VERIFY_MEMORY_CAPACITY_MB"
-UI_CPU_PER_LANE_ENV = "MARINER_VERIFY_UI_CPU_PER_LANE"
-UI_MEMORY_MB_PER_LANE_ENV = "MARINER_VERIFY_UI_MEMORY_MB_PER_LANE"
-GATE_BUDGETS_ENV = "MARINER_VERIFY_GATE_BUDGETS"
+# Reserve scheduling headroom on 4P/10C hosts: at most 8 vCPU shares means
+# simulators (ui-test=4) can overlap at most one weight-3 heavy build.
+CPU_SHARE_CAP = 8
 FULL_GATE_SELECTOR_ENVS = (
     "MARINER_UI_ONLY_TEST",
     "MARINER_UI_TESTS",
@@ -198,7 +196,6 @@ class Policy:
     specs: Tuple[GateSpec, ...] = DEFAULT_GATE_SPECS
     max_jobs: Optional[int] = None
     hardware: Dict[str, object] = field(default_factory=dict)
-    calibration: Dict[str, object] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -366,7 +363,7 @@ def build_default_policy(
     else:
         total_mb = 8192
     return Policy(
-        cpu_capacity=max(1, logical_cpus),
+        cpu_capacity=max(1, min(CPU_SHARE_CAP, logical_cpus)),
         memory_capacity_mb=max(1024, int(total_mb * 0.75)),
         specs=DEFAULT_GATE_SPECS,
         hardware=dict(detected),
@@ -408,21 +405,6 @@ def full_run_required_env(environment: Dict[str, str]) -> bool:
     )
 
 
-def parse_positive_int_env(
-    environment: Dict[str, str], name: str
-) -> Optional[int]:
-    raw = environment.get(name)
-    if raw is None:
-        return None
-    text = str(raw).strip()
-    if not text or not all("0" <= char <= "9" for char in text):
-        raise ValueError(f"{name} must be a positive integer, got {raw!r}")
-    value = int(text)
-    if value < 1:
-        raise ValueError(f"{name} must be a positive integer, got {raw!r}")
-    return value
-
-
 def resolve_ui_model_identifier(environment: Dict[str, str]) -> Optional[str]:
     model = environment.get("MARINER_UI_MODEL")
     if not isinstance(model, str) or not model:
@@ -460,57 +442,6 @@ def resolve_ui_model_identifier(environment: Dict[str, str]) -> Optional[str]:
     return None
 
 
-def _reject_json_constant(value: str) -> None:
-    raise ValueError(f"non-finite JSON constant {value!r}")
-
-
-def parse_gate_budgets(
-    environment: Dict[str, str], allowed_gates: Sequence[str]
-) -> Dict[str, Dict[str, int]]:
-    raw = environment.get(GATE_BUDGETS_ENV)
-    if raw is None:
-        return {}
-    text = str(raw).strip()
-    if not text:
-        raise ValueError(f"{GATE_BUDGETS_ENV} must be a non-empty JSON object")
-    try:
-        payload = json.loads(text, parse_constant=_reject_json_constant)
-    except ValueError as error:
-        raise ValueError(f"Invalid {GATE_BUDGETS_ENV}: {error}") from error
-    if not isinstance(payload, dict):
-        raise ValueError(f"{GATE_BUDGETS_ENV} must be a JSON object")
-    allowed_fields = {"cpu", "memory_mb", "priority"}
-    allowed = set(allowed_gates)
-    overrides: Dict[str, Dict[str, int]] = {}
-    for gate, values in payload.items():
-        if gate not in allowed:
-            raise ValueError(
-                f"{GATE_BUDGETS_ENV} references unknown gate {gate!r}"
-            )
-        if not isinstance(values, dict) or not values:
-            raise ValueError(
-                f"{GATE_BUDGETS_ENV}.{gate} must be a non-empty object"
-            )
-        unknown = sorted(set(values) - allowed_fields)
-        if unknown:
-            raise ValueError(
-                f"{GATE_BUDGETS_ENV}.{gate} has unknown fields: {unknown}"
-            )
-        entry: Dict[str, int] = {}
-        for field, value in values.items():
-            if not isinstance(value, int) or isinstance(value, bool):
-                raise ValueError(
-                    f"{GATE_BUDGETS_ENV}.{gate}.{field} must be an integer"
-                )
-            if field in ("cpu", "memory_mb") and value < 1:
-                raise ValueError(
-                    f"{GATE_BUDGETS_ENV}.{gate}.{field} must be positive"
-                )
-            entry[field] = value
-        overrides[gate] = entry
-    return overrides
-
-
 def effective_policy(
     policy: Policy, options: RunOptions, environment: Dict[str, str]
 ) -> Tuple[Policy, PlanContext]:
@@ -539,52 +470,6 @@ def effective_policy(
         ):
             ui_model_identifier = resolve_ui_model_identifier(environment)
 
-    defaults = {
-        "cpu_capacity": policy.cpu_capacity,
-        "memory_capacity_mb": policy.memory_capacity_mb,
-        "ui_cpu_per_lane": UI_CPU_PER_LANE,
-        "ui_memory_mb_per_lane": UI_MEMORY_MB_PER_LANE,
-    }
-    overrides: Dict[str, int] = {}
-    cpu_value = parse_positive_int_env(environment, CPU_CAPACITY_ENV)
-    if cpu_value is not None:
-        overrides[CPU_CAPACITY_ENV] = cpu_value
-    memory_value = parse_positive_int_env(environment, MEMORY_CAPACITY_ENV)
-    if memory_value is not None:
-        overrides[MEMORY_CAPACITY_ENV] = memory_value
-    ui_cpu_value = parse_positive_int_env(environment, UI_CPU_PER_LANE_ENV)
-    if ui_cpu_value is not None:
-        overrides[UI_CPU_PER_LANE_ENV] = ui_cpu_value
-    ui_memory_value = parse_positive_int_env(environment, UI_MEMORY_MB_PER_LANE_ENV)
-    if ui_memory_value is not None:
-        overrides[UI_MEMORY_MB_PER_LANE_ENV] = ui_memory_value
-    gate_budgets = parse_gate_budgets(environment, list(base_specs))
-    effective_values = {
-        "cpu_capacity": cpu_value if cpu_value is not None else policy.cpu_capacity,
-        "memory_capacity_mb": (
-            memory_value if memory_value is not None else policy.memory_capacity_mb
-        ),
-        "ui_cpu_per_lane": (
-            ui_cpu_value if ui_cpu_value is not None else UI_CPU_PER_LANE
-        ),
-        "ui_memory_mb_per_lane": (
-            ui_memory_value
-            if ui_memory_value is not None
-            else UI_MEMORY_MB_PER_LANE
-        ),
-    }
-    calibration = {
-        "defaults": defaults,
-        "effective": effective_values,
-        "overrides": overrides,
-        "gate_budgets": gate_budgets,
-        "note": (
-            "Conservative defaults remain unchanged until measured calibration; "
-            "environment knobs override capacity, UI per-lane budgets and optional "
-            "per-gate cpu/memory_mb/priority budgets for benchmark runs."
-        ),
-    }
-
     lock_by_plan = {plan: lock for plan, _p, _c, lock in SHARED_PLAN_PAIRS}
     dependency_by_consumer = {
         consumer: producer for _plan, producer, consumer in active_pairs
@@ -595,8 +480,8 @@ def effective_policy(
         if spec.name == "ui-test" and ui_lanes is not None:
             updated = replace(
                 updated,
-                cpu=effective_values["ui_cpu_per_lane"] * ui_lanes,
-                memory_mb=effective_values["ui_memory_mb_per_lane"] * ui_lanes,
+                cpu=UI_CPU_PER_LANE * ui_lanes,
+                memory_mb=UI_MEMORY_MB_PER_LANE * ui_lanes,
             )
         if (
             spec.name == "ios-build"
@@ -623,16 +508,13 @@ def effective_policy(
                 updated = replace(
                     updated, locks=tuple(dict.fromkeys(updated.locks + (lock,)))
                 )
-        if spec.name in gate_budgets:
-            updated = replace(updated, **gate_budgets[spec.name])
         specs.append(updated)
     effective = Policy(
-        cpu_capacity=effective_values["cpu_capacity"],
-        memory_capacity_mb=effective_values["memory_capacity_mb"],
+        cpu_capacity=policy.cpu_capacity,
+        memory_capacity_mb=policy.memory_capacity_mb,
         specs=tuple(specs),
         max_jobs=policy.max_jobs,
         hardware=policy.hardware,
-        calibration=calibration,
     )
     return effective, PlanContext(
         enabled_plans=enabled_plans,
@@ -1303,7 +1185,6 @@ def build_manifest_payload(
     run_started_mono: float,
     run_started_at: str,
     cache: Dict[str, object],
-    environment: Dict[str, str],
     status: str,
     exit_code: Optional[int],
     interrupted_signal: Optional[int],
@@ -1390,38 +1271,24 @@ def build_manifest_payload(
         2 if (final and manifest_write_failed) else exit_code
     )
     notes_full = list(notes) + [
-        "wall_clock_seconds is monotonic elapsed time for the whole scheduler run; "
-        "sum_gate_seconds is the sum of measured monotonic gate durations "
-        "(overlapping gates make the sum exceed wall time).",
-        "Resource caps are host-derived with conservative per-gate estimates; "
-        "ui-test budget scales with MARINER_UI_LANES lanes. Per-gate wait4 rusage "
-        "is recorded so weights can be calibrated from measured runs. Calibration "
-        "knobs are recorded under resource_policy.calibration and default values "
-        "are not auto-tuned before measurement.",
-        "project-drift is isolated in a temporary mirror and no longer holds an "
-        "exclusive scheduler lock; build gates may overlap it.",
-        "kit-test and coverage use separate SwiftPM scratch roots under "
-        ".build/swiftpm/ but retain the kit_swiftpm lock until runtime qualification.",
-        "macos-test (hosted Mac GUI) conflicts with simulator gates ios-test and "
-        "ui-test pending benchmarks; per-pair build locks serialize build/test pairs.",
-        "Opt-in benchmark sharing sets MARINER_SHARED_BUILD_PLAN only for selected "
-        "complete build/test pairs and always orders the producer before the consumer; "
-        "consumer tests still run after producer failures. MARINER_VERIFY_RUN_ID is "
-        "fresh for every scheduler invocation and shared by all gates in the run.",
-        "UI cleanup lease confirmation at .build/verify-logs/ui-leases/<run_id>.json "
-        "is required to pass, and a missing/invalid lease after cancellation is "
-        "reported as unconfirmed cleanup. It is read only as verification evidence; "
-        "the scheduler never signals or deletes simulator/process resources based on "
-        "disk receipts or lease files.",
-        "Gate process groups receive SIGTERM with bounded grace (default 40s, UI "
-        "targets 35s) then SIGKILL; nested UI sessions clean their own owned groups. "
-        "SIGKILL cannot be caught: a scheduler or gate killed with SIGKILL cannot run "
-        "cleanup traps and its external resources may need operator cleanup. Leftover "
-        "process groups are failed closed and never reported cleaned without confirmation.",
+        "wall_clock_seconds and sum_gate_seconds are monotonic; overlapping gates "
+        "make the sum exceed wall time; cold/warm is inferred from pre-run cache "
+        "paths.",
+        "Fixed conservative policy: CPU capacity is min(logical CPUs, 8) vCPU "
+        "shares and memory is 75% RAM; UI scales with MARINER_UI_LANES, "
+        "project-drift is isolated, and pair locks, Kit lock and Mac GUI/simulator "
+        "conflicts serialize unsafe overlap.",
+        "Fresh MARINER_VERIFY_RUN_ID is always set; benchmark pairing sets "
+        "MARINER_SHARED_BUILD_PLAN only for complete producer/consumer pairs and "
+        "consumers run after producer failures; leases are read-only evidence and "
+        "the scheduler never signals or deletes resources from disk receipts.",
+        "Bounded SIGTERM grace (default 40s, UI targets 35s) then SIGKILL: "
+        "SIGKILL cannot be caught, nested sessions clean their own groups, and "
+        "unconfirmed cleanup or leftover process groups fail closed and are never "
+        "reported cleaned without confirmation.",
         "A crash-safe flock at .build/verify-scheduler.lock is acquired before any "
-        "log or manifest mutation and inherited by gate children so a crashed "
-        "scheduler cannot overlap an orphan gate; the kernel releases it when all "
-        "holders exit.",
+        "log or manifest mutation and inherited by gate children until all holders "
+        "exit.",
     ]
     return {
         "schema": SCHEMA,
@@ -1464,39 +1331,6 @@ def build_manifest_payload(
         "resource_policy": {
             "cpu_unit": "vCPU share",
             "memory_unit": "MiB",
-            "ui_lanes": plan.ui_lanes,
-            "ui_model_identifier": plan.ui_model_identifier,
-            "ui_cpu_per_lane": policy.calibration.get("effective", {}).get(
-                "ui_cpu_per_lane", UI_CPU_PER_LANE
-            )
-            if isinstance(policy.calibration.get("effective"), dict)
-            else UI_CPU_PER_LANE,
-            "ui_memory_mb_per_lane": policy.calibration.get("effective", {}).get(
-                "ui_memory_mb_per_lane", UI_MEMORY_MB_PER_LANE
-            )
-            if isinstance(policy.calibration.get("effective"), dict)
-            else UI_MEMORY_MB_PER_LANE,
-            "calibration": policy.calibration,
-            "gates": {
-                spec.name: {
-                    "priority": spec.priority,
-                    "cpu": spec.cpu,
-                    "memory_mb": spec.memory_mb,
-                    "locks": list(spec.locks),
-                    "depends_on": list(spec.depends_on),
-                    "conflicts_with": list(spec.conflicts_with),
-                    "cache_paths": [
-                        str(path)
-                        for path in resolved_build_paths(
-                            spec,
-                            options.root.resolve(),
-                            environment,
-                            plan,
-                        )
-                    ],
-                }
-                for spec in policy.specs
-            },
         },
         "hardware": policy.hardware,
         "timing": {
@@ -1876,7 +1710,6 @@ def _execute_run(
             run_started_mono=started_mono,
             run_started_at=started_at,
             cache=cache,
-            environment=environment,
             status=status,
             exit_code=exit_code,
             interrupted_signal=interrupted_signal,
