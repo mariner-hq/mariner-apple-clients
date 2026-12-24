@@ -1,6 +1,7 @@
 """Cheap deterministic regression tests for the UI verification harness."""
 
 import contextlib
+import copy
 import io
 import json
 import os
@@ -20,6 +21,9 @@ VERIFY = ROOT / "scripts/verify"
 sys.path.insert(0, str(VERIFY))
 
 import ui_fixture
+import ui_evidence
+import ui_partition
+import ui_scheduler
 
 
 JOURNEYS = ui_fixture.journey_test_names()
@@ -43,6 +47,12 @@ def clean_environment(**values):
         "MARINER_UI_REQUIRE_ALL",
         "MARINER_UI_JOURNEY_TIMEOUT",
         "MARINER_UI_DERIVED_DATA",
+        "MARINER_UI_LANES",
+        "MARINER_UI_PARTITION",
+        "MARINER_UI_PARTITION_REPORT",
+        "MARINER_UI_PARTITIONS_FILE",
+        "MARINER_UI_TIMINGS_FILE",
+        "MARINER_UI_EVIDENCE_ROOT",
     ):
         env.pop(key, None)
     env.update(values)
@@ -471,9 +481,17 @@ class TimeoutCleanupTests(unittest.TestCase):
                 f"{label} timed out after {kwargs['timeout']:g}s",
             )
 
+        temp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, temp, ignore_errors=True)
         with patch.dict(
             os.environ,
-            {"MARINER_UI_TESTS": ",".join(selected)},
+            {
+                "MARINER_UI_TESTS": ",".join(selected),
+                "MARINER_UI_LANES": "1",
+                "MARINER_UI_EVIDENCE_ROOT": os.path.join(temp, "evidence"),
+                "MARINER_UI_TIMINGS_FILE": os.path.join(temp, "timings.json"),
+                "MARINER_UI_DERIVED_DATA": os.path.join(temp, "DerivedDataUI"),
+            },
             clear=True,
         ), patch.object(ui_fixture, "Fixture", FakeFixture), patch.object(
             ui_fixture, "simctl", side_effect=fake_simctl
@@ -1192,6 +1210,1427 @@ class FullRunGuardTests(unittest.TestCase):
         self.assertIn("bash scripts/verify.sh --all", workflow)
         self.assertNotIn("MARINER_UI_ONLY_TEST", workflow)
         self.assertNotIn("MARINER_UI_TESTS", workflow)
+
+
+class SchedulerTests(unittest.TestCase):
+    def test_lane_width_parsing_and_serial_fallback(self):
+        self.assertEqual(
+            ui_scheduler.parse_lane_width({}, 25),
+            ui_scheduler.DEFAULT_LOCAL_WIDTH,
+        )
+        self.assertEqual(ui_scheduler.parse_lane_width({"MARINER_UI_LANES": "1"}, 25), 1)
+        self.assertEqual(ui_scheduler.parse_lane_width({"MARINER_UI_LANES": " 4 "}, 25), 4)
+        self.assertEqual(ui_scheduler.parse_lane_width({}, 1), 1)
+        self.assertEqual(ui_scheduler.parse_lane_width({"MARINER_UI_LANES": "4"}, 2), 2)
+        for raw in ("", " ", "0", "-1", "1.5", "two", "+2"):
+            with self.subTest(raw=raw), self.assertRaises(RuntimeError):
+                ui_scheduler.parse_lane_width({"MARINER_UI_LANES": raw}, 25)
+
+    def test_history_timings_are_robust_and_merge_bounded_samples(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "timings.json"
+            known = ["testA", "testB", "testC"]
+            timings, info = ui_scheduler.load_timings(
+                {"MARINER_UI_TIMINGS_FILE": str(path)}, known
+            )
+            self.assertEqual(timings, {j: ui_scheduler.DEFAULT_JOURNEY_SECONDS for j in known})
+            self.assertIn("not found", info["notes"][0])
+
+            path.write_text("{not json", encoding="utf-8")
+            timings, info = ui_scheduler.load_timings(
+                {"MARINER_UI_TIMINGS_FILE": str(path)}, known
+            )
+            self.assertEqual(timings["testA"], ui_scheduler.DEFAULT_JOURNEY_SECONDS)
+            self.assertIn("invalid JSON", info["notes"][0])
+
+            path.write_text(json.dumps({"schema": 2, "journeys": {}}), encoding="utf-8")
+            timings, info = ui_scheduler.load_timings(
+                {"MARINER_UI_TIMINGS_FILE": str(path)}, known
+            )
+            self.assertEqual(timings["testA"], ui_scheduler.DEFAULT_JOURNEY_SECONDS)
+            self.assertIn("schema mismatch", info["notes"][0])
+
+            path.write_text(json.dumps({
+                "schema": 1,
+                "journeys": {
+                    "testA": {"samples_seconds": [40, 60, 50], "seconds": 50},
+                    "testB": {"seconds": True},
+                    "testC": -5,
+                    "testUnknown": 12,
+                },
+            }), encoding="utf-8")
+            timings, info = ui_scheduler.load_timings(
+                {"MARINER_UI_TIMINGS_FILE": str(path)}, known
+            )
+            self.assertEqual(timings["testA"], 50.0)
+            self.assertEqual(timings["testB"], ui_scheduler.DEFAULT_JOURNEY_SECONDS)
+            self.assertEqual(timings["testC"], ui_scheduler.DEFAULT_JOURNEY_SECONDS)
+            self.assertEqual(info["loaded"], 1)
+            self.assertTrue(any("testB" in note for note in info["notes"]))
+            self.assertTrue(any("unknown" in note for note in info["notes"]))
+
+            disabled, info = ui_scheduler.load_timings(
+                {"MARINER_UI_TIMINGS_FILE": "off"}, known
+            )
+            self.assertTrue(info["disabled"])
+            self.assertEqual(disabled["testA"], ui_scheduler.DEFAULT_JOURNEY_SECONDS)
+
+            for index in range(7):
+                ui_scheduler.write_history(path, {"testA": 10.0 + index, "testB": 20.0})
+            payload = json.loads(path.read_text(encoding="utf-8"))
+            samples = payload["journeys"]["testA"]["samples_seconds"]
+            self.assertEqual(len(samples), ui_scheduler.MAX_HISTORY_SAMPLES)
+            self.assertEqual(samples, [12.0, 13.0, 14.0, 15.0, 16.0])
+            self.assertEqual(payload["journeys"]["testA"]["seconds"], 14.0)
+            self.assertIn("testUnknown", payload["journeys"])
+            ui_scheduler.write_history(
+                path, {"testC": 30.0}, known_journeys=known
+            )
+            payload = json.loads(path.read_text(encoding="utf-8"))
+            self.assertNotIn("testUnknown", payload["journeys"])
+            self.assertEqual(payload["journeys"]["testC"]["seconds"], 30.0)
+            self.assertEqual(payload["journeys"]["testA"]["seconds"], 14.0)
+            self.assertEqual(
+                [entry.name for entry in Path(temp).iterdir() if entry.name.endswith(".tmp")],
+                [],
+            )
+
+    def test_deterministic_lpt_plan_balances_widths_one_to_four(self):
+        journeys = [f"testJ{index:02d}" for index in range(25)]
+        timings = {
+            journey: float(10 + (index * 17) % 55)
+            for index, journey in enumerate(journeys)
+        }
+        explicit = ui_scheduler.plan_lanes(
+            journeys, 1, timings
+        )
+        self.assertEqual(explicit["width"], 1)
+        self.assertEqual(explicit["lanes"][0]["journeys"], journeys)
+        self.assertEqual(explicit["estimated_critical_path_seconds"], round(sum(timings.values()), 3))
+
+        previous = explicit["estimated_critical_path_seconds"]
+        for width in (2, 3, 4):
+            plan = ui_scheduler.plan_lanes(journeys, width, timings)
+            again = ui_scheduler.plan_lanes(journeys, width, timings)
+            self.assertEqual(plan, again)
+            self.assertEqual(plan["width"], width)
+            self.assertEqual(len(plan["lanes"]), width)
+            flattened = [j for lane in plan["lanes"] for j in lane["journeys"]]
+            self.assertEqual(sorted(flattened), sorted(journeys))
+            self.assertEqual(len(set(flattened)), len(journeys))
+            self.assertLessEqual(plan["estimated_critical_path_seconds"], previous)
+            self.assertGreaterEqual(plan["estimated_critical_path_seconds"], max(timings.values()))
+            loads = [lane["estimated_seconds"] for lane in plan["lanes"]]
+            self.assertLessEqual(max(loads) - min(loads), max(timings.values()))
+            previous = plan["estimated_critical_path_seconds"]
+
+        clamped = ui_scheduler.plan_lanes(["testA"], 4, {"testA": 900})
+        self.assertEqual(clamped["width"], 1)
+        self.assertEqual(clamped["lanes"][0]["journeys"], ["testA"])
+
+
+class PartitionContractTests(unittest.TestCase):
+    def make_manifest(self, temp, partitions=None):
+        journey_list = list(JOURNEYS)
+        if partitions is None:
+            partitions = [
+                {"id": "ui-01", "journeys": journey_list[:13]},
+                {"id": "ui-02", "journeys": journey_list[13:]},
+            ]
+        path = Path(temp) / "ui_partitions.json"
+        path.write_text(
+            json.dumps({"schema": 1, "partitions": partitions}),
+            encoding="utf-8",
+        )
+        return path
+
+    def environment(self, manifest, partition="ui-01", report=None, **extra):
+        temp_dir = Path(manifest).parent
+        env = {
+            "GITHUB_ACTIONS": "true",
+            "MARINER_UI_PARTITION": partition,
+            "MARINER_UI_PARTITION_REPORT": str(report or (temp_dir / "report.json")),
+            "MARINER_UI_PARTITIONS_FILE": str(manifest),
+        }
+        env.update(extra)
+        return env
+
+    def test_partition_manifest_requires_disjoint_complete_nonempty_union(self):
+        with tempfile.TemporaryDirectory() as temp:
+            manifest_path = self.make_manifest(temp)
+            config = ui_partition.parse_partition_config(
+                self.environment(manifest_path),
+                sorted(ui_fixture.JOURNEY_ACCOUNTS),
+            )
+            self.assertEqual(config["id"], "ui-01")
+            self.assertEqual(config["journeys"], list(JOURNEYS[:13]))
+            self.assertIsNone(ui_partition.parse_partition_config({}, sorted(JOURNEYS)))
+
+            invalid_payloads = [
+                {"schema": 2, "partitions": [{"id": "ui-01", "journeys": list(JOURNEYS)}]},
+                {"schema": 1, "partitions": []},
+                {"schema": 1, "partitions": [{"id": "ui-01", "journeys": []}]},
+                {"schema": 1, "partitions": [
+                    {"id": "ui-01", "journeys": list(JOURNEYS)},
+                    {"id": "ui-02", "journeys": list(JOURNEYS)},
+                ]},
+                {"schema": 1, "partitions": [
+                    {"id": "ui-01", "journeys": list(JOURNEYS)[:-1]},
+                ]},
+                {"schema": 1, "partitions": [
+                    {"id": "ui-01", "journeys": [*JOURNEYS[:-1], "testMissing"]},
+                ]},
+                {"schema": 1, "partitions": [
+                    {"id": "ui-01", "journeys": list(JOURNEYS[:2])},
+                    {"id": "ui-01", "journeys": list(JOURNEYS[2:])},
+                ]},
+            ]
+            for payload in invalid_payloads:
+                path = Path(temp) / "bad.json"
+                path.write_text(json.dumps(payload), encoding="utf-8")
+                env = self.environment(manifest_path)
+                env["MARINER_UI_PARTITIONS_FILE"] = str(path)
+                with self.subTest(payload=payload), self.assertRaises(RuntimeError):
+                    ui_partition.parse_partition_config(
+                        env, sorted(ui_fixture.JOURNEY_ACCOUNTS)
+                    )
+
+    def test_partition_config_rejects_local_ci_selectors_and_partial_all(self):
+        with tempfile.TemporaryDirectory() as temp:
+            manifest_path = self.make_manifest(temp)
+            good = self.environment(manifest_path)
+            cases = [
+                {**good, "GITHUB_ACTIONS": ""},
+                {**good, "MARINER_UI_ONLY_TEST": JOURNEYS[0]},
+                {**good, "MARINER_UI_TESTS": f"{JOURNEYS[0]},{JOURNEYS[1]}"},
+                {**good, "MARINER_UI_REQUIRE_ALL": "1"},
+                {k: v for k, v in good.items() if k != "MARINER_UI_PARTITION_REPORT"},
+                {**good, "MARINER_UI_PARTITION": "ui-99"},
+                {**good, "MARINER_UI_PARTITION": ""},
+            ]
+            for env in cases:
+                with self.subTest(env=env), self.assertRaises(RuntimeError):
+                    ui_partition.parse_partition_config(
+                        env, sorted(ui_fixture.JOURNEY_ACCOUNTS)
+                    )
+            with self.assertRaises(RuntimeError):
+                ui_partition.parse_partition_config(
+                    {"MARINER_UI_PARTITION_REPORT": str(Path(temp) / "report.json")},
+                    sorted(ui_fixture.JOURNEY_ACCOUNTS),
+                )
+
+    def test_enumeration_union_and_atomic_report_contract(self):
+        with tempfile.TemporaryDirectory() as temp:
+            manifest_path = self.make_manifest(temp)
+            env = self.environment(manifest_path)
+            config = ui_partition.parse_partition_config(
+                env, sorted(ui_fixture.JOURNEY_ACCOUNTS)
+            )
+            self.assertTrue(
+                ui_partition.verify_partition_enumeration(
+                    config, set(JOURNEYS), JOURNEYS
+                )
+            )
+            with self.assertRaises(RuntimeError):
+                ui_partition.verify_partition_enumeration(
+                    config, set(JOURNEYS[:-1]), JOURNEYS
+                )
+            report_path = Path(config["report_path"])
+            report_path.write_text('{"stale": true}\n', encoding="utf-8")
+            self.assertTrue(ui_partition.remove_stale_report(report_path))
+            self.assertFalse(report_path.exists())
+            self.assertFalse(ui_partition.remove_stale_report(report_path))
+            selected = config["journeys"]
+            payload = ui_partition.write_partition_report(
+                report_path,
+                config,
+                selected,
+                list(selected),
+                list(selected),
+                sorted(JOURNEYS),
+                True,
+            )
+            self.assertEqual(
+                set(payload),
+                {
+                    "schema", "partition", "selected", "executed",
+                    "passed", "enumerated", "full_union_verified",
+                },
+            )
+            self.assertEqual(payload["schema"], 1)
+            self.assertEqual(payload["partition"], "ui-01")
+            self.assertEqual(payload["selected"], selected)
+            self.assertEqual(payload["executed"], selected)
+            self.assertEqual(payload["passed"], selected)
+            self.assertEqual(payload["enumerated"], sorted(JOURNEYS))
+            self.assertIs(payload["full_union_verified"], True)
+            self.assertEqual(json.loads(report_path.read_text(encoding="utf-8")), payload)
+            self.assertEqual(
+                [entry.name for entry in Path(temp).iterdir() if entry.name.endswith(".tmp")],
+                [],
+            )
+            with self.assertRaises(RuntimeError):
+                ui_partition.write_partition_report(
+                    report_path, config, selected, selected, selected[:-1],
+                    sorted(JOURNEYS), True,
+                )
+            with self.assertRaises(RuntimeError):
+                ui_partition.write_partition_report(
+                    report_path, config, selected, selected, selected,
+                    sorted(JOURNEYS), False,
+                )
+            self.assertEqual(json.loads(report_path.read_text(encoding="utf-8")), payload)
+
+
+class PermissionErrorCleanupTests(unittest.TestCase):
+    def start_group_with_child(self, temp):
+        pidfile = Path(temp) / "pids"
+        script = (
+            'echo $$ > "$PIDFILE"; '
+            'sleep 30 & echo $! >> "$PIDFILE"; '
+            'trap "" TERM; sleep 30'
+        )
+        process = subprocess.Popen(
+            ["bash", "-c", script],
+            env=dict(os.environ, PIDFILE=str(pidfile)),
+            start_new_session=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        deadline = time.monotonic() + 2.0
+        while time.monotonic() < deadline:
+            if pidfile.exists():
+                lines = [
+                    line for line in pidfile.read_text(encoding="utf-8").splitlines()
+                    if line.strip()
+                ]
+                if len(lines) >= 2:
+                    break
+            time.sleep(0.02)
+        pids = [
+            int(line)
+            for line in pidfile.read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
+        self.assertEqual(len(pids), 2)
+        self.addCleanup(
+            lambda: (
+                process.poll() is None and process.kill(),
+                process.wait(timeout=5),
+            )
+        )
+        return process, pids
+
+    def test_killpg_permission_error_proves_ownership_and_terminates_group(self):
+        with tempfile.TemporaryDirectory() as temp:
+            process, pids = self.start_group_with_child(temp)
+            with patch.object(
+                ui_fixture.os,
+                "killpg",
+                side_effect=PermissionError("denied"),
+            ):
+                started = time.monotonic()
+                ui_fixture.terminate_owned_process_group(process, grace=0.2)
+                elapsed = time.monotonic() - started
+            self.assertLess(elapsed, 3.0)
+            self.assertIsNotNone(process.poll())
+            for pid in pids:
+                self.assertTrue(wait_until_not_alive(pid), f"owned process {pid} survived")
+
+    def test_timeout_with_killpg_permission_error_fails_closed(self):
+        with tempfile.TemporaryDirectory() as temp:
+            pidfile = Path(temp) / "pids"
+            script = (
+                'echo $$ > "$PIDFILE"; '
+                'sleep 30 & echo $! >> "$PIDFILE"; '
+                'trap "" TERM; sleep 30'
+            )
+            stream = io.StringIO()
+            with patch.object(
+                ui_fixture.os,
+                "killpg",
+                side_effect=PermissionError("denied"),
+            ):
+                result = ui_fixture.run_bounded_command(
+                    ["bash", "-c", script],
+                    env=dict(os.environ, PIDFILE=str(pidfile)),
+                    label="permission journey",
+                    timeout=0.3,
+                    progress_interval=0.1,
+                    terminate_grace=0.2,
+                    output_stream=stream,
+                )
+            self.assertTrue(result.timed_out)
+            self.assertIn("timed out after", result.problem)
+            pids = [
+                int(line)
+                for line in pidfile.read_text(encoding="utf-8").splitlines()
+                if line.strip()
+            ]
+            self.assertEqual(len(pids), 2)
+            for pid in pids:
+                self.assertTrue(wait_until_not_alive(pid), f"owned process {pid} survived")
+
+    def test_unconfirmed_cleanup_fails_visibly(self):
+        process = subprocess.Popen(
+            ["sleep", "30"],
+            start_new_session=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        self.addCleanup(
+            lambda: (
+                process.poll() is None and process.kill(),
+                process.wait(timeout=5),
+            )
+        )
+        with patch.object(
+            ui_fixture.os,
+            "killpg",
+            side_effect=PermissionError("denied"),
+        ), patch.object(
+            ui_fixture,
+            "_ps_owned_group_members",
+            side_effect=RuntimeError("ps unavailable"),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "ps unavailable|Unable"):
+                ui_fixture.terminate_owned_process_group(process, grace=0.1)
+        self.assertTrue(
+            wait_until_not_alive(process.pid),
+            "owned process fallback termination was not attempted",
+        )
+
+    def test_cancel_event_bounds_command_and_keeps_unrelated_process(self):
+        with tempfile.TemporaryDirectory() as temp:
+            pidfile = Path(temp) / "pids"
+            script = (
+                'echo $$ > "$PIDFILE"; '
+                'sleep 30 & echo $! >> "$PIDFILE"; '
+                "sleep 30"
+            )
+            cancel = threading.Event()
+            unrelated = subprocess.Popen(["sleep", "30"], start_new_session=True)
+            self.addCleanup(
+                lambda: (
+                    unrelated.poll() is None and unrelated.kill(),
+                    unrelated.wait(timeout=5),
+                )
+            )
+
+            def trigger():
+                time.sleep(0.15)
+                cancel.set()
+
+            thread = threading.Thread(target=trigger, daemon=True)
+            thread.start()
+            stream = io.StringIO()
+            result = ui_fixture.run_bounded_command(
+                ["bash", "-c", script],
+                env=dict(os.environ, PIDFILE=str(pidfile)),
+                label="cancel journey",
+                timeout=30,
+                progress_interval=5,
+                terminate_grace=0.2,
+                output_stream=stream,
+                cancel_event=cancel,
+            )
+            thread.join(timeout=2)
+            self.assertTrue(result.cancelled)
+            self.assertFalse(result.timed_out)
+            self.assertIn("was cancelled", result.problem)
+            self.assertIn("ERROR: cancel journey was cancelled", stream.getvalue())
+            pids = [
+                int(line)
+                for line in pidfile.read_text(encoding="utf-8").splitlines()
+                if line.strip()
+            ]
+            for pid in pids:
+                self.assertTrue(wait_until_not_alive(pid))
+            self.assertIsNone(unrelated.poll())
+
+
+def make_synthetic_evidence(journeys=None, *, width=1, partition_id=None,
+                            root=None, complete=None):
+    all_journeys = list(JOURNEYS)
+    selected = list(journeys) if journeys is not None else all_journeys
+    manifest = ui_fixture.current_manifest(all_journeys)
+    timing_model = {journey: 90.0 for journey in all_journeys}
+    plan = ui_scheduler.plan_lanes(selected, width, timing_model)
+    if partition_id is not None:
+        selection = {
+            "full": True,
+            "requested_journeys": all_journeys,
+            "selected_journeys": selected,
+        }
+        partition = {"id": partition_id, "full_union_verified": True}
+        complete_value = False if complete is None else complete
+    else:
+        is_full = selected == all_journeys
+        selection = {
+            "full": is_full,
+            "requested_journeys": list(selected),
+            "selected_journeys": list(selected),
+        }
+        partition = None
+        complete_value = True if complete is None else complete
+    records = []
+    for lane in plan["lanes"]:
+        for order, journey in enumerate(lane["journeys"]):
+            output_text = passed_output(journey)
+            data = output_text.encode("utf-8")
+            if root is not None:
+                log_path = Path(root) / "logs" / f"lane-{lane['lane']}-{journey}.log"
+                log_path.parent.mkdir(parents=True, exist_ok=True)
+                log_path.write_bytes(data)
+                bundle_path = (
+                    Path(root)
+                    / "bundles"
+                    / f"lane-{lane['lane']}-{journey}.xcresult"
+                )
+                bundle_path.mkdir(parents=True, exist_ok=True)
+                (bundle_path / "Info.plist").write_text("bundle", encoding="utf-8")
+                log_display = str(log_path)
+                bundle_display = str(bundle_path)
+            else:
+                log_display = f"logs/lane-{lane['lane']}-{journey}.log"
+                bundle_display = (
+                    f"bundles/lane-{lane['lane']}-{journey}.xcresult"
+                )
+            records.append({
+                "journey": journey,
+                "test_identifier": f"MarinerUITests/SessionUITests/{journey}",
+                "lane": lane["lane"],
+                "order": order,
+                "partition": partition_id,
+                "status": "passed",
+                "returncode": 0,
+                "timed_out": False,
+                "cancelled": False,
+                "elapsed_seconds": 1.5,
+                "xctest_seconds": 1.234,
+                "problem": None,
+                "expected_accounts": sorted(ui_fixture.JOURNEY_ACCOUNTS[journey]),
+                "result_bundle": {"path": bundle_display, "present": True},
+                "output": {
+                    "path": log_display,
+                    "sha256": ui_evidence.sha256_bytes(data),
+                    "bytes": len(data),
+                },
+            })
+    fixture_lanes = []
+    for lane in plan["lanes"]:
+        fixture_lanes.append({
+            "lane": lane["lane"],
+            "journeys": list(lane["journeys"]),
+            "expected_accounts": sorted({
+                username
+                for journey in lane["journeys"]
+                for username in ui_fixture.JOURNEY_ACCOUNTS[journey]
+            }),
+            "verified": True,
+            "error": None,
+            "events": {},
+        })
+    return {
+        "schema": ui_evidence.EVIDENCE_SCHEMA,
+        "kind": ui_evidence.EVIDENCE_KIND,
+        "run_id": f"run-{partition_id or 'local'}",
+        "generated_at": "2026-12-24T00:00:00Z",
+        "manifest": manifest,
+        "manifest_digest": ui_evidence.manifest_digest(manifest),
+        "selection": selection,
+        "partition": partition,
+        "complete": complete_value,
+        "timing_model_seconds": timing_model,
+        "plan": {
+            "requested_width": plan["requested_width"],
+            "width": plan["width"],
+            "lanes": plan["lanes"],
+            "estimated_total_seconds": plan["estimated_total_seconds"],
+            "estimated_critical_path_seconds": plan[
+                "estimated_critical_path_seconds"
+            ],
+            "timings_seconds": plan["timings_seconds"],
+        },
+        "expected_journeys": sorted(selected),
+        "status": "passed",
+        "failures": [],
+        "journeys": records,
+        "fixture": {"lanes": fixture_lanes, "verified": True},
+        "timing": {
+            "build_seconds": 0.0,
+            "enumeration_seconds": 0.0,
+            "resets_seconds": 0.0,
+            "invocations_seconds": 0.0,
+            "xctest_seconds": 0.0,
+            "total_seconds": 0.0,
+            "critical_path_seconds": 0.0,
+        },
+    }
+
+
+class EvidenceValidationTests(unittest.TestCase):
+    def setUp(self):
+        self.manifest = ui_fixture.current_manifest(list(JOURNEYS))
+
+    def test_complete_evidence_requires_exact_once_and_unique_artifacts(self):
+        evidence = make_synthetic_evidence(width=2)
+        ui_evidence.validate_run_evidence(
+            evidence,
+            self.manifest,
+            require_passed=True,
+            require_complete=True,
+        )
+
+        missing = copy.deepcopy(evidence)
+        missing["journeys"].pop()
+        with self.assertRaisesRegex(ui_evidence.EvidenceError, "exactly match"):
+            ui_evidence.validate_run_evidence(
+                missing, self.manifest, require_passed=True, require_complete=True
+            )
+
+        duplicate = copy.deepcopy(evidence)
+        duplicate["journeys"].append(copy.deepcopy(duplicate["journeys"][0]))
+        with self.assertRaisesRegex(ui_evidence.EvidenceError, "duplicate evidence record"):
+            ui_evidence.validate_run_evidence(
+                duplicate, self.manifest, require_passed=True, require_complete=True
+            )
+
+        extra = copy.deepcopy(evidence)
+        extra_record = copy.deepcopy(extra["journeys"][0])
+        extra_record["journey"] = "testExtra"
+        extra["journeys"].append(extra_record)
+        with self.assertRaisesRegex(ui_evidence.EvidenceError, "unknown journey"):
+            ui_evidence.validate_run_evidence(
+                extra, self.manifest, require_passed=True, require_complete=True
+            )
+
+        duplicate_bundle = copy.deepcopy(evidence)
+        duplicate_bundle["journeys"][1]["result_bundle"]["path"] = (
+            duplicate_bundle["journeys"][0]["result_bundle"]["path"]
+        )
+        with self.assertRaisesRegex(ui_evidence.EvidenceError, "duplicate result bundle"):
+            ui_evidence.validate_run_evidence(
+                duplicate_bundle,
+                self.manifest,
+                require_passed=True,
+                require_complete=True,
+            )
+
+        duplicate_output = copy.deepcopy(evidence)
+        duplicate_output["journeys"][1]["output"]["path"] = (
+            duplicate_output["journeys"][0]["output"]["path"]
+        )
+        with self.assertRaisesRegex(ui_evidence.EvidenceError, "duplicate per-journey output"):
+            ui_evidence.validate_run_evidence(
+                duplicate_output,
+                self.manifest,
+                require_passed=True,
+                require_complete=True,
+            )
+
+        missing_bundle = copy.deepcopy(evidence)
+        missing_bundle["journeys"][0]["result_bundle"]["present"] = False
+        with self.assertRaisesRegex(ui_evidence.EvidenceError, "missing its result bundle"):
+            ui_evidence.validate_run_evidence(
+                missing_bundle,
+                self.manifest,
+                require_passed=True,
+                require_complete=True,
+            )
+
+        unverified = copy.deepcopy(evidence)
+        unverified["fixture"]["lanes"][0]["verified"] = False
+        unverified["fixture"]["lanes"][0]["error"] = "postcondition failed"
+        with self.assertRaisesRegex(ui_evidence.EvidenceError, "was not verified"):
+            ui_evidence.validate_run_evidence(
+                unverified, self.manifest, require_passed=True, require_complete=True
+            )
+
+        wrong_accounts = copy.deepcopy(evidence)
+        wrong_accounts["journeys"][0]["expected_accounts"] = ["wrong"]
+        with self.assertRaisesRegex(ui_evidence.EvidenceError, "expected_accounts mismatch"):
+            ui_evidence.validate_run_evidence(
+                wrong_accounts,
+                self.manifest,
+                require_passed=True,
+                require_complete=True,
+            )
+
+        wrong_manifest = copy.deepcopy(evidence)
+        wrong_manifest["manifest"]["session_ui_tests_sha256"] = "0" * 64
+        with self.assertRaisesRegex(ui_evidence.EvidenceError, "source manifest"):
+            ui_evidence.validate_run_evidence(
+                wrong_manifest,
+                self.manifest,
+                require_passed=True,
+                require_complete=True,
+            )
+
+        wrong_digest = copy.deepcopy(evidence)
+        wrong_digest["manifest_digest"] = "0" * 64
+        with self.assertRaisesRegex(ui_evidence.EvidenceError, "digest mismatch"):
+            ui_evidence.validate_run_evidence(
+                wrong_digest,
+                self.manifest,
+                require_passed=True,
+                require_complete=True,
+            )
+
+        failed = copy.deepcopy(evidence)
+        failed["status"] = "failed"
+        failed["failures"] = ["testViewerSession: xcodebuild exited with status 65"]
+        with self.assertRaisesRegex(ui_evidence.EvidenceError, "not passed"):
+            ui_evidence.validate_run_evidence(
+                failed, self.manifest, require_passed=True, require_complete=True
+            )
+
+        bad_plan = copy.deepcopy(evidence)
+        bad_plan["plan"]["lanes"][0]["journeys"] = list(
+            reversed(bad_plan["plan"]["lanes"][0]["journeys"])
+        )
+        with self.assertRaises(ui_evidence.EvidenceError):
+            ui_evidence.validate_run_evidence(
+                bad_plan, self.manifest, require_passed=True, require_complete=True
+            )
+
+        bad_selection = copy.deepcopy(evidence)
+        bad_selection["selection"]["selected_journeys"] = bad_selection[
+            "selection"
+        ]["selected_journeys"][:-1]
+        with self.assertRaises(ui_evidence.EvidenceError):
+            ui_evidence.validate_run_evidence(
+                bad_selection,
+                self.manifest,
+                require_passed=True,
+                require_complete=True,
+            )
+
+    def test_partition_evidence_is_incomplete_and_requires_full_union(self):
+        selected = list(JOURNEYS[:4])
+        evidence = make_synthetic_evidence(
+            selected, width=2, partition_id="ui-01"
+        )
+        ui_evidence.validate_run_evidence(
+            evidence,
+            self.manifest,
+            require_passed=True,
+            require_complete=False,
+        )
+        false_union = copy.deepcopy(evidence)
+        false_union["partition"]["full_union_verified"] = False
+        with self.assertRaisesRegex(ui_evidence.EvidenceError, "full_union_verified"):
+            ui_evidence.validate_run_evidence(
+                false_union,
+                self.manifest,
+                require_passed=True,
+                require_complete=False,
+            )
+        claimed_complete = copy.deepcopy(evidence)
+        claimed_complete["complete"] = True
+        with self.assertRaisesRegex(ui_evidence.EvidenceError, "incomplete"):
+            ui_evidence.validate_run_evidence(
+                claimed_complete,
+                self.manifest,
+                require_passed=True,
+                require_complete=False,
+            )
+        narrowed = copy.deepcopy(evidence)
+        narrowed["selection"]["full"] = False
+        with self.assertRaisesRegex(ui_evidence.EvidenceError, "complete journey set"):
+            ui_evidence.validate_run_evidence(
+                narrowed,
+                self.manifest,
+                require_passed=True,
+                require_complete=False,
+            )
+        wrong_complete = copy.deepcopy(evidence)
+        wrong_complete["complete"] = False
+        with self.assertRaisesRegex(ui_evidence.EvidenceError, "complete flag"):
+            ui_evidence.validate_run_evidence(
+                wrong_complete,
+                self.manifest,
+                require_passed=True,
+                require_complete=True,
+            )
+
+    def test_require_files_checks_logs_hashes_and_result_bundles(self):
+        with tempfile.TemporaryDirectory() as temp:
+            selected = list(JOURNEYS[:2])
+            evidence = make_synthetic_evidence(selected, width=1, root=temp)
+            ui_evidence.validate_run_evidence(
+                evidence,
+                self.manifest,
+                require_passed=True,
+                require_complete=True,
+                root=temp,
+                require_files=True,
+            )
+
+            bad_hash = copy.deepcopy(evidence)
+            bad_hash["journeys"][0]["output"]["sha256"] = "0" * 64
+            with self.assertRaisesRegex(ui_evidence.EvidenceError, "sha256 mismatch"):
+                ui_evidence.validate_run_evidence(
+                    bad_hash,
+                    self.manifest,
+                    require_passed=True,
+                    require_complete=True,
+                    root=temp,
+                    require_files=True,
+                )
+
+            tampered = copy.deepcopy(evidence)
+            log_path = Path(tampered["journeys"][0]["output"]["path"])
+            bad_text = passed_output("testOther")
+            log_path.write_text(bad_text, encoding="utf-8")
+            tampered["journeys"][0]["output"]["sha256"] = (
+                ui_evidence.sha256_text(bad_text)
+            )
+            tampered["journeys"][0]["output"]["bytes"] = len(bad_text.encode())
+            with self.assertRaisesRegex(ui_evidence.EvidenceError, "failed validation"):
+                ui_evidence.validate_run_evidence(
+                    tampered,
+                    self.manifest,
+                    require_passed=True,
+                    require_complete=True,
+                    root=temp,
+                    require_files=True,
+                )
+
+        with tempfile.TemporaryDirectory() as temp:
+            selected = list(JOURNEYS[:2])
+            evidence = make_synthetic_evidence(selected, width=1, root=temp)
+            shutil.rmtree(evidence["journeys"][0]["result_bundle"]["path"])
+            with self.assertRaisesRegex(ui_evidence.EvidenceError, "missing result bundle"):
+                ui_evidence.validate_run_evidence(
+                    evidence,
+                    self.manifest,
+                    require_passed=True,
+                    require_complete=True,
+                    root=temp,
+                    require_files=True,
+                )
+
+
+class FakeUiRuntime:
+    """Pure in-process stub of simulator, fixture, build and xcodebuild."""
+
+    def __init__(self, bounded_factory=None):
+        self.bounded_factory = bounded_factory or self.default_result
+        self.fixtures = []
+        self.simulators = []
+        self.build_calls = []
+        self.delete_calls = []
+        self.enumerate_calls = []
+        self.reset_calls = []
+        self.invocations = []
+        self.verify_error = None
+        self._patches = []
+        self.runtime = self
+
+    @staticmethod
+    def default_result(context):
+        return ui_fixture.CommandResult(
+            0, passed_output(context["journey"]), False, 1.5, None
+        )
+
+    def fake_simctl(self, *args):
+        if args[:2] == ("list", "runtimes"):
+            return json.dumps({
+                "runtimes": [{
+                    "name": "iOS 27.3",
+                    "version": "27.3",
+                    "identifier": "runtime-id",
+                    "isAvailable": True,
+                    "supportedDeviceTypes": [{
+                        "name": "iPhone 18 Pro",
+                        "productFamily": "iPhone",
+                        "identifier": "phone-id",
+                    }],
+                }]
+            })
+        if args[:1] == ("create",):
+            udid = f"OWNED-SIM-{len(self.simulators) + 1}"
+            self.simulators.append(udid)
+            return udid
+        raise AssertionError(f"unexpected simctl call: {args}")
+
+    def fake_run(self, command, **kwargs):
+        command = list(command)
+        if "build-for-testing" in command:
+            self.build_calls.append(command)
+        if command[:3] == ["xcrun", "simctl", "delete"]:
+            self.delete_calls.append(command)
+        return subprocess.CompletedProcess(command, 0)
+
+    def fake_enumerate(self, base_command, environment):
+        self.enumerate_calls.append((list(base_command), dict(environment)))
+        return set(JOURNEYS)
+
+    def fake_reset(self, udid, owned_udid):
+        self.reset_calls.append((udid, owned_udid))
+
+    def fake_bounded(self, command, **kwargs):
+        command = list(command)
+        journey = next(
+            argument.rsplit("/", 1)[1]
+            for argument in command
+            if argument.startswith("-only-testing:MarinerUITests/SessionUITests/")
+        )
+        bundle_path = Path(command[command.index("-resultBundlePath") + 1])
+        destination = command[command.index("-destination") + 1]
+        udid = destination.rsplit("id=", 1)[1]
+        context = {
+            "command": command,
+            "journey": journey,
+            "bundle_path": bundle_path,
+            "udid": udid,
+            "env": dict(kwargs["env"]),
+            "label": kwargs["label"],
+            "timeout": kwargs["timeout"],
+            "cancel_event": kwargs.get("cancel_event"),
+        }
+        self.invocations.append(context)
+        result = self.bounded_factory(context)
+        if not result.timed_out and not result.cancelled and result.returncode == 0:
+            bundle_path.mkdir(parents=True, exist_ok=True)
+            (bundle_path / "Info.plist").write_text("bundle", encoding="utf-8")
+        return result
+
+    def __enter__(self):
+        runtime = self
+
+        class FakeFixture:
+            def __init__(self, selected_journeys, assets=None):
+                self.selected = list(selected_journeys)
+                self.assets = assets
+                self.server_port = 44000 + len(runtime.fixtures)
+                self.accounts = ui_fixture.accounts()
+                self.viewer_control = ui_fixture.ViewerOnboardingControl()
+                self.verified = None
+                self.reset_calls = 0
+                self.closed = False
+                runtime.fixtures.append(self)
+
+            def reset_journey_controls(self):
+                self.reset_calls += 1
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                self.closed = True
+                return False
+
+            def serve_forever(self):
+                return None
+
+            def shutdown(self):
+                return None
+
+            def verify(self, journeys):
+                self.verified = list(journeys)
+                if runtime.verify_error is not None:
+                    raise RuntimeError(runtime.verify_error)
+
+        self._patches = [
+            patch.object(ui_fixture, "Fixture", FakeFixture),
+            patch.object(ui_fixture, "simctl", side_effect=self.fake_simctl),
+            patch.object(
+                ui_fixture, "enumerate_journeys", side_effect=self.fake_enumerate
+            ),
+            patch.object(ui_fixture.subprocess, "run", side_effect=self.fake_run),
+            patch.object(
+                ui_fixture, "run_bounded_command", side_effect=self.fake_bounded
+            ),
+            patch.object(
+                ui_fixture,
+                "reset_disposable_app_state",
+                side_effect=self.fake_reset,
+            ),
+            patch.object(ui_fixture, "playback_assets", return_value={}),
+        ]
+        for item in self._patches:
+            item.start()
+        return self
+
+    def __exit__(self, *args):
+        for item in reversed(self._patches):
+            item.stop()
+        return False
+
+
+def temp_ui_environment(temp, **extra):
+    env = {
+        "MARINER_UI_EVIDENCE_ROOT": os.path.join(temp, "evidence"),
+        "MARINER_UI_TIMINGS_FILE": os.path.join(temp, "timings.json"),
+        "MARINER_UI_DERIVED_DATA": os.path.join(temp, "DerivedDataUI"),
+    }
+    env.update(extra)
+    return env
+
+
+def find_evidence_files(root):
+    return sorted(Path(root).glob("**/evidence.json"))
+
+
+class LaneIsolationTests(unittest.TestCase):
+    def test_multi_lane_run_isolates_state_owns_processes_and_writes_evidence(self):
+        selected = [
+            "testViewerSession",
+            "testDownloadsManagerMetadataAndActions",
+            "testErrorRecovery",
+            "testSignInRotationPreservesInputAndKeyboard",
+        ]
+        with tempfile.TemporaryDirectory() as temp:
+            env = temp_ui_environment(
+                temp,
+                MARINER_UI_LANES="2",
+                MARINER_UI_TESTS=",".join(selected),
+            )
+            stream = io.StringIO()
+            runtime = FakeUiRuntime()
+            with patch.dict(os.environ, env, clear=True), runtime, contextlib.redirect_stdout(stream):
+                ui_fixture.run()
+
+            self.assertEqual(len(runtime.build_calls), 1)
+            self.assertEqual(len(runtime.enumerate_calls), 1)
+            self.assertEqual(len(runtime.simulators), 2)
+            self.assertEqual(len(runtime.fixtures), 2)
+            self.assertEqual(runtime.simulators, ["OWNED-SIM-1", "OWNED-SIM-2"])
+
+            self.assertEqual(len(runtime.invocations), len(selected))
+            self.assertEqual(
+                sorted(item["journey"] for item in runtime.invocations),
+                sorted(selected),
+            )
+            bundles = set()
+            fixture_ports = set()
+            control_ports = set()
+            for lane_index, fixture in enumerate(runtime.fixtures):
+                self.assertTrue(fixture.closed)
+                self.assertEqual(fixture.verified, fixture.selected)
+                self.assertEqual(fixture.reset_calls, len(fixture.selected))
+                fixture_ports.add(fixture.server_port)
+                self.assertTrue(fixture.selected)
+            fixture_by_port = {
+                fixture.server_port: fixture for fixture in runtime.fixtures
+            }
+            self.assertEqual(
+                sorted(j for fixture in runtime.fixtures for j in fixture.selected),
+                sorted(selected),
+            )
+            self.assertIsNot(
+                runtime.fixtures[0].accounts,
+                runtime.fixtures[1].accounts,
+            )
+            self.assertNotEqual(
+                runtime.fixtures[0].accounts["viewer"].token,
+                runtime.fixtures[1].accounts["viewer"].token,
+            )
+            for invocation in runtime.invocations:
+                journey = invocation["journey"]
+                self.assertEqual(invocation["label"], f"UI journey {journey}")
+                self.assertEqual(
+                    invocation["command"].count(
+                        f"-only-testing:MarinerUITests/SessionUITests/{journey}"
+                    ),
+                    1,
+                )
+                self.assertEqual(
+                    sum(
+                        1
+                        for argument in invocation["command"]
+                        if argument.startswith("-only-testing:")
+                    ),
+                    1,
+                )
+                destination = invocation["command"][
+                    invocation["command"].index("-destination") + 1
+                ]
+                self.assertEqual(destination, f"platform=iOS Simulator,id={invocation['udid']}")
+                environment = invocation["env"]
+                self.assertEqual(environment["TEST_RUNNER_MARINER_FIXTURE_DEVICE"], invocation["udid"])
+                port = int(environment["TEST_RUNNER_MARINER_FIXTURE_PORT"])
+                self.assertIn(port, fixture_by_port)
+                fixture = fixture_by_port[port]
+                self.assertIn(journey, fixture.selected)
+                self.assertIn("TEST_RUNNER_MARINER_FIXTURE_CONTROL_PORT", environment)
+                control_ports.add(
+                    int(environment["TEST_RUNNER_MARINER_FIXTURE_CONTROL_PORT"])
+                )
+                bundle = Path(invocation["bundle_path"])
+                self.assertTrue(bundle.is_dir())
+                self.assertNotIn(str(bundle), bundles)
+                bundles.add(str(bundle))
+            self.assertEqual(len(fixture_ports), 2)
+            self.assertEqual(len(control_ports), 2)
+            self.assertEqual(len(bundles), len(selected))
+
+            self.assertEqual(
+                len(runtime.reset_calls), len(selected) - 2
+            )
+            self.assertTrue(
+                all(udid == owned for udid, owned in runtime.reset_calls)
+            )
+            self.assertEqual(
+                {udid for udid, _ in runtime.reset_calls},
+                set(runtime.simulators),
+            )
+            self.assertEqual(
+                sorted(call[-1] for call in runtime.delete_calls),
+                runtime.simulators,
+            )
+            self.assertTrue(all(fixture.closed for fixture in runtime.fixtures))
+
+            evidence_files = find_evidence_files(os.path.join(temp, "evidence"))
+            self.assertEqual(len(evidence_files), 1)
+            evidence = ui_evidence.load_evidence(evidence_files[0])
+            manifest = ui_fixture.current_manifest(list(JOURNEYS))
+            summary = ui_evidence.validate_run_evidence(
+                evidence,
+                manifest,
+                require_passed=True,
+                require_complete=True,
+                root=temp,
+                require_files=True,
+            )
+            self.assertEqual(summary["assigned"], sorted(selected))
+            self.assertEqual(evidence["plan"]["width"], 2)
+            self.assertTrue(evidence["fixture"]["verified"])
+            self.assertEqual(len(evidence["journeys"]), len(selected))
+            self.assertEqual(
+                sorted(evidence["timing"]["lane_elapsed_seconds"]),
+                sorted(evidence["timing"]["lane_elapsed_seconds"]),
+            )
+            self.assertGreaterEqual(evidence["timing"]["process_overhead_seconds"], 0.0)
+
+            timings_path = Path(temp) / "timings.json"
+            timings, info = ui_scheduler.load_timings(
+                {"MARINER_UI_TIMINGS_FILE": str(timings_path)},
+                list(JOURNEYS),
+            )
+            self.assertEqual(info["loaded"], len(selected))
+            for journey in selected:
+                self.assertEqual(timings[journey], 1.5)
+            rendered = stream.getvalue()
+            self.assertIn("lanes=2", rendered)
+            self.assertIn("UI evidence:", rendered)
+            self.assertIn("Deleted owned disposable simulator", rendered)
+
+    def test_lane_failure_cannot_be_masked_by_another_lane(self):
+        selected = [
+            "testErrorRecovery",
+            "testSignInRotationPreservesInputAndKeyboard",
+        ]
+
+        def factory(context):
+            if context["journey"] == "testErrorRecovery":
+                return ui_fixture.CommandResult(
+                    1,
+                    "",
+                    True,
+                    0.1,
+                    "UI journey testErrorRecovery timed out after 0.1s",
+                )
+            return FakeUiRuntime.default_result(context)
+
+        with tempfile.TemporaryDirectory() as temp:
+            env = temp_ui_environment(
+                temp,
+                MARINER_UI_LANES="2",
+                MARINER_UI_TESTS=",".join(selected),
+            )
+            runtime = FakeUiRuntime(bounded_factory=factory)
+            with patch.dict(os.environ, env, clear=True), runtime, contextlib.redirect_stdout(io.StringIO()):
+                with self.assertRaisesRegex(RuntimeError, "UI journeys failed"):
+                    ui_fixture.run()
+            evidence_files = find_evidence_files(os.path.join(temp, "evidence"))
+            self.assertEqual(len(evidence_files), 1)
+            evidence = ui_evidence.load_evidence(evidence_files[0])
+            self.assertEqual(evidence["status"], "failed")
+            self.assertFalse(evidence["complete"])
+            statuses = {
+                record["journey"]: record["status"]
+                for record in evidence["journeys"]
+            }
+            self.assertEqual(
+                statuses,
+                {
+                    "testErrorRecovery": "timed_out",
+                    "testSignInRotationPreservesInputAndKeyboard": "passed",
+                },
+            )
+            self.assertTrue(any("testErrorRecovery" in item for item in evidence["failures"]))
+            verified = {
+                lane["journeys"][0]: lane["verified"]
+                for lane in evidence["fixture"]["lanes"]
+            }
+            self.assertEqual(
+                verified,
+                {
+                    "testErrorRecovery": False,
+                    "testSignInRotationPreservesInputAndKeyboard": True,
+                },
+            )
+            self.assertEqual(
+                sorted(call[-1] for call in runtime.delete_calls),
+                runtime.simulators,
+            )
+
+    def test_cancellation_cleans_simulators_and_records_incomplete_evidence(self):
+        selected = [
+            "testErrorRecovery",
+            "testSignInRotationPreservesInputAndKeyboard",
+        ]
+        cancel = threading.Event()
+
+        def factory(context):
+            cancel.set()
+            return ui_fixture.CommandResult(
+                1,
+                "",
+                False,
+                0.1,
+                f"UI journey {context['journey']} was cancelled",
+                cancelled=True,
+            )
+
+        with tempfile.TemporaryDirectory() as temp:
+            env = temp_ui_environment(
+                temp,
+                MARINER_UI_LANES="1",
+                MARINER_UI_TESTS=",".join(selected),
+            )
+            runtime = FakeUiRuntime(bounded_factory=factory)
+            with patch.dict(os.environ, env, clear=True), runtime, contextlib.redirect_stdout(io.StringIO()):
+                with self.assertRaisesRegex(RuntimeError, "UI journeys failed"):
+                    ui_fixture.run(cancel_event=cancel)
+            self.assertEqual(len(runtime.invocations), 1)
+            self.assertEqual(len(runtime.simulators), 1)
+            self.assertEqual(
+                sorted(call[-1] for call in runtime.delete_calls),
+                runtime.simulators,
+            )
+            self.assertTrue(all(fixture.closed for fixture in runtime.fixtures))
+            evidence_files = find_evidence_files(os.path.join(temp, "evidence"))
+            self.assertEqual(len(evidence_files), 1)
+            evidence = ui_evidence.load_evidence(evidence_files[0])
+            self.assertEqual(evidence["status"], "cancelled")
+            self.assertFalse(evidence["complete"])
+            self.assertTrue(any("cancelled" in item for item in evidence["failures"]))
+            self.assertTrue(all(record["status"] != "passed" for record in evidence["journeys"]))
+
+
+class PartitionRunTests(unittest.TestCase):
+    def make_manifest(self, temp, partitions=None):
+        if partitions is None:
+            partitions = [
+                {"id": "ui-01", "journeys": list(JOURNEYS[:4])},
+                {"id": "ui-02", "journeys": list(JOURNEYS[4:])},
+            ]
+        path = Path(temp) / "ui_partitions.json"
+        path.write_text(
+            json.dumps({"schema": 1, "partitions": partitions}),
+            encoding="utf-8",
+        )
+        return path
+
+    def partition_environment(self, temp, manifest, partition="ui-01", report=None):
+        return temp_ui_environment(
+            temp,
+            GITHUB_ACTIONS="true",
+            MARINER_UI_PARTITION=partition,
+            MARINER_UI_PARTITION_REPORT=str(
+                report or (Path(temp) / "report.json")
+            ),
+            MARINER_UI_PARTITIONS_FILE=str(manifest),
+            MARINER_UI_LANES="2",
+            MARINER_UI_TIMINGS_FILE="off",
+        )
+
+    def test_partition_run_verifies_union_and_writes_exact_report(self):
+        with tempfile.TemporaryDirectory() as temp:
+            manifest_path = self.make_manifest(temp)
+            env = self.partition_environment(temp, manifest_path, "ui-01")
+            report_path = Path(env["MARINER_UI_PARTITION_REPORT"])
+            report_path.write_text('{"stale": true}\n', encoding="utf-8")
+            runtime = FakeUiRuntime()
+            stream = io.StringIO()
+            with patch.dict(os.environ, env, clear=True), runtime, contextlib.redirect_stdout(stream):
+                ui_fixture.run()
+            self.assertEqual(len(runtime.build_calls), 1)
+            self.assertEqual(len(runtime.enumerate_calls), 1)
+            selected = list(JOURNEYS[:4])
+            self.assertEqual(
+                sorted(item["journey"] for item in runtime.invocations),
+                sorted(selected),
+            )
+            report = json.loads(report_path.read_text(encoding="utf-8"))
+            self.assertEqual(
+                set(report),
+                {
+                    "schema", "partition", "selected", "executed",
+                    "passed", "enumerated", "full_union_verified",
+                },
+            )
+            self.assertEqual(report["schema"], 1)
+            self.assertEqual(report["partition"], "ui-01")
+            self.assertEqual(report["selected"], selected)
+            self.assertEqual(report["executed"], selected)
+            self.assertEqual(report["passed"], selected)
+            self.assertEqual(report["enumerated"], sorted(JOURNEYS))
+            self.assertIs(report["full_union_verified"], True)
+            evidence_files = find_evidence_files(os.path.join(temp, "evidence"))
+            self.assertEqual(len(evidence_files), 1)
+            evidence = ui_evidence.load_evidence(evidence_files[0])
+            self.assertEqual(evidence["partition"], {
+                "id": "ui-01",
+                "full_union_verified": True,
+            })
+            self.assertFalse(evidence["complete"])
+            manifest = ui_fixture.current_manifest(list(JOURNEYS))
+            ui_evidence.validate_run_evidence(
+                evidence,
+                manifest,
+                require_passed=True,
+                require_complete=False,
+                root=temp,
+                require_files=True,
+            )
+            self.assertEqual(
+                sorted(call[-1] for call in runtime.delete_calls),
+                runtime.simulators,
+            )
+            self.assertEqual(
+                [entry.name for entry in Path(temp).iterdir() if entry.name.endswith(".tmp")],
+                [],
+            )
+
+    def test_partition_failure_leaves_no_report_and_keeps_stale_report_absent(self):
+        def factory(context):
+            if context["journey"] == JOURNEYS[0]:
+                return ui_fixture.CommandResult(
+                    65, passed_output(context["journey"]), False, 0.5, None
+                )
+            return FakeUiRuntime.default_result(context)
+
+        with tempfile.TemporaryDirectory() as temp:
+            manifest_path = self.make_manifest(temp)
+            env = self.partition_environment(temp, manifest_path, "ui-01")
+            report_path = Path(env["MARINER_UI_PARTITION_REPORT"])
+            report_path.write_text('{"stale": true}\n', encoding="utf-8")
+            runtime = FakeUiRuntime(bounded_factory=factory)
+            with patch.dict(os.environ, env, clear=True), runtime, contextlib.redirect_stdout(io.StringIO()):
+                with self.assertRaisesRegex(RuntimeError, "UI journeys failed"):
+                    ui_fixture.run()
+            self.assertFalse(report_path.exists())
+            evidence_files = find_evidence_files(os.path.join(temp, "evidence"))
+            self.assertEqual(len(evidence_files), 1)
+            evidence = ui_evidence.load_evidence(evidence_files[0])
+            self.assertEqual(evidence["status"], "failed")
+            self.assertFalse(evidence["complete"])
+            self.assertEqual(evidence["partition"]["id"], "ui-01")
+            self.assertTrue(any(JOURNEYS[0] in item for item in evidence["failures"]))
+            self.assertEqual(
+                sorted(call[-1] for call in runtime.delete_calls),
+                runtime.simulators,
+            )
+
+    def test_partition_fixture_failure_is_atomic_and_removes_stale_report(self):
+        with tempfile.TemporaryDirectory() as temp:
+            manifest_path = self.make_manifest(temp)
+            env = self.partition_environment(temp, manifest_path, "ui-01")
+            report_path = Path(env["MARINER_UI_PARTITION_REPORT"])
+            report_path.write_text('{"stale": true}\n', encoding="utf-8")
+            runtime = FakeUiRuntime()
+            runtime.verify_error = "postcondition failed"
+            with patch.dict(os.environ, env, clear=True), runtime, contextlib.redirect_stdout(io.StringIO()):
+                with self.assertRaisesRegex(RuntimeError, "UI journeys failed"):
+                    ui_fixture.run()
+            self.assertFalse(report_path.exists())
+            evidence_files = find_evidence_files(os.path.join(temp, "evidence"))
+            self.assertEqual(len(evidence_files), 1)
+            evidence = ui_evidence.load_evidence(evidence_files[0])
+            self.assertEqual(evidence["status"], "failed")
+            self.assertFalse(evidence["fixture"]["verified"])
+            self.assertTrue(any("postcondition failed" in item for item in evidence["failures"]))
+            self.assertEqual(
+                sorted(call[-1] for call in runtime.delete_calls),
+                runtime.simulators,
+            )
+
+    def test_partition_enumeration_mismatch_cleans_up_without_report(self):
+        with tempfile.TemporaryDirectory() as temp:
+            manifest_path = self.make_manifest(temp)
+            env = self.partition_environment(temp, manifest_path, "ui-01")
+            report_path = Path(env["MARINER_UI_PARTITION_REPORT"])
+            report_path.write_text('{"stale": true}\n', encoding="utf-8")
+            runtime = FakeUiRuntime()
+            runtime.fake_enumerate = lambda base_command, environment: set(
+                JOURNEYS[1:]
+            )
+            with patch.dict(os.environ, env, clear=True), runtime, contextlib.redirect_stdout(io.StringIO()):
+                with self.assertRaisesRegex(RuntimeError, "enumeration mismatch"):
+                    ui_fixture.run()
+            self.assertFalse(report_path.exists())
+            self.assertEqual(
+                sorted(call[-1] for call in runtime.delete_calls),
+                runtime.simulators,
+            )
+            self.assertTrue(all(fixture.closed for fixture in runtime.fixtures))
+
+    def test_invalid_partition_config_never_touches_simulator_or_subprocess(self):
+        with tempfile.TemporaryDirectory() as temp:
+            good_manifest = self.make_manifest(temp)
+            bad_manifest = Path(temp) / "overlap.json"
+            bad_manifest.write_text(json.dumps({
+                "schema": 1,
+                "partitions": [
+                    {"id": "ui-01", "journeys": list(JOURNEYS)},
+                    {"id": "ui-02", "journeys": list(JOURNEYS)},
+                ],
+            }), encoding="utf-8")
+            report = os.path.join(temp, "report.json")
+            base = {
+                "GITHUB_ACTIONS": "true",
+                "MARINER_UI_PARTITION": "ui-01",
+                "MARINER_UI_PARTITION_REPORT": report,
+                "MARINER_UI_PARTITIONS_FILE": str(good_manifest),
+            }
+            cases = [
+                {k: v for k, v in base.items() if k != "GITHUB_ACTIONS"},
+                {**base, "MARINER_UI_ONLY_TEST": JOURNEYS[0]},
+                {**base, "MARINER_UI_TESTS": f"{JOURNEYS[0]},{JOURNEYS[1]}"},
+                {**base, "MARINER_UI_REQUIRE_ALL": "1"},
+                {k: v for k, v in base.items() if k != "MARINER_UI_PARTITION_REPORT"},
+                {**base, "MARINER_UI_PARTITION": "ui-99"},
+                {**base, "MARINER_UI_PARTITIONS_FILE": str(bad_manifest)},
+                {**base, "MARINER_UI_PARTITIONS_FILE": str(Path(temp) / "missing.json")},
+                {"MARINER_UI_PARTITION_REPORT": report},
+            ]
+            for env in cases:
+                with self.subTest(env=env), patch.dict(
+                    os.environ, env, clear=True
+                ), patch.object(
+                    ui_fixture,
+                    "simctl",
+                    side_effect=AssertionError("simctl must not run"),
+                ) as simctl, patch.object(
+                    ui_fixture.subprocess,
+                    "run",
+                    side_effect=AssertionError("subprocess must not run"),
+                ) as run, patch.object(
+                    ui_fixture.subprocess,
+                    "Popen",
+                    side_effect=AssertionError("process must not start"),
+                ) as popen, contextlib.redirect_stdout(io.StringIO()):
+                    with self.assertRaises(RuntimeError):
+                        ui_fixture.run()
+                    simctl.assert_not_called()
+                    run.assert_not_called()
+                    popen.assert_not_called()
+                    self.assertFalse(Path(report).exists())
 
 
 if __name__ == "__main__":

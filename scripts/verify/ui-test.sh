@@ -19,7 +19,14 @@ if [ "$status" -ne 0 ]; then
 fi
 warnings="$(grep -E ' warning: ' "$log" | grep -v 'AppIntents.framework' || true)"
 if [ -n "$warnings" ]; then
+  if [ -n "${MARINER_UI_PARTITION_REPORT:-}" ] && [ -f "$MARINER_UI_PARTITION_REPORT" ]; then
+    rm -f -- "$MARINER_UI_PARTITION_REPORT"
+  fi
   echo "$warnings" >&2
   exit 1
 fi
-echo "OK - UI journeys passed"
+if [ -n "${MARINER_UI_PARTITION:-}" ]; then
+  echo "OK - UI partition ${MARINER_UI_PARTITION} passed (CI aggregate verification required)"
+else
+  echo "OK - UI journeys passed"
+fi

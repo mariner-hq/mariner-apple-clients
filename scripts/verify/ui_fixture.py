@@ -1,5 +1,6 @@
 """Run MarinerUITests with a disposable iPhone and a loopback-only Mariner fixture."""
 import copy
+import hashlib
 import json
 import math
 import os
@@ -15,9 +16,16 @@ import tempfile
 import threading
 import time
 import uuid
+from contextlib import ExitStack
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs, unquote, urlsplit
+
+import ui_evidence
+import ui_partition
+import ui_scheduler
+
+validate_journey_output = ui_evidence.validate_journey_output
 
 LIBRARY_ITEM_COUNT = 1250
 LIBRARY_PAGE_LIMIT = 40
@@ -926,13 +934,17 @@ class ControlServer(HTTPServer):
 
 
 class Fixture(HTTPServer):
-    def __init__(self, selected_journeys=None):
+    def __init__(self, selected_journeys=None, assets=None):
         super().__init__(("127.0.0.1", 0), Handler)
         self.accounts = accounts()
         self.state_lock = threading.Lock()
         self.viewer_control = ViewerOnboardingControl()
         self.home_control = HomeFeedControl()
-        self.assets = playback_assets(selected_journeys)
+        self.assets = (
+            dict(assets)
+            if assets is not None
+            else playback_assets(selected_journeys)
+        )
         self.party_media = {}
         if pattern := self.assets.get("pattern.mp4"):
             for record in self.accounts["downloader"].state["downloads"]:
@@ -2951,12 +2963,14 @@ class Selection:
 
 
 class CommandResult:
-    def __init__(self, returncode, output, timed_out, elapsed, problem=None):
+    def __init__(self, returncode, output, timed_out, elapsed, problem=None,
+                 cancelled=False):
         self.returncode = returncode
         self.output = output
         self.timed_out = timed_out
         self.elapsed = elapsed
         self.problem = problem
+        self.cancelled = cancelled
 
 
 def full_run_required(environment):
@@ -3033,68 +3047,158 @@ def parse_journey_timeout(environment):
     return timeout
 
 
-def validate_journey_output(journey, returncode, output):
-    if returncode != 0:
-        return f"xcodebuild exited with status {returncode}"
-    escaped = re.escape(f"MarinerUITests.SessionUITests {journey}")
-    test_case = rf"Test Case '-\[{escaped}\]'"
-    records = re.findall(
-        r"Test Case '-\[MarinerUITests\.SessionUITests (test\w+)\]' "
-        r"(?:passed|failed|skipped) \(",
-        output,
-    )
-    if records != [journey]:
-        return "journey output did not report exactly the requested test"
-    if re.search(test_case + r" (?:failed|skipped) \(", output):
-        return "journey reported failed or skipped"
-    if not re.search(test_case + r" passed \(\d+(?:\.\d+)? seconds\)\.", output):
-        return "missing passed test record for requested journey"
-    if not re.search(r"Executed 1 test, with 0 failures \(0 unexpected\) in ", output):
-        return "missing one-test zero-failure execution summary"
-    if re.search(r"Executed 0 tests|Executed \d+ tests?, with .*skipped", output):
-        return "unexpected zero-test or skipped execution summary"
-    if not re.search(r"\*\* TEST (?:EXECUTE )?SUCCEEDED \*\*", output):
-        return "missing TEST SUCCEEDED marker"
-    return None
+def _ps_owned_group_members(pgid):
+    """List live non-zombie members of an owned process group via ps."""
+    try:
+        completed = subprocess.run(
+            ["ps", "-axo", "pid=,pgid=,stat="],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            timeout=2.0,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError) as error:
+        raise RuntimeError(
+            f"Unable to inspect owned UI process group {pgid}: {error}"
+        ) from error
+    if completed.returncode != 0:
+        raise RuntimeError(
+            f"Unable to inspect owned UI process group {pgid}: "
+            f"ps exited with status {completed.returncode}"
+        )
+    members = []
+    for line in completed.stdout.splitlines():
+        parts = line.split()
+        if len(parts) < 3:
+            continue
+        try:
+            pid = int(parts[0])
+            process_group = int(parts[1])
+        except ValueError:
+            continue
+        if process_group != pgid or parts[2].startswith("Z"):
+            continue
+        members.append(pid)
+    return sorted(set(members))
+
+
+def _fallback_signal_owned_group(process, pgid, sig):
+    """Signal proven owned group members directly after a killpg PermissionError."""
+    leader_alive = process.poll() is None
+    if leader_alive:
+        try:
+            actual_group = os.getpgid(process.pid)
+        except ProcessLookupError:
+            actual_group = None
+            leader_alive = False
+        except PermissionError as error:
+            raise RuntimeError(
+                f"Unable to confirm ownership of owned UI process group {pgid}"
+            ) from error
+        if actual_group is not None and actual_group != pgid:
+            raise RuntimeError(
+                f"Owned UI process {process.pid} moved to process group "
+                f"{actual_group} (expected {pgid})"
+            )
+    if leader_alive:
+        try:
+            if sig == signal.SIGKILL:
+                process.kill()
+            else:
+                process.terminate()
+        except ProcessLookupError:
+            pass
+        except OSError as error:
+            raise RuntimeError(
+                f"Unable to terminate owned UI process {process.pid} in group "
+                f"{pgid}: {error}"
+            ) from error
+    members = _ps_owned_group_members(pgid)
+    if process.poll() is None and process.pid not in members:
+        members.append(process.pid)
+        members.sort()
+    if not members:
+        return
+    for pid in members:
+        if pid == process.pid and leader_alive:
+            continue
+        try:
+            os.kill(pid, sig)
+        except ProcessLookupError:
+            continue
+        except PermissionError as error:
+            raise RuntimeError(
+                f"Unable to terminate owned UI process group {pgid}: "
+                f"permission denied signaling pid {pid}"
+            ) from error
+
+
+def _signal_owned_group(process, pgid, sig):
+    try:
+        os.killpg(pgid, sig)
+        return
+    except ProcessLookupError:
+        return
+    except PermissionError:
+        # Hosted runners can report EPERM after group leadership changes.
+        # Never assume the signal succeeded; prove ownership and fall back to
+        # bounded direct process or member termination.
+        _fallback_signal_owned_group(process, pgid, sig)
+
+
+def _owned_group_gone(process, pgid):
+    if process.poll() is None:
+        return False
+    try:
+        os.killpg(pgid, 0)
+        return False
+    except ProcessLookupError:
+        return True
+    except PermissionError:
+        return not _ps_owned_group_members(pgid)
 
 
 def terminate_owned_process_group(process, grace):
     if process.poll() is not None:
         return
     pgid = process.pid
-    try:
-        os.killpg(pgid, signal.SIGTERM)
-    except ProcessLookupError:
-        pass
+    if not isinstance(pgid, int) or pgid <= 0:
+        raise RuntimeError(f"Invalid owned UI process group: {pgid!r}")
+    _signal_owned_group(process, pgid, signal.SIGTERM)
     deadline = time.monotonic() + grace
     while time.monotonic() < deadline:
-        process.poll()
-        try:
-            os.killpg(pgid, 0)
-        except ProcessLookupError:
-            break
+        if _owned_group_gone(process, pgid):
+            return
         time.sleep(0.05)
-    else:
-        try:
-            os.killpg(pgid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
+    _signal_owned_group(process, pgid, signal.SIGKILL)
+    try:
+        process.wait(timeout=grace)
+    except subprocess.TimeoutExpired:
+        pass
+    kill_deadline = time.monotonic() + grace
+    while time.monotonic() < kill_deadline:
+        if _owned_group_gone(process, pgid):
+            return
+        time.sleep(0.05)
     if process.poll() is None:
+        try:
+            process.kill()
+        except (ProcessLookupError, PermissionError):
+            pass
         try:
             process.wait(timeout=grace)
         except subprocess.TimeoutExpired:
-            try:
-                os.killpg(pgid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-            try:
-                process.wait(timeout=grace)
-            except subprocess.TimeoutExpired:
-                pass
+            pass
+    if not _owned_group_gone(process, pgid):
+        raise RuntimeError(
+            f"Unable to confirm cleanup of owned UI process group {pgid}"
+        )
 
 
 def run_bounded_command(command, *, env, label, timeout, progress_interval,
-                        terminate_grace=TERMINATE_GRACE_SECONDS, output_stream=None):
+                        terminate_grace=TERMINATE_GRACE_SECONDS, output_stream=None,
+                        cancel_event=None):
     if output_stream is None:
         output_stream = sys.stdout
 
@@ -3126,6 +3230,7 @@ def run_bounded_command(command, *, env, label, timeout, progress_interval,
     next_progress = started + progress_interval
     parts = []
     timed_out = False
+    cancelled = False
     while True:
         now = time.monotonic()
         if process.poll() is not None:
@@ -3141,6 +3246,9 @@ def run_bounded_command(command, *, env, label, timeout, progress_interval,
                     break
                 parts.append(item)
                 emit(item)
+            break
+        if cancel_event is not None and cancel_event.is_set():
+            cancelled = True
             break
         if now >= deadline:
             timed_out = True
@@ -3160,13 +3268,17 @@ def run_bounded_command(command, *, env, label, timeout, progress_interval,
             continue
         parts.append(item)
         emit(item)
-    if not timed_out:
+    if not timed_out and not cancelled:
         try:
             process.wait(timeout=1.0)
         except subprocess.TimeoutExpired:
             pass
-    if timed_out:
-        terminate_owned_process_group(process, terminate_grace)
+    if timed_out or cancelled:
+        try:
+            terminate_owned_process_group(process, terminate_grace)
+        except RuntimeError as error:
+            emit(f"ERROR: {label} cleanup failed: {error}\n")
+            raise
         reader.join(timeout=1.0)
         while True:
             try:
@@ -3182,9 +3294,19 @@ def run_bounded_command(command, *, env, label, timeout, progress_interval,
         except OSError:
             pass
         elapsed = time.monotonic() - started
+        if cancelled:
+            problem = f"{label} was cancelled"
+            emit(f"ERROR: {problem}; terminated owned process group\n")
+            return CommandResult(
+                process.returncode, "".join(parts), False, elapsed, problem,
+                cancelled=True,
+            )
         problem = f"{label} timed out after {timeout:g}s"
         emit(f"ERROR: {problem}; terminated owned process group\n")
-        return CommandResult(process.returncode, "".join(parts), True, elapsed, problem)
+        return CommandResult(
+            process.returncode, "".join(parts), True, elapsed, problem,
+            cancelled=False,
+        )
     try:
         process.stdout.close()
     except OSError:
@@ -3320,7 +3442,83 @@ def reset_disposable_app_state(udid, owned_udid):
     simctl("keychain", udid, "reset")
 
 
-def run():
+class PrefixedStream:
+    """Thread-safe line prefixing stream for multi-lane output."""
+
+    def __init__(self, sink, prefix, lock):
+        self.sink = sink
+        self.prefix = prefix
+        self.lock = lock
+
+    def write(self, text):
+        if not text:
+            return 0
+        rendered = "".join(
+            self.prefix + line for line in text.splitlines(keepends=True) if line
+        )
+        if rendered:
+            with self.lock:
+                self.sink.write(rendered)
+                self.sink.flush()
+        return len(text)
+
+    def flush(self):
+        with self.lock:
+            self.sink.flush()
+
+
+def _install_cancel_handlers(stop_event, signal_received):
+    previous = {}
+    if threading.current_thread() is not threading.main_thread():
+        return previous
+
+    def handler(signum, frame):
+        signal_received.append(signum)
+        stop_event.set()
+
+    for signum in (signal.SIGINT, signal.SIGTERM):
+        try:
+            previous[signum] = signal.getsignal(signum)
+            signal.signal(signum, handler)
+        except (ValueError, OSError):
+            previous.pop(signum, None)
+    return previous
+
+
+def _restore_cancel_handlers(previous):
+    for signum, handler in previous.items():
+        try:
+            signal.signal(signum, handler)
+        except (ValueError, OSError):
+            pass
+
+
+def session_ui_tests_sha256():
+    source = Path(__file__).resolve().parents[2] / "MarinerUITests/SessionUITests.swift"
+    return hashlib.sha256(source.read_bytes()).hexdigest()
+
+
+def current_manifest(expected_journeys):
+    return ui_evidence.build_manifest(
+        expected_journeys,
+        JOURNEY_ACCOUNTS,
+        sorted(accounts().keys()),
+        session_ui_tests_sha256(),
+    )
+
+
+def _display_path(path):
+    path = Path(path)
+    try:
+        relative = os.path.relpath(str(path), os.getcwd())
+    except ValueError:
+        return str(path)
+    if relative == ".." or relative.startswith(".." + os.sep):
+        return str(path)
+    return relative
+
+
+def run(cancel_event=None):
     verify_harness_helpers()
     expected_journeys = journey_test_names()
     if len(expected_journeys) != EXPECTED_JOURNEY_COUNT:
@@ -3335,163 +3533,791 @@ def run():
         )
     selection = resolve_selection(expected_journeys, os.environ)
     timeout = parse_journey_timeout(os.environ)
-    runtimes = json.loads(simctl("list", "runtimes", "-j"))["runtimes"]
-    runtime = max((r for r in runtimes if r["isAvailable"] and r["name"].startswith("iOS ")),
-                  key=lambda r: tuple(map(int, r["version"].split("."))))
-    model = os.getenv("MARINER_UI_MODEL")
-    phone = next(d for d in runtime["supportedDeviceTypes"]
-                 if (d["name"] == model if model else d["productFamily"] == "iPhone"))
-    owned_udid = simctl("create", "Mariner UI", phone["identifier"], runtime["identifier"])
-    print(
-        f"Owned disposable simulator: {owned_udid} "
-        f"({phone.get('name', phone['identifier'])}, {runtime['name']})",
-        flush=True,
+    registry_journeys = sorted(JOURNEY_ACCOUNTS)
+    raw_partition = os.environ.get(ui_partition.PARTITION_ENV)
+    raw_partition_report = os.environ.get(ui_partition.REPORT_ENV, "").strip()
+    if (
+        raw_partition is not None
+        and raw_partition_report
+        and str(os.environ.get("GITHUB_ACTIONS", "")).strip().lower()
+        in ("1", "true")
+    ):
+        ui_partition.remove_stale_report(raw_partition_report)
+    partition_config = ui_partition.parse_partition_config(os.environ, registry_journeys)
+    if partition_config is not None:
+        ui_partition.remove_stale_report(partition_config["report_path"])
+    known_journeys = sorted(expected_journeys)
+    if partition_config is not None:
+        selected_journeys = list(partition_config["journeys"])
+    else:
+        selected_journeys = list(selection.journeys)
+    timings, timings_info = ui_scheduler.load_timings(os.environ, known_journeys)
+    timing_model = ui_scheduler.timing_model_snapshot(timings, known_journeys)
+    requested_width = ui_scheduler.parse_lane_width(os.environ, len(selected_journeys))
+    plan = ui_scheduler.plan_lanes(selected_journeys, requested_width, timing_model)
+    manifest = current_manifest(expected_journeys)
+    manifest_digest = ui_evidence.manifest_digest(manifest)
+    run_id = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + "-" + uuid.uuid4().hex[:8]
+    evidence_root = Path(
+        os.getenv("MARINER_UI_EVIDENCE_ROOT") or ".build/verify-logs/ui-evidence"
     )
-    derived_data = os.getenv("MARINER_UI_DERIVED_DATA") or (
-        ".build/DerivedDataUI" + ("-" + phone["identifier"] if model else "")
-    )
+    run_evidence_dir = evidence_root / run_id
+    evidence_path = run_evidence_dir / "evidence.json"
+    stop_event = cancel_event if cancel_event is not None else threading.Event()
+    signal_received = []
+    previous_handlers = _install_cancel_handlers(stop_event, signal_received)
     run_started = time.monotonic()
+    lanes = []
+    for lane_plan in plan["lanes"]:
+        lanes.append({
+            "lane": lane_plan["lane"],
+            "journeys": list(lane_plan["journeys"]),
+            "estimated_seconds": lane_plan["estimated_seconds"],
+            "fixture": None,
+            "control": None,
+            "fixture_thread": None,
+            "control_thread": None,
+            "udid": None,
+            "environment": None,
+            "output_stream": None,
+            "records": [],
+            "failures": [],
+            "executed": [],
+            "passed": [],
+            "resets_seconds": 0.0,
+            "invocation_seconds": 0.0,
+            "xctest_seconds": 0.0,
+            "started_offset": 0.0,
+            "finished_offset": 0.0,
+            "elapsed_seconds": 0.0,
+            "fixture_verified": False,
+            "fixture_error": None,
+            "fixture_events": {},
+            "fixture_stopped": False,
+            "control_stopped": False,
+            "cancelled": False,
+            "thread": None,
+        })
+    owned_simulators = []
+    stack = ExitStack()
+    build_seconds = 0.0
+    enumeration_seconds = 0.0
+    enumerated = set()
+    full_union_verified = False
+
+    def stop_lane_servers():
+        for lane in lanes:
+            control = lane.get("control")
+            if control is not None and not lane["control_stopped"]:
+                control.shutdown()
+                control.server_close()
+                control_thread = lane.get("control_thread")
+                if control_thread is not None:
+                    control_thread.join(timeout=5)
+                lane["control_stopped"] = True
+            fixture = lane.get("fixture")
+            if fixture is not None and not lane["fixture_stopped"]:
+                fixture.shutdown()
+                fixture_thread = lane.get("fixture_thread")
+                if fixture_thread is not None:
+                    fixture_thread.join(timeout=5)
+                lane["fixture_stopped"] = True
+
     try:
-        with Fixture(selection.journeys) as server:
-            thread = threading.Thread(target=server.serve_forever)
-            thread.start()
+        if stop_event.is_set():
+            raise RuntimeError("UI run cancelled before start")
+        runtimes = json.loads(simctl("list", "runtimes", "-j"))["runtimes"]
+        runtime = max(
+            (r for r in runtimes if r["isAvailable"] and r["name"].startswith("iOS ")),
+            key=lambda r: tuple(map(int, r["version"].split("."))),
+        )
+        model = os.getenv("MARINER_UI_MODEL")
+        phone = next(
+            d for d in runtime["supportedDeviceTypes"]
+            if (d["name"] == model if model else d["productFamily"] == "iPhone")
+        )
+        device_label = phone.get("name", phone["identifier"])
+        for lane in lanes:
+            lane_name = (
+                "Mariner UI"
+                if len(lanes) == 1
+                else f"Mariner UI lane {lane['lane'] + 1}"
+            )
+            owned_udid = simctl(
+                "create", lane_name, phone["identifier"], runtime["identifier"]
+            )
+            if not isinstance(owned_udid, str) or not owned_udid.strip():
+                raise RuntimeError("simctl create returned no simulator UDID")
+            owned_udid = owned_udid.strip()
+            if any(existing == owned_udid for _, existing in owned_simulators):
+                raise RuntimeError(
+                    f"simctl created duplicate simulator UDID: {owned_udid}"
+                )
+            lane["udid"] = owned_udid
+            owned_simulators.append((lane, owned_udid))
+            if len(lanes) == 1:
+                print(
+                    f"Owned disposable simulator: {owned_udid} "
+                    f"({device_label}, {runtime['name']})",
+                    flush=True,
+                )
+            else:
+                print(
+                    f"Owned disposable simulator (lane {lane['lane']}): "
+                    f"{owned_udid} ({device_label}, {runtime['name']})",
+                    flush=True,
+                )
+        derived_data = os.getenv("MARINER_UI_DERIVED_DATA") or (
+            ".build/DerivedDataUI" + ("-" + phone["identifier"] if model else "")
+        )
+        shared_assets = None
+        if len(lanes) > 1:
+            shared_assets = playback_assets(
+                [journey for lane in lanes for journey in lane["journeys"]]
+            )
+
+        def construct_fixture(journeys, assets):
+            if assets is None:
+                return Fixture(journeys)
+            try:
+                return Fixture(journeys, assets=assets)
+            except TypeError as error:
+                if "assets" not in str(error):
+                    raise
+                return Fixture(journeys)
+
+        for lane in lanes:
+            if len(lanes) > 1:
+                fixture = construct_fixture(lane["journeys"], shared_assets)
+            else:
+                fixture = Fixture(lane["journeys"])
+            fixture = stack.enter_context(fixture)
+            lane["fixture"] = fixture
+            fixture_thread = threading.Thread(
+                target=fixture.serve_forever,
+                name=f"ui-fixture-{lane['lane']}",
+                daemon=True,
+            )
+            fixture_thread.start()
+            lane["fixture_thread"] = fixture_thread
             selected_usernames = {
                 username
-                for journey in selection.journeys
+                for journey in lane["journeys"]
                 for username in JOURNEY_ACCOUNTS[journey]
             }
-            control = None
-            control_thread = None
             if selected_usernames & {"viewer", "downloader"}:
-                control = ControlServer(("127.0.0.1", 0), ControlHandler, server)
+                control = ControlServer(("127.0.0.1", 0), ControlHandler, fixture)
                 control_thread = threading.Thread(
-                    target=control.serve_forever, daemon=True
+                    target=control.serve_forever,
+                    name=f"ui-control-{lane['lane']}",
+                    daemon=True,
                 )
                 control_thread.start()
+                lane["control"] = control
+                lane["control_thread"] = control_thread
+            environment = dict(
+                os.environ,
+                TEST_RUNNER_MARINER_FIXTURE_DEVICE=lane["udid"],
+                TEST_RUNNER_MARINER_FIXTURE_PORT=str(fixture.server_port),
+            )
+            environment.pop("TEST_RUNNER_MARINER_FIXTURE_CONTROL_PORT", None)
+            if lane["control"] is not None:
+                environment["TEST_RUNNER_MARINER_FIXTURE_CONTROL_PORT"] = str(
+                    lane["control"].server_port
+                )
+            lane["environment"] = environment
+
+        def base_command_for(udid):
+            return [
+                "xcodebuild",
+                "-project",
+                "Mariner.xcodeproj",
+                "-scheme",
+                "MarinerUITests",
+                "-destination",
+                f"platform=iOS Simulator,id={udid}",
+                "-parallel-testing-enabled",
+                "NO",
+                "-derivedDataPath",
+                derived_data,
+                "CODE_SIGN_IDENTITY=-",
+            ]
+
+        def result_bundle_for(lane, journey):
+            base = Path(derived_data) / "Logs" / "Test"
+            base.mkdir(parents=True, exist_ok=True)
+            path = base / f"ui-{run_id}-lane{lane['lane']}-{journey}.xcresult"
+            if path.exists():
+                raise RuntimeError(f"Result bundle path already exists: {path}")
+            return path
+
+        def journey_log_for(lane, journey):
+            return (
+                run_evidence_dir
+                / "journeys"
+                / f"lane-{lane['lane']}-{journey}.log"
+            )
+
+        base_command = base_command_for(lanes[0]["udid"])
+        build_environment = lanes[0]["environment"]
+        build_started = time.monotonic()
+        subprocess.run(
+            [*base_command, "build-for-testing"],
+            check=True,
+            env=build_environment,
+        )
+        build_seconds = time.monotonic() - build_started
+        if stop_event.is_set():
+            raise RuntimeError("UI run cancelled during build")
+        enum_started = time.monotonic()
+        enumerated = enumerate_journeys(base_command, build_environment)
+        enumeration_seconds = time.monotonic() - enum_started
+        if stop_event.is_set():
+            raise RuntimeError("UI run cancelled during enumeration")
+        expected_set = set(expected_journeys)
+        if enumerated != expected_set:
+            missing = sorted(expected_set - enumerated)
+            extra = sorted(enumerated - expected_set)
+            raise RuntimeError(
+                f"Xcode test enumeration mismatch: missing={missing} extra={extra}"
+            )
+        if partition_config is not None:
+            full_union_verified = ui_partition.verify_partition_enumeration(
+                partition_config, enumerated, expected_journeys
+            )
+        missing_selected = [
+            journey for journey in selected_journeys if journey not in enumerated
+        ]
+        if missing_selected:
+            raise RuntimeError(
+                "Selected UI journeys were not enumerated: "
+                f"{missing_selected}; available: {sorted(enumerated)}"
+            )
+        output_lock = threading.Lock()
+        for lane in lanes:
+            if len(lanes) == 1:
+                lane["output_stream"] = sys.stdout
+            else:
+                lane["output_stream"] = PrefixedStream(
+                    sys.stdout, f"[lane {lane['lane']}] ", output_lock
+                )
+
+        def lane_worker(lane):
+            # Each journey keeps its own xcodebuild invocation and result
+            # bundle. Batching multiple SessionUITests methods into one
+            # invocation would share app and Keychain state because the
+            # harness cannot reset between methods inside XCTest.
+            lane["started_offset"] = time.monotonic() - run_started
+            server = lane["fixture"]
+            first_journey = True
             try:
-                base_command = [
-                    "xcodebuild", "-project", "Mariner.xcodeproj", "-scheme", "MarinerUITests",
-                    "-destination", f"platform=iOS Simulator,id={owned_udid}",
-                    "-parallel-testing-enabled", "NO",
-                    "-derivedDataPath", derived_data,
-                    "CODE_SIGN_IDENTITY=-",
-                ]
-                control_environment = {}
-                if control is not None:
-                    control_environment[
-                        "TEST_RUNNER_MARINER_FIXTURE_CONTROL_PORT"
-                    ] = str(control.server_port)
-                environment = dict(
-                    os.environ,
-                    TEST_RUNNER_MARINER_FIXTURE_DEVICE=owned_udid,
-                    TEST_RUNNER_MARINER_FIXTURE_PORT=str(server.server_port),
-                    **control_environment,
-                )
-                build_started = time.monotonic()
-                subprocess.run(
-                    [*base_command, "build-for-testing"],
-                    check=True,
-                    env=environment,
-                )
-                build_seconds = time.monotonic() - build_started
-                enum_started = time.monotonic()
-                enumerated = enumerate_journeys(base_command, environment)
-                enum_seconds = time.monotonic() - enum_started
-                expected_set = set(expected_journeys)
-                if enumerated != expected_set:
-                    missing = sorted(expected_set - enumerated)
-                    extra = sorted(enumerated - expected_set)
-                    raise RuntimeError(
-                        f"Xcode test enumeration mismatch: missing={missing} extra={extra}"
-                    )
-                if selection.full:
-                    journeys = sorted(enumerated)
-                else:
-                    missing_selected = [
-                        journey for journey in selection.journeys
-                        if journey not in enumerated
-                    ]
-                    if missing_selected:
-                        raise RuntimeError(
-                            "Selected UI journeys were not enumerated: "
-                            f"{missing_selected}; available: {sorted(enumerated)}"
-                        )
-                    journeys = list(selection.journeys)
-                executed = []
-                failures = []
-                reset_seconds = 0.0
-                invocation_seconds = 0.0
-                xctest_seconds = 0.0
-                for index, journey in enumerate(journeys):
-                    if index > 0:
+                for order, journey in enumerate(lane["journeys"]):
+                    if stop_event.is_set():
+                        lane["cancelled"] = True
+                        break
+                    if not first_journey:
                         reset_started = time.monotonic()
-                        reset_disposable_app_state(owned_udid, owned_udid=owned_udid)
-                        reset_seconds += time.monotonic() - reset_started
-                    print(
-                        f"=== UI journey {journey} ({index + 1}/{len(journeys)}) ===",
-                        flush=True,
-                    )
+                        try:
+                            reset_disposable_app_state(
+                                lane["udid"], owned_udid=lane["udid"]
+                            )
+                        except Exception as error:
+                            lane["failures"].append(
+                                f"simulator reset failed before {journey}: {error}"
+                            )
+                            break
+                        lane["resets_seconds"] += time.monotonic() - reset_started
+                        if stop_event.is_set():
+                            lane["cancelled"] = True
+                            break
+                    first_journey = False
+                    if len(lanes) == 1:
+                        print(
+                            f"=== UI journey {journey} "
+                            f"({order + 1}/{len(lane['journeys'])}) ===",
+                            flush=True,
+                        )
+                    else:
+                        print(
+                            f"=== UI journey {journey} "
+                            f"(lane {lane['lane']}, "
+                            f"{order + 1}/{len(lane['journeys'])}) ===",
+                            flush=True,
+                        )
+                    try:
+                        bundle_path = result_bundle_for(lane, journey)
+                    except Exception as error:
+                        lane["failures"].append(f"{journey}: {error}")
+                        break
+                    command = [
+                        *base_command_for(lane["udid"]),
+                        "-resultBundlePath",
+                        str(bundle_path),
+                        f"-only-testing:MarinerUITests/SessionUITests/{journey}",
+                        "test-without-building",
+                    ]
                     try:
                         result = run_bounded_command(
-                            [
-                                *base_command,
-                                f"-only-testing:MarinerUITests/SessionUITests/{journey}",
-                                "test-without-building",
-                            ],
-                            env=environment,
+                            command,
+                            env=lane["environment"],
                             label=f"UI journey {journey}",
                             timeout=timeout,
                             progress_interval=JOURNEY_PROGRESS_INTERVAL,
+                            output_stream=lane["output_stream"],
+                            cancel_event=stop_event,
                         )
+                    except Exception as error:
+                        lane["failures"].append(f"{journey}: {error}")
+                        lane["cancelled"] = stop_event.is_set()
+                        break
                     finally:
-                        server.reset_journey_controls()
-                    invocation_seconds += result.elapsed
-                    if result.timed_out:
-                        failures.append(f"{journey}: {result.problem}")
-                        continue
+                        try:
+                            server.reset_journey_controls()
+                        except Exception as error:
+                            lane["failures"].append(
+                                f"controls reset failed after {journey}: {error}"
+                            )
+                    lane["invocation_seconds"] += result.elapsed
                     output = result.output or ""
-                    problem = validate_journey_output(
-                        journey, result.returncode, output
-                    )
-                    if problem:
-                        failures.append(f"{journey}: {problem}")
-                    else:
-                        executed.append(journey)
-                        duration = re.search(
-                            rf"Test Case '-\[MarinerUITests\.SessionUITests {re.escape(journey)}\]' passed \((\d+(?:\.\d+)?) seconds\)\.",
-                            output,
+                    timed_out = bool(result.timed_out)
+                    cancelled = bool(getattr(result, "cancelled", False))
+                    xctest_seconds = None
+                    if cancelled:
+                        status = "cancelled"
+                        problem = (
+                            result.problem or f"UI journey {journey} was cancelled"
                         )
-                        if duration:
-                            xctest_seconds += float(duration.group(1))
-                if not failures and executed != journeys:
-                    failures.append(
-                        "executed journeys mismatch: "
-                        f"expected {journeys}, observed {executed}"
+                        lane["failures"].append(f"{journey}: {problem}")
+                    elif timed_out:
+                        status = "timed_out"
+                        problem = (
+                            result.problem or f"UI journey {journey} timed out"
+                        )
+                        lane["failures"].append(f"{journey}: {problem}")
+                    else:
+                        problem = validate_journey_output(
+                            journey, result.returncode, output
+                        )
+                        if problem:
+                            status = "failed"
+                            lane["failures"].append(f"{journey}: {problem}")
+                        else:
+                            status = "passed"
+                            duration = re.search(
+                                rf"Test Case '-\[MarinerUITests\.SessionUITests "
+                                rf"{re.escape(journey)}\]' passed "
+                                r"\((\d+(?:\.\d+)?) seconds\)\.",
+                                output,
+                            )
+                            if duration:
+                                xctest_seconds = float(duration.group(1))
+                                lane["xctest_seconds"] += xctest_seconds
+                    bundle_present = bundle_path.is_dir()
+                    if status == "passed" and not bundle_present:
+                        status = "failed"
+                        problem = "missing result bundle"
+                        lane["failures"].append(f"{journey}: {problem}")
+                    log_path = journey_log_for(lane, journey)
+                    try:
+                        data = output.encode("utf-8")
+                        log_path.parent.mkdir(parents=True, exist_ok=True)
+                        log_path.write_bytes(data)
+                        output_record = {
+                            "path": _display_path(log_path),
+                            "sha256": hashlib.sha256(data).hexdigest(),
+                            "bytes": len(data),
+                        }
+                    except OSError as error:
+                        lane["failures"].append(
+                            f"{journey}: could not write journey log: {error}"
+                        )
+                        output_record = {
+                            "path": _display_path(log_path),
+                            "sha256": hashlib.sha256(b"").hexdigest(),
+                            "bytes": 0,
+                        }
+                        if status == "passed":
+                            status = "failed"
+                            problem = f"could not write journey log: {error}"
+                    record = {
+                        "journey": journey,
+                        "test_identifier": (
+                            f"MarinerUITests/SessionUITests/{journey}"
+                        ),
+                        "lane": lane["lane"],
+                        "order": order,
+                        "partition": (
+                            partition_config["id"]
+                            if partition_config is not None
+                            else None
+                        ),
+                        "status": status,
+                        "returncode": (
+                            int(result.returncode)
+                            if result.returncode is not None
+                            else -1
+                        ),
+                        "timed_out": timed_out,
+                        "cancelled": cancelled,
+                        "elapsed_seconds": round(float(result.elapsed), 3),
+                        "xctest_seconds": (
+                            round(xctest_seconds, 3)
+                            if xctest_seconds is not None
+                            else None
+                        ),
+                        "problem": problem,
+                        "expected_accounts": sorted(
+                            set(JOURNEY_ACCOUNTS[journey])
+                        ),
+                        "result_bundle": {
+                            "path": _display_path(bundle_path),
+                            "present": bundle_present,
+                        },
+                        "output": output_record,
+                    }
+                    lane["records"].append(record)
+                    if status == "passed":
+                        lane["executed"].append(journey)
+                        lane["passed"].append(journey)
+                    if cancelled:
+                        lane["cancelled"] = True
+                        break
+            except Exception as error:
+                lane["failures"].append(
+                    f"lane {lane['lane']} unexpected error: {error}"
+                )
+            finally:
+                lane["finished_offset"] = time.monotonic() - run_started
+                lane["elapsed_seconds"] = max(
+                    0.0, lane["finished_offset"] - lane["started_offset"]
+                )
+                try:
+                    lane["fixture_events"] = {
+                        account.username: list(account.events)
+                        for account in server.accounts.values()
+                        if account.events
+                    }
+                except Exception:
+                    lane["fixture_events"] = {}
+
+        threads = []
+        for lane in lanes:
+            lane["thread"] = threading.Thread(
+                target=lane_worker,
+                args=(lane,),
+                name=f"ui-lane-{lane['lane']}",
+                daemon=True,
+            )
+            threads.append(lane["thread"])
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+
+        stop_lane_servers()
+        for lane in lanes:
+            planned = lane["journeys"]
+            complete_lane = (
+                not lane["failures"]
+                and not lane["cancelled"]
+                and len(lane["records"]) == len(planned)
+                and all(record["status"] == "passed" for record in lane["records"])
+                and set(lane["passed"]) == set(planned)
+            )
+            fixture = lane.get("fixture")
+            if complete_lane and fixture is not None:
+                try:
+                    fixture.verify(planned)
+                    lane["fixture_verified"] = True
+                    lane["fixture_error"] = None
+                except Exception as error:
+                    lane["fixture_verified"] = False
+                    lane["fixture_error"] = str(error)
+                    lane["failures"].append(
+                        f"fixture verification failed (lane {lane['lane']}): {error}"
                     )
+            else:
+                lane["fixture_verified"] = False
+                if lane["failures"] or lane["cancelled"]:
+                    lane["fixture_error"] = "skipped due to journey failures"
+                else:
+                    lane["fixture_error"] = "lane did not complete all journeys"
+            if not lane["fixture_events"] and fixture is not None:
+                try:
+                    lane["fixture_events"] = {
+                        account.username: list(account.events)
+                        for account in fixture.accounts.values()
+                        if account.events
+                    }
+                except Exception:
+                    lane["fixture_events"] = {}
+            if len(lanes) == 1:
+                print("Fixture events:", lane["fixture_events"])
+            else:
                 print(
-                    "UI harness timing: "
-                    f"build={build_seconds:.1f}s enumeration={enum_seconds:.1f}s "
-                    f"resets={reset_seconds:.1f}s invocations={invocation_seconds:.1f}s "
-                    f"xctest={xctest_seconds:.1f}s total={time.monotonic() - run_started:.1f}s",
+                    f"Fixture events (lane {lane['lane']}):",
+                    lane["fixture_events"],
+                )
+
+        failures = []
+        for lane in lanes:
+            failures.extend(lane["failures"])
+        if stop_event.is_set() and not any(
+            lane["cancelled"] or lane["records"] for lane in lanes
+        ):
+            failures.append("UI run cancelled before journeys started")
+        if signal_received:
+            failures.append(
+                "UI run interrupted by signal "
+                + ", ".join(sorted({str(signum) for signum in signal_received}))
+            )
+        all_record_journeys = [
+            record["journey"] for lane in lanes for record in lane["records"]
+        ]
+        if len(set(all_record_journeys)) != len(all_record_journeys):
+            failures.append("duplicate journey evidence records detected")
+        executed_flat = [
+            journey for lane in lanes for journey in lane["executed"]
+        ]
+        planned_flat = [journey for lane in lanes for journey in lane["journeys"]]
+        if not failures and sorted(executed_flat) != sorted(planned_flat):
+            failures.append(
+                "executed journeys mismatch: "
+                f"expected {sorted(planned_flat)}, observed {sorted(executed_flat)}"
+            )
+        if not failures:
+            for lane in lanes:
+                if not lane["fixture_verified"]:
+                    failures.append(
+                        f"fixture verification missing (lane {lane['lane']})"
+                    )
+        cancelled_run = bool(
+            signal_received
+            or stop_event.is_set()
+            or any(lane["cancelled"] for lane in lanes)
+        )
+        if failures:
+            status = "cancelled" if cancelled_run else "failed"
+        else:
+            status = "passed"
+        total_seconds = time.monotonic() - run_started
+        resets_seconds = sum(lane["resets_seconds"] for lane in lanes)
+        invocations_seconds = sum(
+            lane["invocation_seconds"] for lane in lanes
+        )
+        xctest_seconds = sum(lane["xctest_seconds"] for lane in lanes)
+        critical_path_seconds = max(
+            (lane["elapsed_seconds"] for lane in lanes), default=0.0
+        )
+        records_all = [
+            record for lane in lanes for record in lane["records"]
+        ]
+        process_overhead_seconds = sum(
+            float(record["elapsed_seconds"])
+            - (float(record["xctest_seconds"]) if record["xctest_seconds"] is not None else 0.0)
+            for record in records_all
+        )
+        if len(lanes) == 1:
+            print(
+                "UI harness timing: "
+                f"build={build_seconds:.1f}s enumeration={enumeration_seconds:.1f}s "
+                f"resets={resets_seconds:.1f}s invocations={invocations_seconds:.1f}s "
+                f"xctest={xctest_seconds:.1f}s total={total_seconds:.1f}s",
+                flush=True,
+            )
+        else:
+            print(
+                "UI harness timing: "
+                f"build={build_seconds:.1f}s enumeration={enumeration_seconds:.1f}s "
+                f"resets={resets_seconds:.1f}s invocations={invocations_seconds:.1f}s "
+                f"xctest={xctest_seconds:.1f}s total={total_seconds:.1f}s "
+                f"lanes={len(lanes)} critical_path={critical_path_seconds:.1f}s "
+                f"overhead={process_overhead_seconds:.1f}s",
+                flush=True,
+            )
+        complete = partition_config is None and not failures
+        fixture_lanes_evidence = []
+        for lane in lanes:
+            expected_accounts = sorted({
+                username
+                for journey in lane["journeys"]
+                for username in JOURNEY_ACCOUNTS[journey]
+            })
+            fixture_lanes_evidence.append({
+                "lane": lane["lane"],
+                "journeys": list(lane["journeys"]),
+                "expected_accounts": expected_accounts,
+                "verified": bool(lane["fixture_verified"]),
+                "error": lane["fixture_error"],
+                "events": lane["fixture_events"],
+            })
+        all_fixture_verified = bool(fixture_lanes_evidence) and all(
+            entry["verified"] for entry in fixture_lanes_evidence
+        )
+        evidence = {
+            "schema": ui_evidence.EVIDENCE_SCHEMA,
+            "kind": ui_evidence.EVIDENCE_KIND,
+            "run_id": run_id,
+            "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "manifest": manifest,
+            "manifest_digest": manifest_digest,
+            "selection": {
+                "full": bool(selection.full),
+                "requested_journeys": list(selection.journeys),
+                "selected_journeys": list(selected_journeys),
+            },
+            "partition": (
+                None
+                if partition_config is None
+                else {
+                    "id": partition_config["id"],
+                    "full_union_verified": bool(full_union_verified),
+                }
+            ),
+            "complete": complete,
+            "timing_model_seconds": timing_model,
+            "timings": {
+                "path": timings_info.get("path"),
+                "disabled": bool(timings_info.get("disabled")),
+                "notes": list(timings_info.get("notes", [])),
+                "loaded": int(timings_info.get("loaded", 0)),
+            },
+            "plan": {
+                "requested_width": plan["requested_width"],
+                "width": plan["width"],
+                "lanes": plan["lanes"],
+                "estimated_total_seconds": plan["estimated_total_seconds"],
+                "estimated_critical_path_seconds": plan[
+                    "estimated_critical_path_seconds"
+                ],
+                "timings_seconds": plan["timings_seconds"],
+            },
+            "expected_journeys": sorted(selected_journeys),
+            "status": status,
+            "failures": list(failures),
+            "journeys": records_all,
+            "fixture": {
+                "lanes": fixture_lanes_evidence,
+                "verified": all_fixture_verified,
+            },
+            "timing": {
+                "build_seconds": round(build_seconds, 3),
+                "enumeration_seconds": round(enumeration_seconds, 3),
+                "resets_seconds": round(resets_seconds, 3),
+                "invocations_seconds": round(invocations_seconds, 3),
+                "xctest_seconds": round(xctest_seconds, 3),
+                "total_seconds": round(total_seconds, 3),
+                "critical_path_seconds": round(critical_path_seconds, 3),
+                "process_overhead_seconds": round(process_overhead_seconds, 3),
+                "width": len(lanes),
+                "lane_elapsed_seconds": [
+                    round(lane["elapsed_seconds"], 3) for lane in lanes
+                ],
+                "lane_reset_seconds": [
+                    round(lane["resets_seconds"], 3) for lane in lanes
+                ],
+                "lane_invocation_seconds": [
+                    round(lane["invocation_seconds"], 3) for lane in lanes
+                ],
+                "lane_xctest_seconds": [
+                    round(lane["xctest_seconds"], 3) for lane in lanes
+                ],
+            },
+        }
+        if not failures:
+            try:
+                ui_evidence.validate_run_evidence(
+                    evidence,
+                    manifest,
+                    require_passed=True,
+                    require_complete=(partition_config is None),
+                    root=os.getcwd(),
+                    require_files=True,
+                )
+            except ui_evidence.EvidenceError as error:
+                failures.append(f"UI evidence validation failed: {error}")
+                status = "failed"
+                evidence["status"] = status
+                evidence["complete"] = False
+                evidence["failures"] = list(failures)
+        try:
+            ui_evidence.write_evidence(evidence_path, evidence)
+        except OSError as error:
+            raise RuntimeError(
+                f"Unable to write UI evidence {evidence_path}: {error}"
+            ) from error
+        print(f"UI evidence: {_display_path(evidence_path)}", flush=True)
+        if not failures:
+            if partition_config is not None:
+                selected_for_report = list(partition_config["journeys"])
+                executed_set = {
+                    journey for lane in lanes for journey in lane["executed"]
+                }
+                passed_set = {
+                    journey for lane in lanes for journey in lane["passed"]
+                }
+                executed_ordered = [
+                    journey
+                    for journey in selected_for_report
+                    if journey in executed_set
+                ]
+                passed_ordered = [
+                    journey
+                    for journey in selected_for_report
+                    if journey in passed_set
+                ]
+                ui_partition.write_partition_report(
+                    partition_config["report_path"],
+                    partition_config,
+                    selected_for_report,
+                    executed_ordered,
+                    passed_ordered,
+                    sorted(enumerated),
+                    full_union_verified,
+                )
+                print(
+                    f"UI partition report: "
+                    f"{_display_path(partition_config['report_path'])}",
                     flush=True,
                 )
-                if failures:
-                    raise RuntimeError("UI journeys failed: " + "; ".join(failures))
-            finally:
-                if control is not None:
-                    control.shutdown()
-                    control.server_close()
-                    control_thread.join(timeout=5)
-                server.shutdown()
-                thread.join()
-                print("Fixture events:", {
-                    account.username: account.events
-                    for account in server.accounts.values() if account.events
-                })
-            server.verify(journeys)
+            if not timings_info.get("disabled"):
+                durations = {
+                    record["journey"]: record["elapsed_seconds"]
+                    for lane in lanes
+                    for record in lane["records"]
+                    if record["status"] == "passed"
+                }
+                if durations:
+                    try:
+                        ui_scheduler.write_history(
+                            timings_info.get("path"),
+                            durations,
+                            known_journeys=expected_journeys,
+                        )
+                    except Exception as error:
+                        print(
+                            f"Note: could not update UI timing history: {error}",
+                            flush=True,
+                        )
+        if failures:
+            raise RuntimeError("UI journeys failed: " + "; ".join(failures))
     finally:
-        delete_owned_simulator(owned_udid, owned_udid=owned_udid)
-        print(f"Deleted owned disposable simulator: {owned_udid}", flush=True)
+        stop_lane_servers()
+        stack.close()
+        for lane, owned_udid in owned_simulators:
+            delete_owned_simulator(owned_udid, owned_udid=owned_udid)
+            if len(lanes) == 1:
+                print(
+                    f"Deleted owned disposable simulator: {owned_udid}",
+                    flush=True,
+                )
+            else:
+                print(
+                    f"Deleted owned disposable simulator (lane {lane['lane']}): "
+                    f"{owned_udid}",
+                    flush=True,
+                )
+        _restore_cancel_handlers(previous_handlers)
 
 
 if __name__ == "__main__":
