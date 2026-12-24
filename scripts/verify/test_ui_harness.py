@@ -5,6 +5,7 @@ import copy
 import io
 import json
 import os
+import plistlib
 import pty
 import shutil
 import signal
@@ -56,6 +57,7 @@ def clean_environment(**values):
         "MARINER_UI_TIMINGS_FILE",
         "MARINER_UI_EVIDENCE_ROOT",
         "MARINER_UI_PREBOOT",
+        "MARINER_UI_XCTESTRUN",
     ):
         env.pop(key, None)
     env.update(values)
@@ -2558,6 +2560,84 @@ def find_evidence_files(root):
     return sorted(Path(root).glob("**/evidence.json"))
 
 
+XCTESTRUN_FIXTURE_NAME = "MarinerUITests_iphonesimulator27.3-arm64.xctestrun"
+
+
+def fake_xctestrun_payload(
+    *,
+    format_version=1,
+    scheme="MarinerUITests",
+    target_name="MarinerUITests",
+    target_overrides=None,
+    omit_target_keys=(),
+    metadata_overrides=None,
+):
+    target = {
+        "BlueprintName": target_name,
+        "BlueprintProviderName": "Mariner",
+        "BlueprintProviderRelativePath": "Mariner.xcodeproj",
+        "IsUITestBundle": True,
+        "ProductModuleName": "MarinerUITests",
+        "TestBundlePath": "__TESTHOST__/PlugIns/MarinerUITests.xctest",
+        "TestHostPath": (
+            "__TESTROOT__/Debug-iphonesimulator/MarinerUITests-Runner.app"
+        ),
+        "UITargetAppPath": "__TESTROOT__/Debug-iphonesimulator/Mariner.app",
+    }
+    for key in omit_target_keys:
+        target.pop(key, None)
+    if target_overrides is not None:
+        target.update(target_overrides)
+    metadata = {"FormatVersion": format_version}
+    if format_version == 1 and scheme is not None:
+        metadata["ContainerInfo"] = {
+            "ContainerName": "Mariner",
+            "SchemeName": scheme,
+        }
+    if metadata_overrides is not None:
+        metadata.update(metadata_overrides)
+    if format_version == 2:
+        return {
+            "TestConfigurations": [{
+                "Name": "Test Scheme Action",
+                "IsEnabled": True,
+                "TestTargets": [target],
+            }],
+            "__xctestrun_metadata__": metadata,
+        }
+    return {
+        target_name: target,
+        "__xctestrun_metadata__": metadata,
+    }
+
+
+def create_fake_xctestrun_products(derived_data):
+    products = Path(derived_data) / "Build" / "Products"
+    debug = products / "Debug-iphonesimulator"
+    (
+        debug / "MarinerUITests-Runner.app" / "PlugIns" / "MarinerUITests.xctest"
+    ).mkdir(parents=True, exist_ok=True)
+    (debug / "Mariner.app").mkdir(parents=True, exist_ok=True)
+    return products
+
+
+def write_fake_xctestrun(
+    derived_data,
+    *,
+    name=XCTESTRUN_FIXTURE_NAME,
+    payload=None,
+    raw_bytes=None,
+):
+    products = create_fake_xctestrun_products(derived_data)
+    path = products / name
+    if raw_bytes is not None:
+        path.write_bytes(raw_bytes)
+    else:
+        data = fake_xctestrun_payload() if payload is None else payload
+        path.write_bytes(plistlib.dumps(data))
+    return path
+
+
 class LaneIsolationTests(unittest.TestCase):
     def test_multi_lane_run_isolates_state_owns_processes_and_writes_evidence(self):
         selected = [
@@ -3249,6 +3329,539 @@ class SecondaryPrebootTests(unittest.TestCase):
             finally:
                 release.set()
                 self.assertTrue(finished.wait(timeout=2))
+
+
+class JourneyXctestrunTests(unittest.TestCase):
+    def test_opt_in_parsing_and_disabled_selection_are_noops(self):
+        self.assertIs(ui_fixture.xctestrun_requested({}), False)
+        self.assertIs(
+            ui_fixture.xctestrun_requested({"MARINER_UI_XCTESTRUN": "true"}),
+            False,
+        )
+        self.assertIs(
+            ui_fixture.xctestrun_requested({"MARINER_UI_XCTESTRUN": " 1 "}),
+            True,
+        )
+        with tempfile.TemporaryDirectory() as temp:
+            helper = ui_fixture.JourneyXctestrun(
+                False, os.path.join(temp, "DerivedDataUI")
+            )
+            helper.snapshot_before_build()
+            self.assertIsNone(helper.select_after_build())
+            self.assertIsNone(helper.path)
+            with self.assertRaisesRegex(
+                RuntimeError, "before fresh artifact selection"
+            ):
+                helper.command_for_journey(
+                    "OWNED-SIM-1", Path(temp) / "bundle.xcresult", "testFoo"
+                )
+
+    def test_selects_unique_fresh_v1_and_v2_plans_and_builds_journey_command(self):
+        for format_version in (1, 2):
+            with self.subTest(
+                format_version=format_version
+            ), tempfile.TemporaryDirectory() as temp:
+                derived = Path(temp) / "DerivedDataUI"
+                stale = write_fake_xctestrun(
+                    derived,
+                    name="stale.xctestrun",
+                    payload=fake_xctestrun_payload(),
+                )
+                helper = ui_fixture.JourneyXctestrun(True, str(derived))
+                helper.snapshot_before_build()
+                fresh = write_fake_xctestrun(
+                    derived,
+                    payload=fake_xctestrun_payload(
+                        format_version=format_version,
+                        target_overrides={"RunOrder": format_version},
+                    ),
+                )
+                selected = helper.select_after_build()
+                self.assertEqual(selected, fresh.resolve())
+                self.assertEqual(helper.path, fresh.resolve())
+                self.assertNotEqual(helper.path, stale.resolve())
+                bundle = derived / "Logs" / "Test" / "journey.xcresult"
+                self.assertEqual(
+                    helper.command_for_journey(
+                        "OWNED-SIM-2", bundle, "testJourney"
+                    ),
+                    [
+                        "xcodebuild",
+                        "-xctestrun",
+                        str(fresh.resolve()),
+                        "-destination",
+                        "platform=iOS Simulator,id=OWNED-SIM-2",
+                        "-parallel-testing-enabled",
+                        "NO",
+                        "-resultBundlePath",
+                        str(bundle),
+                        "-only-testing:MarinerUITests/SessionUITests/testJourney",
+                        "test-without-building",
+                    ],
+                )
+
+    def test_in_place_rewrite_counts_fresh_but_unchanged_stale_is_rejected(self):
+        with tempfile.TemporaryDirectory() as temp:
+            derived = Path(temp) / "DerivedDataUI"
+            path = write_fake_xctestrun(
+                derived,
+                payload=fake_xctestrun_payload(
+                    target_overrides={"RunOrder": 0}
+                ),
+            )
+            helper = ui_fixture.JourneyXctestrun(True, str(derived))
+            helper.snapshot_before_build()
+            write_fake_xctestrun(
+                derived,
+                payload=fake_xctestrun_payload(
+                    target_overrides={"RunOrder": 1}
+                ),
+            )
+            self.assertEqual(helper.select_after_build(), path.resolve())
+
+        with tempfile.TemporaryDirectory() as temp:
+            derived = Path(temp) / "DerivedDataUI"
+            write_fake_xctestrun(derived)
+            helper = ui_fixture.JourneyXctestrun(True, str(derived))
+            helper.snapshot_before_build()
+            with self.assertRaisesRegex(
+                RuntimeError,
+                "requires build-for-testing to generate a fresh .xctestrun",
+            ):
+                helper.select_after_build()
+            self.assertIsNone(helper.path)
+
+    def test_rejects_multiple_fresh_candidates(self):
+        with tempfile.TemporaryDirectory() as temp:
+            derived = Path(temp) / "DerivedDataUI"
+            helper = ui_fixture.JourneyXctestrun(True, str(derived))
+            helper.snapshot_before_build()
+            write_fake_xctestrun(derived, name="a.xctestrun")
+            write_fake_xctestrun(derived, name="b.xctestrun")
+            with self.assertRaisesRegex(
+                RuntimeError,
+                "requires one fresh .xctestrun, found 2: a.xctestrun, b.xctestrun",
+            ):
+                helper.select_after_build()
+            self.assertIsNone(helper.path)
+
+    def test_rejects_incompatible_or_malformed_candidates(self):
+        cases = [
+            (
+                "malformed",
+                {"raw_bytes": b"not a plist"},
+                "unable to read property list",
+            ),
+            (
+                "non-dictionary",
+                {"raw_bytes": plistlib.dumps(["bad"])},
+                "property list root must be a dictionary",
+            ),
+            (
+                "unsupported-version",
+                {"payload": fake_xctestrun_payload(format_version=3)},
+                "unsupported format version",
+            ),
+            (
+                "wrong-scheme",
+                {"payload": fake_xctestrun_payload(scheme="OtherUITests")},
+                "scheme is",
+            ),
+            (
+                "wrong-target",
+                {
+                    "payload": fake_xctestrun_payload(
+                        target_name="OtherTests",
+                        target_overrides={"ProductModuleName": "OtherTests"},
+                    )
+                },
+                "expected one MarinerUITests target",
+            ),
+            (
+                "non-ui-bundle",
+                {
+                    "payload": fake_xctestrun_payload(
+                        target_overrides={"IsUITestBundle": False}
+                    )
+                },
+                "target is not a UI test bundle",
+            ),
+            (
+                "wrong-project",
+                {
+                    "payload": fake_xctestrun_payload(
+                        target_overrides={
+                            "BlueprintProviderRelativePath": "Other.xcodeproj"
+                        }
+                    )
+                },
+                "target project is",
+            ),
+            (
+                "wrong-module",
+                {
+                    "payload": fake_xctestrun_payload(
+                        target_overrides={"ProductModuleName": "Other"}
+                    )
+                },
+                "target module is",
+            ),
+            (
+                "missing-host",
+                {
+                    "payload": fake_xctestrun_payload(
+                        target_overrides={
+                            "TestHostPath": (
+                                "__TESTROOT__/Debug-iphonesimulator/Missing.app"
+                            )
+                        }
+                    )
+                },
+                "TestHostPath does not exist",
+            ),
+            (
+                "missing-bundle",
+                {
+                    "payload": fake_xctestrun_payload(
+                        target_overrides={
+                            "TestBundlePath": (
+                                "__TESTHOST__/PlugIns/Missing.xctest"
+                            )
+                        }
+                    )
+                },
+                "TestBundlePath does not exist",
+            ),
+            (
+                "missing-app",
+                {
+                    "payload": fake_xctestrun_payload(
+                        omit_target_keys=("UITargetAppPath",)
+                    )
+                },
+                "UITargetAppPath must be non-empty text",
+            ),
+            (
+                "outside-products",
+                {
+                    "payload": fake_xctestrun_payload(
+                        target_overrides={
+                            "UITargetAppPath": "__TESTROOT__/../Outside.app"
+                        }
+                    )
+                },
+                "UITargetAppPath is outside build products",
+            ),
+        ]
+        for label, write_args, pattern in cases:
+            with self.subTest(label=label), tempfile.TemporaryDirectory() as temp:
+                derived = Path(temp) / "DerivedDataUI"
+                helper = ui_fixture.JourneyXctestrun(True, str(derived))
+                helper.snapshot_before_build()
+                (derived / "Build" / "Outside.app").mkdir(
+                    parents=True, exist_ok=True
+                )
+                write_fake_xctestrun(derived, **write_args)
+                with self.assertRaisesRegex(RuntimeError, pattern):
+                    helper.select_after_build()
+                self.assertIsNone(helper.path)
+
+
+class XctestrunRunTests(unittest.TestCase):
+    def test_xctestrun_opt_in_uses_fresh_plan_only_for_journey_invocations(self):
+        selected = [
+            "testViewerSession",
+            "testDownloadsManagerMetadataAndActions",
+        ]
+        with tempfile.TemporaryDirectory() as temp:
+            env = temp_ui_environment(
+                temp,
+                MARINER_UI_LANES="2",
+                MARINER_UI_TESTS=",".join(selected),
+                MARINER_UI_XCTESTRUN="1",
+            )
+            derived = Path(env["MARINER_UI_DERIVED_DATA"])
+            stale = write_fake_xctestrun(
+                derived,
+                name="Stale_iphonesimulator.xctestrun",
+                payload=fake_xctestrun_payload(),
+            )
+            runtime = FakeUiRuntime()
+            written = {}
+
+            def build_factory(command, kwargs):
+                written["path"] = write_fake_xctestrun(
+                    derived,
+                    payload=fake_xctestrun_payload(
+                        target_overrides={"RunOrder": 1}
+                    ),
+                )
+                return ui_fixture.CommandResult(
+                    0, "Build succeeded\n", False, 0.05, None
+                )
+
+            runtime.build_factory = build_factory
+            stream = io.StringIO()
+            with patch.dict(
+                os.environ, env, clear=True
+            ), runtime, contextlib.redirect_stdout(stream):
+                ui_fixture.run()
+
+            fresh = written["path"].resolve()
+            self.assertNotEqual(fresh, stale.resolve())
+            self.assertEqual(len(runtime.build_calls), 1)
+            build_command = runtime.build_calls[0]
+            self.assertEqual(
+                build_command[build_command.index("-project") + 1],
+                "Mariner.xcodeproj",
+            )
+            self.assertEqual(
+                build_command[build_command.index("-scheme") + 1],
+                "MarinerUITests",
+            )
+            self.assertEqual(
+                build_command[build_command.index("-derivedDataPath") + 1],
+                env["MARINER_UI_DERIVED_DATA"],
+            )
+            self.assertEqual(
+                build_command[build_command.index("-destination") + 1],
+                "platform=iOS Simulator,id=OWNED-SIM-1",
+            )
+            self.assertEqual(build_command[-1], "build-for-testing")
+            self.assertNotIn("-xctestrun", build_command)
+
+            self.assertEqual(len(runtime.enumerate_calls), 1)
+            enum_command = runtime.enumerate_calls[0][0]
+            self.assertEqual(
+                enum_command[enum_command.index("-project") + 1],
+                "Mariner.xcodeproj",
+            )
+            self.assertEqual(
+                enum_command[enum_command.index("-scheme") + 1],
+                "MarinerUITests",
+            )
+            self.assertEqual(
+                enum_command[enum_command.index("-derivedDataPath") + 1],
+                env["MARINER_UI_DERIVED_DATA"],
+            )
+            self.assertNotIn("-xctestrun", enum_command)
+
+            self.assertEqual(len(runtime.invocations), len(selected))
+            self.assertEqual(
+                sorted(item["journey"] for item in runtime.invocations),
+                sorted(selected),
+            )
+            fixture_ports = {
+                fixture.server_port: fixture for fixture in runtime.fixtures
+            }
+            control_ports = set()
+            bundles = set()
+            for invocation in runtime.invocations:
+                journey = invocation["journey"]
+                command = invocation["command"]
+                self.assertEqual(
+                    command[:3],
+                    ["xcodebuild", "-xctestrun", str(fresh)],
+                )
+                for forbidden in (
+                    "-project",
+                    "-scheme",
+                    "-workspace",
+                    "-derivedDataPath",
+                ):
+                    self.assertNotIn(forbidden, command)
+                self.assertEqual(command[-1], "test-without-building")
+                self.assertEqual(
+                    command[command.index("-destination") + 1],
+                    f"platform=iOS Simulator,id={invocation['udid']}",
+                )
+                self.assertEqual(
+                    command[command.index("-parallel-testing-enabled") + 1],
+                    "NO",
+                )
+                self.assertEqual(
+                    command[command.index("-resultBundlePath") + 1],
+                    str(invocation["bundle_path"]),
+                )
+                self.assertEqual(
+                    command.count(
+                        "-only-testing:MarinerUITests/SessionUITests/"
+                        f"{journey}"
+                    ),
+                    1,
+                )
+                self.assertEqual(
+                    sum(
+                        1
+                        for argument in command
+                        if argument.startswith("-only-testing:")
+                    ),
+                    1,
+                )
+                self.assertTrue(Path(invocation["bundle_path"]).is_dir())
+                bundles.add(str(invocation["bundle_path"]))
+                self.assertEqual(
+                    invocation["label"], f"UI journey {journey}"
+                )
+                environment = invocation["env"]
+                self.assertEqual(
+                    environment["TEST_RUNNER_MARINER_FIXTURE_DEVICE"],
+                    invocation["udid"],
+                )
+                port = int(environment["TEST_RUNNER_MARINER_FIXTURE_PORT"])
+                control_port = int(
+                    environment["TEST_RUNNER_MARINER_FIXTURE_CONTROL_PORT"]
+                )
+                self.assertIn(port, fixture_ports)
+                self.assertIn(journey, fixture_ports[port].selected)
+                control_ports.add(control_port)
+            self.assertEqual(len(bundles), len(selected))
+            self.assertEqual(len(control_ports), 2)
+            self.assertEqual(len(runtime.reset_calls), len(selected))
+            self.assertEqual(
+                sorted(udid for udid, _ in runtime.reset_calls),
+                sorted(runtime.simulators),
+            )
+            self.assertEqual(
+                sorted(call[-1] for call in runtime.delete_calls),
+                sorted(runtime.simulators),
+            )
+            self.assertTrue(
+                all(fixture.closed for fixture in runtime.fixtures)
+            )
+
+            evidence = ui_evidence.load_evidence(
+                find_evidence_files(os.path.join(temp, "evidence"))[0]
+            )
+            manifest = ui_fixture.current_manifest(list(JOURNEYS))
+            with patch.object(
+                ui_evidence,
+                "validate_xcresult_bundle",
+                side_effect=fake_xcresult_validation,
+            ):
+                ui_evidence.validate_run_evidence(
+                    evidence,
+                    manifest,
+                    require_passed=True,
+                    require_complete=True,
+                    root=temp,
+                    require_files=True,
+                )
+            self.assertIn("=== UI journey", stream.getvalue())
+            self.assertIn("UI evidence:", stream.getvalue())
+
+    def test_xctestrun_opt_in_fails_closed_without_fallback(self):
+        selected = [
+            "testViewerSession",
+            "testDownloadsManagerMetadataAndActions",
+        ]
+        cases = [
+            (
+                "no-fresh",
+                "requires build-for-testing to generate a fresh .xctestrun",
+            ),
+            (
+                "multiple-fresh",
+                "requires one fresh .xctestrun, found 2",
+            ),
+            (
+                "incompatible",
+                "scheme is",
+            ),
+        ]
+        for label, pattern in cases:
+            with self.subTest(label=label), tempfile.TemporaryDirectory() as temp:
+                env = temp_ui_environment(
+                    temp,
+                    MARINER_UI_LANES="2",
+                    MARINER_UI_TESTS=",".join(selected),
+                    MARINER_UI_XCTESTRUN="1",
+                )
+                derived = Path(env["MARINER_UI_DERIVED_DATA"])
+                if label == "no-fresh":
+                    write_fake_xctestrun(
+                        derived, name="Stale_iphonesimulator.xctestrun"
+                    )
+                runtime = FakeUiRuntime()
+                if label == "multiple-fresh":
+                    def build_factory(command, kwargs, derived=derived):
+                        write_fake_xctestrun(derived, name="a.xctestrun")
+                        write_fake_xctestrun(derived, name="b.xctestrun")
+                        return ui_fixture.CommandResult(
+                            0, "Build succeeded\n", False, 0.05, None
+                        )
+
+                    runtime.build_factory = build_factory
+                elif label == "incompatible":
+                    def build_factory(command, kwargs, derived=derived):
+                        write_fake_xctestrun(
+                            derived,
+                            payload=fake_xctestrun_payload(
+                                scheme="OtherUITests"
+                            ),
+                        )
+                        return ui_fixture.CommandResult(
+                            0, "Build succeeded\n", False, 0.05, None
+                        )
+
+                    runtime.build_factory = build_factory
+                with patch.dict(
+                    os.environ, env, clear=True
+                ), runtime, contextlib.redirect_stdout(io.StringIO()):
+                    with self.assertRaisesRegex(RuntimeError, pattern):
+                        ui_fixture.run()
+                self.assertEqual(runtime.invocations, [])
+                self.assertEqual(runtime.enumerate_calls, [])
+                self.assertEqual(runtime.reset_calls, [])
+                self.assertEqual(
+                    sorted(call[-1] for call in runtime.delete_calls),
+                    sorted(runtime.simulators),
+                )
+                self.assertTrue(
+                    all(fixture.closed for fixture in runtime.fixtures)
+                )
+                evidence = ui_evidence.load_evidence(
+                    find_evidence_files(os.path.join(temp, "evidence"))[0]
+                )
+                self.assertEqual(evidence["status"], "failed")
+                self.assertFalse(evidence["complete"])
+                self.assertTrue(
+                    any(pattern in item for item in evidence["failures"])
+                )
+
+    def test_xctestrun_opt_in_disabled_keeps_project_scheme_commands(self):
+        selected = [
+            "testViewerSession",
+            "testDownloadsManagerMetadataAndActions",
+        ]
+        with tempfile.TemporaryDirectory() as temp:
+            env = temp_ui_environment(
+                temp,
+                MARINER_UI_LANES="2",
+                MARINER_UI_TESTS=",".join(selected),
+            )
+            runtime = FakeUiRuntime()
+            with patch.dict(
+                os.environ, env, clear=True
+            ), runtime, contextlib.redirect_stdout(io.StringIO()):
+                ui_fixture.run()
+            self.assertEqual(len(runtime.invocations), len(selected))
+            for invocation in runtime.invocations:
+                command = invocation["command"]
+                self.assertNotIn("-xctestrun", command)
+                self.assertEqual(
+                    command[command.index("-project") + 1],
+                    "Mariner.xcodeproj",
+                )
+                self.assertEqual(
+                    command[command.index("-scheme") + 1],
+                    "MarinerUITests",
+                )
+                self.assertEqual(
+                    command[command.index("-derivedDataPath") + 1],
+                    env["MARINER_UI_DERIVED_DATA"],
+                )
+                self.assertEqual(command[-1], "test-without-building")
 
 
 class PartitionRunTests(unittest.TestCase):

@@ -4513,6 +4513,236 @@ class SecondaryLanePreboot:
         }
 
 
+XCTESTRUN_ENV = "MARINER_UI_XCTESTRUN"
+XCTESTRUN_SCHEME = "MarinerUITests"
+XCTESTRUN_PROJECT = "Mariner.xcodeproj"
+
+
+def xctestrun_requested(environment=None):
+    """Return whether opt-in per-journey xctestrun invocation is enabled."""
+    environment = os.environ if environment is None else environment
+    return str(environment.get(XCTESTRUN_ENV, "")).strip() == "1"
+
+
+class JourneyXctestrun:
+    """Opt-in per-journey test-without-building from a fresh .xctestrun.
+
+    Accepts generated format version 1 top-level test targets and version 2
+    TestConfigurations, requiring one fresh MarinerUITests UI target whose
+    runner, bundle and target app paths resolve inside the build products.
+    """
+
+    def __init__(self, enabled, derived_data):
+        self.enabled = bool(enabled)
+        self.products_dir = (
+            Path(derived_data) / "Build" / "Products"
+        ).resolve()
+        self.path = None
+        self.before = {}
+
+    def snapshot_before_build(self):
+        if self.enabled:
+            self.before = self._snapshot()
+
+    def _snapshot(self):
+        if not self.products_dir.exists():
+            return {}
+        if not self.products_dir.is_dir():
+            raise RuntimeError(
+                "xctestrun products path is not a directory: "
+                f"{self.products_dir}"
+            )
+        snapshot = {}
+        try:
+            for path in sorted(self.products_dir.glob("*.xctestrun")):
+                if path.is_symlink() or not path.is_file():
+                    continue
+                stat = path.stat()
+                snapshot[path] = (
+                    stat.st_mtime_ns,
+                    stat.st_ctime_ns,
+                    stat.st_size,
+                    stat.st_ino,
+                    hashlib.sha256(path.read_bytes()).hexdigest(),
+                )
+        except OSError as error:
+            raise RuntimeError(
+                "Unable to snapshot .xctestrun artifacts in "
+                f"{self.products_dir}: {error}"
+            ) from error
+        return snapshot
+
+    def select_after_build(self):
+        if not self.enabled:
+            return None
+        after = self._snapshot()
+        fresh = sorted(
+            path
+            for path, state in after.items()
+            if self.before.get(path) != state
+        )
+        if not fresh:
+            raise RuntimeError(
+                "MARINER_UI_XCTESTRUN=1 requires build-for-testing to "
+                "generate a fresh .xctestrun under "
+                f"{self.products_dir}"
+            )
+        if len(fresh) != 1:
+            names = ", ".join(path.name for path in fresh)
+            raise RuntimeError(
+                "MARINER_UI_XCTESTRUN=1 requires one fresh .xctestrun, "
+                f"found {len(fresh)}: {names}"
+            )
+        candidate = fresh[0]
+        try:
+            self._validate(candidate)
+        except Exception as error:
+            raise RuntimeError(
+                f"MARINER_UI_XCTESTRUN=1 rejected {candidate.name}: {error}"
+            ) from error
+        self.path = candidate
+        return candidate
+
+    def command_for_journey(self, udid, bundle_path, journey):
+        if not self.enabled or self.path is None:
+            raise RuntimeError(
+                "xctestrun invocation requested before fresh artifact selection"
+            )
+        return [
+            "xcodebuild",
+            "-xctestrun",
+            str(self.path),
+            "-destination",
+            f"platform=iOS Simulator,id={udid}",
+            "-parallel-testing-enabled",
+            "NO",
+            "-resultBundlePath",
+            str(bundle_path),
+            f"-only-testing:MarinerUITests/SessionUITests/{journey}",
+            "test-without-building",
+        ]
+
+    def _validate(self, candidate):
+        try:
+            plist = plistlib.loads(candidate.read_bytes())
+        except Exception as error:
+            raise RuntimeError(
+                f"unable to read property list: {error}"
+            ) from error
+        if not isinstance(plist, dict):
+            raise RuntimeError("property list root must be a dictionary")
+        target = self._target(plist)
+        if target.get("IsUITestBundle") not in (None, True):
+            raise RuntimeError("target is not a UI test bundle")
+        provider = target.get("BlueprintProviderRelativePath")
+        if provider is not None and Path(provider).name != XCTESTRUN_PROJECT:
+            raise RuntimeError(
+                f"target project is {provider!r}, "
+                f"expected {XCTESTRUN_PROJECT!r}"
+            )
+        module = target.get("ProductModuleName")
+        if module is not None and module != XCTESTRUN_SCHEME:
+            raise RuntimeError(
+                f"target module is {module!r}, expected {XCTESTRUN_SCHEME!r}"
+            )
+        host = self._product_path(
+            target.get("TestHostPath"), "TestHostPath"
+        )
+        self._product_path(
+            target.get("TestBundlePath"), "TestBundlePath", host_path=host
+        )
+        self._product_path(
+            target.get("UITargetAppPath"), "UITargetAppPath"
+        )
+
+    @staticmethod
+    def _target(plist):
+        metadata = plist.get("__xctestrun_metadata__")
+        if metadata is not None:
+            if not isinstance(metadata, dict):
+                raise RuntimeError("metadata must be a dictionary")
+            version = metadata.get("FormatVersion")
+            if isinstance(version, bool) or version not in (1, 2):
+                raise RuntimeError(f"unsupported format version: {version!r}")
+            container = metadata.get("ContainerInfo")
+            if container is not None:
+                if not isinstance(container, dict):
+                    raise RuntimeError(
+                        "ContainerInfo must be a dictionary"
+                    )
+                scheme = container.get("SchemeName")
+                if scheme is not None and scheme != XCTESTRUN_SCHEME:
+                    raise RuntimeError(
+                        f"scheme is {scheme!r}, "
+                        f"expected {XCTESTRUN_SCHEME!r}"
+                    )
+        candidates = []
+        if "TestConfigurations" in plist:
+            configs = plist.get("TestConfigurations")
+            if not isinstance(configs, list):
+                raise RuntimeError("TestConfigurations must be an array")
+            for config in configs:
+                if not isinstance(config, dict):
+                    raise RuntimeError(
+                        "TestConfigurations entries must be dictionaries"
+                    )
+                if config.get("IsEnabled", True) is False:
+                    continue
+                entries = config.get("TestTargets")
+                if not isinstance(entries, list):
+                    raise RuntimeError(
+                        "enabled configuration is missing TestTargets"
+                    )
+                for entry in entries:
+                    if not isinstance(entry, dict):
+                        raise RuntimeError(
+                            "TestTargets entries must be dictionaries"
+                        )
+                    if entry.get("BlueprintName") == XCTESTRUN_SCHEME:
+                        candidates.append(entry)
+        else:
+            for key, value in plist.items():
+                if key == "__xctestrun_metadata__" or not isinstance(
+                    value, dict
+                ):
+                    continue
+                if (
+                    key == XCTESTRUN_SCHEME
+                    or value.get("BlueprintName") == XCTESTRUN_SCHEME
+                ):
+                    candidates.append(value)
+        if len(candidates) != 1:
+            raise RuntimeError(
+                f"expected one {XCTESTRUN_SCHEME} target, "
+                f"found {len(candidates)}"
+            )
+        return candidates[0]
+
+    def _product_path(self, value, label, *, host_path=None):
+        if not isinstance(value, str) or not value.strip():
+            raise RuntimeError(f"{label} must be non-empty text")
+        text = value
+        if host_path is not None:
+            text = text.replace("__TESTHOST__", str(host_path))
+        text = text.replace("__TESTROOT__", str(self.products_dir))
+        path = Path(text)
+        if not path.is_absolute():
+            path = self.products_dir / path
+        try:
+            resolved = path.resolve(strict=True)
+        except OSError as error:
+            raise RuntimeError(f"{label} does not exist: {value}") from error
+        try:
+            resolved.relative_to(self.products_dir)
+        except ValueError as error:
+            raise RuntimeError(
+                f"{label} is outside build products: {value}"
+            ) from error
+        if not resolved.is_dir():
+            raise RuntimeError(f"{label} is not a directory: {value}")
+        return resolved
+
+
 def run(cancel_event=None):
     stop_event = cancel_event if cancel_event is not None else threading.Event()
     signal_received = []
@@ -4983,6 +5213,9 @@ def _run_body(cancel_event, stop_event, signal_received):
         derived_data = os.getenv("MARINER_UI_DERIVED_DATA") or (
             ".build/DerivedDataUI" + ("-" + phone["identifier"] if model else "")
         )
+        journey_xctestrun = JourneyXctestrun(
+            xctestrun_requested(os.environ), derived_data
+        )
         shared_assets = playback_assets(
             [journey for lane in lanes for journey in lane["journeys"]],
             cancel_event=stop_event,
@@ -5056,6 +5289,7 @@ def _run_body(cancel_event, stop_event, signal_received):
 
         base_command = base_command_for(lanes[0]["udid"])
         build_environment = lanes[0]["environment"]
+        journey_xctestrun.snapshot_before_build()
         build_started = time.monotonic()
         build_result = run_bounded_command(
             [*base_command, "build-for-testing"],
@@ -5080,6 +5314,7 @@ def _run_body(cancel_event, stop_event, signal_received):
             raise RuntimeError(
                 f"UI test build failed with status {build_result.returncode}"
             )
+        journey_xctestrun.select_after_build()
         enum_started = time.monotonic()
         enumerated = enumerate_journeys(
             base_command,
@@ -5180,13 +5415,18 @@ def _run_body(cancel_event, stop_event, signal_received):
                     except Exception as error:
                         lane["failures"].append(f"{journey}: {error}")
                         break
-                    command = [
-                        *base_command_for(lane["udid"]),
-                        "-resultBundlePath",
-                        str(bundle_path),
-                        f"-only-testing:MarinerUITests/SessionUITests/{journey}",
-                        "test-without-building",
-                    ]
+                    if journey_xctestrun.enabled:
+                        command = journey_xctestrun.command_for_journey(
+                            lane["udid"], bundle_path, journey
+                        )
+                    else:
+                        command = [
+                            *base_command_for(lane["udid"]),
+                            "-resultBundlePath",
+                            str(bundle_path),
+                            f"-only-testing:MarinerUITests/SessionUITests/{journey}",
+                            "test-without-building",
+                        ]
                     try:
                         result = run_bounded_command(
                             command,
