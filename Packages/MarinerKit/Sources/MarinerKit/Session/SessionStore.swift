@@ -60,6 +60,8 @@ public final class SessionStore {
 
     public private(set) var state: State
     public private(set) var downloads: DownloadsStore?
+    /// Exact-ID metadata enrichment cache scoped to the live session identity.
+    public private(set) var itemEnrichment: LocalItemEnrichmentStore?
     /// Retained for source compatibility with the previous sign-in cleanup
     /// affordance. Explicit sign-out no longer schedules local copy removal, so
     /// this compatibility property stays false.
@@ -138,6 +140,9 @@ public final class SessionStore {
             )
             pendingValidation = client.cacheNamespace
             downloads = currentSession.map(offline.open)
+            itemEnrichment = currentSession.map {
+                LocalItemEnrichmentStore(namespace: $0.id)
+            }
         } else {
             self.state = .signedOut
         }
@@ -494,7 +499,9 @@ public final class SessionStore {
         persistenceWarning = nil
         unsavedSessionID = nil
         downloads?.invalidate()
+        itemEnrichment?.invalidate()
         downloads = next.map(offline.open)
+        itemEnrichment = next.map { LocalItemEnrichmentStore(namespace: $0.id) }
         state = next.map(State.signedIn) ?? .signedOut
         onSessionChange?(previous, next)
     }

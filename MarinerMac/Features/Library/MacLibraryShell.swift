@@ -479,7 +479,8 @@ struct MacLibraryShell: View {
                 MacDownloadsView(
                     session: session,
                     downloads: downloads,
-                    refreshRevision: refreshRevisions.root
+                    refreshRevision: refreshRevisions.root,
+                    home: home
                 )
             } else {
                 ScrollView {

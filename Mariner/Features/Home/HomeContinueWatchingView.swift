@@ -26,14 +26,15 @@ enum HomeContinueWatchingCopy {
         showsRating: Bool
     ) -> String? {
         let metadata: String?
-        if let item = entry.serverItem {
-            if item.episodeNumber != nil {
-                metadata = item.contextLabel(locale: locale)
+        if entry.serverItem != nil || entry.libraryItem != nil {
+            let details = MediaFormatting.metadataLine(
+                entry.detailMetadata(showingRating: showsRating, locale: locale),
+                locale: locale
+            ).trimmedNonEmpty
+            if entry.hasEpisodeContext {
+                metadata = entry.contextLabel(locale: locale)?.trimmedNonEmpty ?? details
             } else {
-                metadata = MediaFormatting.metadataLine(
-                    item.detailMetadata(showingRating: showsRating, locale: locale),
-                    locale: locale
-                ).trimmedNonEmpty
+                metadata = details
             }
         } else {
             metadata = nil
@@ -42,6 +43,14 @@ enum HomeContinueWatchingCopy {
         let parts = [metadata, minutesLeft].compactMap { $0?.trimmedNonEmpty }
         return MediaFormatting.metadataLine(parts, locale: locale).trimmedNonEmpty
     }
+}
+
+private struct HomeContinueWatchingEnrichmentRequest: Equatable {
+    let entryID: String
+    let namespace: UUID
+    let localOnly: Bool
+    let needsMetadata: Bool
+    let refreshRevision: UInt64
 }
 
 extension HomeContinueWatchingEntry {
@@ -66,6 +75,7 @@ extension HomeContinueWatchingEntry {
 struct HomeContinueWatchingCard: View {
     @MarinerStrings private var strings
     @Environment(HomeStore.self) private var home: HomeStore?
+    @Environment(SessionStore.self) private var sessionStore: SessionStore?
     let entry: HomeContinueWatchingEntry
     let client: MarinerClient
     @Environment(\.marinerLayout) private var layout
@@ -84,7 +94,17 @@ struct HomeContinueWatchingCard: View {
     }
 
     private var artPath: String? {
-        entry.serverItem.flatMap { $0.backdropUrl ?? $0.posterUrl }
+        entry.artworkPath
+    }
+
+    private var enrichmentRequest: HomeContinueWatchingEnrichmentRequest {
+        HomeContinueWatchingEnrichmentRequest(
+            entryID: entry.id,
+            namespace: client.cacheNamespace,
+            localOnly: entry.isLocalOnly,
+            needsMetadata: entry.isLocalOnly && !entry.canOpenDetails,
+            refreshRevision: sessionStore?.itemEnrichment?.refreshRevision ?? 0
+        )
     }
 
     private var playbackValue: String {
@@ -104,18 +124,19 @@ struct HomeContinueWatchingCard: View {
 
     var body: some View {
         ZStack(alignment: .topTrailing) {
-            if let item = entry.serverItem {
-                ArtworkLink(value: AppRoute(item: item)) {
+            if entry.canOpenDetails {
+                ArtworkLink(value: AppRoute.item(entry.id)) {
                     cardContent
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(strings.openDetails(entry.displayTitle))
                 .accessibilityValue(playbackValue)
+                .accessibilityIdentifier("home.continueWatching.details.\(entry.id)")
             }
             if let route = entry.homePlayRoute {
                 let action = entry.homePlayAction(serverAllowsResume: home?.serverAllowsResume(for: client) == true)
                 NavigationLink(value: route) {
-                    if entry.isLocalOnly {
+                    if !entry.canOpenDetails, entry.isLocalOnly {
                         cardContent
                             .overlay(alignment: .topTrailing) { playIcon.accessibilityHidden(true) }
                     } else {
@@ -129,6 +150,21 @@ struct HomeContinueWatchingCard: View {
             }
         }
         .frame(width: width, alignment: .leading)
+        .task(id: enrichmentRequest) {
+            guard entry.isLocalOnly,
+                  sessionStore?.isCurrent(client) == true,
+                  let enrichment = sessionStore?.itemEnrichment
+            else { return }
+            if !enrichmentRequest.needsMetadata,
+               enrichment.item(for: entry.id) == nil,
+               !enrichment.isMetadataUnavailable(for: entry.id) {
+                return
+            }
+            await enrichment.enrich(itemID: entry.id, client: client)
+            if enrichment.authExpired, sessionStore?.isCurrent(client) == true {
+                sessionStore?.handleUnauthorized(for: client)
+            }
+        }
     }
 
     private var cardContent: some View {

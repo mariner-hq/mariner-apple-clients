@@ -123,6 +123,7 @@ struct HomeView: View {
             .toolbar(.hidden, for: .navigationBar)
             .marinerDestinations(client: client)
             .refreshable {
+                if isCurrentViewer { session.itemEnrichment?.refresh(client: client) }
                 if pollsPartyDiscovery {
                     async let feed: Void = store.refresh(client: client)
                     async let parties: Void = partyDiscovery.refresh(client: client)
@@ -166,6 +167,17 @@ struct HomeView: View {
             }
             .onChange(of: partyStore.authExpired) { _, expired in
                 if expired { session.handleUnauthorized(for: client) }
+            }
+            .onChange(of: scenePhase) { _, phase in
+                guard phase == .active, isCurrentViewer else { return }
+                session.itemEnrichment?.refresh(client: client)
+            }
+            .onChange(of: store.feedRevision) { previous, _ in
+                guard previous > 0, isCurrentViewer else { return }
+                session.itemEnrichment?.refresh(client: client)
+            }
+            .onChange(of: session.itemEnrichment?.authExpired) { _, expired in
+                if expired == true { session.handleUnauthorized(for: client) }
             }
             .sheet(item: $partyDestination) { destination in
                 NavigationStack {
@@ -248,10 +260,23 @@ struct HomeView: View {
         server items: [MediaItem]
     ) -> [HomeContinueWatchingEntry] {
         guard isCurrentViewer else { return [] }
+        var libraryItems = session.itemEnrichment?.items ?? [:]
+        if let enrichment = session.itemEnrichment,
+           case let .loaded(feed) = store.state {
+            let video = feed.videoFeed
+            for local in localContinueWatching.resolution.inProgress
+                where libraryItems[local.itemID] == nil
+                    && !enrichment.isMetadataUnavailable(for: local.itemID) {
+                if let item = video.mediaItem(id: local.itemID) {
+                    libraryItems[local.itemID] = LocalItemMetadata(item: item)
+                }
+            }
+        }
         let events = items.map { HomeServerContinueWatchingEvent(item: $0) }
         return HomeContinueWatching.resolve(
             server: events,
-            local: localContinueWatching.resolution
+            local: localContinueWatching.resolution,
+            libraryItems: libraryItems
         )
     }
 }

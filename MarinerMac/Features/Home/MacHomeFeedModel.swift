@@ -79,6 +79,7 @@ struct MacHomeWideCardData: Identifiable, Equatable {
     let localDownloadID: String?
     let opensDetails: Bool
     let requiresServerPlayback: Bool
+    let isLocalOnly: Bool
 
     init(
         id: String,
@@ -91,7 +92,8 @@ struct MacHomeWideCardData: Identifiable, Equatable {
         mediaItem: MediaItem? = nil,
         localDownloadID: String? = nil,
         opensDetails: Bool = true,
-        requiresServerPlayback: Bool = false
+        requiresServerPlayback: Bool = false,
+        isLocalOnly: Bool = false
     ) {
         self.id = id
         self.title = title
@@ -104,6 +106,7 @@ struct MacHomeWideCardData: Identifiable, Equatable {
         self.localDownloadID = localDownloadID
         self.opensDetails = opensDetails
         self.requiresServerPlayback = requiresServerPlayback
+        self.isLocalOnly = isLocalOnly
     }
 
     var playableItem: MediaItem? {
@@ -157,14 +160,25 @@ struct MacHomeFeedSnapshot: Equatable {
         locale: Locale,
         showsRating: Bool,
         showsSpotlight: Bool,
-        localContinueWatching: HomeLocalContinueWatchingResolution = .empty
+        localContinueWatching: HomeLocalContinueWatchingResolution = .empty,
+        localLibraryItems: [String: LocalItemMetadata] = [:],
+        unavailableLocalItemIDs: Set<String> = []
     ) {
         let video = feed.videoFeed
         let selection = video.spotlight(at: date)
         self.selection = selection
+        var resolvedLibraryItems = localLibraryItems
+        for local in localContinueWatching.inProgress
+            where resolvedLibraryItems[local.itemID] == nil
+                && !unavailableLocalItemIDs.contains(local.itemID) {
+            if let item = video.mediaItem(id: local.itemID) {
+                resolvedLibraryItems[local.itemID] = LocalItemMetadata(item: item)
+            }
+        }
         let mergedContinueWatching = HomeContinueWatching.resolve(
             server: video.continueWatching.map { HomeServerContinueWatchingEvent(item: $0) },
-            local: localContinueWatching
+            local: localContinueWatching,
+            libraryItems: resolvedLibraryItems
         )
         let spotlight = showsSpotlight && video.hasLibraries && video.hasItems
             ? MacHomeFormatting.spotlight(
@@ -305,38 +319,36 @@ enum MacHomeFormatting {
         locale: Locale,
         showsRating: Bool
     ) -> MacHomeWideCardData {
-        let subtitle: String?
-        if let item = entry.serverItem {
-            subtitle = resumeSubtitle(
-                for: item,
-                remainingMinutes: entry.remainingMinutesRoundedUp,
-                strings: strings,
-                locale: locale,
-                showsRating: showsRating
-            )
+        let metadata: String?
+        if entry.serverItem != nil || entry.libraryItem != nil {
+            let details = metadataLine(
+                entry.detailMetadata(showingRating: showsRating, locale: locale),
+                locale: locale
+            ).trimmedNonEmpty
+            if entry.hasEpisodeContext {
+                metadata = entry.contextLabel(locale: locale)?.trimmedNonEmpty ?? details
+            } else {
+                metadata = details
+            }
         } else {
-            let minutesLeft = strings.homeMinutesLeft(minutes: entry.remainingMinutesRoundedUp)
-            subtitle = minutesLeft?.trimmedNonEmpty
+            metadata = nil
         }
-        let item = entry.serverItem
-        let art: String?
-        if let item {
-            art = artPath(backdrop: item.backdropUrl, poster: item.posterUrl)
-        } else {
-            art = nil
-        }
+        let minutesLeft = strings.homeMinutesLeft(minutes: entry.remainingMinutesRoundedUp)
+        let parts = [metadata, minutesLeft].compactMap { $0?.trimmedNonEmpty }
+        let subtitle = metadataLine(parts, locale: locale).trimmedNonEmpty
         return MacHomeWideCardData(
             id: entry.id,
             title: entry.displayTitle,
             subtitle: subtitle,
-            artPath: art,
+            artPath: entry.artworkPath,
             progress: entry.progressFraction,
             duration: entry.durationSeconds,
             target: .item(entry.id),
-            mediaItem: item,
+            mediaItem: entry.serverItem,
             localDownloadID: entry.localResume?.downloadID,
-            opensDetails: item != nil,
-            requiresServerPlayback: entry.requiresServerPlayback
+            opensDetails: entry.canOpenDetails,
+            requiresServerPlayback: entry.requiresServerPlayback,
+            isLocalOnly: entry.isLocalOnly
         )
     }
 
@@ -410,7 +422,8 @@ enum MacHomeFormatting {
                     showsRating: showsRating
                 ),
                 overview: item.overview?.trimmedNonEmpty,
-                artPath: artPath(backdrop: item.backdropUrl, poster: item.posterUrl),
+                artPath: entry?.artworkPath
+                    ?? artPath(backdrop: item.backdropUrl, poster: item.posterUrl),
                 progress: entry?.progressFraction ?? item.progressFraction,
                 duration: entry?.durationSeconds ?? item.durationSeconds,
                 target: .item(item.id),

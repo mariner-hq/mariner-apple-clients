@@ -15,6 +15,7 @@ struct MacDownloadRowView: View {
     let onRetry: () -> Void
     let onCheckAgain: () -> Void
     let onDelete: () -> Void
+    var client: MarinerClient? = nil
     @Environment(\.marinerLayout) private var layout
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.locale) private var locale
@@ -68,7 +69,7 @@ struct MacDownloadRowView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: MarinerSpacing.ten) {
             HStack(alignment: .top, spacing: MarinerSpacing.md) {
-                statusIcon
+                leadingArtwork
                 VStack(alignment: .leading, spacing: 3) {
                     Text(download.title)
                         .font(MarinerTypography.bodySemibold)
@@ -127,6 +128,36 @@ struct MacDownloadRowView: View {
                     lineWidth: layout.focus.borderWidth
                 )
         )
+    }
+
+    @ViewBuilder
+    private var leadingArtwork: some View {
+        if let client, let artPath = model.artPath {
+            ZStack(alignment: .bottomLeading) {
+                MacArtwork(client: client, path: artPath)
+                    .frame(width: 52, height: 78)
+                    .clipShape(
+                        RoundedRectangle(
+                            cornerRadius: MarinerRadius.small,
+                            style: .continuous
+                        )
+                    )
+                Image(systemName: MacDownloadsPresentation.symbol(for: model))
+                    .font(MarinerTypography.iconBody)
+                    .foregroundStyle(iconTint)
+                    .frame(width: 28, height: 28)
+                    .background(
+                        Circle()
+                            .fill(MarinerPalette.surfaceContainerHigh.opacity(0.92))
+                    )
+                    .padding(4)
+                    .accessibilityHidden(true)
+            }
+            .frame(width: 52, height: 78)
+            .accessibilityHidden(true)
+        } else {
+            statusIcon
+        }
     }
 
     private var statusIcon: some View {

@@ -170,6 +170,9 @@ public enum HomeContinueWatchingPlaybackTarget: Sendable, Equatable {
 public struct HomeContinueWatchingEntry: Sendable, Equatable, Identifiable {
     public let id: String
     public let serverItem: MediaItem?
+    /// Compact exact-ID metadata for a local-only card. Server-selected cards
+    /// keep their trusted server item and ignore this field.
+    public let libraryItem: LocalItemMetadata?
     public let localResume: HomeLocalContinueWatching?
     public let positionSeconds: Double?
     public let durationSeconds: Double?
@@ -182,6 +185,7 @@ public struct HomeContinueWatchingEntry: Sendable, Equatable, Identifiable {
         hasLocalCopy: Bool? = nil
     ) {
         self.serverItem = serverItem
+        libraryItem = nil
         self.localResume = localResume
         self.hasLocalCopy = hasLocalCopy ?? (localResume != nil)
         id = serverItem.id
@@ -190,8 +194,14 @@ public struct HomeContinueWatchingEntry: Sendable, Equatable, Identifiable {
         updatedAt = localResume?.resume.updatedAt
     }
 
-    public init(localResume: HomeLocalContinueWatching) {
+    public init(
+        localResume: HomeLocalContinueWatching,
+        libraryItem: LocalItemMetadata? = nil
+    ) {
         serverItem = nil
+        self.libraryItem = libraryItem.flatMap {
+            $0.id == localResume.itemID ? $0 : nil
+        }
         self.localResume = localResume
         hasLocalCopy = true
         id = localResume.itemID
@@ -200,10 +210,41 @@ public struct HomeContinueWatchingEntry: Sendable, Equatable, Identifiable {
         updatedAt = localResume.resume.updatedAt
     }
 
+    public var detailItemID: String? {
+        serverItem?.id ?? libraryItem?.id
+    }
+
+    public var canOpenDetails: Bool {
+        detailItemID == id
+    }
+
     public var displayTitle: String {
         if let serverItem { return serverItem.displayTitle }
+        if let libraryItem, libraryItem.hasDisplayTitle {
+            return libraryItem.displayTitle
+        }
         if let localResume { return localResume.displayTitle }
         return AppLanguage.strings.common.untitled
+    }
+
+    public var artworkPath: String? {
+        serverItem?.wideArtworkPath ?? libraryItem?.wideArtworkPath
+    }
+
+    public var hasEpisodeContext: Bool {
+        (serverItem?.episodeNumber ?? libraryItem?.episodeNumber) != nil
+    }
+
+    public func contextLabel(locale: Locale) -> String? {
+        serverItem?.contextLabel(locale: locale)
+            ?? libraryItem?.contextLabel(locale: locale)
+    }
+
+    public func detailMetadata(showingRating: Bool, locale: Locale) -> [String] {
+        if let serverItem {
+            return serverItem.detailMetadata(showingRating: showingRating, locale: locale)
+        }
+        return libraryItem?.detailMetadata(showingRating: showingRating, locale: locale) ?? []
     }
 
     public var progressFraction: Double? {
@@ -331,7 +372,8 @@ public enum HomeContinueWatching {
     /// stale server progress for this view only with no write.
     public static func resolve(
         server: [HomeServerContinueWatchingEvent],
-        local: HomeLocalContinueWatchingResolution
+        local: HomeLocalContinueWatchingResolution,
+        libraryItems: [String: LocalItemMetadata] = [:]
     ) -> [HomeContinueWatchingEntry] {
         var entries: [HomeContinueWatchingEntry] = []
         var seen = Set<String>()
@@ -350,7 +392,12 @@ public enum HomeContinueWatching {
         }
         for localItem in local.inProgress {
             guard seen.insert(localItem.itemID).inserted else { continue }
-            entries.append(HomeContinueWatchingEntry(localResume: localItem))
+            let metadata = libraryItems[localItem.itemID].flatMap {
+                $0.id == localItem.itemID ? $0 : nil
+            }
+            entries.append(
+                HomeContinueWatchingEntry(localResume: localItem, libraryItem: metadata)
+            )
         }
         return entries
     }

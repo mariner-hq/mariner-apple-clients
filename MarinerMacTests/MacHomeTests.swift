@@ -442,6 +442,117 @@ struct MacHomeTests {
         }
     }
 
+    @Test("Enriched local-only card exposes real details and exact rendition resume without connectivity")
+    func enrichedLocalResumeDetails() async throws {
+        let client = MarinerClient(baseURL: try #require(URL(string: "https://mariner.test")))
+        let copy = HomeLocalContinueWatching(
+            itemID: "film", downloadID: "chosen", title: "Local File",
+            resume: PlaybackState(
+                mediaItemId: "film", positionSeconds: 180, durationSeconds: 240,
+                completed: false, updatedAt: 12
+            )
+        )
+        let local = HomeLocalContinueWatchingResolution(inProgress: [copy], completed: [:])
+        let metadata = LocalItemMetadata(
+            id: "film",
+            libraryId: "movies",
+            title: "Harbor Lights",
+            year: 2020,
+            posterUrl: "/api/v1/items/film/images/poster",
+            backdropUrl: "/api/v1/items/film/images/backdrop"
+        )
+        let enriched = MacHomeFeedSnapshot(
+            feed: feed(continueWatching: []),
+            date: dayZero,
+            strings: englishStrings,
+            locale: englishLocale,
+            showsRating: false,
+            showsSpotlight: true,
+            localContinueWatching: local,
+            localLibraryItems: ["film": metadata]
+        )
+        let card = try #require(enriched.continueWatching.first)
+        #expect(card.title == "Harbor Lights")
+        #expect(card.artPath == "/api/v1/items/film/images/backdrop")
+        #expect(card.opensDetails)
+        #expect(card.isLocalOnly)
+        #expect(card.target == .item("film"))
+        #expect(card.localDownloadID == "chosen")
+        #expect(card.mediaItem == nil)
+        #expect(card.serverPlayableItem == nil)
+        #expect(card.progress == 0.75)
+        #expect(card.subtitle?.contains("2020") == true)
+
+        let displayOnly = LocalItemMetadata(
+            id: "film",
+            libraryId: "movies",
+            title: "Harbor Lights",
+            year: 2020
+        )
+        let display = MacHomeFeedSnapshot(
+            feed: feed(continueWatching: []),
+            date: dayZero,
+            strings: englishStrings,
+            locale: englishLocale,
+            showsRating: false,
+            showsSpotlight: true,
+            localContinueWatching: local,
+            localLibraryItems: ["film": displayOnly]
+        )
+        let size = CGSize(width: 640, height: 420)
+        let metrics = MacHomeLayoutMetrics(
+            viewport: size,
+            layout: .marinerDark,
+            typeSize: .large
+        )
+        var requests: [MacPlayerRequest] = []
+        var opened: [MacMediaTarget] = []
+        let root = MacHomeContinueWatchingRow(
+            cards: display.continueWatching,
+            client: client,
+            metrics: metrics,
+            onOpen: { opened.append($0) }
+        )
+        .environment(\.macPlayOffline, { requests.append(.offline(itemId: $0, downloadID: $1)) })
+        .environment(\.macPlay, { requests.append(.online($0)) })
+        .environment(\.macPlayOnline, { requests.append(.onlineServer($0)) })
+        .environment(\.locale, englishLocale)
+        .environment(\.layoutDirection, .leftToRight)
+        .marinerThemeContext(.marinerDark)
+        let host = MacPartyHost(root: root, size: size)
+        defer { host.tearDown() }
+        try await host.settle()
+        let ax = host.accessibilitySnapshot()
+        #expect(ax.contains(englishStrings.openDetails("Harbor Lights")))
+        #expect(ax.contains("\(englishStrings.home.resume), Harbor Lights"))
+        #expect(ax.contains(MacHomeFormatting.percentText(0.75, locale: englishLocale)))
+        try #require(host.press(identifier: "home.details.film"))
+        try await macPartyWait("enriched local Home details") { opened == [.item("film")] }
+        #expect(requests.isEmpty)
+        try #require(host.press(identifier: "home.continueWatching.play.film"))
+        try await macPartyWait("enriched local Home resume") {
+            requests == [.offline(itemId: "film", downloadID: "chosen")]
+        }
+        #expect(opened == [.item("film")])
+
+        let missing = MacHomeFeedSnapshot(
+            feed: feed(continueWatching: []),
+            date: dayZero,
+            strings: englishStrings,
+            locale: englishLocale,
+            showsRating: false,
+            showsSpotlight: true,
+            localContinueWatching: local,
+            localLibraryItems: [:],
+            unavailableLocalItemIDs: ["film"]
+        )
+        let missingCard = try #require(missing.continueWatching.first)
+        #expect(missingCard.title == "Local File")
+        #expect(!missingCard.opensDetails)
+        #expect(missingCard.target == .item("film"))
+        #expect(missingCard.localDownloadID == "chosen")
+    }
+
     @Test("resume spotlight promotes the first playable item while Continue watching keeps every eligible title")
     func resumeSpotlightKeepsDedicatedRow() async throws {
         let resume = movie(

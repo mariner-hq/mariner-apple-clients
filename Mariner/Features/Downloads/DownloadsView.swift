@@ -32,6 +32,7 @@ struct DownloadsView: View {
     let client: MarinerClient
     @Environment(SessionStore.self) private var session
     @Environment(DownloadsStore.self) private var store
+    @Environment(HomeStore.self) private var homeStore: HomeStore?
     @Environment(\.marinerLayout) private var layout
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -73,6 +74,9 @@ struct DownloadsView: View {
         }
         .scrollIndicators(.hidden)
         .refreshable {
+            if session.isCurrent(client) {
+                session.itemEnrichment?.refresh(client: client)
+            }
             await store.refreshIfActive(client: client)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -92,10 +96,16 @@ struct DownloadsView: View {
         }
         .onChange(of: scenePhase) { _, phase in
             guard phase == .active else { return }
+            if session.isCurrent(client) {
+                session.itemEnrichment?.refresh(client: client)
+            }
             Task { await store.refreshIfActive(client: client) }
         }
         .onChange(of: store.authExpired) { _, expired in
             if expired { session.handleUnauthorized(for: client) }
+        }
+        .onChange(of: session.itemEnrichment?.authExpired) { _, expired in
+            if expired == true { session.handleUnauthorized(for: client) }
         }
         .confirmationDialog(
             strings.downloadDeleteTitle(pendingDeletion?.title ?? ""),
@@ -204,7 +214,12 @@ struct DownloadsView: View {
         )
         return VStack(alignment: .leading, spacing: MarinerSpacing.md) {
             HStack(alignment: singleColumn ? .center : .top, spacing: MarinerSpacing.md) {
-                artworkTile(for: download, state: state)
+                DownloadRowArtworkView(
+                    state: state,
+                    artPath: existingMetadata(for: download.mediaItemId)?.cardArtworkPath,
+                    client: client,
+                    compact: singleColumn
+                )
                 VStack(alignment: .leading, spacing: MarinerSpacing.xs) {
                     Text(download.title)
                         .font(MarinerTypography.heading)
@@ -242,6 +257,39 @@ struct DownloadsView: View {
         .task(id: store.localCopyToken(for: download)) {
             await store.validatePlaybackIfNeeded(for: download)
         }
+        .task(id: DownloadRowEnrichmentRequest(
+            itemID: download.mediaItemId,
+            namespace: client.cacheNamespace,
+            active: scenePhase == .active,
+            refreshRevision: session.itemEnrichment?.refreshRevision ?? 0
+        )) {
+            await enrichMetadata(for: download)
+        }
+    }
+
+    private func homeFeedItem(for itemID: String) -> MediaItem? {
+        guard case let .loaded(feed) = homeStore?.state else { return nil }
+        return feed.mediaItem(id: itemID)
+    }
+
+    private func existingMetadata(for itemID: String) -> LocalItemMetadata? {
+        if let stored = session.itemEnrichment?.item(for: itemID) { return stored }
+        if session.itemEnrichment?.isMetadataUnavailable(for: itemID) == true { return nil }
+        return homeFeedItem(for: itemID).map(LocalItemMetadata.init(item:))
+    }
+
+    private func enrichMetadata(for download: DownloadItem) async {
+        guard scenePhase == .active,
+              session.isCurrent(client),
+              let enrichment = session.itemEnrichment
+        else { return }
+        if enrichment.item(for: download.mediaItemId) == nil,
+           !enrichment.isMetadataUnavailable(for: download.mediaItemId),
+           let fallback = homeFeedItem(for: download.mediaItemId) {
+            enrichment.seed(fallback, client: client)
+        }
+        await enrichment.enrich(itemID: download.mediaItemId, client: client)
+        if enrichment.authExpired { session.handleUnauthorized(for: client) }
     }
 
     private func stagesAndMetadata(_ download: DownloadItem, state: DownloadRowState) -> some View {
@@ -254,64 +302,6 @@ struct DownloadsView: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func artworkTile(for download: DownloadItem, state: DownloadRowState) -> some View {
-        let tint: Color
-        switch state.device {
-        case .saved:
-            switch state.playbackValidation {
-            case .playable:
-                tint = MarinerPalette.accent
-            case .unsupported:
-                tint = MarinerPalette.warning
-            case .failed:
-                tint = MarinerPalette.error
-            case .checking, .notChecked:
-                tint = MarinerPalette.textMuted
-            }
-        case .failed, .cancelled:
-            tint = MarinerPalette.error
-        case .saving, .notOnDevice:
-            switch state.server {
-            case .failed, .cancelled:
-                tint = MarinerPalette.error
-            default:
-                tint = MarinerPalette.textFoam
-            }
-        }
-        return ZStack(alignment: .bottomLeading) {
-            MissingArtworkView()
-            Image(systemName: artworkSymbol(state: state))
-                .font(MarinerTypography.iconHeadline)
-                .foregroundStyle(tint)
-                .padding(MarinerSpacing.sm)
-                .background(
-                    Circle()
-                        .fill(MarinerPalette.surfaceContainerHigh.opacity(0.9))
-                )
-                .padding(MarinerSpacing.xs)
-        }
-        .frame(width: singleColumn ? 52 : 72, height: singleColumn ? 78 : 108)
-        .modifier(ArtworkFrame())
-        .accessibilityHidden(true)
-    }
-
-    private func artworkSymbol(state: DownloadRowState) -> String {
-        if state.canPlayOffline { return "checkmark.circle.fill" }
-        switch state.device {
-        case .saving: return "arrow.down.circle.fill"
-        case .failed: return "exclamationmark.triangle.fill"
-        case .cancelled: return "xmark.circle.fill"
-        case .saved:
-            switch state.playbackValidation {
-            case .unsupported, .failed: return "exclamationmark.triangle.fill"
-            case .checking: return "hourglass"
-            case .playable, .notChecked: return "checkmark.circle.fill"
-            }
-        case .notOnDevice:
-            return state.server.preparationSymbol
-        }
     }
 
     @ViewBuilder

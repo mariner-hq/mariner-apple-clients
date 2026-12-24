@@ -53,6 +53,10 @@ struct ItemDetailView: View {
         .task(id: itemId) {
             await store.load(itemId: itemId, client: client)
         }
+        .task(id: store.state.value?.id) {
+            guard let item = store.state.value else { return }
+            session.itemEnrichment?.seed(item, client: client)
+        }
         .task(id: partyDiscoveryKey) {
             guard partyDiscoveryKey != nil else { return }
             await discovery.refresh(client: client)
@@ -76,7 +80,12 @@ struct ItemDetailView: View {
             AddToCollectionView(target: .item(itemId), client: client)
         }
         .sheet(isPresented: $showDownloadSheet) {
-            DownloadOptionsView(itemId: itemId, title: downloadTitle, client: client)
+            DownloadOptionsView(
+                itemId: itemId,
+                title: downloadTitle,
+                client: client,
+                item: store.state.value?.id == itemId ? store.state.value : nil
+            )
         }
         .sheet(isPresented: $showSubtitlesSheet) {
             SubtitleManagementSheet(

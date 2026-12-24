@@ -9,6 +9,7 @@ struct DownloadOptionsView: View {
     let itemId: String
     let title: String
     let client: MarinerClient
+    let item: MediaItem?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.locale) private var locale
     @Environment(SessionStore.self) private var session
@@ -21,6 +22,18 @@ struct DownloadOptionsView: View {
     @State private var showDownloads = false
     @State private var didStartDownload = false
 
+    init(
+        itemId: String,
+        title: String,
+        client: MarinerClient,
+        item: MediaItem? = nil
+    ) {
+        self.itemId = itemId
+        self.title = title
+        self.client = client
+        self.item = item
+    }
+
     private var originalID: String { DownloadItem.originalID(for: itemId) }
 
     private var currentCopy: DownloadItem? {
@@ -28,8 +41,17 @@ struct DownloadOptionsView: View {
         return store.items.first { $0.id == requestedCopy.id && $0.mediaItemId == itemId }
     }
 
+    private var metadata: LocalItemMetadata? {
+        if let item, item.id == itemId {
+            return LocalItemMetadata(item: item)
+        }
+        return session.itemEnrichment?.item(for: itemId)
+    }
+
     private var resolvedTitle: String? {
-        title.trimmedNonEmpty ?? optionsStore.itemTitle?.trimmedNonEmpty
+        title.trimmedNonEmpty
+            ?? item?.displayTitle.trimmedNonEmpty
+            ?? optionsStore.itemTitle?.trimmedNonEmpty
     }
 
     private var copyErrorMessage: String? {
@@ -95,6 +117,17 @@ struct DownloadOptionsView: View {
             await store.restoreLocalCopies()
             await load()
         }
+        .task(id: itemId) {
+            if let item, item.id == itemId {
+                session.itemEnrichment?.seed(item, client: client)
+            }
+            guard session.isCurrent(client), let enrichment = session.itemEnrichment else { return }
+            await enrichment.enrich(itemID: itemId, client: client)
+            if enrichment.authExpired {
+                session.handleUnauthorized(for: client)
+                dismiss()
+            }
+        }
         .onDisappear {
             optionsStore.discardOriginal()
             if didStartDownload {
@@ -116,16 +149,32 @@ struct DownloadOptionsView: View {
                 dismiss()
             }
         }
+        .onChange(of: session.itemEnrichment?.authExpired) { _, expired in
+            if expired == true {
+                session.handleUnauthorized(for: client)
+                dismiss()
+            }
+        }
+    }
+
+    private func artworkThumbnail(width: CGFloat, height: CGFloat) -> some View {
+        RemoteImage(path: metadata?.cardArtworkPath, client: client)
+            .frame(width: width, height: height)
+            .modifier(ArtworkFrame())
+            .accessibilityHidden(true)
     }
 
     @ViewBuilder
     private var optionsContent: some View {
         if let resolvedTitle {
-            Text(resolvedTitle)
-                .font(MarinerTypography.sectionTitle)
-                .foregroundStyle(MarinerPalette.textFoam)
-                .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
+            HStack(alignment: .center, spacing: MarinerSpacing.md) {
+                artworkThumbnail(width: 52, height: 78)
+                Text(resolvedTitle)
+                    .font(MarinerTypography.sectionTitle)
+                    .foregroundStyle(MarinerPalette.textFoam)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         if optionsStore.isLoading && optionsStore.options == nil {
             LoadingStateView(label: strings.common.loading)
@@ -459,15 +508,18 @@ struct DownloadOptionsView: View {
             .compactMap { $0 }.joined(separator: " · ")
         return VStack(alignment: .leading, spacing: MarinerSpacing.md) {
             HStack(alignment: .top, spacing: MarinerSpacing.md) {
-                Image(systemName: phase?.preparationSymbol ?? "server.rack")
-                    .font(MarinerTypography.iconTitle2)
-                    .foregroundStyle(phase?.preparationTint ?? MarinerPalette.textMuted)
-                    .accessibilityHidden(true)
+                artworkThumbnail(width: 52, height: 78)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(phase?.statusText(strings: strings) ?? strings.downloads.serverStageLabel)
-                        .font(MarinerTypography.heading)
-                        .foregroundStyle(MarinerPalette.textFoam)
-                        .fixedSize(horizontal: false, vertical: true)
+                    HStack(alignment: .firstTextBaseline, spacing: MarinerSpacing.xs) {
+                        Image(systemName: phase?.preparationSymbol ?? "server.rack")
+                            .font(MarinerTypography.iconHeadline)
+                            .foregroundStyle(phase?.preparationTint ?? MarinerPalette.textMuted)
+                            .accessibilityHidden(true)
+                        Text(phase?.statusText(strings: strings) ?? strings.downloads.serverStageLabel)
+                            .font(MarinerTypography.heading)
+                            .foregroundStyle(MarinerPalette.textFoam)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     Text(resolvedTitle ?? download.title)
                         .font(MarinerTypography.subheadline)
                         .foregroundStyle(MarinerPalette.textMuted)

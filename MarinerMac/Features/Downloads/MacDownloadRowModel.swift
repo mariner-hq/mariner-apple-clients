@@ -8,6 +8,7 @@ import MarinerKit
 struct MacDownloadRowModel: Equatable, Sendable {
     let download: DownloadItem
     let state: DownloadRowState
+    let metadata: LocalItemMetadata?
     let hasPlayHandler: Bool
     let isBusy: Bool
 
@@ -18,10 +19,12 @@ struct MacDownloadRowModel: Equatable, Sendable {
         hasLocalFile: Bool = true,
         localTransfer: DownloadLocalTransfer? = nil,
         playbackValidation: DownloadPlaybackValidation = .notChecked,
-        hasPlayHandler: Bool = true
+        hasPlayHandler: Bool = true,
+        metadata: LocalItemMetadata? = nil
     ) {
         self.download = download
         self.isBusy = isBusy
+        self.metadata = metadata
         self.hasPlayHandler = hasPlayHandler
         state = DownloadRowState(
             download: download,
@@ -31,6 +34,10 @@ struct MacDownloadRowModel: Equatable, Sendable {
             localTransfer: localTransfer,
             playbackValidation: playbackValidation
         )
+    }
+
+    var artPath: String? {
+        metadata?.cardArtworkPath
     }
 
     var device: DownloadDevicePhase { state.device }

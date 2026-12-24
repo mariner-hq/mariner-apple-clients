@@ -77,6 +77,12 @@ struct MacItemDetailView: View {
             guard sessionStore.isCurrent(session.client) else { return }
             await store.load(itemId: itemId, client: session.client)
         }
+        .task(id: store.state.value?.id) {
+            guard let item = store.state.value,
+                  sessionStore.isCurrent(session.client)
+            else { return }
+            sessionStore.itemEnrichment?.seed(item, client: session.client)
+        }
         .task(id: downloads?.localCopyToken(for: itemId)) {
             guard sessionStore.isCurrent(session.client) else { return }
             await downloads?.validatePlaybackIfNeeded(for: itemId)

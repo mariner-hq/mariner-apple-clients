@@ -563,6 +563,7 @@ struct ItemActionMenu: View {
     private struct DownloadRequest: Identifiable {
         let id: String
         let title: String
+        let item: MediaItem?
     }
 
     @MarinerStrings private var strings
@@ -582,7 +583,12 @@ struct ItemActionMenu: View {
                     }
                 }
                 .sheet(item: $downloadRequest) { request in
-                    DownloadOptionsView(itemId: request.id, title: request.title, client: client)
+                    DownloadOptionsView(
+                        itemId: request.id,
+                        title: request.title,
+                        client: client,
+                        item: request.item
+                    )
                 }
         }
     }
@@ -638,7 +644,11 @@ struct ItemActionMenu: View {
             }
             if eligibility.canDownload {
                 Button {
-                    downloadRequest = DownloadRequest(id: item.id, title: item.displayTitle)
+                    downloadRequest = DownloadRequest(
+                        id: item.id,
+                        title: item.displayTitle,
+                        item: item
+                    )
                 } label: {
                     Label(strings.downloads.download, systemImage: "arrow.down.circle")
                 }

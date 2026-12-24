@@ -181,6 +181,23 @@ private final class HomeTestCounter: @unchecked Sendable {
     }
 }
 
+private final class HomeTestRequestPaths: @unchecked Sendable {
+    private let lock = NSLock()
+    private var storage: [String] = []
+
+    func record(_ path: String) {
+        lock.withLock { storage.append(path) }
+    }
+
+    func contains(_ path: String) -> Bool {
+        lock.withLock { storage.contains(path) }
+    }
+
+    func firstIndex(of path: String) -> Int? {
+        lock.withLock { storage.firstIndex(of: path) }
+    }
+}
+
 // MARK: - Fixtures
 
 private let homeTestBaseURL = URL(string: "http://mariner.home.test:7797")!
@@ -705,6 +722,237 @@ struct HomeOfflineDownloadsHostedTests {
         #expect(fixture.player.request == PlayerSession.Request(itemId: "local-film", downloadID: "selected"))
         #expect(fixture.player.model.resumePromptPosition == 40)
         #expect(fixture.player.model.isOfflinePlayback)
+    }
+
+    @Test("Enriched local-only card renders metadata and detail route loads the real library item")
+    func enrichedLocalOnlyCardDetails() async throws {
+        let paths = HomeTestRequestPaths()
+        let itemJSON = """
+        {"id":"local-film","library_id":"movies","title":"Library Film","year":2021,
+         "overview":"Real library detail","runtime":100,"favorited":false}
+        """
+        let stub = HomeTestStubSession { request in
+            let path = request.url?.path ?? ""
+            paths.record(path)
+            if path == "/api/v1/items/local-film" {
+                return HomeTestStubResponse(json: itemJSON)
+            }
+            if path == "/api/v1/items/local-film/technical-info" {
+                return HomeTestStubResponse(json: #"{"probe_state":"pending"}"#)
+            }
+            return HomeTestStubResponse(
+                status: 404,
+                json: #"{"code":"not_found","message":"missing"}"#
+            )
+        }
+        defer { await stub.invalidate() }
+        let fixture = try HomeTestSessionFixture(stub: stub)
+        defer { fixture.tearDown() }
+        let resume = HomeLocalContinueWatching(
+            itemID: "local-film",
+            downloadID: "selected",
+            title: "Local File",
+            resume: PlaybackState(
+                mediaItemId: "local-film",
+                positionSeconds: 40,
+                durationSeconds: 100,
+                completed: false,
+                updatedAt: 20
+            )
+        )
+        let metadata = LocalItemMetadata(
+            id: "local-film",
+            libraryId: "movies",
+            title: "Library Film",
+            year: 2021
+        )
+        let entry = HomeContinueWatchingEntry(localResume: resume, libraryItem: metadata)
+        #expect(entry.canOpenDetails)
+        #expect(entry.playbackTarget == .local(itemID: "local-film", downloadID: "selected"))
+        let size = CGSize(width: 390, height: 844)
+        let card = NavigationStack {
+            HomeContinueWatchingCard(entry: entry, client: fixture.session.client)
+        }
+        .environment(fixture.store)
+        .environment(fixture.downloads)
+        .environment(fixture.player)
+        .environment(PartyDiscoveryStore(client: fixture.session.client))
+        .environment(\.scenePhase, .active)
+        let cardHost = HostedRenderHost(
+            root: HostedRenderHarness.prepared(card, locale: .en)
+                .frame(width: size.width, height: size.height),
+            size: size
+        )
+        defer { cardHost.tearDown() }
+        try await cardHost.settle(milliseconds: 140)
+        #expect(try cardHost.snapshot().hasVisibleContent)
+
+        let detail = AppRouteView(route: .item("local-film"), client: fixture.session.client)
+            .environment(fixture.store)
+            .environment(fixture.downloads)
+            .environment(fixture.player)
+            .environment(PartyDiscoveryStore(client: fixture.session.client))
+            .environment(\.scenePhase, .active)
+        let detailHost = HostedRenderHost(
+            root: HostedRenderHarness.prepared(detail, locale: .en)
+                .frame(width: size.width, height: size.height),
+            size: size
+        )
+        defer { detailHost.tearDown() }
+        try await homeTestWaitUntil {
+            paths.contains("/api/v1/items/local-film")
+        }
+        try await detailHost.settle(milliseconds: 120)
+        #expect(try detailHost.snapshot().hasVisibleContent)
+        #expect(paths.firstIndex(of: "/api/v1/items/local-film") != nil)
+        #expect(fixture.player.request == nil)
+        #expect(fixture.player.model.item == nil)
+    }
+
+    @Test("Enriched local-only card keeps the exact resume route independent of metadata")
+    func enrichedLocalOnlyResumeControl() async throws {
+        let audio = try MiniPlayerTestSupport.silenceData(seconds: 0.2)
+        let requests = HomeTestCounter()
+        let stub = HomeTestStubSession { _ in
+            requests.increment()
+            throw URLError(.notConnectedToInternet)
+        }
+        defer { await stub.invalidate() }
+        let fixture = try HomeTestSessionFixture(stub: stub)
+        defer { fixture.tearDown() }
+        try seedHomeStoredCopy(
+            root: fixture.downloads.directory,
+            itemID: "local-film",
+            downloadID: "selected",
+            title: "Local File",
+            data: audio
+        )
+        await fixture.downloads.restoreLocalCopies()
+        let copy = try #require(
+            fixture.downloads.localPlaybackCopy(for: "local-film", downloadID: "selected")
+        )
+        try #require(
+            await fixture.downloads.saveLocalResume(
+                for: copy,
+                position: 40,
+                duration: 100
+            )
+        )
+        let local = HomeLocalContinueWatchingStore()
+        await local.refresh(downloads: fixture.downloads) { true }
+        let metadata = LocalItemMetadata(
+            id: "local-film",
+            libraryId: "movies",
+            title: "Library Film",
+            year: 2021
+        )
+        let entry = try #require(
+            HomeContinueWatching.resolve(
+                server: [],
+                local: local.resolution,
+                libraryItems: ["local-film": metadata]
+            ).first
+        )
+        #expect(entry.canOpenDetails)
+        #expect(entry.playDownloadID == "selected")
+        #expect(entry.homePlayRoute == .offlinePlayer(itemId: "local-film", downloadID: "selected"))
+        let route = try #require(entry.homePlayRoute)
+        let size = CGSize(width: 390, height: 844)
+        let host = HostedRenderHost(
+            root: HostedRenderHarness.prepared(
+                AppRouteView(route: route, client: fixture.session.client)
+                    .environment(fixture.player),
+                locale: .en
+            ).frame(width: size.width, height: size.height),
+            size: size
+        )
+        defer { host.tearDown() }
+        try await homeTestWaitUntil {
+            fixture.player.request == PlayerSession.Request(
+                itemId: "local-film",
+                downloadID: "selected"
+            )
+        }
+        #expect(requests.value == 0)
+        try await homeTestWaitUntil {
+            fixture.player.model.isOfflinePlayback
+        }
+        #expect(fixture.player.model.resumePromptPosition == 40)
+    }
+
+    @Test("Offline enrichment failure keeps the local-only card renderable and resume reachable")
+    func localOnlyOfflineEnrichmentFailure() async throws {
+        let audio = try MiniPlayerTestSupport.silenceData(seconds: 0.2)
+        let requests = HomeTestCounter()
+        let stub = HomeTestStubSession { _ in
+            requests.increment()
+            throw URLError(.notConnectedToInternet)
+        }
+        defer { await stub.invalidate() }
+        let fixture = try HomeTestSessionFixture(stub: stub)
+        defer { fixture.tearDown() }
+        try seedHomeStoredCopy(
+            root: fixture.downloads.directory,
+            itemID: "local-film",
+            downloadID: "selected",
+            title: "Local File",
+            data: audio
+        )
+        await fixture.downloads.restoreLocalCopies()
+        let copy = try #require(
+            fixture.downloads.localPlaybackCopy(for: "local-film", downloadID: "selected")
+        )
+        try #require(
+            await fixture.downloads.saveLocalResume(
+                for: copy,
+                position: 40,
+                duration: 100
+            )
+        )
+        let local = HomeLocalContinueWatchingStore()
+        await local.refresh(downloads: fixture.downloads) { true }
+        let entry = try #require(
+            HomeContinueWatching.resolve(server: [], local: local.resolution).first
+        )
+        #expect(!entry.canOpenDetails)
+        #expect(entry.playDownloadID == "selected")
+        #expect(entry.homePlayRoute == .offlinePlayer(itemId: "local-film", downloadID: "selected"))
+        let size = CGSize(width: 390, height: 844)
+        let card = HomeContinueWatchingCard(entry: entry, client: fixture.session.client)
+            .environment(fixture.store)
+            .environment(fixture.downloads)
+            .environment(fixture.player)
+            .environment(\.scenePhase, .active)
+        let cardHost = HostedRenderHost(
+            root: HostedRenderHarness.prepared(card, locale: .en)
+                .frame(width: size.width, height: size.height),
+            size: size
+        )
+        defer { cardHost.tearDown() }
+        try await cardHost.settle(milliseconds: 140)
+        #expect(try cardHost.snapshot().hasVisibleContent)
+        try await homeTestWaitUntil { requests.value > 0 }
+        let attemptsAfterEnrichment = requests.value
+
+        let route = try #require(entry.homePlayRoute)
+        let routeHost = HostedRenderHost(
+            root: HostedRenderHarness.prepared(
+                AppRouteView(route: route, client: fixture.session.client)
+                    .environment(fixture.player),
+                locale: .en
+            ).frame(width: size.width, height: size.height),
+            size: size
+        )
+        defer { routeHost.tearDown() }
+        try await homeTestWaitUntil {
+            fixture.player.request == PlayerSession.Request(
+                itemId: "local-film",
+                downloadID: "selected"
+            )
+        }
+        try await homeTestWaitUntil { fixture.player.model.isOfflinePlayback }
+        #expect(fixture.player.model.resumePromptPosition == 40)
+        #expect(requests.value == attemptsAfterEnrichment)
     }
 
     private func makeHost(

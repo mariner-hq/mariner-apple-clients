@@ -38,11 +38,14 @@ struct MacDownloadOptionsView: View {
                 .overlay(MarinerPalette.outlineVariant.opacity(0.35))
             ScrollView {
                 VStack(alignment: .leading, spacing: layout.density.rowSpacing + 4) {
-                    Text(item.displayTitle)
-                        .font(MarinerTypography.bodySemibold)
-                        .foregroundStyle(MarinerPalette.textFoam)
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
+                    HStack(alignment: .center, spacing: MarinerSpacing.md) {
+                        artworkThumbnail()
+                        Text(item.displayTitle)
+                            .font(MarinerTypography.bodySemibold)
+                            .foregroundStyle(MarinerPalette.textFoam)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     content
                 }
                 .padding(layout.density.screenMargin)
@@ -53,6 +56,7 @@ struct MacDownloadOptionsView: View {
         .frame(minWidth: 520, idealWidth: 560, minHeight: 420, idealHeight: 520)
         .background(MarinerPalette.background)
         .task(id: item.id) {
+            sessionStore.itemEnrichment?.seed(item, client: session.client)
             await load()
         }
         .onChange(of: optionsStore.authExpired) { _, expired in
@@ -368,27 +372,41 @@ struct MacDownloadOptionsView: View {
         }
     }
 
+    private func artworkThumbnail(width: CGFloat = 52, height: CGFloat = 78) -> some View {
+        MacArtwork(client: session.client, path: item.cardArtworkPath)
+            .frame(width: width, height: height)
+            .clipShape(
+                RoundedRectangle(cornerRadius: MarinerRadius.small, style: .continuous)
+            )
+            .accessibilityHidden(true)
+    }
+
     private func successView(_ download: DownloadItem) -> some View {
         VStack(alignment: .leading, spacing: MarinerSpacing.lg) {
-            HStack(spacing: MarinerSpacing.md) {
-                Image(systemName: "checkmark.circle.fill")
-                    .font(MarinerTypography.iconTitle2)
-                    .foregroundStyle(MarinerPalette.accent)
-                    .accessibilityHidden(true)
-                Text(strings.downloads.complete)
-                    .font(MarinerTypography.heading)
-                    .foregroundStyle(MarinerPalette.textFoam)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityAddTraits(.isHeader)
+            HStack(alignment: .top, spacing: MarinerSpacing.md) {
+                artworkThumbnail()
+                VStack(alignment: .leading, spacing: MarinerSpacing.xs) {
+                    HStack(spacing: MarinerSpacing.md) {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(MarinerTypography.iconTitle2)
+                            .foregroundStyle(MarinerPalette.accent)
+                            .accessibilityHidden(true)
+                        Text(strings.downloads.complete)
+                            .font(MarinerTypography.heading)
+                            .foregroundStyle(MarinerPalette.textFoam)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityAddTraits(.isHeader)
+                    }
+                    Text(item.displayTitle)
+                        .font(MarinerTypography.subheadline)
+                        .foregroundStyle(MarinerPalette.textMuted)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(strings.downloadStatus(download.status))
+                        .font(MarinerTypography.caption)
+                        .foregroundStyle(MarinerPalette.textMuted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
-            Text(item.displayTitle)
-                .font(MarinerTypography.subheadline)
-                .foregroundStyle(MarinerPalette.textMuted)
-                .fixedSize(horizontal: false, vertical: true)
-            Text(strings.downloadStatus(download.status))
-                .font(MarinerTypography.caption)
-                .foregroundStyle(MarinerPalette.textMuted)
-                .fixedSize(horizontal: false, vertical: true)
             if let onViewDownloads {
                 Button(strings.downloads.viewDownloads) {
                     dismiss()

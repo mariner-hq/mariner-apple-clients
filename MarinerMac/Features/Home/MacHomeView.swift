@@ -112,6 +112,19 @@ struct MacHomeView: View {
                 isCurrentViewer
             }
         }
+        .onChange(of: scenePhase) { _, phase in
+            guard phase == .active, isCurrentViewer else { return }
+            sessionStore?.itemEnrichment?.refresh(client: session.client)
+        }
+        .onChange(of: store.feedRevision) { previous, _ in
+            guard previous > 0, isCurrentViewer else { return }
+            sessionStore?.itemEnrichment?.refresh(client: session.client)
+        }
+        .onChange(of: sessionStore?.itemEnrichment?.authExpired) { _, expired in
+            if expired == true, sessionStore?.isCurrent(session.client) == true {
+                sessionStore?.handleUnauthorized(for: session.client)
+            }
+        }
     }
 
     @ViewBuilder
@@ -143,10 +156,27 @@ struct MacHomeView: View {
         }
     }
 
+    private var localLibraryItems: [String: LocalItemMetadata] {
+        sessionStore?.itemEnrichment?.items ?? [:]
+    }
+
+    private var unavailableLocalItemIDs: Set<String> {
+        guard let store = sessionStore?.itemEnrichment else { return [] }
+        return Set(
+            localContinueWatching.resolution.inProgress
+                .map(\.itemID)
+                .filter { store.isMetadataUnavailable(for: $0) }
+        )
+    }
+
     private var localCards: [MacHomeWideCardData] {
         guard isCurrentViewer else { return [] }
         let effectiveShowsRating = showsRating && session.user.profile.kind != "kid"
-        return HomeContinueWatching.resolve(server: [], local: localContinueWatching.resolution).map {
+        return HomeContinueWatching.resolve(
+            server: [],
+            local: localContinueWatching.resolution,
+            libraryItems: localLibraryItems
+        ).map {
             MacHomeFormatting.continueWatchingCard(
                 entry: $0,
                 strings: strings,
@@ -195,7 +225,9 @@ struct MacHomeView: View {
             locale: locale,
             showsRating: effectiveShowsRating,
             showsSpotlight: layout.hero.showsSpotlight,
-            localContinueWatching: isCurrentViewer ? localContinueWatching.resolution : .empty
+            localContinueWatching: isCurrentViewer ? localContinueWatching.resolution : .empty,
+            localLibraryItems: isCurrentViewer ? localLibraryItems : [:],
+            unavailableLocalItemIDs: isCurrentViewer ? unavailableLocalItemIDs : []
         )
         return MacHomeLoadedContent(
             snapshot: snapshot,
