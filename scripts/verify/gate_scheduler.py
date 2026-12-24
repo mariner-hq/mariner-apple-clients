@@ -367,10 +367,28 @@ def build_default_policy(
         total_mb = memory_bytes // (1024 * 1024)
     else:
         total_mb = 8192
+    specs = DEFAULT_GATE_SPECS
+    # The hosted Mac suite uses the desktop, not a simulator. On hosts
+    # matching the measured two-lane configuration it can share the UI
+    # gate, but never stack it on top of the process-heavy guard suite.
+    performance = detected.get("performance_cores")
+    if (
+        logical_cpus >= 10 and total_mb >= 24 * 1024
+        and isinstance(performance, int) and performance >= 4
+    ):
+        pair = {"ui-test", "macos-test"}
+        specs = tuple(
+            replace(
+                spec,
+                conflicts_with=tuple(g for g in spec.conflicts_with if g not in pair)
+                + (("guards",) if spec.name == "macos-test" else ()),
+            )
+            if spec.name in pair else spec for spec in specs
+        )
     return Policy(
         cpu_capacity=max(1, min(CPU_SHARE_CAP, logical_cpus)),
         memory_capacity_mb=max(1024, int(total_mb * 0.75)),
-        specs=DEFAULT_GATE_SPECS,
+        specs=specs,
         hardware=dict(detected),
     )
 

@@ -53,6 +53,10 @@ simulator load can cause time-sensitive transport checks to fail. The
 hosted iOS tests and UI journeys also run separately so the hosted test
 simulator does not compete with UI launches and accessibility audits. The
 scheduler budgets up to eight logical CPU shares and 75% of host memory.
+On Macs with at least 10 logical CPUs, four performance cores and 24 GiB
+of memory, hosted macOS tests can run alongside up to two UI lanes, but
+not alongside guards or hosted iOS tests. Unknown hardware falls back to
+separate hosted and UI runs.
 These estimates control admission, not OS resource limits. `--jobs=N`
 can further restrict concurrency. Serial mode preserves the selected order.
 

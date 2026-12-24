@@ -86,6 +86,8 @@ Commands:
   simulator tests, including standalone runs. `--jobs=2` caps concurrent gates; use
   `MARINER_UI_LANES=1 bash scripts/verify.sh --all --serial` for serial diagnosis.
   Check `.build/verify-logs/manifest.json` and individual gate logs.
+  Keep the desktop unlocked from the start: hosted macOS tests may run
+  during UI automation on hosts meeting the thresholds in `docs/testing.md`.
 - Kit tests: `swift test --package-path Packages/MarinerKit`
 - Build iOS simulator: `xcodebuild -project Mariner.xcodeproj -scheme Mariner -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build`
 - Build release device target: `bash scripts/verify/release-build.sh`

@@ -406,6 +406,23 @@ class PolicyAndEnvironmentTests(unittest.TestCase):
             gate_scheduler.spec_map(effective)["ui-test"].cpu, 4
         )
 
+    def test_mac_ui_overlap_requires_measured_capacity_and_free_guard_slot(self):
+        for change in ({}, {"logical_cpus": 8}, {"performance_cores": None},
+                       {"performance_cores": 3}, {"memory_bytes": 16 * 1024**3}):
+            with self.subTest(change=change):
+                policy = gate_scheduler.build_default_policy(dict(FAKE_HARDWARE, **change))
+                specs = gate_scheduler.spec_map(policy)
+
+                def task(name):
+                    return gate_scheduler.Task(specs[name], 0, name, Path(name))
+
+                mac, ui = task("macos-test"), task("ui-test")
+                for a, b in ((mac, ui), (ui, mac)):
+                    self.assertEqual(gate_scheduler.can_start(a, [b], policy, None), not change)
+                    self.assertFalse(gate_scheduler.can_start(a, [b], policy, 1))
+                    self.assertFalse(gate_scheduler.can_start(a, [task("ios-test")], policy, None))
+                self.assertFalse(gate_scheduler.can_start(mac, [ui, task("guards")], policy, None))
+
     def test_fixed_eight_share_policy_limits_heavy_gates_and_ignores_removed_knobs(self):
         policy = gate_scheduler.build_default_policy(FAKE_HARDWARE)
         options = gate_scheduler.RunOptions(

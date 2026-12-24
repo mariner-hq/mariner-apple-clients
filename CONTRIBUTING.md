@@ -229,6 +229,8 @@ bash scripts/verify.sh --list --scope=mac
 Use one scheduler per checkout. It runs Kit tests and coverage separately
 from simulator tests to avoid timing failures under load. `--jobs=2` caps
 concurrent gates; it does not set the number of UI simulator lanes.
+On larger Macs the scheduler can overlap macOS hosted tests with UI
+journeys. Keep the desktop unlocked throughout verification.
 
 The gates are separate scripts you can run alone:
 
