@@ -33,7 +33,10 @@ from the server. Item details show progress for that same source, so a new or
 finished local copy has no resume bar. Play offline uses only the selected copy.
 Home Continue Watching honors your server playback preference and says Play
 when playback restarts or the preference is unknown. Local resume cards play
-the exact validated saved copy shown.
+the exact validated saved copy shown. When the library item is available,
+open its details separately from Resume. Downloads and local cards use
+library artwork when available. After a cold offline launch you may see a
+placeholder instead. Progress from a saved copy stays on this device.
 
 If a show cannot find its first playable episode because a request failed,
 you can retry from the show page or browse its seasons.

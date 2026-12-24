@@ -615,6 +615,24 @@ finish, an online session requests one Home refresh for its account. Reopening
 the same title online waits for that account's pending cleanup, using the
 active episode after Next Up. Other titles and offline playback do not wait.
 
+`LocalItemDemandModifier` gates metadata requests on visible content, the
+active viewer and scene, and covering players or sheets. `HomeStore` indexes
+the current feed by item ID. `LocalItemEnrichmentStore` uses the library item
+ID, never the download ID or title, for lookups. It shares requests across
+renditions, runs at most three at once and cancels work when demand ends.
+The session keeps up to 128 compact results in memory, with up to 32 stale
+entries for 60 seconds and a 30-second negative cache. Expiry and reconnect
+let visible rows retry. After denial, stale summaries remain suppressed
+until an exact lookup succeeds. A transient lookup makes at most three HTTP
+attempts per demand, with one- and two-second delays instead of nested GET
+retries. Cancelled work occupies a slot until its fetch exits. Access changes
+and library scans invalidate the observable Home metadata index. A mismatched
+session cannot rebind the cache; a current-session 401 clears cached successes
+and alerts `SessionStore`.
+Download rows observe metadata directly and Mac uses thumbnail renditions.
+Library details are separate from the exact saved-copy Resume route.
+Artwork and navigation enrichment never uploads local progress.
+
 Explicit sign-out revokes the account's `DownloadsStore` before starting the
 outgoing player's teardown synchronously on both platforms and clears the
 local session immediately. Only explicit sign-out captures the active playback

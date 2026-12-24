@@ -8,6 +8,9 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Download preparation, Downloads and local Continue Watching cards can show
+  library artwork. Local cards offer separate library details and Resume
+  actions when the item is accessible. Resume still uses the saved copy.
 - Adaptive playback can reuse already buffered video just beyond the normal
   seekable window. If the seek fails or playback stalls, the player requests
   a fresh stream while respecting pause and saved progress.

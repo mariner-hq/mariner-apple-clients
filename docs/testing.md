@@ -137,6 +137,10 @@ reviewed, not machine-enforced.
   - `PlayerStartupFenceTests` covers a frame arriving before item binding,
     stale display callbacks, playing after a paused out-of-window seek and
     replay on the same zero-anchor reader.
+  - `LocalItemEnrichmentTests` checks exact identity, bounded request sharing,
+    cancellation, expiry and account isolation. `HomeOfflineDownloadsHostedTests`
+    and `MacItemEnrichmentHostedTests` exercise recovery, hidden surfaces,
+    denied artwork and shared original/prepared metadata.
   - `OfflineProgressReconciliationTests` verifies device-local resume after
     relaunch, reconnect and server cache eviction. It does not establish
     cross-device synchronization.
@@ -439,7 +443,13 @@ accessibility light/RTL and landscape rotation) and iPhone SE (3rd generation)
   preparing, ready expiry, failed and device metadata, first background
   refresh `422` preserving rows, distinct server and device progress chains,
   cancel, retry, validated offline playback after relaunch, Arabic RTL large
-  text, delete confirmation and authorized local file staging request.
+  text, delete confirmation and authorized local file staging request. The
+  loopback fixture's `/control/home` hides a saved title from the downloader's
+  feed. `/control/phase` separates permitted library detail and technical reads
+  from offline playback and local Resume, which must not request those endpoints.
+  The journey checks the title and Pause control before closing the resumed
+  player. The fixture resets its controls on exit. Allow for the extra
+  navigation when diagnosing runs near the 240-second invocation limit.
 - `options` -- `testDownloadOptionsRecommendationAndErrors`: original
   recommendation for direct-play Interstellar, copy recommendation for
   matroska Dune, unsupported original retention with localized guidance and
